@@ -1,0 +1,76 @@
+# Loom
+
+A loom checks one thing. Several looms together move work from start to
+finish, with no central server and no step that can be skipped or weakened.
+
+---
+
+Say you're hiring. An application goes through stages: received, phone
+screen, interview, offer. Each stage has rules. The phone screen happens
+after the application is reviewed. The interview only happens if the phone
+screen passed. The offer only goes out if the interview panel approved and
+the reference check came back.
+
+You could track this in a spreadsheet and hope nobody skips the rules. Or
+you could give it to a loom.
+
+A loom is three declarations:
+
+- **What comes in** — the kind of record it handles (an application)
+- **The rules** — what must be true to move from one stage to the next
+  (phone screen passed, panel approved, references checked)
+- **What comes out** — the permanent record it produces (an offer letter,
+  a rejection with reasons)
+
+Everything between entry and exit — who's holding it, whether it timed out,
+whether it got resubmitted — is the loom's own business. The rest of the
+system only sees what enters and what leaves.
+
+## Why you'd use it
+
+A checklist works once. A loom works every time, mechanically, without
+anyone having to remember the rules.
+
+A pipeline breaks when you add a step — you have to wire it in, test the
+wiring, make sure you didn't break the step before it. A loom doesn't
+touch existing looms when you add a new one. It declares what it reads and
+what it writes, and plugs in.
+
+No loom trusts any other. If the interview loom says the candidate passed,
+the offer loom still checks that the references came back. Every step
+re-verifies.
+
+## The weave
+
+One loom gates one thing. Connect several and you have a weave.
+
+A hiring weave: the application loom feeds the interview loom. The
+interview loom feeds the offer loom. The offer loom produces the final
+decision. Each runs independently. Each checks its own rules. If you add a
+background check step, you deploy a new loom and point it between interview
+and offer — nothing else changes.
+
+The same pattern works for code (a dev loom feeds a CI loom feeds a
+retrospective loom), for design (a proposal loom feeds a spec loom feeds a
+dev loom), for experiments, for procurement, for anything with stages and
+rules.
+
+Looms find each other by declaring what they consume and what they produce.
+The graph emerges from those declarations. No orchestrator. No pipeline
+config.
+
+## Quick start
+
+```bash
+npm install
+npm test          # 33 tests, all passing
+npm run check     # TypeScript, no errors
+```
+
+The engine is a table-driven state machine. Write a table of legal
+transitions, write a strategy for what to try next, and connect an adapter
+for storage and communication. All three are swappable. The engine is ~30
+lines and doesn't grow.
+
+See `spec/loom2.md` for the full specification: wire format, HTTP API,
+weave topology.
