@@ -1,10 +1,12 @@
-//! A gate error answers 422, carries the gate's message, and stores nothing.
+//! The submit gate end to end: a refusal answers 422, an admitted record is
+//! polled back.
 //!
 //! **`LOOM-walk`** / **`LOOM-http-submit`** / **`LOOM-http-poll`.** The gate is
 //! the table a store is built over: `walk()` runs the first matching row, its
 //! guard errors, and the submit is refused before anything is stored. The
 //! refusal travels a real HTTP surface on port 0, and a poll afterwards
-//! returns an empty array.
+//! returns an empty array. A well-formed record the dev loom's gate admits is
+//! answered 201, and a poll returns that same envelope.
 
 use std::error::Error;
 
@@ -12,6 +14,7 @@ use loom_core::{Envelope, LoomManifest, Transition};
 use loom_server::{
     domains::dev::WorkItem,
     http::{self, EnvelopeView, RECORDS_PATH},
+    weave::start_dev,
 };
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
@@ -127,6 +130,38 @@ async fn loom_walk_gate_error_answers_422_with_its_message_and_stores_nothing() 
 
     let polled: Vec<Envelope> = poll.json().await?;
     assert!(polled.is_empty(), "the refused record was stored");
+
+    Ok(())
+}
+
+/// **`LOOM-http-submit`** / **`LOOM-http-poll`.** A well-formed work-item
+/// envelope the dev loom's gate admits answers 201, and polling
+/// `/records/work-item?since=0` returns that same envelope with the same id.
+#[tokio::test]
+async fn loom_submit_poll_admits_a_queued_work_item_and_returns_it() -> TestResult {
+    let loom = start_dev().await?;
+    let client = reqwest::Client::new();
+    let submitted = work_item_envelope("wi-admitted", "queued")?;
+
+    let response = client
+        .post(format!("{}{RECORDS_PATH}", loom.base_url()))
+        .json(&submitted)
+        .send()
+        .await?;
+    assert_eq!(response.status().as_u16(), 201);
+
+    let poll = client
+        .get(format!(
+            "{}{RECORDS_PATH}/work-item?since=0",
+            loom.base_url()
+        ))
+        .send()
+        .await?;
+    assert_eq!(poll.status().as_u16(), 200);
+
+    let polled: Vec<Envelope> = poll.json().await?;
+    assert_eq!(polled.len(), 1, "the admitted record was not stored once");
+    assert_eq!(polled[0].id, submitted.id);
 
     Ok(())
 }
