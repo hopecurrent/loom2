@@ -2,50 +2,21 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A guard is a pure predicate. Returns `None` to pass; `Some(reason)` to error.
-pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P) -> Option<String> + Send + Sync>;
+/// A guard is a pure predicate over a record, the params, and the time now
+/// in Unix milliseconds. Returns `None` to pass; `Some(reason)` to error.
+///
+/// The time is handed in, never read: a guard that asks whether a lease has
+/// run out gives the same answer for the same three arguments.
+pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P, u64) -> Option<String> + Send + Sync>;
 
-/// A condition is a pure predicate over a record and the time now, in Unix
-/// milliseconds. It answers whether a trigger holds; it gives no reason.
-pub type Condition<R> = fn(&R, u64) -> bool;
-
-/// What fires a transition. Decision 0003: every transition says which.
-pub enum Trigger<R> {
-    /// Every loop pass.
-    Pass,
-    /// A loop pass in which the condition holds.
-    When(Condition<R>),
-    /// A record of the named type arriving.
-    Record(&'static str),
-}
-
-impl<R> Trigger<R> {
-    /// Whether a loop pass at `now` fires this trigger for `record`.
-    ///
-    /// A [`Trigger::Record`] never holds on a pass alone: only an arriving
-    /// record fires it.
-    pub fn holds(&self, record: &R, now: u64) -> bool {
-        match self {
-            Self::Pass => true,
-            Self::When(condition) => condition(record, now),
-            Self::Record(_) => false,
-        }
-    }
-
-    /// The record type whose arrival fires this trigger, if it has one.
-    pub fn record_type(&self) -> Option<&'static str> {
-        match self {
-            Self::Record(record_type) => Some(record_type),
-            Self::Pass | Self::When(_) => None,
-        }
-    }
-}
-
-/// One row in a DFA table. Scanned in array order; first match wins.
+/// One row in a DFA table. `walk()` scans the rows in array order and the
+/// first to match a named event wins; `step()` tries every row from a
+/// record's state, and their order decides nothing.
 pub struct Transition<R, P = ()> {
     /// State name this row matches, or `"*"` for catch-all.
     pub from: &'static str,
-    /// Event name this row matches, or `"*"` for catch-all.
+    /// The row's name, or `"*"` for catch-all. A loop pass takes a row
+    /// without being told its event; `walk()` matches on it.
     pub event: &'static str,
     /// Optional guard function. `None` means always pass.
     pub guard: Option<Guard<R, P>>,
@@ -53,9 +24,6 @@ pub struct Transition<R, P = ()> {
     pub to: Option<&'static str>,
     /// Effect names the adapter must handle after a successful transition.
     pub effects: &'static [&'static str],
-    /// What fires this row. `None` only on a row nothing fires by itself:
-    /// the catch-all, or a table that is only ever walked by a named event.
-    pub trigger: Option<Trigger<R>>,
 }
 
 /// Result of `walk()` for one (record, event) pair.
@@ -73,6 +41,46 @@ pub enum WalkResult {
         /// Guard's error message, or a descriptive reason if no row matched.
         reason: String,
     },
+}
+
+/// Result of `step()` for one record: what a loop pass does with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// Exactly one transition from the record's state is open: take it.
+    Moved {
+        /// The transition's name.
+        event: &'static str,
+        /// Target state.
+        new_state: String,
+        /// Effect names to apply, in declaration order.
+        effects: Vec<String>,
+    },
+    /// No transition from the record's state is open. Not an error: the
+    /// record stays where it is.
+    Stays,
+    /// More than one transition from the record's state is open, so the
+    /// table does not say which to take. None is taken.
+    Ambiguous {
+        /// The record's state.
+        state: String,
+        /// The names of the open transitions, sorted, so the answer does not
+        /// depend on the order of the table's rows.
+        events: Vec<&'static str>,
+    },
+}
+
+impl Step {
+    /// The error message of an ambiguous step, naming the state and the
+    /// competing transitions; `None` for a step that is not ambiguous.
+    pub fn ambiguity(&self) -> Option<String> {
+        match self {
+            Self::Ambiguous { state, events } => Some(format!(
+                "ambiguous: {state:?} has more than one transition open: {}",
+                events.join(", ")
+            )),
+            Self::Moved { .. } | Self::Stays => None,
+        }
+    }
 }
 
 /// Every record that moves between looms is wrapped in an envelope.
@@ -116,17 +124,6 @@ pub struct LoomManifest {
     pub endpoint: String,
 }
 
-/// An event that `decide()` emits — "try this move."
-#[derive(Debug, Clone)]
-pub struct Event<P = ()> {
-    /// ID of the record to act on.
-    pub record_id: String,
-    /// Event name — must match a row in the transition table.
-    pub kind: String,
-    /// Parameters passed to guards and effects.
-    pub params: P,
-}
-
 /// Trait for records that carry a state string.
 pub trait Stateful {
     /// Return the current state.
@@ -138,44 +135,6 @@ pub trait Stateful {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct Lease {
-        expires: u64,
-    }
-
-    fn expired(lease: &Lease, now: u64) -> bool {
-        now > lease.expires
-    }
-
-    /// **`LOOM-loop`.** A pass trigger holds on every pass.
-    #[test]
-    fn looms_loop_pass_trigger_always_holds() {
-        let trigger: Trigger<Lease> = Trigger::Pass;
-
-        assert!(trigger.holds(&Lease { expires: 0 }, 0));
-        assert_eq!(trigger.record_type(), None);
-    }
-
-    /// **`LOOM-loop`.** A condition trigger holds only while its condition does.
-    #[test]
-    fn looms_loop_condition_trigger_follows_its_condition() {
-        let trigger = Trigger::When(expired);
-        let lease = Lease { expires: 100 };
-
-        assert!(!trigger.holds(&lease, 100));
-        assert!(trigger.holds(&lease, 101));
-        assert_eq!(trigger.record_type(), None);
-    }
-
-    /// **`LOOM-loop`.** A record trigger never holds on a pass alone, and
-    /// names the record type that fires it.
-    #[test]
-    fn looms_loop_record_trigger_waits_for_its_record() {
-        let trigger: Trigger<Lease> = Trigger::Record("work-result");
-
-        assert!(!trigger.holds(&Lease { expires: 0 }, u64::MAX));
-        assert_eq!(trigger.record_type(), Some("work-result"));
-    }
 
     // -----------------------------------------------------------------------
     // **`LOOM-envelope-fields`.** Every envelope MUST carry: id, type,

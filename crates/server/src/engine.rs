@@ -1,20 +1,21 @@
-//! The main loop — one pass: poll upstreams, ingest, decide, walk, apply effects.
+//! The main loop — one pass: poll upstreams, ingest, try each record's
+//! transitions, apply effects.
 //!
-//! `LOOM-loop`: one pass MUST poll upstreams, build the view, call `decide()`,
-//! and for each event call `walk()` and apply effects. `LOOM-effects`: the
-//! effects of a winning row MUST be applied in declaration order, through the
-//! adapter. A transition is committed only when every effect succeeded.
+//! `LOOM-loop`: one pass MUST poll upstreams and, for each record, take the
+//! one transition from its state whose guard passes, and apply its effects. `LOOM-effects`: the effects of a winning row MUST be applied in
+//! declaration order, through the adapter. A transition is committed only
+//! when every effect succeeded.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 
-use loom_core::{Envelope, Event, Stateful, Transition, WalkResult, walk};
+use loom_core::{Envelope, Stateful, Step, Transition, WalkResult, step};
 
 use crate::failure::{Action, FailureKind, FailurePolicy};
 
-/// The view `decide()` reads: every record this loom holds, plus the cursor
-/// saying how far upstream has been polled.
+/// Every record this loom holds, plus the cursor saying how far upstream has
+/// been polled.
 ///
 /// Keyed by envelope ID, so a record's own type needs no ID accessor.
 #[derive(Debug, Clone)]
@@ -54,7 +55,7 @@ impl<R> RecordSet<R> {
         self.cursor
     }
 
-    /// Borrow one record by ID, as an event names it.
+    /// Borrow one record by ID.
     pub fn get(&self, id: &str) -> Option<&R> {
         self.entries.get(id)
     }
@@ -178,7 +179,7 @@ impl std::error::Error for EffectError {}
 
 /// The IO boundary: applies one named effect from a transition row.
 pub trait EffectAdapter<P> {
-    /// Apply `effect` to record `record_id`, with the event's params.
+    /// Apply `effect` to record `record_id`, with the pass's params.
     ///
     /// The loop calls this once per effect, in the order the winning row
     /// declares them (`LOOM-effects`). An effect that did not happen answers
@@ -205,44 +206,53 @@ const fn carries_on(action: Action) -> bool {
 /// Run one pass of the main loop.
 ///
 /// In order: poll every upstream from the record set's cursor and ingest what
-/// arrives, ingesting nothing from an upstream whose poll fails; build the view; call `decide_fn(view, now)`; then for each event,
-/// call `walk()` on the named record and, when the transition is allowed,
-/// apply the row's effects in declaration order and then set the record's
-/// state.
+/// arrives, ingesting nothing from an upstream whose poll fails; then, for
+/// each record in ID order, ask [`step`] for the one transition from the
+/// record's state whose guard passes at `now`, apply that row's effects in
+/// declaration order, and then set the record's state.
+///
+/// Nothing names an event, and the order of the table's rows decides
+/// nothing: the table says what a record in each state may do, and its
+/// guards, handed `params` and `now`, say whether it does. A record with no
+/// passing row stays where it is and yields no result; that is not an error.
+/// A record with more than one passing row does not move either: the table
+/// is ambiguous for it, which yields an `Error` naming the state and the
+/// competing transitions. Each record takes at most one transition in a
+/// pass, so a pass always ends.
 ///
 /// The state is set only when every effect returned `Ok`. A failed effect
 /// leaves the record where it was and yields an `Error` naming the effect.
 /// Effects of that row already applied stay applied.
 ///
 /// **`LOOM-failure-kinds`.** Each failure the pass meets — an upstream that
-/// could not be polled, an effect that did not happen — goes to `policy` with
+/// could not be polled, an effect that did not happen, a table ambiguous for
+/// a record (a local failure, as a failed effect is) — goes to `policy` with
 /// its kind and message, and the pass does what the answer says:
 ///
 /// - [`Action::Retry`]: the pass carries on. Nothing was ingested or
 ///   committed for the step that failed, so the next pass takes it again.
 /// - any other action: the pass stops here. A pass stopped at an upstream
-///   decides nothing and yields no result; a pass stopped at an effect does
-///   not walk the events after it.
+///   tries no record and yields no result; a pass stopped at an effect or an
+///   ambiguity does not try the records after it.
 ///
 /// `run_once` returns only walk results, so it cannot itself stop the process
 /// or answer a caller: [`Action::Exit`] and [`Action::Answer`] stop the pass,
 /// and what follows is the caller's.
 ///
-/// Every event walked yields exactly one [`WalkResult`], in event order. An
-/// event naming a record this loom does not hold yields an `Error`, since
-/// [`WalkResult`] has no other channel for that.
-pub async fn run_once<R, P, D, U, A, F>(
+/// Every record that did not simply stay yields exactly one [`WalkResult`],
+/// in record ID order: `Allowed` when its transition was committed, `Error`
+/// when an effect failed or the table was ambiguous.
+pub async fn run_once<R, P, U, A, F>(
     table: &[Transition<R, P>],
     records: &mut RecordSet<R>,
     upstreams: &[U],
-    decide_fn: D,
     adapter: &mut A,
     policy: &mut F,
+    params: &P,
     now: u64,
 ) -> Vec<WalkResult>
 where
-    R: Stateful + Clone,
-    D: Fn(&RecordSet<R>, u64) -> Vec<Event<P>>,
+    R: Stateful,
     U: Upstream<R>,
     A: EffectAdapter<P>,
     F: FailurePolicy,
@@ -265,53 +275,62 @@ where
         }
     }
 
-    // Build the view and decide.
-    let events = decide_fn(records, now);
+    // The records as they stand after ingestion, in ID order so a pass is
+    // the same pass every time it is run.
+    let mut ids: Vec<String> = records.iter().map(|(id, _)| id.to_string()).collect();
+    ids.sort_unstable();
 
-    // Walk each event; apply effects in declaration order.
-    let mut results = Vec::with_capacity(events.len());
-    for event in events {
-        let Event {
-            record_id,
-            kind,
-            params,
-        } = event;
-
+    let mut results = Vec::new();
+    for record_id in ids {
         let Some(record) = records.get(&record_id) else {
-            results.push(WalkResult::Error {
-                reason: format!("no record {record_id:?} to act on"),
-            });
             continue;
         };
 
-        match walk(table, record, &kind, &params) {
-            WalkResult::Allowed { new_state, effects } => {
-                // Effects first. The transition is committed only when every
-                // one of them happened.
-                let mut failed = None;
-                for effect in &effects {
-                    if let Err(error) = adapter.apply(effect, &record_id, &params).await {
-                        failed = Some(error);
-                        break;
-                    }
-                }
-                let Some(error) = failed else {
-                    if let Some(stored) = records.get_mut(&record_id) {
-                        stored.set_state(new_state.clone());
-                    }
-                    results.push(WalkResult::Allowed { new_state, effects });
-                    continue;
-                };
-
-                // Not committed. The policy says whether the pass carries on.
-                let reason = error.to_string();
-                let action = policy.on(error.kind(), &reason);
+        // The one row from the record's state whose guard passes. A record
+        // with none stays where it is; a record with several is the table's
+        // fault, and goes to the policy as a local failure.
+        let (new_state, effects) = match step(table, record, params, now) {
+            Step::Moved {
+                new_state, effects, ..
+            } => (new_state, effects),
+            Step::Stays => continue,
+            ambiguous @ Step::Ambiguous { .. } => {
+                let reason = format!(
+                    "record {record_id:?}: {}",
+                    ambiguous.ambiguity().unwrap_or_default()
+                );
+                let action = policy.on(FailureKind::Local, &reason);
                 results.push(WalkResult::Error { reason });
                 if !carries_on(action) {
                     return results;
                 }
+                continue;
             }
-            error => results.push(error),
+        };
+
+        // Effects first. The transition is committed only when every one of
+        // them happened.
+        let mut failed = None;
+        for effect in &effects {
+            if let Err(error) = adapter.apply(effect, &record_id, params).await {
+                failed = Some(error);
+                break;
+            }
+        }
+        let Some(error) = failed else {
+            if let Some(stored) = records.get_mut(&record_id) {
+                stored.set_state(new_state.clone());
+            }
+            results.push(WalkResult::Allowed { new_state, effects });
+            continue;
+        };
+
+        // Not committed. The policy says whether the pass carries on.
+        let reason = error.to_string();
+        let action = policy.on(error.kind(), &reason);
+        results.push(WalkResult::Error { reason });
+        if !carries_on(action) {
+            return results;
         }
     }
 
@@ -323,7 +342,7 @@ mod tests {
     use super::*;
     use crate::failure::DefaultPolicy;
 
-    const fn always_pass(_r: &WorkItem, _p: &()) -> Option<String> {
+    const fn always_pass(_r: &WorkItem, _p: &(), _now: u64) -> Option<String> {
         None
     }
 
@@ -478,16 +497,27 @@ mod tests {
             guard: None,
             to: Some("leased"),
             effects: &["stamp_fence", "notify_worker", "emit_envelope"],
-            trigger: None,
         }]
     }
 
-    fn claim(record_id: &str) -> Event<()> {
-        Event {
-            record_id: record_id.to_string(),
-            kind: "claim".to_string(),
-            params: (),
-        }
+    /// `queued` is claimed and `leased` is started, each with its own effect.
+    fn two_row_table() -> Vec<Transition<WorkItem>> {
+        vec![
+            Transition {
+                from: "queued",
+                event: "claim",
+                guard: None,
+                to: Some("leased"),
+                effects: &["notify_worker"],
+            },
+            Transition {
+                from: "leased",
+                event: "start",
+                guard: None,
+                to: Some("running"),
+                effects: &["stamp_fence"],
+            },
+        ]
     }
 
     fn envelope(id: &str, produced_at: u64, state: &str) -> Envelope<WorkItem> {
@@ -511,21 +541,13 @@ mod tests {
             guard: Some(Box::new(always_pass)),
             to: Some("leased"),
             effects: &["stamp_fence"],
-            trigger: None,
         }]
     }
 
-    fn claim_event() -> Event<()> {
-        Event {
-            record_id: "w1".to_string(),
-            kind: "claim".to_string(),
-            params: (),
-        }
-    }
-
     // -----------------------------------------------------------------------
-    // **`LOOM-loop`.** One pass MUST: poll upstreams, build view, call
-    // `decide()`, for each event call `walk()` and apply effects.
+    // **`LOOM-loop`.** One pass MUST: poll upstreams, and for each record
+    // take the first transition from its state whose guard passes and apply
+    // its effects.
     // -----------------------------------------------------------------------
 
     /// **`LOOM-loop`.** One pass polls the upstream, ingests the envelope, and
@@ -535,16 +557,15 @@ mod tests {
         let table = claim_table();
         let mut records = RecordSet::new();
         let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
-        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
 
         let results = run_once(
             &table,
             &mut records,
             &upstreams,
-            decide,
             &mut adapter,
             &mut DefaultPolicy,
+            &(),
             100,
         )
         .await;
@@ -559,32 +580,42 @@ mod tests {
         assert_eq!(records.get("w1").map(Stateful::state), Some("leased"));
     }
 
-    /// **`LOOM-loop`.** One pass polls upstreams and builds the view before
-    /// `decide()` runs: decide sees the ingested record.
+    /// **`LOOM-loop`.** A record ingested in a pass is tried in that same
+    /// pass, and takes one transition only: the row from its new state waits
+    /// for the next pass, so a pass always ends.
     #[tokio::test]
-    async fn looms_loop_builds_the_view_before_deciding() {
-        let table = claim_table();
+    async fn looms_loop_one_transition_for_each_record_in_a_pass() {
+        let table = two_row_table();
         let mut records = RecordSet::new();
         let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
-        let seen = std::cell::Cell::new(usize::MAX);
-        let decide = |view: &RecordSet<WorkItem>, _now: u64| {
-            seen.set(view.len());
-            Vec::new()
-        };
         let mut adapter = Recorder::default();
+
+        let first = run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            &mut adapter,
+            &mut DefaultPolicy,
+            &(),
+            100,
+        )
+        .await;
+
+        assert_eq!(first.len(), 1, "{first:?}");
+        assert_eq!(records.get("w1").map(Stateful::state), Some("leased"));
 
         run_once(
             &table,
             &mut records,
             &upstreams,
-            decide,
             &mut adapter,
             &mut DefaultPolicy,
-            100,
+            &(),
+            200,
         )
         .await;
 
-        assert_eq!(seen.get(), 1);
+        assert_eq!(records.get("w1").map(Stateful::state), Some("running"));
     }
 
     /// **`LOOM-loop`** (with **`LOOM-effects`**). Every effect of the winning
@@ -597,20 +628,18 @@ mod tests {
             guard: None,
             to: Some("leased"),
             effects: &["stamp_fence", "notify_worker", "emit_envelope"],
-            trigger: None,
         }];
         let mut records = RecordSet::new();
         let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
-        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
 
         let results = run_once(
             &table,
             &mut records,
             &upstreams,
-            decide,
             &mut adapter,
             &mut DefaultPolicy,
+            &(),
             100,
         )
         .await;
@@ -626,55 +655,178 @@ mod tests {
         );
     }
 
-    /// **`LOOM-loop`.** When `decide()` returns no events, one pass yields no
-    /// results and applies no effect.
+    /// **`LOOM-loop`.** A record with no row from its state stays where it
+    /// is: the pass yields no result for it, applies no effect, and asks the
+    /// policy nothing, because staying is not an error.
     #[tokio::test]
-    async fn looms_loop_no_events_when_decide_returns_empty() {
-        let table = claim_table();
-        let mut records = RecordSet::new();
-        let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
-        let decide = |_view: &RecordSet<WorkItem>, _now: u64| Vec::new();
-        let mut adapter = Recorder::default();
-
-        let results = run_once(
-            &table,
-            &mut records,
-            &upstreams,
-            decide,
-            &mut adapter,
-            &mut DefaultPolicy,
-            100,
-        )
-        .await;
-
-        assert!(results.is_empty());
-        assert!(adapter.applied.is_empty());
-        assert_eq!(records.get("w1").map(Stateful::state), Some("queued"));
-    }
-
-    /// **`LOOM-loop`.** A walk that errors changes nothing and applies no effect.
-    #[tokio::test]
-    async fn looms_loop_error_event_applies_no_effect() {
+    async fn looms_loop_record_with_no_row_from_its_state_stays() {
         let table = claim_table();
         let mut records = RecordSet::new();
         let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "leased")])];
-        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
+        let mut policy = Asked::answering(Action::AbortPass, Action::AbortPass);
 
         let results = run_once(
             &table,
             &mut records,
             &upstreams,
-            decide,
             &mut adapter,
-            &mut DefaultPolicy,
+            &mut policy,
+            &(),
             100,
         )
         .await;
 
-        assert!(matches!(results.as_slice(), [WalkResult::Error { .. }]));
+        assert!(results.is_empty(), "{results:?}");
+        assert!(adapter.applied.is_empty());
+        assert!(policy.failures.is_empty());
+        assert_eq!(records.get("w1").map(Stateful::state), Some("leased"));
+    }
+
+    /// **`LOOM-loop`.** A record whose only row has a guard that errors stays
+    /// where it is, however many passes run, and moves on the pass in which
+    /// the guard passes: the guard is handed the pass's `now`.
+    #[tokio::test]
+    async fn looms_loop_record_waits_until_its_guard_passes() {
+        let table: Vec<Transition<WorkItem>> = vec![Transition {
+            from: "leased",
+            event: "timeout",
+            guard: Some(Box::new(|_item: &WorkItem, _params: &(), now: u64| {
+                (now <= 300).then(|| "the lease still stands".to_string())
+            })),
+            to: Some("lost"),
+            effects: &["stamp_fence"],
+        }];
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "leased")])];
+        let mut adapter = Recorder::default();
+
+        for now in [100, 200, 300] {
+            let results = run_once(
+                &table,
+                &mut records,
+                &upstreams,
+                &mut adapter,
+                &mut DefaultPolicy,
+                &(),
+                now,
+            )
+            .await;
+
+            assert!(results.is_empty(), "{results:?}");
+        }
         assert!(adapter.applied.is_empty());
         assert_eq!(records.get("w1").map(Stateful::state), Some("leased"));
+
+        run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            &mut adapter,
+            &mut DefaultPolicy,
+            &(),
+            301,
+        )
+        .await;
+
+        assert_eq!(records.get("w1").map(Stateful::state), Some("lost"));
+    }
+
+    /// A table with two unguarded rows from `queued`: ambiguous for every
+    /// queued record.
+    fn torn_table() -> Vec<Transition<WorkItem>> {
+        vec![
+            Transition {
+                from: "queued",
+                event: "claim",
+                guard: None,
+                to: Some("leased"),
+                effects: &["stamp_fence"],
+            },
+            Transition {
+                from: "queued",
+                event: "drop",
+                guard: None,
+                to: Some("lost"),
+                effects: &["notify_worker"],
+            },
+        ]
+    }
+
+    /// **`LOOM-loop`** (with **`LOOM-failure-kinds`**). A record with more
+    /// than one open transition does not move and no effect is applied: its
+    /// result is an error naming the record, the state and the competing
+    /// transitions, and the policy is asked as for a local failure. Under
+    /// the default policy that stops the pass.
+    #[tokio::test]
+    async fn looms_loop_ambiguous_table_moves_nothing_and_is_a_local_failure() {
+        let table = torn_table();
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream::holding(vec![
+            envelope("w1", 10, "queued"),
+            envelope("w2", 20, "queued"),
+        ])];
+        let mut adapter = Recorder::default();
+        let mut policy = Asked::answering(Action::Retry, Action::AbortPass);
+
+        let results = run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            &mut adapter,
+            &mut policy,
+            &(),
+            100,
+        )
+        .await;
+
+        assert_eq!(
+            results,
+            vec![WalkResult::Error {
+                reason: "record \"w1\": ambiguous: \"queued\" has more than one transition open: \
+                         claim, drop"
+                    .to_string(),
+            }]
+        );
+        assert_eq!(policy.kinds(), vec![FailureKind::Local]);
+        assert!(adapter.applied.is_empty());
+        assert_eq!(records.get("w1").map(Stateful::state), Some("queued"));
+        assert_eq!(records.get("w2").map(Stateful::state), Some("queued"));
+    }
+
+    /// **`LOOM-failure-kinds`.** A policy answering `Retry` for an ambiguity
+    /// carries the pass on: every ambiguous record is reported, none moves.
+    #[tokio::test]
+    async fn looms_failure_kinds_retry_on_ambiguity_carries_on_with_the_pass() {
+        let table = torn_table();
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream::holding(vec![
+            envelope("w1", 10, "queued"),
+            envelope("w2", 20, "queued"),
+        ])];
+        let mut adapter = Recorder::default();
+        let mut policy = Asked::answering(Action::Retry, Action::Retry);
+
+        let results = run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            &mut adapter,
+            &mut policy,
+            &(),
+            100,
+        )
+        .await;
+
+        assert!(
+            matches!(
+                results.as_slice(),
+                [WalkResult::Error { .. }, WalkResult::Error { .. }]
+            ),
+            "{results:?}"
+        );
+        assert_eq!(policy.kinds(), vec![FailureKind::Local, FailureKind::Local]);
+        assert_eq!(records.get("w2").map(Stateful::state), Some("queued"));
     }
 
     /// **`LOOM-loop`.** A second pass polls from the cursor and does not
@@ -684,16 +836,15 @@ mod tests {
         let table = claim_table();
         let mut records = RecordSet::new();
         let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
-        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
 
         run_once(
             &table,
             &mut records,
             &upstreams,
-            decide,
             &mut adapter,
             &mut DefaultPolicy,
+            &(),
             100,
         )
         .await;
@@ -704,9 +855,9 @@ mod tests {
             &table,
             &mut records,
             &upstreams,
-            decide,
             &mut adapter,
             &mut DefaultPolicy,
+            &(),
             200,
         )
         .await;
@@ -723,7 +874,6 @@ mod tests {
         let table = claim_table();
         let mut records = RecordSet::new();
         let mut adapter = Recorder::default();
-        let decide = |_view: &RecordSet<WorkItem>, _now: u64| Vec::new();
 
         let down = vec![FakeUpstream {
             envelopes: vec![envelope("w1", 10, "queued")],
@@ -733,9 +883,9 @@ mod tests {
             &table,
             &mut records,
             &down,
-            decide,
             &mut adapter,
             &mut DefaultPolicy,
+            &(),
             100,
         )
         .await;
@@ -754,9 +904,9 @@ mod tests {
             &table,
             &mut records,
             &mixed,
-            decide,
             &mut adapter,
             &mut DefaultPolicy,
+            &(),
             200,
         )
         .await;
@@ -774,22 +924,21 @@ mod tests {
 
     /// **`LOOM-effects`.** When the second of three effects fails, the record
     /// stays in its old state, the third effect is never applied, and the
-    /// event's result is an error naming the effect.
+    /// record's result is an error naming the effect.
     #[tokio::test]
     async fn looms_effects_failed_effect_leaves_the_record_in_its_old_state() {
         let table = three_effect_table();
         let mut records = RecordSet::new();
         let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
-        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim("w1")];
         let mut adapter = FailsOn::new("notify_worker");
 
         let results = run_once(
             &table,
             &mut records,
             &upstreams,
-            decide,
             &mut adapter,
             &mut DefaultPolicy,
+            &(),
             100,
         )
         .await;
@@ -808,8 +957,8 @@ mod tests {
         );
     }
 
-    /// **`LOOM-effects`.** A failed effect stops the pass: the events after it
-    /// are not walked, so their records do not move and yield no result.
+    /// **`LOOM-effects`.** A failed effect stops the pass: the records after
+    /// it are not tried, so they do not move and yield no result.
     #[tokio::test]
     async fn looms_effects_failed_effect_stops_the_pass() {
         let table = three_effect_table();
@@ -818,16 +967,15 @@ mod tests {
             envelope("w1", 10, "queued"),
             envelope("w2", 20, "queued"),
         ])];
-        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim("w1"), claim("w2")];
         let mut adapter = FailsOn::new("notify_worker");
 
         let results = run_once(
             &table,
             &mut records,
             &upstreams,
-            decide,
             &mut adapter,
             &mut DefaultPolicy,
+            &(),
             100,
         )
         .await;
@@ -854,7 +1002,6 @@ mod tests {
             down_upstream(),
             FakeUpstream::holding(vec![envelope("w1", 10, "queued")]),
         ];
-        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim("w1")];
         let mut adapter = FailsOn::new("notify_worker");
         let mut policy = Asked::answering(Action::Retry, Action::AbortPass);
 
@@ -862,9 +1009,9 @@ mod tests {
             &table,
             &mut records,
             &upstreams,
-            decide,
             &mut adapter,
             &mut policy,
+            &(),
             100,
         )
         .await;
@@ -896,7 +1043,6 @@ mod tests {
         let table = claim_table();
         let mut records = RecordSet::new();
         let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
-        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
         let mut policy = Asked::answering(Action::AbortPass, Action::AbortPass);
 
@@ -904,9 +1050,9 @@ mod tests {
             &table,
             &mut records,
             &upstreams,
-            decide,
             &mut adapter,
             &mut policy,
+            &(),
             100,
         )
         .await;
@@ -917,7 +1063,7 @@ mod tests {
 
     /// **`LOOM-failure-kinds`.** A policy answering `AbortPass` for an
     /// upstream failure stops the pass: the upstreams after it are not polled,
-    /// `decide()` is not called, and there are no results.
+    /// no record is tried, and there are no results.
     #[tokio::test]
     async fn looms_failure_kinds_abort_pass_on_upstream_failure_stops_the_pass() {
         let table = claim_table();
@@ -926,11 +1072,6 @@ mod tests {
             down_upstream(),
             FakeUpstream::holding(vec![envelope("w1", 10, "queued")]),
         ];
-        let decided = std::cell::Cell::new(false);
-        let decide = |_view: &RecordSet<WorkItem>, _now: u64| {
-            decided.set(true);
-            vec![claim_event()]
-        };
         let mut adapter = Recorder::default();
         let mut policy = Asked::answering(Action::AbortPass, Action::AbortPass);
 
@@ -938,58 +1079,30 @@ mod tests {
             &table,
             &mut records,
             &upstreams,
-            decide,
             &mut adapter,
             &mut policy,
+            &(),
             100,
         )
         .await;
 
         assert_eq!(policy.kinds(), vec![FailureKind::Upstream]);
         assert!(results.is_empty());
-        assert!(!decided.get());
         assert!(records.is_empty());
         assert!(adapter.applied.is_empty());
     }
 
     /// **`LOOM-failure-kinds`.** A policy answering `Retry` for a failed
     /// effect leaves that record uncommitted for the next pass and carries on:
-    /// the events after it are walked.
+    /// the records after it are tried.
     #[tokio::test]
     async fn looms_failure_kinds_retry_on_effect_failure_carries_on_with_the_pass() {
-        let table: Vec<Transition<WorkItem>> = vec![
-            Transition {
-                from: "queued",
-                event: "claim",
-                guard: None,
-                to: Some("leased"),
-                effects: &["notify_worker"],
-                trigger: None,
-            },
-            Transition {
-                from: "leased",
-                event: "start",
-                guard: None,
-                to: Some("running"),
-                effects: &["stamp_fence"],
-                trigger: None,
-            },
-        ];
+        let table = two_row_table();
         let mut records = RecordSet::new();
         let upstreams = vec![FakeUpstream::holding(vec![
             envelope("w1", 10, "queued"),
             envelope("w2", 20, "leased"),
         ])];
-        let decide = |_view: &RecordSet<WorkItem>, _now: u64| {
-            vec![
-                claim("w1"),
-                Event {
-                    record_id: "w2".to_string(),
-                    kind: "start".to_string(),
-                    params: (),
-                },
-            ]
-        };
         let mut adapter = FailsOn::new("notify_worker");
         let mut policy = Asked::answering(Action::Retry, Action::Retry);
 
@@ -997,9 +1110,9 @@ mod tests {
             &table,
             &mut records,
             &upstreams,
-            decide,
             &mut adapter,
             &mut policy,
+            &(),
             100,
         )
         .await;

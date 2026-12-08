@@ -6,7 +6,7 @@
 
 use std::error::Error;
 
-use loom_core::{Guard, LoomManifest, Transition, Trigger};
+use loom_core::{Guard, LoomManifest, Transition};
 use loom_server::{
     construct::{ConstructionError, Loom, LoomParts, register_upstreams},
     domains::{ci::CI_TABLE, dev::DEV_TABLE},
@@ -20,8 +20,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 /// so it carries nothing.
 struct Ticket;
 
-/// A row from `from` on `event` to `to`, fired on every pass, with no guard
-/// and no effects.
+/// A row from `from` on `event` to `to`, with no guard and no effects.
 fn row(from: &'static str, event: &'static str, to: &'static str) -> Transition<Ticket> {
     Transition {
         from,
@@ -29,11 +28,10 @@ fn row(from: &'static str, event: &'static str, to: &'static str) -> Transition<
         guard: None,
         to: Some(to),
         effects: &[],
-        trigger: Some(Trigger::Pass),
     }
 }
 
-/// The catch-all row: it answers with an error, so it needs no trigger.
+/// The catch-all row: it answers with an error.
 fn catch_all<R>() -> Transition<R> {
     Transition {
         from: "*",
@@ -41,7 +39,6 @@ fn catch_all<R>() -> Transition<R> {
         guard: None,
         to: None,
         effects: &[],
-        trigger: None,
     }
 }
 
@@ -77,17 +74,11 @@ fn owned<R: 'static>(table: &'static [Transition<R>]) -> Vec<Transition<R>> {
         .map(|row| Transition {
             from: row.from,
             event: row.event,
-            guard: row
-                .guard
-                .as_ref()
-                .map(|guard| -> Guard<R> { Box::new(move |record, params| guard(record, params)) }),
+            guard: row.guard.as_ref().map(|guard| -> Guard<R> {
+                Box::new(move |record, params, now| guard(record, params, now))
+            }),
             to: row.to,
             effects: row.effects,
-            trigger: row.trigger.as_ref().map(|trigger| match trigger {
-                Trigger::Pass => Trigger::Pass,
-                Trigger::When(condition) => Trigger::When(*condition),
-                Trigger::Record(record_type) => Trigger::Record(record_type),
-            }),
         })
         .collect()
 }
@@ -128,13 +119,11 @@ fn looms_construct_ci_table_constructs() {
 /// only the first one found.
 #[test]
 fn looms_construct_table_faults_are_all_reported_in_row_order() -> TestResult {
-    let mut untriggered = row("queued", "claim", "leased");
-    untriggered.trigger = None;
     let mut undeclared = row("leased", "start", "running");
     undeclared.effects = &["page_owner"];
     let table = vec![
         row("", "claim", "leased"),
-        untriggered,
+        row("queued", "claim", "leased"),
         row("queued", "claim", "lost"),
         undeclared,
         catch_all(),
@@ -147,7 +136,6 @@ fn looms_construct_table_faults_are_all_reported_in_row_order() -> TestResult {
                 row: 0,
                 field: "from"
             },
-            ConstructionError::MissingTrigger { row: 1 },
             ConstructionError::DeadRow { row: 2, first: 1 },
             ConstructionError::UnknownEffect {
                 row: 3,
@@ -338,14 +326,6 @@ fn looms_construct_empty_field_is_construction() {
     assert_eq!(error.kind(), FailureKind::Construction);
 }
 
-/// **`LOOM-construct`.** A row with a target and no trigger is a construction
-/// failure.
-#[test]
-fn looms_construct_missing_trigger_is_construction() {
-    let error = ConstructionError::MissingTrigger { row: 0 };
-    assert_eq!(error.kind(), FailureKind::Construction);
-}
-
 /// **`LOOM-construct`.** A dead row is a construction failure.
 #[test]
 fn looms_construct_dead_row_is_construction() {
@@ -376,9 +356,6 @@ fn looms_construct_table_reasons_name_what_is_wrong() {
     }
     .to_string();
     assert!(empty.contains('3') && empty.contains("event"), "{empty}");
-
-    let trigger = ConstructionError::MissingTrigger { row: 4 }.to_string();
-    assert!(trigger.contains('4'), "{trigger}");
 
     let dead = ConstructionError::DeadRow { row: 5, first: 2 }.to_string();
     assert!(dead.contains('5') && dead.contains('2'), "{dead}");
@@ -430,20 +407,6 @@ fn looms_construct_empty_field_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A row that goes to a state with no trigger is
-/// refused; the catch-all row beside it, which goes nowhere, needs none.
-#[test]
-fn looms_construct_missing_trigger_is_refused() -> TestResult {
-    let mut untriggered = row("queued", "claim", "leased");
-    untriggered.trigger = None;
-
-    assert_eq!(
-        reasons(parts(vec![untriggered, catch_all()], &[]))?,
-        vec![ConstructionError::MissingTrigger { row: 0 }]
-    );
-    Ok(())
-}
-
 /// **`LOOM-construct`.** A second unguarded row with the same `from` and
 /// `event` can never match, and is refused, naming the row that wins.
 #[test]
@@ -466,7 +429,7 @@ fn looms_construct_dead_row_is_refused() -> TestResult {
 #[test]
 fn looms_construct_guarded_and_catch_all_rows_are_not_dead() {
     let mut guarded = row("queued", "claim", "lost");
-    guarded.guard = Some(Box::new(|_ticket, _params| None));
+    guarded.guard = Some(Box::new(|_ticket, _params, _now| None));
     let table = vec![
         row("queued", "claim", "leased"),
         guarded,

@@ -150,31 +150,31 @@ impl Expr {
     /// **`LOOM-guard`.** Evaluate against a record read as JSON and the time
     /// `now`. `None` is pass; `Some(message)` is the error.
     pub fn check(&self, record: &Value, now: u64) -> Option<String> {
-        flatten(self.verdict(record, Some(now)))
+        flatten(self.verdict(record, now))
     }
 
     /// Whether the expression passes for `record` at `now`: the answer a
     /// condition gives. An expression that cannot be evaluated does not hold.
     pub fn holds<R: Serialize>(&self, record: &R, now: u64) -> bool {
         match serde_json::to_value(record) {
-            Ok(json) => matches!(self.verdict(&json, Some(now)), Ok(None)),
+            Ok(json) => matches!(self.verdict(&json, now), Ok(None)),
             Err(_) => false,
         }
     }
 
     /// **`LOOM-guard`.** This expression as the guard of a transition whose
-    /// record is `R`. A guard is handed no time, so [`Expr::Now`] inside one
-    /// is an error.
+    /// record is `R`. The guard is handed the time now, so [`Expr::Now`]
+    /// inside one is that time.
     pub fn into_guard<R: Serialize + 'static, P: 'static>(self) -> Guard<R, P> {
         Box::new(
-            move |record: &R, _params: &P| match serde_json::to_value(record) {
-                Ok(json) => flatten(self.verdict(&json, None)),
+            move |record: &R, _params: &P, now: u64| match serde_json::to_value(record) {
+                Ok(json) => self.check(&json, now),
                 Err(error) => Some(format!("the record cannot be read as JSON: {error}")),
             },
         )
     }
 
-    fn verdict(&self, record: &Value, now: Option<u64>) -> Verdict {
+    fn verdict(&self, record: &Value, now: u64) -> Verdict {
         match self {
             Self::Field(_) | Self::Literal(_) | Self::Now => match self.value(record, now)? {
                 Value::Bool(true) => Ok(None),
@@ -249,16 +249,14 @@ impl Expr {
         }
     }
 
-    fn value(&self, record: &Value, now: Option<u64>) -> Result<Value, String> {
+    fn value(&self, record: &Value, now: u64) -> Result<Value, String> {
         match self {
             Self::Field(name) => record
                 .get(name)
                 .cloned()
                 .ok_or_else(|| format!("the record has no field `{name}`")),
             Self::Literal(value) => Ok(value.clone()),
-            Self::Now => now
-                .map(Value::from)
-                .ok_or_else(|| "a guard is not handed the time now".to_string()),
+            Self::Now => Ok(Value::from(now)),
             _ => Err("a condition was used where a value is needed".to_string()),
         }
     }

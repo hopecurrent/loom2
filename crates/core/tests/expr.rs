@@ -315,27 +315,38 @@ fn looms_guard_expr_becomes_a_guard() {
     let guard: Guard<Value> =
         Expr::subset(Expr::field("red"), Expr::field("green"), "still red").into_guard();
 
-    assert_eq!(guard(&record(), &()), Some("still red: signup".to_string()));
-    assert_eq!(guard(&json!({"red": [], "green": []}), &()), None);
     assert_eq!(
-        guard(&json!({}), &()),
+        guard(&record(), &(), 0),
+        Some("still red: signup".to_string())
+    );
+    assert_eq!(guard(&json!({"red": [], "green": []}), &(), 0), None);
+    assert_eq!(
+        guard(&json!({}), &(), 0),
         Some("the record has no field `green`".to_string())
     );
 }
 
-/// **`LOOM-guard`.** A guard is handed no time, so one that asks for the time
-/// now is an error; so is a record that has no JSON form.
+/// **`LOOM-guard`.** A guard is handed the time now, so an expression that
+/// asks for it works inside one: the same record passes or errors as the
+/// time it is handed says.
 #[test]
-fn looms_guard_expr_guard_has_no_clock_and_needs_json() {
-    let timed: Guard<Value> = Expr::compare(Op::Gt, Expr::Now, Expr::field("fence")).into_guard();
-    assert_eq!(
-        timed(&record(), &()),
-        Some("a guard is not handed the time now".to_string())
-    );
+fn looms_guard_expr_guard_is_handed_the_time() {
+    let expired: Guard<Value> = Expr::compare(Op::Gt, Expr::Now, Expr::field("fence")).into_guard();
+    let leased = json!({"fence": 100});
 
+    assert_eq!(
+        expired(&leased, &(), 100),
+        Some("expected now > `fence`, got 100 and 100".to_string())
+    );
+    assert_eq!(expired(&leased, &(), 101), None);
+}
+
+/// **`LOOM-guard`.** A record that has no JSON form is an error.
+#[test]
+fn looms_guard_expr_guard_needs_json() {
     let unreadable: Guard<Unreadable> = Expr::literal(true).into_guard();
     assert_eq!(
-        unreadable(&Unreadable, &()),
+        unreadable(&Unreadable, &(), 0),
         Some("the record cannot be read as JSON: no JSON form".to_string())
     );
 }

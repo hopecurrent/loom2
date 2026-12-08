@@ -7,6 +7,7 @@
 use std::{
     fmt::{self, Display},
     sync::{Arc, LockResult, Mutex, MutexGuard},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use axum::{
@@ -20,6 +21,18 @@ use loom_core::{Envelope, LoomManifest, Stateful, Transition, WalkResult, walk};
 use serde::{Deserialize, Serialize};
 
 use crate::failure::StoreError;
+
+/// The time now, in Unix milliseconds: what a submit hands its gate's guards.
+///
+/// A clock set before 1970 reads as zero, and one past the range of `u64`
+/// as its largest value.
+pub(crate) fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
+}
 
 /// Where a loom serves its manifest (`LOOM-http-manifest`).
 pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
@@ -85,7 +98,6 @@ const ALLOW_ALL: &[Transition<EnvelopeView>] = &[Transition {
     guard: None,
     to: Some("stored"),
     effects: &[],
-    trigger: None,
 }];
 
 /// An empty in-memory record store that gates nothing.
@@ -188,7 +200,7 @@ impl Records for Store {
     ) -> Result<(), SubmitError> {
         let view = EnvelopeView(envelope);
 
-        match walk(table, &view, &view.0.envelope_type, &()) {
+        match walk(table, &view, &view.0.envelope_type, &(), unix_ms()) {
             WalkResult::Allowed { .. } => {}
             WalkResult::Error { reason } => return Err(SubmitError::Gate { message: reason }),
         }
@@ -353,12 +365,12 @@ mod tests {
     }
 
     /// A table that admits every envelope.
-    fn pass(_view: &EnvelopeView, _params: &()) -> Option<String> {
+    fn pass(_view: &EnvelopeView, _params: &(), _now: u64) -> Option<String> {
         None
     }
 
     /// A table that errors on every envelope.
-    fn error(_view: &EnvelopeView, _params: &()) -> Option<String> {
+    fn error(_view: &EnvelopeView, _params: &(), _now: u64) -> Option<String> {
         Some("tests are red".to_string())
     }
 
@@ -371,7 +383,6 @@ mod tests {
                 guard: Some(guard),
                 to: Some("stored"),
                 effects: &[],
-                trigger: None,
             }]
             .into_boxed_slice(),
         )
@@ -386,7 +397,6 @@ mod tests {
                 guard: None,
                 to: Some("leased"),
                 effects: &[],
-                trigger: None,
             }]
             .into_boxed_slice(),
         )
