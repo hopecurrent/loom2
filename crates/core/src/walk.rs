@@ -12,16 +12,16 @@ use crate::types::{Stateful, Step, Transition, WalkResult};
 /// `None` passes, `Some(reason)` errors. The guard is handed `now`; `walk()`
 /// reads no clock of its own. A row with no target state errors.
 /// If no row matches, the result is an error with a descriptive reason.
-pub fn walk<R: Stateful, P>(
-    table: &[Transition<R, P>],
+pub fn walk<R: Stateful, P, S: AsRef<str>>(
+    table: &[Transition<R, P, S>],
     record: &R,
     event: &str,
     params: &P,
     now: u64,
 ) -> WalkResult {
     for row in table {
-        let from_matches = row.from == "*" || row.from == record.state();
-        let event_matches = row.event == "*" || row.event == event;
+        let from_matches = row.from.as_ref() == "*" || row.from.as_ref() == record.state();
+        let event_matches = row.event.as_ref() == "*" || row.event.as_ref() == event;
 
         if !from_matches || !event_matches {
             continue;
@@ -33,9 +33,9 @@ pub fn walk<R: Stateful, P>(
             return WalkResult::Error { reason };
         }
 
-        return match row.to {
+        return match &row.to {
             Some(new_state) => WalkResult::Allowed {
-                new_state: new_state.to_string(),
+                new_state: new_state.as_ref().to_string(),
                 effects: row.effects.iter().map(|e| e.to_string()).collect(),
             },
             None => WalkResult::Error {
@@ -74,10 +74,15 @@ pub fn walk<R: Stateful, P>(
 /// tried: they answer a named event in `walk()`, and `step()` is given none.
 /// At most one transition is returned, so a pass that calls this once for
 /// each record always ends.
-pub fn step<R: Stateful, P>(table: &[Transition<R, P>], record: &R, params: &P, now: u64) -> Step {
+pub fn step<R: Stateful, P, S: AsRef<str>>(
+    table: &[Transition<R, P, S>],
+    record: &R,
+    params: &P,
+    now: u64,
+) -> Step {
     let mut open = table.iter().filter(|row| {
         row.to.is_some()
-            && row.from == record.state()
+            && row.from.as_ref() == record.state()
             && row
                 .guard
                 .as_ref()
@@ -87,17 +92,17 @@ pub fn step<R: Stateful, P>(table: &[Transition<R, P>], record: &R, params: &P, 
     let Some(first) = open.next() else {
         return Step::Stays;
     };
-    let rest: Vec<&'static str> = open.map(|row| row.event).collect();
+    let rest: Vec<String> = open.map(|row| row.event.as_ref().to_string()).collect();
 
-    match (first.to, rest.is_empty()) {
+    match (&first.to, rest.is_empty()) {
         (Some(new_state), true) => Step::Moved {
-            event: first.event,
-            new_state: new_state.to_string(),
+            event: first.event.as_ref().to_string(),
+            new_state: new_state.as_ref().to_string(),
             effects: first.effects.iter().map(|e| e.to_string()).collect(),
         },
         _ => {
             let mut events = rest;
-            events.push(first.event);
+            events.push(first.event.as_ref().to_string());
             events.sort_unstable();
             Step::Ambiguous {
                 state: record.state().to_string(),
