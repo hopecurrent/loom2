@@ -5,6 +5,42 @@ use serde::{Deserialize, Serialize};
 /// A guard is a pure predicate. Returns `None` to pass; `Some(reason)` to error.
 pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P) -> Option<String> + Send + Sync>;
 
+/// A condition is a pure predicate over a record and the time now, in Unix
+/// milliseconds. It answers whether a trigger holds; it gives no reason.
+pub type Condition<R> = fn(&R, u64) -> bool;
+
+/// What fires a transition. Decision 0003: every transition says which.
+pub enum Trigger<R> {
+    /// Every loop pass.
+    Pass,
+    /// A loop pass in which the condition holds.
+    When(Condition<R>),
+    /// A record of the named type arriving.
+    Record(&'static str),
+}
+
+impl<R> Trigger<R> {
+    /// Whether a loop pass at `now` fires this trigger for `record`.
+    ///
+    /// A [`Trigger::Record`] never holds on a pass alone: only an arriving
+    /// record fires it.
+    pub fn holds(&self, record: &R, now: u64) -> bool {
+        match self {
+            Self::Pass => true,
+            Self::When(condition) => condition(record, now),
+            Self::Record(_) => false,
+        }
+    }
+
+    /// The record type whose arrival fires this trigger, if it has one.
+    pub fn record_type(&self) -> Option<&'static str> {
+        match self {
+            Self::Record(record_type) => Some(record_type),
+            Self::Pass | Self::When(_) => None,
+        }
+    }
+}
+
 /// One row in a DFA table. Scanned in array order; first match wins.
 pub struct Transition<R, P = ()> {
     /// State name this row matches, or `"*"` for catch-all.
@@ -17,6 +53,9 @@ pub struct Transition<R, P = ()> {
     pub to: Option<&'static str>,
     /// Effect names the adapter must handle after a successful transition.
     pub effects: &'static [&'static str],
+    /// What fires this row. `None` only on a row nothing fires by itself:
+    /// the catch-all, or a table that is only ever walked by a named event.
+    pub trigger: Option<Trigger<R>>,
 }
 
 /// Result of `walk()` for one (record, event) pair.
@@ -99,6 +138,44 @@ pub trait Stateful {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Lease {
+        expires: u64,
+    }
+
+    fn expired(lease: &Lease, now: u64) -> bool {
+        now > lease.expires
+    }
+
+    /// **`LOOM-loop`.** A pass trigger holds on every pass.
+    #[test]
+    fn looms_loop_pass_trigger_always_holds() {
+        let trigger: Trigger<Lease> = Trigger::Pass;
+
+        assert!(trigger.holds(&Lease { expires: 0 }, 0));
+        assert_eq!(trigger.record_type(), None);
+    }
+
+    /// **`LOOM-loop`.** A condition trigger holds only while its condition does.
+    #[test]
+    fn looms_loop_condition_trigger_follows_its_condition() {
+        let trigger = Trigger::When(expired);
+        let lease = Lease { expires: 100 };
+
+        assert!(!trigger.holds(&lease, 100));
+        assert!(trigger.holds(&lease, 101));
+        assert_eq!(trigger.record_type(), None);
+    }
+
+    /// **`LOOM-loop`.** A record trigger never holds on a pass alone, and
+    /// names the record type that fires it.
+    #[test]
+    fn looms_loop_record_trigger_waits_for_its_record() {
+        let trigger: Trigger<Lease> = Trigger::Record("work-result");
+
+        assert!(!trigger.holds(&Lease { expires: 0 }, u64::MAX));
+        assert_eq!(trigger.record_type(), Some("work-result"));
+    }
 
     // -----------------------------------------------------------------------
     // **`LOOM-envelope-fields`.** Every envelope MUST carry: id, type,
