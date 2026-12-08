@@ -1,7 +1,7 @@
 {
   "loom": "dev",
   "gate": "tests green, allowed paths only",
-  "enters_at": "queued",
+  "entries": ["queued", "returned", "admitted", "rejected"],
   "states": {
     "queued": [
       { "when": { "arrived": "work-result" }, "go": "answered" },
@@ -38,11 +38,6 @@
     "admitted": [],
     "rejected": []
   },
-  "enters": [
-    { "from": "runner", "as": "work-result", "at": "returned" },
-    { "from": "ci", "as": "admission", "at": "admitted" },
-    { "from": "ci", "as": "rejection", "at": "rejected" }
-  ],
   "consumes": ["work-item", "work-result", "admission", "rejection"],
   "produces": [
     {

@@ -11,6 +11,7 @@ mod support;
 use std::error::Error;
 use std::time::Duration;
 
+use loom_server::construct::Binding;
 use loom_server::domains;
 use loom_server::weave::{HostConfig, RunningLoom};
 use loom_worker::host::{Alarm, Config, Host};
@@ -31,13 +32,19 @@ fn definition(name: &str) -> String {
     )
 }
 
-/// The native host serving the definition `name` on a free local port.
+/// **`LOOM-entry`.** What both hosts are told of the dev loom's posted
+/// records, as a Worker's `SOURCES` writes it.
+const POSTED: &str = r#"{ "posted": { "work-item": "queued" } }"#;
+
+/// The native host serving the definition `name` on a free local port,
+/// told what [`POSTED`] says.
 async fn native(name: &str) -> std::io::Result<RunningLoom> {
     let config = HostConfig {
         poll: Duration::from_millis(20),
         ..HostConfig::default()
     };
-    domains::start_at(&definition(name), ("127.0.0.1", 0), None, &[], config).await
+    let posted = [Binding::posted("work-item", "queued")];
+    domains::start_at(&definition(name), ("127.0.0.1", 0), None, &posted, config).await
 }
 
 /// The time now, in Unix milliseconds.
@@ -221,7 +228,7 @@ const ASKED: [Asked; 27] = [
 async fn looms_host_worker_answers_as_the_native_host_does() -> TestResult {
     let native = native("dev").await?;
     let client = reqwest::Client::new();
-    let config = Config::read("dev", native.base_url(), "", "")?;
+    let config = Config::read("dev", native.base_url(), POSTED, "")?;
     let mut worker = Host::start(&config, Sqlite::new()?)?;
 
     for (number, asked) in ASKED.iter().enumerate() {
@@ -278,12 +285,12 @@ async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
         .await?;
     assert_eq!(posted.status().as_u16(), 201);
 
-    let config = Config::read("runner", "https://runner.test", dev.base_url(), "1s")?;
+    let sources = json!({ "upstreams": { dev.base_url(): { "lease": "queued" } } });
+    let config = Config::read("runner", "https://runner.test", &sources.to_string(), "1s")?;
     let mut runner = Host::start(&config, Sqlite::new()?)?;
     let fetch = Client(client);
-    let consumes = runner.consumes().to_vec();
 
-    let polled = upstream::poll(&fetch, &consumes, runner.polls()).await;
+    let polled = upstream::poll(&fetch, runner.polls()).await;
     let alarm = runner.alarm(polled, now());
 
     let (leases, _) = runner.fetch(&Request::get("/records/lease"), now());
@@ -296,12 +303,12 @@ async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
     assert!(matches!(alarm, Alarm::At(_)));
 
     // The same lease polled again is the same record.
-    let polled = upstream::poll(&fetch, &consumes, runner.polls()).await;
+    let polled = upstream::poll(&fetch, runner.polls()).await;
     assert!(polled[0].arrivals.is_empty());
 
     // A loom that has stopped is one that cannot be asked.
     dev.shutdown().await;
-    let polled = upstream::poll(&fetch, &consumes, runner.polls()).await;
+    let polled = upstream::poll(&fetch, runner.polls()).await;
     assert!(polled[0].arrivals.is_empty());
     Ok(())
 }

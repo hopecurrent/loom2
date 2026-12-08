@@ -1,6 +1,9 @@
 //! **`LOOM-entry`.** An arriving record is held as a record of its own and
-//! placed in its entry state, chosen by the upstream that sent it and its
-//! type. What its sender wrote as its state is not read. A record that names
+//! placed in its entry state: the one the host binds its source and its
+//! type to. The definition names the entry states and no upstream, and there
+//! is no default: a record from a source and of a type bound to nothing is
+//! refused. What its sender wrote as its state, or as its sender, is not
+//! read. A record that names
 //! a held one is shown to it as an input (`LOOM-input`), and nothing is
 //! copied from one to the other.
 //!
@@ -13,7 +16,7 @@ use std::error::Error;
 
 use loom_core::Envelope;
 use loom_engine::{Answer, Arrival, Engine, Held, MemoryStore, Store, place, step_record};
-use loom_server::construct::{EntryState, Loom, LoomParts};
+use loom_server::construct::{Binding, Loom, LoomParts, Source};
 use loom_server::domains::dev::{self, WorkItem};
 use loom_server::failure::FailureKind;
 use serde_json::{Value, json};
@@ -41,14 +44,45 @@ fn envelope(
     }
 }
 
-/// The dev loom. Every time in this file is well inside a lease.
+/// The address of the runner loom, an upstream of the dev loom here.
+const RUNNER: &str = "http://runner.test";
+
+/// The address of the ci loom, the other upstream.
+const CI: &str = "http://ci.test";
+
+/// The dev loom, as a host that polls a runner and a ci loom binds it: a
+/// posted `work-item` is placed in `queued`, the runner's `work-result` in
+/// `returned`, and the ci loom's `admission` and `rejection` in `admitted`
+/// and `rejected`. Every time in this file is well inside a lease.
 fn dev_loom() -> Result<Loom<Value>, String> {
     let mut parts: LoomParts<Value> = dev::definition(dev::LEASE)
         .parts()
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::entry-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
+    parts.upstreams = vec![RUNNER.to_string(), CI.to_string()];
+    parts.bindings = vec![
+        Binding::posted("work-item", "queued"),
+        Binding::upstream(RUNNER, "work-result", "returned"),
+        Binding::upstream(CI, "admission", "admitted"),
+        Binding::upstream(CI, "rejection", "rejected"),
+    ];
     Loom::new(parts).map_err(|errors| format!("{errors:?}"))
+}
+
+/// The record `arrival` is, placed where `loom` binds its source and type.
+fn placed(
+    loom: &Loom<Value>,
+    arrival: &Arrival,
+    names: Option<&str>,
+    now: u64,
+) -> Result<Held<Value>, Box<dyn Error>> {
+    let record_type = &arrival.envelope.envelope_type;
+    let state = loom
+        .defined()
+        .entry_state(&arrival.source, record_type)
+        .ok_or("no entry state is bound")?;
+    Ok(place(&arrival.envelope, state, names, now)?)
 }
 
 /// The work item `wi-1` in `state`.
@@ -68,7 +102,7 @@ fn item(state: &str) -> Result<Value, serde_json::Error> {
 fn leased() -> Result<Dev, Box<dyn Error>> {
     let mut dev = Engine::new(dev_loom()?, MemoryStore::new());
     let sent = envelope("wi-1", "work-item", "inbox", 1_000, &[], item("queued")?);
-    let stepped = dev.step(&[Arrival::polled(sent, "inbox")], 1_000)?;
+    let stepped = dev.step(&[Arrival::handed(sent)], 1_000)?;
     assert_eq!(stepped.produced.len(), 1);
     assert_eq!(stepped.produced[0].id, "wi-1::lease");
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
@@ -121,9 +155,9 @@ fn state_of(dev: &Dev, id: &str) -> Option<String> {
 #[test]
 fn looms_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> TestResult {
     let loom = dev_loom()?;
-    let result = Arrival::handed(work_result(2_000));
+    let result = Arrival::polled(work_result(2_000), RUNNER);
 
-    let placed = place(&loom.defined(), &result, Some("wi-1"), 2_500)?;
+    let placed = placed(&loom, &result, Some("wi-1"), 2_500)?;
 
     assert_eq!(placed.id(), "wi-1::result");
     assert_eq!(placed.names.as_deref(), Some("wi-1"));
@@ -142,8 +176,8 @@ fn looms_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> Te
 #[test]
 fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
     let loom = dev_loom()?;
-    let result = Arrival::handed(work_result(2_000));
-    let placed = place(&loom.defined(), &result, Some("wi-1"), 2_500)?;
+    let result = Arrival::polled(work_result(2_000), RUNNER);
+    let placed = placed(&loom, &result, Some("wi-1"), 2_500)?;
 
     let stepped = step_record(&loom.defined(), placed, None, 3_000);
 
@@ -163,8 +197,8 @@ fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
 fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult {
     let mut dev = leased()?;
     let twice = [
-        Arrival::polled(work_result(2_000), "runner"),
-        Arrival::polled(work_result(2_000), "runner"),
+        Arrival::polled(work_result(2_000), RUNNER),
+        Arrival::polled(work_result(2_000), RUNNER),
     ];
 
     let first = dev.step(&twice, 3_000)?;
@@ -185,31 +219,70 @@ fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult
     Ok(())
 }
 
-/// **`LOOM-entry`.** A record from an upstream the definition maps nowhere
-/// is a new record in the default entry state, whatever state its sender
-/// wrote: a work item sent as `done` is placed in `queued`.
+/// **`LOOM-entry`.** A record is placed in the entry state bound for its
+/// source and type, whatever state its sender wrote: a work item sent as
+/// `done` is placed in `queued`.
 #[test]
-fn looms_entry_record_from_an_unmapped_upstream_is_placed_in_the_default_state() -> TestResult {
+fn looms_entry_record_is_placed_in_its_entry_state_whatever_its_sender_wrote() -> TestResult {
     let loom = dev_loom()?;
     let mut sent = WorkItem::new("wi-new", "fix", Vec::new(), Vec::new());
     sent.state = "done".to_string();
-    let arriving = Arrival::polled(
-        envelope(
-            "wi-new",
-            "work-item",
-            "inbox::desk",
-            1_000,
-            &[],
-            serde_json::to_value(sent)?,
-        ),
-        "inbox",
-    );
+    let arriving = Arrival::handed(envelope(
+        "wi-new",
+        "work-item",
+        "inbox::desk",
+        1_000,
+        &[],
+        serde_json::to_value(sent)?,
+    ));
 
-    let placed = place(&loom.defined(), &arriving, None, 1_500)?;
+    let placed = placed(&loom, &arriving, None, 1_500)?;
 
     assert_eq!(placed.id(), "wi-new");
     assert_eq!(placed.names, None);
     assert_eq!(placed.record()["state"], "queued");
+    Ok(())
+}
+
+/// **`LOOM-entry`.** There is no default entry state. A record from a source
+/// and of a type the host binds to nothing is refused when it arrives, with
+/// a reason that names both, and nothing is held for it: a `work-result`
+/// that is posted, a `work-item` from the runner, an `admission` from the
+/// runner, and anything a leaf answers. None costs the step the record
+/// beside it.
+#[test]
+fn looms_entry_record_from_an_unbound_source_and_type_is_refused_with_a_reason() -> TestResult {
+    let mut dev = leased()?;
+    let item = envelope("wi-2", "work-item", "inbox", 1_000, &[], item("queued")?);
+    let arrivals = [
+        Arrival::handed(work_result(2_000)),
+        Arrival::polled(item.clone(), RUNNER),
+        Arrival::polled(ci_answer("admission", 2_000), RUNNER),
+        Arrival::answered(work_result(2_000), "work"),
+        Arrival::polled(work_result(2_000), "http://elsewhere.test"),
+        Arrival::handed(item),
+    ];
+
+    let stepped = dev.step(&arrivals, 3_000)?;
+
+    let refused = |record_type: &str, source: &str| Answer::Refused {
+        reason: format!("no entry state is bound for {record_type:?} records from {source}"),
+    };
+    assert_eq!(
+        stepped.answers,
+        [
+            refused("work-result", "posted"),
+            refused("work-item", "upstream \"http://runner.test\""),
+            refused("admission", "upstream \"http://runner.test\""),
+            refused("work-result", "leaf \"work\""),
+            refused("work-result", "upstream \"http://elsewhere.test\""),
+            Answer::Accepted,
+        ]
+    );
+    assert_eq!(dev.store().len(), 2);
+    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
+    assert_eq!(state_of(&dev, "wi-2").as_deref(), Some("leased"));
+    assert!(dev.store().get("wi-1::result").is_none());
     Ok(())
 }
 
@@ -227,64 +300,60 @@ fn looms_entry_record_sent_with_no_state_is_placed() -> TestResult {
         json!({ "id": "wi-bare", "kind": "fix", "red_tests": [], "allowed_paths": [] }),
     ));
 
-    let placed = place(&loom.defined(), &arriving, None, 1_500)?;
+    let placed = placed(&loom, &arriving, None, 1_500)?;
 
     assert_eq!(placed.record()["state"], "queued");
     Ok(())
 }
 
-/// **`LOOM-entry`.** The entry state is the one for the upstream and the
-/// record type, else the one for the upstream, else the default, whatever
-/// order the entries are written in.
+/// **`LOOM-entry`.** The dev definition names its entry states and no
+/// upstream; the loom keeps what its host bound. Where an envelope arrived
+/// from chooses its entry state, with its type: what the envelope says of
+/// its sender is not read, so a `work-result` that says it is the runner's
+/// and was not polled from the runner is not placed.
 #[test]
-fn looms_entry_state_is_chosen_by_upstream_and_type_then_upstream_then_default() {
-    let entry = |upstream: &str, record_type: Option<&str>, state: &str| EntryState {
-        upstream: upstream.to_string(),
-        record_type: record_type.map(str::to_string),
-        state: state.to_string(),
-    };
-    let entries = [
-        entry("ci", None, "answered"),
-        entry("ci", Some("admission"), "admitted"),
-        entry("runner", None, "returned"),
-    ];
-    let table: [loom_core::Transition<Value>; 0] = [];
-    let loom = loom_engine::Defined::new(&table, "queued").entering(&entries);
-
-    assert_eq!(loom.entry_state("ci", "admission"), "admitted");
-    assert_eq!(loom.entry_state("ci", "rejection"), "answered");
-    assert_eq!(loom.entry_state("runner", "work-result"), "returned");
-    assert_eq!(loom.entry_state("runner", "admission"), "returned");
-    assert_eq!(loom.entry_state("inbox", "admission"), "queued");
-}
-
-/// **`LOOM-entry`.** The upstream an envelope was polled from chooses its
-/// entry state. Only an envelope handed in with no upstream known is placed
-/// by the name in its `producedBy`, read up to the first `::`.
-#[test]
-fn looms_entry_known_upstream_decides_and_produced_by_only_when_none_is_known() -> TestResult {
+fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
     let loom = dev_loom()?;
+    assert_eq!(
+        loom.entries(),
+        ["queued", "returned", "admitted", "rejected"]
+    );
+    let runner = Source::upstream(RUNNER);
+    assert_eq!(
+        loom.bound_types(&runner).collect::<Vec<_>>(),
+        ["work-result"]
+    );
+    assert_eq!(
+        loom.bound_types(&Source::upstream(CI)).collect::<Vec<_>>(),
+        ["admission", "rejection"]
+    );
+
     let result = work_result(1_000).record;
-    let placed_in = |upstream: Option<&str>, produced_by: &str| {
-        let arriving = Arrival {
-            envelope: envelope(
-                "wr-2",
-                "work-result",
-                produced_by,
-                1_000,
-                &[],
-                result.clone(),
-            ),
-            upstream: upstream.map(str::to_string),
-        };
-        place(&loom.defined(), &arriving, None, 1_500).map(|held| held.record()["state"].clone())
+    let from = |produced_by: &str| {
+        envelope(
+            "wr-2",
+            "work-result",
+            produced_by,
+            1_000,
+            &[],
+            result.clone(),
+        )
+    };
+    let placed_in = |arrival: Arrival| {
+        placed(&loom, &arrival, None, 1_500).map(|held| held.record()["state"].clone())
     };
 
-    assert_eq!(placed_in(None, "runner")?, "returned");
-    assert_eq!(placed_in(None, "runner::host-7")?, "returned");
-    assert_eq!(placed_in(None, "runner-up::host-7")?, "queued");
-    assert_eq!(placed_in(Some("inbox"), "runner::host-7")?, "queued");
-    assert_eq!(placed_in(Some("runner"), "inbox")?, "returned");
+    assert_eq!(
+        placed_in(Arrival::polled(from("inbox"), RUNNER))?,
+        "returned"
+    );
+    assert_eq!(
+        placed_in(Arrival::polled(from(CI), "http://runner.test/"))?,
+        "returned"
+    );
+    assert!(placed_in(Arrival::handed(from(RUNNER))).is_err());
+    assert!(placed_in(Arrival::handed(from("runner::http://runner.test"))).is_err());
+    assert!(placed_in(Arrival::polled(from(RUNNER), CI)).is_err());
     Ok(())
 }
 
@@ -292,7 +361,7 @@ fn looms_entry_known_upstream_decides_and_produced_by_only_when_none_is_known() 
 /// it as the candidate, with the candidate envelope produced.
 fn with_a_candidate() -> Result<Dev, Box<dyn Error>> {
     let mut dev = leased()?;
-    let stepped = dev.step(&[Arrival::polled(work_result(2_000), "runner")], 3_000)?;
+    let stepped = dev.step(&[Arrival::polled(work_result(2_000), RUNNER)], 3_000)?;
     assert_eq!(stepped.produced.len(), 1);
     assert_eq!(stepped.produced[0].id, "wi-1::result::candidate");
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("answered"));
@@ -320,7 +389,7 @@ fn looms_input_each_hop_from_a_reply_to_its_work_item_is_one_lookup() -> TestRes
     assert_eq!(names(&dev, &result)?.as_deref(), Some("wi-1"));
 
     // The result is held as its own record, and keeps the name.
-    let stepped = dev.step(&[Arrival::polled(result, "runner")], 3_000)?;
+    let stepped = dev.step(&[Arrival::polled(result, RUNNER)], 3_000)?;
     let held = dev.store().get("wi-1::result").ok_or("no result held")?;
     assert_eq!(held.names.as_deref(), Some("wi-1"));
 
@@ -355,7 +424,7 @@ fn looms_input_admission_naming_a_candidate_ends_the_work_item() -> TestResult {
         .record()
         .clone();
 
-    let admission = Arrival::polled(ci_answer("admission", 4_000), "ci");
+    let admission = Arrival::polled(ci_answer("admission", 4_000), CI);
     let stepped = dev.step(&[admission], 5_000)?;
 
     assert_eq!(stepped.answers, [Answer::Accepted]);
@@ -384,17 +453,14 @@ fn looms_input_admission_naming_a_candidate_ends_the_work_item() -> TestResult {
 #[test]
 fn looms_input_late_reply_to_a_done_work_item_leaves_it_done() -> TestResult {
     let mut dev = with_a_candidate()?;
-    dev.step(
-        &[Arrival::polled(ci_answer("admission", 4_000), "ci")],
-        5_000,
-    )?;
+    dev.step(&[Arrival::polled(ci_answer("admission", 4_000), CI)], 5_000)?;
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("done"));
     let done = dev.store().get("wi-1").cloned();
 
     let mut late = work_result(6_000);
     late.id = "wi-1::result-again".to_string();
-    let stepped = dev.step(&[Arrival::polled(late, "runner")], 7_000)?;
-    let later = Arrival::polled(ci_answer("rejection", 8_000), "ci");
+    let stepped = dev.step(&[Arrival::polled(late, RUNNER)], 7_000)?;
+    let later = Arrival::polled(ci_answer("rejection", 8_000), CI);
     dev.step(&[later], 9_000)?;
 
     assert_eq!(stepped.answers, [Answer::Accepted]);
@@ -417,7 +483,7 @@ fn looms_input_late_reply_to_a_done_work_item_leaves_it_done() -> TestResult {
 fn looms_input_rejection_naming_a_candidate_sends_the_work_item_back_to_the_queue() -> TestResult {
     let mut dev = with_a_candidate()?;
 
-    let rejection = Arrival::polled(ci_answer("rejection", 4_000), "ci");
+    let rejection = Arrival::polled(ci_answer("rejection", 4_000), CI);
     let stepped = dev.step(&[rejection], 5_000)?;
 
     assert_eq!(
@@ -443,8 +509,7 @@ fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
     let mut dev = leased()?;
     let not_an_object = envelope("odd-1", "work-item", "inbox", 1_000, &[], json!(7));
 
-    let arrival = Arrival::handed(not_an_object.clone());
-    let Err(error) = place(&dev.loom().defined(), &arrival, None, 1_500) else {
+    let Err(error) = place::<Value>(&not_an_object, "queued", None, 1_500) else {
         return Err("a record that is not an object was read".into());
     };
     assert_eq!(error.kind(), FailureKind::Input);

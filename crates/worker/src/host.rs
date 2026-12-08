@@ -11,6 +11,13 @@
 //! - **A record arrives.** [`Host::fetch`] given a `POST /records` calls
 //!   `step` with the envelope, at the time now, and answers with the step's
 //!   answer, as the native host does.
+//!
+//! **`LOOM-entry`.** The definition names its entry states and no upstream.
+//! What the host is told binds each source and record type to one of them
+//! ([`Config::bindings`]): what is posted, and what each upstream hands
+//! over. There is no default: a record from a source and of a type bound to
+//! nothing is refused, and an upstream is asked for the types bound for it
+//! and no other.
 //! - **The alarm fires.** The Worker polls each upstream ([`Host::polls`],
 //!   [`crate::upstream::poll`]) and [`Host::alarm`] calls `step` with what
 //!   arrived, which may be nothing: that is a timer.
@@ -28,13 +35,14 @@
 //! is kept in the store, where an answer to it would find its record, and
 //! is not served. See [`Host::carry_out`] for where a leaf will go.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use loom_core::{Envelope, LoomManifest};
-use loom_engine::construct::Loom;
+use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
 use loom_engine::define::{Definition, read_duration};
 use loom_engine::serve::{self, Reply};
 use loom_engine::{Arrival, Engine, Store};
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::http::{Request, Response, Route, route};
@@ -71,25 +79,68 @@ pub struct Config {
     pub definition: String,
     /// The address the loom is reached at, with no trailing slash.
     pub endpoint: String,
-    /// The address of each upstream.
-    pub upstreams: Vec<String>,
+    /// **`LOOM-entry`.** The entry state of each record type that may be
+    /// posted, and of each type each upstream is asked for.
+    pub bindings: Vec<Binding>,
     /// How long between two polls of each upstream, in milliseconds.
     pub poll_ms: u64,
+}
+
+/// Where a loom's records come from, as a Worker's `SOURCES` variable
+/// writes it: the same two keys a native host document has.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sources {
+    /// The entry state of each record type that may be posted.
+    #[serde(default)]
+    posted: BTreeMap<String, String>,
+    /// For each upstream, by its address, the entry state of each record
+    /// type it is asked for.
+    #[serde(default)]
+    upstreams: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl Sources {
+    /// The bindings these write: what is posted, then each upstream.
+    fn bindings(self) -> Vec<Binding> {
+        let mut bindings: Vec<Binding> = self
+            .posted
+            .into_iter()
+            .map(|(record_type, state)| Binding::posted(record_type, state))
+            .collect();
+        for (address, bound) in self.upstreams {
+            for (record_type, state) in bound {
+                bindings.push(Binding::upstream(&address, record_type, state));
+            }
+        }
+        bindings
+    }
 }
 
 impl Config {
     /// What a Worker's variables say.
     ///
     /// `loom` names a definition built in (`dev`, `ci`, `runner`).
-    /// `endpoint` is the address the Worker is reached at. `upstreams` is
-    /// the address of each upstream, with spaces or commas between, and may
-    /// be empty. `poll` is a length of time as a definition writes one
+    /// `endpoint` is the address the Worker is reached at. `sources` binds
+    /// each source and record type to an entry state, as JSON:
+    ///
+    /// ```json
+    /// {
+    ///   "posted": { "work-item": "queued" },
+    ///   "upstreams": {
+    ///     "https://runner.example": { "work-result": "returned" }
+    ///   }
+    /// }
+    /// ```
+    ///
+    /// Empty, it binds nothing: every record is refused and no upstream is
+    /// polled. `poll` is a length of time as a definition writes one
     /// (`10s`, `1m`); empty is [`DEFAULT_POLL_MS`].
     ///
     /// # Errors
     ///
     /// Which variable is wrong, and how.
-    pub fn read(loom: &str, endpoint: &str, upstreams: &str, poll: &str) -> Result<Self, String> {
+    pub fn read(loom: &str, endpoint: &str, sources: &str, poll: &str) -> Result<Self, String> {
         let definition = BUNDLED
             .iter()
             .find(|(name, _)| *name == loom)
@@ -104,14 +155,15 @@ impl Config {
             let poll = read_duration(poll.trim()).map_err(|error| format!("POLL: {error}"))?;
             u64::try_from(poll.as_millis()).unwrap_or(u64::MAX)
         };
+        let sources = if sources.trim().is_empty() {
+            Sources::default()
+        } else {
+            serde_json::from_str(sources).map_err(|error| format!("SOURCES: {error}"))?
+        };
         Ok(Self {
             definition,
             endpoint: endpoint.trim().trim_end_matches('/').to_string(),
-            upstreams: upstreams
-                .split([' ', ',', '\n', '\t'])
-                .filter(|address| !address.is_empty())
-                .map(str::to_string)
-                .collect(),
+            bindings: sources.bindings(),
             poll_ms,
         })
     }
@@ -151,14 +203,17 @@ impl<Q: Sql> Host<Q> {
     /// # Errors
     ///
     /// Every reason the host cannot start: the definition is not one, it
-    /// does not make a loom, or the store's tables could not be made.
+    /// does not make a loom, a source is bound to a state the definition
+    /// does not name as an entry state, or the store's tables could not be
+    /// made.
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
         let definition = Definition::from_json(&config.definition)
             .map_err(|error| format!("definition: {error}"))?;
         let mut parts = definition.parts::<Value, ()>().map_err(reasons)?;
         parts.manifest.id = format!("{}::{}", parts.manifest.name, config.endpoint);
         parts.manifest.endpoint.clone_from(&config.endpoint);
-        parts.upstreams.clone_from(&config.upstreams);
+        parts.upstreams = bound_upstreams(&config.bindings);
+        parts.bindings.clone_from(&config.bindings);
         let named: Vec<String> = parts
             .table
             .iter()
@@ -218,24 +273,24 @@ impl<Q: Sql> Host<Q> {
         (response, wanted)
     }
 
-    /// The upstreams to poll when the alarm fires, each with how far it has
-    /// been polled. A cursor that cannot be read is 0: what arrives a
-    /// second time changes nothing (`LOOM-arrival`).
+    /// The upstreams to poll when the alarm fires, each with the record
+    /// types bound for it and how far it has been polled. A cursor that
+    /// cannot be read is 0: what arrives a second time changes nothing
+    /// (`LOOM-arrival`).
     pub fn polls(&self) -> Vec<Polling> {
-        let upstreams = self.engine.loom().upstreams();
-        upstreams
+        let loom = self.engine.loom();
+        loom.upstreams()
             .iter()
-            .map(|endpoint| Polling {
-                endpoint: endpoint.clone(),
-                cursor: self.engine.store().cursor(endpoint).unwrap_or(0),
-                manifest: self.manifests.get(endpoint).cloned(),
+            .map(|endpoint| {
+                let source = Source::Upstream(endpoint.clone());
+                Polling {
+                    endpoint: endpoint.clone(),
+                    types: loom.bound_types(&source).map(str::to_string).collect(),
+                    cursor: self.engine.store().cursor(endpoint).unwrap_or(0),
+                    manifest: self.manifests.get(endpoint).cloned(),
+                }
             })
             .collect()
-    }
-
-    /// The record types to ask each upstream for.
-    pub fn consumes(&self) -> &[String] {
-        &self.manifest().consumes
     }
 
     /// The alarm fired: call `step` at the time `now` with what the poll of

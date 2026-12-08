@@ -18,6 +18,7 @@ use std::{error::Error, time::Duration};
 use loom_core::{Envelope, LoomManifest};
 use loom_server::{
     command::Leaves,
+    construct::Binding,
     domains::{self, ci::Candidate, dev::WorkItem},
     http::{MANIFEST_PATH, RECORDS_PATH},
     weave::{HostConfig, RunningLoom},
@@ -50,9 +51,20 @@ async fn start_pair(ci_polls_dev: bool) -> Result<(RunningLoom, RunningLoom), Fa
     let dev_url = format!("http://{}", dev_listener.local_addr()?);
     let ci_url = format!("http://{}", ci_listener.local_addr()?);
 
-    let dev = domains::start_on("dev", dev_listener, None, &[ci_url], FAST)?;
-    let ci_upstreams: Vec<String> = ci_polls_dev.then_some(dev_url).into_iter().collect();
-    let ci = domains::start_on("ci", ci_listener, None, &ci_upstreams, FAST)?;
+    // **`LOOM-entry`.** Neither definition names the other: each host is
+    // told where what arrives is placed.
+    let to_dev = [
+        Binding::posted("work-item", "queued"),
+        Binding::posted("work-result", "returned"),
+        Binding::upstream(&ci_url, "admission", "admitted"),
+        Binding::upstream(&ci_url, "rejection", "rejected"),
+    ];
+    let dev = domains::start_on("dev", dev_listener, None, &to_dev, FAST)?;
+    let mut to_ci = vec![Binding::posted("candidate", "queued")];
+    if ci_polls_dev {
+        to_ci.push(Binding::upstream(&dev_url, "candidate", "queued"));
+    }
+    let ci = domains::start_on("ci", ci_listener, None, &to_ci, FAST)?;
     Ok((dev, ci))
 }
 

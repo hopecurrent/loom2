@@ -29,40 +29,49 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::construct::{EntryState, Produced, Timeout};
+use crate::construct::{Binding, Produced, Source, Timeout};
 use crate::failure::FailureKind;
 
 /// The `schemaVersion` of every envelope produced here.
 const SCHEMA_VERSION: u32 = 1;
 
-/// Something that arrived for a loom: an envelope, and the upstream it was
-/// polled from when there is one.
+/// Something that arrived for a loom: an envelope, and where it arrived
+/// from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arrival {
     /// The envelope that arrived.
     pub envelope: Envelope,
-    /// The name of the loom the envelope was polled from, as its manifest
-    /// gives it. An envelope that was handed in has none, and then the name
-    /// is read from the envelope's `producedBy`, up to the first `::`.
-    pub upstream: Option<String>,
+    /// **`LOOM-entry`.** Where it arrived from, as the host knows it. What
+    /// the envelope says of its sender is not read: the source and the
+    /// envelope's type choose the entry state, and nothing else does.
+    pub source: Source,
 }
 
 impl Arrival {
-    /// An envelope handed to the loom, with no upstream known.
+    /// An envelope posted to the loom.
     #[must_use]
     pub fn handed(envelope: Envelope) -> Self {
         Self {
             envelope,
-            upstream: None,
+            source: Source::Posted,
         }
     }
 
-    /// An envelope polled from the loom called `upstream`.
+    /// An envelope polled from the upstream at `address`.
     #[must_use]
-    pub fn polled(envelope: Envelope, upstream: impl Into<String>) -> Self {
+    pub fn polled(envelope: Envelope, address: &str) -> Self {
         Self {
             envelope,
-            upstream: Some(upstream.into()),
+            source: Source::upstream(address),
+        }
+    }
+
+    /// An envelope answered by the leaf the host binds to `effect`.
+    #[must_use]
+    pub fn answered(envelope: Envelope, effect: impl Into<String>) -> Self {
+        Self {
+            envelope,
+            source: Source::Leaf(effect.into()),
         }
     }
 }
@@ -176,12 +185,9 @@ impl<R> Payloads<R> {
 pub struct Defined<'a, R, P = ()> {
     /// The transitions the loom allows.
     pub table: &'a [Transition<R, P>],
-    /// The state an arriving record is placed in when no entry of
-    /// `entry_states` says otherwise.
-    pub default_entry_state: &'a str,
-    /// The entry states that are not the default, each for one upstream or
-    /// for one upstream and record type.
-    pub entry_states: &'a [EntryState],
+    /// Where the host places what arrives: an entry state for each source
+    /// and record type it binds.
+    pub bindings: &'a [Binding],
     /// The record types the loom produces, each with the state a record
     /// enters to produce it.
     pub produces_on_entering: &'a [Produced],
@@ -196,14 +202,13 @@ pub struct Defined<'a, R, P = ()> {
 }
 
 impl<'a, R, P> Defined<'a, R, P> {
-    /// A loom that is `table`, places every arriving record in
-    /// `default_entry_state`, produces nothing and has no timeout.
+    /// A loom that is `table`, has no source bound to an entry state,
+    /// produces nothing and has no timeout.
     #[must_use]
-    pub fn new(table: &'a [Transition<R, P>], default_entry_state: &'a str) -> Self {
+    pub fn new(table: &'a [Transition<R, P>]) -> Self {
         Self {
             table,
-            default_entry_state,
-            entry_states: &[],
+            bindings: &[],
             produces_on_entering: &[],
             timeouts: &[],
             payloads: None,
@@ -211,10 +216,10 @@ impl<'a, R, P> Defined<'a, R, P> {
         }
     }
 
-    /// The same loom, placing what arrives as `entry_states` says.
+    /// The same loom, placing what arrives as `bindings` say.
     #[must_use]
-    pub fn entering(mut self, entry_states: &'a [EntryState]) -> Self {
-        self.entry_states = entry_states;
+    pub fn bound(mut self, bindings: &'a [Binding]) -> Self {
+        self.bindings = bindings;
         self
     }
 
@@ -247,29 +252,15 @@ impl<'a, R, P> Defined<'a, R, P> {
     }
 
     /// **`LOOM-entry`.** The state a record of `record_type` arriving from
-    /// `upstream` is placed in: the entry state for that upstream and type,
-    /// else the one for that upstream whatever the type, else the default.
+    /// `source` is placed in: the one the host binds that source and type
+    /// to. There is no default: `None` when it binds them to none.
     #[must_use]
-    pub fn entry_state(&self, upstream: &str, record_type: &str) -> &'a str {
-        let entry_for = |wanted: Option<&str>| {
-            self.entry_states
-                .iter()
-                .find(|entry| entry.upstream == upstream && entry.record_type.as_deref() == wanted)
-        };
-        entry_for(Some(record_type))
-            .or_else(|| entry_for(None))
-            .map_or(self.default_entry_state, |entry| entry.state.as_str())
+    pub fn entry_state(&self, source: &Source, record_type: &str) -> Option<&'a str> {
+        self.bindings
+            .iter()
+            .find(|binding| binding.source == *source && binding.record_type == record_type)
+            .map(|binding| binding.state.as_str())
     }
-}
-
-/// The name of the loom that produced `envelope`: its `producedBy` up to the
-/// first `::`, which is where a manifest's `id` puts the loom's name before
-/// the instance.
-fn producer(envelope: &Envelope) -> &str {
-    let produced_by = envelope.produced_by.as_str();
-    produced_by
-        .split_once("::")
-        .map_or(produced_by, |(name, _instance)| name)
 }
 
 /// An arriving envelope whose record this loom cannot read: it is not a JSON
@@ -305,13 +296,13 @@ impl fmt::Display for Unreadable {
 
 impl std::error::Error for Unreadable {}
 
-/// **`LOOM-entry`.** The record `arrival` is, placed at the time `now`: its
-/// own record, in its entry state, which it entered at `now`, held under
-/// the ID of the envelope it arrived in.
+/// **`LOOM-entry`.** The record `envelope` carries, placed in `state` at the
+/// time `now`: its own record, in its entry state, which it entered at
+/// `now`, held under the ID of the envelope it arrived in.
 ///
-/// The entry state is `loom`'s for the arrival's upstream and the envelope's
-/// type. Nothing checks that a sender is who its envelope says:
-/// authenticating senders is not this function's part.
+/// `state` is the entry state the host binds the arrival's source and type
+/// to ([`Defined::entry_state`]). Nothing checks that a sender is who its
+/// envelope says: authenticating senders is not this function's part.
 ///
 /// `names` is the ID of the held record the arrival names, when it names
 /// one; whoever holds the records finds it. It is kept with the record and
@@ -324,16 +315,15 @@ impl std::error::Error for Unreadable {}
 ///
 /// [`Unreadable`] when the arriving record is not a JSON object, or is not,
 /// set in its entry state, a record of type `R`.
-pub fn place<R, P>(
-    loom: &Defined<'_, R, P>,
-    arrival: &Arrival,
+pub fn place<R>(
+    envelope: &Envelope,
+    state: &str,
     names: Option<&str>,
     now: u64,
 ) -> Result<Held<R>, Unreadable>
 where
     R: Stateful + DeserializeOwned,
 {
-    let envelope = &arrival.envelope;
     let unreadable = |cause: String| Unreadable {
         envelope: envelope.id.clone(),
         cause,
@@ -341,12 +331,6 @@ where
     let Value::Object(arriving) = &envelope.record else {
         return Err(unreadable("the record is not an object".to_string()));
     };
-
-    let upstream = arrival
-        .upstream
-        .as_deref()
-        .unwrap_or_else(|| producer(envelope));
-    let state = loom.entry_state(upstream, &envelope.envelope_type);
 
     // The sender's state is overwritten before the record is read, so a
     // record sent with none is still a record, and set again after, for a

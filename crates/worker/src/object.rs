@@ -13,7 +13,7 @@
 //! |---|---|---|
 //! | `LOOM` | the definition, by name: `dev`, `ci` or `runner` | no request is answered |
 //! | `ENDPOINT` | the address the Worker is reached at | no request is answered |
-//! | `UPSTREAMS` | the address of each loom to poll, with spaces or commas between | none is polled |
+//! | `SOURCES` | as JSON, the entry state of each record type that is posted (`posted`) and of each type each upstream is asked for (`upstreams`, by address) | every record is refused and none is polled |
 //! | `POLL` | how long between two polls of each upstream, as `10s` or `1m` | one second |
 //!
 //! Every request goes to the one object named as `LOOM` is, so the loom has
@@ -98,7 +98,7 @@ fn config(env: &Env) -> std::result::Result<Config, String> {
     Config::read(
         &needed("LOOM")?,
         &needed("ENDPOINT")?,
-        &said("UPSTREAMS").unwrap_or_default(),
+        &said("SOURCES").unwrap_or_default(),
         &said("POLL").unwrap_or_default(),
     )
 }
@@ -178,13 +178,13 @@ impl DurableObject for LoomObject {
     /// to the time it answers, or to none.
     async fn alarm(&self) -> Result<Response> {
         let asked = match &*self.host.borrow() {
-            Ok(host) => Some((host.consumes().to_vec(), host.polls())),
+            Ok(host) => Some(host.polls()),
             Err(_) => None,
         };
-        let Some((consumes, upstreams)) = asked else {
+        let Some(upstreams) = asked else {
             return Response::empty();
         };
-        let polled = upstream::poll(&WorkerFetch, &consumes, upstreams).await;
+        let polled = upstream::poll(&WorkerFetch, upstreams).await;
 
         let alarm = match &mut *self.host.borrow_mut() {
             Ok(host) => host.alarm(polled, Date::now().as_millis()),

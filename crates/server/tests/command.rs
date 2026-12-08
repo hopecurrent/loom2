@@ -15,7 +15,7 @@ use std::time::Duration;
 use loom_core::Envelope;
 use loom_engine::MemoryStore;
 use loom_server::command::{Leaf, Leaves};
-use loom_server::construct::{Loom, LoomParts};
+use loom_server::construct::{Binding, Loom, LoomParts};
 use loom_server::define::{Definition, arrived, minutes};
 use loom_server::http::RECORDS_PATH;
 use loom_server::weave::{self, HostConfig, RunningLoom};
@@ -29,14 +29,17 @@ const TRIES: usize = 2_000;
 const PAUSE: Duration = Duration::from_millis(5);
 
 /// A question is asked at once, by the effect `ask`, and waits, listening.
-/// What the host's command answers is a record of its own, held where it is
-/// placed: `heard` when the command was done, `unheard` when it failed. It
+/// What the host's command answers is a record of its own, held where the
+/// leaf places it: `heard` when the command was done, `unheard` when it
+/// failed. It
 /// names the question, which is `closed` by the one, producing an `answer`,
 /// and `unanswered` by the other, or by a minute with neither.
 #[rustfmt::skip]
 fn desk() -> Definition {
     Loom::define("desk")
-        .enters_at("new")
+        .entry("new")
+        .entry("heard")
+        .entry("unheard")
         .state("new")
             .go("asked").effects(["ask"])
         .state("asked")
@@ -45,22 +48,28 @@ fn desk() -> Definition {
             .after(minutes(1)).go("unanswered")
         .state("heard")
         .state("unheard")
-        .enters_as("host", "ask-done", "heard")
-        .enters_as("host", "ask-failed", "unheard")
         .consumes("question")
         .consumes("ask-done")
         .consumes("ask-failed")
         .produces("answer").on_entering("closed")
 }
 
-/// The desk loom on a random localhost port, its host given `leaves`.
+/// The leaf for `ask` that runs `command`: what it answers is placed in
+/// `heard` when the command was done and `unheard` when it failed.
+fn asking(command: &str) -> Leaf {
+    Leaf::command(command).done("heard").failed("unheard")
+}
+
+/// The desk loom on a random localhost port, its host given `leaves`. A
+/// posted question is placed in `new`.
 async fn serve(leaves: Leaves) -> Result<RunningLoom, Failure> {
     let parts: LoomParts<Value> = desk().parts().map_err(|errors| format!("{errors:?}"))?;
     let config = HostConfig {
         leaves,
         ..HostConfig::default()
     };
-    Ok(weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), &[], config).await?)
+    let posted = [Binding::posted("question", "new")];
+    Ok(weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), &posted, config).await?)
 }
 
 fn question(id: &str, produced_at: u64) -> Envelope {
@@ -141,7 +150,7 @@ async fn wait_for_state(
 /// question.
 #[tokio::test]
 async fn looms_effects_host_runs_the_command_and_the_answer_arrives() -> TestResult {
-    let loom = serve(Leaves::none().with("ask", "cat")).await?;
+    let loom = serve(Leaves::none().bound("ask", asking("cat"))).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-1", 1_000)).await?;
@@ -170,7 +179,7 @@ async fn looms_effects_host_runs_the_command_and_the_answer_arrives() -> TestRes
 /// served, and the manifest does not say the loom produces it.
 #[tokio::test]
 async fn looms_effects_effect_envelope_is_not_served() -> TestResult {
-    let loom = serve(Leaves::none().with("ask", "cat")).await?;
+    let loom = serve(Leaves::none().bound("ask", asking("cat"))).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-private", 1_000)).await?;
@@ -187,7 +196,7 @@ async fn looms_effects_effect_envelope_is_not_served() -> TestResult {
 /// names takes the way out that listens for a failure.
 #[tokio::test]
 async fn looms_effects_failed_command_arrives_with_its_reason() -> TestResult {
-    let commands = Leaves::none().with("ask", "echo the desk is closed >&2; exit 2");
+    let commands = Leaves::none().bound("ask", asking("echo the desk is closed >&2; exit 2"));
     let loom = serve(commands).await?;
     let client = reqwest::Client::new();
 
@@ -238,7 +247,7 @@ async fn looms_host_command_blocks_nothing_and_is_not_started_twice() -> TestRes
         runs = runs.0.display(),
         go = go.0.display(),
     );
-    let loom = serve(Leaves::none().with("ask", command)).await?;
+    let loom = serve(Leaves::none().bound("ask", asking(&command))).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-3", 1_000)).await?;
@@ -281,7 +290,7 @@ async fn looms_construct_effect_with_no_command_does_not_start() -> TestResult {
 /// not keep the loom from stopping.
 #[tokio::test]
 async fn looms_host_stopping_does_not_wait_for_a_command() -> TestResult {
-    let loom = serve(Leaves::none().with("ask", "sleep 30")).await?;
+    let loom = serve(Leaves::none().bound("ask", asking("sleep 30"))).await?;
     let client = reqwest::Client::new();
     post(&client, loom.base_url(), &question("q-4", 1_000)).await?;
 
@@ -296,7 +305,7 @@ async fn looms_host_stopping_does_not_wait_for_a_command() -> TestResult {
 /// command ran out of time.
 #[tokio::test]
 async fn looms_effects_command_past_its_limit_arrives_as_a_failure() -> TestResult {
-    let slow = Leaf::command("sleep 30").limited(Duration::from_millis(150));
+    let slow = asking("sleep 30").limited(Duration::from_millis(150));
     let loom = serve(Leaves::none().bound("ask", slow)).await?;
     let client = reqwest::Client::new();
 

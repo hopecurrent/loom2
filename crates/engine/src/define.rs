@@ -10,7 +10,8 @@
 //! use loom_engine::define::minutes;
 //!
 //! let definition = Loom::define("code")
-//!     .enters_at("queued")
+//!     .entry("queued")
+//!     .entry("returned")
 //!     .state("queued")
 //!         .go("leased")
 //!     .state("leased")
@@ -18,7 +19,6 @@
 //!         .otherwise().go("running")
 //!     .state("running")
 //!         .after(minutes(1)).go("lost").named("timeout")
-//!     .enters("runner", "returned")
 //!     .state("returned")
 //!         .go("candidate")
 //!     .consumes("work-item")
@@ -38,6 +38,12 @@
 //! it is written, and no state has to have one: a record in a state with no
 //! timeout waits there until something else moves it.
 //!
+//! A definition names its entry states with `entry`: the states an arriving
+//! record may be placed in. It names no upstream and no sender. Which
+//! source and record type is placed in which entry state is the host's to
+//! say ([`crate::construct::Binding`]), so one definition runs unchanged
+//! wherever its records come from (**`LOOM-entry`**).
+//!
 //! [`Definition::parts`] yields what [`Loom::new`] validates, or every reason
 //! the definition cannot be a loom (**`LOOM-construct`**).
 //!
@@ -54,7 +60,7 @@
 //! {
 //!   "loom": "code",
 //!   "gate": "tests green",
-//!   "enters_at": "queued",
+//!   "entries": ["queued", "returned"],
 //!   "states": {
 //!     "queued": [{ "go": "leased" }],
 //!     "leased": [
@@ -66,10 +72,6 @@
 //!       { "when": { "field": "green" }, "go": "candidate", "effects": ["tell"] }
 //!     ]
 //!   },
-//!   "enters": [
-//!     { "from": "runner", "at": "returned" },
-//!     { "from": "ci", "as": "admission", "at": "admitted" }
-//!   ],
 //!   "consumes": ["work-item"],
 //!   "produces": [
 //!     {
@@ -92,8 +94,8 @@
 //!   written `true`; a way out with no condition is the same thing.
 //! - A length of time is a whole number and a unit: `ms`, `s`, `m`, `h` or
 //!   `d`.
-//! - `enters` lists the entry states that are not the default: `from` an
-//!   upstream, `as` a record type when it is for one type only, `at` a state.
+//! - `entries` lists the entry states. A document names no upstream: the
+//!   host binds each source and record type to one of these.
 //! - `carries` says what a produced record holds: see [`Carries`]. Without
 //!   it the produced record is the record that produced it, as it stands.
 //! - A key the document does not know is an error, as is a way out with two
@@ -107,7 +109,7 @@ use loom_core::{Expr, LoomManifest, Op, Transition};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::construct::{ConstructionError, EntryState, Loom, LoomParts, Produced, Timeout};
+use crate::construct::{ConstructionError, Loom, LoomParts, Produced, Timeout};
 use crate::record::Payloads;
 
 mod document;
@@ -280,10 +282,9 @@ impl WayOut {
 pub struct Definition {
     name: String,
     gate: String,
-    default_entry: Option<String>,
+    entries: Vec<String>,
     states: Vec<String>,
     ways: Vec<WayOut>,
-    entry_states: Vec<EntryState>,
     consumes: Vec<String>,
     produces: Vec<Produced>,
     /// What each produced record type carries, for the types that say.
@@ -336,12 +337,13 @@ impl Definition {
         self
     }
 
-    /// The default entry state: where an arriving record is placed when no
-    /// [`enters`](Self::enters) or [`enters_as`](Self::enters_as) says
-    /// otherwise. Said twice, the last one stands.
+    /// **`LOOM-entry`.** `state` is an entry state: a state an arriving
+    /// record may be placed in. Said for each one the loom has. Which
+    /// source and record type is placed in it is the host's to say, not the
+    /// definition's.
     #[must_use]
-    pub fn enters_at(mut self, state: impl Into<String>) -> Self {
-        self.default_entry = Some(state.into());
+    pub fn entry(mut self, state: impl Into<String>) -> Self {
+        self.entries.push(state.into());
         self
     }
 
@@ -357,35 +359,6 @@ impl Definition {
             definition: self,
             name,
         }
-    }
-
-    /// A record arriving from `upstream` is placed in `state`, whatever its
-    /// type.
-    #[must_use]
-    pub fn enters(mut self, upstream: impl Into<String>, state: impl Into<String>) -> Self {
-        self.entry_states.push(EntryState {
-            upstream: upstream.into(),
-            record_type: None,
-            state: state.into(),
-        });
-        self
-    }
-
-    /// A record of type `record_type` arriving from `upstream` is placed in
-    /// `state`.
-    #[must_use]
-    pub fn enters_as(
-        mut self,
-        upstream: impl Into<String>,
-        record_type: impl Into<String>,
-        state: impl Into<String>,
-    ) -> Self {
-        self.entry_states.push(EntryState {
-            upstream: upstream.into(),
-            record_type: Some(record_type.into()),
-            state: state.into(),
-        });
-        self
     }
 
     /// The loom consumes records of type `record_type`; the manifest says so.
@@ -419,28 +392,28 @@ impl Definition {
     /// The manifest is derived: its `name` and `id` are the definition's
     /// name, its `consumes` and `produces` what the definition says. Its
     /// `gate` is the definition's words, or empty when it gives none. Its
-    /// `endpoint` is empty, and so are the parts' upstreams and declared
-    /// effects: where a loom runs and what it is wired to are not part of
-    /// what it is, and the caller fills them in. Each `after` is also one of
+    /// `endpoint` is empty, and so are the parts' upstreams, bindings and
+    /// declared effects: where a loom runs, what it is wired to and where
+    /// its records come from are not part of what it is, and the caller
+    /// fills them in. Each `after` is also one of
     /// the parts' timeouts (**`LOOM-timeout`**), and each [`Carries`] the
     /// payload of its record type.
     ///
     /// # Errors
     ///
-    /// Every fault in the definition, not only the first: no default entry
-    /// state; then each way out written after an unconditioned one of its
-    /// state, in the order written; then each entry state the definition
-    /// never mentions, the default first.
+    /// Every fault in the definition, not only the first: no entry state;
+    /// then each way out written after an unconditioned one of its state,
+    /// in the order written; then each entry state the definition never
+    /// mentions, in the order named.
     pub fn parts<R, P>(self) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
         P: 'static,
     {
         let mut errors = self.faults();
-        let Some(default_entry_state) = self.default_entry.clone() else {
-            errors.insert(0, ConstructionError::NoDefaultEntryState);
-            return Err(errors);
-        };
+        if self.entries.is_empty() {
+            errors.insert(0, ConstructionError::NoEntryState);
+        }
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -508,15 +481,15 @@ impl Definition {
             table,
             upstreams: Vec::new(),
             effects: Vec::new(),
-            default_entry_state,
-            entry_states: self.entry_states,
+            entries: self.entries,
+            bindings: Vec::new(),
             produces_on_entering: self.produces,
             timeouts,
             payloads,
         })
     }
 
-    /// Every fault but a missing default entry state, in the order
+    /// Every fault but having no entry state, in the order
     /// [`Definition::parts`] documents.
     fn faults(&self) -> Vec<ConstructionError> {
         let mut errors = Vec::new();
@@ -535,11 +508,7 @@ impl Definition {
             }
         }
 
-        let entries = self
-            .default_entry
-            .iter()
-            .chain(self.entry_states.iter().map(|entry| &entry.state));
-        for state in entries {
+        for state in &self.entries {
             let mentioned =
                 self.states.contains(state) || self.ways.iter().any(|way| way.to == *state);
             if !mentioned {
@@ -615,11 +584,11 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         }
     }
 
-    /// Close this state and set the default entry state; see
-    /// [`Definition::enters_at`].
+    /// Close this state and name an entry state; see
+    /// [`Definition::entry`].
     #[must_use]
-    pub fn enters_at(self, state: impl Into<String>) -> Definition {
-        self.definition.enters_at(state)
+    pub fn entry(self, state: impl Into<String>) -> Definition {
+        self.definition.entry(state)
     }
 
     /// Close this state and open the state `name`; see
@@ -627,25 +596,6 @@ impl<const WRITTEN: bool> State<WRITTEN> {
     #[must_use]
     pub fn state(self, name: impl Into<String>) -> State<false> {
         self.definition.state(name)
-    }
-
-    /// Close this state and record an entry state; see
-    /// [`Definition::enters`].
-    #[must_use]
-    pub fn enters(self, upstream: impl Into<String>, state: impl Into<String>) -> Definition {
-        self.definition.enters(upstream, state)
-    }
-
-    /// Close this state and record an entry state for one record type; see
-    /// [`Definition::enters_as`].
-    #[must_use]
-    pub fn enters_as(
-        self,
-        upstream: impl Into<String>,
-        record_type: impl Into<String>,
-        state: impl Into<String>,
-    ) -> Definition {
-        self.definition.enters_as(upstream, record_type, state)
     }
 
     /// Close this state and say the gate in words; see

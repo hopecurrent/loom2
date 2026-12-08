@@ -100,7 +100,7 @@ pub fn checks_are_green() -> Expr {
 pub fn definition() -> Definition {
     Loom::define("ci")
         .gate("merge, type, and lint checks green")
-        .enters_at("queued")
+        .entry("queued")
         .state("queued")
             .go("testing")
         .state("testing")

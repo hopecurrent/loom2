@@ -1,17 +1,19 @@
 //! The host document: what a host is told, as one JSON document.
 //!
-//! **`LOOM-host`.** Which definition, the upstreams, the port, the data
-//! file, how often to poll, and the leaf for each effect are all said in
-//! one place, as data. Nothing here starts a process: the document is read,
+//! **`LOOM-host`.** Which definition, the port, the data file, how often to
+//! poll, the leaf for each effect, and the entry state of each record type
+//! from each source (`LOOM-entry`) are all said in one place, as data. Nothing here starts a process: the document is read,
 //! laid over another, and settled.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use loom_server::command::{DEFAULT_LIMIT, Leaf};
+use loom_server::construct::Binding;
 use loom_server::domains::BUILT_IN;
-use loom_server::host::{DEFAULT_PORT, Host, HostDocument, WrittenLeaf};
+use loom_server::host::{Bound, DEFAULT_PORT, Host, HostDocument, WrittenLeaf};
 use loom_server::weave::DEFAULT_POLL;
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
@@ -20,29 +22,57 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 const WHOLE: &str = r#"{
   "loom": "runner",
   "port": 3002,
-  "upstreams": ["http://127.0.0.1:3000"],
+  "posted": { "note": "queued" },
+  "upstreams": {
+    "http://127.0.0.1:3000/": { "lease": "queued" }
+  },
   "data": "runner.journal",
   "poll": "250ms",
   "leaves": {
-    "work": { "command": "scripts/work", "limit": "10m" },
+    "work": {
+      "command": "scripts/work",
+      "limit": "10m",
+      "done": "reported",
+      "failed": "failed"
+    },
     "tell": { "command": "mail -s done" }
   }
 }"#;
 
-/// **`LOOM-host`.** A document that says everything settles into exactly
-/// that: the definition, the port, the upstreams, the data file, the poll,
-/// and each leaf with its command and its limit. A leaf that writes no
-/// limit has the default one, thirty minutes.
+/// What [`WHOLE`] binds for what is posted and for its one upstream.
+fn whole_bindings() -> [Binding; 2] {
+    [
+        Binding::posted("note", "queued"),
+        Binding::upstream("http://127.0.0.1:3000", "lease", "queued"),
+    ]
+}
+
+/// **`LOOM-host`** / **`LOOM-entry`.** A document that says everything
+/// settles into exactly that: the definition, the port, the data file, the
+/// poll, the entry state of each posted type and of each type each upstream
+/// is asked for, and each leaf with its command, its limit and the entry
+/// states of what it answers. A leaf that writes no limit has the default
+/// one, thirty minutes, and one that says no entry state binds none.
 #[test]
 fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     let host = HostDocument::from_json(WHOLE)?.host()?;
 
     assert_eq!(host.loom, "runner");
     assert_eq!(host.port, 3002);
-    assert_eq!(host.upstreams, ["http://127.0.0.1:3000"]);
+    assert_eq!(host.bindings, whole_bindings());
     assert_eq!(host.data, Some(PathBuf::from("runner.journal")));
     assert_eq!(host.poll, Duration::from_millis(250));
-    let work = Leaf::command("scripts/work").limited(Duration::from_secs(600));
+    let work = Leaf::command("scripts/work")
+        .limited(Duration::from_secs(600))
+        .done("reported")
+        .failed("failed");
+    assert_eq!(
+        host.leaves.bindings(),
+        [
+            Binding::leaf("work", "work-done", "reported"),
+            Binding::leaf("work", "work-failed", "failed"),
+        ]
+    );
     assert_eq!(host.leaves.of("work"), Some(&work));
     assert_eq!(host.leaves.of("tell"), Some(&Leaf::command("mail -s done")));
     assert_eq!(
@@ -55,8 +85,8 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
 }
 
 /// **`LOOM-host`.** What a document leaves out is filled in when it is
-/// settled: port 3000, no upstream, records in memory, a poll every second,
-/// no leaf. The definition has no default: a document that names none is
+/// settled: port 3000, nothing bound, so no upstream and no posted record,
+/// records in memory, a poll every second, no leaf. The definition has no default: a document that names none is
 /// refused, and the error says how to name one.
 #[test]
 fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
@@ -67,7 +97,7 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
         Host {
             loom: "dev".to_string(),
             port: DEFAULT_PORT,
-            upstreams: Vec::new(),
+            bindings: Vec::new(),
             data: None,
             poll: DEFAULT_POLL,
             leaves: std::iter::empty().collect(),
@@ -93,15 +123,26 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
     let cases = [
         (
             r#"{ "loom": "dev", "prot": 3000 }"#,
-            "unknown field `prot`, expected one of `loom`, `port`, `upstreams`, `data`, `poll`, `leaves`",
+            "unknown field `prot`, expected one of `loom`, `port`, `posted`, `upstreams`, `data`, `poll`, `leaves`",
         ),
         (
-            r#"{ "loom": "dev", "upstream": [] }"#,
+            r#"{ "loom": "dev", "upstream": {} }"#,
             "unknown field `upstream`",
         ),
+        // **`LOOM-entry`.** An upstream is an address with what it is asked
+        // for: a list of addresses binds nothing, and is not read.
+        (
+            r#"{ "loom": "dev", "upstreams": ["http://127.0.0.1:3001"] }"#,
+            "invalid type",
+        ),
+        (
+            r#"{ "upstreams": { "http://127.0.0.1:3001": "returned" } }"#,
+            "invalid type",
+        ),
+        (r#"{ "posted": ["work-item"] }"#, "invalid type"),
         (
             r#"{ "leaves": { "work": { "command": "cat", "timeout": "1m" } } }"#,
-            "unknown field `timeout`, expected `command` or `limit`",
+            "unknown field `timeout`, expected one of `command`, `limit`, `done`, `failed`",
         ),
         (
             r#"{ "leaves": { "work": { "http": "http://127.0.0.1:9" } } }"#,
@@ -134,16 +175,30 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
 
 /// **`LOOM-host`.** One document laid over another stands where it says
 /// something, and gives way where it does not. That is how a flag given
-/// beside a host document overrides it. The upstreams are said as one
-/// list. The leaves are said effect by effect, and a leaf that names only
-/// a command keeps the limit the document under it gave that effect.
+/// beside a host document overrides it. What is posted is one thing said,
+/// and so are the upstreams. The leaves are said effect by effect, and a
+/// leaf that names only a command keeps the limit, and the entry states of
+/// its answers, that the document under it gave that effect.
 #[test]
 fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult {
     let file = HostDocument::from_json(WHOLE)?;
     let said = |command: &str, limit: Option<Duration>| WrittenLeaf {
         command: command.to_string(),
         limit,
+        done: None,
+        failed: None,
     };
+    let bound = |pairs: &[(&str, &str)]| -> Bound {
+        let pairs = pairs.iter();
+        pairs
+            .map(|(key, state)| ((*key).to_string(), (*state).to_string()))
+            .collect()
+    };
+    let elsewhere: BTreeMap<String, Bound> = [(
+        "http://127.0.0.1:4000".to_string(),
+        bound(&[("candidate", "queued")]),
+    )]
+    .into();
 
     assert_eq!(HostDocument::default().over(file.clone()), file);
     assert_eq!(file.clone().over(HostDocument::default()), file);
@@ -151,7 +206,8 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     let flags = HostDocument {
         loom: Some("ci".to_string()),
         port: Some(0),
-        upstreams: Some(vec!["http://127.0.0.1:4000".to_string()]),
+        posted: Some(bound(&[("candidate", "queued")])),
+        upstreams: Some(elsewhere.clone()),
         data: Some(PathBuf::from("other.journal")),
         poll: Some(Duration::from_millis(5)),
         leaves: [
@@ -167,10 +223,8 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
 
     assert_eq!(both.loom.as_deref(), Some("ci"));
     assert_eq!(both.port, Some(0));
-    assert_eq!(
-        both.upstreams,
-        Some(vec!["http://127.0.0.1:4000".to_string()])
-    );
+    assert_eq!(both.posted, Some(bound(&[("candidate", "queued")])));
+    assert_eq!(both.upstreams, Some(elsewhere));
     assert_eq!(both.data, Some(PathBuf::from("other.journal")));
     assert_eq!(both.poll, Some(Duration::from_millis(5)));
     assert_eq!(
@@ -178,7 +232,11 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         [
             (
                 "work".to_string(),
-                said("cat", Some(Duration::from_secs(600)))
+                WrittenLeaf {
+                    done: Some("reported".to_string()),
+                    failed: Some("failed".to_string()),
+                    ..said("cat", Some(Duration::from_secs(600)))
+                }
             ),
             ("tell".to_string(), said("mail -s done", None)),
             (
@@ -197,7 +255,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     let host = port_only.over(file.clone()).host()?;
     assert_eq!(host.port, 4002);
     assert_eq!(host.loom, "runner");
-    assert_eq!(host.upstreams, ["http://127.0.0.1:3000"]);
+    assert_eq!(host.bindings, whole_bindings());
     Ok(())
 }
 
@@ -236,27 +294,58 @@ fn example(name: &str) -> std::io::Result<HostDocument> {
 /// **`LOOM-host`.** The host documents checked in under `examples/` are the
 /// weave the README runs: one for each built-in loom, on the three ports,
 /// each polling the looms it consumes from, and the runner's with the leaf
-/// that does the work, for ten minutes at most. Each starts its loom; here
-/// on a port the system picks, with its records kept in memory.
+/// that does the work, for ten minutes at most.
+///
+/// **`LOOM-entry`.** Each binds every source and record type its loom takes
+/// to an entry state the built-in definition names: the dev loom's posted
+/// `work-item`, the runner's `work-result` and the ci loom's two answers;
+/// the ci loom's `candidate`; the runner's `lease` and what its leaf
+/// answers. Each starts its loom; here on a port the system picks, with its
+/// records kept in memory.
 #[tokio::test]
 async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
     let local = |port: u16| format!("http://127.0.0.1:{port}");
+    let (dev, ci, runner) = (local(3000), local(3001), local(3002));
+    let work = Leaf::command("scripts/work")
+        .limited(Duration::from_secs(600))
+        .done("reported")
+        .failed("failed");
     let expected = [
-        ("dev", 3000, vec![local(3001), local(3002)]),
-        ("ci", 3001, vec![local(3000)]),
-        ("runner", 3002, vec![local(3000)]),
+        (
+            "dev",
+            3000,
+            vec![
+                Binding::posted("work-item", "queued"),
+                Binding::upstream(&ci, "admission", "admitted"),
+                Binding::upstream(&ci, "rejection", "rejected"),
+                Binding::upstream(&runner, "work-result", "returned"),
+            ],
+        ),
+        (
+            "ci",
+            3001,
+            vec![Binding::upstream(&dev, "candidate", "queued")],
+        ),
+        (
+            "runner",
+            3002,
+            vec![Binding::upstream(&dev, "lease", "queued")],
+        ),
     ];
     assert_eq!(expected.each_ref().map(|(name, _, _)| *name), BUILT_IN);
 
-    for (name, port, upstreams) in expected {
+    for (name, port, bindings) in expected {
         let document = example(name)?;
         let host = document.clone().host()?;
         assert_eq!(host.loom, name);
         assert_eq!(host.port, port);
-        assert_eq!(host.upstreams, upstreams);
+        assert_eq!(host.bindings, bindings);
         assert_eq!(host.data, Some(PathBuf::from(format!("{name}.journal"))));
-        let work = Leaf::command("scripts/work").limited(Duration::from_secs(600));
         assert_eq!(host.leaves.of("work"), (name == "runner").then_some(&work));
+        assert_eq!(
+            host.leaves.bindings().len(),
+            if name == "runner" { 2 } else { 0 }
+        );
 
         let here = Host {
             port: 0,

@@ -33,12 +33,14 @@ pub struct LoomParts<R, P = ()> {
     pub upstreams: Vec<String>,
     /// The name of every effect the loom's adapters declare.
     pub effects: Vec<String>,
-    /// The state an arriving record is placed in when no entry of
-    /// `entry_states` says otherwise.
-    pub default_entry_state: String,
-    /// The entry states that are not the default, each for one upstream or
-    /// for one upstream and record type.
-    pub entry_states: Vec<EntryState>,
+    /// **`LOOM-entry`.** The states the definition names as its entry
+    /// states: the only states an arriving record may be placed in.
+    pub entries: Vec<String>,
+    /// **`LOOM-entry`.** Where the host places what arrives: one entry
+    /// state for each source and record type it binds. A definition gives
+    /// none: where a loom's records come from is not part of what it is,
+    /// and the host fills these in.
+    pub bindings: Vec<Binding>,
     /// The record types the loom produces, each with the state a record
     /// enters to produce it.
     pub produces_on_entering: Vec<Produced>,
@@ -55,8 +57,8 @@ impl<R, P> LoomParts<R, P> {
     /// What a step reads of these parts.
     #[must_use]
     pub fn defined(&self) -> Defined<'_, R, P> {
-        Defined::new(&self.table, &self.default_entry_state)
-            .entering(&self.entry_states)
+        Defined::new(&self.table)
+            .bound(&self.bindings)
             .producing(&self.produces_on_entering)
             .timing(&self.timeouts)
             .carrying(&self.payloads)
@@ -64,17 +66,107 @@ impl<R, P> LoomParts<R, P> {
     }
 }
 
-/// An entry state that is not the default: where a record arriving from
-/// `upstream` is placed (decision 0006).
+/// Where a record arrives from, as the host knows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EntryState {
-    /// The name of the upstream the record arrives from.
-    pub upstream: String,
-    /// The record type this entry is for; `None` is every type the upstream
-    /// sends.
-    pub record_type: Option<String>,
-    /// The state the record is placed in.
+pub enum Source {
+    /// It was posted to the loom: handed in by whoever sent it.
+    Posted,
+    /// It was polled from the upstream at this address, with no trailing
+    /// slash.
+    Upstream(String),
+    /// It is the answer of the leaf the host binds to the effect of this
+    /// name.
+    Leaf(String),
+}
+
+impl Source {
+    /// The upstream at `address`, without its trailing slash.
+    #[must_use]
+    pub fn upstream(address: &str) -> Self {
+        Self::Upstream(address.trim_end_matches('/').to_string())
+    }
+}
+
+impl fmt::Display for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Posted => write!(f, "posted"),
+            Self::Upstream(address) => write!(f, "upstream {address:?}"),
+            Self::Leaf(effect) => write!(f, "leaf {effect:?}"),
+        }
+    }
+}
+
+/// **`LOOM-entry`.** One thing a host says about where records are placed:
+/// a record of `record_type` arriving from `source` is placed in `state`.
+///
+/// There is no default: a record from a source and of a type no binding
+/// names is refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Binding {
+    /// Where the record arrives from.
+    pub source: Source,
+    /// The record type the binding is for.
+    pub record_type: String,
+    /// The entry state the record is placed in.
     pub state: String,
+}
+
+impl Binding {
+    /// A posted record of `record_type` is placed in `state`.
+    #[must_use]
+    pub fn posted(record_type: impl Into<String>, state: impl Into<String>) -> Self {
+        Self {
+            source: Source::Posted,
+            record_type: record_type.into(),
+            state: state.into(),
+        }
+    }
+
+    /// A record of `record_type` polled from the upstream at `address` is
+    /// placed in `state`.
+    #[must_use]
+    pub fn upstream(
+        address: &str,
+        record_type: impl Into<String>,
+        state: impl Into<String>,
+    ) -> Self {
+        Self {
+            source: Source::upstream(address),
+            record_type: record_type.into(),
+            state: state.into(),
+        }
+    }
+
+    /// A record of `record_type` answered by the leaf of `effect` is placed
+    /// in `state`.
+    #[must_use]
+    pub fn leaf(
+        effect: impl Into<String>,
+        record_type: impl Into<String>,
+        state: impl Into<String>,
+    ) -> Self {
+        Self {
+            source: Source::Leaf(effect.into()),
+            record_type: record_type.into(),
+            state: state.into(),
+        }
+    }
+}
+
+/// The address of each upstream `bindings` name, once each, in the order
+/// first named.
+#[must_use]
+pub fn bound_upstreams(bindings: &[Binding]) -> Vec<String> {
+    let mut upstreams: Vec<String> = Vec::new();
+    for binding in bindings {
+        if let Source::Upstream(address) = &binding.source
+            && !upstreams.contains(address)
+        {
+            upstreams.push(address.clone());
+        }
+    }
+    upstreams
 }
 
 /// A record type the loom produces, and the state a record enters to produce
@@ -107,8 +199,8 @@ pub struct Loom<R, P = ()> {
     table: Vec<Transition<R, P>>,
     upstreams: Vec<String>,
     effects: Vec<String>,
-    default_entry_state: String,
-    entry_states: Vec<EntryState>,
+    entries: Vec<String>,
+    bindings: Vec<Binding>,
     produces_on_entering: Vec<Produced>,
     timeouts: Vec<Timeout>,
     payloads: Payloads<R>,
@@ -119,17 +211,23 @@ impl<R, P> Loom<R, P> {
     ///
     /// **`LOOM-construct`.** Every fault is reported, not only the first:
     /// table faults in row order, then the manifest's name and endpoint,
-    /// then the upstreams in the order given. Construction does no IO: no clock, no
-    /// socket, no fetch. An upstream's own manifest is not read here.
+    /// then the upstreams in the order given, then the bindings in the
+    /// order given. Construction does no IO: no clock, no socket, no fetch.
+    /// An upstream's own manifest is not read here.
     ///
     /// The loom keeps each upstream without its trailing slash.
     ///
-    /// **`LOOM-entry`.** An entry state need not be a state a row leaves or
-    /// leads to: a record that arrives may be parked where it is placed,
-    /// and wait there to be read as an input by none or held as the record
-    /// of what arrived. A definition says which states it has; see
+    /// **`LOOM-entry`.** A binding places what arrives in a state, and that
+    /// state must be one the definition names as an entry state: a binding
+    /// to any other is a fault, which names the binding and the state. An
+    /// entry state need not be a state a row leaves or leads to: a record
+    /// that arrives may be parked where it is placed. A definition says
+    /// which states it has; see
     /// [`Definition::parts`](crate::define::Definition::parts). What is
     /// produced on entering a state is kept as given.
+    ///
+    /// The loom keeps an upstream a binding names without its trailing
+    /// slash, as it keeps each upstream.
     ///
     /// # Errors
     ///
@@ -140,8 +238,8 @@ impl<R, P> Loom<R, P> {
             table,
             upstreams,
             effects,
-            default_entry_state,
-            entry_states,
+            entries,
+            bindings,
             produces_on_entering,
             timeouts,
             payloads,
@@ -150,6 +248,7 @@ impl<R, P> Loom<R, P> {
         let mut errors = check_table(&table, &effects);
         check_manifest(&manifest, &mut errors);
         let upstreams = check_upstreams(&upstreams, &manifest, &mut errors);
+        let bindings = check_bindings(bindings, &entries, &mut errors);
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -159,8 +258,8 @@ impl<R, P> Loom<R, P> {
             table,
             upstreams,
             effects,
-            default_entry_state,
-            entry_states,
+            entries,
+            bindings,
             produces_on_entering,
             timeouts,
             payloads,
@@ -191,16 +290,26 @@ impl<R, P> Loom<R, P> {
         &self.effects
     }
 
-    /// The state an arriving record is placed in by default.
+    /// The states the definition names as its entry states.
     #[must_use]
-    pub fn default_entry_state(&self) -> &str {
-        &self.default_entry_state
+    pub fn entries(&self) -> &[String] {
+        &self.entries
     }
 
-    /// The entry states that are not the default.
+    /// Where the host places what arrives: an entry state for each source
+    /// and record type it binds.
     #[must_use]
-    pub fn entry_states(&self) -> &[EntryState] {
-        &self.entry_states
+    pub fn bindings(&self) -> &[Binding] {
+        &self.bindings
+    }
+
+    /// The record types bound for `source`, in the order bound: for an
+    /// upstream, the types it is polled for.
+    pub fn bound_types<'a>(&'a self, source: &'a Source) -> impl Iterator<Item = &'a str> {
+        self.bindings
+            .iter()
+            .filter(move |binding| binding.source == *source)
+            .map(|binding| binding.record_type.as_str())
     }
 
     /// The record types the loom produces, each with the state a record
@@ -220,8 +329,8 @@ impl<R, P> Loom<R, P> {
     /// What a step reads of this loom.
     #[must_use]
     pub fn defined(&self) -> Defined<'_, R, P> {
-        Defined::new(&self.table, &self.default_entry_state)
-            .entering(&self.entry_states)
+        Defined::new(&self.table)
+            .bound(&self.bindings)
             .producing(&self.produces_on_entering)
             .timing(&self.timeouts)
             .carrying(&self.payloads)
@@ -330,6 +439,32 @@ fn check_upstreams(
     endpoints
 }
 
+/// Add to `errors` each binding to a state that is not one of `entries`, in
+/// the order the bindings are given, and return the bindings with each
+/// upstream's address without a trailing slash.
+fn check_bindings(
+    bindings: Vec<Binding>,
+    entries: &[String],
+    errors: &mut Vec<ConstructionError>,
+) -> Vec<Binding> {
+    bindings
+        .into_iter()
+        .map(|mut binding| {
+            if let Source::Upstream(address) = &binding.source {
+                binding.source = Source::upstream(address);
+            }
+            if !entries.contains(&binding.state) {
+                errors.push(ConstructionError::NotAnEntryState {
+                    source: binding.source.clone(),
+                    record_type: binding.record_type.clone(),
+                    state: binding.state.clone(),
+                });
+            }
+            binding
+        })
+        .collect()
+}
+
 /// Register the endpoints this loom polls.
 ///
 /// An upstream is an http(s) endpoint; its manifest is read from
@@ -421,9 +556,9 @@ pub enum ConstructionError {
         /// The first upstream registered.
         upstream: String,
     },
-    /// The definition names no default entry state, so an arriving record
-    /// has nowhere to be placed.
-    NoDefaultEntryState,
+    /// The definition names no entry state, so an arriving record has
+    /// nowhere to be placed.
+    NoEntryState,
     /// A way out is written after a way out of the same state that has no
     /// condition. The ways out of a state are a ladder and the unconditioned
     /// one is always open, so this one can never be taken (decision 0008).
@@ -437,6 +572,16 @@ pub enum ConstructionError {
     /// opens it and no way out leads to it.
     UnknownEntryState {
         /// The entry state, as the definition gives it.
+        state: String,
+    },
+    /// The host binds a source and record type to a state the definition
+    /// does not name as an entry state.
+    NotAnEntryState {
+        /// Where the bound records arrive from.
+        source: Source,
+        /// The record type bound.
+        record_type: String,
+        /// The state it is bound to.
         state: String,
     },
 }
@@ -476,7 +621,7 @@ impl fmt::Display for ConstructionError {
                 f,
                 "upstream {upstream:?} is registered but the manifest consumes nothing"
             ),
-            Self::NoDefaultEntryState => write!(f, "the definition has no default entry state"),
+            Self::NoEntryState => write!(f, "the definition names no entry state"),
             Self::DeadWayOut { state, to } => write!(
                 f,
                 "state {state:?}: the way out to {to:?} can never be taken, it is written after a way out with no condition"
@@ -484,6 +629,14 @@ impl fmt::Display for ConstructionError {
             Self::UnknownEntryState { state } => {
                 write!(f, "entry state {state:?} is not a state the loom has")
             }
+            Self::NotAnEntryState {
+                source,
+                record_type,
+                state,
+            } => write!(
+                f,
+                "{source}: {record_type:?} records are bound to {state:?}, which the definition does not name as an entry state"
+            ),
         }
     }
 }

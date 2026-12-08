@@ -7,8 +7,9 @@
 //!
 //! `LOOM-weave-no-orchestrator`: a loom finds another by its manifest.
 //! [`poll`] reads the manifest an upstream serves, then asks
-//! `GET /records/{type}?since=` for each type its own loom consumes that the
-//! manifest says the upstream produces (`LOOM-envelope-poll`).
+//! `GET /records/{type}?since=` for each type its host binds for that
+//! upstream that the manifest says the upstream produces
+//! (`LOOM-envelope-poll`).
 //!
 //! `LOOM-weave-cycle`: an upstream that cannot be asked gives nothing and
 //! keeps its cursor, so the next poll asks again from the same point, and a
@@ -36,6 +37,8 @@ pub trait Fetch {
 pub struct Polling {
     /// Where the upstream is asked, with no trailing slash.
     pub endpoint: String,
+    /// The record types to ask it for: the ones bound for it.
+    pub types: Vec<String>,
     /// How far it has been polled: the highest `producedAt` it has handed
     /// over.
     pub cursor: u64,
@@ -52,7 +55,7 @@ pub struct Polled {
     pub manifest: Option<LoomManifest>,
     /// How far it has now been polled, once a step has kept `arrivals`.
     pub cursor: u64,
-    /// What it handed over, each named as from this upstream.
+    /// What it handed over, each arriving from this upstream's address.
     pub arrivals: Vec<Arrival>,
 }
 
@@ -67,17 +70,17 @@ async fn get<T: DeserializeOwned>(
 }
 
 /// Every envelope `manifest`'s loom produced after `since` of a type in
-/// `consumes`. When any request fails the whole poll fails, so the cursor
+/// `types`. When any request fails the whole poll fails, so the cursor
 /// does not pass an envelope that was never seen.
 async fn records(
     fetch: &impl Fetch,
     endpoint: &str,
     manifest: &LoomManifest,
-    consumes: &[String],
+    types: &[String],
     since: u64,
 ) -> Result<Vec<Envelope>, String> {
     let mut envelopes = Vec::new();
-    for record_type in consumes {
+    for record_type in types {
         if !manifest.produces.contains(record_type) {
             continue;
         }
@@ -87,16 +90,17 @@ async fn records(
     Ok(envelopes)
 }
 
-/// Poll each of `upstreams` from its cursor for the record types in
-/// `consumes`.
+/// Poll each of `upstreams` from its cursor for the record types bound for
+/// it.
 ///
 /// An upstream that could not be asked hands over nothing and keeps its
 /// cursor. Its manifest is asked for until it has answered with one.
-pub async fn poll(fetch: &impl Fetch, consumes: &[String], upstreams: Vec<Polling>) -> Vec<Polled> {
+pub async fn poll(fetch: &impl Fetch, upstreams: Vec<Polling>) -> Vec<Polled> {
     let mut polled = Vec::with_capacity(upstreams.len());
     for upstream in upstreams {
         let Polling {
             endpoint,
+            types,
             cursor,
             manifest,
         } = upstream;
@@ -105,12 +109,11 @@ pub async fn poll(fetch: &impl Fetch, consumes: &[String], upstreams: Vec<Pollin
             None => get(fetch, &endpoint, MANIFEST_PATH).await.ok(),
         };
         let envelopes = match &manifest {
-            Some(manifest) => records(fetch, &endpoint, manifest, consumes, cursor)
+            Some(manifest) => records(fetch, &endpoint, manifest, &types, cursor)
                 .await
                 .unwrap_or_default(),
             None => Vec::new(),
         };
-        let name = manifest.as_ref().map(|manifest| manifest.name.clone());
         polled.push(Polled {
             cursor: envelopes
                 .iter()
@@ -118,10 +121,7 @@ pub async fn poll(fetch: &impl Fetch, consumes: &[String], upstreams: Vec<Pollin
                 .fold(cursor, u64::max),
             arrivals: envelopes
                 .into_iter()
-                .map(|envelope| Arrival {
-                    envelope,
-                    upstream: name.clone(),
-                })
+                .map(|envelope| Arrival::polled(envelope, &endpoint))
                 .collect(),
             endpoint,
             manifest,

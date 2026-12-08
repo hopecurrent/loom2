@@ -7,7 +7,7 @@ use std::fmt;
 use std::time::Duration;
 
 use loom_core::{Envelope, Stateful};
-use loom_engine::construct::{Loom, LoomParts};
+use loom_engine::construct::{Binding, Loom, LoomParts};
 use loom_engine::define::{Definition, arrived as a};
 use loom_engine::{Answer, Arrival, Engine, Held, MemoryStore, Store};
 use serde::{Deserialize, Serialize};
@@ -43,14 +43,15 @@ fn parcel(state: &str) -> Parcel {
 /// A parcel is sorted at once, which names two effects and produces a
 /// receipt, and waits on the shelf: it is collected when a signature for it
 /// arrives, and held after 50 milliseconds otherwise. A held parcel is
-/// sorted again when a recall for it arrives. A parcel from the depot is
-/// placed in `returned` and goes through `sorting`. What the desk sends, a
-/// signature or a recall, is a record of its own, placed in `noted`, which
-/// has no way out.
+/// sorted again when a recall for it arrives. A parcel placed in `returned`
+/// goes through `sorting`. A signature or a recall is a record of its own,
+/// placed in `noted`, which has no way out.
 #[rustfmt::skip]
 fn post() -> Definition {
     Loom::define("post")
-        .enters_at("sorting")
+        .entry("sorting")
+        .entry("returned")
+        .entry("noted")
         .state("sorting")
             .go("shelved").effects(["weigh", "label"])
         .state("shelved")
@@ -61,20 +62,30 @@ fn post() -> Definition {
         .state("returned")
             .go("sorting")
         .state("noted")
-        .enters("depot", "returned")
-        .enters("desk", "noted")
         .consumes("parcel")
         .consumes("signature")
         .consumes("recall")
         .produces("receipt").on_entering("shelved")
 }
 
-/// The loom [`post`] makes, built and checked.
+/// The address of the depot, an upstream.
+const DEPOT: &str = "http://depot.test";
+
+/// The loom [`post`] makes, built and checked. A posted parcel is placed in
+/// `sorting` and one from the depot in `returned`; a posted signature or
+/// recall is placed in `noted`.
 fn loom() -> Result<Loom<Parcel>, String> {
     let mut parts: LoomParts<Parcel> = post().parts().map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
     parts.manifest.endpoint = "http://post.test".to_string();
     parts.effects = vec!["weigh".to_string(), "label".to_string()];
+    parts.upstreams = vec![DEPOT.to_string()];
+    parts.bindings = vec![
+        Binding::posted("parcel", "sorting"),
+        Binding::posted("signature", "noted"),
+        Binding::posted("recall", "noted"),
+        Binding::upstream(DEPOT, "parcel", "returned"),
+    ];
     Loom::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
@@ -304,10 +315,12 @@ fn looms_step_store_that_fails_is_the_steps_error() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-step`** / **`LOOM-weave-reverify`.** Every arrival is answered, in
-/// order. One of a type the loom does not consume is the gate's error; one
-/// whose record cannot be read is unreadable; neither is held, and neither
-/// costs the step the arrival beside it.
+/// **`LOOM-step`** / **`LOOM-weave-reverify`** / **`LOOM-entry`.** Every
+/// arrival is answered, in order. One of a type the loom does not consume is
+/// the gate's error; one whose source and type are bound to no entry state
+/// is refused with a reason that names both; one whose record cannot be read
+/// is unreadable. None is held, and none costs the step the arrival beside
+/// it.
 #[test]
 fn looms_step_each_arrival_is_answered_and_a_bad_one_costs_nothing_else() -> TestResult {
     let mut engine = engine()?;
@@ -317,11 +330,30 @@ fn looms_step_each_arrival_is_answered_and_a_bad_one_costs_nothing_else() -> Tes
         Arrival::handed(envelope("letter-1", "letter", 10, &[])),
         Arrival::handed(unreadable),
         arrived("p1"),
+        Arrival::polled(envelope("s9", "signature", 10, &["p1"]), DEPOT),
+        Arrival::answered(envelope("p9", "parcel", 10, &[]), "weigh"),
     ];
 
     let stepped = engine.step(&arrivals, 1_000)?;
 
-    assert_eq!(stepped.answers.len(), 3);
+    assert_eq!(stepped.answers.len(), 5);
+    assert_eq!(
+        stepped.answers[3],
+        Answer::Refused {
+            reason:
+                "no entry state is bound for \"signature\" records from upstream \"http://depot.test\""
+                    .to_string()
+        }
+    );
+    assert_eq!(
+        stepped.answers[4],
+        Answer::Refused {
+            reason: "no entry state is bound for \"parcel\" records from leaf \"weigh\""
+                .to_string()
+        }
+    );
+    assert!(engine.store().get("s9").is_none());
+    assert!(engine.store().get("p9").is_none());
     assert_eq!(
         stepped.answers[0],
         Answer::Refused {
@@ -374,7 +406,7 @@ fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResu
 #[test]
 fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
     let mut engine = engine()?;
-    let back = Arrival::polled(envelope("p1", "parcel", 20, &[]), "depot");
+    let back = Arrival::polled(envelope("p1", "parcel", 20, &[]), DEPOT);
 
     let stepped = engine.step(&[back], 2_000)?;
     assert_eq!(stepped.wake, Some(2_000));

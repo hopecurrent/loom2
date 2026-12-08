@@ -281,7 +281,7 @@ no record is ever copied onto another and a reply is an input.
 |---|---|---|---|---|
 | 17.1 | **decided:** an arrival is a record, and may be the input to the one it names. [Decision 0014](../design/decisions/0014-an-arrival-is-a-record.md) | L | done | — |
 | [17.2](../design/work/17.2-input.md) | an arrival is held as its own record and steps the one it names with itself as the input; a condition can ask what arrived; merging and the list of arrivals go; dev, ci and runner are rewritten | M | done | 16.6 |
-| [17.3](../design/work/17.3-host-binds-entry-states.md) | the definition names its entry states and the host document binds each source and type to one; no default; an unbound record is refused | S | — | 17.2 |
+| [17.3](../design/work/17.3-host-binds-entry-states.md) | the definition names its entry states and the host document binds each source and type to one; no default; an unbound record is refused | S | done | 17.2 |
 | [17.4](../design/work/17.4-poke.md) | a host tells each listed downstream that it has something new, and the downstream polls then; the regular poll becomes a slow fallback. A lost poke repairs itself | S | — | 17.3 |
 
 ## Dependency graph

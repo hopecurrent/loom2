@@ -16,7 +16,8 @@ use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_engine::MemoryStore;
-use loom_server::command::Leaves;
+use loom_server::command::{Leaf, Leaves};
+use loom_server::construct::Binding;
 use loom_server::domains::{self, dev};
 use loom_server::http::RECORDS_PATH;
 use loom_server::weave::{self, HostConfig, RunningLoom};
@@ -126,20 +127,32 @@ async fn start(lease: Duration, work: String) -> Result<Weave, Failure> {
         leaves: Leaves::none(),
     };
 
+    // **`LOOM-entry`.** No definition names another: each host is told the
+    // entry state of what is posted, of what each upstream hands over, and
+    // of what its leaf answers.
+    let to_dev = [
+        Binding::posted("work-item", "queued"),
+        Binding::posted("work-result", "returned"),
+        Binding::upstream(&runner_url, "work-result", "returned"),
+        Binding::upstream(&ci_url, "admission", "admitted"),
+        Binding::upstream(&ci_url, "rejection", "rejected"),
+    ];
     let dev = weave::start(
         dev_listener,
         domains::dev_parts_with(lease)?,
         MemoryStore::new(),
-        &[ci_url, runner_url],
+        &to_dev,
         polling(),
     )?;
-    let to_dev = [dev_url];
-    let ci = domains::start_on("ci", ci_listener, None, &to_dev, polling())?;
+    let to_ci = [Binding::upstream(&dev_url, "candidate", "queued")];
+    let ci = domains::start_on("ci", ci_listener, None, &to_ci, polling())?;
+    let leaf = Leaf::command(work).done("reported").failed("failed");
     let with_work = HostConfig {
         poll: POLL,
-        leaves: Leaves::none().with("work", work),
+        leaves: Leaves::none().bound("work", leaf),
     };
-    let runner = domains::start_on("runner", runner_listener, None, &to_dev, with_work)?;
+    let to_runner = [Binding::upstream(&dev_url, "lease", "queued")];
+    let runner = domains::start_on("runner", runner_listener, None, &to_runner, with_work)?;
     Ok(Weave { dev, ci, runner })
 }
 

@@ -9,7 +9,7 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::{Envelope, Stateful, Transition};
-use loom_engine::construct::{EntryState, Loom, LoomParts, Timeout};
+use loom_engine::construct::{Binding, Loom, LoomParts, Source, Timeout};
 use loom_engine::define::{Definition, arrived};
 use loom_engine::failure::FailureKind;
 use loom_engine::{Arrival, Defined, Held, Payloads, place, step_record};
@@ -48,12 +48,13 @@ fn parcel(state: &str) -> Parcel {
 
 /// A parcel is sorted at once, which names two effects and produces a
 /// receipt, and waits on the shelf: it is collected when a signature for it
-/// arrives, and held after 50 milliseconds otherwise. One that comes from
-/// the depot is placed in `returned`, and goes straight through `sorting`.
+/// arrives, and held after 50 milliseconds otherwise. `returned` is an
+/// entry state too, and one placed there goes straight through `sorting`.
 #[rustfmt::skip]
 fn post() -> Definition {
     Loom::define("post")
-        .enters_at("sorting")
+        .entry("sorting")
+        .entry("returned")
         .state("sorting")
             .go("shelved").effects(["weigh", "label"])
         .state("shelved")
@@ -61,17 +62,39 @@ fn post() -> Definition {
             .after(Duration::from_millis(50)).go("held")
         .state("returned")
             .go("sorting")
-        .enters("depot", "returned")
         .consumes("parcel")
         .consumes("signature")
         .produces("receipt").on_entering("shelved")
 }
 
-/// The parts of [`post`], produced as `post::test`.
+/// The address of the depot, an upstream.
+const DEPOT: &str = "http://depot.test";
+
+/// The parts of [`post`], produced as `post::test`. A posted parcel is
+/// placed in `sorting`, and one from the depot in `returned`.
 fn parts() -> Result<LoomParts<Parcel>, String> {
     let mut parts: LoomParts<Parcel> = post().parts().map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
+    parts.bindings = vec![
+        Binding::posted("parcel", "sorting"),
+        Binding::upstream(DEPOT, "parcel", "returned"),
+    ];
     Ok(parts)
+}
+
+/// The record `arrival` is, placed where `parts` bind its source and type.
+fn placed(
+    parts: &LoomParts<Parcel>,
+    arrival: &Arrival,
+    names: Option<&str>,
+    now: u64,
+) -> Result<Held<Parcel>, Box<dyn Error>> {
+    let record_type = &arrival.envelope.envelope_type;
+    let state = parts
+        .defined()
+        .entry_state(&arrival.source, record_type)
+        .ok_or("no entry state is bound")?;
+    Ok(place(&arrival.envelope, state, names, now)?)
 }
 
 fn envelope(id: &str, produced_by: &str, depends_on: &[&str], record: Value) -> Envelope {
@@ -111,7 +134,7 @@ fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_return
         json!({"state": "held", "grams": 7}),
     ));
 
-    let placed = place(&parts.defined(), &arrival, None, 1_000)?;
+    let placed = placed(&parts, &arrival, None, 1_000)?;
     assert_eq!(placed.id(), "p1");
     assert_eq!(placed.record().state, "sorting");
     assert_eq!(placed.entered_at, 1_000);
@@ -254,9 +277,9 @@ fn looms_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestRe
 #[test]
 fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestResult {
     let parts = parts()?;
-    let back = Arrival::polled(envelope("p1", "post", &[], json!({})), "depot");
+    let back = Arrival::polled(envelope("p1", "post", &[], json!({})), DEPOT);
 
-    let placed = place(&parts.defined(), &back, None, 2_000)?;
+    let placed = placed(&parts, &back, None, 2_000)?;
     assert_eq!(placed.record().state, "returned");
     let step = step_record(&parts.defined(), placed, None, 2_000);
 
@@ -282,10 +305,10 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
             &["p1"],
             json!({"state": "held", "note": "torn"}),
         ),
-        "depot",
+        DEPOT,
     );
 
-    let placed = place(&parts.defined(), &back, Some("p1"), 900)?;
+    let placed = placed(&parts, &back, Some("p1"), 900)?;
 
     assert_eq!(placed.id(), "p1::back");
     assert_eq!(placed.record().state, "returned");
@@ -304,50 +327,68 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
     Ok(())
 }
 
-/// **`LOOM-entry`.** The entry state is the one for the upstream and the
-/// record type, else the one for the upstream, else the default, whatever
-/// order the entries are written in.
+/// **`LOOM-entry`.** The entry state is the one bound for the source and
+/// the record type, whatever order the bindings are written in. There is no
+/// default: a source and type bound to nothing has no entry state. An
+/// upstream is the same one with or without a trailing slash.
 #[test]
-fn looms_entry_state_is_chosen_by_upstream_and_type_then_upstream_then_default() {
-    let entry = |upstream: &str, record_type: Option<&str>, state: &str| EntryState {
-        upstream: upstream.to_string(),
-        record_type: record_type.map(str::to_string),
-        state: state.to_string(),
-    };
-    let entries = [
-        entry("ci", None, "answered"),
-        entry("ci", Some("admission"), "admitted"),
-        entry("runner", None, "returned"),
+fn looms_entry_state_is_the_one_bound_for_the_source_and_type_and_there_is_no_default() {
+    let bindings = [
+        Binding::upstream("http://ci.test/", "rejection", "answered"),
+        Binding::upstream("http://ci.test", "admission", "admitted"),
+        Binding::upstream("http://runner.test", "work-result", "returned"),
+        Binding::posted("work-item", "queued"),
+        Binding::leaf("work", "work-done", "reported"),
     ];
     let table: [Transition<Parcel>; 0] = [];
-    let loom = Defined::new(&table, "queued").entering(&entries);
+    let loom = Defined::new(&table).bound(&bindings);
+    let ci = Source::upstream("http://ci.test/");
+    let runner = Source::upstream("http://runner.test");
+    let leaf = Source::Leaf("work".to_string());
 
-    assert_eq!(loom.entry_state("ci", "admission"), "admitted");
-    assert_eq!(loom.entry_state("ci", "rejection"), "answered");
-    assert_eq!(loom.entry_state("runner", "work-result"), "returned");
-    assert_eq!(loom.entry_state("runner", "admission"), "returned");
-    assert_eq!(loom.entry_state("inbox", "admission"), "queued");
+    assert_eq!(loom.entry_state(&ci, "admission"), Some("admitted"));
+    assert_eq!(loom.entry_state(&ci, "rejection"), Some("answered"));
+    assert_eq!(loom.entry_state(&runner, "work-result"), Some("returned"));
+    assert_eq!(
+        loom.entry_state(&Source::Posted, "work-item"),
+        Some("queued")
+    );
+    assert_eq!(loom.entry_state(&leaf, "work-done"), Some("reported"));
+
+    assert_eq!(loom.entry_state(&runner, "admission"), None);
+    assert_eq!(loom.entry_state(&Source::Posted, "admission"), None);
+    assert_eq!(loom.entry_state(&leaf, "work-failed"), None);
+    assert_eq!(
+        loom.entry_state(&Source::Leaf("tell".to_string()), "work-done"),
+        None
+    );
+    assert_eq!(
+        Defined::new(&table).entry_state(&Source::Posted, "work-item"),
+        None
+    );
 }
 
-/// **`LOOM-entry`.** The upstream an arrival was polled from chooses its
-/// entry state. Only one handed in with no upstream known is placed by the
-/// name in its `producedBy`, read up to the first `::`.
+/// **`LOOM-entry`.** Where an arrival came from chooses its entry state, as
+/// the host knows it. What the envelope says of its sender is not read.
 #[test]
-fn looms_entry_known_upstream_decides_and_produced_by_only_when_none_is_known() -> TestResult {
+fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
     let parts = parts()?;
-    let placed_in = |upstream: Option<&str>, produced_by: &str| {
-        let arrival = Arrival {
-            envelope: envelope("p2", produced_by, &[], json!({})),
-            upstream: upstream.map(str::to_string),
-        };
-        place(&parts.defined(), &arrival, None, 0).map(|held| held.envelope.record.state)
-    };
+    let placed_in =
+        |arrival: Arrival| placed(&parts, &arrival, None, 0).map(|held| held.envelope.record.state);
+    let from = |produced_by: &str| envelope("p2", produced_by, &[], json!({}));
 
-    assert_eq!(placed_in(None, "depot")?, "returned");
-    assert_eq!(placed_in(None, "depot::north")?, "returned");
-    assert_eq!(placed_in(None, "depot-two::north")?, "sorting");
-    assert_eq!(placed_in(Some("inbox"), "depot::north")?, "sorting");
-    assert_eq!(placed_in(Some("depot"), "inbox")?, "returned");
+    assert_eq!(placed_in(Arrival::handed(from("depot")))?, "sorting");
+    assert_eq!(placed_in(Arrival::handed(from(DEPOT)))?, "sorting");
+    assert_eq!(
+        placed_in(Arrival::polled(from("inbox"), DEPOT))?,
+        "returned"
+    );
+    assert_eq!(
+        placed_in(Arrival::polled(from("inbox"), "http://depot.test/"))?,
+        "returned"
+    );
+    assert!(placed_in(Arrival::polled(from("depot"), "http://other.test")).is_err());
+    assert!(placed_in(Arrival::answered(from("depot"), "weigh")).is_err());
     Ok(())
 }
 
@@ -356,14 +397,12 @@ fn looms_entry_known_upstream_decides_and_produced_by_only_when_none_is_known() 
 /// parcel. Each is an input failure naming the envelope.
 #[test]
 fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
-    let parts = parts()?;
     let not_an_object = envelope("odd-1", "inbox", &[], json!(7));
     let not_a_parcel = envelope("odd-2", "inbox", &[], json!({"grams": "heavy"}));
 
     for unreadable in [not_an_object, not_a_parcel] {
         let id = unreadable.id.clone();
-        let arrival = Arrival::handed(unreadable);
-        let Err(error) = place(&parts.defined(), &arrival, None, 0) else {
+        let Err(error) = place::<Parcel>(&unreadable, "sorting", None, 0) else {
             return Err(format!("{id} was read").into());
         };
         assert_eq!(error.kind(), FailureKind::Input);
@@ -408,7 +447,7 @@ fn looms_effects_payload_builds_the_record_of_what_is_produced() -> TestResult {
     );
     let arrival = Arrival::handed(envelope("p1", "inbox", &[], json!({"grams": 9})));
 
-    let placed = place(&parts.defined(), &arrival, None, 400)?;
+    let placed = placed(&parts, &arrival, None, 400)?;
     let step = step_record(&parts.defined(), placed, None, 400);
 
     let receipt = step.produced.last().ok_or("nothing was produced")?;
@@ -439,7 +478,7 @@ fn looms_timeout_one_that_has_passed_with_no_way_out_open_gives_no_wake() -> Tes
             after: 20,
         },
     ];
-    let loom = Defined::new(&table, "held").timing(&timeouts);
+    let loom = Defined::new(&table).timing(&timeouts);
     let held = Held::starting("p1", parcel("held"), 100);
 
     let wake_at = |now| step_record(&loom, held.clone(), None, now).wake;

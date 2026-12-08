@@ -32,16 +32,21 @@
 //! |---|---|
 //! | `id` | `<effect envelope id>::result` |
 //! | `type` | `<effect>-done`, or `<effect>-failed` |
-//! | `producedBy` | [`SENDER`], which is also the upstream it arrives from |
+//! | `producedBy` | [`SENDER`] |
 //! | `producedAt` | the effect envelope's `producedAt` |
 //! | `dependsOn` | the effect envelope's ID |
 //! | `record` | done: the object the command printed. failed: `{"failure_reason": …}` |
 //!
 //! Every field of its identity is the effect envelope's, so the same effect
 //! envelope carried out twice gives the same arrival twice, and the second
-//! changes nothing (`LOOM-arrival`). A definition places the arrival as it
-//! places any other: `.enters_as("host", "<effect>-done", <state>)`, and it
-//! consumes both types.
+//! changes nothing (`LOOM-arrival`).
+//!
+//! **`LOOM-entry`.** A leaf is a source like any other, and the host binds
+//! what it answers to entry states of the definition: the leaf's `done` is
+//! the entry state of `<effect>-done`, and its `failed` that of
+//! `<effect>-failed`. The definition names those states as entries and
+//! consumes both types. An answer the leaf binds to no state is refused,
+//! and the record that asked waits for its timeout.
 //!
 //! **`LOOM-input`.** The arrival is held as a record of its own. It names
 //! the effect envelope, and so the record that produced the effect: that
@@ -53,6 +58,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use loom_core::Envelope;
+use loom_engine::construct::Binding;
 use loom_engine::define::write_duration;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
@@ -60,8 +66,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-/// The `producedBy` of what a command answered, and the name of the upstream
-/// it arrives from.
+/// The `producedBy` of what a command answered.
 pub const SENDER: &str = "host";
 
 /// How much of the end of a failed command's stderr is kept as the reason,
@@ -75,14 +80,20 @@ const TAIL: usize = 2_000;
 /// definition is still waiting for.
 pub const DEFAULT_LIMIT: Duration = Duration::from_secs(30 * 60);
 
-/// A leaf: what a host binds to one effect. Today it is a command and how
-/// long the command may run.
+/// A leaf: what a host binds to one effect. Today it is a command, how
+/// long the command may run, and the entry state of each of its answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Leaf {
     /// The command line, run with `sh -c`.
     pub command: String,
     /// How long the command may run before it is killed.
     pub limit: Duration,
+    /// The entry state of the answer that says the effect was carried out,
+    /// `<effect>-done`. With none, that answer is refused.
+    pub done: Option<String>,
+    /// The entry state of the answer that says it was not,
+    /// `<effect>-failed`. With none, that answer is refused.
+    pub failed: Option<String>,
 }
 
 impl Leaf {
@@ -92,7 +103,23 @@ impl Leaf {
         Self {
             command: command.into(),
             limit: DEFAULT_LIMIT,
+            done: None,
+            failed: None,
         }
+    }
+
+    /// The same leaf, its `<effect>-done` answer placed in `state`.
+    #[must_use]
+    pub fn done(mut self, state: impl Into<String>) -> Self {
+        self.done = Some(state.into());
+        self
+    }
+
+    /// The same leaf, its `<effect>-failed` answer placed in `state`.
+    #[must_use]
+    pub fn failed(mut self, state: impl Into<String>) -> Self {
+        self.failed = Some(state.into());
+        self
     }
 
     /// The same leaf, its command run for no longer than `limit`.
@@ -134,6 +161,23 @@ impl Leaves {
     /// The name of each effect a leaf is given for.
     pub fn effects(&self) -> impl Iterator<Item = &str> {
         self.0.iter().map(|(effect, _)| effect.as_str())
+    }
+
+    /// **`LOOM-entry`.** Where each leaf's answers are placed: a binding for
+    /// each `done` and `failed` a leaf says, with the leaf's effect as the
+    /// source.
+    #[must_use]
+    pub fn bindings(&self) -> Vec<Binding> {
+        let mut bindings = Vec::new();
+        for (effect, leaf) in &self.0 {
+            let answers = [("done", &leaf.done), ("failed", &leaf.failed)];
+            for (outcome, state) in answers {
+                if let Some(state) = state {
+                    bindings.push(Binding::leaf(effect, format!("{effect}-{outcome}"), state));
+                }
+            }
+        }
+        bindings
     }
 
     /// The leaf that carries out `effect`, when one was given.

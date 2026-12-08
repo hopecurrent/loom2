@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::error::Error;
 
 use loom_core::Envelope;
+use loom_engine::construct::Binding;
 use loom_engine::{Served, Store};
 use loom_worker::host::{Alarm, Config, DEFAULT_POLL_MS, Host};
 use loom_worker::http::{Request, Response};
@@ -25,15 +26,38 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 const ENDPOINT: &str = "https://loom.test";
 
+/// **`LOOM-entry`.** What a Worker's `SOURCES` says for the built-in
+/// definition `loom` polling `upstreams`: each record type the loom takes
+/// is bound to the entry state that is for it, posted and from each
+/// upstream alike.
+fn sources(loom: &str, upstreams: &[&str]) -> String {
+    let bound = match loom {
+        "dev" => json!({
+            "work-item": "queued",
+            "work-result": "returned",
+            "admission": "admitted",
+            "rejection": "rejected"
+        }),
+        "ci" => json!({ "candidate": "queued" }),
+        _ => json!({ "lease": "queued" }),
+    };
+    let upstreams: serde_json::Map<String, Value> = upstreams
+        .iter()
+        .map(|address| ((*address).to_string(), bound.clone()))
+        .collect();
+    json!({ "posted": bound, "upstreams": upstreams }).to_string()
+}
+
 /// The host for the definition `loom` over `sql`, polling `upstreams`.
-fn host_over(loom: &str, upstreams: &str, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
-    Host::start(&Config::read(loom, ENDPOINT, upstreams, "5s")?, sql.clone())
+fn host_over(loom: &str, upstreams: &[&str], sql: &Sqlite) -> Result<Host<Sqlite>, String> {
+    let sources = sources(loom, upstreams);
+    Host::start(&Config::read(loom, ENDPOINT, &sources, "5s")?, sql.clone())
 }
 
 /// A host for `loom` over a database of its own.
 fn host(loom: &str) -> Result<(Host<Sqlite>, Sqlite), Box<dyn Error>> {
     let sql = Sqlite::new()?;
-    Ok((host_over(loom, "", &sql)?, sql))
+    Ok((host_over(loom, &[], &sql)?, sql))
 }
 
 fn post(envelope: &Envelope) -> Result<Request, serde_json::Error> {
@@ -193,7 +217,7 @@ fn looms_http_poll_is_by_type_and_since() -> TestResult {
 #[test]
 fn looms_host_three_posted_are_polled_after_the_object_is_dropped() -> TestResult {
     let sql = Sqlite::new()?;
-    let mut before = host_over("dev", "", &sql)?;
+    let mut before = host_over("dev", &[], &sql)?;
     for id in ["w1", "w2", "w3"] {
         let (response, _) = before.fetch(&post(&work_item(id))?, 2_000);
         assert_eq!(response.status, 201);
@@ -204,7 +228,7 @@ fn looms_host_three_posted_are_polled_after_the_object_is_dropped() -> TestResul
     let leases_before = served(&mut before, "lease")?;
     drop(before);
 
-    let mut after = host_over("dev", "", &sql)?;
+    let mut after = host_over("dev", &[], &sql)?;
 
     assert_eq!(served(&mut after, "work-item")?, held_before);
     assert_eq!(served(&mut after, "lease")?, leases_before);
@@ -224,12 +248,12 @@ fn looms_host_three_posted_are_polled_after_the_object_is_dropped() -> TestResul
 #[test]
 fn looms_host_started_again_asks_for_the_alarm_its_records_need() -> TestResult {
     let sql = Sqlite::new()?;
-    let mut before = host_over("dev", "", &sql)?;
+    let mut before = host_over("dev", &[], &sql)?;
     before.fetch(&post(&work_item("w1"))?, 2_000);
     assert_eq!(before.alarm(Vec::new(), 2_000), Alarm::At(62_000));
     drop(before);
 
-    let mut after = host_over("dev", "", &sql)?;
+    let mut after = host_over("dev", &[], &sql)?;
     let (_, alarm) = after.fetch(&Request::get("/.well-known/loom.json"), 3_000);
 
     assert_eq!(alarm, Some(62_000));
@@ -377,18 +401,18 @@ fn lease(id: &str, produced_at: u64) -> Value {
 
 /// The alarm firing: poll, then hand the host what arrived.
 async fn fire(host: &mut Host<Sqlite>, upstream: &Canned, now: u64) -> Alarm {
-    let consumes = host.consumes().to_vec();
-    let polled = upstream::poll(upstream, &consumes, host.polls()).await;
+    let polled = upstream::poll(upstream, host.polls()).await;
     host.alarm(polled, now)
 }
 
-/// **`LOOM-envelope-poll`** / **`LOOM-effects`.** The alarm polls each
-/// upstream for what the loom consumes and steps with what arrived. The
+/// **`LOOM-envelope-poll`** / **`LOOM-effects`** / **`LOOM-entry`.** The
+/// alarm polls each upstream for the types bound for it and steps with what
+/// arrived, each placed in the entry state bound for that upstream. The
 /// effect the step produced has no leaf here: it is kept, and not served.
 #[tokio::test]
 async fn looms_host_alarm_polls_upstreams_and_steps_with_what_arrived() -> TestResult {
     let sql = Sqlite::new()?;
-    let mut host = host_over("runner", "http://dev.test/", &sql)?;
+    let mut host = host_over("runner", &["http://dev.test/"], &sql)?;
     let dev = Canned::default();
     dev.serve("http://dev.test/.well-known/loom.json", &dev_manifest());
     dev.serve(
@@ -403,7 +427,7 @@ async fn looms_host_alarm_polls_upstreams_and_steps_with_what_arrived() -> TestR
 
     let next = fire(&mut host, &dev, 6_000).await;
 
-    // The runner consumes more than leases; dev produces only those.
+    // The runner consumes more than leases; only a lease is bound for dev.
     assert_eq!(
         dev.asked(),
         [
@@ -433,7 +457,7 @@ async fn looms_host_alarm_polls_upstreams_and_steps_with_what_arrived() -> TestR
 
     // The cursor is the store's: a host started again carries on from it.
     drop(host);
-    let mut again = host_over("runner", "http://dev.test/", &sql)?;
+    let mut again = host_over("runner", &["http://dev.test/"], &sql)?;
     fire(&mut again, &dev, 16_000).await;
     assert_eq!(
         dev.asked(),
@@ -451,7 +475,7 @@ async fn looms_host_alarm_polls_upstreams_and_steps_with_what_arrived() -> TestR
 #[tokio::test]
 async fn looms_host_upstream_that_cannot_be_asked_is_asked_again() -> TestResult {
     let sql = Sqlite::new()?;
-    let mut host = host_over("runner", "http://dev.test, http://other.test", &sql)?;
+    let mut host = host_over("runner", &["http://dev.test", "http://other.test"], &sql)?;
     let dev = Canned::default();
 
     // Nothing answers at all.
@@ -524,12 +548,11 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
 #[tokio::test]
 async fn looms_host_cursor_that_cannot_be_kept_is_polled_again() -> TestResult {
     let sql = Sqlite::new()?;
-    let mut host = host_over("ci", DEV, &sql)?;
+    let mut host = host_over("ci", &[DEV], &sql)?;
     let dev = Canned::default();
     dev.serve("http://dev.test/.well-known/loom.json", &dev_manifest());
     dev.serve("http://dev.test/records/candidate?since=0", &json!([]));
-    let consumes = host.consumes().to_vec();
-    let polled = upstream::poll(&dev, &consumes, host.polls()).await;
+    let polled = upstream::poll(&dev, host.polls()).await;
     let mut moved = polled.clone();
     moved[0].cursor = 7_000;
 
@@ -556,7 +579,7 @@ async fn looms_host_cursor_that_cannot_be_kept_is_polled_again() -> TestResult {
 #[test]
 fn looms_host_cursor_that_cannot_be_read_is_zero() -> TestResult {
     let sql = Sqlite::new()?;
-    let host = host_over("ci", DEV, &sql)?;
+    let host = host_over("ci", &[DEV], &sql)?;
     host.store().set_cursor(DEV, 7_000)?;
     assert_eq!(host.polls()[0].cursor, 7_000);
 
@@ -571,28 +594,70 @@ fn looms_host_cursor_that_cannot_be_read_is_zero() -> TestResult {
 // what a host is told
 // ---------------------------------------------------------------------------
 
-/// **`LOOM-host`.** What a host is told is data: a definition by name, an
-/// address, the upstreams, and how often to poll them.
+/// **`LOOM-host`** / **`LOOM-entry`.** What a host is told is data: a
+/// definition by name, an address, the entry state of each record type from
+/// each source, and how often to poll. An upstream's address is kept
+/// without its trailing slash. With nothing bound there is no upstream, and
+/// every record is refused, with the reason.
 #[test]
 fn looms_host_config_reads_the_workers_variables() -> TestResult {
     let config = Config::read(
         "ci",
         " https://ci.test/ ",
-        "http://a.test,http://b.test\n http://c.test",
+        r#"{
+            "posted": { "candidate": "queued" },
+            "upstreams": {
+                "http://b.test/": { "candidate": "queued" },
+                "http://a.test": { "candidate": "queued", "note": "queued" }
+            }
+        }"#,
         " 2m ",
     )?;
 
     assert!(config.definition.contains("\"loom\": \"ci\""));
     assert_eq!(config.endpoint, "https://ci.test");
     assert_eq!(
-        config.upstreams,
-        ["http://a.test", "http://b.test", "http://c.test"]
+        config.bindings,
+        [
+            Binding::posted("candidate", "queued"),
+            Binding::upstream("http://a.test", "candidate", "queued"),
+            Binding::upstream("http://a.test", "note", "queued"),
+            Binding::upstream("http://b.test", "candidate", "queued"),
+        ]
     );
     assert_eq!(config.poll_ms, 120_000);
+    let host = Host::start(&config, Sqlite::new()?)?;
+    let asked: Vec<(String, Vec<String>)> = host
+        .polls()
+        .into_iter()
+        .map(|polling| (polling.endpoint, polling.types))
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            (
+                "http://a.test".to_string(),
+                vec!["candidate".to_string(), "note".to_string()]
+            ),
+            ("http://b.test".to_string(), vec!["candidate".to_string()]),
+        ]
+    );
 
     let bare = Config::read("runner", "https://r.test", "", "")?;
-    assert!(bare.upstreams.is_empty());
+    assert!(bare.bindings.is_empty());
     assert_eq!(bare.poll_ms, DEFAULT_POLL_MS);
+    let mut unbound = Host::start(&Config::read("dev", ENDPOINT, " ", "")?, Sqlite::new()?)?;
+    assert!(unbound.polls().is_empty());
+    let (refused, alarm) = unbound.fetch(&post(&work_item("w1"))?, 2_000);
+    assert_eq!(refused.status, 422);
+    assert_eq!(
+        body(&refused)?["error"],
+        "no entry state is bound for \"work-item\" records from posted"
+    );
+    assert_eq!(alarm, None);
+
+    let misspelt = Config::read("dev", ENDPOINT, r#"{ "post": {} }"#, "");
+    assert!(misspelt.is_err_and(|error| error.starts_with("SOURCES: unknown field `post`")),);
 
     let unknown = Config::read("weather", ENDPOINT, "", "");
     assert_eq!(
@@ -623,9 +688,19 @@ fn looms_host_that_cannot_start_says_why() -> TestResult {
     };
     let nowhere = Config {
         endpoint: String::new(),
-        upstreams: vec!["ftp://dev.test".to_string()],
+        bindings: vec![Binding::upstream("ftp://dev.test", "admission", "admitted")],
         ..config.clone()
     };
+    // **`LOOM-entry`.** A source bound to a state the definition does not
+    // name as an entry state stops the host starting.
+    let no_entry = Config {
+        bindings: vec![Binding::upstream("http://ci.test", "admission", "done")],
+        ..config.clone()
+    };
+    assert_eq!(
+        reason(&no_entry),
+        "upstream \"http://ci.test\": \"admission\" records are bound to \"done\", which the definition does not name as an entry state"
+    );
 
     assert!(reason(&not_json).starts_with("definition: "));
     let reasons = reason(&nowhere);

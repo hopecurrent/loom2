@@ -6,6 +6,10 @@
 //! its record, and nothing but the host document names it: the host is told
 //! the file, a port, where to keep the records and the leaf for one effect,
 //! and serves the loom. Its record is the JSON that arrived.
+//!
+//! **`LOOM-entry`.** The file names its entry states and no upstream. The
+//! host document binds each source and record type to one, so the same file
+//! runs under two host documents that differ in their addresses alone.
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -32,7 +36,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 const CLUB: &str = r#"{
   "loom": "club",
   "gate": "three votes, in time",
-  "enters_at": "proposed",
+  "entries": ["proposed", "announced", "unannounced"],
   "states": {
     "proposed": [
       {
@@ -57,10 +61,6 @@ const CLUB: &str = r#"{
     "announced": [{ "go": "told" }],
     "unannounced": []
   },
-  "enters": [
-    { "from": "host", "as": "announce-done", "at": "announced" },
-    { "from": "host", "as": "announce-failed", "at": "unannounced" }
-  ],
   "consumes": ["book", "announce-done", "announce-failed"],
   "produces": [
     {
@@ -183,10 +183,13 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         "loom": definition.path(),
         "port": 0,
         "data": data.path(),
+        "posted": { "book": "proposed" },
         "leaves": {
             "announce": {
                 "command": "cat >/dev/null; echo '{\"title\": \"Middlemarch\", \"announced_to\": 12}'",
-                "limit": "20s"
+                "limit": "20s",
+                "done": "announced",
+                "failed": "unannounced"
             }
         }
     });
@@ -300,7 +303,7 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     assert!(absent.contains("no built-in loom is called"), "{absent}");
     assert!(absent.contains("definition no/such/club.json"), "{absent}");
 
-    let misspelt = Scratch::holding("misspelt.json", &CLUB.replace("enters_at", "starts_at"))?;
+    let misspelt = Scratch::holding("misspelt.json", &CLUB.replace("entries", "starts_at"))?;
     let error = refused(json!({ "loom": misspelt.path(), "port": 0 })).await;
     assert!(error.contains("unknown field `starts_at`"), "{error}");
 
@@ -338,38 +341,38 @@ fn checked_in(name: &str) -> String {
         .into_owned()
 }
 
-/// **`LOOM-weave-cycle`** / **`LOOM-host`.** The dev and ci looms, each
-/// served from its checked-in definition file and so with no Rust type
-/// between them, are each other's upstream and do what the built-in ones
-/// do: a work item and the result of the work on it go in at the dev loom,
-/// the ci loom admits the candidate that comes out, and the admission
-/// brings the work item to `done`.
-#[tokio::test]
-async fn looms_weave_dev_and_ci_from_definition_files_bring_work_to_done() -> TestResult {
+/// The host documents of a dev loom and a ci loom that are each other's
+/// upstream, each served from its checked-in definition file, on two ports
+/// that were free a moment ago. Each needs the other's address first.
+///
+/// **`LOOM-entry`.** All that binds the two looms is here: the definition
+/// files name no upstream.
+fn dev_and_ci() -> Result<(Value, Value), Failure> {
     let dev_listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
     let ci_listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
-    let (dev_port, ci_port) = (
-        dev_listener.local_addr()?.port(),
-        ci_listener.local_addr()?.port(),
-    );
-    // The ports are free again for the looms: each needs the other's first.
-    drop((dev_listener, ci_listener));
-    let dev = start(&json!({
+    let dev_address = format!("http://{}", dev_listener.local_addr()?);
+    let ci_address = format!("http://{}", ci_listener.local_addr()?);
+    let dev = json!({
         "loom": checked_in("dev"),
-        "port": dev_port,
+        "port": dev_listener.local_addr()?.port(),
         "poll": "5ms",
-        "upstreams": [format!("http://127.0.0.1:{ci_port}")]
-    }))
-    .await?;
-    let ci = start(&json!({
+        "posted": { "work-item": "queued", "work-result": "returned" },
+        "upstreams": {
+            ci_address: { "admission": "admitted", "rejection": "rejected" }
+        }
+    });
+    let ci = json!({
         "loom": checked_in("ci"),
-        "port": ci_port,
+        "port": ci_listener.local_addr()?.port(),
         "poll": "5ms",
-        "upstreams": [dev.base_url()]
-    }))
-    .await?;
-    let client = reqwest::Client::new();
+        "upstreams": { dev_address: { "candidate": "queued" } }
+    });
+    Ok((dev, ci))
+}
 
+/// Post the work item `wi-1`, and the result of the work on it, to the dev
+/// loom at `base`.
+async fn post_work(client: &reqwest::Client, base: &str) -> TestResult {
     let item = json!({
         "id": "wi-1",
         "kind": "fix",
@@ -393,12 +396,107 @@ async fn looms_weave_dev_and_ci_from_definition_files_bring_work_to_done() -> Te
             }),
         )
     };
-    let base = dev.base_url();
     assert_eq!(
-        post(&client, base, &envelope("wi-1", "work-item", "inbox", item)).await?,
+        post(client, base, &envelope("wi-1", "work-item", "inbox", item)).await?,
         201
     );
-    assert_eq!(post(&client, base, &result).await?, 201);
+    assert_eq!(post(client, base, &result).await?, 201);
+    Ok(())
+}
+
+/// **`LOOM-entry`.** One definition file runs under two host documents with
+/// different upstream addresses and no other change. Two dev looms are
+/// served from the one checked-in dev file, each bound to a ci loom at an
+/// address of its own; the two documents say the same but for the
+/// addresses. Work posted to each reaches `done` by the admission of its
+/// own ci loom and no other.
+///
+/// A binding is refused where it is wrong and nowhere else: the same file
+/// under a document that binds a ci loom's `admission` to `leased`, which
+/// the file does not name as an entry state, does not start, and the reason
+/// names the upstream, the type and the state. Under a document that binds
+/// nothing for what is posted, the loom starts and a posted work item is
+/// refused, with the reason.
+#[tokio::test]
+async fn looms_entry_one_definition_file_runs_under_two_host_documents() -> TestResult {
+    let (first, first_ci) = dev_and_ci()?;
+    let (second, second_ci) = dev_and_ci()?;
+
+    let said = |document: &Value| {
+        let upstreams = document["upstreams"].as_object();
+        let bound: Vec<Value> = upstreams
+            .into_iter()
+            .flatten()
+            .map(|(_, bound)| bound.clone())
+            .collect();
+        (document["loom"].clone(), document["posted"].clone(), bound)
+    };
+    assert_eq!(said(&first), said(&second));
+    assert_ne!(first["upstreams"], second["upstreams"]);
+
+    let looms = [
+        (start(&first).await?, start(&first_ci).await?),
+        (start(&second).await?, start(&second_ci).await?),
+    ];
+    let client = reqwest::Client::new();
+    for (dev, ci) in &looms {
+        post_work(&client, dev.base_url()).await?;
+        wait_for(&client, dev.base_url(), "work-item", "wi-1", "done").await?;
+        let admissions = poll(&client, ci.base_url(), "admission").await?;
+        assert_eq!(admissions.len(), 1);
+        let held = poll(&client, dev.base_url(), "admission").await?;
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].produced_by, admissions[0].produced_by);
+        assert_eq!(held[0].record["state"], "admitted");
+    }
+
+    let mut wrong = first.clone();
+    wrong["port"] = json!(0);
+    wrong["upstreams"] = json!({ "http://127.0.0.1:1/": { "admission": "leased" } });
+    let error = match start(&wrong).await {
+        Ok(_) => "the loom started".to_string(),
+        Err(error) => error.to_string(),
+    };
+    assert_eq!(
+        error,
+        "upstream \"http://127.0.0.1:1\": \"admission\" records are bound to \"leased\", which the definition does not name as an entry state"
+    );
+
+    let unbound = start(&json!({ "loom": checked_in("dev"), "port": 0 })).await?;
+    let item = envelope("wi-2", "work-item", "inbox", json!({ "id": "wi-2" }));
+    let refused = client
+        .post(format!("{}{RECORDS_PATH}", unbound.base_url()))
+        .json(&item)
+        .send()
+        .await?;
+    assert_eq!(refused.status().as_u16(), 422);
+    let reason: Value = refused.json().await?;
+    assert_eq!(
+        reason["error"],
+        "no entry state is bound for \"work-item\" records from posted"
+    );
+    assert!(
+        poll(&client, unbound.base_url(), "work-item")
+            .await?
+            .is_empty()
+    );
+    Ok(())
+}
+
+/// **`LOOM-weave-cycle`** / **`LOOM-host`.** The dev and ci looms, each
+/// served from its checked-in definition file and so with no Rust type
+/// between them, are each other's upstream and do what the built-in ones
+/// do: a work item and the result of the work on it go in at the dev loom,
+/// the ci loom admits the candidate that comes out, and the admission
+/// brings the work item to `done`.
+#[tokio::test]
+async fn looms_weave_dev_and_ci_from_definition_files_bring_work_to_done() -> TestResult {
+    let (dev, ci) = dev_and_ci()?;
+    let dev = start(&dev).await?;
+    let ci = start(&ci).await?;
+    let client = reqwest::Client::new();
+    let base = dev.base_url();
+    post_work(&client, base).await?;
 
     let done = wait_for(&client, base, "work-item", "wi-1", "done").await?;
     assert_eq!(done.get("head"), None);

@@ -9,7 +9,7 @@ use std::error::Error;
 use loom_core::{LoomManifest, Transition};
 use loom_engine::Payloads;
 use loom_server::{
-    construct::{ConstructionError, Loom, LoomParts, register_upstreams},
+    construct::{Binding, ConstructionError, Loom, LoomParts, Source, register_upstreams},
     define::Definition,
     domains::{
         ci::{self, CI_TABLE, Candidate},
@@ -65,8 +65,8 @@ fn parts<R>(table: Vec<Transition<R>>, effects: &[&str]) -> LoomParts<R> {
         table,
         upstreams: Vec::new(),
         effects: effects.iter().map(|effect| (*effect).to_string()).collect(),
-        default_entry_state: "queued".to_string(),
-        entry_states: Vec::new(),
+        entries: vec!["queued".to_string()],
+        bindings: Vec::new(),
         produces_on_entering: Vec::new(),
         timeouts: Vec::new(),
         payloads: Payloads::new(),
@@ -390,8 +390,7 @@ fn looms_construct_empty_field_is_refused() -> TestResult {
         row("running", "finish", ""),
         catch_all(),
     ];
-    let mut parts = parts(table, &[]);
-    parts.default_entry_state = "leased".to_string();
+    let parts = parts(table, &[]);
 
     assert_eq!(
         reasons(parts)?,
@@ -584,5 +583,76 @@ fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
             },
         ]
     );
+    Ok(())
+}
+
+/// **`LOOM-entry`** / **`LOOM-construct`.** A host binds each source and
+/// record type to an entry state the definition names. A binding to any
+/// other state is refused when the loom is built, each one reported, and
+/// the reason names the source, the type and the state. A binding to an
+/// entry state is kept, an upstream's address without its trailing slash,
+/// and says which types that upstream is asked for.
+#[test]
+fn looms_entry_binding_to_a_state_that_is_no_entry_state_is_refused() -> TestResult {
+    let mut bound = sound();
+    bound.entries = vec!["queued".to_string(), "returned".to_string()];
+    bound.upstreams = vec!["http://runner.test".to_string()];
+    bound.bindings = vec![
+        Binding::posted("work-item", "queued"),
+        Binding::upstream("http://runner.test/", "work-result", "returned"),
+        Binding::upstream("http://runner.test", "note", "queued"),
+    ];
+    let mut unbound = sound();
+    unbound.entries.clone_from(&bound.entries);
+    unbound.bindings = vec![
+        Binding::posted("work-item", "queued"),
+        Binding::posted("work-result", "leased"),
+        Binding::upstream("http://runner.test/", "work-result", "candidate"),
+        Binding::leaf("work", "work-done", "reported"),
+    ];
+
+    let not_an_entry =
+        |source: Source, record_type: &str, state: &str| ConstructionError::NotAnEntryState {
+            source,
+            record_type: record_type.to_string(),
+            state: state.to_string(),
+        };
+    let errors = reasons(unbound)?;
+    assert_eq!(
+        errors,
+        vec![
+            not_an_entry(Source::Posted, "work-result", "leased"),
+            not_an_entry(
+                Source::Upstream("http://runner.test".to_string()),
+                "work-result",
+                "candidate"
+            ),
+            not_an_entry(Source::Leaf("work".to_string()), "work-done", "reported"),
+        ]
+    );
+    assert_eq!(
+        errors[1].to_string(),
+        "upstream \"http://runner.test\": \"work-result\" records are bound to \"candidate\", which the definition does not name as an entry state"
+    );
+
+    let Ok(loom) = Loom::new(bound) else {
+        return Err("bindings to entry states did not construct".into());
+    };
+    assert_eq!(loom.entries(), ["queued", "returned"]);
+    let runner = Source::Upstream("http://runner.test".to_string());
+    assert_eq!(loom.bindings()[1].source, runner);
+    assert_eq!(
+        loom.bound_types(&runner).collect::<Vec<_>>(),
+        ["work-result", "note"]
+    );
+    assert_eq!(
+        loom.bound_types(&Source::Posted).collect::<Vec<_>>(),
+        ["work-item"]
+    );
+    assert_eq!(
+        loom.defined().entry_state(&runner, "work-result"),
+        Some("returned")
+    );
+    assert_eq!(loom.defined().entry_state(&Source::Posted, "note"), None);
     Ok(())
 }

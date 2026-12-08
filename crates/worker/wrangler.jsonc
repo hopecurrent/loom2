@@ -20,8 +20,12 @@
     // the manifest's `endpoint`, and part of the `producedBy` of everything
     // the loom produces. Set it to the Worker's own address before deploying.
     "ENDPOINT": "https://loom-dev.example.workers.dev",
-    // The address of each loom to poll, with spaces or commas between.
-    "UPSTREAMS": "",
+    // Where the loom's records come from, as JSON: the entry state of each
+    // record type that is posted, and of each type each upstream is asked
+    // for, by the upstream's address. The definition names the entry states
+    // and no upstream; this binds each source and type to one. A record
+    // from a source and of a type bound to nothing is refused.
+    "SOURCES": "{ \"posted\": { \"work-item\": \"queued\" }, \"upstreams\": {} }",
     // How long between two polls of each upstream. The object's alarm fires
     // this often for as long as the loom has an upstream.
     "POLL": "10s"

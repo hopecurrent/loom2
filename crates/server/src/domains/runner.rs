@@ -6,9 +6,9 @@
 //! like any other, and nothing in the dev loom knows it is this one.
 //!
 //! The loom does none of the work itself. Leaving `queued` names one effect,
-//! [`WORK`], and its host carries that out by running the command it was
-//! given for it (`--run work=<command>`). Which command, and so which agent
-//! and which model, is the host's configuration: no row here names one.
+//! [`WORK`], and its host carries that out by running the command of the
+//! leaf it was given for it. Which command, and so which agent and which
+//! model, is the host's configuration: no row here names one.
 //!
 //! The loom holds two kinds of record, each with its own way through
 //! (decision 0014). Nothing is copied from one to the other.
@@ -17,12 +17,13 @@
 //!   listens: what the command answered names it, and it is `answered`. A
 //!   command that never answers does not hold it for ever: it is
 //!   `abandoned` after the loom's patience.
-//! - **What the command answered** arrives from the host (`LOOM-entry`). A
-//!   `work-done` is placed in `reported` and checks itself, on its own
-//!   fields: it is `finished`, which produces the `work-result`, only when
-//!   every red test it names is reported green, and `unfinished` otherwise.
-//!   A `work-failed` is placed in `failed` and stays there: it is the
-//!   record of what arrived.
+//! - **What the command answered** arrives from the leaf (`LOOM-entry`),
+//!   and the host places it where the leaf says: its `done` is `reported`
+//!   and its `failed` is `failed`. A `work-done` in `reported` checks
+//!   itself, on its own fields: it is `finished`, which produces the
+//!   `work-result`, only when every red test it names is reported green,
+//!   and `unfinished` otherwise. A `work-failed` in `failed` stays there:
+//!   it is the record of what arrived.
 //!
 //! So a work command reports the whole of its result: beside the branch it
 //! pushed and the tests it saw green, it says again the `id`, `repository`,
@@ -73,6 +74,10 @@ pub fn tests_are_green() -> Expr {
 /// `unfinished` when they are not. `failed` has no way out: a `work-failed`
 /// is held where it is placed.
 ///
+/// **`LOOM-entry`.** It names three entry states, `queued`, `reported` and
+/// `failed`, and no upstream: its host binds an upstream's `lease` to the
+/// first and the leaf's two answers to the others.
+///
 /// It consumes the dev loom's `lease` and, from its own host, what the work
 /// command answered. It produces a `work-result` for each answer that
 /// finishes, made of the answer's own fields. The `work` effect carries the
@@ -86,7 +91,9 @@ pub fn definition(patience: Duration) -> Definition {
 
     Loom::define("runner")
         .gate("red tests reported green")
-        .enters_at("queued")
+        .entry("queued")
+        .entry("reported")
+        .entry("failed")
         // The lease.
         .state("queued")
             .go("working").effects([WORK])
@@ -99,8 +106,6 @@ pub fn definition(patience: Duration) -> Definition {
             .when(tests_are_green()).go("finished")
             .otherwise().go("unfinished")
         .state("failed")
-        .enters_as("host", "work-done", "reported")
-        .enters_as("host", "work-failed", "failed")
         .consumes("lease")
         .consumes("work-done")
         .consumes("work-failed")

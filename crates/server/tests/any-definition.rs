@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest, Stateful};
 use loom_engine::{Held, MemoryStore, Store};
-use loom_server::construct::{Loom, LoomParts};
+use loom_server::construct::{Binding, Loom, LoomParts};
 use loom_server::define::Definition;
 use loom_server::http::{MANIFEST_PATH, RECORDS_PATH};
 use loom_server::weave::{self, ENTERED_AT, HostConfig, RunningLoom, Served};
@@ -53,7 +53,7 @@ impl Stateful for Parcel {
 #[rustfmt::skip]
 fn post() -> Definition {
     Loom::define("post")
-        .enters_at("sorting")
+        .entry("sorting")
         .state("sorting")
             .go("shelved")
         .state("shelved")
@@ -76,7 +76,8 @@ where
     S: Served<Parcel> + Send + 'static,
 {
     let config = HostConfig::default();
-    Ok(weave::start_at(("127.0.0.1", 0), post_parts()?, store, &[], config).await?)
+    let posted = [Binding::posted("parcel", "sorting")];
+    Ok(weave::start_at(("127.0.0.1", 0), post_parts()?, store, &posted, config).await?)
 }
 
 fn parcel(id: &str, grams: u64) -> Envelope {

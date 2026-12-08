@@ -58,7 +58,8 @@ pub enum Answer {
     /// record of its ID was held already and nothing happened.
     Accepted,
     /// The gate's error: the loom does not consume records of the arrival's
-    /// type. Nothing is held for it.
+    /// type, or the host binds its source and type to no entry state
+    /// (`LOOM-entry`). Nothing is held for it.
     Refused {
         /// Why the gate refused it.
         reason: String,
@@ -119,9 +120,11 @@ where
     /// the loom's records; answer what was produced and when to wake next.
     ///
     /// Each arrival is answered, in order. One of a type the loom does not
-    /// consume is [`Answer::Refused`] with the gate's error; one whose
-    /// record cannot be read is [`Answer::Unreadable`]; neither costs the
-    /// step the arrivals beside it (`LOOM-weave-reverify`).
+    /// consume is [`Answer::Refused`] with the gate's error; so is one from
+    /// a source the host binds, for that type, to no entry state: there is
+    /// no default, and the reason names the source and the type. One whose
+    /// record cannot be read is [`Answer::Unreadable`]. None costs the step
+    /// the arrivals beside it (`LOOM-weave-reverify`).
     ///
     /// Any other arrival whose ID is not held already is placed as a record
     /// of its own, in its entry state (`LOOM-entry`), and takes the first
@@ -168,9 +171,18 @@ where
                 answers.push(Answer::Accepted);
                 continue;
             }
+            let Some(state) = loom.entry_state(&arrival.source, record_type) else {
+                answers.push(Answer::Refused {
+                    reason: format!(
+                        "no entry state is bound for {record_type:?} records from {}",
+                        arrival.source
+                    ),
+                });
+                continue;
+            };
             let named = self.store.named(envelope)?;
             let names = named.as_ref().map(Held::id);
-            let held = match place(&loom, arrival, names, now) {
+            let held = match place(envelope, state, names, now) {
                 Ok(held) => held,
                 Err(unreadable) => {
                     answers.push(Answer::Unreadable(unreadable));

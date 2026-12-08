@@ -16,7 +16,7 @@ use std::error::Error;
 
 use loom_core::{Envelope, Stateful};
 use loom_engine::{Answer, Arrival, Engine, MemoryStore, Stepped};
-use loom_server::construct::{Loom, LoomParts};
+use loom_server::construct::{Binding, Loom, LoomParts};
 use loom_server::define::Definition;
 use loom_server::domains::ci::{self, Candidate};
 use loom_server::domains::dev::{self, LEASE, WorkItem};
@@ -35,11 +35,26 @@ fn lease_ms() -> u64 {
     u64::try_from(LEASE.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// The loom `definition` makes, built and checked.
+/// The address of a ci loom, an upstream of the dev loom here.
+const CI: &str = "http://ci.test";
+
+/// The loom `definition` makes, built and checked. A posted `work-item` is
+/// placed in `queued` and a posted `work-result` in `returned`, and the ci
+/// loom's `admission` in `admitted`, when the definition names those entry
+/// states: the dev loom's does.
 fn loom<R: Serialize + 'static>(definition: Definition) -> Result<Loom<R>, String> {
     let mut parts: LoomParts<R> = definition.parts().map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = format!("{}::stepped-test", parts.manifest.name);
     parts.manifest.endpoint = "http://loom.test".to_string();
+    let bindings = [
+        Binding::posted("work-item", "queued"),
+        Binding::posted("work-result", "returned"),
+        Binding::upstream(CI, "admission", "admitted"),
+    ];
+    parts.bindings = bindings
+        .into_iter()
+        .filter(|binding| parts.entries.contains(&binding.state))
+        .collect();
     Loom::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
@@ -204,7 +219,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
         &["wi-1::result::candidate"],
         json!({}),
     );
-    let admitted = dev.step(&[Arrival::polled(admission, "ci")], T + 50_000)?;
+    let admitted = dev.step(&[Arrival::polled(admission, CI)], T + 50_000)?;
     assert_eq!(admitted.answers, [Answer::Accepted]);
     assert_eq!(state(&dev, "wi-1").as_deref(), Some("done"));
     assert_eq!(

@@ -144,6 +144,11 @@ pub fn finish_expr() -> Expr {
 /// No way out names an effect. What the loom writes is said by `produces`,
 /// not by a row.
 ///
+/// **`LOOM-entry`.** It names four entry states, `queued`, `returned`,
+/// `admitted` and `rejected`, and no upstream: which source's `work-item`,
+/// `work-result`, `admission` and `rejection` is placed in which is its
+/// host's to say.
+///
 /// It consumes the work items it is given, the runner's `work-result`, and
 /// the ci loom's `admission` or `rejection`. It produces a `lease` each time
 /// a work item is claimed, and a `candidate` for each work-result that
@@ -172,7 +177,10 @@ pub fn definition(lease: Duration) -> Definition {
 
     Loom::define("dev")
         .gate("tests green, allowed paths only")
-        .enters_at("queued")
+        .entry("queued")
+        .entry("returned")
+        .entry("admitted")
+        .entry("rejected")
         // The work item.
         .state("queued")
             .when(arrived("work-result")).go("answered")
@@ -190,9 +198,6 @@ pub fn definition(lease: Duration) -> Definition {
         // The ci loom's answer, held where it is placed.
         .state("admitted")
         .state("rejected")
-        .enters_as("runner", "work-result", "returned")
-        .enters_as("ci", "admission", "admitted")
-        .enters_as("ci", "rejection", "rejected")
         .consumes("work-item")
         .consumes("work-result")
         .consumes("admission")

@@ -226,8 +226,8 @@ pub fn answered<E: Display>(stepped: Result<Option<Answer>, E>) -> Result<(), Su
 /// `POST /records`: check the envelope's shape, call `step` with it at
 /// `now`, and answer as the step answered (`LOOM-host`).
 ///
-/// The envelope is handed in with no upstream named, so its entry state is
-/// chosen by the name in its `producedBy`. An envelope of the wrong shape is
+/// The envelope arrives as posted, so its entry state is the one the host
+/// binds to posted records of its type. An envelope of the wrong shape is
 /// not stepped. The step is given back with the reply when there was one and
 /// the store kept it, for what the host does next: what was produced, and
 /// when to wake.

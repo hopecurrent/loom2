@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use loom_core::{Envelope, Times, WayOut, way_out};
 use loom_engine::{Arrival, Engine, MemoryStore};
-use loom_server::construct::{ConstructionError, Loom, LoomParts};
+use loom_server::construct::{Binding, ConstructionError, Loom, LoomParts};
 use loom_server::define::Definition;
 use loom_server::domains::dev::{self, LEASE};
 use loom_server::domains::runner;
@@ -19,6 +19,9 @@ use loom_server::domains::{BUILT_IN, ci};
 use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn Error>>;
+
+/// The address of a dev loom, an upstream.
+const DEV: &str = "http://dev.test";
 
 /// The built-in definition called `name`, as Rust builds it.
 fn built(name: &str) -> Definition {
@@ -233,6 +236,11 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
     let read = Definition::from_json(&checked_in("runner")?)?;
     let mut parts: LoomParts<Value> = read.parts().map_err(|errors| format!("{errors:?}"))?;
     parts.effects = vec![runner::WORK.to_string()];
+    parts.bindings = vec![
+        Binding::upstream(DEV, "lease", "queued"),
+        Binding::leaf(runner::WORK, "work-done", "reported"),
+        Binding::leaf(runner::WORK, "work-failed", "failed"),
+    ];
     let mut runner = Engine::new(located(parts)?, MemoryStore::new());
     let envelope = |id: &str, record_type: &str, depends_on: &[&str], record: Value| Envelope {
         id: id.to_string(),
@@ -248,7 +256,7 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
     let leased = runner.step(
         &[Arrival::polled(
             envelope("wi-1::lease", "lease", &["wi-1"], lease.clone()),
-            "dev",
+            DEV,
         )],
         1_000,
     )?;
@@ -271,7 +279,7 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
         }),
     );
     let produced = runner
-        .step(&[Arrival::polled(answer, "host")], 2_000)?
+        .step(&[Arrival::answered(answer, runner::WORK)], 2_000)?
         .produced;
 
     assert_eq!(produced.len(), 1);

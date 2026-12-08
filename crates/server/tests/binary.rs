@@ -60,7 +60,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
         "desk.json",
         r#"{
             "loom": "desk",
-            "enters_at": "new",
+            "entries": ["new"],
             "states": { "new": [{ "go": "asked", "effects": ["ask"] }] },
             "consumes": ["question"]
         }"#,
@@ -71,6 +71,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
     let document = json!({
         "loom": definition.0,
         "port": 0,
+        "posted": { "question": "new" },
         "leaves": { "ask": { "command": command, "limit": "5m" } }
     });
     let document = Scratch::holding("host.json", &document.to_string())?;
