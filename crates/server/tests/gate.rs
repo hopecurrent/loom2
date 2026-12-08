@@ -48,7 +48,7 @@ fn gate_table() -> &'static [Transition<EnvelopeView, ()>] {
         vec![Transition {
             from: "*",
             event: "*",
-            guard: Some(Box::new(|_view: &EnvelopeView, _params: &()| {
+            guard: Some(Box::new(|_view: &EnvelopeView, _params: &(), _now: u64| {
                 Some(GATE_MESSAGE.to_string())
             })),
             to: Some("stored"),

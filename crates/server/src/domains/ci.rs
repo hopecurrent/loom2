@@ -59,7 +59,7 @@ impl Candidate {
 
 /// **`LOOM-guard`.** The admission gate: the merge, type, and lint checks
 /// must all be green. Returns `None` to pass and an error message otherwise.
-pub fn ci_gate_guard(candidate: &Candidate, _params: &()) -> Option<String> {
+pub fn ci_gate_guard(candidate: &Candidate, _params: &(), _now: u64) -> Option<String> {
     if !candidate.merge_ok {
         return Some("merge check failed".to_string());
     }
@@ -181,7 +181,7 @@ mod tests {
     fn looms_walk_test_moves_queued_to_testing() {
         let candidate = Candidate::new("cand-1");
 
-        let result = walk(&CI_TABLE, &candidate, "test", &());
+        let result = walk(&CI_TABLE, &candidate, "test", &(), 0);
 
         assert_eq!(
             result,
@@ -198,7 +198,7 @@ mod tests {
     fn looms_guard_admit_passes_when_all_checks_green() {
         let candidate = testing_candidate("cand-2", true, true, true);
 
-        let result = walk(&CI_TABLE, &candidate, "admit", &());
+        let result = walk(&CI_TABLE, &candidate, "admit", &(), 0);
 
         assert_eq!(
             result,
@@ -214,7 +214,7 @@ mod tests {
     fn looms_guard_admit_errors_when_lint_fails() {
         let candidate = testing_candidate("cand-3", true, true, false);
 
-        let result = walk(&CI_TABLE, &candidate, "admit", &());
+        let result = walk(&CI_TABLE, &candidate, "admit", &(), 0);
 
         let reason = match result {
             WalkResult::Error { reason } => reason,
@@ -229,7 +229,7 @@ mod tests {
     fn looms_walk_reject_moves_testing_to_rejected() {
         let candidate = testing_candidate("cand-4", false, true, true);
 
-        let result = walk(&CI_TABLE, &candidate, "reject", &());
+        let result = walk(&CI_TABLE, &candidate, "reject", &(), 0);
 
         assert_eq!(
             result,
@@ -245,7 +245,7 @@ mod tests {
     fn looms_walk_unknown_move_is_error() {
         let candidate = Candidate::new("cand-5");
 
-        let result = walk(&CI_TABLE, &candidate, "admit", &());
+        let result = walk(&CI_TABLE, &candidate, "admit", &(), 0);
 
         assert!(matches!(result, WalkResult::Error { .. }));
     }

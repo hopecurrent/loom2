@@ -2,8 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A guard is a pure predicate. Returns `None` to pass; `Some(reason)` to error.
-pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P) -> Option<String> + Send + Sync>;
+/// A guard is a pure predicate over a record, the params, and the time now
+/// in Unix milliseconds. Returns `None` to pass; `Some(reason)` to error.
+///
+/// The time is handed in, never read: a guard that asks whether a lease has
+/// run out gives the same answer for the same three arguments.
+pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P, u64) -> Option<String> + Send + Sync>;
 
 /// A condition is a pure predicate over a record and the time now, in Unix
 /// milliseconds. It answers whether a trigger holds; it gives no reason.

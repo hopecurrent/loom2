@@ -23,7 +23,7 @@ use crate::{
         dev::{DEV_TABLE, WorkItem},
     },
     failure::StoreError,
-    http::{self, EnvelopeView, Records, SubmitError},
+    http::{self, EnvelopeView, Records, SubmitError, unix_ms},
 };
 
 const WORK_ITEM: &str = "work-item";
@@ -233,7 +233,7 @@ impl DevState {
         envelope: Envelope,
     ) -> Result<(), SubmitError> {
         let view = EnvelopeView(envelope);
-        match walk(table, &view, &view.0.envelope_type, &()) {
+        match walk(table, &view, &view.0.envelope_type, &(), unix_ms()) {
             WalkResult::Allowed { .. } => {}
             WalkResult::Error { reason } => {
                 return Err(SubmitError::Gate { message: reason });
@@ -257,7 +257,7 @@ impl DevState {
         }
 
         self.envelopes.push(envelope.clone());
-        drive_dev(&mut item);
+        drive_dev(&mut item, unix_ms());
 
         if item.state() == "candidate" {
             let candidate = Candidate {
@@ -291,7 +291,7 @@ impl DevState {
     }
 }
 
-fn drive_dev(item: &mut WorkItem) {
+fn drive_dev(item: &mut WorkItem, now: u64) {
     for _ in 0..MAX_STEPS {
         let event = match item.state() {
             "queued" => "claim",
@@ -301,7 +301,7 @@ fn drive_dev(item: &mut WorkItem) {
             _ => break,
         };
 
-        match walk(&DEV_TABLE, item, event, &()) {
+        match walk(&DEV_TABLE, item, event, &(), now) {
             WalkResult::Allowed { new_state, .. } => item.set_state(new_state),
             WalkResult::Error { .. } => break,
         }
@@ -359,7 +359,7 @@ impl CiState {
         envelope: Envelope,
     ) -> Result<(), SubmitError> {
         let view = EnvelopeView(envelope);
-        match walk(table, &view, &view.0.envelope_type, &()) {
+        match walk(table, &view, &view.0.envelope_type, &(), unix_ms()) {
             WalkResult::Allowed { .. } => {}
             WalkResult::Error { reason } => {
                 return Err(SubmitError::Gate { message: reason });
@@ -383,7 +383,7 @@ impl CiState {
         }
 
         self.envelopes.push(envelope.clone());
-        drive_ci(&mut candidate);
+        drive_ci(&mut candidate, unix_ms());
 
         let (record_type, record_id) = match candidate.state() {
             "admitted" => (ADMISSION, format!("{}::{ADMISSION}", envelope.id)),
@@ -417,7 +417,7 @@ impl CiState {
     }
 }
 
-fn drive_ci(candidate: &mut Candidate) {
+fn drive_ci(candidate: &mut Candidate, now: u64) {
     for _ in 0..MAX_STEPS {
         let event = match candidate.state() {
             "queued" => "test",
@@ -426,7 +426,7 @@ fn drive_ci(candidate: &mut Candidate) {
             _ => break,
         };
 
-        match walk(&CI_TABLE, candidate, event, &()) {
+        match walk(&CI_TABLE, candidate, event, &(), now) {
             WalkResult::Allowed { new_state, .. } => candidate.set_state(new_state),
             WalkResult::Error { .. } => break,
         }

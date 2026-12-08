@@ -83,7 +83,7 @@ impl WorkItem {
 /// **`LOOM-guard`.** The finish gate: every red test is green and every
 /// changed file lies under an allowed path. Returns `None` to pass and an
 /// error message otherwise.
-pub fn finish_guard(item: &WorkItem, _params: &()) -> Option<String> {
+pub fn finish_guard(item: &WorkItem, _params: &(), _now: u64) -> Option<String> {
     let still_red: Vec<&str> = item
         .red_tests
         .iter()
@@ -289,7 +289,7 @@ mod tests {
     fn looms_walk_claim_moves_queued_to_leased() {
         let item = WorkItem::new("work-1", "fix", vec![], vec!["src/".to_string()]);
 
-        let result = walk(&DEV_TABLE, &item, "claim", &());
+        let result = walk(&DEV_TABLE, &item, "claim", &(), 0);
 
         assert_eq!(
             result,
@@ -307,7 +307,7 @@ mod tests {
         let mut item = running_item("work-2", &["login", "signup"], &["login", "signup"]);
         item.changed_files = vec!["src/login.rs".to_string(), "src/signup.rs".to_string()];
 
-        let result = walk(&DEV_TABLE, &item, "finish", &());
+        let result = walk(&DEV_TABLE, &item, "finish", &(), 0);
 
         assert_eq!(
             result,
@@ -324,7 +324,7 @@ mod tests {
         let mut item = running_item("work-3", &["login", "signup"], &["login"]);
         item.changed_files = vec!["src/login.rs".to_string()];
 
-        let result = walk(&DEV_TABLE, &item, "finish", &());
+        let result = walk(&DEV_TABLE, &item, "finish", &(), 0);
 
         let reason = match result {
             WalkResult::Error { reason } => reason,
@@ -344,7 +344,7 @@ mod tests {
         let events = decide_dev(std::slice::from_ref(&item), 1_001);
         assert_eq!(events, vec!["work-4:timeout".to_string()]);
 
-        let result = walk(&DEV_TABLE, &item, "timeout", &());
+        let result = walk(&DEV_TABLE, &item, "timeout", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -363,7 +363,7 @@ mod tests {
         let events = decide_dev(std::slice::from_ref(&item), 0);
         assert_eq!(events, vec!["work-5:reclaim".to_string()]);
 
-        let result = walk(&DEV_TABLE, &item, "reclaim", &());
+        let result = walk(&DEV_TABLE, &item, "reclaim", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -384,7 +384,7 @@ mod tests {
         let events = decide_dev(std::slice::from_ref(&item), 999);
         assert_eq!(events, vec!["work-6:start".to_string()]);
 
-        let result = walk(&DEV_TABLE, &item, "start", &());
+        let result = walk(&DEV_TABLE, &item, "start", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -401,7 +401,7 @@ mod tests {
         let mut item = running_item("work-7", &["login"], &["login"]);
         item.changed_files = vec!["src/login.rs".to_string(), "docs/README.md".to_string()];
 
-        let result = walk(&DEV_TABLE, &item, "finish", &());
+        let result = walk(&DEV_TABLE, &item, "finish", &(), 0);
 
         let reason = match result {
             WalkResult::Error { reason } => reason,
@@ -421,7 +421,7 @@ mod tests {
         // `accept` is an external report, so the strategy never emits it.
         assert!(decide_dev(std::slice::from_ref(&item), 0).is_empty());
 
-        let result = walk(&DEV_TABLE, &item, "accept", &());
+        let result = walk(&DEV_TABLE, &item, "accept", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -442,7 +442,7 @@ mod tests {
         // `reject` is an external report, so the strategy never emits it.
         assert!(decide_dev(std::slice::from_ref(&item), 0).is_empty());
 
-        let result = walk(&DEV_TABLE, &item, "reject", &());
+        let result = walk(&DEV_TABLE, &item, "reject", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -502,10 +502,10 @@ mod tests {
         let mut errors = 0;
 
         for item in finish_cases() {
-            let expected = finish_guard(&item, &());
+            let expected = finish_guard(&item, &(), 0);
             errors += usize::from(expected.is_some());
 
-            assert_eq!(guard(&item, &()), expected, "item {}", item.id);
+            assert_eq!(guard(&item, &(), 0), expected, "item {}", item.id);
         }
         assert_eq!(errors, 5);
     }
@@ -516,7 +516,7 @@ mod tests {
     fn looms_guard_finish_expr_names_what_failed() {
         let guard: loom_core::Guard<WorkItem> = finish_expr().into_guard();
         let cases = finish_cases();
-        let reasons: Vec<Option<String>> = cases.iter().map(|item| guard(item, &())).collect();
+        let reasons: Vec<Option<String>> = cases.iter().map(|item| guard(item, &(), 0)).collect();
 
         assert_eq!(
             reasons,
@@ -614,7 +614,7 @@ mod tests {
         assert_eq!(fired(&item, 100), Vec::<String>::new());
         assert_eq!(fired(&item, 101), vec!["work-late:timeout".to_string()]);
 
-        let lost = walk(&DEV_TABLE, &item, "timeout", &());
+        let lost = walk(&DEV_TABLE, &item, "timeout", &(), 0);
         assert_eq!(
             lost,
             WalkResult::Allowed {

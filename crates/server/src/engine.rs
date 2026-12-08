@@ -284,7 +284,7 @@ where
             continue;
         };
 
-        match walk(table, record, &kind, &params) {
+        match walk(table, record, &kind, &params, now) {
             WalkResult::Allowed { new_state, effects } => {
                 // Effects first. The transition is committed only when every
                 // one of them happened.
@@ -323,7 +323,7 @@ mod tests {
     use super::*;
     use crate::failure::DefaultPolicy;
 
-    const fn always_pass(_r: &WorkItem, _p: &()) -> Option<String> {
+    const fn always_pass(_r: &WorkItem, _p: &(), _now: u64) -> Option<String> {
         None
     }
 

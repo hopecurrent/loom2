@@ -2,18 +2,21 @@
 
 use crate::types::{Stateful, Transition, WalkResult};
 
-/// Walk the DFA table for one (record, event, params) triple.
+/// Walk the DFA table for one (record, event, params) triple at the time
+/// `now`, in Unix milliseconds.
 ///
 /// Rows are scanned in array order and the first row whose `from` (or `"*"`)
 /// matches the record's state and whose `event` (or `"*"`)
 /// matches the event wins. That row's guard decides the outcome: no guard or
-/// `None` passes, `Some(reason)` errors. A row with no target state errors.
+/// `None` passes, `Some(reason)` errors. The guard is handed `now`; `walk()`
+/// reads no clock of its own. A row with no target state errors.
 /// If no row matches, the result is an error with a descriptive reason.
 pub fn walk<R: Stateful, P>(
     table: &[Transition<R, P>],
     record: &R,
     event: &str,
     params: &P,
+    now: u64,
 ) -> WalkResult {
     for row in table {
         let from_matches = row.from == "*" || row.from == record.state();
@@ -24,7 +27,7 @@ pub fn walk<R: Stateful, P>(
         }
 
         if let Some(guard) = &row.guard
-            && let Some(reason) = guard(record, params)
+            && let Some(reason) = guard(record, params, now)
         {
             return WalkResult::Error { reason };
         }
@@ -77,11 +80,11 @@ mod tests {
         }
     }
 
-    fn always_pass<R: Stateful>(_r: &R, _p: &()) -> Option<String> {
+    fn always_pass<R: Stateful>(_r: &R, _p: &(), _now: u64) -> Option<String> {
         None
     }
 
-    fn always_error<R: Stateful>(_r: &R, _p: &()) -> Option<String> {
+    fn always_error<R: Stateful>(_r: &R, _p: &(), _now: u64) -> Option<String> {
         Some("nope".to_string())
     }
 
@@ -125,7 +128,7 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "claim", &());
+        let result = walk(table, &record, "claim", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -163,7 +166,7 @@ mod tests {
             state: "running".into(),
         };
 
-        let result = walk(table, &record, "claim", &());
+        let result = walk(table, &record, "claim", &(), 0);
         assert!(matches!(result, WalkResult::Error { .. }));
     }
 
@@ -184,12 +187,12 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "admit", &());
+        let result = walk(table, &record, "admit", &(), 0);
         assert!(matches!(result, WalkResult::Error { .. }));
     }
 
     // -----------------------------------------------------------------------
-    // **`LOOM-guard`.** A guard is pure fn(&R, &P) -> Option<String>.
+    // **`LOOM-guard`.** A guard is pure fn(&R, &P, u64) -> Option<String>.
     // None passes, Some(reason) errors.
     // -----------------------------------------------------------------------
 
@@ -210,7 +213,7 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "admit", &());
+        let result = walk(table, &record, "admit", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -237,7 +240,7 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "admit", &());
+        let result = walk(table, &record, "admit", &(), 0);
         assert_eq!(
             result,
             WalkResult::Error {
@@ -263,7 +266,7 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "claim", &());
+        let result = walk(table, &record, "claim", &(), 0);
         assert!(matches!(result, WalkResult::Allowed { .. }));
     }
 
@@ -289,7 +292,7 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "claim", &());
+        let result = walk(table, &record, "claim", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -320,7 +323,7 @@ mod tests {
             state: "running".into(),
         };
 
-        let result = walk(table, &record, "timeout", &());
+        let result = walk(table, &record, "timeout", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -347,7 +350,7 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "anything", &());
+        let result = walk(table, &record, "anything", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {

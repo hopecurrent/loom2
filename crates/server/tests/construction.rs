@@ -77,10 +77,9 @@ fn owned<R: 'static>(table: &'static [Transition<R>]) -> Vec<Transition<R>> {
         .map(|row| Transition {
             from: row.from,
             event: row.event,
-            guard: row
-                .guard
-                .as_ref()
-                .map(|guard| -> Guard<R> { Box::new(move |record, params| guard(record, params)) }),
+            guard: row.guard.as_ref().map(|guard| -> Guard<R> {
+                Box::new(move |record, params, now| guard(record, params, now))
+            }),
             to: row.to,
             effects: row.effects,
             trigger: row.trigger.as_ref().map(|trigger| match trigger {
@@ -466,7 +465,7 @@ fn looms_construct_dead_row_is_refused() -> TestResult {
 #[test]
 fn looms_construct_guarded_and_catch_all_rows_are_not_dead() {
     let mut guarded = row("queued", "claim", "lost");
-    guarded.guard = Some(Box::new(|_ticket, _params| None));
+    guarded.guard = Some(Box::new(|_ticket, _params, _now| None));
     let table = vec![
         row("queued", "claim", "leased"),
         guarded,
