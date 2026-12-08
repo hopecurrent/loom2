@@ -16,9 +16,9 @@ use std::{error::Error, time::Duration};
 
 use loom_core::{Envelope, LoomManifest};
 use loom_server::{
-    domains::{ci::Candidate, dev::WorkItem},
+    domains::{self, ci::Candidate, dev::WorkItem},
     http::{MANIFEST_PATH, RECORDS_PATH},
-    weave::{LoomConfig, RunningLoom, start_ci_on, start_dev_on},
+    weave::{HostConfig, RunningLoom},
 };
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -27,8 +27,8 @@ type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
 
 /// A poll every few milliseconds. No test outlives the dev loom's lease.
-const FAST: LoomConfig = LoomConfig {
-    tick: Duration::from_millis(5),
+const FAST: HostConfig = HostConfig {
+    poll: Duration::from_millis(5),
 };
 
 /// How many times a wait asks before it gives up, [`PAUSE`] apart.
@@ -47,9 +47,9 @@ async fn start_pair(ci_polls_dev: bool) -> Result<(RunningLoom, RunningLoom), Fa
     let dev_url = format!("http://{}", dev_listener.local_addr()?);
     let ci_url = format!("http://{}", ci_listener.local_addr()?);
 
-    let dev = start_dev_on(dev_listener, &[ci_url], FAST)?;
+    let dev = domains::start_on("dev", dev_listener, None, &[ci_url], FAST)?;
     let ci_upstreams: Vec<String> = ci_polls_dev.then_some(dev_url).into_iter().collect();
-    let ci = start_ci_on(ci_listener, &ci_upstreams, FAST)?;
+    let ci = domains::start_on("ci", ci_listener, None, &ci_upstreams, FAST)?;
     Ok((dev, ci))
 }
 

@@ -11,11 +11,18 @@ use std::error::Error;
 
 use loom_core::LoomManifest;
 use loom_server::{
+    domains,
     http::MANIFEST_PATH,
-    weave::{RunningLoom, start_ci, start_dev},
+    weave::{HostConfig, RunningLoom},
 };
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
+
+/// The built-in loom called `name`, on a random localhost port, with no
+/// upstream.
+async fn start(name: &str) -> Result<RunningLoom, std::io::Error> {
+    domains::start_at(name, ("127.0.0.1", 0), None, &[], HostConfig::default()).await
+}
 
 /// `GET /.well-known/loom.json` from a running loom.
 async fn manifest_of(loom: &RunningLoom) -> Result<LoomManifest, Box<dyn Error + Send + Sync>> {
@@ -46,7 +53,7 @@ fn assert_manifest_is_true(manifest: &LoomManifest, name: &str) {
 /// real gate.
 #[tokio::test]
 async fn dev_manifest_names_loom_and_gate() -> TestResult {
-    let loom = start_dev().await?;
+    let loom = start("dev").await?;
 
     let manifest = manifest_of(&loom).await?;
     assert_manifest_is_true(&manifest, "dev");
@@ -59,7 +66,7 @@ async fn dev_manifest_names_loom_and_gate() -> TestResult {
 /// real gate, with no upstream configured.
 #[tokio::test]
 async fn ci_manifest_names_loom_and_gate() -> TestResult {
-    let loom = start_ci(None).await?;
+    let loom = start("ci").await?;
 
     let manifest = manifest_of(&loom).await?;
     assert_manifest_is_true(&manifest, "ci");

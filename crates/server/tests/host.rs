@@ -6,30 +6,34 @@
 //! way out in that same step. Later steps move it on. A loom serves each
 //! record it holds under the record's type as it stands now, so a test
 //! watches a record move by polling: a bounded wait, a few milliseconds a
-//! try. Where a test needs a loom that does not poll its upstreams, the
-//! loom's tick is an hour.
+//! try. No interval paces a loom: the host calls `step` when a record
+//! arrives, when an upstream poll returns records, and when the wake time
+//! the last step answered passes.
 
 use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use loom_core::{Envelope, LoomManifest};
 use loom_server::domains::dev::{LEASE, WorkItem};
+use loom_server::domains::start_at;
 use loom_server::http::{self, MANIFEST_PATH, RECORDS_PATH};
-use loom_server::weave::{ENTERED_AT, LoomConfig, RunningLoom, start_dev_at};
+use loom_server::weave::{ENTERED_AT, HostConfig, RunningLoom};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
 
-/// A step every few milliseconds. No test outlives the dev loom's lease.
-const FAST: LoomConfig = LoomConfig {
-    tick: Duration::from_millis(5),
+/// A poll of each upstream every few milliseconds. No test outlives the dev
+/// loom's lease.
+const FAST: HostConfig = HostConfig {
+    poll: Duration::from_millis(5),
 };
 
-/// No tick within the life of a test: the first is an hour after the start.
-const STILL: LoomConfig = LoomConfig {
-    tick: Duration::from_secs(3_600),
+/// No poll within the life of a test: the first is an hour after the start.
+/// Nothing else waits for it.
+const STILL: HostConfig = HostConfig {
+    poll: Duration::from_secs(3_600),
 };
 
 /// How long the dev loom's lease lasts, in milliseconds.
@@ -41,8 +45,8 @@ fn lease_ms() -> Result<u64, Failure> {
 const TRIES: usize = 1_000;
 const PAUSE: Duration = Duration::from_millis(5);
 
-async fn dev(upstreams: &[String], config: LoomConfig) -> Result<RunningLoom, std::io::Error> {
-    start_dev_at(("127.0.0.1", 0), upstreams, config).await
+async fn dev(upstreams: &[String], config: HostConfig) -> Result<RunningLoom, std::io::Error> {
+    start_at("dev", ("127.0.0.1", 0), None, upstreams, config).await
 }
 
 fn envelope(id: &str, record_type: &str, record: Value) -> Envelope {
@@ -108,8 +112,8 @@ const CLAIMED: [&str; 2] = ["leased", "running"];
 
 /// **`LOOM-http-submit`** / **`LOOM-host`.** `POST /records` on the dev loom
 /// is one call to `step`: by the time it answers, the work item has been
-/// placed in `queued` and has taken the one way out open there, with no tick
-/// run. A poll returns the item claimed, its lease, and no candidate.
+/// placed in `queued` and has taken the one way out open there. A poll
+/// returns the item claimed, its lease, and no candidate.
 #[tokio::test]
 async fn looms_http_submit_steps_the_work_item_before_it_answers() -> TestResult {
     let loom = dev(&[], STILL).await?;
@@ -437,6 +441,91 @@ async fn stops_answering(client: &reqwest::Client, base: &str) -> bool {
         tokio::time::sleep(PAUSE).await;
     }
     false
+}
+
+/// **`LOOM-host`.** An idle loom is not stepped. A loom with no upstream and
+/// nothing posted makes no call to `step` over a quiet second. A posted work
+/// item brings two: the post, and the one the first step asked for at once,
+/// which starts the work. Then the next wake time is the end of the lease,
+/// and over another quiet second the host calls nothing.
+#[tokio::test]
+async fn looms_host_idle_loom_makes_no_step_calls() -> TestResult {
+    const QUIET: Duration = Duration::from_secs(1);
+    let loom = dev(&[], FAST).await?;
+    let client = reqwest::Client::new();
+
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(loom.steps(), 0);
+
+    let answer = post(&client, loom.base_url(), &work_item("wi-quiet", "queued")?).await?;
+    assert_eq!(answer.status().as_u16(), 201);
+    let mut state = String::new();
+    for _ in 0..TRIES {
+        state = the_work_item(&client, loom.base_url()).await?.state;
+        if state == "running" {
+            break;
+        }
+        tokio::time::sleep(PAUSE).await;
+    }
+    assert_eq!(state, "running");
+    assert_eq!(loom.steps(), 2);
+
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(loom.steps(), 2);
+    // Polling the loom is reading it, not stepping it.
+    assert_eq!(
+        the_work_item(&client, loom.base_url()).await?.state,
+        "running"
+    );
+    assert_eq!(loom.steps(), 2);
+
+    Ok(())
+}
+
+/// **`LOOM-host`.** An upstream poll that returns nothing calls no `step`:
+/// a loom polling an upstream with nothing to give, every few milliseconds,
+/// is as idle as one with no upstream.
+#[tokio::test]
+async fn looms_host_poll_that_returns_nothing_makes_no_step_call() -> TestResult {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let inbox = format!("http://{}", listener.local_addr()?);
+    let manifest = LoomManifest {
+        name: "inbox".to_string(),
+        id: "inbox::host-test".to_string(),
+        consumes: Vec::new(),
+        produces: vec!["work-item".to_string()],
+        gate: "none".to_string(),
+        endpoint: inbox.clone(),
+    };
+    let store = http::store();
+    let app = http::router(manifest, store.clone());
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let loom = dev(&[inbox], FAST).await?;
+    let client = reqwest::Client::new();
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(loom.steps(), 0);
+
+    // Once the upstream has a work item, the poll that returns it steps.
+    store
+        .lock()
+        .map_err(|_| std::io::Error::other("record store poisoned"))?
+        .push(work_item("wi-late", "queued")?);
+    let mut held = Vec::new();
+    for _ in 0..TRIES {
+        held = poll(&client, loom.base_url(), "work-item").await?;
+        if !held.is_empty() {
+            break;
+        }
+        tokio::time::sleep(PAUSE).await;
+    }
+    server.abort();
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert!(loom.steps() >= 1);
+
+    Ok(())
 }
 
 /// **`LOOM-host`.** The host's tasks belong to the running loom and are

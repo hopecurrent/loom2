@@ -226,7 +226,7 @@ engine. Item 14.8 has the test that proves it.
 | [14.5](../design/work/14.5-loom-builder.md) | the builder: a definition is written by state, each way out `when`, `unless` or `otherwise` ([decision 0007](../design/decisions/0007-order-does-not-decide.md)), and yields the parts `Loom::new` validates. Manifest derived | S | done | 14.4 |
 | [14.6](../design/work/14.6-guard-expressions.md) | guards and conditions are expression trees over blocks the engine ships (field, literal, now, compare, subset, prefix, `all`/`any`/`not`). `finish_guard` rewritten | S | done | 14.2 |
 | [14.7](../design/work/14.7-definition-serialises.md) | a definition round-trips through JSON and is validated the same way read or built | S | — | 14.5, 14.6 |
-| [14.8](../design/work/14.8-engine-serves-any-definition.md) | one generic start for any definition; `start_dev_at`, `start_ci_at` and `--table dev\|ci` go. A test serves a third loom with no engine edit | S | — | 12.7, 12.8, 14.5, 6.3 |
+| [14.8](../design/work/14.8-engine-serves-any-definition.md) | one generic start for any definition; `start_dev_at`, `start_ci_at` and `--table dev\|ci` go. A test serves a third loom with no engine edit | S | done | 12.7, 12.8, 14.5, 6.3 |
 | [14.9](../design/work/14.9-definitions-in-the-store.md) | later: a loom reads its definition, one JSON document, from its own store; a change is a new version | S | — | 14.7, 12.9 |
 
 **14.4 is the next step.** 14.5 follows it. 14.9 is
@@ -270,7 +270,7 @@ sits on 16.6.
 | [16.4](../design/work/16.4-waiting-advice.md) | building a loom lists, as advice, each waiting state with no time limit and each timeout nobody consumes | XS | — | 16.3, 14.11 |
 | 16.5 | **decided:** a host calls two things. [Decision 0012](../design/decisions/0012-a-host-calls-two-things.md) | L | done | — |
 | [16.6](../design/work/16.6-step.md) | the engine is one call, `step(arrivals, now)`, answering what was produced and the next wake time; no input or output inside, and a pure function for one record underneath ([decision 0013](../design/decisions/0013-a-host-calls-step.md)) | S | done | 16.3, 13.2 |
-| [16.7](../design/work/16.7-binary-host.md) | the binary calls `step` on a POST, on an upstream poll and on a timer set from `step`'s answer; the fixed tick and `--tick-ms` go | S | — | 16.6 |
+| [16.7](../design/work/16.7-binary-host.md) | the binary calls `step` on a POST, on an upstream poll and on a timer set from `step`'s answer; the fixed tick and `--tick-ms` go | S | done | 16.6 |
 
 ## Dependency graph
 

@@ -77,7 +77,7 @@ happened".
 ```bash
 cargo test --workspace       # 91 tests, all passing
 cargo clippy --workspace --all-targets -- -D warnings
-cargo run --bin loom -- --port 3000   # /.well-known/loom.json
+cargo run --bin loom -- --loom dev --port 3000   # /.well-known/loom.json
 ```
 
 The engine is a table-driven state machine. Write a table of legal
@@ -89,5 +89,6 @@ transition whose rule passes; nothing else has to say what to try next.
 That is the whole specification: the tables in `crates/server/src/domains/`
 say what each loom allows, `crates/core/src/walk.rs` enforces it,
 `crates/engine/src/step.rs` moves the records, and
-`crates/server/src/weave.rs` chains looms together. There is no other
+`crates/server/src/weave.rs` is the host that serves any of them and
+calls `step`. There is no other
 document.
