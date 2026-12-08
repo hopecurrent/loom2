@@ -146,17 +146,20 @@ pub async fn start_dev_at(address: impl ToSocketAddrs) -> Result<RunningLoom, st
 /// `upstream` names a dev loom, a background task discovers that loom by
 /// manifest and polls it for candidates, submitting each one to this loom.
 pub async fn start_ci(upstream: Option<&str>) -> Result<RunningLoom, std::io::Error> {
-    start_ci_at(("127.0.0.1", 0), upstream).await
+    let upstreams: Vec<String> = upstream.iter().map(|url| (*url).to_string()).collect();
+    start_ci_at(("127.0.0.1", 0), &upstreams).await
 }
 
-/// Start a CI loom listening on `address`; port 0 picks a free port.
+/// Start a CI loom listening on `address`, polling every loom in `upstreams`;
+/// port 0 picks a free port.
 ///
-/// The binary uses this with the port from `--port`, so the loom serves where
-/// the operator asked rather than on a port it chose. It is the same loom as
-/// [`start_ci`]: the manifest carries the address actually bound.
+/// The binary uses this with the port from `--port` and the endpoints from
+/// `--upstream`, so the loom serves where the operator asked and polls what
+/// it was pointed at. It is the same loom as [`start_ci`]: the manifest
+/// carries the address actually bound.
 pub async fn start_ci_at(
     address: impl ToSocketAddrs,
-    upstream: Option<&str>,
+    upstreams: &[String],
 ) -> Result<RunningLoom, std::io::Error> {
     let listener = TcpListener::bind(address).await?;
     let base_url = base_url(&listener)?;
@@ -176,8 +179,8 @@ pub async fn start_ci_at(
         let _ = axum::serve(listener, app).await;
     });
 
-    if let Some(upstream) = upstream {
-        let upstream = upstream.to_string();
+    for upstream in upstreams {
+        let upstream = upstream.clone();
         let self_base = base_url.clone();
         tokio::spawn(async move {
             poll_upstream(upstream, self_base).await;
