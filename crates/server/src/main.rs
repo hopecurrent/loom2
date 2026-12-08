@@ -1,17 +1,15 @@
-//! The `loom` binary: read the CLI, build this loom's manifest, and serve it.
+//! The `loom` binary: read the CLI, start one loom's table, and serve it.
 //!
-//! The binary holds no domain knowledge. It turns arguments into a
-//! [`LoomManifest`] and an axum router from [`loom_server::http`], registers
-//! the upstream endpoints it polls, and serves until the process is stopped.
+//! The binary holds no domain knowledge. It turns arguments into a running
+//! loom from [`loom_server::weave`], which owns the listener, the router, and
+//! the manifest this process serves at `/.well-known/loom.json`.
 
 use std::error::Error;
 use std::future::Future;
 use std::process::ExitCode;
 
 use clap::Parser;
-use loom_core::LoomManifest;
-use loom_server::http;
-use tokio::net::TcpListener;
+use loom_server::weave;
 
 /// The command line.
 #[derive(Debug, Parser)]
@@ -34,8 +32,7 @@ struct Cli {
     #[arg(long = "name", value_name = "NAME", default_value = "loom")]
     name: String,
 
-    /// Transition table to run: `dev` or `ci`. `run` refuses a missing table;
-    /// nothing is wired to it yet.
+    /// Transition table to run: `dev` or `ci`. `run` refuses a missing table.
     #[arg(long = "table", value_name = "TABLE", value_parser = ["dev", "ci"])]
     table: Option<String>,
 }
@@ -52,10 +49,12 @@ fn main() -> ExitCode {
     }
 }
 
-/// Register upstreams, build the router, and serve until `shutdown` resolves.
+/// Start the table's loom on `--port`, then serve until `shutdown` resolves.
 ///
+/// The loom starts its own listener and router, so `run` binds nothing: it
+/// starts the table, prints where the loom serves, and waits for `shutdown`.
 /// `main` passes a future that never resolves, so the process serves until it
-/// is stopped. A test passes a ready future: `run` binds, builds, and returns
+/// is stopped. A test passes a ready future: `run` starts the loom and returns
 /// `Ok(())` without starting a process or guessing a port.
 #[tokio::main]
 async fn run(
@@ -69,34 +68,33 @@ async fn run(
     println!("table: {table}");
 
     let upstreams = register_upstreams(&cli.upstream)?;
-    let app = http::router(manifest(&cli.name, cli.port), http::store());
-    let listener = TcpListener::bind(("0.0.0.0", cli.port)).await?;
-
     for endpoint in &upstreams {
         println!("polling upstream {endpoint}");
     }
-    println!("listening on :{}", cli.port);
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown)
-        .await?;
+    // Port 0 lets the OS pick one; the manifest then carries the port actually
+    // bound, so the endpoint it advertises is true (`LOOM-http-manifest`).
+    let address = ("0.0.0.0", cli.port);
+    let loom = match table {
+        "dev" => weave::start_dev_at(address).await?,
+        "ci" => weave::start_ci_at(address, None).await?,
+        other => {
+            return Err(format!("unknown table {other:?}: pass --table dev or --table ci").into());
+        }
+    };
+
+    let manifest = loom.manifest();
+    println!("{} listening on {}", cli.name, loom.base_url());
+    println!(
+        "manifest: {name} consumes {consumes:?}, produces {produces:?}, gate {gate:?}",
+        name = manifest.name,
+        consumes = manifest.consumes,
+        produces = manifest.produces,
+        gate = manifest.gate,
+    );
+
+    shutdown.await;
     Ok(())
-}
-
-/// The manifest this loom serves at `/.well-known/loom.json` (`LOOM-manifest`).
-///
-/// Only what the CLI knows is declared: the record types stay empty until a
-/// domain is wired, and the gate says so rather than claiming a check it does
-/// not run (`LOOM-weave-reverify`).
-fn manifest(name: &str, port: u16) -> LoomManifest {
-    LoomManifest {
-        name: name.to_string(),
-        id: format!("{name}::{port}"),
-        consumes: Vec::new(),
-        produces: Vec::new(),
-        gate: "none wired: this process serves the HTTP surface only".to_string(),
-        endpoint: format!("http://127.0.0.1:{port}"),
-    }
 }
 
 /// Register the endpoints this loom polls.
@@ -132,7 +130,7 @@ mod tests {
     }
 
     /// **`LOOM-construct`.** A loom is not built without a table: with no
-    /// `--table` the binary refuses before it binds a socket. The ready
+    /// `--table` the binary refuses before it starts a loom. The ready
     /// shutdown future means a run that did proceed would return here, so
     /// `Err` is the flag being absent, not the server failing.
     #[test]
@@ -140,7 +138,7 @@ mod tests {
         assert!(run(cli(None), async {}).is_err());
     }
 
-    /// **`LOOM-construct`.** `run` builds and binds the binary without a
+    /// **`LOOM-construct`.** `run` starts and serves the dev loom without a
     /// process, given a table name. A ready shutdown future lets it return
     /// instead of serving forever, so the binary's whole body is reachable
     /// from a test.
@@ -149,11 +147,46 @@ mod tests {
         assert!(run(cli(Some("dev")), async {}).is_ok());
     }
 
+    /// **`LOOM-construct`.** The ci table starts the ci loom the same way, on
+    /// the same port-0 path, and returns without a process.
+    #[test]
+    fn run_accepts_the_ci_table() {
+        assert!(run(cli(Some("ci")), async {}).is_ok());
+    }
+
     /// **`LOOM-construct`.** `dev` and `ci` are the only tables the binary
     /// knows; any other name is rejected at parse time, before `run` exists.
     #[test]
     fn cli_rejects_an_unknown_table() {
         assert!(Cli::try_parse_from(["loom", "--table", "bogus"]).is_err());
         assert!(Cli::try_parse_from(["loom", "--table", "dev"]).is_ok());
+    }
+
+    /// **`LOOM-construct`.** Clap rejects an unknown table before `run`, but a
+    /// [`Cli`] built directly (as a test does) reaches `run`, which refuses
+    /// rather than starting a loom with no table behind it.
+    #[test]
+    fn run_refuses_an_unknown_table() {
+        assert!(run(cli(Some("bogus")), async {}).is_err());
+    }
+
+    /// **`LOOM-weave-no-orchestrator`.** An upstream is a URL this loom can
+    /// fetch a manifest from, so a non-http one is refused before a loom
+    /// starts.
+    #[test]
+    fn run_refuses_a_non_http_upstream() {
+        let mut cli = cli(Some("dev"));
+        cli.upstream = vec!["ftp://example.invalid".to_string()];
+        assert!(run(cli, async {}).is_err());
+    }
+
+    /// **`LOOM-weave-no-orchestrator`.** An http upstream is accepted; the
+    /// endpoint is printed without a trailing slash. The run still returns on
+    /// the ready shutdown future.
+    #[test]
+    fn run_accepts_an_http_upstream() {
+        let mut cli = cli(Some("dev"));
+        cli.upstream = vec!["http://127.0.0.1:1/".to_string()];
+        assert!(run(cli, async {}).is_ok());
     }
 }

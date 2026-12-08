@@ -7,11 +7,12 @@
 //! discovers that loom by manifest and polls it for candidates over HTTP.
 
 use std::collections::HashMap;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
 use loom_core::{Envelope, LoomManifest, Stateful, WalkResult, walk};
 use tokio::{
-    net::TcpListener,
+    net::{TcpListener, ToSocketAddrs},
     task::JoinHandle,
     time::{Duration, sleep},
 };
@@ -58,7 +59,16 @@ impl RunningLoom {
 /// submitted work item is walked from `queued` to `candidate` through
 /// [`DEV_TABLE`] before the submit response returns.
 pub async fn start_dev() -> Result<RunningLoom, std::io::Error> {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    start_dev_at(("127.0.0.1", 0)).await
+}
+
+/// Start a dev loom listening on `address`; port 0 picks a free port.
+///
+/// The binary uses this with the port from `--port`, so the loom serves where
+/// the operator asked rather than on a port it chose. It is the same loom as
+/// [`start_dev`]: the manifest carries the address actually bound.
+pub async fn start_dev_at(address: impl ToSocketAddrs) -> Result<RunningLoom, std::io::Error> {
+    let listener = TcpListener::bind(address).await?;
     let base_url = base_url(&listener)?;
 
     let manifest = LoomManifest {
@@ -90,7 +100,19 @@ pub async fn start_dev() -> Result<RunningLoom, std::io::Error> {
 /// `upstream` names a dev loom, a background task discovers that loom by
 /// manifest and polls it for candidates, submitting each one to this loom.
 pub async fn start_ci(upstream: Option<&str>) -> Result<RunningLoom, std::io::Error> {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    start_ci_at(("127.0.0.1", 0), upstream).await
+}
+
+/// Start a CI loom listening on `address`; port 0 picks a free port.
+///
+/// The binary uses this with the port from `--port`, so the loom serves where
+/// the operator asked rather than on a port it chose. It is the same loom as
+/// [`start_ci`]: the manifest carries the address actually bound.
+pub async fn start_ci_at(
+    address: impl ToSocketAddrs,
+    upstream: Option<&str>,
+) -> Result<RunningLoom, std::io::Error> {
+    let listener = TcpListener::bind(address).await?;
     let base_url = base_url(&listener)?;
 
     let manifest = LoomManifest {
@@ -125,6 +147,14 @@ pub async fn start_ci(upstream: Option<&str>) -> Result<RunningLoom, std::io::Er
 
 fn base_url(listener: &TcpListener) -> Result<String, std::io::Error> {
     let address = listener.local_addr()?;
+    // A listener bound to every interface has no single address to advertise.
+    // A peer on this host reaches it on loopback, so that is what the manifest
+    // names rather than `0.0.0.0`.
+    let address = if address.ip().is_unspecified() {
+        SocketAddr::from((Ipv4Addr::LOCALHOST, address.port()))
+    } else {
+        address
+    };
     Ok(format!("http://{address}"))
 }
 
