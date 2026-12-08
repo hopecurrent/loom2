@@ -3,9 +3,10 @@
 //! `LOOM-loop`: one pass MUST poll upstreams, build the view, call `decide()`,
 //! and for each event call `walk()` and apply effects. `LOOM-effects`: the
 //! effects of a winning row MUST be applied in declaration order, through the
-//! adapter.
+//! adapter. A transition is committed only when every effect succeeded.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::future::Future;
 
 use loom_core::{Envelope, Event, Stateful, Transition, WalkResult, walk};
@@ -148,6 +149,20 @@ impl EffectError {
     }
 }
 
+impl fmt::Display for EffectError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Failed {
+                effect,
+                record,
+                cause,
+            } => write!(f, "effect {effect:?} failed on record {record:?}: {cause}"),
+        }
+    }
+}
+
+impl std::error::Error for EffectError {}
+
 /// The IO boundary: applies one named effect from a transition row.
 pub trait EffectAdapter<P> {
     /// Apply `effect` to record `record_id`, with the event's params.
@@ -167,11 +182,17 @@ pub trait EffectAdapter<P> {
 ///
 /// In order: poll every upstream from the record set's cursor and ingest what
 /// arrives, ingesting nothing from an upstream whose poll fails; build the view; call `decide_fn(view, now)`; then for each event,
-/// call `walk()` on the named record and, when the transition is allowed, set
-/// the record's state and apply the row's effects in declaration order.
+/// call `walk()` on the named record and, when the transition is allowed,
+/// apply the row's effects in declaration order and then set the record's
+/// state.
 ///
-/// Every event yields exactly one [`WalkResult`], in event order. An event
-/// naming a record this loom does not hold yields an `Error`, since
+/// The state is set only when every effect returned `Ok`. A failed effect
+/// leaves the record where it was, yields an `Error` naming the effect, and
+/// stops the pass: the events after it are not walked. Effects of that row
+/// already applied stay applied.
+///
+/// Every event walked yields exactly one [`WalkResult`], in event order. An
+/// event naming a record this loom does not hold yields an `Error`, since
 /// [`WalkResult`] has no other channel for that.
 pub async fn run_once<R, P, D, U, A>(
     table: &[Transition<R, P>],
@@ -218,12 +239,18 @@ where
 
         match walk(table, record, &kind, &params) {
             WalkResult::Allowed { new_state, effects } => {
+                // Effects first. The transition is committed only when every
+                // one of them happened.
+                for effect in &effects {
+                    if let Err(error) = adapter.apply(effect, &record_id, &params).await {
+                        results.push(WalkResult::Error {
+                            reason: error.to_string(),
+                        });
+                        return results;
+                    }
+                }
                 if let Some(stored) = records.get_mut(&record_id) {
                     stored.set_state(new_state.clone());
-                }
-                for effect in &effects {
-                    // The result is carried, not yet acted on: plan item 4.4.
-                    let _ = adapter.apply(effect, &record_id, &params).await;
                 }
                 results.push(WalkResult::Allowed { new_state, effects });
             }
@@ -306,6 +333,61 @@ mod tests {
             self.applied
                 .push((effect.to_string(), record_id.to_string()));
             Ok(())
+        }
+    }
+
+    /// An adapter that fails one named effect and records the rest.
+    #[derive(Debug)]
+    struct FailsOn {
+        effect: &'static str,
+        applied: Vec<(String, String)>,
+    }
+
+    impl FailsOn {
+        fn new(effect: &'static str) -> Self {
+            Self {
+                effect,
+                applied: Vec::new(),
+            }
+        }
+    }
+
+    impl EffectAdapter<()> for FailsOn {
+        async fn apply(
+            &mut self,
+            effect: &str,
+            record_id: &str,
+            _params: &(),
+        ) -> Result<(), EffectError> {
+            if effect == self.effect {
+                return Err(EffectError::Failed {
+                    effect: effect.to_string(),
+                    record: record_id.to_string(),
+                    cause: "adapter refused".to_string(),
+                });
+            }
+            self.applied
+                .push((effect.to_string(), record_id.to_string()));
+            Ok(())
+        }
+    }
+
+    fn three_effect_table() -> Vec<Transition<WorkItem>> {
+        vec![Transition {
+            from: "queued",
+            event: "claim",
+            guard: None,
+            to: Some("leased"),
+            effects: &["stamp_fence", "notify_worker", "emit_envelope"],
+            trigger: None,
+        }]
+    }
+
+    fn claim(record_id: &str) -> Event<()> {
+        Event {
+            record_id: record_id.to_string(),
+            kind: "claim".to_string(),
+            params: (),
         }
     }
 
@@ -502,5 +584,58 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert!(records.get("w2").is_some());
         assert_eq!(records.cursor(), 20);
+    }
+
+    // -----------------------------------------------------------------------
+    // **`LOOM-effects`.** Effects are applied after a *successful* transition.
+    // A transition whose effect failed is not one: the record is not committed
+    // and the pass stops.
+    // -----------------------------------------------------------------------
+
+    /// **`LOOM-effects`.** When the second of three effects fails, the record
+    /// stays in its old state, the third effect is never applied, and the
+    /// event's result is an error naming the effect.
+    #[tokio::test]
+    async fn looms_effects_failed_effect_leaves_the_record_in_its_old_state() {
+        let table = three_effect_table();
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
+        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim("w1")];
+        let mut adapter = FailsOn::new("notify_worker");
+
+        let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+
+        assert_eq!(records.get("w1").map(Stateful::state), Some("queued"));
+        assert_eq!(
+            adapter.applied,
+            vec![("stamp_fence".to_string(), "w1".to_string())]
+        );
+        assert!(
+            matches!(
+                results.as_slice(),
+                [WalkResult::Error { reason }] if reason.contains("notify_worker")
+            ),
+            "{results:?}"
+        );
+    }
+
+    /// **`LOOM-effects`.** A failed effect stops the pass: the events after it
+    /// are not walked, so their records do not move and yield no result.
+    #[tokio::test]
+    async fn looms_effects_failed_effect_stops_the_pass() {
+        let table = three_effect_table();
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream::holding(vec![
+            envelope("w1", 10, "queued"),
+            envelope("w2", 20, "queued"),
+        ])];
+        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim("w1"), claim("w2")];
+        let mut adapter = FailsOn::new("notify_worker");
+
+        let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+
+        assert_eq!(results.len(), 1, "{results:?}");
+        assert_eq!(records.get("w2").map(Stateful::state), Some("queued"));
+        assert!(adapter.applied.iter().all(|(_, record)| record == "w1"));
     }
 }
