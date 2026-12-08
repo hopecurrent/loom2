@@ -1,8 +1,12 @@
-//! The `loom` binary: read the CLI, start one built-in loom, and serve it.
+//! The `loom` binary: read what the host is told, start one loom, and serve
+//! it.
 //!
-//! The binary holds no domain knowledge. It turns arguments into a running
-//! loom: [`loom_server::domains`] finds the definition `--loom` names, and
-//! the host in [`loom_server::weave`] owns the listener, the router, the
+//! The binary holds no domain knowledge. What it is told is a host document
+//! ([`loom_server::host`]): `--host <file>` reads one, and every other flag
+//! says one thing a document says, so the flags alone build the same
+//! document, and a flag given beside a file stands over the file. From
+//! there [`loom_server::domains`] finds the definition the document names,
+//! and the host in [`loom_server::weave`] owns the listener, the router, the
 //! manifest this process serves at `/.well-known/loom.json`, and every call
 //! to the loom's `step`.
 
@@ -13,26 +17,28 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
-use loom_server::command::{self, Leaf};
+use loom_server::command;
 use loom_server::construct::register_upstreams;
-use loom_server::domains::{self, BUILT_IN};
-use loom_server::weave::HostConfig;
+use loom_server::define::write_duration;
+use loom_server::host::{HostDocument, WrittenLeaf};
 use tokio::signal::unix::{SignalKind, signal};
 
 /// The command line.
 #[derive(Debug, Parser)]
 #[command(name = "loom", about = "Serve one loom's HTTP surface")]
 struct Cli {
-    /// Port to serve on.
-    #[arg(
-        short = 'p',
-        long = "port",
-        value_name = "PORT",
-        default_value_t = 3000
-    )]
-    port: u16,
+    /// A host document: one JSON file that says everything the flags below
+    /// say, and each leaf's time limit. A flag given too stands over it.
+    #[arg(long = "host", value_name = "FILE")]
+    host: Option<PathBuf>,
+
+    /// Port to serve on. 3000 when neither this nor the host document says.
+    #[arg(short = 'p', long = "port", value_name = "PORT")]
+    port: Option<u16>,
 
     /// Upstream loom endpoint to poll, e.g. http://localhost:3001. Repeatable.
+    /// Given at all, these are all the upstreams: the host document's are
+    /// not added to them.
     #[arg(short = 'u', long = "upstream", value_name = "URL")]
     upstream: Vec<String>,
 
@@ -40,15 +46,16 @@ struct Cli {
     #[arg(long = "name", value_name = "NAME", default_value = "loom")]
     name: String,
 
-    /// The built-in definition to serve: `dev`, `ci` or `runner`. `run`
-    /// refuses a missing one.
-    #[arg(long = "loom", value_name = "DEFINITION", value_parser = BUILT_IN)]
+    /// The definition to serve: a built-in one, `dev`, `ci` or `runner`, or
+    /// the path of a definition's JSON document.
+    #[arg(long = "loom", value_name = "DEFINITION")]
     loom: Option<String>,
 
     /// Milliseconds between two polls of each upstream. It paces nothing
     /// else: a posted record, and a record whose time has come, moves then.
-    #[arg(long = "poll-ms", value_name = "MS", default_value_t = 1000)]
-    poll_ms: u64,
+    /// 1000 when neither this nor the host document says.
+    #[arg(long = "poll-ms", value_name = "MS")]
+    poll_ms: Option<u64>,
 
     /// File to keep the loom's records in, so a restart loses none. Without
     /// it they are kept in memory.
@@ -58,9 +65,35 @@ struct Cli {
     /// A command that carries out one of the loom's effects, as
     /// `<effect>=<command>`. The command is run with `sh -c`, is handed the
     /// effect's envelope as JSON on stdin, and prints one JSON object.
-    /// Repeatable.
+    /// Repeatable. Its time limit is the host document's for that effect,
+    /// or thirty minutes.
     #[arg(long = "run", value_name = "EFFECT=COMMAND", value_parser = command::parse)]
     run: Vec<(String, String)>,
+}
+
+impl Cli {
+    /// What the flags say, as the host document they spell: a flag that was
+    /// not given says nothing.
+    fn document(&self) -> HostDocument {
+        HostDocument {
+            loom: self.loom.clone(),
+            port: self.port,
+            upstreams: Some(self.upstream.clone()).filter(|upstreams| !upstreams.is_empty()),
+            data: self.data.clone(),
+            poll: self.poll_ms.map(Duration::from_millis),
+            leaves: self
+                .run
+                .iter()
+                .map(|(effect, command)| {
+                    let leaf = WrittenLeaf {
+                        command: command.clone(),
+                        limit: None,
+                    };
+                    (effect.clone(), leaf)
+                })
+                .collect(),
+        }
+    }
 }
 
 /// Parse the CLI, then run the server. Nothing else lives here, so [`run`] is
@@ -97,49 +130,46 @@ async fn told_to_stop() {
     }
 }
 
-/// Start the loom `--loom` names on `--port`, polling every `--upstream`
-/// each `--poll-ms` and keeping its records in `--data`, then serve until
-/// the future `until` makes resolves, stop the loom, and return what the
-/// future resolved to.
+/// Start the loom the host document names, as the document says: the
+/// document is the file `--host` gives, with what the other flags say laid
+/// over it, or the flags alone. Then serve until the future `until` makes
+/// resolves, stop the loom, and return what the future resolved to.
 ///
 /// The loom starts its own listener and router, so `run` binds nothing: it
 /// starts the loom, prints where it serves, hands `until` the loom's base
-/// URL, and waits. `main` passes a future that never resolves, so the
-/// process serves until it is stopped. A test passes one that is ready, or
-/// one that talks to the loom at the URL it was handed: `run` starts the loom
-/// and returns without starting a process or guessing a port.
+/// URL, and waits. `main` passes a future that resolves when the process is
+/// told to stop. A test passes one that is ready, or one that talks to the
+/// loom at the URL it was handed: `run` starts the loom and returns without
+/// starting a process or guessing a port.
 #[tokio::main]
 async fn run<F: Future>(
     cli: Cli,
     until: impl FnOnce(String) -> F,
 ) -> Result<F::Output, Box<dyn Error + Send + Sync>> {
-    let Some(definition) = cli.loom.as_deref() else {
-        eprintln!("no loom selected");
-        return Err(format!("no loom selected: pass --loom with one of {BUILT_IN:?}").into());
+    let flags = cli.document();
+    let document = match &cli.host {
+        Some(file) => flags.over(HostDocument::read(file)?),
+        None => flags,
     };
-    println!("loom: {definition}");
+    let host = document.host()?;
+    println!("loom: {}", host.loom);
 
-    let upstreams = register_upstreams(&cli.upstream)?;
-    for endpoint in &upstreams {
+    for endpoint in register_upstreams(&host.upstreams)? {
         println!("polling upstream {endpoint}");
+    }
+    for effect in host.leaves.effects() {
+        if let Some(leaf) = host.leaves.of(effect) {
+            let limit = write_duration(leaf.limit);
+            println!(
+                "effect {effect} runs, for {limit} at most: {}",
+                leaf.command
+            );
+        }
     }
 
     // Port 0 lets the OS pick one; the manifest then carries the port actually
     // bound, so the endpoint it advertises is true (`LOOM-http-manifest`).
-    let address = ("0.0.0.0", cli.port);
-    for (effect, command) in &cli.run {
-        println!("effect {effect} runs: {command}");
-    }
-    let config = HostConfig {
-        poll: Duration::from_millis(cli.poll_ms),
-        leaves: cli
-            .run
-            .into_iter()
-            .map(|(effect, command)| (effect, Leaf::command(command)))
-            .collect(),
-    };
-    let loom =
-        domains::start_at(definition, address, cli.data.as_deref(), &upstreams, config).await?;
+    let loom = host.start("0.0.0.0").await?;
 
     let manifest = loom.manifest();
     println!("{} listening on {}", cli.name, loom.base_url());
@@ -160,7 +190,8 @@ async fn run<F: Future>(
 mod tests {
     use loom_core::Envelope;
     use loom_server::http::RECORDS_PATH;
-    use loom_server::{command::Leaves, domains::dev::WorkItem};
+    use loom_server::weave::HostConfig;
+    use loom_server::{command::Leaves, domains, domains::dev::WorkItem};
 
     use super::*;
 
@@ -168,11 +199,12 @@ mod tests {
 
     fn cli(loom: Option<&str>) -> Cli {
         Cli {
-            port: 0,
+            host: None,
+            port: Some(0),
             upstream: Vec::new(),
             name: "test".to_string(),
             loom: loom.map(str::to_string),
-            poll_ms: 5,
+            poll_ms: Some(5),
             data: None,
             run: Vec::new(),
         }
@@ -312,26 +344,151 @@ mod tests {
         assert!(run(cli(Some("ci")), |_| async {}).is_ok());
     }
 
-    /// **`LOOM-construct`.** `dev`, `ci` and `runner` are the built-in looms;
-    /// any other name is rejected at parse time, before `run` exists. The flags
-    /// of the fixed tick are gone with it: `--table` and `--tick-ms` are not
-    /// flags, and `--poll-ms` paces the upstream polls alone.
+    /// **`LOOM-construct`.** `--loom` takes a built-in name or a path, so
+    /// any word parses. The flags of the fixed tick are gone: `--table` and
+    /// `--tick-ms` are not flags, and `--poll-ms` paces the upstream polls
+    /// alone.
     #[test]
-    fn cli_rejects_an_unknown_loom() {
-        assert!(Cli::try_parse_from(["loom", "--loom", "bogus"]).is_err());
+    fn cli_reads_its_flags() {
         assert!(Cli::try_parse_from(["loom", "--loom", "dev"]).is_ok());
+        assert!(Cli::try_parse_from(["loom", "--loom", "looms/club.json"]).is_ok());
         assert!(Cli::try_parse_from(["loom", "--table", "dev"]).is_err());
         assert!(Cli::try_parse_from(["loom", "--loom", "dev", "--tick-ms", "5"]).is_err());
         let cli = Cli::try_parse_from(["loom", "--loom", "ci", "--poll-ms", "250"]);
-        assert_eq!(cli.map(|cli| cli.poll_ms).ok(), Some(250));
+        assert_eq!(cli.map(|cli| cli.poll_ms).ok(), Some(Some(250)));
     }
 
-    /// **`LOOM-construct`.** Clap rejects an unknown loom before `run`, but a
-    /// [`Cli`] built directly (as a test does) reaches `run`, which refuses
-    /// rather than starting a loom with no definition behind it.
+    /// **`LOOM-construct`.** A `--loom` that is neither a built-in name nor
+    /// a definition's document is refused by `run`, which starts no loom
+    /// with no definition behind it. The error says both things it tried.
     #[test]
     fn run_refuses_an_unknown_loom() {
-        assert!(run(cli(Some("bogus")), |_| async {}).is_err());
+        let error = run(cli(Some("bogus")), |_| async {})
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+
+        assert!(
+            error.contains("no built-in loom is called \"bogus\""),
+            "{error}"
+        );
+        assert!(error.contains("As a file: definition bogus"), "{error}");
+    }
+
+    /// **`LOOM-host`.** The flags build the host document they spell: a flag
+    /// that was not given says nothing, so the document's own word, or the
+    /// default, stands.
+    #[test]
+    fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
+        let nothing = Cli::try_parse_from(["loom"])?;
+        assert_eq!(nothing.document(), HostDocument::default());
+
+        let all = Cli::try_parse_from([
+            "loom",
+            "--loom",
+            "runner",
+            "--port",
+            "3002",
+            "--upstream",
+            "http://127.0.0.1:3000",
+            "--upstream",
+            "http://127.0.0.1:3001",
+            "--data",
+            "runner.journal",
+            "--poll-ms",
+            "250",
+            "--run",
+            "work=scripts/work",
+        ])?;
+        let written = HostDocument::from_json(
+            r#"{
+                "loom": "runner",
+                "port": 3002,
+                "upstreams": ["http://127.0.0.1:3000", "http://127.0.0.1:3001"],
+                "data": "runner.journal",
+                "poll": "250ms",
+                "leaves": { "work": { "command": "scripts/work" } }
+            }"#,
+        )?;
+        assert_eq!(all.document(), written);
+        Ok(())
+    }
+
+    /// A host document in the temporary directory, removed when dropped.
+    struct Written(PathBuf);
+
+    impl Written {
+        fn new(name: &str, json: &str) -> std::io::Result<Self> {
+            let file = format!("loom-main-{}-{name}.json", std::process::id());
+            let path = std::env::temp_dir().join(file);
+            std::fs::write(&path, json)?;
+            Ok(Self(path))
+        }
+    }
+
+    impl Drop for Written {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    /// The manifest the loom at `url` serves.
+    async fn manifest_at(url: String) -> Result<loom_core::LoomManifest, Failure> {
+        let path = loom_server::http::MANIFEST_PATH;
+        Ok(reqwest::get(format!("{url}{path}")).await?.json().await?)
+    }
+
+    /// **`LOOM-host`.** `--host` names a host document, and the binary runs
+    /// what it says with no other flag: here the runner loom, with the leaf
+    /// for its one effect. A flag given beside the document stands over it:
+    /// `--loom ci` serves the ci loom from the same file. A document with a
+    /// key it does not know is refused, and the error names the file and the
+    /// key; so is a file that is not there.
+    #[test]
+    fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure> {
+        let document = Written::new(
+            "runner",
+            r#"{
+                "loom": "runner",
+                "port": 0,
+                "poll": "5ms",
+                "leaves": { "work": { "command": "cat", "limit": "10m" } }
+            }"#,
+        )?;
+        let from_file = |more: &[&str]| {
+            let file = document.0.to_string_lossy().into_owned();
+            let mut arguments = vec!["loom", "--host", file.as_str()];
+            arguments.extend(more);
+            Cli::try_parse_from(arguments)
+        };
+
+        let served = run(from_file(&[])?, manifest_at)??;
+        assert_eq!(served.name, "runner");
+        assert_eq!(served.produces, ["work-result"]);
+
+        // The ci loom names no effect, and a leaf for one it does not name
+        // is no fault.
+        let overridden = run(from_file(&["--loom", "ci"])?, manifest_at)??;
+        assert_eq!(overridden.name, "ci");
+
+        let misspelt = Written::new("misspelt", r#"{ "loom": "dev", "prot": 3000 }"#)?;
+        let mut wrong = cli(None);
+        wrong.host = Some(misspelt.0.clone());
+        let error = run(wrong, |_| async {})
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(error.contains("loom-main-"), "{error}");
+        assert!(error.contains("unknown field `prot`"), "{error}");
+
+        let mut absent = cli(Some("dev"));
+        absent.host = Some(PathBuf::from("no/such/host.json"));
+        let error = run(absent, |_| async {})
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(error.contains("host document no/such/host.json"), "{error}");
+        Ok(())
     }
 
     /// **`LOOM-effects`.** `--run` gives the host the command for an effect,

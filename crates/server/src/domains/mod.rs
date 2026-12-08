@@ -5,6 +5,13 @@
 //! elsewhere is started the same way, by handing its parts to
 //! [`crate::weave::start`]; nothing in the host or the engine knows these
 //! names.
+//!
+//! A definition need not be written in Rust at all. [`start_on`] given the
+//! path of a definition's JSON document starts that loom, and its record is
+//! then no Rust type: it is the JSON that arrived, a `serde_json::Value`
+//! whose `state` field is its state. Nothing checks such a record's shape.
+//! A guard that reads a field the record does not have does not pass, and a
+//! record's fields are whatever its sender wrote.
 
 use std::io;
 use std::path::Path;
@@ -14,9 +21,11 @@ use loom_core::Stateful;
 use loom_engine::MemoryStore;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
 use crate::construct::LoomParts;
+use crate::define::Definition;
 use crate::journal::Journal;
 use crate::weave::{self, HostConfig, RunningLoom};
 
@@ -105,8 +114,36 @@ where
     }
 }
 
-/// Start the built-in definition called `name` on `listener`, which is
-/// already bound, polling every loom in `upstreams`.
+/// The definition written in the JSON document at `path`.
+///
+/// # Errors
+///
+/// An [`io::Error`] that names the file: it could not be read, or it is not
+/// a definition's document.
+pub fn read_definition(path: &Path) -> io::Result<Definition> {
+    let named = |error: &dyn std::fmt::Display| {
+        io::Error::other(format!("definition {}: {error}", path.display()))
+    };
+    let json = std::fs::read_to_string(path).map_err(|error| named(&error))?;
+    Definition::from_json(&json).map_err(|error| named(&error))
+}
+
+/// The parts of a definition that has no Rust type for its record: the
+/// record is the JSON that arrived.
+///
+/// # Errors
+///
+/// An [`io::Error`] giving each reason the definition is not a loom.
+pub fn parts_of(definition: Definition) -> io::Result<LoomParts<Value>> {
+    definition.parts().map_err(|errors| weave::refused(&errors))
+}
+
+/// Start the definition `name` names on `listener`, which is already bound,
+/// polling every loom in `upstreams`.
+///
+/// `name` is one of [`BUILT_IN`], or the path of a definition's JSON
+/// document, which is read and served with JSON records ([`parts_of`]). A
+/// built-in name is tried first.
 ///
 /// With a `journal` the loom keeps its records in that file and carries on
 /// from it when it starts again ([`Journal`]); with none it keeps them in
@@ -114,8 +151,9 @@ where
 ///
 /// # Errors
 ///
-/// An [`io::Error`] when `name` is not one of [`BUILT_IN`], when the journal
-/// cannot be opened, and as [`weave::start`].
+/// An [`io::Error`] when `name` is neither one of [`BUILT_IN`] nor a
+/// definition's document that can be read, when the journal cannot be
+/// opened, and as [`weave::start`].
 pub fn start_on(
     name: &str,
     listener: TcpListener,
@@ -130,13 +168,18 @@ pub fn start_on(
             let parts = runner_parts(runner::PATIENCE)?;
             kept(listener, parts, journal, upstreams, config)
         }
-        other => Err(io::Error::other(format!(
-            "no built-in loom is called {other:?}: there are {BUILT_IN:?}"
-        ))),
+        path => {
+            let definition = read_definition(Path::new(path)).map_err(|error| {
+                io::Error::other(format!(
+                    "no built-in loom is called {path:?}: there are {BUILT_IN:?}. As a file: {error}"
+                ))
+            })?;
+            kept(listener, parts_of(definition)?, journal, upstreams, config)
+        }
     }
 }
 
-/// Bind `address` and start the built-in definition called `name` on it, as
+/// Bind `address` and start the definition `name` names on it, as
 /// [`start_on`] does; port 0 picks a free port.
 ///
 /// # Errors

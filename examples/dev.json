@@ -1,0 +1,6 @@
+{
+  "loom": "dev",
+  "port": 3000,
+  "upstreams": ["http://127.0.0.1:3001", "http://127.0.0.1:3002"],
+  "data": "dev.journal"
+}
