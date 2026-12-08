@@ -99,6 +99,7 @@ pub fn checks_are_green() -> Expr {
 #[rustfmt::skip]
 pub fn definition() -> Definition {
     Loom::define("ci")
+        .gate("merge, type, and lint checks green")
         .enters_at("queued")
         .state("queued")
             .go("testing")

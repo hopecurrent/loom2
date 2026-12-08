@@ -40,17 +40,158 @@
 //!
 //! [`Definition::parts`] yields what [`Loom::new`] validates, or every reason
 //! the definition cannot be a loom (**`LOOM-construct`**).
+//!
+//! # A definition is data
+//!
+//! Decision 0003: the builder above and one JSON document are two spellings
+//! of one thing. [`Definition::to_json`] writes the document and
+//! [`Definition::from_json`] reads it; a definition read is the definition
+//! that was built, and goes through the same [`Definition::parts`] and
+//! [`Loom::new`], with the same errors. The document is written by state,
+//! in the builder's words:
+//!
+//! ```json
+//! {
+//!   "loom": "code",
+//!   "gate": "tests green",
+//!   "enters_at": "queued",
+//!   "states": {
+//!     "queued": [{ "go": "leased" }],
+//!     "leased": [
+//!       { "after": "1m", "go": "lost" },
+//!       { "otherwise": true, "go": "running" }
+//!     ],
+//!     "running": [{ "after": "1m", "go": "lost", "named": "timeout" }],
+//!     "returned": [
+//!       { "when": { "field": "green" }, "go": "candidate", "effects": ["tell"] }
+//!     ]
+//!   },
+//!   "enters": [
+//!     { "from": "runner", "at": "returned" },
+//!     { "from": "ci", "as": "admission", "at": "admitted" }
+//!   ],
+//!   "consumes": ["work-item"],
+//!   "produces": [
+//!     {
+//!       "record": "lease",
+//!       "on_entering": "leased",
+//!       "carries": {
+//!         "fields": ["id"],
+//!         "set": { "kind": "lease" },
+//!         "entered_at_plus": { "lease_expiry": "1m" }
+//!       }
+//!     }
+//!   ]
+//! }
+//! ```
+//!
+//! - `states` names each state and lists its ways out, top rung first. A way
+//!   out has `go`, at most one of `when`, `unless`, `after` and `otherwise`,
+//!   and may have `named` and `effects`. `when` and `unless` hold an
+//!   expression, written as [`loom_core::Expr`] documents. `otherwise` is
+//!   written `true`; a way out with no condition is the same thing.
+//! - A length of time is a whole number and a unit: `ms`, `s`, `m`, `h` or
+//!   `d`.
+//! - `enters` lists the entry states that are not the default: `from` an
+//!   upstream, `as` a record type when it is for one type only, `at` a state.
+//! - `carries` says what a produced record holds: see [`Carries`]. Without
+//!   it the produced record is the record that produced it, as it stands.
+//! - A key the document does not know is an error, as is a way out with two
+//!   conditions. Everything else that can be wrong with a definition is a
+//!   [`ConstructionError`] when it is built.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use loom_core::{Expr, LoomManifest, Op, Transition};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::construct::{ConstructionError, EntryState, Loom, LoomParts, Produced, Timeout};
 use crate::record::Payloads;
 
+mod document;
+
+pub use document::{read_duration, write_duration};
+
 /// The row field that matches every state or every event.
 const ANY: &str = "*";
+
+/// What a produced record holds, said as data (decision 0003).
+///
+/// Three things, and no more: fields copied from the record that produced
+/// it, fixed values, and times counted from the moment the record entered
+/// the state that produces. A `lease` is the work item's `id` and
+/// `red_tests`, and a `lease_expiry` one lease after it was claimed:
+///
+/// ```
+/// use loom_engine::define::{Carries, minutes};
+///
+/// let lease = Carries::fields(["id", "red_tests"])
+///     .entered_at_plus("lease_expiry", minutes(1));
+/// # let _ = lease;
+/// ```
+///
+/// A payload that needs more than this is a Rust function, given to the
+/// parts as [`Payloads`]; it is then not part of the definition.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Carries {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fields: Vec<String>,
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    set: Map<String, Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    entered_at_plus: BTreeMap<String, document::Span>,
+}
+
+impl Carries {
+    /// A produced record that holds each of `fields` of the record that
+    /// produced it. A field that record does not have is left out.
+    #[must_use]
+    pub fn fields<F: Into<String>>(fields: impl IntoIterator<Item = F>) -> Self {
+        Self {
+            fields: fields.into_iter().map(Into::into).collect(),
+            ..Self::default()
+        }
+    }
+
+    /// The same, and the field `name` with the fixed value `value`. A fixed
+    /// value stands over a copied field of the same name.
+    #[must_use]
+    pub fn set(mut self, name: impl Into<String>, value: impl Into<Value>) -> Self {
+        self.set.insert(name.into(), value.into());
+        self
+    }
+
+    /// The same, and the field `name` holding the time, in Unix
+    /// milliseconds, `duration` after the record entered the state that
+    /// produces. It stands over a copied or fixed field of the same name.
+    #[must_use]
+    pub fn entered_at_plus(mut self, name: impl Into<String>, duration: Duration) -> Self {
+        self.entered_at_plus
+            .insert(name.into(), document::Span(duration));
+        self
+    }
+
+    /// The produced record, for `record` read as JSON, which entered the
+    /// state that produces at `entered_at`.
+    #[must_use]
+    pub fn of(&self, record: &Value, entered_at: u64) -> Value {
+        let mut produced = Map::new();
+        for name in &self.fields {
+            if let Some(value) = record.get(name) {
+                produced.insert(name.clone(), value.clone());
+            }
+        }
+        produced.extend(self.set.clone());
+        for (name, span) in &self.entered_at_plus {
+            let at = entered_at.saturating_add(millis(span.0));
+            produced.insert(name.clone(), Value::from(at));
+        }
+        Value::Object(produced)
+    }
+}
 
 /// `n` minutes, for [`State::after`]: `.after(minutes(1)).go("lost")`.
 #[must_use]
@@ -124,15 +265,19 @@ impl WayOut {
 ///
 /// Nothing is checked while it is written. [`Definition::parts`] checks it
 /// and yields the parts [`Loom::new`] validates.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(try_from = "document::Document", into = "document::Document")]
 pub struct Definition {
     name: String,
+    gate: String,
     default_entry: Option<String>,
     states: Vec<String>,
     ways: Vec<WayOut>,
     entry_states: Vec<EntryState>,
     consumes: Vec<String>,
     produces: Vec<Produced>,
+    /// What each produced record type carries, for the types that say.
+    carries: Vec<(String, Carries)>,
 }
 
 impl Loom<()> {
@@ -149,6 +294,38 @@ impl Loom<()> {
 }
 
 impl Definition {
+    /// The definition the JSON document `json` writes; see the
+    /// [module](self) for the document.
+    ///
+    /// Reading checks only that the document is one. Whether the definition
+    /// is a loom is for [`Definition::parts`] and [`Loom::new`] to say, as
+    /// it is for a definition built in Rust.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with the document and where: JSON that does not parse,
+    /// a key the document does not know, a way out with two conditions, a
+    /// length of time that is not one.
+    pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(json)
+    }
+
+    /// The definition as its JSON document, laid out to be read: what fits
+    /// on a line is on one, so a short way out reads as a line.
+    #[must_use]
+    pub fn to_json(&self) -> String {
+        // The document holds strings, lists and JSON values: it is written.
+        document::laid_out(&serde_json::to_string(self).unwrap_or_default())
+    }
+
+    /// The loom's gate in words, for its manifest. Said twice, the last one
+    /// stands.
+    #[must_use]
+    pub fn gate(mut self, words: impl Into<String>) -> Self {
+        self.gate = words.into();
+        self
+    }
+
     /// The default entry state: where an arriving record is placed when no
     /// [`enters`](Self::enters) or [`enters_as`](Self::enters_as) says
     /// otherwise. Said twice, the last one stands.
@@ -215,6 +392,7 @@ impl Definition {
         Produces {
             definition: self,
             record_type: record_type.into(),
+            carries: None,
         }
     }
 
@@ -230,10 +408,12 @@ impl Definition {
     ///
     /// The manifest is derived: its `name` and `id` are the definition's
     /// name, its `consumes` and `produces` what the definition says. Its
-    /// `gate` and `endpoint` are empty, and so are the parts' upstreams,
-    /// declared effects and payloads: where a loom runs and what it is wired
-    /// to are not part of what it is, and the caller fills them in. Each
-    /// `after` is also one of the parts' timeouts (**`LOOM-timeout`**).
+    /// `gate` is the definition's words, or empty when it gives none. Its
+    /// `endpoint` is empty, and so are the parts' upstreams and declared
+    /// effects: where a loom runs and what it is wired to are not part of
+    /// what it is, and the caller fills them in. Each `after` is also one of
+    /// the parts' timeouts (**`LOOM-timeout`**), and each [`Carries`] the
+    /// payload of its record type.
     ///
     /// # Errors
     ///
@@ -295,13 +475,24 @@ impl Definition {
             }
         }
 
+        let mut payloads = Payloads::new();
+        for (record_type, carries) in self.carries {
+            payloads = payloads.with(record_type, move |record: &R, entered_at| {
+                // A record that was read from JSON is written as JSON.
+                carries.of(
+                    &serde_json::to_value(record).unwrap_or_default(),
+                    entered_at,
+                )
+            });
+        }
+
         Ok(LoomParts {
             manifest: LoomManifest {
                 name: self.name.clone(),
                 id: self.name,
                 consumes: self.consumes,
                 produces,
-                gate: String::new(),
+                gate: self.gate,
                 endpoint: String::new(),
             },
             table,
@@ -311,7 +502,7 @@ impl Definition {
             entry_states: self.entry_states,
             produces_on_entering: self.produces,
             timeouts,
-            payloads: Payloads::new(),
+            payloads,
         })
     }
 
@@ -447,6 +638,13 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.definition.enters_as(upstream, record_type, state)
     }
 
+    /// Close this state and say the gate in words; see
+    /// [`Definition::gate`].
+    #[must_use]
+    pub fn gate(self, words: impl Into<String>) -> Definition {
+        self.definition.gate(words)
+    }
+
     /// Close this state and record a consumed type; see
     /// [`Definition::consumes`].
     #[must_use]
@@ -539,12 +737,27 @@ impl Conditioned {
 pub struct Produces {
     definition: Definition,
     record_type: String,
+    carries: Option<Carries>,
 }
 
 impl Produces {
+    /// The record produced holds what `carries` says, not the whole record
+    /// that produced it. What a record type carries is said once: said
+    /// again for the same type, the first stands.
+    #[must_use]
+    pub fn carrying(mut self, carries: Carries) -> Self {
+        self.carries = Some(carries);
+        self
+    }
+
     /// A record entering `state` produces one of the type just named.
     #[must_use]
     pub fn on_entering(mut self, state: impl Into<String>) -> Definition {
+        if let Some(carries) = self.carries {
+            self.definition
+                .carries
+                .push((self.record_type.clone(), carries));
+        }
         self.definition.produces.push(Produced {
             record_type: self.record_type,
             on_entering: state.into(),

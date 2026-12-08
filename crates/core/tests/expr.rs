@@ -441,3 +441,98 @@ fn looms_guard_expr_since_entered_is_a_value_inside_a_guard() {
     assert!(timed_out(&json!({}), &(), at.entered(941)).is_some());
     assert_eq!(timed_out(&json!({}), &(), at.entered(940)), None);
 }
+
+/// **`LOOM-guard`.** An expression is written in JSON to be read by a
+/// person: each block under its own word, and the keys of a block in the
+/// order they read.
+#[test]
+fn looms_guard_expr_is_written_in_json_by_its_words() -> Result<(), serde_json::Error> {
+    let every_block = Expr::All(vec![
+        Expr::subset(Expr::field("red"), Expr::field("green"), "still red"),
+        Expr::prefixed(Expr::field("files"), Expr::field("paths"), "outside"),
+        Expr::Any(vec![
+            Expr::negate(Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"))),
+            Expr::literal(false),
+        ]),
+        waited(60),
+        Expr::compare(Op::Eq, Expr::field("state"), Expr::literal("running")),
+        Expr::compare(Op::Ne, Expr::field("state"), Expr::literal(json!(null))),
+        Expr::compare(Op::Lt, Expr::field("ratio"), Expr::literal(2)),
+        Expr::compare(Op::Le, Expr::field("ratio"), Expr::literal(1.5)),
+    ]);
+    let written = json!({ "all": [
+        { "subset": { "field": "red" }, "of": { "field": "green" }, "message": "still red" },
+        { "prefixed": { "field": "files" }, "prefixes": { "field": "paths" }, "message": "outside" },
+        { "any": [
+            { "not": { "gt": ["now", { "field": "fence" }] } },
+            { "value": false }
+        ] },
+        { "ge": ["since_entered", { "value": 60 }] },
+        { "eq": [{ "field": "state" }, { "value": "running" }] },
+        { "ne": [{ "field": "state" }, { "value": null }] },
+        { "lt": [{ "field": "ratio" }, { "value": 2 }] },
+        { "le": [{ "field": "ratio" }, { "value": 1.5 }] }
+    ] });
+
+    assert_eq!(serde_json::to_value(&every_block)?, written);
+    assert_eq!(serde_json::from_value::<Expr>(written)?, every_block);
+    assert_eq!(
+        serde_json::to_string(&Expr::subset(Expr::field("a"), Expr::field("b"), "m"))?,
+        r#"{"subset":{"field":"a"},"of":{"field":"b"},"message":"m"}"#
+    );
+    Ok(())
+}
+
+/// **`LOOM-guard`.** JSON that is not an expression is not read, and the
+/// error says what was expected.
+#[test]
+fn looms_guard_expr_json_that_is_not_one_is_refused_in_words() {
+    let cases = [
+        (json!("soon"), "an expression is \"now\", \"since_entered\""),
+        (json!(7), "not 7"),
+        (json!({}), "exactly one of field, value"),
+        (json!({ "field": "a", "value": 1 }), "exactly one of"),
+        (json!({ "feild": "a" }), "exactly one of"),
+        (
+            json!({ "field": "a", "of": [] }),
+            "unknown key `of` beside `field`",
+        ),
+        (json!({ "field": 3 }), "`field` is a field's name, not 3"),
+        (
+            json!({ "eq": [{ "value": 1 }] }),
+            "`eq` compares exactly two values",
+        ),
+        (
+            json!({ "eq": [{ "value": 1 }, { "value": 1 }, { "value": 1 }] }),
+            "exactly two",
+        ),
+        (json!({ "ge": "now" }), "`ge` is a list of expressions"),
+        (json!({ "all": { "field": "a" } }), "`all` is a list"),
+        (json!({ "any": ["never"] }), "an expression is"),
+        (json!({ "not": 1 }), "an expression is"),
+        (
+            json!({ "subset": { "field": "a" }, "message": "m" }),
+            "`subset` needs `of` beside it",
+        ),
+        (
+            json!({ "subset": { "field": "a" }, "of": { "field": "b" } }),
+            "`subset` needs `message` beside it",
+        ),
+        (
+            json!({ "prefixed": { "field": "a" }, "prefixes": { "field": "b" }, "message": 4 }),
+            "`message` is words, not 4",
+        ),
+        (
+            json!({ "prefixed": { "field": "a" }, "of": { "field": "b" }, "message": "m" }),
+            "unknown key `of` beside `prefixed`",
+        ),
+    ];
+
+    for (json, says) in cases {
+        let error = serde_json::from_value::<Expr>(json.clone())
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(error.contains(says), "{json}: {error:?}");
+    }
+}

@@ -5,15 +5,17 @@
 //! Rust type for the record, and it reads no clock: the time now and the time
 //! the record entered its state are handed to it, as [`Times`].
 
-use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 
-use serde_json::{Number, Value};
+use serde::de::Error as _;
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::{Map, Number, Value};
 
 use crate::types::{Guard, Times};
 
 /// How a [`Expr::Compare`] compares its two sides.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Op {
     /// The two sides are the same value.
     Eq,
@@ -40,6 +42,25 @@ impl Op {
             Self::Ge => ">=",
         }
     }
+
+    /// The key a comparison is written under in JSON.
+    fn word(self) -> &'static str {
+        match self {
+            Self::Eq => "eq",
+            Self::Ne => "ne",
+            Self::Lt => "lt",
+            Self::Le => "le",
+            Self::Gt => "gt",
+            Self::Ge => "ge",
+        }
+    }
+
+    /// The comparison written as `word` in JSON, when it is one.
+    fn of_word(word: &str) -> Option<Self> {
+        [Self::Eq, Self::Ne, Self::Lt, Self::Le, Self::Gt, Self::Ge]
+            .into_iter()
+            .find(|op| op.word() == word)
+    }
 }
 
 /// **`LOOM-guard`.** An expression over a record, the time now and the time
@@ -50,7 +71,25 @@ impl Op {
 /// message, as a guard does.
 /// Evaluation is pure and never panics: a missing field or a value of the
 /// wrong type is an error message.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// An expression is data (decision 0003), and in JSON it is written to be
+/// read by a person:
+///
+/// | block | JSON |
+/// |---|---|
+/// | [`Expr::Field`] | `{"field": "red_tests"}` |
+/// | [`Expr::Literal`] | `{"value": 3}` |
+/// | [`Expr::Now`] | `"now"` |
+/// | [`Expr::SinceEntered`] | `"since_entered"` |
+/// | [`Expr::Compare`] | `{"ge": [left, right]}`; also `eq`, `ne`, `lt`, `le`, `gt` |
+/// | [`Expr::Subset`] | `{"subset": members, "of": list, "message": "…"}` |
+/// | [`Expr::Prefixed`] | `{"prefixed": members, "prefixes": list, "message": "…"}` |
+/// | [`Expr::All`] | `{"all": [..]}` |
+/// | [`Expr::Any`] | `{"any": [..]}` |
+/// | [`Expr::Not`] | `{"not": inner}` |
+///
+/// Anything else is not read, a key that is not one of these included.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     /// The record's field of this name.
     Field(String),
@@ -284,6 +323,152 @@ impl Expr {
             // remaining arm is the time now.
             _ => "now".to_string(),
         }
+    }
+}
+
+/// The keys an expression written as a JSON object is known by.
+const KEYS: [&str; 13] = [
+    "field", "value", "eq", "ne", "lt", "le", "gt", "ge", "subset", "prefixed", "all", "any", "not",
+];
+
+/// Write the JSON object `{key: value}`.
+fn one<S: Serializer, T: Serialize + ?Sized>(
+    serializer: S,
+    key: &str,
+    value: &T,
+) -> Result<S::Ok, S::Error> {
+    let mut map = serializer.serialize_map(Some(1))?;
+    map.serialize_entry(key, value)?;
+    map.end()
+}
+
+/// Write the JSON object of a block that names two lists and a message, its
+/// keys in the order they read.
+fn with_message<S: Serializer>(
+    serializer: S,
+    first: (&str, &Expr),
+    second: (&str, &Expr),
+    message: &str,
+) -> Result<S::Ok, S::Error> {
+    let mut map = serializer.serialize_map(Some(3))?;
+    map.serialize_entry(first.0, first.1)?;
+    map.serialize_entry(second.0, second.1)?;
+    map.serialize_entry("message", message)?;
+    map.end()
+}
+
+impl Serialize for Expr {
+    /// The expression as the JSON the type documents.
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Field(name) => one(serializer, "field", name),
+            Self::Literal(value) => one(serializer, "value", value),
+            Self::Now => serializer.serialize_str("now"),
+            Self::SinceEntered => serializer.serialize_str("since_entered"),
+            Self::Compare { op, left, right } => one(serializer, op.word(), &[left, right]),
+            Self::Subset {
+                members,
+                of,
+                message,
+            } => with_message(serializer, ("subset", members), ("of", of), message),
+            Self::Prefixed {
+                members,
+                prefixes,
+                message,
+            } => with_message(
+                serializer,
+                ("prefixed", members),
+                ("prefixes", prefixes),
+                message,
+            ),
+            Self::All(parts) => one(serializer, "all", parts),
+            Self::Any(parts) => one(serializer, "any", parts),
+            Self::Not(inner) => one(serializer, "not", inner),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Expr {
+    /// Read the JSON the type documents; anything else is an error that says
+    /// what was expected.
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        read(&value).map_err(D::Error::custom)
+    }
+}
+
+/// The expression `value` writes.
+fn read(value: &Value) -> Result<Expr, String> {
+    match value {
+        Value::String(word) if word == "now" => Ok(Expr::Now),
+        Value::String(word) if word == "since_entered" => Ok(Expr::SinceEntered),
+        Value::Object(fields) => read_object(fields),
+        other => Err(format!(
+            "an expression is \"now\", \"since_entered\" or an object, not {other}"
+        )),
+    }
+}
+
+/// The expression the object `fields` writes: the one of [`KEYS`] it has says
+/// which block it is.
+fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
+    let mut known = KEYS
+        .iter()
+        .filter_map(|key| Some((*key, fields.get(*key)?)));
+    let (Some((key, inner)), None) = (known.next(), known.next()) else {
+        return Err(format!(
+            "an expression has exactly one of {}",
+            KEYS.join(", ")
+        ));
+    };
+    let beside: &[&str] = match key {
+        "subset" => &["of", "message"],
+        "prefixed" => &["prefixes", "message"],
+        _ => &[],
+    };
+    if let Some(unknown) = fields
+        .keys()
+        .find(|name| *name != key && !beside.contains(&name.as_str()))
+    {
+        return Err(format!("unknown key `{unknown}` beside `{key}`"));
+    }
+    let part = |name: &str| {
+        fields
+            .get(name)
+            .ok_or_else(|| format!("`{key}` needs `{name}` beside it"))
+    };
+    let message = || match part("message")? {
+        Value::String(message) => Ok(message.clone()),
+        other => Err(format!("`message` is words, not {other}")),
+    };
+    let listed = || match inner {
+        Value::Array(parts) => parts.iter().map(read).collect::<Result<Vec<_>, _>>(),
+        other => Err(format!("`{key}` is a list of expressions, not {other}")),
+    };
+
+    if let Some(op) = Op::of_word(key) {
+        let mut sides = listed()?.into_iter();
+        return match (sides.next(), sides.next(), sides.next()) {
+            (Some(left), Some(right), None) => Ok(Expr::compare(op, left, right)),
+            _ => Err(format!("`{key}` compares exactly two values")),
+        };
+    }
+    match key {
+        "field" => match inner {
+            Value::String(name) => Ok(Expr::field(name.clone())),
+            other => Err(format!("`field` is a field's name, not {other}")),
+        },
+        "value" => Ok(Expr::Literal(inner.clone())),
+        "subset" => Ok(Expr::subset(read(inner)?, read(part("of")?)?, message()?)),
+        "prefixed" => Ok(Expr::prefixed(
+            read(inner)?,
+            read(part("prefixes")?)?,
+            message()?,
+        )),
+        "all" => Ok(Expr::All(listed()?)),
+        "any" => Ok(Expr::Any(listed()?)),
+        // The one key of `KEYS` left.
+        _ => Ok(Expr::negate(read(inner)?)),
     }
 }
 

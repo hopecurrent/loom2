@@ -1,0 +1,71 @@
+{
+  "loom": "dev",
+  "gate": "tests green, allowed paths only",
+  "enters_at": "queued",
+  "states": {
+    "queued": [{ "go": "leased" }],
+    "leased": [
+      { "after": "1m", "go": "lost" },
+      { "otherwise": true, "go": "running" }
+    ],
+    "running": [{ "after": "1m", "go": "lost" }],
+    "lost": [{ "go": "queued" }],
+    "returned": [
+      {
+        "when": {
+          "all": [
+            {
+              "subset": { "field": "red_tests" },
+              "of": { "field": "green_tests" },
+              "message": "tests still red"
+            },
+            {
+              "prefixed": { "field": "changed_files" },
+              "prefixes": { "field": "allowed_paths" },
+              "message": "changed files outside allowed paths"
+            }
+          ]
+        },
+        "go": "candidate"
+      }
+    ],
+    "admitted": [{ "go": "done" }],
+    "rejected": [{ "go": "queued" }]
+  },
+  "enters": [
+    { "from": "runner", "at": "returned" },
+    { "from": "ci", "as": "admission", "at": "admitted" },
+    { "from": "ci", "as": "rejection", "at": "rejected" }
+  ],
+  "consumes": ["work-item", "work-result", "admission", "rejection"],
+  "produces": [
+    {
+      "record": "lease",
+      "on_entering": "leased",
+      "carries": {
+        "fields": [
+          "id",
+          "repository",
+          "base",
+          "brief_path",
+          "allowed_paths",
+          "red_tests"
+        ],
+        "entered_at_plus": { "lease_expiry": "1m" }
+      }
+    },
+    {
+      "record": "candidate",
+      "on_entering": "candidate",
+      "carries": {
+        "fields": ["id", "repository", "branch", "head"],
+        "set": {
+          "lint_ok": true,
+          "merge_ok": true,
+          "state": "queued",
+          "type_ok": true
+        }
+      }
+    }
+  ]
+}

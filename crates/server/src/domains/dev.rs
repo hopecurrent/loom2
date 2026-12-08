@@ -37,7 +37,7 @@ use loom_core::{Expr, Stateful, Transition};
 use serde::{Deserialize, Serialize};
 
 use crate::construct::{Loom, LoomParts};
-use crate::define::{Definition, minutes};
+use crate::define::{Carries, Definition, minutes};
 
 /// How long a lease on a work item lasts, unless [`definition`] is told
 /// otherwise.
@@ -187,9 +187,29 @@ pub fn finish_expr() -> Expr {
 /// one, and the ci loom's `admission` or `rejection` of one's candidate. It
 /// produces a `lease` each time a work item is claimed, and a `candidate`
 /// when one passes the finish gate.
+///
+/// A `lease` carries what a runner needs to do the work, and until when the
+/// work is its to do: `lease_expiry` is `lease` after the item was claimed.
+/// A `candidate` is a queued candidate under the work item's ID, naming the
+/// repository, branch and commit the work is at. The finish gate has passed
+/// by then and nothing yet reports the ci checks one by one, so all three
+/// are set; real results are plan item 15.12.
+///
+/// Everything here is data: [`Definition::to_json`] writes it whole.
 #[rustfmt::skip]
 pub fn definition(lease: Duration) -> Definition {
+    let leased = Carries::fields([
+        "id", "repository", "base", "brief_path", "allowed_paths", "red_tests",
+    ])
+    .entered_at_plus("lease_expiry", lease);
+    let offered = Carries::fields(["id", "repository", "branch", "head"])
+        .set("state", "queued")
+        .set("merge_ok", true)
+        .set("type_ok", true)
+        .set("lint_ok", true);
+
     Loom::define("dev")
+        .gate("tests green, allowed paths only")
         .enters_at("queued")
         .state("queued")
             .go("leased")
@@ -213,8 +233,8 @@ pub fn definition(lease: Duration) -> Definition {
         .consumes("work-result")
         .consumes("admission")
         .consumes("rejection")
-        .produces("lease").on_entering("leased")
-        .produces("candidate").on_entering("candidate")
+        .produces("lease").carrying(leased).on_entering("leased")
+        .produces("candidate").carrying(offered).on_entering("candidate")
 }
 
 /// **`LOOM-walk`.** The dev loom's DFA table: the rows of [`definition`]

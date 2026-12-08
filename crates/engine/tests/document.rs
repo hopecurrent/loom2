@@ -1,0 +1,497 @@
+//! A definition is data (decision 0003, plan item 14.7).
+//!
+//! **`LOOM-construct`.** A definition written as a JSON document is the
+//! definition the builder writes: it round-trips, it yields the same table,
+//! and what is wrong with it is the `ConstructionError` a Rust one gets.
+
+use std::error::Error;
+use std::time::Duration;
+
+use loom_core::{Expr, Op, Stateful, Times, WayOut, way_out};
+use loom_engine::construct::{ConstructionError, Loom, LoomParts};
+use loom_engine::define::{Carries, Definition, days, minutes, read_duration, write_duration};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// A record with a state and one field a condition reads.
+#[derive(Debug, Clone, Serialize)]
+struct Ticket {
+    state: String,
+    green: bool,
+}
+
+impl Stateful for Ticket {
+    fn state(&self) -> &str {
+        &self.state
+    }
+
+    fn set_state(&mut self, new_state: String) {
+        self.state = new_state;
+    }
+}
+
+/// A definition that uses every word the builder has.
+#[rustfmt::skip]
+fn code() -> Definition {
+    Loom::define("code")
+        .gate("tests green")
+        .enters_at("queued")
+        .state("queued")
+            .go("leased")
+        .state("leased")
+            .after(minutes(1)).go("lost")
+            .otherwise().go("running")
+        .state("running")
+            .after(Duration::from_millis(1_500)).go("lost").named("timeout")
+        .state("returned")
+            .when(Expr::field("green")).go("candidate").effects(["tell", "log"])
+            .unless(Expr::compare(Op::Lt, Expr::SinceEntered, Expr::literal(5))).go("lost")
+        .state("candidate")
+        .enters("runner", "returned")
+        .enters_as("ci", "admission", "candidate")
+        .consumes("work-item")
+        .consumes("admission")
+        .produces("lease")
+            .carrying(
+                Carries::fields(["id"])
+                    .set("kind", "lease")
+                    .entered_at_plus("lease_expiry", minutes(1)),
+            )
+            .on_entering("leased")
+        .produces("candidate").on_entering("candidate")
+}
+
+/// The parts of `definition` for a [`Ticket`], or its faults.
+fn parts(definition: Definition) -> Result<LoomParts<Ticket>, Vec<ConstructionError>> {
+    definition.parts()
+}
+
+/// What a table says of each row, guards aside.
+fn rows(parts: &LoomParts<Ticket>) -> Vec<(&str, &str, Option<&str>, &[String])> {
+    parts
+        .table
+        .iter()
+        .map(|row| {
+            (
+                row.from.as_str(),
+                row.event.as_str(),
+                row.to.as_deref(),
+                row.effects.as_slice(),
+            )
+        })
+        .collect()
+}
+
+/// **`LOOM-construct`.** A definition written to JSON and read back is the
+/// same definition, and the two build equal tables: the same rows, and the
+/// same way out for a record whatever its state, its fields and the time.
+#[test]
+fn looms_construct_definition_round_trips_through_json() -> TestResult {
+    let built = code();
+
+    let read = Definition::from_json(&built.to_json())?;
+
+    assert_eq!(read, built);
+    assert_eq!(read.to_json(), built.to_json());
+    let (built, read) = (
+        parts(built).map_err(|errors| format!("{errors:?}"))?,
+        parts(read).map_err(|errors| format!("{errors:?}"))?,
+    );
+    assert_eq!(rows(&read), rows(&built));
+    assert_eq!(read.manifest.gate, "tests green");
+    assert_eq!(read.default_entry_state, built.default_entry_state);
+    assert_eq!(read.entry_states, built.entry_states);
+    assert_eq!(read.produces_on_entering, built.produces_on_entering);
+    assert_eq!(read.timeouts, built.timeouts);
+    for state in ["queued", "leased", "running", "returned", "candidate"] {
+        for green in [true, false] {
+            for waited in [0, 4, 5, 1_499, 1_500, 60_000] {
+                let ticket = Ticket {
+                    state: state.to_string(),
+                    green,
+                };
+                let at = Times::at(10_000 + waited).entered(10_000);
+                let taken: WayOut = way_out(&read.table, &ticket, &(), at);
+                assert_eq!(
+                    taken,
+                    way_out(&built.table, &ticket, &(), at),
+                    "{state} {green} {waited}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// **`LOOM-construct`.** The document is written by state, in the builder's
+/// words, each state listing its ways out in order: this is the whole of it.
+#[test]
+fn looms_construct_definition_is_written_by_state() -> TestResult {
+    let written: Value = serde_json::from_str(&code().to_json())?;
+
+    assert_eq!(
+        written,
+        json!({
+            "loom": "code",
+            "gate": "tests green",
+            "enters_at": "queued",
+            "states": {
+                "queued": [{ "go": "leased" }],
+                "leased": [
+                    { "after": "1m", "go": "lost" },
+                    { "otherwise": true, "go": "running" }
+                ],
+                "running": [{ "after": "1500ms", "go": "lost", "named": "timeout" }],
+                "returned": [
+                    {
+                        "when": { "field": "green" },
+                        "go": "candidate",
+                        "effects": ["tell", "log"]
+                    },
+                    {
+                        "unless": { "lt": ["since_entered", { "value": 5 }] },
+                        "go": "lost"
+                    }
+                ],
+                "candidate": []
+            },
+            "enters": [
+                { "from": "runner", "at": "returned" },
+                { "from": "ci", "as": "admission", "at": "candidate" }
+            ],
+            "consumes": ["work-item", "admission"],
+            "produces": [
+                {
+                    "record": "lease",
+                    "on_entering": "leased",
+                    "carries": {
+                        "fields": ["id"],
+                        "set": { "kind": "lease" },
+                        "entered_at_plus": { "lease_expiry": "1m" }
+                    }
+                },
+                { "record": "candidate", "on_entering": "candidate" }
+            ]
+        })
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** The document is laid out to be read: the states
+/// stay in the order written, a way out that fits on a line is on one, and
+/// a list that does not fit has a member to a line.
+#[test]
+fn looms_construct_definition_document_is_laid_out_to_be_read() {
+    let text = code().to_json();
+
+    let line = |wanted: &str| text.lines().any(|line| line == wanted);
+    assert!(line(r#"    "queued": [{ "go": "leased" }],"#), "{text}");
+    assert!(line(r#"      { "after": "1m", "go": "lost" },"#), "{text}");
+    assert!(
+        line(r#"      { "otherwise": true, "go": "running" }"#),
+        "{text}"
+    );
+    assert!(line(r#"    "candidate": []"#), "{text}");
+    assert!(text.lines().all(|line| line.len() <= 80), "{text}");
+    let at = |state: &str| text.find(&format!("\"{state}\": ["));
+    assert!(at("queued") < at("leased") && at("leased") < at("running"));
+    assert!(at("running") < at("returned") && at("returned") < at("candidate"));
+
+    // A quote, a backslash and a brace inside a string are part of it.
+    let awkward = Loom::define("x").gate(r#"say "no" to \ and } and ,"#);
+    let read = Definition::from_json(&awkward.to_json());
+    assert_eq!(read.ok(), Some(awkward));
+}
+
+/// **`LOOM-construct`.** A definition read from JSON with a way out that can
+/// never be taken gets the error a Rust one gets, and so does one with no
+/// default entry state, and one whose entry state it does not have: every
+/// fault, in the same order.
+#[test]
+fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResult {
+    #[rustfmt::skip]
+    let built = Loom::define("faulty")
+        .state("queued")
+            .go("leased")
+            .when(Expr::field("green")).go("lost")
+        .enters("runner", "nowhere")
+        .consumes("work-item");
+    let read = Definition::from_json(
+        r#"{
+            "loom": "faulty",
+            "states": {
+                "queued": [
+                    { "go": "leased" },
+                    { "when": { "field": "green" }, "go": "lost" }
+                ]
+            },
+            "enters": [{ "from": "runner", "at": "nowhere" }],
+            "consumes": ["work-item"]
+        }"#,
+    )?;
+
+    assert_eq!(read, built.clone());
+    let errors = parts(read).err().unwrap_or_default();
+    assert_eq!(
+        errors,
+        [
+            ConstructionError::NoDefaultEntryState,
+            ConstructionError::DeadWayOut {
+                state: "queued".to_string(),
+                to: "lost".to_string(),
+            },
+            ConstructionError::UnknownEntryState {
+                state: "nowhere".to_string(),
+            },
+        ]
+    );
+    assert_eq!(parts(built).err().unwrap_or_default(), errors);
+    Ok(())
+}
+
+/// **`LOOM-construct`.** What `Loom::new` checks, it checks of a definition
+/// read from JSON as of any other: an effect nothing declares is refused by
+/// name, with the row that names it.
+#[test]
+fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestResult {
+    let read = Definition::from_json(
+        r#"{
+            "loom": "post",
+            "enters_at": "sorting",
+            "states": { "sorting": [{ "go": "shelved", "effects": ["weigh"] }] },
+            "consumes": ["parcel"]
+        }"#,
+    )?;
+    let located = |mut parts: LoomParts<Ticket>| {
+        parts.manifest.endpoint = "http://post.test".to_string();
+        parts
+    };
+
+    let undeclared = located(parts(read.clone()).map_err(|errors| format!("{errors:?}"))?);
+    assert_eq!(
+        Loom::new(undeclared).err().unwrap_or_default(),
+        [ConstructionError::UnknownEffect {
+            row: 0,
+            effect: "weigh".to_string(),
+        }]
+    );
+
+    let mut declared = located(parts(read).map_err(|errors| format!("{errors:?}"))?);
+    declared.effects = vec!["weigh".to_string()];
+    assert!(Loom::new(declared).is_ok());
+    Ok(())
+}
+
+/// **`LOOM-construct`.** A document that is not one is refused when it is
+/// read, with words that say what is wrong: a key it does not know, a way
+/// out with two conditions, `otherwise` written false, a length of time
+/// that is not one, a condition that is not an expression.
+#[test]
+fn looms_construct_definition_document_errors_say_what_is_wrong() {
+    let way = |way: &str| format!(r#"{{ "loom": "x", "states": {{ "a": [{way}] }} }}"#);
+    let cases = [
+        (r#"{ "loom": "x", "tabel": [] }"#.to_string(), "tabel"),
+        (way(r#"{ "go": "b", "name": "n" }"#), "name"),
+        (
+            way(r#"{ "after": "1m", "when": { "field": "f" }, "go": "b" }"#),
+            "state \"a\": the way out to \"b\" has more than one condition",
+        ),
+        (
+            way(r#"{ "otherwise": true, "after": "1m", "go": "b" }"#),
+            "more than one condition",
+        ),
+        (
+            way(r#"{ "otherwise": false, "go": "b" }"#),
+            "`otherwise` is false",
+        ),
+        (way(r#"{ "after": "soon", "go": "b" }"#), "a length of time"),
+        (way(r#"{ "after": 60, "go": "b" }"#), "expected a string"),
+        (way(r#"{ "when": "green", "go": "b" }"#), "an expression is"),
+        (way(r#"{ "when": { "field": "f" } }"#), "missing field `go`"),
+        (r#"{ "loom": "x", "states": [] }"#.to_string(), "each state"),
+        (
+            r#"{ "loom": "x", "produces": [{ "record": "r", "on_entering": "a", "carries": { "copy": [] } }] }"#
+                .to_string(),
+            "copy",
+        ),
+        ("{ not json".to_string(), "key must be a string"),
+    ];
+
+    for (document, says) in cases {
+        let error = Definition::from_json(&document)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(error.contains(says), "{document}: {error:?}");
+    }
+}
+
+/// **`LOOM-construct`.** A way out with no condition is the same written
+/// with `otherwise` or without, wherever it stands; and a state opened twice
+/// is written once, with the ways out of both.
+#[test]
+fn looms_construct_definition_document_has_one_spelling() -> TestResult {
+    let plain = Definition::from_json(
+        r#"{ "loom": "x", "states": { "a": [{ "after": "1s", "go": "b" }, { "go": "c" }] } }"#,
+    )?;
+    let otherwise = Definition::from_json(
+        r#"{ "loom": "x", "states": { "a": [{ "after": "1s", "go": "b" }, { "otherwise": true, "go": "c" }] } }"#,
+    )?;
+    assert_eq!(plain, otherwise);
+
+    #[rustfmt::skip]
+    let twice: Definition = Loom::define("x")
+        .state("a")
+            .when(Expr::field("green")).go("b")
+        .state("b")
+            .go("a")
+        .state("a")
+            .go("c")
+        .into();
+    let written: Value = serde_json::from_str(&twice.to_json())?;
+    assert_eq!(
+        written["states"],
+        json!({
+            "a": [
+                { "when": { "field": "green" }, "go": "b" },
+                { "otherwise": true, "go": "c" }
+            ],
+            "b": [{ "go": "a" }]
+        })
+    );
+
+    // What a type carries is said once: said again, the first stands.
+    let said_twice = Loom::define("x")
+        .produces("note")
+        .carrying(Carries::fields(["a"]))
+        .on_entering("b")
+        .produces("note")
+        .carrying(Carries::fields(["b"]))
+        .on_entering("c");
+    let written: Value = serde_json::from_str(&said_twice.to_json())?;
+    assert_eq!(
+        written["produces"],
+        json!([
+            { "record": "note", "on_entering": "b", "carries": { "fields": ["a"] } },
+            { "record": "note", "on_entering": "c" }
+        ])
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** A length of time is a whole number and a unit, and
+/// is written in the longest unit that gives a whole number.
+#[test]
+fn looms_construct_lengths_of_time_are_read_and_written() {
+    for (text, duration) in [
+        ("500ms", Duration::from_millis(500)),
+        ("90s", Duration::from_secs(90)),
+        ("10m", minutes(10)),
+        ("36h", Duration::from_secs(36 * 3_600)),
+        ("7d", days(7)),
+        ("0s", Duration::ZERO),
+    ] {
+        assert_eq!(read_duration(text), Ok(duration), "{text}");
+        assert_eq!(write_duration(duration), text);
+    }
+    assert_eq!(read_duration("60s"), Ok(minutes(1)));
+    assert_eq!(write_duration(Duration::from_secs(60)), "1m");
+    assert_eq!(write_duration(Duration::from_micros(1_500)), "1ms");
+
+    for wrong in ["", "10", "m", "1.5h", "10 m", "ten minutes", "-1s", "1w"] {
+        let error = read_duration(wrong).err().unwrap_or_default();
+        assert!(error.contains("a length of time"), "{wrong:?}: {error}");
+    }
+}
+
+/// **`LOOM-effects`.** What a produced record carries is data: fields of the
+/// record that produced it, where it has them; fixed values, which stand
+/// over a field; and times counted from when the record entered the state.
+#[test]
+fn looms_effects_carries_builds_a_produced_record_from_data() {
+    let record = json!({ "id": "wi-1", "branch": null, "kind": "fix", "secret": 1 });
+
+    let carries = Carries::fields(["id", "branch", "kind", "absent"])
+        .set("kind", "lease")
+        .set("ok", true)
+        .entered_at_plus("expires", minutes(1))
+        .entered_at_plus("never", Duration::MAX);
+
+    assert_eq!(
+        carries.of(&record, 1_000),
+        json!({
+            "id": "wi-1",
+            "branch": null,
+            "kind": "lease",
+            "ok": true,
+            "expires": 61_000,
+            "never": u64::MAX,
+        })
+    );
+    assert_eq!(Carries::default().of(&record, 0), json!({}));
+    assert_eq!(Carries::fields(["id"]).of(&json!(3), 0), json!({}));
+}
+
+/// **`LOOM-effects`.** A definition's `carries` is the payload of its parts:
+/// a record entering the state produces an envelope whose record is what
+/// the definition says, and a type that says nothing carries the record.
+#[test]
+fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
+    use loom_engine::{Held, step_record};
+
+    #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+    struct Item {
+        state: String,
+        id: String,
+    }
+    impl Stateful for Item {
+        fn state(&self) -> &str {
+            &self.state
+        }
+        fn set_state(&mut self, new_state: String) {
+            self.state = new_state;
+        }
+    }
+
+    let read = Definition::from_json(
+        r#"{
+            "loom": "dev",
+            "enters_at": "queued",
+            "states": { "queued": [{ "go": "leased" }] },
+            "consumes": ["work-item"],
+            "produces": [
+                {
+                    "record": "lease",
+                    "on_entering": "leased",
+                    "carries": { "fields": ["id"], "entered_at_plus": { "lease_expiry": "1m" } }
+                },
+                { "record": "copy", "on_entering": "leased" }
+            ]
+        }"#,
+    )?;
+    let parts: LoomParts<Item> = read.parts().map_err(|errors| format!("{errors:?}"))?;
+    let item = Item {
+        state: "queued".to_string(),
+        id: "wi-1".to_string(),
+    };
+
+    let stepped = step_record(
+        &parts.defined(),
+        Some(Held::starting("wi-1", item, 0)),
+        None,
+        500,
+    )?
+    .ok_or("nothing was stepped")?;
+
+    let records: Vec<&Value> = stepped.produced.iter().map(|e| &e.record).collect();
+    assert_eq!(
+        records,
+        [
+            &json!({ "id": "wi-1", "lease_expiry": 60_500 }),
+            &json!({ "id": "wi-1", "state": "leased" }),
+        ]
+    );
+    Ok(())
+}

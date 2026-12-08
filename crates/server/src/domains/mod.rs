@@ -17,7 +17,6 @@ use serde::de::DeserializeOwned;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
 use crate::construct::LoomParts;
-use crate::effects::{dev_payloads, runner_payloads};
 use crate::journal::Journal;
 use crate::weave::{self, HostConfig, RunningLoom};
 
@@ -28,8 +27,7 @@ pub mod runner;
 /// The names of the built-in definitions.
 pub const BUILT_IN: [&str; 3] = ["dev", "ci", "runner"];
 
-/// The dev loom's parts: its definition with a lease of [`dev::LEASE`], the
-/// payloads of what it produces, and its gate in words.
+/// The dev loom's parts: its definition with a lease of [`dev::LEASE`].
 ///
 /// It consumes `work-item` envelopes, and produces a `lease` envelope for
 /// each claim and a `candidate` envelope for work that passes its gate. How
@@ -50,17 +48,13 @@ pub fn dev_parts() -> io::Result<LoomParts<dev::WorkItem>> {
 ///
 /// As [`dev_parts`].
 pub fn dev_parts_with(lease: Duration) -> io::Result<LoomParts<dev::WorkItem>> {
-    let mut parts: LoomParts<dev::WorkItem> = dev::definition(lease)
+    dev::definition(lease)
         .parts()
-        .map_err(|errors| weave::refused(&errors))?;
-    parts.manifest.gate = "tests green, allowed paths only".to_string();
-    parts.payloads = dev_payloads(lease);
-    Ok(parts)
+        .map_err(|errors| weave::refused(&errors))
 }
 
 /// The runner loom's parts: its definition, giving the work `patience`
-/// ([`runner::PATIENCE`] for the built-in loom), the payload of the
-/// `work-result` it produces, and its gate in words.
+/// ([`runner::PATIENCE`] for the built-in loom).
 ///
 /// It consumes the dev loom's `lease` envelopes and produces a `work-result`
 /// for each lease whose work finished. The parts declare no effect: the host
@@ -71,15 +65,12 @@ pub fn dev_parts_with(lease: Duration) -> io::Result<LoomParts<dev::WorkItem>> {
 ///
 /// An [`io::Error`] giving each reason the definition is not a loom.
 pub fn runner_parts(patience: Duration) -> io::Result<LoomParts<runner::LeasedWork>> {
-    let mut parts: LoomParts<runner::LeasedWork> = runner::definition(patience)
+    runner::definition(patience)
         .parts()
-        .map_err(|errors| weave::refused(&errors))?;
-    parts.manifest.gate = "red tests reported green".to_string();
-    parts.payloads = runner_payloads();
-    Ok(parts)
+        .map_err(|errors| weave::refused(&errors))
 }
 
-/// The ci loom's parts: its definition and its gate in words.
+/// The ci loom's parts: its definition.
 ///
 /// It consumes `candidate` envelopes and produces an `admission` envelope
 /// for a green candidate or a `rejection` envelope for a failed one, each
@@ -91,11 +82,9 @@ pub fn runner_parts(patience: Duration) -> io::Result<LoomParts<runner::LeasedWo
 ///
 /// An [`io::Error`] giving each reason the definition is not a loom.
 pub fn ci_parts() -> io::Result<LoomParts<ci::Candidate>> {
-    let mut parts: LoomParts<ci::Candidate> = ci::definition()
+    ci::definition()
         .parts()
-        .map_err(|errors| weave::refused(&errors))?;
-    parts.manifest.gate = "merge, type, and lint checks green".to_string();
-    Ok(parts)
+        .map_err(|errors| weave::refused(&errors))
 }
 
 /// Start the loom `parts` make, keeping its records in the file at `journal`
