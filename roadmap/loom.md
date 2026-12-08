@@ -136,7 +136,7 @@ crates).
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [8.1](../design/work/8.1-file-store.md) | `FileStore` — a `Records` impl that appends one envelope per line, replays on open. Behind `crates/server/src/store.rs` | XS | — | 4.3 |
+| [8.1](../design/work/8.1-file-store.md) | `FileStore` — a `Records` impl that appends one envelope per line, replays on open. Behind `crates/server/src/store.rs` | XS | done | 4.3 |
 | [8.2](../design/work/8.2-data-dir-flag.md) | `--data-dir` flag in `main.rs`. `FileStore` opens there; default is an in-memory store so the quick start still works with no flag | XS | — | 8.1, 1.2 |
 | [8.3](../design/work/8.3-test-restart.md) | integration test: start, post three, kill, start, poll → the three are there | XS | — | 8.2 |
 
