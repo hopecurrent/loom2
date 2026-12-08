@@ -200,7 +200,7 @@ section ends when this repository's required status is a loom's answer, and
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [13.1](../design/work/13.1-core-builds-for-wasm.md) | `loom-core` builds for `wasm32-unknown-unknown` (it does today), and `./check` proves it on every commit | XS | — | — |
+| [13.1](../design/work/13.1-core-builds-for-wasm.md) | `loom-core` builds for `wasm32-unknown-unknown` (it does today), and `./check` proves it on every commit | XS | done | — |
 | [13.2](../design/work/13.2-engine-builds-for-wasm.md) | the engine builds for WebAssembly: `run_once`, `RecordSet`, the two traits, the error types and `FailurePolicy` move to a crate with no tokio, axum, clap or reqwest. `loom-server` re-exports them | S | — | 4.5 |
 | 13.3 | **decided:** a loom on a Worker is one Durable Object. [Decision 0002](../design/decisions/0002-a-loom-on-a-worker-is-one-durable-object.md) | L | done | — |
 | 13.4 | **decided:** what does the work is another loom. [Decision 0004](../design/decisions/0004-what-does-the-work-is-another-loom.md) | L | done | — |
