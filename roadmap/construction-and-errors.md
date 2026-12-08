@@ -199,6 +199,7 @@ is ticked is a claim someone can check with `git log`.
 
 | order | item | done | where |
 |---|---|---|---|
+| 0 | **the gate** — `./check`: fmt, clippy, tests, coverage floor | - [ ] | `check`, `AGENTS.md` |
 | 1 | **2a** — `Refused` becomes `Error` | - [ ] | `design/work/loom-word-error.md` |
 | 2 | **2** — the four kinds, `DefaultPolicy` | - [ ] | not written |
 | 3 | **1** — construction validation | - [ ] | `design/work/loom-construction-validation.md`, parked, to be re-cut into three |

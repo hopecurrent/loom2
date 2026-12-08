@@ -1,0 +1,60 @@
+# Read this before touching anything
+
+Three documents, three jobs, and they do not overlap:
+
+| file | what it is |
+|---|---|
+| `README.md` | the product statement. A claim here that the code does not keep is a bug in the code |
+| `roadmap/construction-and-errors.md` | the plan: the five items, their order, and the boxes. **It wins over any brief** |
+| `design/glossary.md` | the words, one meaning each, and what is retired |
+
+`spec/loom.md` is a submodule holding the requirement ids every test cites.
+`design/seams/` says what each part owns; `design/work/` holds the briefs.
+
+## The parts
+
+- `crates/core` — types, `walk()`, guards. No IO, no clock.
+- `crates/server` — the engine loop, the axum surface, wiring, the domain tables.
+- planned: `crates/looms/{dev,ci}` and `crates/loom-bin`, per plan item 5.
+
+## Build and check
+
+- **`./check`** — fmt, clippy with the workspace's denied lints, every test, and
+  the coverage floor. This is what a commit passes before it is pushed. Nothing
+  else is a gate.
+- Inner loop, seconds: `cargo check -p <crate>`, `cargo nextest run -p <crate>`.
+  Never `--workspace` for a one-crate edit.
+- `cargo llvm-cov --workspace --summary-only` — the per-file table.
+- `cargo run --bin loom -- --table dev --port 3000` — one loom, on the wire.
+
+## Rules of this repo
+
+- **Everything checked in has tests, and coverage runs on every commit.** The
+  floor is 93% of lines today (`./check`). A file far under it is not done, even
+  when the total holds — `main.rs` sits at 0% today, which a total alone would
+  never show. A line that cannot be covered says why, in a comment beside it.
+- **A test cites the requirement id it checks**, in its name or its doc comment
+  — `LOOM-walk`, `LOOM-construct`, whatever the spec says. An id no test names is
+  a claim nothing holds.
+- **One commit, one kind.** A rename is not a behaviour change; a behaviour
+  change is not a rename. Each gets its own commit and its own check.
+- **Documents live in this repository.** The plan, the briefs, the seams, the
+  decisions. Nothing points at a file the tree does not hold, and a document
+  written here is committed in the same session or it does not exist.
+- **A brief is dated and names its plan item.** When the brief and the plan
+  disagree, the plan is right: fix the brief, or change the plan on purpose,
+  never both silently.
+- **Decisions are ADRs** — a numbered file in `design/decisions/`, append-only. A
+  decision that changes gets a new file that supersedes the old one. `README.md`
+  there says "None yet"; the first one is the plan's D-table, when it settles.
+- **The words are the glossary's.** A new name for an old thing is a defect, not
+  a nuance (`W-standard-term`, `doc-controlled-vocabulary`).
+
+## Working
+
+- A worker runs detached, on its own branch, in its own worktree. Never wait for
+  one, never poll one (`tools/start-worker.sh`, `tools/worker-status.sh`).
+- A change lands when its box in the plan is ticked, and the box is ticked only
+  when the commit is on `main` and `./check` has run.
+- A red check is the next step, not a reason to stop.
+- Report plainly: the claim, the evidence, the price.

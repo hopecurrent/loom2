@@ -1,0 +1,16 @@
+#!/bin/sh
+# ./check — what every commit passes before it is pushed.
+#
+# Runs the tests once, inside the coverage measurement, so the count and the
+# floor cannot disagree.
+set -eu
+cd "$(dirname "$0")"
+
+echo "== fmt"
+cargo fmt --all --check
+
+echo "== clippy, with the workspace's denied lints"
+cargo clippy --workspace --all-targets -- -D warnings
+
+echo "== tests and coverage"
+cargo llvm-cov --workspace --fail-under-lines "${COVERAGE_FLOOR:-93}" --summary-only
