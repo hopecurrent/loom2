@@ -10,6 +10,7 @@ use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use loom_core::{Envelope, LoomManifest};
@@ -34,6 +35,15 @@ pub fn store() -> Store {
     Arc::new(Mutex::new(Vec::new()))
 }
 
+/// Why a submitted envelope was refused.
+pub enum SubmitError {
+    /// The envelope's gate rejected it.
+    Gate {
+        /// The gate's reason, for the client.
+        message: String,
+    },
+}
+
 /// The record surface the HTTP adapter reads and writes.
 ///
 /// A plain [`Store`] is one implementation. A loom that derives envelopes from
@@ -43,7 +53,7 @@ pub trait Records: Send + Sync {
     fn poll(&self, record_type: &str, since: u64) -> Vec<Envelope>;
 
     /// Ingest one envelope. A duplicate ID is idempotent.
-    fn submit(&self, envelope: Envelope);
+    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError>;
 }
 
 impl Records for Store {
@@ -61,14 +71,16 @@ impl Records for Store {
             .collect()
     }
 
-    fn submit(&self, envelope: Envelope) {
+    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError> {
         let Ok(mut records) = self.lock() else {
-            return;
+            return Ok(());
         };
 
         if !records.iter().any(|existing| existing.id == envelope.id) {
             records.push(envelope);
         }
+
+        Ok(())
     }
 }
 
@@ -128,15 +140,18 @@ struct Submitted {
 }
 
 /// `POST /records` — ingest an envelope. A duplicate ID is idempotent: the
-/// first copy is kept and the same ID is returned.
-async fn submit(
-    State(state): State<AppState>,
-    Json(envelope): Json<Envelope>,
-) -> (StatusCode, Json<Submitted>) {
+/// first copy is kept and the same ID is returned. A refused envelope is 422.
+async fn submit(State(state): State<AppState>, Json(envelope): Json<Envelope>) -> Response {
     let id = envelope.id.clone();
-    state.records.submit(envelope);
 
-    (StatusCode::CREATED, Json(Submitted { id }))
+    match state.records.submit(envelope) {
+        Ok(()) => (StatusCode::CREATED, Json(Submitted { id })).into_response(),
+        Err(_) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({ "error": "not yet wired" })),
+        )
+            .into_response(),
+    }
 }
 
 #[cfg(test)]

@@ -22,7 +22,7 @@ use crate::{
         ci::{CI_TABLE, Candidate},
         dev::{DEV_TABLE, WorkItem},
     },
-    http::{self, Records},
+    http::{self, Records, SubmitError},
 };
 
 const WORK_ITEM: &str = "work-item";
@@ -260,11 +260,12 @@ impl Records for DevRecords {
         filter(&state.envelopes, record_type, since)
     }
 
-    fn submit(&self, envelope: Envelope) {
+    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError> {
         let Ok(mut state) = self.0.lock() else {
-            return;
+            return Ok(());
         };
         state.submit(envelope);
+        Ok(())
     }
 }
 
@@ -369,11 +370,12 @@ impl Records for CiRecords {
         filter(&state.envelopes, record_type, since)
     }
 
-    fn submit(&self, envelope: Envelope) {
+    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError> {
         let Ok(mut state) = self.0.lock() else {
-            return;
+            return Ok(());
         };
         state.submit(envelope);
+        Ok(())
     }
 }
 
