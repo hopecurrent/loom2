@@ -8,7 +8,7 @@ use std::error::Error;
 
 use loom_core::{Guard, LoomManifest, Transition, Trigger};
 use loom_server::{
-    construct::{ConstructionError, Loom, LoomParts},
+    construct::{ConstructionError, Loom, LoomParts, register_upstreams},
     domains::{ci::CI_TABLE, dev::DEV_TABLE},
     engine::RecordSet,
     failure::FailureKind,
@@ -168,6 +168,154 @@ fn looms_construct_empty_table_is_refused() -> TestResult {
         vec![ConstructionError::EmptyTable]
     );
     Ok(())
+}
+
+/// **`LOOM-construct`.** A loom may consume a type and have no upstream: the
+/// first loom in a weave takes its records by `POST /records`.
+#[test]
+fn looms_construct_consuming_with_no_upstream_constructs() {
+    let parts = parts(vec![row("queued", "claim", "leased")], &[]);
+
+    assert!(!parts.manifest.consumes.is_empty());
+    assert!(parts.upstreams.is_empty());
+    assert!(Loom::new(parts).is_ok());
+}
+
+/// **`LOOM-construct`.** A built loom keeps its upstreams in the order given,
+/// without a trailing slash.
+#[test]
+fn looms_construct_loom_keeps_upstreams_without_trailing_slash() -> TestResult {
+    let mut parts = parts(vec![row("queued", "claim", "leased")], &[]);
+    parts.upstreams = vec![
+        "http://127.0.0.1:3001/".to_string(),
+        "https://dev.example".to_string(),
+    ];
+
+    let Ok(loom) = Loom::new(parts) else {
+        return Err("two distinct http upstreams did not construct".into());
+    };
+    assert_eq!(
+        loom.upstreams(),
+        ["http://127.0.0.1:3001", "https://dev.example"]
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** Manifest and upstream faults are all reported, after
+/// the table's: name, endpoint, each upstream in order, then an upstream with
+/// nothing consumed.
+#[test]
+fn looms_construct_manifest_and_upstream_faults_are_all_reported() -> TestResult {
+    let mut parts = parts(vec![row("queued", "claim", "leased")], &[]);
+    parts.manifest.name = "Dev Loom".to_string();
+    parts.manifest.endpoint = "http://127.0.0.1:3000/".to_string();
+    parts.manifest.consumes = Vec::new();
+    parts.upstreams = vec![
+        "http://127.0.0.1:3001".to_string(),
+        "ftp://example.invalid".to_string(),
+        "http://127.0.0.1:3001/".to_string(),
+    ];
+
+    assert_eq!(
+        reasons(parts)?,
+        vec![
+            ConstructionError::InvalidName {
+                name: "Dev Loom".to_string()
+            },
+            ConstructionError::InvalidEndpoint {
+                endpoint: "http://127.0.0.1:3000/".to_string()
+            },
+            ConstructionError::InvalidUpstream {
+                url: "ftp://example.invalid".to_string()
+            },
+            ConstructionError::DuplicateUpstream {
+                url: "http://127.0.0.1:3001".to_string()
+            },
+            ConstructionError::UpstreamWithoutConsumes {
+                upstream: "http://127.0.0.1:3001".to_string()
+            },
+        ]
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`** (with **`LOOM-weave-no-orchestrator`**). An upstream is
+/// a URL a manifest can be fetched from, so a non-http one is refused.
+#[test]
+fn looms_construct_register_upstreams_refuses_a_non_http_upstream() {
+    let urls = vec![
+        "http://127.0.0.1:1".to_string(),
+        "ftp://example.invalid".to_string(),
+    ];
+
+    assert_eq!(
+        register_upstreams(&urls),
+        Err(ConstructionError::InvalidUpstream {
+            url: "ftp://example.invalid".to_string()
+        })
+    );
+}
+
+/// **`LOOM-construct`** (with **`LOOM-weave-no-orchestrator`**). Http and https
+/// upstreams are registered in argument order, without a trailing slash.
+#[test]
+fn looms_construct_register_upstreams_trims_the_trailing_slash() {
+    let urls = vec![
+        "http://127.0.0.1:1/".to_string(),
+        "https://dev.example".to_string(),
+    ];
+
+    assert_eq!(
+        register_upstreams(&urls),
+        Ok(vec![
+            "http://127.0.0.1:1".to_string(),
+            "https://dev.example".to_string()
+        ])
+    );
+}
+
+/// **`LOOM-construct`.** A manifest or upstream fault is a construction
+/// failure, and its reason names what made it wrong.
+#[test]
+fn looms_construct_manifest_and_upstream_reasons_name_what_is_wrong() {
+    let errors = [
+        (
+            ConstructionError::InvalidName {
+                name: "Dev Loom".to_string(),
+            },
+            "Dev Loom",
+        ),
+        (
+            ConstructionError::InvalidEndpoint {
+                endpoint: "ftp://loom.example".to_string(),
+            },
+            "ftp://loom.example",
+        ),
+        (
+            ConstructionError::InvalidUpstream {
+                url: "ftp://up.example".to_string(),
+            },
+            "ftp://up.example",
+        ),
+        (
+            ConstructionError::DuplicateUpstream {
+                url: "http://twice.example".to_string(),
+            },
+            "http://twice.example",
+        ),
+        (
+            ConstructionError::UpstreamWithoutConsumes {
+                upstream: "http://idle.example".to_string(),
+            },
+            "http://idle.example",
+        ),
+    ];
+
+    for (error, carried) in errors {
+        assert_eq!(error.kind(), FailureKind::Construction);
+        let reason = error.to_string();
+        assert!(reason.contains(carried), "{reason}");
+    }
 }
 
 /// **`LOOM-construct`.** An empty table is a construction failure.
