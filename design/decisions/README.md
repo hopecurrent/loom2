@@ -13,3 +13,4 @@ Append-only. A decision that changes gets a new file that supersedes the old one
 | [0007](0007-order-does-not-decide.md) | The order of rows does not decide which edge is taken; a condition reads as `when`, `unless` or `otherwise` | 2026-12-08 |
 | [0008](0008-ways-out-of-a-state-are-a-ladder.md) | The ways out of one state are a ladder, first open wins; two open conditions are never a runtime error | 2026-12-08 |
 | [0009](0009-one-writer-per-record.md) | One writer per record, not per loom; a loom may run in many places; three properties kept so several writers stay possible | 2026-12-08 |
+| [0010](0010-a-record-sent-out-is-a-claim.md) | A record sent out is a claim: downstream verifies, truths add up, nothing is taken back | 2026-12-08 |
