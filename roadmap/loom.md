@@ -32,9 +32,9 @@ Two things are already done:
 | # | item | size | brief | box | blocks |
 |---|---|---|---|---|
 | 1.1 | split `run()` from `main()` so the binary is testable — `main` parses then calls `run`, nothing more. A test can call `run(Cli{...})` without a process | XXS | `design/work/1.1-split-run-from-main.md` | - [ ] | — |
-| 1.2 | add `--table <dev | ci>` to `Cli`. `run()` passes it through. No table is wired yet; the flag exists and is testable | `design/work/1.2-table-flag.md` | XXS | - [ ] | — |
-| 1.3 | wire the table. `run()` calls `weave::start_dev()` or `start_ci()` and serves *its* manifest on the port. The assembly exists; this connects it. `cargo run --bin loom -- --table dev --port 3000` serves a manifest whose `consumes`, `produces` and `gate` are true | XS | `design/work/1.3-wire-table.md` | - [ ] | 1.1, 1.2 |
-| 1.4 | test: `GET /.well-known/loom.json` returns the dev loom's manifest, not `"none wired"`. One integration test, one check | XS | `design/work/1.4-test-manifest.md` | - [ ] | 1.3 |
+| 1.2 | add `--table` (dev or ci) to `Cli`. `run()` passes it through. No table is wired yet; the flag exists and is testable | XXS | `design/work/1.2-table-flag.md` | - [ ] | — |
+| 1.3 | wire the table. `run()` calls `start_dev()` or `start_ci()` and serves the loom's manifest on the port. The assembly exists; this connects it | XS | `design/work/1.3-wire-table.md` | - [ ] | 1.1, 1.2 |
+| 1.4 | test: GET the manifest, assert it names the loom and its gate is not "none wired". One integration test | XS | `design/work/1.4-test-manifest.md` | - [ ] | 1.3 |
 
 **1.1–1.4 are sequential.** 1.1 and 1.2 touch different functions in the same file and could be one commit if the worker is fast; they are separate boxes so a failure does not roll back both.
 
@@ -45,10 +45,10 @@ Two things are already done:
 | 2.1 | `Records::submit` returns `Result<(), SubmitError>`. The trait changes; `Store`'s impl stays idempotent and always `Ok(())`. One caller in `http.rs` adjusts | XXS | `design/work/2.1-submit-returns-result.md` | - [ ] | 1.3 |
 | 2.2 | `SubmitError` with two variants: `Gate { message: String }` and `Shape { field: String }`. It answers `status_code() -> StatusCode` (400 / 422) and `Display` | XXS | `design/work/2.2-submit-error.md` | - [ ] | 2.1 |
 | 2.3 | `Store::submit` walks the table. Before storing, the first matching row's guard runs; `Error` stores nothing and returns `SubmitError::Gate`. `Allowed` stores and returns `Ok`. If no row matches, a default guard errors with a descriptive message | XS | `design/work/2.3-store-walks-table.md` | - [ ] | 2.2 |
-| 2.4 | the HTTP handler reads `SubmitError` and answers with its status code and body. 400 for `Shape`, 422 for `Gate`. The body is JSON: `{"error": "<the gate's message>"}` | XS | `design/work/2.4-http-answers.md` | - [ ] | 2.3 |
+| 2.4 | the HTTP handler reads `SubmitError` and answers with its status code and body: 400 for Shape, 422 for Gate. The body is JSON carrying the gate's message | XS | `design/work/2.4-http-answers.md` | - [ ] | 2.3 |
 | 2.5 | shape validation: `submit()` rejects an envelope with an empty `id`, empty `envelope_type`, or `produced_at` of 0. Each is a `SubmitError::Shape` naming the field. The check: POST each → 400 with the field name | XS | `design/work/2.5-shape-validation.md` | - [ ] | 2.2 |
 | 2.6 | test: POST a record the gate errors on → 422, body carries the message, nothing stored, poll returns empty | XS | `design/work/2.6-test-gate-error.md` | - [ ] | 2.4 |
-| 2.7 | test: POST a record that passes → 201, then `GET /records/{type}` returns it. The whole submit→poll loop in one test | XS | `design/work/2.7-test-submit-poll.md` | - [ ] | 2.4 |
+| 2.7 | test: POST a record that passes gets 201, then poll returns it. The submit/poll loop in one test | XS | `design/work/2.7-test-submit-poll.md` | - [ ] | 2.4 |
 | 2.8 | `Records::submit` takes the table. Today the trait is table-blind; `Store` gets it at construction so the impl can walk. `router()` already takes a manifest; it now also takes the table | XS | `design/work/2.8-records-takes-table.md` | - [ ] | 2.3 |
 
 **Parallel:** 2.5 can run alongside 2.1–2.4 (same file, different function: shape is `submit()` body, gate is `Store::submit`). 2.6 and 2.7 run after 2.4. 2.5 and 2.6/2.7 touch the same test file and must not race.
@@ -155,7 +155,7 @@ but is last for the same reason: it enforces a bar nothing today reaches.
 
 | # | item | size | brief | box | blocks |
 |---|---|---|---|---|
-| 11.1 | `docker build -t loom .` — the image has never been built. One command, verify it starts and answers `/.well-known/loom.json` | XS | — | - [ ] | 1.3 |
+| 11.1 | `docker build -t loom .` — the image has never been built. One command, verify it starts and answers the manifest | XS | — | - [ ] | 1.3 |
 | 11.2 | health endpoint `GET /health` → 200. The server answers while the socket is open. Graceful shutdown: on SIGTERM, stop accepting, finish in-flight requests, exit | S | — | - [ ] | 1.3 |
 | 11.3 | CI workflow — a push to any branch runs `./check`. The lowest-cost form: `.github/workflows/check.yml` with `cargo llvm-cov` | XXS | — | - [ ] | — |
 
