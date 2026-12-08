@@ -13,6 +13,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
+use loom_server::command::{self, Commands};
 use loom_server::construct::register_upstreams;
 use loom_server::domains::{self, BUILT_IN};
 use loom_server::weave::HostConfig;
@@ -38,8 +39,8 @@ struct Cli {
     #[arg(long = "name", value_name = "NAME", default_value = "loom")]
     name: String,
 
-    /// The built-in definition to serve: `dev` or `ci`. `run` refuses a
-    /// missing one.
+    /// The built-in definition to serve: `dev`, `ci` or `runner`. `run`
+    /// refuses a missing one.
     #[arg(long = "loom", value_name = "DEFINITION", value_parser = BUILT_IN)]
     loom: Option<String>,
 
@@ -52,6 +53,13 @@ struct Cli {
     /// it they are kept in memory.
     #[arg(long = "data", value_name = "FILE")]
     data: Option<PathBuf>,
+
+    /// A command that carries out one of the loom's effects, as
+    /// `<effect>=<command>`. The command is run with `sh -c`, is handed the
+    /// effect's envelope as JSON on stdin, and prints one JSON object.
+    /// Repeatable.
+    #[arg(long = "run", value_name = "EFFECT=COMMAND", value_parser = command::parse)]
+    run: Vec<(String, String)>,
 }
 
 /// Parse the CLI, then run the server. Nothing else lives here, so [`run`] is
@@ -96,8 +104,12 @@ async fn run<F: Future>(
     // Port 0 lets the OS pick one; the manifest then carries the port actually
     // bound, so the endpoint it advertises is true (`LOOM-http-manifest`).
     let address = ("0.0.0.0", cli.port);
+    for (effect, command) in &cli.run {
+        println!("effect {effect} runs: {command}");
+    }
     let config = HostConfig {
         poll: Duration::from_millis(cli.poll_ms),
+        commands: Commands::from_iter(cli.run),
     };
     let loom =
         domains::start_at(definition, address, cli.data.as_deref(), &upstreams, config).await?;
@@ -135,6 +147,7 @@ mod tests {
             loom: loom.map(str::to_string),
             poll_ms: 5,
             data: None,
+            run: Vec::new(),
         }
     }
 
@@ -142,6 +155,7 @@ mod tests {
     /// one: what [`cli`] asks for, too.
     const FAST: HostConfig = HostConfig {
         poll: Duration::from_millis(5),
+        commands: Commands::none(),
     };
 
     /// An envelope from `produced_by`, about the envelopes in `depends_on`.
@@ -271,8 +285,8 @@ mod tests {
         assert!(run(cli(Some("ci")), |_| async {}).is_ok());
     }
 
-    /// **`LOOM-construct`.** `dev` and `ci` are the only built-in looms; any
-    /// other name is rejected at parse time, before `run` exists. The flags
+    /// **`LOOM-construct`.** `dev`, `ci` and `runner` are the built-in looms;
+    /// any other name is rejected at parse time, before `run` exists. The flags
     /// of the fixed tick are gone with it: `--table` and `--tick-ms` are not
     /// flags, and `--poll-ms` paces the upstream polls alone.
     #[test]
@@ -291,6 +305,91 @@ mod tests {
     #[test]
     fn run_refuses_an_unknown_loom() {
         assert!(run(cli(Some("bogus")), |_| async {}).is_err());
+    }
+
+    /// **`LOOM-effects`.** `--run` gives the host the command for an effect,
+    /// and may be given more than once; one with no `=` is rejected at parse
+    /// time. The runner loom names the effect `work`: it starts when the
+    /// host is given a command for it, and is refused when it is not.
+    #[test]
+    fn run_flag_gives_the_runner_the_command_for_its_effect() {
+        let parsed = Cli::try_parse_from([
+            "loom",
+            "--loom",
+            "runner",
+            "--run",
+            "work=scripts/work",
+            "--run",
+            "tell=mail -s done",
+        ]);
+        let expected = [("work", "scripts/work"), ("tell", "mail -s done")]
+            .map(|(effect, command)| (effect.to_string(), command.to_string()));
+        assert_eq!(parsed.map(|cli| cli.run).ok(), Some(expected.to_vec()));
+        assert!(Cli::try_parse_from(["loom", "--loom", "runner", "--run", "work"]).is_err());
+
+        let mut with_command = cli(Some("runner"));
+        with_command.run = vec![("work".to_string(), "cat".to_string())];
+        assert!(run(with_command, |_| async {}).is_ok());
+        assert!(run(cli(Some("runner")), |_| async {}).is_err());
+    }
+
+    /// Post a work item under each of `ids` to the loom at `url`.
+    async fn post_work_items(url: String, ids: [&str; 3]) -> Result<(), Failure> {
+        let client = reqwest::Client::new();
+        for id in ids {
+            let item = WorkItem::new(id, "fix", Vec::new(), Vec::new());
+            let posted = client
+                .post(format!("{url}{RECORDS_PATH}"))
+                .json(&envelope(
+                    id,
+                    "work-item",
+                    "inbox",
+                    &[],
+                    serde_json::to_value(item)?,
+                ))
+                .send()
+                .await?;
+            assert_eq!(posted.status().as_u16(), 201);
+        }
+        Ok(())
+    }
+
+    /// The ID of each work item the loom at `url` serves.
+    async fn work_items(url: String) -> Result<Vec<String>, Failure> {
+        let held: Vec<Envelope> = reqwest::Client::new()
+            .get(format!("{url}{RECORDS_PATH}/work-item?since=0"))
+            .send()
+            .await?
+            .json()
+            .await?;
+        Ok(held.into_iter().map(|envelope| envelope.id).collect())
+    }
+
+    /// **`LOOM-host`.** `--data` names the file the loom keeps its records
+    /// in. A loom started with it, posted three records and stopped has
+    /// written the file; started again with the same flag it serves the
+    /// three. Without the flag, the second loom would hold nothing.
+    #[test]
+    fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> {
+        let file = std::env::temp_dir().join(format!("loom-main-{}.jsonl", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let with_data = || {
+            let mut cli = cli(Some("dev"));
+            cli.data = Some(file.clone());
+            cli
+        };
+        let ids = ["wi-a", "wi-b", "wi-c"];
+
+        run(with_data(), |url| post_work_items(url, ids))??;
+        let written = std::fs::metadata(&file).map(|file| file.len());
+        let after = run(with_data(), work_items);
+        let without = run(cli(Some("dev")), work_items);
+        let _ = std::fs::remove_file(&file);
+
+        assert!(written? > 0);
+        assert_eq!(after??, ids);
+        assert_eq!(without??, [""; 0]);
+        Ok(())
     }
 
     /// **`LOOM-weave-no-orchestrator`.** An upstream is a URL this loom can

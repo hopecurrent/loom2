@@ -8,6 +8,7 @@
 
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use loom_core::Stateful;
 use loom_engine::MemoryStore;
@@ -16,15 +17,16 @@ use serde::de::DeserializeOwned;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
 use crate::construct::LoomParts;
-use crate::effects::dev_payloads;
+use crate::effects::{dev_payloads, runner_payloads};
 use crate::journal::Journal;
 use crate::weave::{self, HostConfig, RunningLoom};
 
 pub mod ci;
 pub mod dev;
+pub mod runner;
 
 /// The names of the built-in definitions.
-pub const BUILT_IN: [&str; 2] = ["dev", "ci"];
+pub const BUILT_IN: [&str; 3] = ["dev", "ci", "runner"];
 
 /// The dev loom's parts: its definition with a lease of [`dev::LEASE`], the
 /// payloads of what it produces, and its gate in words.
@@ -37,11 +39,43 @@ pub const BUILT_IN: [&str; 2] = ["dev", "ci"];
 ///
 /// An [`io::Error`] giving each reason the definition is not a loom.
 pub fn dev_parts() -> io::Result<LoomParts<dev::WorkItem>> {
-    let mut parts: LoomParts<dev::WorkItem> = dev::definition(dev::LEASE)
+    dev_parts_with(dev::LEASE)
+}
+
+/// The dev loom's parts, as [`dev_parts`] gives them, with a lease of
+/// `lease`: for a weave whose work is quicker, or slower, than
+/// [`dev::LEASE`].
+///
+/// # Errors
+///
+/// As [`dev_parts`].
+pub fn dev_parts_with(lease: Duration) -> io::Result<LoomParts<dev::WorkItem>> {
+    let mut parts: LoomParts<dev::WorkItem> = dev::definition(lease)
         .parts()
         .map_err(|errors| weave::refused(&errors))?;
     parts.manifest.gate = "tests green, allowed paths only".to_string();
-    parts.payloads = dev_payloads(dev::LEASE);
+    parts.payloads = dev_payloads(lease);
+    Ok(parts)
+}
+
+/// The runner loom's parts: its definition, giving the work `patience`
+/// ([`runner::PATIENCE`] for the built-in loom), the payload of the
+/// `work-result` it produces, and its gate in words.
+///
+/// It consumes the dev loom's `lease` envelopes and produces a `work-result`
+/// for each lease whose work finished. The parts declare no effect: the host
+/// that is given a command for [`runner::WORK`] declares it, and a host
+/// that is given none does not start this loom.
+///
+/// # Errors
+///
+/// An [`io::Error`] giving each reason the definition is not a loom.
+pub fn runner_parts(patience: Duration) -> io::Result<LoomParts<runner::LeasedWork>> {
+    let mut parts: LoomParts<runner::LeasedWork> = runner::definition(patience)
+        .parts()
+        .map_err(|errors| weave::refused(&errors))?;
+    parts.manifest.gate = "red tests reported green".to_string();
+    parts.payloads = runner_payloads();
     Ok(parts)
 }
 
@@ -103,6 +137,10 @@ pub fn start_on(
     match name {
         "dev" => kept(listener, dev_parts()?, journal, upstreams, config),
         "ci" => kept(listener, ci_parts()?, journal, upstreams, config),
+        "runner" => {
+            let parts = runner_parts(runner::PATIENCE)?;
+            kept(listener, parts, journal, upstreams, config)
+        }
         other => Err(io::Error::other(format!(
             "no built-in loom is called {other:?}: there are {BUILT_IN:?}"
         ))),

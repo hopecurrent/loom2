@@ -15,6 +15,7 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::Envelope;
+use loom_server::command::Commands;
 use loom_server::domains::ci::Candidate;
 use loom_server::domains::dev::WorkItem;
 use loom_server::domains::start_at;
@@ -33,6 +34,7 @@ const REJECTION: &str = "rejection";
 /// A poll of each upstream every few milliseconds.
 const FAST: HostConfig = HostConfig {
     poll: Duration::from_millis(5),
+    commands: Commands::none(),
 };
 
 /// How many times a wait asks before it gives up, [`PAUSE`] apart.

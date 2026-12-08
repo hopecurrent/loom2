@@ -80,6 +80,57 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo run --bin loom -- --loom dev --port 3000   # /.well-known/loom.json
 ```
 
+## Run it yourself
+
+Three looms on one machine do a piece of work from start to finish: `dev`
+hands the work out and gates what comes back, `runner` has the work done,
+and `ci` admits the result. Start each in its own terminal:
+
+```bash
+cargo run --bin loom -- --loom dev --port 3000 \
+    --upstream http://localhost:3001 --upstream http://localhost:3002
+cargo run --bin loom -- --loom ci --port 3001 --upstream http://localhost:3000
+LOOM_AGENT='your-agent-command' cargo run --bin loom -- --loom runner --port 3002 \
+    --upstream http://localhost:3000 --run work=scripts/work
+```
+
+Then post a work item to the dev loom:
+
+```bash
+curl -X POST http://localhost:3000/records -H 'content-type: application/json' -d '{
+  "id": "wi-1", "type": "work-item", "schemaVersion": 1,
+  "producedBy": "me", "producedAt": 1, "dependsOn": [],
+  "record": {
+    "id": "wi-1", "kind": "fix",
+    "repository": "/path/to/your/repository.git",
+    "base": "the commit to start from",
+    "brief_path": "briefs/wi-1.md",
+    "red_tests": ["./check"],
+    "allowed_paths": ["src/"]
+  }
+}'
+```
+
+`curl http://localhost:3000/records/work-item` shows where it stands, and
+`curl http://localhost:3000/records/candidate` shows the commit once the
+work has passed the gate.
+
+`--run work=scripts/work` tells the runner's host which command does the
+work. [`scripts/work`](scripts/work) clones the repository, starts the
+branch `work/<id>` from `base`, runs `LOOM_AGENT` in the checkout, commits
+what it changed, runs each red test, and pushes the branch. It needs `git`
+and `jq`, and the repository must be one you can push to.
+
+The agent is whatever command you set `LOOM_AGENT` to. It is run with
+`sh -c` in the checkout, with the brief's text on stdin and its path in
+`$LOOM_BRIEF`; what it leaves changed is the work. Nothing is bundled and
+nothing is assumed about it, so start with something free, a script of
+your own. The dev loom's lease is one minute: work that takes longer is
+not started a second time while it runs, and its result is taken when it
+comes. If your agent can hang, give it a time limit of its own.
+
+## How it is built
+
 The engine is a table-driven state machine. Write a table of legal
 transitions, each behind the rule that opens it, and connect an adapter
 for storage and communication. Both are swappable. Each step the engine
