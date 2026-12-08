@@ -5,6 +5,7 @@
 //! the upstream endpoints it polls, and serves until the process is stopped.
 
 use std::error::Error;
+use std::future::Future;
 use std::process::ExitCode;
 
 use clap::Parser;
@@ -34,12 +35,10 @@ struct Cli {
     name: String,
 }
 
-/// Start the server, or report why it could not start.
-#[tokio::main]
-async fn main() -> ExitCode {
-    let cli = Cli::parse();
-
-    match run(cli).await {
+/// Parse the CLI, then run the server. Nothing else lives here, so [`run`] is
+/// the whole binary and can be called in-process by a test.
+fn main() -> ExitCode {
+    match run(Cli::parse(), std::future::pending()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("loom: {error}");
@@ -48,8 +47,16 @@ async fn main() -> ExitCode {
     }
 }
 
-/// Register upstreams, build the router, and serve until the socket closes.
-async fn run(cli: Cli) -> Result<(), Box<dyn Error + Send + Sync>> {
+/// Register upstreams, build the router, and serve until `shutdown` resolves.
+///
+/// `main` passes a future that never resolves, so the process serves until it
+/// is stopped. A test passes a ready future: `run` binds, builds, and returns
+/// `Ok(())` without starting a process or guessing a port.
+#[tokio::main]
+async fn run(
+    cli: Cli,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
     let upstreams = register_upstreams(&cli.upstream)?;
     let app = http::router(manifest(&cli.name, cli.port), http::store());
     let listener = TcpListener::bind(("0.0.0.0", cli.port)).await?;
@@ -59,7 +66,9 @@ async fn run(cli: Cli) -> Result<(), Box<dyn Error + Send + Sync>> {
     }
     println!("listening on :{}", cli.port);
 
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown)
+        .await?;
     Ok(())
 }
 
@@ -96,4 +105,23 @@ fn register_upstreams(urls: &[String]) -> Result<Vec<String>, String> {
     }
 
     Ok(endpoints)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `run` builds and binds the binary without a process. A ready shutdown
+    /// future lets it return instead of serving forever, so the binary's whole
+    /// body is reachable from a test.
+    #[test]
+    fn run_serves_without_a_process() {
+        let cli = Cli {
+            port: 0,
+            upstream: Vec::new(),
+            name: "test".to_string(),
+        };
+
+        assert!(run(cli, async {}).is_ok());
+    }
 }
