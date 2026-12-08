@@ -9,5 +9,6 @@ pub mod domains;
 pub mod engine;
 pub mod failure;
 pub mod http;
+pub mod upstream;
 pub mod weave;
 pub mod wiring;
