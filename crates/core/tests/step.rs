@@ -73,7 +73,7 @@ fn reversed() -> Vec<Transition<Lease>> {
 
 fn moved(event: &'static str, new_state: &str) -> Step {
     Step::Moved {
-        event,
+        event: event.to_string(),
         new_state: new_state.to_string(),
         effects: vec!["write".to_string()],
     }
@@ -126,7 +126,7 @@ fn looms_loop_step_is_ambiguous_when_more_than_one_row_is_open() {
         torn,
         Step::Ambiguous {
             state: "torn".to_string(),
-            events: vec!["abandon", "start"],
+            events: vec!["abandon".to_string(), "start".to_string()],
         }
     );
     assert_eq!(

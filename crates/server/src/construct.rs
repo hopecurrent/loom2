@@ -27,14 +27,47 @@ pub struct LoomParts<R, P = ()> {
     /// The loom's public declaration. It is an input, checked against the
     /// rest; construction does not derive it.
     pub manifest: LoomManifest,
-    /// The transitions the loom allows, in order; first match wins.
-    pub table: Vec<Transition<R, P>>,
+    /// The transitions the loom allows, in order; first match wins. Each row
+    /// owns its names, so a table may be built as well as written.
+    pub table: Vec<Transition<R, P, String>>,
     /// The records the loom starts with.
     pub records: RecordSet<R>,
     /// The address of each upstream the loom polls.
     pub upstreams: Vec<String>,
     /// The name of every effect the loom's adapters declare.
     pub effects: Vec<String>,
+    /// The state an arriving record is placed in when no entry of
+    /// `entry_states` says otherwise.
+    pub default_entry_state: String,
+    /// The entry states that are not the default, each for one upstream or
+    /// for one upstream and record type.
+    pub entry_states: Vec<EntryState>,
+    /// The record types the loom produces, each with the state a record
+    /// enters to produce it.
+    pub produces_on_entering: Vec<Produced>,
+}
+
+/// An entry state that is not the default: where a record arriving from
+/// `upstream` is placed (decision 0006).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryState {
+    /// The name of the upstream the record arrives from.
+    pub upstream: String,
+    /// The record type this entry is for; `None` is every type the upstream
+    /// sends.
+    pub record_type: Option<String>,
+    /// The state the record is placed in.
+    pub state: String,
+}
+
+/// A record type the loom produces, and the state a record enters to produce
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Produced {
+    /// The record type produced.
+    pub record_type: String,
+    /// The state whose entry produces it.
+    pub on_entering: String,
 }
 
 /// A loom whose parts have been checked against each other.
@@ -43,10 +76,13 @@ pub struct LoomParts<R, P = ()> {
 /// a `Loom` that exists has passed every check.
 pub struct Loom<R, P = ()> {
     manifest: LoomManifest,
-    table: Vec<Transition<R, P>>,
+    table: Vec<Transition<R, P, String>>,
     records: RecordSet<R>,
     upstreams: Vec<String>,
     effects: Vec<String>,
+    default_entry_state: String,
+    entry_states: Vec<EntryState>,
+    produces_on_entering: Vec<Produced>,
 }
 
 impl<R, P> Loom<R, P> {
@@ -59,6 +95,11 @@ impl<R, P> Loom<R, P> {
     ///
     /// The loom keeps each upstream without its trailing slash.
     ///
+    /// The entry states and what is produced on entering a state are kept as
+    /// given: a definition's own faults there are reported by
+    /// [`Definition::parts`](crate::define::Definition::parts), before there
+    /// are parts to hand over.
+    ///
     /// # Errors
     ///
     /// One [`ConstructionError`] for each fault found, in the order above.
@@ -69,6 +110,9 @@ impl<R, P> Loom<R, P> {
             records,
             upstreams,
             effects,
+            default_entry_state,
+            entry_states,
+            produces_on_entering,
         } = parts;
 
         let mut errors = check_table(&table, &effects);
@@ -84,6 +128,9 @@ impl<R, P> Loom<R, P> {
             records,
             upstreams,
             effects,
+            default_entry_state,
+            entry_states,
+            produces_on_entering,
         })
     }
 
@@ -95,7 +142,7 @@ impl<R, P> Loom<R, P> {
 
     /// The transitions the loom allows, in order.
     #[must_use]
-    pub fn table(&self) -> &[Transition<R, P>] {
+    pub fn table(&self) -> &[Transition<R, P, String>] {
         &self.table
     }
 
@@ -116,11 +163,33 @@ impl<R, P> Loom<R, P> {
     pub fn effects(&self) -> &[String] {
         &self.effects
     }
+
+    /// The state an arriving record is placed in by default.
+    #[must_use]
+    pub fn default_entry_state(&self) -> &str {
+        &self.default_entry_state
+    }
+
+    /// The entry states that are not the default.
+    #[must_use]
+    pub fn entry_states(&self) -> &[EntryState] {
+        &self.entry_states
+    }
+
+    /// The record types the loom produces, each with the state a record
+    /// enters to produce it.
+    #[must_use]
+    pub fn produces_on_entering(&self) -> &[Produced] {
+        &self.produces_on_entering
+    }
 }
 
 /// Every fault in `table`, in row order; within a row: empty fields, a dead
 /// row, then undeclared effects in declaration order.
-fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<ConstructionError> {
+fn check_table<R, P>(
+    table: &[Transition<R, P, String>],
+    effects: &[String],
+) -> Vec<ConstructionError> {
     let mut errors = Vec::new();
 
     if table.is_empty() {
@@ -129,9 +198,9 @@ fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<Cons
 
     for (row, transition) in table.iter().enumerate() {
         let fields = [
-            ("from", Some(transition.from)),
-            ("event", Some(transition.event)),
-            ("to", transition.to),
+            ("from", Some(transition.from.as_str())),
+            ("event", Some(transition.event.as_str())),
+            ("to", transition.to.as_deref()),
         ];
         for (field, value) in fields {
             if value == Some("") {
@@ -158,7 +227,7 @@ fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<Cons
 
 /// The earliest row that always wins over row `row`, if there is one: the same
 /// `from` and `event`, neither `"*"`, and no guard on either row.
-fn winning_row<R, P>(table: &[Transition<R, P>], row: usize) -> Option<usize> {
+fn winning_row<R, P>(table: &[Transition<R, P, String>], row: usize) -> Option<usize> {
     let dead = table.get(row)?;
     if dead.guard.is_some() || dead.from == ANY || dead.event == ANY {
         return None;
@@ -310,6 +379,27 @@ pub enum ConstructionError {
         /// The first upstream registered.
         upstream: String,
     },
+    /// The definition names no default entry state, so an arriving record
+    /// has nowhere to be placed.
+    NoDefaultEntryState,
+    /// A state has more than one way out with no condition. Each is always
+    /// open, so the table is ambiguous for every record in that state.
+    TwoUnconditioned {
+        /// The state the ways out leave.
+        state: String,
+    },
+    /// A state has more than one way out written `otherwise`. Each is open
+    /// when no other is, which cannot be said of two.
+    TwoOtherwise {
+        /// The state the ways out leave.
+        state: String,
+    },
+    /// An entry state is one the definition never mentions: no state is
+    /// opened under that name and no way out goes to it.
+    UnknownEntryState {
+        /// The entry state, as the definition gives it.
+        state: String,
+    },
 }
 
 impl ConstructionError {
@@ -346,6 +436,18 @@ impl fmt::Display for ConstructionError {
             Self::UpstreamWithoutConsumes { upstream } => write!(
                 f,
                 "upstream {upstream:?} is registered but the manifest consumes nothing"
+            ),
+            Self::NoDefaultEntryState => write!(f, "the definition has no default entry state"),
+            Self::TwoUnconditioned { state } => write!(
+                f,
+                "state {state:?} has more than one way out with no condition"
+            ),
+            Self::TwoOtherwise { state } => {
+                write!(f, "state {state:?} has more than one `otherwise`")
+            }
+            Self::UnknownEntryState { state } => write!(
+                f,
+                "entry state {state:?} is not a state the definition mentions"
             ),
         }
     }

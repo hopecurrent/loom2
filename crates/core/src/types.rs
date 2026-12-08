@@ -12,16 +12,20 @@ pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P, u64) -> Option<String> + Send + S
 /// One row in a DFA table. `walk()` scans the rows in array order and the
 /// first to match a named event wins; `step()` tries every row from a
 /// record's state, and their order decides nothing.
-pub struct Transition<R, P = ()> {
+///
+/// `S` is how the row holds its names. A row written in source borrows them,
+/// which is the default; a row built from a definition owns them (`String`),
+/// because the name of an unnamed way out is computed.
+pub struct Transition<R, P = (), S = &'static str> {
     /// State name this row matches, or `"*"` for catch-all.
-    pub from: &'static str,
+    pub from: S,
     /// The row's name, or `"*"` for catch-all. A loop pass takes a row
     /// without being told its event; `walk()` matches on it.
-    pub event: &'static str,
+    pub event: S,
     /// Optional guard function. `None` means always pass.
     pub guard: Option<Guard<R, P>>,
     /// Target state. `None` means an error (catch-all row).
-    pub to: Option<&'static str>,
+    pub to: Option<S>,
     /// Effect names the adapter must handle after a successful transition.
     pub effects: &'static [&'static str],
 }
@@ -49,7 +53,7 @@ pub enum Step {
     /// Exactly one transition from the record's state is open: take it.
     Moved {
         /// The transition's name.
-        event: &'static str,
+        event: String,
         /// Target state.
         new_state: String,
         /// Effect names to apply, in declaration order.
@@ -65,7 +69,7 @@ pub enum Step {
         state: String,
         /// The names of the open transitions, sorted, so the answer does not
         /// depend on the order of the table's rows.
-        events: Vec<&'static str>,
+        events: Vec<String>,
     },
 }
 
