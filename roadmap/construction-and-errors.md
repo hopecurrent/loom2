@@ -199,8 +199,8 @@ is ticked is a claim someone can check with `git log`.
 
 | order | item | done | where |
 |---|---|---|---|
-| 0 | **the gate** — `./check`: fmt, clippy, tests, coverage floor | - [ ] | `check`, `AGENTS.md` |
-| 1 | **2a** — the negative variant becomes `Error` | - [ ] | landed on `work/0001-word-error` |
+| 0 | **the gate** — `./check`: fmt, clippy, tests, coverage floor | - [x] | `check`, `AGENTS.md`; green at `b6da38c` |
+| 1 | **2a** — the negative variant becomes `Error` | - [x] | `ea39622` |
 | 2 | **2** — the four kinds, `DefaultPolicy` | - [ ] | not written |
 | 3 | **1** — construction validation | - [ ] | `design/work/loom-construction-validation.md`, parked, to be re-cut into three |
 | 4 | **3** — the wires out, effect ordering | - [ ] | blocked by 2 |
