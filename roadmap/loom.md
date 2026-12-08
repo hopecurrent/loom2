@@ -269,8 +269,8 @@ sits on 16.6.
 | [16.3](../design/work/16.3-after.md) | `.after(duration).go(state)` in the builder; the dev loom's lease is written with it and `stamp_lease` and `fence` go | S | — | 16.2 |
 | [16.4](../design/work/16.4-waiting-advice.md) | building a loom lists, as advice, each waiting state with no time limit and each timeout nobody consumes | XS | — | 16.3, 14.11 |
 | 16.5 | **decided:** a host calls two things. [Decision 0012](../design/decisions/0012-a-host-calls-two-things.md) | L | done | — |
-| [16.6](../design/work/16.6-deliver-and-pass.md) | one runtime type with `deliver(record)` and `pass(now)`; `pass` answers the next wake time. No tokio, axum or clock inside | S | — | 16.3, 13.2 |
-| [16.7](../design/work/16.7-binary-host.md) | the binary's loop is a timer set from `pass`'s answer and poked by a POST; the fixed tick and `--tick-ms` go | S | — | 16.6 |
+| [16.6](../design/work/16.6-step.md) | the engine is one call, `step(arrivals, now)`, answering what was produced and the next wake time; no input or output inside, and a pure function for one record underneath ([decision 0013](../design/decisions/0013-a-host-calls-step.md)) | S | — | 16.3, 13.2 |
+| [16.7](../design/work/16.7-binary-host.md) | the binary calls `step` on a POST, on an upstream poll and on a timer set from `step`'s answer; the fixed tick and `--tick-ms` go | S | — | 16.6 |
 
 ## Dependency graph
 
