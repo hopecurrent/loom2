@@ -31,6 +31,8 @@ pass.
 | **effect** | a named side effect a transition declares, applied after it is allowed | "action", "hook", "callback", "side effect" |
 | **error** | the gate's negative answer: a message saying why it did not pass. The verb "refuse" is ordinary English for a machine declining; the *noun* is retired | "refusal", "rejection", "denial", "violation" |
 | **failure kind** | which of the four answers a failure gets: input, upstream, local, construction | "class", "category", "severity", "level" |
+| **host** | whatever keeps a loom's store and calls its two operations, `deliver` and `pass`: a process with a timer, a Durable Object with an alarm, a test (decision 0012) | "runtime", "server", "scheduler" |
+| **pass** | one run of a loom over its records: place what arrived, move what can move, answer when to run next | "tick", "cycle", "iteration" |
 | **upstream** | a loom this one polls, found by its manifest | "parent", "source", "dependency" |
 | **weave** | two or more looms chained by what they produce and consume | "pipeline", "graph", "dag", "flow" |
 | **manifest** | what a loom declares about itself at `/.well-known/loom.json` | "descriptor", "metadata", "config" |

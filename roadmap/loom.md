@@ -206,7 +206,7 @@ section ends when this repository's required status is a loom's answer, and
 | 13.4 | **decided:** what does the work is another loom. [Decision 0004](../design/decisions/0004-what-does-the-work-is-another-loom.md) | L | done | — |
 | [13.5](../design/work/13.5-worker-host.md) | `crates/worker`: a loom's HTTP surface in a Durable Object, built with `workers-rs` | S | — | 13.2 |
 | [13.6](../design/work/13.6-store-on-durable-object-sqlite.md) | a store over Durable Object SQLite | S | — | 13.5, 12.9 |
-| [13.7](../design/work/13.7-pass-on-the-alarm.md) | the loop pass runs on the object's alarm; a POST sets it; an idle loom sets none | S | — | 13.5, 12.7 |
+| [13.7](../design/work/13.7-pass-on-the-alarm.md) | the loop pass runs on the object's alarm; a POST sets it; an idle loom sets none | S | — | 13.5, 16.6 |
 | [13.8](../design/work/13.8-first-deployed-loom.md) | the first deployed loom: post a work item to it, poll it, see it move | XS | — | 13.6, 13.7 |
 
 ## 14. A loom is its definition (twelve items)
@@ -255,6 +255,22 @@ naming a commit, first from one machine (15.9), then with that machine off
 
 15.9 is the first point the owner sees a
 loom do work.
+
+## 16. Time, and what keeps a loom alive (seven items)
+
+Decisions 0011 and 0012. Ends when the binary is one small host among others,
+with no tick and no lease in the engine. The Worker host is 13.5 to 13.8 and
+sits on 16.6.
+
+| # | item | size | state | blocks |
+|---|---|---|---|---|
+| 16.1 | **decided:** a timeout is one more way out. [Decision 0011](../design/decisions/0011-a-timeout-is-one-more-way-out.md) | L | done | — |
+| [16.2](../design/work/16.2-entered-at.md) | a pass stamps when each record entered its state; a condition can read how long it has been there | XS | — | 15.3 |
+| [16.3](../design/work/16.3-after.md) | `.after(duration).go(state)` in the builder; the dev loom's lease is written with it and `stamp_lease` and `fence` go | S | — | 16.2 |
+| [16.4](../design/work/16.4-waiting-advice.md) | building a loom lists, as advice, each waiting state with no time limit and each timeout nobody consumes | XS | — | 16.3, 14.11 |
+| 16.5 | **decided:** a host calls two things. [Decision 0012](../design/decisions/0012-a-host-calls-two-things.md) | L | done | — |
+| [16.6](../design/work/16.6-deliver-and-pass.md) | one runtime type with `deliver(record)` and `pass(now)`; `pass` answers the next wake time. No tokio, axum or clock inside | S | — | 16.3, 13.2 |
+| [16.7](../design/work/16.7-binary-host.md) | the binary's loop is a timer set from `pass`'s answer and poked by a POST; the fixed tick and `--tick-ms` go | S | — | 16.6 |
 
 ## Dependency graph
 
