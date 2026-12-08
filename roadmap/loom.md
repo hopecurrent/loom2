@@ -62,7 +62,7 @@ These run in parallel with §2 — different files, no overlap.
 | [3.1](../design/work/3.1-failure-kind.md) | `FailureKind` enum — `Input`, `Upstream`, `Local`, `Construction` — in `crates/server/src/failure.rs`. Exported from `lib.rs` | XXS | done | — |
 | [3.2](../design/work/3.2-action-enum.md) | `Action` enum — `Retry`, `AbortPass`, `Exit`, `Answer` — same file | XXS | done | — |
 | [3.3](../design/work/3.3-default-policy.md) | `FailurePolicy` trait with `fn on(&mut self, kind: FailureKind, message: &str) -> Action`. `DefaultPolicy` implements it | XS | done | 3.1, 3.2 |
-| [3.4](../design/work/3.4-error-types.md) | four error types, one per boundary: `InputError`, `UpstreamError`, `StoreError`, `EffectError`. Each has the variants the brief names and answers `kind() -> FailureKind` | XS | queued | 3.1 |
+| [3.4](../design/work/3.4-error-types.md) | four error types, one per boundary: `InputError`, `UpstreamError`, `StoreError`, `EffectError`. Each has the variants the brief names and answers `kind() -> FailureKind` | XS | done | 3.1 |
 | [3.5](../design/work/3.5-test-kinds-and-readme.md) | test each type's `kind()`, test `DefaultPolicy` per kind, cite `LOOM-failure-kinds`. `README.md` paragraph + spec id | XS | queued | 3.3, 3.4 |
 
 **Parallel:** 3.1–3.5 have zero overlap with 2.1–2.8. Two workers can run the two phases at once. 3.1 and 3.2 are different enums in the same new file and can be one commit.
