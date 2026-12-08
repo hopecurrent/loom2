@@ -1,0 +1,26 @@
+//! loom-engine — a loom as one call, `step`, with no input or output inside.
+//!
+//! Depends on `loom-core`, serde and nothing else, so it builds for
+//! WebAssembly and runs unchanged in a process, in a Durable Object or in a
+//! test. A host keeps the store, has the clock and the network, and calls
+//! [`Engine::step`] (decisions 0012 and 0013).
+//!
+//! - [`define`] and [`construct`]: a loom's definition, and the checks that
+//!   make it a [`Loom`](construct::Loom).
+//! - [`record`]: the strictly pure function that steps one record.
+//! - [`store`]: what the engine asks of the place records are kept, and the
+//!   store kept in memory.
+//! - [`step`]: the engine, a validated definition and a store.
+//! - [`failure`]: the kinds of failure a loom can meet.
+
+pub mod construct;
+pub mod define;
+pub mod failure;
+pub mod record;
+pub mod step;
+pub mod store;
+
+pub use record::{Arrival, Defined, Delivery, Held, Payloads, Placement, RecordStep, Unreadable};
+pub use record::{place, step_record};
+pub use step::{Answer, Engine, Stepped};
+pub use store::{MemoryStore, Store};

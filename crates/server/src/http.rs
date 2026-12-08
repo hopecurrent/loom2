@@ -102,6 +102,12 @@ static ALLOW_ALL: LazyLock<Vec<Transition<EnvelopeView>>> = LazyLock::new(|| {
     }]
 });
 
+/// The table that allows every envelope, for a loom whose gate is not a
+/// table walked here: the engine's `step` answers each arrival itself.
+pub(crate) fn ungated() -> &'static [Transition<EnvelopeView, ()>] {
+    &ALLOW_ALL
+}
+
 /// An empty in-memory record store that gates nothing.
 #[must_use]
 pub fn store() -> Store {

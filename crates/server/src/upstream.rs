@@ -1,4 +1,7 @@
-//! An upstream over HTTP — the poll edge of a weave, behind [`Upstream`].
+//! An upstream over HTTP — the poll edge of a weave.
+//!
+//! Polling is the host's part (`LOOM-host`): the engine does no input or
+//! output, and what a poll returns is handed to `step` as arrivals.
 //!
 //! `LOOM-weave-no-orchestrator`: a loom finds another by its manifest. An
 //! [`HttpUpstream`] is given a URL and the record types its own loom consumes.
@@ -12,14 +15,56 @@
 //! before its upstream does.
 
 use std::error::Error;
+use std::fmt;
 use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest};
 use serde::de::DeserializeOwned;
 use tokio::sync::OnceCell;
 
-use crate::engine::{Upstream, UpstreamError};
+use crate::failure::FailureKind;
 use crate::http::{MANIFEST_PATH, RECORDS_PATH};
+
+/// The reason an upstream could not be polled.
+///
+/// Both variants are `FailureKind::Upstream`: the cursor has not moved, so the
+/// next poll asks again from the same point.
+#[derive(Debug)]
+pub enum UpstreamError {
+    /// The upstream could not be reached.
+    Unreachable {
+        /// The upstream's endpoint, as the manifest names it.
+        endpoint: String,
+        /// Why the connection did not answer.
+        cause: String,
+    },
+    /// The upstream did not answer in time.
+    Timeout {
+        /// The upstream's endpoint, as the manifest names it.
+        endpoint: String,
+    },
+}
+
+impl UpstreamError {
+    /// The kind this failure reaches.
+    #[must_use]
+    pub fn kind(&self) -> FailureKind {
+        FailureKind::Upstream
+    }
+}
+
+impl fmt::Display for UpstreamError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreachable { endpoint, cause } => {
+                write!(f, "upstream {endpoint} unreachable: {cause}")
+            }
+            Self::Timeout { endpoint } => write!(f, "upstream {endpoint} timed out"),
+        }
+    }
+}
+
+impl std::error::Error for UpstreamError {}
 
 /// How long one request may take before it is [`UpstreamError::Timeout`].
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -116,14 +161,21 @@ fn cause_of(error: &dyn Error) -> String {
     cause
 }
 
-impl<R: DeserializeOwned + Send> Upstream<R> for HttpUpstream {
+impl HttpUpstream {
     /// Envelopes produced strictly after `since`, of every consumed type the
-    /// upstream's manifest says it produces.
+    /// upstream's manifest says it produces (`LOOM-envelope-poll`).
     ///
     /// An upstream whose manifest names none of them is asked for nothing and
     /// answers with nothing. When any request fails the whole poll fails, so
     /// the caller's cursor does not pass an envelope it never saw.
-    async fn poll(&self, since: u64) -> Result<Vec<Envelope<R>>, UpstreamError> {
+    ///
+    /// # Errors
+    ///
+    /// An [`UpstreamError`] when the upstream could not be asked.
+    pub async fn poll<R: DeserializeOwned + Send>(
+        &self,
+        since: u64,
+    ) -> Result<Vec<Envelope<R>>, UpstreamError> {
         let manifest = self
             .manifest
             .get_or_try_init(|| self.get::<LoomManifest>(MANIFEST_PATH))
@@ -140,8 +192,9 @@ impl<R: DeserializeOwned + Send> Upstream<R> for HttpUpstream {
         Ok(envelopes)
     }
 
-    /// The `name` of the upstream's manifest, once a poll has read it.
-    fn name(&self) -> Option<String> {
+    /// The `name` of the upstream's manifest, once a poll has read it. It
+    /// chooses the entry state of what the upstream sends (`LOOM-entry`).
+    pub fn name(&self) -> Option<String> {
         self.manifest.get().map(|manifest| manifest.name.clone())
     }
 }

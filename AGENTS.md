@@ -14,7 +14,8 @@ Three documents, three jobs, and they do not overlap:
 ## The parts
 
 - `crates/core` — types, `walk()`, guards. No IO, no clock.
-- `crates/server` — the engine loop, the axum surface, wiring, the domain tables.
+- `crates/engine` — a loom built from a definition, and `step`. No IO, no clock.
+- `crates/server` — the host: the axum surface, upstream polling, wiring, the domain tables.
 - planned: `crates/looms/{dev,ci}` and `crates/loom-bin`, per plan section 6.
 
 ## Build and check

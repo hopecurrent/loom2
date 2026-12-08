@@ -6,8 +6,8 @@
 //! taken. The order in which the states are written means nothing.
 //!
 //! ```
-//! use loom_server::construct::Loom;
-//! use loom_server::define::minutes;
+//! use loom_engine::construct::Loom;
+//! use loom_engine::define::minutes;
 //!
 //! let definition = Loom::define("code")
 //!     .enters_at("queued")
@@ -46,8 +46,8 @@ use std::time::Duration;
 use loom_core::{Expr, LoomManifest, Op, Transition};
 use serde::Serialize;
 
-use crate::construct::{ConstructionError, EntryState, Loom, LoomParts, Produced};
-use crate::engine::RecordSet;
+use crate::construct::{ConstructionError, EntryState, Loom, LoomParts, Produced, Timeout};
+use crate::record::Payloads;
 
 /// The row field that matches every state or every event.
 const ANY: &str = "*";
@@ -85,15 +85,19 @@ impl Condition {
             Self::Always => None,
             Self::When(expr) => Some(expr.clone()),
             Self::Unless(expr) => Some(Expr::negate(expr.clone())),
-            // A duration too long to count in milliseconds is the longest
-            // one that can be.
             Self::After(duration) => Some(Expr::compare(
                 Op::Ge,
                 Expr::SinceEntered,
-                Expr::literal(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)),
+                Expr::literal(millis(*duration)),
             )),
         }
     }
+}
+
+/// `duration` in whole milliseconds. One too long to count is the longest
+/// that can be.
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// One way out of a state.
@@ -227,8 +231,9 @@ impl Definition {
     /// The manifest is derived: its `name` and `id` are the definition's
     /// name, its `consumes` and `produces` what the definition says. Its
     /// `gate` and `endpoint` are empty, and so are the parts' upstreams,
-    /// records and declared effects: where a loom runs and what it is wired
-    /// to are not part of what it is, and the caller fills them in.
+    /// declared effects and payloads: where a loom runs and what it is wired
+    /// to are not part of what it is, and the caller fills them in. Each
+    /// `after` is also one of the parts' timeouts (**`LOOM-timeout`**).
     ///
     /// # Errors
     ///
@@ -269,6 +274,20 @@ impl Definition {
             effects: Vec::new(),
         });
 
+        // **`LOOM-timeout`.** Each `after` is also said as data, so a step
+        // can answer when the way out opens without evaluating its guard.
+        let timeouts = self
+            .ways
+            .iter()
+            .filter_map(|way| match way.condition {
+                Condition::After(duration) => Some(Timeout {
+                    state: way.from.clone(),
+                    after: millis(duration),
+                }),
+                _ => None,
+            })
+            .collect();
+
         let mut produces: Vec<String> = Vec::new();
         for produced in &self.produces {
             if !produces.contains(&produced.record_type) {
@@ -286,12 +305,13 @@ impl Definition {
                 endpoint: String::new(),
             },
             table,
-            records: RecordSet::new(),
             upstreams: Vec::new(),
             effects: Vec::new(),
             default_entry_state,
             entry_states: self.entry_states,
             produces_on_entering: self.produces,
+            timeouts,
+            payloads: Payloads::new(),
         })
     }
 
@@ -357,7 +377,7 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.conditioned(Condition::Unless(condition))
     }
 
-    /// **`LOOM-loop`.** The next way out is a timeout: open once the record
+    /// **`LOOM-timeout`.** The next way out is a timeout: open once the record
     /// has been in this state for `duration`, and not before.
     ///
     /// The time is counted from when the record entered the state, which the

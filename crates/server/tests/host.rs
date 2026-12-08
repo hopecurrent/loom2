@@ -1,12 +1,13 @@
-//! Running looms move their records in passes on a tick, over real HTTP.
+//! Running looms step their records, over real HTTP.
 //!
-//! **`LOOM-loop`** / **`LOOM-http-submit`** / **`LOOM-entry`.** `POST
-//! /records` gates, places the record in its entry state and answers; the
-//! record is moved afterwards, by the loom's own passes. A
-//! loom serves each record it holds under the record's type as it stands
-//! now, so a test watches a record move by polling: a bounded wait, a few
-//! milliseconds a try. Where a test needs a record that has certainly not
-//! moved, the loom's tick is an hour.
+//! **`LOOM-host`** / **`LOOM-http-submit`** / **`LOOM-entry`.** `POST
+//! /records` calls `step` with the envelope and answers with the step's
+//! answer: the record is placed in its entry state and takes its first open
+//! way out in that same step. Later steps move it on. A loom serves each
+//! record it holds under the record's type as it stands now, so a test
+//! watches a record move by polling: a bounded wait, a few milliseconds a
+//! try. Where a test needs a loom that does not poll its upstreams, the
+//! loom's tick is an hour.
 
 use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -21,12 +22,12 @@ use tokio::net::TcpListener;
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
 
-/// A pass every few milliseconds. No test outlives the dev loom's lease.
+/// A step every few milliseconds. No test outlives the dev loom's lease.
 const FAST: LoomConfig = LoomConfig {
     tick: Duration::from_millis(5),
 };
 
-/// No pass within the life of a test: the first is an hour after the start.
+/// No tick within the life of a test: the first is an hour after the start.
 const STILL: LoomConfig = LoomConfig {
     tick: Duration::from_secs(3_600),
 };
@@ -100,12 +101,17 @@ fn unix_ms() -> Result<u64, Failure> {
     Ok(u64::try_from(since.as_millis())?)
 }
 
-/// **`LOOM-http-submit`** / **`LOOM-loop`.** `POST /records` on the dev loom
-/// gates, stores and answers while the work item is still `queued`: the
-/// request does not walk it through the table. With no pass yet run, a poll
-/// returns the item as it was posted, no lease, and no candidate.
+/// The states a posted work item may be seen in once its `POST` is answered:
+/// it has left `queued` by the one way out open there, and a later step may
+/// have started it.
+const CLAIMED: [&str; 2] = ["leased", "running"];
+
+/// **`LOOM-http-submit`** / **`LOOM-host`.** `POST /records` on the dev loom
+/// is one call to `step`: by the time it answers, the work item has been
+/// placed in `queued` and has taken the one way out open there, with no tick
+/// run. A poll returns the item claimed, its lease, and no candidate.
 #[tokio::test]
-async fn looms_http_submit_answers_while_the_work_item_is_still_queued() -> TestResult {
+async fn looms_http_submit_steps_the_work_item_before_it_answers() -> TestResult {
     let loom = dev(&[], STILL).await?;
     let client = reqwest::Client::new();
 
@@ -113,8 +119,10 @@ async fn looms_http_submit_answers_while_the_work_item_is_still_queued() -> Test
 
     assert_eq!(answer.status().as_u16(), 201);
     let item = the_work_item(&client, loom.base_url()).await?;
-    assert_eq!(item.state, "queued");
-    assert!(poll(&client, loom.base_url(), "lease").await?.is_empty());
+    assert!(CLAIMED.contains(&item.state.as_str()), "{}", item.state);
+    let leases = poll(&client, loom.base_url(), "lease").await?;
+    assert_eq!(leases.len(), 1, "{leases:?}");
+    assert_eq!(leases[0].id, "wi-still::lease");
     assert!(
         poll(&client, loom.base_url(), "candidate")
             .await?
@@ -124,17 +132,17 @@ async fn looms_http_submit_answers_while_the_work_item_is_still_queued() -> Test
     Ok(())
 }
 
-/// **`LOOM-loop`** / **`LOOM-effects`.** After the dev loom's passes have
+/// **`LOOM-ladder`** / **`LOOM-effects`.** After the dev loom's steps have
 /// run, a posted work item has moved by the one row open from each state it
 /// was in, and by nothing else: `queued`, `leased`, `running`, never out of
-/// that order, with a lease written that ends a lease length after the
+/// that order, with a lease produced that ends a lease length after the
 /// claim.
 ///
 /// The item stops at `running`, and that is expected: until a runner sends
-/// a `work-result` about it, no pass takes it further while its lease
+/// a `work-result` about it, no step takes it further while its lease
 /// stands, and the loom produces no candidate.
 #[tokio::test]
-async fn looms_loop_dev_passes_take_a_posted_work_item_to_running_and_no_further() -> TestResult {
+async fn looms_ladder_dev_steps_take_a_posted_work_item_to_running_and_no_further() -> TestResult {
     const ORDER: [&str; 3] = ["queued", "leased", "running"];
     let loom = dev(&[], FAST).await?;
     let client = reqwest::Client::new();
@@ -169,7 +177,7 @@ async fn looms_loop_dev_passes_take_a_posted_work_item_to_running_and_no_further
         "expiry {expiry} not a lease after a claim between {before} and {after}"
     );
 
-    // Several more passes leave it where it is.
+    // Several more steps leave it where it is.
     for _ in 0..10 {
         tokio::time::sleep(PAUSE).await;
         assert_eq!(the_work_item(&client, loom.base_url()).await?, item);
@@ -184,8 +192,8 @@ async fn looms_loop_dev_passes_take_a_posted_work_item_to_running_and_no_further
 }
 
 /// **`LOOM-http-submit`** / **`LOOM-entry`.** The same envelope submitted
-/// twice is idempotent on a loom that moves records in passes: the second
-/// answers 201, and one work item is held.
+/// twice is idempotent: the second answers 201, one work item is held, and
+/// it was claimed once.
 #[tokio::test]
 async fn looms_http_submit_same_envelope_twice_holds_one_work_item() -> TestResult {
     let loom = dev(&[], STILL).await?;
@@ -196,17 +204,17 @@ async fn looms_http_submit_same_envelope_twice_holds_one_work_item() -> TestResu
         assert_eq!(answer.status().as_u16(), 201, "{time}");
     }
 
-    assert_eq!(
-        the_work_item(&client, loom.base_url()).await?.state,
-        "queued"
-    );
+    let item = the_work_item(&client, loom.base_url()).await?;
+    assert!(CLAIMED.contains(&item.state.as_str()), "{}", item.state);
+    assert_eq!(poll(&client, loom.base_url(), "lease").await?.len(), 1);
 
     Ok(())
 }
 
 /// **`LOOM-entry`.** The state a sender wrote is not read. A fresh work item
 /// posted with `"state": "done"` is placed in `queued`, and one posted with
-/// no state at all is too: with no pass yet run, that is how each is served.
+/// no state at all is too: each is claimed from there, as only a queued work
+/// item is, and neither is served as `done`.
 #[tokio::test]
 async fn looms_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestResult {
     let loom = dev(&[], STILL).await?;
@@ -234,29 +242,27 @@ async fn looms_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestR
     }
 
     let held = poll(&client, loom.base_url(), "work-item").await?;
-    let states: Vec<(&str, Option<&str>)> = held
-        .iter()
-        .map(|held| {
-            (
-                held.id.as_str(),
-                held.record.get("state").and_then(Value::as_str),
-            )
-        })
-        .collect();
-    assert_eq!(
-        states,
-        [
-            ("wi-says-done", Some("queued")),
-            ("wi-says-nothing", Some("queued")),
-        ]
-    );
+    let ids: Vec<&str> = held.iter().map(|held| held.id.as_str()).collect();
+    assert_eq!(ids, ["wi-says-done", "wi-says-nothing"]);
+    for held in &held {
+        let state = held.record.get("state").and_then(Value::as_str);
+        assert!(
+            state.is_some_and(|state| CLAIMED.contains(&state)),
+            "{}: {state:?}",
+            held.id
+        );
+    }
+    // Claimed out of `queued`: a lease was produced for each.
+    let leases = poll(&client, loom.base_url(), "lease").await?;
+    let leased: Vec<&str> = leases.iter().map(|lease| lease.id.as_str()).collect();
+    assert_eq!(leased, ["wi-says-done::lease", "wi-says-nothing::lease"]);
 
     Ok(())
 }
 
 /// **`LOOM-weave-cycle`.** A dev loom whose upstream cannot be reached
 /// starts, and keeps moving the records it is handed: the failed poll costs
-/// the pass nothing but the poll.
+/// the loom nothing but the poll.
 #[tokio::test]
 async fn looms_weave_cycle_dev_loom_moves_records_while_its_upstream_is_down() -> TestResult {
     // Nothing listens on port 1.
@@ -355,9 +361,9 @@ async fn looms_http_submit_unreadable_record_answers_400_and_names_record() -> T
 
 /// **`LOOM-envelope-poll`** / **`LOOM-weave-no-orchestrator`** /
 /// **`LOOM-weave-reverify`** / **`LOOM-entry`.** A dev loom pointed at an
-/// upstream polls it in its passes: a work item the upstream serves is
-/// placed in `queued`, whatever state the upstream gave it, is moved by the
-/// passes from there, and is served by the dev loom as it then stands. A
+/// upstream polls it: a work item the upstream serves is placed in
+/// `queued`, whatever state the upstream gave it, is moved by the steps from
+/// there, and is served by the dev loom as it then stands. A
 /// record the dev loom cannot read is left out and does not cost it the one
 /// it can.
 #[tokio::test]
@@ -366,7 +372,7 @@ async fn looms_envelope_poll_dev_loom_takes_work_items_from_its_upstream() -> Te
     let inbox = format!("http://{}", listener.local_addr()?);
     let manifest = LoomManifest {
         name: "inbox".to_string(),
-        id: "inbox::passes-test".to_string(),
+        id: "inbox::host-test".to_string(),
         consumes: Vec::new(),
         produces: vec!["work-item".to_string()],
         gate: "none".to_string(),
@@ -433,12 +439,12 @@ async fn stops_answering(client: &reqwest::Client, base: &str) -> bool {
     false
 }
 
-/// **`LOOM-loop`.** The tick belongs to the running loom and is stopped by
-/// the loom's shutdown: `shutdown` returns once the tick task and the server
-/// have ended, and the address answers no more. A loom that is dropped
-/// stops the same way.
+/// **`LOOM-host`.** The host's tasks belong to the running loom and are
+/// stopped by the loom's shutdown: `shutdown` returns once they and the
+/// server have ended, and the address answers no more. A loom that is
+/// dropped stops the same way.
 #[tokio::test]
-async fn looms_loop_shutdown_stops_the_tick_and_the_server() -> TestResult {
+async fn looms_host_shutdown_stops_the_stepping_and_the_server() -> TestResult {
     let client = reqwest::Client::new();
 
     let loom = dev(&[], FAST).await?;
@@ -481,31 +487,26 @@ async fn served_entry(client: &reqwest::Client, base: &str) -> Result<(String, u
     ))
 }
 
-/// **`LOOM-loop`** / **`LOOM-http-poll`.** A held record is served with the
+/// **`LOOM-host`** / **`LOOM-http-poll`.** A held record is served with the
 /// time it entered the state it is in, so a person can see how long it has
-/// waited. A record no pass has touched entered when it was posted, and
-/// polling it again does not change that; once passes have moved it, the
-/// time is that of the pass that last did, and then it stands.
+/// waited. It is never earlier than the post that brought the record; once
+/// steps have moved the record, the time is that of the step that last did,
+/// and then it stands, however often the record is polled.
 #[tokio::test]
-async fn looms_loop_served_record_says_when_it_entered_its_state() -> TestResult {
+async fn looms_host_served_record_says_when_it_entered_its_state() -> TestResult {
     let client = reqwest::Client::new();
 
     let still = dev(&[], STILL).await?;
     let before = unix_ms()?;
     post(&client, still.base_url(), &work_item("wi-seen", "queued")?).await?;
-    let after = unix_ms()?;
-    let (state, posted_at) = served_entry(&client, still.base_url()).await?;
-    assert_eq!(state, "queued");
-    assert!((before..=after).contains(&posted_at), "{posted_at}");
-    assert_eq!(
-        served_entry(&client, still.base_url()).await?,
-        (state, posted_at)
-    );
+    let (state, claimed_at) = served_entry(&client, still.base_url()).await?;
+    assert!(CLAIMED.contains(&state.as_str()), "{state}");
+    assert!((before..=unix_ms()?).contains(&claimed_at), "{claimed_at}");
 
     let moving = dev(&[], FAST).await?;
     post(&client, moving.base_url(), &work_item("wi-seen", "queued")?).await?;
     let mut entry = served_entry(&client, moving.base_url()).await?;
-    let queued_at = entry.1;
+    let first_seen_at = entry.1;
     for _ in 0..TRIES {
         if entry.0 == "running" {
             break;
@@ -515,9 +516,12 @@ async fn looms_loop_served_record_says_when_it_entered_its_state() -> TestResult
     }
     let (state, running_since) = entry;
     assert_eq!(state, "running");
-    assert!(running_since >= queued_at, "{running_since} < {queued_at}");
+    assert!(
+        running_since >= first_seen_at,
+        "{running_since} < {first_seen_at}"
+    );
 
-    // More passes, in which it stays: the time of entry does too.
+    // More steps, in which it stays: the time of entry does too.
     for _ in 0..5 {
         tokio::time::sleep(PAUSE).await;
         assert_eq!(
