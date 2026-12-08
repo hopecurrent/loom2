@@ -33,6 +33,11 @@ struct Cli {
     /// Loom name, e.g. dev-loom.
     #[arg(long = "name", value_name = "NAME", default_value = "loom")]
     name: String,
+
+    /// Transition table to run: `dev` or `ci`. `run` refuses a missing table;
+    /// nothing is wired to it yet.
+    #[arg(long = "table", value_name = "TABLE", value_parser = ["dev", "ci"])]
+    table: Option<String>,
 }
 
 /// Parse the CLI, then run the server. Nothing else lives here, so [`run`] is
@@ -57,6 +62,12 @@ async fn run(
     cli: Cli,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let Some(table) = cli.table.as_deref() else {
+        eprintln!("no table selected");
+        return Err("no table selected: pass --table dev or --table ci".into());
+    };
+    println!("table: {table}");
+
     let upstreams = register_upstreams(&cli.upstream)?;
     let app = http::router(manifest(&cli.name, cli.port), http::store());
     let listener = TcpListener::bind(("0.0.0.0", cli.port)).await?;
@@ -111,17 +122,38 @@ fn register_upstreams(urls: &[String]) -> Result<Vec<String>, String> {
 mod tests {
     use super::*;
 
-    /// `run` builds and binds the binary without a process. A ready shutdown
-    /// future lets it return instead of serving forever, so the binary's whole
-    /// body is reachable from a test.
-    #[test]
-    fn run_serves_without_a_process() {
-        let cli = Cli {
+    fn cli(table: Option<&str>) -> Cli {
+        Cli {
             port: 0,
             upstream: Vec::new(),
             name: "test".to_string(),
-        };
+            table: table.map(str::to_string),
+        }
+    }
 
-        assert!(run(cli, async {}).is_ok());
+    /// **`LOOM-construct`.** A loom is not built without a table: with no
+    /// `--table` the binary refuses before it binds a socket. The ready
+    /// shutdown future means a run that did proceed would return here, so
+    /// `Err` is the flag being absent, not the server failing.
+    #[test]
+    fn run_refuses_without_a_table() {
+        assert!(run(cli(None), async {}).is_err());
+    }
+
+    /// **`LOOM-construct`.** `run` builds and binds the binary without a
+    /// process, given a table name. A ready shutdown future lets it return
+    /// instead of serving forever, so the binary's whole body is reachable
+    /// from a test.
+    #[test]
+    fn run_accepts_the_dev_table() {
+        assert!(run(cli(Some("dev")), async {}).is_ok());
+    }
+
+    /// **`LOOM-construct`.** `dev` and `ci` are the only tables the binary
+    /// knows; any other name is rejected at parse time, before `run` exists.
+    #[test]
+    fn cli_rejects_an_unknown_table() {
+        assert!(Cli::try_parse_from(["loom", "--table", "bogus"]).is_err());
+        assert!(Cli::try_parse_from(["loom", "--table", "dev"]).is_ok());
     }
 }
