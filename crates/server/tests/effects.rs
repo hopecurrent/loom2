@@ -71,8 +71,8 @@ fn failing_payload(_item: &WorkItem) -> Result<Value, serde_json::Error> {
 /// No upstream is polled here; this only names the type of an empty list.
 struct NoUpstream;
 
-impl Upstream<WorkItem> for NoUpstream {
-    async fn poll(&self, _since: u64) -> Result<Vec<Envelope<WorkItem>>, UpstreamError> {
+impl Upstream<Value> for NoUpstream {
+    async fn poll(&self, _since: u64) -> Result<Vec<Envelope>, UpstreamError> {
         Ok(Vec::new())
     }
 }
@@ -80,15 +80,7 @@ impl Upstream<WorkItem> for NoUpstream {
 /// A set holding one queued work item with no lease, under the ID `wi-1`.
 fn one_queued() -> RecordSet<WorkItem> {
     let mut records = RecordSet::new();
-    records.ingest(Envelope {
-        id: "wi-1".to_string(),
-        envelope_type: "work-item".to_string(),
-        schema_version: 1,
-        produced_by: "inbox".to_string(),
-        produced_at: 10,
-        depends_on: Vec::new(),
-        record: work_item("wi-1"),
-    });
+    records.insert("wi-1".to_string(), work_item("wi-1"));
     records
 }
 
@@ -351,7 +343,13 @@ async fn looms_effects_failed_second_effect_leaves_what_the_first_set_unset() ->
     let before = records.get("wi-1").cloned();
     let mut effects = DevEffects::new(DEV, LEASE_MS);
 
-    let results = pass(&Defined::table(&table), &mut records, &mut effects, 5_000).await;
+    let results = pass(
+        &Defined::new(&table, "queued"),
+        &mut records,
+        &mut effects,
+        5_000,
+    )
+    .await;
 
     assert!(
         matches!(results.as_slice(), [WalkResult::Error { reason }] if reason.contains("page_owner")),

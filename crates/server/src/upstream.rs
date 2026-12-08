@@ -139,4 +139,9 @@ impl<R: DeserializeOwned + Send> Upstream<R> for HttpUpstream {
         }
         Ok(envelopes)
     }
+
+    /// The `name` of the upstream's manifest, once a poll has read it.
+    fn name(&self) -> Option<String> {
+        self.manifest.get().map(|manifest| manifest.name.clone())
+    }
 }

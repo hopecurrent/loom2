@@ -14,11 +14,16 @@
 //! guard passes, so the table alone says what happens: a leased item times
 //! out when its lease has run out and starts otherwise.
 //!
-//! Three states are entered from outside, not by a row: a work item is
-//! placed in `returned` when the runner sends it back, and in `admitted` or
-//! `rejected` when the ci loom has answered. From there the table carries
-//! on: `returned -> candidate` through the finish gate, `admitted -> done`,
+//! Three states are entered from outside, not by a row (`LOOM-entry`): a
+//! work item is placed in `returned` when the runner sends a `work-result`
+//! about it, and in `admitted` or `rejected` when the ci loom's `admission`
+//! or `rejection` of its candidate arrives. From there the table carries on:
+//! `returned -> candidate` through the finish gate, `admitted -> done`,
 //! `rejected -> queued`.
+//!
+//! What arrives about a work item is merged over it: the runner's
+//! `green_tests` and `changed_files` replace the item's, and the `red_tests`
+//! and `allowed_paths` the runner does not send stay the loom's.
 
 use std::sync::LazyLock;
 
@@ -43,6 +48,7 @@ pub struct WorkItem {
     /// Path prefixes the work may modify, e.g. `src/`.
     pub allowed_paths: Vec<String>,
     /// Lease expiry timestamp in Unix milliseconds. Zero when not leased.
+    #[serde(default)]
     pub fence: u64,
     /// Git branch holding the work, once a worker starts.
     pub branch: Option<String>,
@@ -51,8 +57,10 @@ pub struct WorkItem {
     /// Base commit the candidate was tested against.
     pub tested_on: Option<String>,
     /// Tests that passed on the worker's run.
+    #[serde(default)]
     pub green_tests: Vec<String>,
     /// Files the worker changed.
+    #[serde(default)]
     pub changed_files: Vec<String>,
     /// Why a candidate was rejected, if it was.
     pub failure_reason: Option<String>,
@@ -159,6 +167,9 @@ pub fn lease_has_run_out() -> Expr {
 /// The one effect named is the one that does something to the record:
 /// leaving `queued` stamps the lease. What the loom writes is said by
 /// `produces`, not by a row.
+///
+/// It consumes the work items it is given, the runner's `work-result` about
+/// one, and the ci loom's `admission` or `rejection` of one's candidate.
 #[rustfmt::skip]
 pub fn definition() -> Definition {
     Loom::define("dev")
@@ -182,6 +193,9 @@ pub fn definition() -> Definition {
         .enters_as("ci", "admission", "admitted")
         .enters_as("ci", "rejection", "rejected")
         .consumes("work-item")
+        .consumes("work-result")
+        .consumes("admission")
+        .consumes("rejection")
         .produces("candidate").on_entering("candidate")
 }
 

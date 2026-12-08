@@ -1,8 +1,11 @@
-//! End-to-end weave tests: a dev loom and a CI loom over real HTTP.
+//! End-to-end weave tests: a dev loom and a ci loom over real HTTP, each the
+//! other's upstream (`LOOM-weave-cycle`).
 //!
-//! Each test binds both looms to a random localhost port, posts a work item to
-//! dev, takes the candidate dev produced, and posts it to CI. The assertions
-//! follow the chain by envelope `dependsOn`, not by shared process state.
+//! Each test binds both looms to a random localhost port and points them at
+//! each other. It posts a work item to the dev loom, and then what a runner
+//! would send back about it. Everything after that is the looms' own passes:
+//! no test here writes a state, and the state a sender writes is not read
+//! (`LOOM-entry`).
 //!
 //! **`LOOM-loop`.** A loom moves a record in passes on a tick, not inside the
 //! request that delivers it, so a test posts and then polls until the record
@@ -15,10 +18,13 @@ use loom_core::{Envelope, LoomManifest};
 use loom_server::{
     domains::{ci::Candidate, dev::WorkItem},
     http::{MANIFEST_PATH, RECORDS_PATH},
-    weave::{LoomConfig, RunningLoom, start_ci_at, start_dev_at},
+    weave::{LoomConfig, RunningLoom, start_ci_on, start_dev_on},
 };
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
 
-type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
+type Failure = Box<dyn Error + Send + Sync>;
+type TestResult = Result<(), Failure>;
 
 /// A pass every few milliseconds, and a lease no test outlives.
 const FAST: LoomConfig = LoomConfig {
@@ -26,50 +32,79 @@ const FAST: LoomConfig = LoomConfig {
     lease: Duration::from_secs(60),
 };
 
-async fn start_pair(
-    with_upstream: bool,
-) -> Result<(RunningLoom, RunningLoom), Box<dyn Error + Send + Sync>> {
-    let dev = start_dev_at(("127.0.0.1", 0), &[], FAST).await?;
-    let upstreams: Vec<String> = with_upstream
-        .then(|| dev.base_url().to_string())
-        .into_iter()
-        .collect();
-    let ci = start_ci_at(("127.0.0.1", 0), &upstreams, FAST).await?;
+/// How many times a wait asks before it gives up, [`PAUSE`] apart.
+const TRIES: usize = 2_000;
+const PAUSE: Duration = Duration::from_millis(5);
+
+/// A dev loom and a ci loom. The dev loom polls the ci loom; the ci loom
+/// polls the dev loom when `ci_polls_dev`.
+///
+/// Both addresses are bound before either loom starts, so each can be told
+/// the other's. The dev loom starts first, pointed at a ci loom that does
+/// not answer yet.
+async fn start_pair(ci_polls_dev: bool) -> Result<(RunningLoom, RunningLoom), Failure> {
+    let dev_listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let ci_listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let dev_url = format!("http://{}", dev_listener.local_addr()?);
+    let ci_url = format!("http://{}", ci_listener.local_addr()?);
+
+    let dev = start_dev_on(dev_listener, &[ci_url], FAST)?;
+    let ci_upstreams: Vec<String> = ci_polls_dev.then_some(dev_url).into_iter().collect();
+    let ci = start_ci_on(ci_listener, &ci_upstreams, FAST)?;
     Ok((dev, ci))
 }
 
-/// A work item the runner has sent back with its red test green.
-///
-/// It is posted as `returned`, standing in for the work: nothing places a
-/// record in `returned` yet (plan item 15.3), and a queued item stops at
-/// `running`. From `returned` the dev loom's passes take it through the
-/// finish gate to `candidate`.
-fn work_item_envelope(id: &str, produced_at: u64) -> Result<Envelope, serde_json::Error> {
-    let mut item = WorkItem::new(
-        id,
-        "fix",
-        vec!["weave-login".to_string()],
-        vec!["src/".to_string()],
-    );
-    item.state = "returned".to_string();
-    item.green_tests = vec!["weave-login".to_string()];
-    item.changed_files = vec!["src/weave.rs".to_string()];
-
-    Ok(Envelope {
+fn envelope(
+    id: &str,
+    record_type: &str,
+    produced_by: &str,
+    depends_on: &[&str],
+    record: Value,
+) -> Envelope {
+    Envelope {
         id: id.to_string(),
-        envelope_type: "work-item".to_string(),
+        envelope_type: record_type.to_string(),
         schema_version: 1,
-        produced_by: "inbox".to_string(),
-        produced_at,
-        depends_on: Vec::new(),
-        record: serde_json::to_value(item)?,
-    })
+        produced_by: produced_by.to_string(),
+        produced_at: 1_000,
+        depends_on: depends_on.iter().map(|id| (*id).to_string()).collect(),
+        record,
+    }
 }
 
-async fn get_manifest(
-    client: &reqwest::Client,
-    base_url: &str,
-) -> Result<LoomManifest, Box<dyn Error + Send + Sync>> {
+/// A work item as its author sends it: one red test, one allowed path, and
+/// no state.
+fn work_item(id: &str) -> Envelope {
+    envelope(
+        id,
+        "work-item",
+        "inbox",
+        &[],
+        json!({
+            "id": id,
+            "kind": "fix",
+            "red_tests": ["weave-login"],
+            "allowed_paths": ["src/"],
+        }),
+    )
+}
+
+/// What the runner sends back about the work item `id`: the red test green,
+/// one file changed inside the allowed path, and no state.
+fn work_result(id: &str) -> Envelope {
+    envelope(
+        &format!("{id}::result"),
+        "work-result",
+        "runner::weave-e2e",
+        &[id],
+        json!({
+            "green_tests": ["weave-login"],
+            "changed_files": ["src/weave.rs"],
+        }),
+    )
+}
+
+async fn get_manifest(client: &reqwest::Client, base_url: &str) -> Result<LoomManifest, Failure> {
     Ok(client
         .get(format!("{base_url}{MANIFEST_PATH}"))
         .send()
@@ -78,25 +113,21 @@ async fn get_manifest(
         .await?)
 }
 
-async fn post_envelope(
-    client: &reqwest::Client,
-    base_url: &str,
-    envelope: &Envelope,
-) -> TestResult {
+async fn post(client: &reqwest::Client, base_url: &str, envelope: &Envelope) -> TestResult {
     let response = client
         .post(format!("{base_url}{RECORDS_PATH}"))
         .json(envelope)
         .send()
         .await?;
-    assert_eq!(response.status().as_u16(), 201);
+    assert_eq!(response.status().as_u16(), 201, "{}", envelope.id);
     Ok(())
 }
 
-async fn poll_records(
+async fn poll(
     client: &reqwest::Client,
     base_url: &str,
     record_type: &str,
-) -> Result<Vec<Envelope>, Box<dyn Error + Send + Sync>> {
+) -> Result<Vec<Envelope>, Failure> {
     Ok(client
         .get(format!("{base_url}{RECORDS_PATH}/{record_type}?since=0"))
         .send()
@@ -105,120 +136,170 @@ async fn poll_records(
         .await?)
 }
 
-async fn wait_for_records(
+/// Poll until the loom at `base_url` serves an envelope of `record_type`.
+async fn wait_for(
     client: &reqwest::Client,
     base_url: &str,
     record_type: &str,
-) -> Result<Vec<Envelope>, Box<dyn Error + Send + Sync>> {
-    for _ in 0..1_000 {
-        let envelopes = poll_records(client, base_url, record_type).await?;
+) -> Result<Vec<Envelope>, Failure> {
+    for _ in 0..TRIES {
+        let envelopes = poll(client, base_url, record_type).await?;
         if !envelopes.is_empty() {
             return Ok(envelopes);
         }
-        tokio::time::sleep(Duration::from_millis(5)).await;
+        tokio::time::sleep(PAUSE).await;
     }
-
-    Err(std::io::Error::other(format!(
-        "timed out waiting for {record_type} records at {base_url}"
-    ))
-    .into())
+    // Reached only when the loom never serves one, which fails the test.
+    Err(format!("no {record_type} at {base_url}").into())
 }
 
-/// **`LOOM-loop`** / **`LOOM-envelope-poll`.** The full weave, moved only by
-/// the looms' passes: a work item posted to dev becomes a candidate, that
-/// candidate is admitted by CI, and the chain links by envelope dependency.
+/// The one work item the dev loom at `base_url` holds, as it stands now.
+async fn the_work_item(client: &reqwest::Client, base_url: &str) -> Result<WorkItem, Failure> {
+    let held = poll(client, base_url, "work-item").await?;
+    assert_eq!(held.len(), 1, "{held:?}");
+    Ok(serde_json::from_value(held[0].record.clone())?)
+}
+
+/// Poll until the dev loom's one work item is in `state`, and return every
+/// state it was seen in on the way, each once, in the order seen.
+async fn wait_for_state(
+    client: &reqwest::Client,
+    base_url: &str,
+    state: &str,
+) -> Result<Vec<String>, Failure> {
+    let mut seen: Vec<String> = Vec::new();
+    for _ in 0..TRIES {
+        let item = the_work_item(client, base_url).await?;
+        if seen.last() != Some(&item.state) {
+            seen.push(item.state.clone());
+        }
+        if item.state == state {
+            return Ok(seen);
+        }
+        tokio::time::sleep(PAUSE).await;
+    }
+    // Reached only when the item never gets there, which fails the test.
+    Err(format!("the work item never reached {state:?}: it went {seen:?}").into())
+}
+
+/// **`LOOM-weave-cycle`** / **`LOOM-entry`** / **`LOOM-loop`.** The whole
+/// cycle, with both looms each other's upstream and no state written by the
+/// test. A work item posted to the dev loom is claimed and runs. A
+/// `work-result` from the runner about it, with its red test green, places
+/// it in `returned`; the dev loom makes it a candidate; the ci loom polls
+/// the candidate and admits it; the dev loom polls the admission, places the
+/// work item in `admitted`, and takes it to `done`.
 #[tokio::test]
-async fn weave_happy_path_work_item_becomes_admission() -> TestResult {
+async fn looms_weave_cycle_work_item_reaches_done_through_both_looms() -> TestResult {
     let (dev, ci) = start_pair(true).await?;
     let client = reqwest::Client::new();
 
-    // The manifests advertise the dev -> ci edge.
+    // The manifests advertise both edges of the cycle.
     let dev_manifest = get_manifest(&client, dev.base_url()).await?;
-    assert_eq!(dev_manifest.consumes, vec!["work-item".to_string()]);
-    assert_eq!(dev_manifest.produces, vec!["candidate".to_string()]);
-    assert_eq!(dev_manifest.endpoint, dev.base_url());
-
-    let ci_manifest = get_manifest(&client, ci.base_url()).await?;
-    assert_eq!(ci_manifest.consumes, vec!["candidate".to_string()]);
     assert_eq!(
-        ci_manifest.produces,
-        vec!["admission".to_string(), "rejection".to_string()]
+        dev_manifest.consumes,
+        ["work-item", "work-result", "admission", "rejection"]
     );
+    assert_eq!(dev_manifest.produces, ["candidate"]);
+    assert_eq!(dev_manifest.endpoint, dev.base_url());
+    let ci_manifest = get_manifest(&client, ci.base_url()).await?;
+    assert_eq!(ci_manifest.consumes, ["candidate"]);
+    assert_eq!(ci_manifest.produces, ["admission", "rejection"]);
 
-    // POST a work-item to dev.
-    let work_item = work_item_envelope("wi-happy", 1_000)?;
-    post_envelope(&client, dev.base_url(), &work_item).await?;
+    post(&client, dev.base_url(), &work_item("wi-happy")).await?;
+    wait_for_state(&client, dev.base_url(), "running").await?;
 
-    // Poll dev for the candidate it produced.
-    let candidates = wait_for_records(&client, dev.base_url(), "candidate").await?;
-    assert_eq!(candidates.len(), 1);
-    assert_eq!(candidates[0].envelope_type, "candidate");
-    assert_eq!(candidates[0].depends_on, vec![work_item.id.clone()]);
+    post(&client, dev.base_url(), &work_result("wi-happy")).await?;
+    wait_for_state(&client, dev.base_url(), "done").await?;
 
-    let candidate: Candidate = serde_json::from_value(candidates[0].record.clone())?;
-    assert_eq!(candidate.id, "wi-happy");
-    assert!(candidate.checks_green());
+    // One work item, carrying what the runner sent and what the loom had.
+    let item = the_work_item(&client, dev.base_url()).await?;
+    assert_eq!(item.id, "wi-happy");
+    assert_eq!(item.green_tests, ["weave-login"]);
+    assert_eq!(item.changed_files, ["src/weave.rs"]);
+    assert_eq!(item.red_tests, ["weave-login"]);
+    assert_eq!(item.allowed_paths, ["src/"]);
 
-    // POST the candidate to CI. CI also polls dev; the duplicate is
-    // idempotent, so the same candidate ID still yields one admission.
-    post_envelope(&client, ci.base_url(), &candidates[0]).await?;
-
-    // Poll CI for the admission.
-    let admissions = wait_for_records(&client, ci.base_url(), "admission").await?;
-    assert_eq!(admissions.len(), 1);
-    assert_eq!(admissions[0].envelope_type, "admission");
-    assert_eq!(admissions[0].depends_on, vec![candidates[0].id.clone()]);
-
+    // The chain links by envelope dependency, loom to loom.
+    let candidates = poll(&client, dev.base_url(), "candidate").await?;
+    assert_eq!(candidates.len(), 1, "{candidates:?}");
+    assert_eq!(candidates[0].id, "wi-happy::candidate");
+    assert_eq!(candidates[0].depends_on, ["wi-happy"]);
+    assert_eq!(candidates[0].produced_by, dev.manifest().id);
+    let admissions = poll(&client, ci.base_url(), "admission").await?;
+    assert_eq!(admissions.len(), 1, "{admissions:?}");
+    assert_eq!(admissions[0].id, "wi-happy::candidate::admission");
+    assert_eq!(admissions[0].depends_on, ["wi-happy::candidate"]);
+    assert_eq!(admissions[0].produced_by, ci.manifest().id);
     let admitted: Candidate = serde_json::from_value(admissions[0].record.clone())?;
-    assert_eq!(admitted.id, candidate.id);
     assert_eq!(admitted.state, "admitted");
+    assert!(poll(&client, ci.base_url(), "rejection").await?.is_empty());
 
-    // A green candidate produces no rejection.
-    let rejections = poll_records(&client, ci.base_url(), "rejection").await?;
-    assert!(rejections.is_empty());
+    // The work-result and the admission were about the work item: neither
+    // became a record of the dev loom.
+    for record_type in ["work-result", "admission", "rejection"] {
+        let held = poll(&client, dev.base_url(), record_type).await?;
+        assert!(held.is_empty(), "{record_type}: {held:?}");
+    }
+
+    // `done` is where it stays.
+    for _ in 0..10 {
+        tokio::time::sleep(PAUSE).await;
+        assert_eq!(the_work_item(&client, dev.base_url()).await?.state, "done");
+    }
 
     Ok(())
 }
 
-/// **`LOOM-loop`** / **`LOOM-weave-reverify`.** The rejection path: CI
-/// re-verifies in its passes a candidate whose lint check fails and
-/// produces a rejection envelope instead of an admission.
+/// **`LOOM-weave-cycle`** / **`LOOM-weave-reverify`** / **`LOOM-entry`.**
+/// The rejection path. The ci loom re-verifies the candidate it is handed,
+/// whose lint check fails, and produces a rejection. The dev loom polls the
+/// rejection, places the work item in `rejected`, and puts it back in the
+/// queue, where it is claimed and runs again. It is never `done`.
 #[tokio::test]
-async fn weave_rejection_path_lint_failure_produces_rejection() -> TestResult {
-    // No upstream poller here: the candidate CI acts on is the one this test
-    // posts, so a lint failure cannot be overtaken by dev's green copy.
+async fn looms_weave_cycle_rejected_work_item_goes_back_to_the_queue() -> TestResult {
+    // The ci loom does not poll the dev loom here: the candidate it acts on
+    // is the one this test hands it, with the lint check failed.
     let (dev, ci) = start_pair(false).await?;
     let client = reqwest::Client::new();
 
-    let work_item = work_item_envelope("wi-reject", 2_000)?;
-    post_envelope(&client, dev.base_url(), &work_item).await?;
+    post(&client, dev.base_url(), &work_item("wi-reject")).await?;
+    wait_for_state(&client, dev.base_url(), "running").await?;
+    post(&client, dev.base_url(), &work_result("wi-reject")).await?;
 
-    let candidates = wait_for_records(&client, dev.base_url(), "candidate").await?;
+    let candidates = wait_for(&client, dev.base_url(), "candidate").await?;
     assert_eq!(candidates.len(), 1);
+    let first_claim = the_work_item(&client, dev.base_url()).await?;
+    assert_eq!(first_claim.state, "candidate");
 
     let mut candidate: Candidate = serde_json::from_value(candidates[0].record.clone())?;
     assert!(candidate.checks_green());
     candidate.lint_ok = false;
+    let mut failing = candidates[0].clone();
+    failing.record = serde_json::to_value(&candidate)?;
+    post(&client, ci.base_url(), &failing).await?;
 
-    let mut rejected_candidate = candidates[0].clone();
-    rejected_candidate.record = serde_json::to_value(&candidate)?;
-    post_envelope(&client, ci.base_url(), &rejected_candidate).await?;
-
-    let rejections = wait_for_records(&client, ci.base_url(), "rejection").await?;
+    let rejections = wait_for(&client, ci.base_url(), "rejection").await?;
     assert_eq!(rejections.len(), 1);
-    assert_eq!(rejections[0].envelope_type, "rejection");
-    assert_eq!(
-        rejections[0].depends_on,
-        vec![rejected_candidate.id.clone()]
-    );
-
+    assert_eq!(rejections[0].id, "wi-reject::candidate::rejection");
+    assert_eq!(rejections[0].depends_on, ["wi-reject::candidate"]);
     let rejected: Candidate = serde_json::from_value(rejections[0].record.clone())?;
-    assert_eq!(rejected.id, "wi-reject");
     assert_eq!(rejected.state, "rejected");
     assert!(!rejected.lint_ok);
+    assert!(poll(&client, ci.base_url(), "admission").await?.is_empty());
 
-    let admissions = poll_records(&client, ci.base_url(), "admission").await?;
-    assert!(admissions.is_empty());
+    // Back through the queue to a second claim.
+    let seen = wait_for_state(&client, dev.base_url(), "running").await?;
+    assert!(!seen.iter().any(|state| state == "done"), "{seen:?}");
+    let item = the_work_item(&client, dev.base_url()).await?;
+    assert_eq!(item.id, "wi-reject");
+    assert!(
+        item.fence >= first_claim.fence,
+        "the second lease, {}, ends before the first, {}",
+        item.fence,
+        first_claim.fence
+    );
+    assert_eq!(item.red_tests, ["weave-login"]);
 
     Ok(())
 }

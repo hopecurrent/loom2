@@ -1,44 +1,69 @@
-//! The main loop — one pass: poll upstreams, ingest, try each record's
-//! transitions, apply effects.
+//! The main loop — one pass: poll upstreams, place what arrived, try each
+//! record's transitions, apply effects.
 //!
-//! `LOOM-loop`: one pass MUST poll upstreams and, for each record, take the
-//! first transition out of its state whose guard passes, and apply its
-//! effects. `LOOM-effects`: the effects of a winning row MUST be applied in
-//! declaration order, through the adapter. A transition is committed only
-//! when every effect succeeded.
+//! `LOOM-loop`: one pass MUST poll upstreams and place each arrived record;
+//! then, for each record, take the first transition out of its state whose
+//! guard passes, and apply its effects. `LOOM-effects`: the effects of a
+//! winning row MUST be applied in declaration order, through the adapter. A
+//! transition is committed only when every effect succeeded.
+//!
+//! `LOOM-entry`: an arriving record is placed in its entry state, chosen by
+//! the upstream that sent it and its type. The state its sender wrote is not
+//! read. When the loom already holds the record the envelope is about, the
+//! arriving fields are merged over the held record; see
+//! [`RecordSet::placement`].
 //!
 //! A record that enters a state the definition produces a record type on
 //! (`produces(type).on_entering(state)`) has that envelope written by the
 //! pass, through the adapter. No row names an effect for it.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 
 use loom_core::{Envelope, Stateful, Step, Transition, WalkResult, step};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 
-use crate::construct::Produced;
+use crate::construct::{EntryState, Produced};
 use crate::failure::{Action, FailureKind, FailurePolicy};
 
-/// What a pass reads of a loom's definition: its table, and what it produces
-/// on entering which state.
+/// What a pass reads of a loom's definition: its table, where an arriving
+/// record is placed, and what it produces on entering which state.
 pub struct Defined<'a, R, P = ()> {
     /// The transitions the loom allows.
     pub table: &'a [Transition<R, P>],
+    /// The state an arriving record is placed in when no entry of
+    /// `entry_states` says otherwise.
+    pub default_entry_state: &'a str,
+    /// The entry states that are not the default, each for one upstream or
+    /// for one upstream and record type.
+    pub entry_states: &'a [EntryState],
     /// The record types the loom produces, each with the state a record
     /// enters to produce it.
     pub produces_on_entering: &'a [Produced],
 }
 
 impl<'a, R, P> Defined<'a, R, P> {
-    /// A loom that is `table` and produces nothing.
+    /// A loom that is `table`, places every arriving record in
+    /// `default_entry_state`, and produces nothing.
     #[must_use]
-    pub fn table(table: &'a [Transition<R, P>]) -> Self {
+    pub fn new(table: &'a [Transition<R, P>], default_entry_state: &'a str) -> Self {
         Self {
             table,
+            default_entry_state,
+            entry_states: &[],
             produces_on_entering: &[],
         }
+    }
+
+    /// The same loom, placing what arrives as `entry_states` says.
+    #[must_use]
+    pub fn entering(mut self, entry_states: &'a [EntryState]) -> Self {
+        self.entry_states = entry_states;
+        self
     }
 
     /// The same loom, producing what `produces_on_entering` says.
@@ -47,18 +72,114 @@ impl<'a, R, P> Defined<'a, R, P> {
         self.produces_on_entering = produces_on_entering;
         self
     }
+
+    /// **`LOOM-entry`.** The state a record of `record_type` arriving from
+    /// `upstream` is placed in: the entry state for that upstream and type,
+    /// else the one for that upstream whatever the type, else the default.
+    #[must_use]
+    pub fn entry_state(&self, upstream: &str, record_type: &str) -> &'a str {
+        let entry_for = |wanted: Option<&str>| {
+            self.entry_states
+                .iter()
+                .find(|entry| entry.upstream == upstream && entry.record_type.as_deref() == wanted)
+        };
+        entry_for(Some(record_type))
+            .or_else(|| entry_for(None))
+            .map_or(self.default_entry_state, |entry| entry.state.as_str())
+    }
+}
+
+/// The name of the loom that produced `envelope`: its `producedBy` up to the
+/// first `::`, which is where a manifest's `id` puts the loom's name before
+/// the instance.
+fn producer(envelope: &Envelope) -> &str {
+    let produced_by = envelope.produced_by.as_str();
+    produced_by
+        .split_once("::")
+        .map_or(produced_by, |(name, _instance)| name)
+}
+
+/// What tells one delivery of an envelope from another: the same three
+/// values are the same envelope, delivered again.
+fn delivery(envelope: &Envelope) -> (String, String, u64) {
+    (
+        envelope.id.clone(),
+        envelope.produced_by.clone(),
+        envelope.produced_at,
+    )
+}
+
+/// An arriving envelope whose record this loom cannot read: it is not a JSON
+/// object, or, set in its entry state and merged over the record held, it is
+/// not a record of this loom's type.
+///
+/// `FailureKind::Input`: the sender can fix it by sending something else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unreadable {
+    /// The ID of the envelope that could not be read.
+    pub envelope: String,
+    /// Why its record could not be read.
+    pub cause: String,
+}
+
+impl Unreadable {
+    /// The kind this failure reaches.
+    #[must_use]
+    pub fn kind(&self) -> FailureKind {
+        FailureKind::Input
+    }
+}
+
+impl fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "envelope {:?} carries no record this loom can read: {}",
+            self.envelope, self.cause
+        )
+    }
+}
+
+impl std::error::Error for Unreadable {}
+
+/// Where an arriving envelope goes (`LOOM-entry`), worked out and not yet
+/// done: [`RecordSet::place`] does it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Placement<R> {
+    /// This very envelope has been placed before. Placing it again does
+    /// nothing.
+    Seen,
+    /// The envelope is about no record the loom holds: this is a new record,
+    /// in its entry state, to be held under the envelope's ID.
+    New(R),
+    /// The envelope is about a record the loom holds: this is that record
+    /// with the arriving fields merged over it, in its entry state.
+    Held {
+        /// The ID the record is held under.
+        id: String,
+        /// The record as it will stand.
+        record: R,
+    },
 }
 
 /// Every record this loom holds, plus the cursor saying how far upstream has
 /// been polled.
 ///
-/// Keyed by envelope ID, so a record's own type needs no ID accessor.
+/// Keyed by envelope ID, so a record's own type needs no ID accessor. The
+/// set also remembers which envelopes it has placed, and which held record
+/// each envelope it has placed or written is about, so that a later envelope
+/// that depends on one of them finds its way back to the record.
 #[derive(Debug, Clone)]
 pub struct RecordSet<R> {
     /// Records by envelope ID.
     entries: HashMap<String, R>,
-    /// Highest `producedAt` ingested so far — the upstream poll cursor.
+    /// Highest `producedAt` polled so far — the upstream poll cursor.
     cursor: u64,
+    /// The ID of the held record an envelope is about, by the ID of each
+    /// envelope this loom placed over a held record or wrote for one.
+    about: HashMap<String, String>,
+    /// Each envelope placed, so one delivered again is placed once.
+    placed: HashSet<(String, String, u64)>,
 }
 
 impl<R> Default for RecordSet<R> {
@@ -66,6 +187,8 @@ impl<R> Default for RecordSet<R> {
         Self {
             entries: HashMap::new(),
             cursor: 0,
+            about: HashMap::new(),
+            placed: HashSet::new(),
         }
     }
 }
@@ -76,22 +199,12 @@ impl<R> RecordSet<R> {
         Self::default()
     }
 
-    /// Ingest one envelope.
+    /// Hold `record` under `id` as it is, in the state it carries: for a
+    /// record the loom starts with, which did not arrive and so is not
+    /// placed. The cursor does not move.
     ///
-    /// Duplicate IDs are idempotent: the first record wins, and the later
-    /// envelope is ignored. The cursor advances to `produced_at`.
-    pub fn ingest(&mut self, envelope: Envelope<R>) {
-        self.cursor = self.cursor.max(envelope.produced_at);
-        self.entries.entry(envelope.id).or_insert(envelope.record);
-    }
-
-    /// Hold `record` under `id`, for a record that was handed to this loom
-    /// and not polled from an upstream: the cursor does not move, so a
-    /// submitted record cannot make a poll skip what an upstream produced
-    /// before it.
-    ///
-    /// Duplicate IDs are idempotent, as in [`RecordSet::ingest`]: the first
-    /// record wins. Returns whether the record was taken.
+    /// Duplicate IDs are idempotent: the first record wins. Returns whether
+    /// the record was taken.
     pub fn insert(&mut self, id: String, record: R) -> bool {
         match self.entries.entry(id) {
             Entry::Vacant(free) => {
@@ -102,18 +215,138 @@ impl<R> RecordSet<R> {
         }
     }
 
+    /// The ID of the held record `envelope` is about, when there is one: the
+    /// record held under the envelope's own ID, else the first of its
+    /// `dependsOn` that is a held record's ID, or the ID of an envelope this
+    /// loom placed over a held record or wrote for one.
+    ///
+    /// That last step is how a chain is followed back: a work item's
+    /// `<id>::candidate` was written for the work item, so an admission that
+    /// depends on `<id>::candidate` is about the work item.
+    #[must_use]
+    pub fn about(&self, envelope: &Envelope) -> Option<&str> {
+        let held = |id: &String| self.entries.get_key_value(id).map(|(id, _)| id.as_str());
+        held(&envelope.id).or_else(|| {
+            envelope
+                .depends_on
+                .iter()
+                .find_map(|id| held(id).or_else(|| self.about.get(id).map(String::as_str)))
+        })
+    }
+
+    /// **`LOOM-entry`.** Where `envelope` goes, arriving from `upstream`.
+    ///
+    /// The entry state is `loom`'s for the upstream and the envelope's type.
+    /// `upstream` is the name of the loom the envelope was polled from. An
+    /// envelope that was handed in has none, and then the name is read from
+    /// the envelope's `producedBy`, up to the first `::`. Nothing checks
+    /// that a sender is who its envelope says: authenticating senders is not
+    /// this function's part.
+    ///
+    /// - The same envelope again — the same `id`, `producedBy` and
+    ///   `producedAt` as one placed before — is [`Placement::Seen`].
+    /// - An envelope about a held record ([`RecordSet::about`]) is
+    ///   [`Placement::Held`]: the arriving record's fields are merged over
+    ///   the held record's, so a field the arriving record does not carry
+    ///   keeps the loom's value, and the state becomes the entry state.
+    /// - Any other envelope is [`Placement::New`]: its record, in the entry
+    ///   state.
+    ///
+    /// The state the sender wrote in the record is never read.
+    ///
+    /// # Errors
+    ///
+    /// [`Unreadable`] when the arriving record is not a JSON object, or is
+    /// not, once merged and set in its entry state, a record of type `R`.
+    pub fn placement<P>(
+        &self,
+        loom: &Defined<'_, R, P>,
+        upstream: Option<&str>,
+        envelope: &Envelope,
+    ) -> Result<Placement<R>, Unreadable>
+    where
+        R: Stateful + Serialize + DeserializeOwned,
+    {
+        if self.placed.contains(&delivery(envelope)) {
+            return Ok(Placement::Seen);
+        }
+        let unreadable = |cause: String| Unreadable {
+            envelope: envelope.id.clone(),
+            cause,
+        };
+        let Value::Object(arriving) = &envelope.record else {
+            return Err(unreadable("the record is not an object".to_string()));
+        };
+
+        let upstream = upstream.unwrap_or_else(|| producer(envelope));
+        let state = loom.entry_state(upstream, &envelope.envelope_type);
+        let held = self.about(envelope);
+
+        // The held record's fields, then the arriving ones over them. A new
+        // record starts from nothing.
+        let mut fields = held
+            .and_then(|id| self.entries.get(id))
+            .and_then(|record| serde_json::to_value(record).ok())
+            .and_then(|record| match record {
+                Value::Object(fields) => Some(fields),
+                _ => None,
+            })
+            .unwrap_or_default();
+        fields.extend(arriving.clone());
+        // The sender's state is overwritten before the record is read, so a
+        // record sent with none is still a record, and set again after, for
+        // a record type that keeps its state under another name.
+        fields.insert("state".to_string(), Value::String(state.to_string()));
+        let mut record: R = serde_json::from_value(Value::Object(fields))
+            .map_err(|error| unreadable(error.to_string()))?;
+        record.set_state(state.to_string());
+
+        Ok(match held {
+            Some(id) => Placement::Held {
+                id: id.to_string(),
+                record,
+            },
+            None => Placement::New(record),
+        })
+    }
+
+    /// **`LOOM-entry`.** Do what `placement` says for `envelope`, the
+    /// envelope it was worked out for on this set. The cursor does not move.
+    ///
+    /// Returns whether a record was placed: `false` for an envelope seen
+    /// before.
+    pub fn place(&mut self, envelope: &Envelope, placement: Placement<R>) -> bool {
+        match placement {
+            Placement::Seen => return false,
+            Placement::New(record) => {
+                self.entries.insert(envelope.id.clone(), record);
+            }
+            Placement::Held { id, record } => {
+                if id != envelope.id {
+                    self.about.insert(envelope.id.clone(), id.clone());
+                }
+                self.entries.insert(id, record);
+            }
+        }
+        self.placed.insert(delivery(envelope));
+        true
+    }
+
     /// Take in every record of `passed`, a copy of this set that a pass has
     /// worked on: each record of the copy replaces the one held under its
-    /// ID, and the cursor goes as far as the copy's.
+    /// ID, the cursor goes as far as the copy's, and what the copy remembers
+    /// of the envelopes it placed and wrote is remembered here.
     ///
     /// A record this set took while the pass ran is not in the copy, and
     /// stays as it is.
     pub fn absorb(&mut self, passed: Self) {
         self.cursor = self.cursor.max(passed.cursor);
         self.entries.extend(passed.entries);
+        self.about.extend(passed.about);
+        self.placed.extend(passed.placed);
     }
 
-    /// The highest `producedAt` ingested so far. Poll upstreams from here.
+    /// The highest `producedAt` polled so far. Poll upstreams from here.
     pub fn cursor(&self) -> u64 {
         self.cursor
     }
@@ -199,6 +432,15 @@ pub trait Upstream<R> {
         &self,
         since: u64,
     ) -> impl Future<Output = Result<Vec<Envelope<R>>, UpstreamError>> + Send;
+
+    /// The upstream loom's name, as its manifest gives it, when it is known.
+    ///
+    /// It chooses the entry state of what the upstream sends (`LOOM-entry`).
+    /// An upstream with no name known has its envelopes placed by the name
+    /// in their `producedBy`.
+    fn name(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The reason an effect could not be applied, or an envelope not written.
@@ -314,8 +556,10 @@ const fn carries_on(action: Action) -> bool {
 
 /// Run one pass of the main loop.
 ///
-/// In order: poll every upstream from the record set's cursor and ingest what
-/// arrives, ingesting nothing from an upstream whose poll fails; then, for
+/// In order: poll every upstream from the record set's cursor and place each
+/// envelope that arrives in its entry state (`LOOM-entry`,
+/// [`RecordSet::placement`]), placing nothing from an upstream whose poll
+/// fails; then, for
 /// each record in ID order, ask [`step`] for the first transition out of the
 /// record's state whose guard passes at `now`, apply that row's effects in
 /// declaration order to a copy of the record, set the copy's state, have the
@@ -341,7 +585,7 @@ const fn carries_on(action: Action) -> bool {
 /// could not be polled, an effect that did not happen — goes to `policy` with
 /// its kind and message, and the pass does what the answer says:
 ///
-/// - [`Action::Retry`]: the pass carries on. Nothing was ingested or
+/// - [`Action::Retry`]: the pass carries on. Nothing was placed or
 ///   committed for the step that failed, so the next pass takes it again.
 /// - any other action: the pass stops here. A pass stopped at an upstream
 ///   tries no record and yields no result; a pass stopped at an effect does
@@ -364,19 +608,27 @@ pub async fn run_once<R, P, U, A, F>(
     now: u64,
 ) -> Vec<WalkResult>
 where
-    R: Stateful + Clone,
-    U: Upstream<R>,
+    R: Stateful + Clone + Serialize + DeserializeOwned,
+    U: Upstream<Value>,
     A: EffectAdapter<R, P>,
     F: FailurePolicy,
 {
-    // Poll upstreams. Ingestion is idempotent by ID, so a re-poll is harmless.
-    // An upstream that fails gives nothing, and the cursor stays where it was;
-    // the policy says whether the pass carries on without it.
+    // Poll upstreams and place what arrives. The same envelope is placed
+    // once, so a re-poll is harmless. An upstream that fails gives nothing,
+    // and the cursor stays where it was; the policy says whether the pass
+    // carries on without it.
     for upstream in upstreams {
         match upstream.poll(records.cursor()).await {
             Ok(envelopes) => {
+                let name = upstream.name();
                 for envelope in envelopes {
-                    records.ingest(envelope);
+                    records.cursor = records.cursor.max(envelope.produced_at);
+                    // A record this loom cannot read is left out, and does
+                    // not cost the pass the rest of the poll: a loom
+                    // re-verifies what it receives (`LOOM-weave-reverify`).
+                    if let Ok(placement) = records.placement(loom, name.as_deref(), &envelope) {
+                        records.place(&envelope, placement);
+                    }
                 }
             }
             Err(error) => {
@@ -387,8 +639,8 @@ where
         }
     }
 
-    // The records as they stand after ingestion, in ID order so a pass is
-    // the same pass every time it is run.
+    // The records as they stand once what arrived is placed, in ID order so
+    // a pass is the same pass every time it is run.
     let mut ids: Vec<String> = records.iter().map(|(id, _)| id.to_string()).collect();
     ids.sort_unstable();
 
@@ -431,9 +683,16 @@ where
                 let written = adapter
                     .produce(&produced.record_type, &record_id, &entered, params, now)
                     .await;
-                if let Err(error) = written {
-                    failed = Some(error);
-                    break;
+                match written {
+                    // What depends on the envelope written is about this
+                    // record.
+                    Ok(envelope_id) => {
+                        records.about.insert(envelope_id, record_id.clone());
+                    }
+                    Err(error) => {
+                        failed = Some(error);
+                        break;
+                    }
                 }
             }
         }
@@ -467,7 +726,7 @@ mod tests {
     }
 
     /// A record that carries a state, as every loom record does.
-    #[derive(Debug, Clone)]
+    #[derive(Debug, Clone, Serialize, serde::Deserialize)]
     struct WorkItem {
         state: String,
     }
@@ -484,13 +743,13 @@ mod tests {
 
     /// An upstream holding a fixed batch of envelopes.
     struct FakeUpstream {
-        envelopes: Vec<Envelope<WorkItem>>,
+        envelopes: Vec<Envelope>,
         /// When set, every poll fails.
         down: bool,
     }
 
     impl FakeUpstream {
-        fn holding(envelopes: Vec<Envelope<WorkItem>>) -> Self {
+        fn holding(envelopes: Vec<Envelope>) -> Self {
             Self {
                 envelopes,
                 down: false,
@@ -498,8 +757,8 @@ mod tests {
         }
     }
 
-    impl Upstream<WorkItem> for FakeUpstream {
-        async fn poll(&self, since: u64) -> Result<Vec<Envelope<WorkItem>>, UpstreamError> {
+    impl Upstream<Value> for FakeUpstream {
+        async fn poll(&self, since: u64) -> Result<Vec<Envelope>, UpstreamError> {
             if self.down {
                 return Err(UpstreamError::Timeout {
                     endpoint: "http://upstream.test".to_string(),
@@ -685,7 +944,9 @@ mod tests {
         ]
     }
 
-    fn envelope(id: &str, produced_at: u64, state: &str) -> Envelope<WorkItem> {
+    /// A work-item envelope from `inbox`. The `state` is what the sender
+    /// wrote, which a loom does not read.
+    fn envelope(id: &str, produced_at: u64, state: &str) -> Envelope {
         Envelope {
             id: id.to_string(),
             envelope_type: "work-item".to_string(),
@@ -693,9 +954,7 @@ mod tests {
             produced_by: "inbox".to_string(),
             produced_at,
             depends_on: Vec::new(),
-            record: WorkItem {
-                state: state.to_string(),
-            },
+            record: serde_json::json!({ "state": state }),
         }
     }
 
@@ -715,8 +974,8 @@ mod tests {
     // its effects.
     // -----------------------------------------------------------------------
 
-    /// **`LOOM-loop`.** One pass polls the upstream, ingests the envelope, and
-    /// leaves the record in the target state of the table row.
+    /// **`LOOM-loop`.** One pass polls the upstream, places the record that
+    /// arrived, and leaves it in the target state of the table row.
     #[tokio::test]
     async fn looms_loop_one_pass_moves_queued_to_leased() {
         let table = claim_table();
@@ -725,7 +984,7 @@ mod tests {
         let mut adapter = Recorder::default();
 
         let results = run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -745,7 +1004,7 @@ mod tests {
         assert_eq!(records.get("w1").map(Stateful::state), Some("leased"));
     }
 
-    /// **`LOOM-loop`.** A record ingested in a pass is tried in that same
+    /// **`LOOM-loop`.** A record placed in a pass is tried in that same
     /// pass, and takes one transition only: the row from its new state waits
     /// for the next pass, so a pass always ends.
     #[tokio::test]
@@ -756,7 +1015,7 @@ mod tests {
         let mut adapter = Recorder::default();
 
         let first = run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -770,7 +1029,7 @@ mod tests {
         assert_eq!(records.get("w1").map(Stateful::state), Some("leased"));
 
         run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -803,7 +1062,7 @@ mod tests {
         let mut adapter = Recorder::default();
 
         let results = run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -826,7 +1085,8 @@ mod tests {
 
     /// **`LOOM-loop`.** A record with no row from its state stays where it
     /// is: the pass yields no result for it, applies no effect, and asks the
-    /// policy nothing, because staying is not an error.
+    /// policy nothing, because staying is not an error. Here the loom places
+    /// what arrives in `leased`, which the table has no row from.
     #[tokio::test]
     async fn looms_loop_record_with_no_row_from_its_state_stays() {
         let table = claim_table();
@@ -836,7 +1096,7 @@ mod tests {
         let mut policy = Asked::answering(Action::AbortPass, Action::AbortPass);
 
         let results = run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "leased"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -872,7 +1132,7 @@ mod tests {
 
         for now in [100, 200, 300] {
             let results = run_once(
-                &Defined::table(&table),
+                &Defined::new(&table, "leased"),
                 &mut records,
                 &upstreams,
                 &mut adapter,
@@ -888,7 +1148,7 @@ mod tests {
         assert_eq!(records.get("w1").map(Stateful::state), Some("leased"));
 
         run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "leased"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -931,7 +1191,7 @@ mod tests {
         let mut policy = Asked::answering(Action::AbortPass, Action::AbortPass);
 
         let results = run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -961,7 +1221,7 @@ mod tests {
     }
 
     /// **`LOOM-loop`.** A second pass polls from the cursor and does not
-    /// re-ingest what it already holds.
+    /// place again what it already holds.
     #[tokio::test]
     async fn looms_loop_second_pass_polls_from_the_cursor() {
         let table = claim_table();
@@ -970,7 +1230,7 @@ mod tests {
         let mut adapter = Recorder::default();
 
         run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -983,7 +1243,7 @@ mod tests {
 
         // A second pass sees the world as it now stands, not as it arrived.
         run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -998,10 +1258,10 @@ mod tests {
     }
 
     /// **`LOOM-loop`.** An upstream whose poll fails gives the pass nothing:
-    /// no record is ingested from it and the cursor stays where it was, while
-    /// a healthy upstream beside it is still ingested.
+    /// no record is placed from it and the cursor stays where it was, while
+    /// what a healthy upstream beside it sends is still placed.
     #[tokio::test]
-    async fn looms_loop_failed_upstream_ingests_nothing_and_keeps_the_cursor() {
+    async fn looms_loop_failed_upstream_places_nothing_and_keeps_the_cursor() {
         let table = claim_table();
         let mut records = RecordSet::new();
         let mut adapter = Recorder::default();
@@ -1011,7 +1271,7 @@ mod tests {
             down: true,
         }];
         run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &down,
             &mut adapter,
@@ -1032,7 +1292,7 @@ mod tests {
             FakeUpstream::holding(vec![envelope("w2", 20, "queued")]),
         ];
         run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &mixed,
             &mut adapter,
@@ -1075,7 +1335,7 @@ mod tests {
         let mut adapter = Recorder::default();
 
         let results = run_once(
-            &Defined::table(&table).producing(&produces),
+            &Defined::new(&table, "queued").producing(&produces),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -1120,7 +1380,7 @@ mod tests {
         let mut policy = Asked::answering(Action::Retry, Action::AbortPass);
 
         let results = run_once(
-            &Defined::table(&table).producing(&produces),
+            &Defined::new(&table, "queued").producing(&produces),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -1157,7 +1417,7 @@ mod tests {
         let mut adapter = FailsOn::new("notify_worker");
 
         let results = run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -1194,7 +1454,7 @@ mod tests {
         let mut adapter = FailsOn::new("notify_worker");
 
         let results = run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -1230,7 +1490,7 @@ mod tests {
         let mut policy = Asked::answering(Action::Retry, Action::AbortPass);
 
         run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -1271,7 +1531,7 @@ mod tests {
         let mut policy = Asked::answering(Action::AbortPass, Action::AbortPass);
 
         run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -1300,7 +1560,7 @@ mod tests {
         let mut policy = Asked::answering(Action::AbortPass, Action::AbortPass);
 
         let results = run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,
@@ -1323,15 +1583,18 @@ mod tests {
     async fn looms_failure_kinds_retry_on_effect_failure_carries_on_with_the_pass() {
         let table = two_row_table();
         let mut records = RecordSet::new();
-        let upstreams = vec![FakeUpstream::holding(vec![
-            envelope("w1", 10, "queued"),
-            envelope("w2", 20, "leased"),
-        ])];
+        records.insert(
+            "w2".to_string(),
+            WorkItem {
+                state: "leased".to_string(),
+            },
+        );
+        let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
         let mut adapter = FailsOn::new("notify_worker");
         let mut policy = Asked::answering(Action::Retry, Action::Retry);
 
         let results = run_once(
-            &Defined::table(&table),
+            &Defined::new(&table, "queued"),
             &mut records,
             &upstreams,
             &mut adapter,

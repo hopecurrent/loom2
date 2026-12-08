@@ -242,7 +242,7 @@ naming a commit, first from one machine (15.9), then with that machine off
 |---|---|---|---|---|
 | 15.1 | **decided:** what does the work is another loom. [Decision 0004](../design/decisions/0004-what-does-the-work-is-another-loom.md). Settles 13.4 | L | done | — |
 | 15.2 | **decided:** a weave may have a cycle. [Decision 0005](../design/decisions/0005-a-weave-may-have-a-cycle.md) | L | done | — |
-| [15.3](../design/work/15.3-entry-states.md) | an arriving record is placed in its entry state, chosen by upstream and type, and replaces the record held under the same identity | S | — | 14.4 |
+| [15.3](../design/work/15.3-entry-states.md) | an arriving record is placed in its entry state, chosen by upstream and type, and replaces the record held under the same identity | S | done | 14.4 |
 | [15.4](../design/work/15.4-several-upstreams.md) | one cursor per upstream; identity is id plus `producedBy`; one upstream failing does not stop the rest | S | — | 15.3 |
 | [15.5](../design/work/15.5-private-upstreams.md) | a type may be private: absent from the manifest and from the public surface | XS | — | 15.4, 14.5 |
 | [15.6](../design/work/15.6-running-times-out.md) | `running --timeout--> lost`: a worker that dies mid-run no longer strands its work item | XXS | done | 14.2 |

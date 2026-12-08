@@ -20,6 +20,7 @@ use loom_server::domains::dev::WorkItem;
 use loom_server::http::RECORDS_PATH;
 use loom_server::weave::{LoomConfig, RunningLoom, start_ci_at, start_dev_at};
 use serde::Serialize;
+use serde_json::json;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -210,15 +211,18 @@ async fn looms_http_submit_answers_while_the_candidate_is_still_queued() -> Test
 /// loom alone comes out of the ci loom as an admission that depends on the
 /// dev loom's candidate. Nothing hands the ci loom a candidate.
 ///
-/// The work item is posted as `returned`, standing in for the work: nothing
-/// places a record there yet (plan item 15.3).
+/// **`LOOM-entry`.** The work is stood in for by what a runner would send
+/// back: a `work-result` about the work item, which the dev loom places in
+/// `returned`.
 #[tokio::test]
 async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds() -> TestResult {
     let dev = start_dev_at(("127.0.0.1", 0), &[], FAST).await?;
     let loom = ci(&[dev.base_url().to_string()], FAST).await?;
     let client = reqwest::Client::new();
-    let mut item = WorkItem::new("wi-polled", "fix", Vec::new(), Vec::new());
-    item.state = "returned".to_string();
+    let item = WorkItem::new("wi-polled", "fix", Vec::new(), Vec::new());
+    let mut result = envelope("wi-polled::result", "work-result", json!({}));
+    result.produced_by = "runner::e2e".to_string();
+    result.depends_on = vec!["wi-polled".to_string()];
 
     post(
         &client,
@@ -226,6 +230,7 @@ async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds
         &envelope("wi-polled", "work-item", item),
     )
     .await?;
+    post(&client, dev.base_url(), &result).await?;
     let admissions = await_outcome(&client, loom.base_url(), ADMISSION).await?;
 
     assert_eq!(admissions.len(), 1);

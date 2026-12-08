@@ -658,7 +658,7 @@ fn looms_construct_definition_faults_are_construction_failures() {
         ),
         (
             ConstructionError::UnknownEntryState { state: state() },
-            "entry state \"leased\" is not a state the definition mentions",
+            "entry state \"leased\" is not a state the loom has",
         ),
     ];
 
@@ -669,15 +669,19 @@ fn looms_construct_definition_faults_are_construction_failures() {
 }
 
 /// **`LOOM-construct`.** The manifest is derived from the definition: the
-/// dev loom consumes `work-item` and produces `candidate`, under the
-/// definition's name. A type produced on entering two states is named once.
+/// dev loom consumes work items and what comes back about them, and produces
+/// `candidate`, under the definition's name. A type produced on entering two
+/// states is named once.
 #[test]
 fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
     let manifest = parts::<WorkItem>(dev::definition())?.manifest;
 
     assert_eq!(manifest.name, "dev");
     assert_eq!(manifest.id, "dev");
-    assert_eq!(manifest.consumes, ["work-item"]);
+    assert_eq!(
+        manifest.consumes,
+        ["work-item", "work-result", "admission", "rejection"]
+    );
     assert_eq!(manifest.produces, ["candidate"]);
 
     let twice = Loom::define("twice")

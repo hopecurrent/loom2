@@ -49,7 +49,7 @@ async fn dev_manifest_names_loom_and_gate() -> TestResult {
     let loom = start_dev().await?;
 
     let manifest = manifest_of(&loom).await?;
-    assert_manifest_is_true(&manifest, "dev-loom");
+    assert_manifest_is_true(&manifest, "dev");
     assert_eq!(manifest.endpoint, loom.base_url());
 
     Ok(())
@@ -62,7 +62,7 @@ async fn ci_manifest_names_loom_and_gate() -> TestResult {
     let loom = start_ci(None).await?;
 
     let manifest = manifest_of(&loom).await?;
-    assert_manifest_is_true(&manifest, "ci-loom");
+    assert_manifest_is_true(&manifest, "ci");
     assert_eq!(manifest.endpoint, loom.base_url());
 
     Ok(())
