@@ -12,5 +12,8 @@ cargo fmt --all --check
 echo "== clippy, with the workspace's denied lints"
 cargo clippy --workspace --all-targets -- -D warnings
 
+echo "== loom-core builds for WebAssembly"
+cargo check -p loom-core --target wasm32-unknown-unknown
+
 echo "== tests and coverage"
 cargo llvm-cov --workspace --fail-under-lines "${COVERAGE_FLOOR:-93}" --summary-only
