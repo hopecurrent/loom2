@@ -204,9 +204,9 @@ section ends when this repository's required status is a loom's answer, and
 | [13.2](../design/work/13.2-engine-builds-for-wasm.md) | the engine builds for WebAssembly: `run_once`, `RecordSet`, the two traits, the error types and `FailurePolicy` move to a crate with no tokio, axum, clap or reqwest. `loom-server` re-exports them | S | done | 4.5 |
 | 13.3 | **decided:** a loom on a Worker is one Durable Object. [Decision 0002](../design/decisions/0002-a-loom-on-a-worker-is-one-durable-object.md) | L | done | — |
 | 13.4 | **decided:** what does the work is another loom. [Decision 0004](../design/decisions/0004-what-does-the-work-is-another-loom.md) | L | done | — |
-| [13.5](../design/work/13.5-worker-host.md) | `crates/worker`: a loom's HTTP surface in a Durable Object, built with `workers-rs` | S | — | 13.2 |
-| [13.6](../design/work/13.6-store-on-durable-object-sqlite.md) | a store over Durable Object SQLite | S | — | 13.5, 12.9 |
-| [13.7](../design/work/13.7-pass-on-the-alarm.md) | the loop pass runs on the object's alarm; a POST sets it; an idle loom sets none | S | — | 13.5, 16.6 |
+| [13.5](../design/work/13.5-worker-host.md) | `crates/worker`: a loom's HTTP surface in a Durable Object, built with `workers-rs` | S | done | 13.2 |
+| [13.6](../design/work/13.6-store-on-durable-object-sqlite.md) | a store over Durable Object SQLite | S | done | 13.5, 12.9 |
+| [13.7](../design/work/13.7-pass-on-the-alarm.md) | the loop pass runs on the object's alarm; a POST sets it; an idle loom sets none | S | done | 13.5, 16.6 |
 | [13.8](../design/work/13.8-first-deployed-loom.md) | the first deployed loom: post a work item to it, poll it, see it move | XS | — | 13.6, 13.7 |
 
 ## 14. A loom is its definition (twelve items)
