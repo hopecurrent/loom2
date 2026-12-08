@@ -6,7 +6,7 @@
 //! transition and evaluates no guard: every one of those is the engine's
 //! `step`.
 //!
-//! The host calls `step` three times and no other:
+//! The host calls `step` four times and no other:
 //!
 //! - **A record arrives.** `POST /records` calls `step` with the envelope,
 //!   at the time now, and answers with the step's answer: accepted, the
@@ -22,6 +22,15 @@
 //!   needs looking at, or none. The host sleeps until the time the last
 //!   step answered and calls `step` with nothing. With no wake time it does
 //!   not call at all: a loom with nothing to do and no upstream is idle.
+//! - **A command answers.** A step returns each effect a way out names as a
+//!   produced envelope typed by the effect's name (decision 0013). When the
+//!   host was given a command for that name ([`HostConfig::commands`]) it
+//!   runs it, off to one side, so no request and no step waits for it, and
+//!   calls `step` with what the command answered: see [`crate::command`].
+//!   While a command is running for an effect envelope, the same envelope
+//!   produced again does not start a second. A command still running when
+//!   the host stops is killed and is not run again when the host starts:
+//!   the definition's timeout is the record's way out.
 //!
 //! A posted envelope names no upstream, so its entry state is chosen by the
 //! name in its `producedBy`. Nothing checks that a sender is who it says it
@@ -30,11 +39,14 @@
 //! A record a loom holds is served under the type it arrived as, as it
 //! stands now, with the state the last step left it in and, as `entered_at`,
 //! when it entered that state; what the loom produced is served under the
-//! type produced.
+//! type produced. An envelope whose type is one of the loom's effects is an
+//! instruction to its host, not a record for a loom downstream: it is kept
+//! in the store, where an answer to it finds its record, and is not served.
 //!
 //! Two looms may be each other's upstream (`LOOM-weave-cycle`): each polls
 //! the other for what it consumes.
 
+use std::collections::HashSet;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -52,6 +64,7 @@ use tokio::{
 };
 
 use crate::{
+    command::{self, Commands},
     construct::{ConstructionError, Loom, LoomParts},
     failure::StoreError,
     http::{self, EnvelopeView, Records, SubmitError, unix_ms},
@@ -66,19 +79,26 @@ pub const DEFAULT_POLL: Duration = Duration::from_secs(1);
 const RETRY_MS: u64 = 1_000;
 
 /// What a host is told when it starts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostConfig {
     /// How long the host waits between two polls of each upstream. The
     /// first is one such wait after the loom starts. It paces nothing else:
     /// a record that arrives, or one whose wake time passes, is stepped
     /// then.
     pub poll: Duration,
+    /// The command that carries out each effect the host is to carry out.
+    /// The loom's adapters are these: an effect a way out names and no
+    /// command is given for is a loom that does not start.
+    pub commands: Commands,
 }
 
 impl Default for HostConfig {
-    /// A poll every [`DEFAULT_POLL`].
+    /// A poll every [`DEFAULT_POLL`], and no command.
     fn default() -> Self {
-        Self { poll: DEFAULT_POLL }
+        Self {
+            poll: DEFAULT_POLL,
+            commands: Commands::none(),
+        }
     }
 }
 
@@ -207,15 +227,22 @@ struct Hosted<R, S> {
     /// until it.
     wake: watch::Sender<Option<u64>>,
     steps: AtomicU64,
+    /// The command for each effect the host carries out.
+    commands: Commands,
+    /// The ID of each effect envelope a command is running for.
+    running: Mutex<HashSet<String>>,
+    /// Told to stop when the loom is: a command still running is killed.
+    stopped: watch::Receiver<()>,
 }
 
 impl<R, S> Hosted<R, S>
 where
-    R: Stateful + Serialize + DeserializeOwned,
-    S: Store<R>,
+    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
+    S: Store<R> + Send + 'static,
 {
     /// Call `step` with `arrivals` at the time now, keep the wake time it
-    /// answers, and return its answer for each arrival.
+    /// answers, start the command for each effect it produced, and return
+    /// its answer for each arrival.
     ///
     /// This is the only place the host calls `step`.
     ///
@@ -223,14 +250,20 @@ where
     ///
     /// The store's error, as words, when the step could not keep what it
     /// did. The host then calls again in a second.
-    fn step(&self, arrivals: &[Arrival]) -> Result<Vec<Answer>, String> {
-        // A poisoned lock is taken anyway: a step changes the store only
-        // through the store, which keeps itself whole.
-        let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        self.steps.fetch_add(1, Ordering::Relaxed);
-        match engine.step(arrivals, unix_ms()) {
+    fn step(self: &Arc<Self>, arrivals: &[Arrival]) -> Result<Vec<Answer>, String> {
+        let stepped = {
+            // A poisoned lock is taken anyway: a step changes the store only
+            // through the store, which keeps itself whole.
+            let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
+            self.steps.fetch_add(1, Ordering::Relaxed);
+            engine.step(arrivals, unix_ms())
+        };
+        match stepped {
             Ok(stepped) => {
                 self.wake.send_replace(stepped.wake);
+                for produced in stepped.produced {
+                    self.carry_out(produced);
+                }
                 Ok(stepped.answers)
             }
             Err(error) => {
@@ -240,16 +273,55 @@ where
             }
         }
     }
+
+    /// When `produced` is an effect the host has a command for, run the
+    /// command off to one side and call `step` with what it answered
+    /// (`LOOM-effects`). Any other envelope is left for whoever polls.
+    ///
+    /// One command runs for an effect envelope at a time: the same envelope
+    /// produced again while its command runs starts nothing, and the answer
+    /// that comes is the answer to both. An answer the store could not keep
+    /// is lost, and the record's timeout is its way out.
+    fn carry_out(self: &Arc<Self>, produced: Envelope) {
+        let Some(command) = self.commands.of(&produced.envelope_type) else {
+            return;
+        };
+        let command = command.to_string();
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        if !running.insert(produced.id.clone()) {
+            return;
+        }
+        drop(running);
+
+        let hosted = Arc::clone(self);
+        let mut stopped = self.stopped.clone();
+        tokio::spawn(async move {
+            let answered = tokio::select! {
+                answer = command::carry_out(&command, &produced) => Some(answer),
+                _ = stopped.changed() => None,
+            };
+            hosted
+                .running
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&produced.id);
+            if let Some(answer) = answered {
+                let _ = hosted.step(&[Arrival::polled(answer, command::SENDER)]);
+            }
+        });
+    }
 }
 
 impl<R, S> Records for Arc<Hosted<R, S>>
 where
-    R: Stateful + Serialize + DeserializeOwned + Send + Sync,
-    S: Served<R> + Send,
+    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
+    S: Served<R> + Send + 'static,
 {
     fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError> {
         let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
         let store = engine.store();
+        // An effect is an instruction to this host, not a record served.
+        let effects = engine.loom().effects();
 
         let consumed = store
             .held()
@@ -262,7 +334,9 @@ where
             .produced()
             .iter()
             .filter(|envelope| {
-                envelope.envelope_type == record_type && envelope.produced_at > since
+                envelope.envelope_type == record_type
+                    && envelope.produced_at > since
+                    && !effects.contains(&envelope.envelope_type)
             })
             .cloned();
         Ok(consumed.chain(produced).collect())
@@ -362,10 +436,10 @@ struct Polled {
 /// An upstream that could not be asked gives nothing and keeps its cursor,
 /// so the next poll asks again from the same point. So does every upstream
 /// when the step could not keep what arrived.
-async fn poll_and_step<R, S>(hosted: &Hosted<R, S>, upstreams: &mut [Polled])
+async fn poll_and_step<R, S>(hosted: &Arc<Hosted<R, S>>, upstreams: &mut [Polled])
 where
-    R: Stateful + Serialize + DeserializeOwned,
-    S: Store<R>,
+    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
+    S: Store<R> + Send + 'static,
 {
     let mut arrivals = Vec::new();
     let mut cursors = Vec::with_capacity(upstreams.len());
@@ -434,8 +508,9 @@ where
 /// This is the one way a loom is started, whatever its definition. The
 /// parts are a definition's, with whatever payloads and gate words its
 /// author gave them. Where the loom runs is filled in here: the manifest's
-/// `id` is the loom's name and the address, its `endpoint` the address, and
-/// the loom's upstreams are `upstreams`.
+/// `id` is the loom's name and the address, its `endpoint` the address, the
+/// loom's upstreams are `upstreams`, and the effects it can name are the
+/// ones `config` gives a command for, beside any the parts already declare.
 ///
 /// A store that already holds records is carried on with: what is due is
 /// stepped at once.
@@ -462,6 +537,8 @@ where
     parts.manifest.id = format!("{}::{base_url}", parts.manifest.name);
     parts.manifest.endpoint = base_url;
     parts.upstreams = upstreams.to_vec();
+    let effects = config.commands.effects().map(str::to_string);
+    parts.effects.extend(effects);
     let loom = Loom::new(parts).map_err(|errors| refused(&errors))?;
 
     let manifest = loom.manifest().clone();
@@ -476,12 +553,15 @@ where
     let due = store
         .next_wake()
         .map_err(|error| std::io::Error::other(error.to_string()))?;
+    let (stop, _) = watch::channel(());
     let hosted = Arc::new(Hosted {
         engine: Mutex::new(Engine::new(loom, store)),
         wake: watch::Sender::new(due),
         steps: AtomicU64::new(0),
+        commands: config.commands,
+        running: Mutex::new(HashSet::new()),
+        stopped: stop.subscribe(),
     });
-    let (stop, _) = watch::channel(());
 
     let app = http::router_with(manifest.clone(), Arc::clone(&hosted), http::ungated());
     let mut tasks = vec![

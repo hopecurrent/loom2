@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domains::ci::Candidate;
 use crate::domains::dev::WorkItem;
+use crate::domains::runner::LeasedWork;
 
 /// The record of a `lease` envelope: the work a claim hands out, and until
 /// when it is handed out.
@@ -65,7 +66,8 @@ impl Lease {
 /// definition is given, so the two are handed the same one.
 ///
 /// A `candidate` envelope's record is a queued [`Candidate`] with the work
-/// item's ID. The finish gate has passed by then and nothing yet reports the
+/// item's ID, naming the repository, branch and commit the work is at. The
+/// finish gate has passed by then and nothing yet reports the
 /// ci checks one by one, so all three are set, as the dev loom has always
 /// sent them; real results are plan item 15.12.
 #[must_use]
@@ -82,6 +84,54 @@ pub fn dev_payloads(lease: Duration) -> Payloads<WorkItem> {
             candidate.merge_ok = true;
             candidate.type_ok = true;
             candidate.lint_ok = true;
+            candidate.repository.clone_from(&item.repository);
+            candidate.branch.clone_from(&item.branch);
+            candidate.head.clone_from(&item.head);
             serde_json::to_value(candidate).unwrap_or_default()
         })
+}
+
+/// The record of a `work-result` envelope: what a runner reports about the
+/// work it did, and nothing the dev loom decides for itself.
+///
+/// The dev loom merges what arrives over its work item, so a result that
+/// carried the lease's `red_tests` or `allowed_paths` back would be a runner
+/// rewriting the gate it is checked by. It carries neither.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkResult {
+    /// The branch the work was pushed to.
+    pub branch: Option<String>,
+    /// The commit at the head of that branch.
+    pub head: Option<String>,
+    /// The commit the red tests were run on top of.
+    pub tested_on: Option<String>,
+    /// The red tests that passed after the work.
+    pub green_tests: Vec<String>,
+    /// The files the work changed.
+    pub changed_files: Vec<String>,
+}
+
+impl WorkResult {
+    /// What `work` reports.
+    #[must_use]
+    pub fn of(work: &LeasedWork) -> Self {
+        Self {
+            branch: work.branch.clone(),
+            head: work.head.clone(),
+            tested_on: work.tested_on.clone(),
+            green_tests: work.green_tests.clone(),
+            changed_files: work.changed_files.clone(),
+        }
+    }
+}
+
+/// The runner loom's payload, for its `work-result` envelopes: see
+/// [`WorkResult`]. The `work` effect has none, so the command that does the
+/// work is handed the lease as the runner holds it.
+#[must_use]
+pub fn runner_payloads() -> Payloads<LeasedWork> {
+    // The record is plain data: writing it as JSON cannot fail.
+    Payloads::new().with("work-result", |work: &LeasedWork, _entered_at| {
+        serde_json::to_value(WorkResult::of(work)).unwrap_or_default()
+    })
 }

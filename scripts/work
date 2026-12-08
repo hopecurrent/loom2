@@ -1,0 +1,107 @@
+#!/bin/sh
+# scripts/work — do one piece of leased work in a git repository.
+#
+# A runner loom's host runs this for the `work` effect:
+#
+#     loom --loom runner --run work=scripts/work ...
+#
+# stdin   One JSON envelope. Its "record" is the lease:
+#           id             the work item's ID
+#           repository     what to clone: a URL or a path
+#           base           the commit the work starts from (default: the
+#                          repository's default branch)
+#           brief_path     the brief for the work, a path in the repository
+#           red_tests      commands that fail now and must pass after
+#           allowed_paths  not read here: the dev loom's gate checks them
+#
+# stdout  One JSON object, and nothing else:
+#           {"branch", "head", "tested_on", "changed_files", "green_tests"}
+#         or, when the work could not be done:
+#           {"failure_reason"}
+#         Everything else this script, git, your agent and the tests print
+#         goes to stderr.
+#
+# exit    0 when the work was committed and pushed, whether or not the tests
+#         pass: green_tests says which do. 1 otherwise, with the reason as
+#         the last line of stderr.
+#
+# env     LOOM_AGENT    Required. The command that does the work, run with
+#                       `sh -c` in a fresh checkout of the branch. It is
+#                       given the brief's text on stdin and its path as
+#                       $LOOM_BRIEF. Whatever it leaves changed in the
+#                       checkout is the work.
+#         LOOM_SCRATCH  Where checkouts are made (default: $TMPDIR or /tmp).
+#                       Each run makes its own and removes it at the end.
+#
+# needs   git, jq
+set -eu
+
+# Keep stdout for the one record: everything else goes to stderr.
+exec 3>&1 1>&2
+
+fail() {
+    if command -v jq >/dev/null 2>&1; then
+        jq -cn --arg reason "$1" '{failure_reason: $reason}' >&3
+    fi
+    echo "$1"
+    exit 1
+}
+
+command -v git >/dev/null 2>&1 || fail "git is not installed"
+command -v jq >/dev/null 2>&1 || fail "jq is not installed"
+[ -n "${LOOM_AGENT:-}" ] ||
+    fail "LOOM_AGENT is not set: set it to the command that does the work"
+
+lease=$(jq -c '.record') || fail "the lease on stdin is not JSON"
+field() { printf '%s' "$lease" | jq -r "$1 // empty"; }
+id=$(field .id)
+repository=$(field .repository)
+base=$(field .base)
+brief_path=$(field .brief_path)
+[ -n "$id" ] || fail "the lease names no work item"
+[ -n "$repository" ] || fail "the lease names no repository"
+
+# One branch for each work item; whatever a branch name cannot hold becomes -.
+branch="work/$(printf '%s' "$id" | tr -c 'A-Za-z0-9._-' '-')"
+
+scratch=$(mktemp -d "${LOOM_SCRATCH:-${TMPDIR:-/tmp}}/work.XXXXXX") ||
+    fail "could not make a scratch directory"
+trap 'rm -rf "$scratch"' EXIT
+
+git clone --quiet "$repository" "$scratch/tree" || fail "could not clone $repository"
+cd "$scratch/tree"
+git checkout --quiet -b "$branch" ${base:+"$base"} ||
+    fail "could not start $branch from ${base:-the default branch}"
+tested_on=$(git rev-parse HEAD)
+
+# A commit needs an author; yours is used when git knows one.
+git config user.name >/dev/null || git config user.name "runner"
+git config user.email >/dev/null || git config user.email "runner@localhost"
+
+# The agent does the work.
+brief=/dev/null
+if [ -n "$brief_path" ] && [ -f "$brief_path" ]; then brief=$brief_path; fi
+LOOM_BRIEF=$brief_path sh -c "$LOOM_AGENT" <"$brief" || fail "the agent command failed"
+
+git add --all
+if git diff --cached --quiet; then fail "the agent changed nothing"; fi
+git commit --quiet -m "work: $id" || fail "could not commit the work"
+head=$(git rev-parse HEAD)
+changed=$(git diff --name-only "$tested_on" "$head" | jq -R . | jq -cs .)
+
+# Each red test is a command. The ones that pass now are green.
+green='[]'
+printf '%s' "$lease" | jq -r '.red_tests // [] | .[]' >"$scratch/red"
+while IFS= read -r red_test; do
+    if sh -c "$red_test" </dev/null; then
+        green=$(printf '%s' "$green" | jq -c --arg t "$red_test" '. + [$t]')
+    fi
+done <"$scratch/red"
+
+git push --quiet --force origin "$branch" || fail "could not push $branch to $repository"
+
+jq -cn \
+    --arg branch "$branch" --arg head "$head" --arg tested_on "$tested_on" \
+    --argjson changed "$changed" --argjson green "$green" \
+    '{branch: $branch, head: $head, tested_on: $tested_on,
+      changed_files: $changed, green_tests: $green}' >&3
