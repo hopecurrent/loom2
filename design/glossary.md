@@ -24,7 +24,7 @@ recorded here rather than resolved, and the org table wants one line at its next
 pass.
 | **envelope** | the wire form of a record, what travels between looms | "message", "payload", "event" |
 | **table** | the transitions a loom allows, in order; first match wins | "rules", "policy", "config", "state machine" |
-| **transition** | one row: from, event, guard, to, effects. The event is the row's name; a guard that passes is what moves a record | "step", "edge", "rule" |
+| **transition** | one row: from, event, guard, to, effects. The event is the row's name; a guard that passes is what moves a record. In prose and in a diagram, an **edge** | "step", "rule" |
 | **definition** | everything that makes one loom that loom: its table, what it consumes and produces, its start state. Data, not code (decision 0003) | "config", "spec", "schema" for the same idea |
 | **entry state** | the state an arriving record is placed in, chosen by the upstream that sent it and its type; one is the default (decision 0006) | "trigger", "initial event", "inbox" |
 | **guard** | the where on an edge: a pure predicate saying when the edge is open, written `when`, `unless` or `otherwise`. \"Condition\" is the same thing in prose. Pass, or an error message. Standard term: a guard condition, a predicate | "validator", "checker"; not "predicate", which is what a guard is |
