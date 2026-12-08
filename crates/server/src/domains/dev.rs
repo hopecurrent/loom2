@@ -178,7 +178,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             event: "claim",
             guard: None,
             to: Some("leased"),
-            effects: &["write_item"],
+            effects: &["stamp_lease", "write_item"],
         },
         Transition {
             from: "leased",
@@ -284,7 +284,7 @@ mod tests {
             result,
             WalkResult::Allowed {
                 new_state: "leased".to_string(),
-                effects: vec!["write_item".to_string()],
+                effects: vec!["stamp_lease".to_string(), "write_item".to_string()],
             }
         );
     }
@@ -351,12 +351,16 @@ mod tests {
     }
 
     /// **`LOOM-loop`.** A queued work item is claimed, with nothing naming
-    /// the move.
+    /// the move, and the claim stamps the lease before it writes.
     #[test]
     fn looms_loop_dev_queued_is_claimed() {
         assert_eq!(
             step(&DEV_TABLE, &item_in("work-q", "queued"), &(), 0),
-            moved("claim", "leased")
+            Step::Moved {
+                event: "claim",
+                new_state: "leased".to_string(),
+                effects: vec!["stamp_lease".to_string(), "write_item".to_string()],
+            }
         );
     }
 

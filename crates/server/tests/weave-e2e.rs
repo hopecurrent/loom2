@@ -3,6 +3,11 @@
 //! Each test binds both looms to a random localhost port, posts a work item to
 //! dev, takes the candidate dev produced, and posts it to CI. The assertions
 //! follow the chain by envelope `dependsOn`, not by shared process state.
+//!
+//! **`LOOM-loop`.** A loom moves a record in passes on a tick, not inside the
+//! request that delivers it, so a test posts and then polls until the record
+//! has moved: a bounded wait, a few milliseconds a try. The looms tick every
+//! few milliseconds here.
 
 use std::{error::Error, time::Duration};
 
@@ -10,23 +15,35 @@ use loom_core::{Envelope, LoomManifest};
 use loom_server::{
     domains::{ci::Candidate, dev::WorkItem},
     http::{MANIFEST_PATH, RECORDS_PATH},
-    weave::{RunningLoom, start_ci, start_dev},
+    weave::{LoomConfig, RunningLoom, start_ci_at, start_dev_at},
 };
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
+/// A pass every few milliseconds, and a lease no test outlives.
+const FAST: LoomConfig = LoomConfig {
+    tick: Duration::from_millis(5),
+    lease: Duration::from_secs(60),
+};
+
 async fn start_pair(
     with_upstream: bool,
 ) -> Result<(RunningLoom, RunningLoom), Box<dyn Error + Send + Sync>> {
-    let dev = start_dev().await?;
-    let ci = if with_upstream {
-        start_ci(Some(dev.base_url())).await?
-    } else {
-        start_ci(None).await?
-    };
+    let dev = start_dev_at(("127.0.0.1", 0), &[], FAST).await?;
+    let upstreams: Vec<String> = with_upstream
+        .then(|| dev.base_url().to_string())
+        .into_iter()
+        .collect();
+    let ci = start_ci_at(("127.0.0.1", 0), &upstreams, FAST).await?;
     Ok((dev, ci))
 }
 
+/// A work item the runner has sent back with its red test green.
+///
+/// It is posted as `returned`, standing in for the work: nothing places a
+/// record in `returned` yet (plan item 15.3), and a queued item stops at
+/// `running`. From `returned` the dev loom's passes take it through the
+/// finish gate to `candidate`.
 fn work_item_envelope(id: &str, produced_at: u64) -> Result<Envelope, serde_json::Error> {
     let mut item = WorkItem::new(
         id,
@@ -34,6 +51,7 @@ fn work_item_envelope(id: &str, produced_at: u64) -> Result<Envelope, serde_json
         vec!["weave-login".to_string()],
         vec!["src/".to_string()],
     );
+    item.state = "returned".to_string();
     item.green_tests = vec!["weave-login".to_string()];
     item.changed_files = vec!["src/weave.rs".to_string()];
 
@@ -92,12 +110,12 @@ async fn wait_for_records(
     base_url: &str,
     record_type: &str,
 ) -> Result<Vec<Envelope>, Box<dyn Error + Send + Sync>> {
-    for _ in 0..100 {
+    for _ in 0..1_000 {
         let envelopes = poll_records(client, base_url, record_type).await?;
         if !envelopes.is_empty() {
             return Ok(envelopes);
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
 
     Err(std::io::Error::other(format!(
@@ -106,7 +124,8 @@ async fn wait_for_records(
     .into())
 }
 
-/// The full weave: a work item posted to dev becomes a candidate, that
+/// **`LOOM-loop`** / **`LOOM-envelope-poll`.** The full weave, moved only by
+/// the looms' passes: a work item posted to dev becomes a candidate, that
 /// candidate is admitted by CI, and the chain links by envelope dependency.
 #[tokio::test]
 async fn weave_happy_path_work_item_becomes_admission() -> TestResult {
@@ -161,7 +180,8 @@ async fn weave_happy_path_work_item_becomes_admission() -> TestResult {
     Ok(())
 }
 
-/// The rejection path: CI re-verifies a candidate whose lint check fails and
+/// **`LOOM-loop`** / **`LOOM-weave-reverify`.** The rejection path: CI
+/// re-verifies in its passes a candidate whose lint check fails and
 /// produces a rejection envelope instead of an admission.
 #[tokio::test]
 async fn weave_rejection_path_lint_failure_produces_rejection() -> TestResult {
