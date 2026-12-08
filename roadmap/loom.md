@@ -24,7 +24,7 @@ runs on every pull request, and `main` takes nothing that has not passed it.
 
 Three things the code does not do yet, which §12 and §13 are for:
 
-- **No served loom runs the loop.** `weave.rs` walks a submitted record through
+- **No running loom calls the loop.** `weave.rs` walks a submitted record through
   the whole table inside the one request, with the ci results set to `true` by
   hand. `run_once` is reached only from tests.
 - **`--upstream` is parsed and dropped.** The binary cannot chain two looms.
@@ -170,10 +170,10 @@ but is last for the same reason: it enforces a bar nothing today reaches.
 | [11.2](../design/work/11.2-health-and-graceful-stop.md) | health endpoint `GET /health` → 200. The server answers while the socket is open. Graceful shutdown: on SIGTERM, stop accepting, finish in-flight requests, exit | S | — | 1.3 |
 | 11.3 | CI workflow — a push to any branch runs `./check`. The lowest-cost form: `.github/workflows/check.yml` with `cargo llvm-cov` | XXS | done | — |
 
-## 12. The loop serves (five items)
+## 12. The loop serves (nine items)
 
-The seam doc names these gaps; the plan had no boxes for them. Until 12.5 is
-decided, §4 fixes a loop that no served loom calls.
+The seam doc names these gaps; the plan had no boxes for them. Until 12.7 and
+12.8 land, §4 fixes a loop that no running loom calls.
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
@@ -181,11 +181,16 @@ decided, §4 fixes a loop that no served loom calls.
 | [12.2](../design/work/12.2-decide-dev-loop-shape.md) | `decide_dev` in the shape `run_once` calls: `Fn(&RecordSet<WorkItem>, u64) -> Vec<Event<()>>`. Today it returns `"id:kind"` strings | XS | — | — |
 | [12.3](../design/work/12.3-decide-ci-loop-shape.md) | `decide_ci` likewise | XS | — | — |
 | [12.4](../design/work/12.4-http-upstream.md) | `HttpUpstream` — an `Upstream` that finds a loom by its manifest and polls it. The logic is in `weave.rs` `poll_upstream` today, behind no trait | S | — | 4.2 |
-| [12.5](../design/work/12.5-decide-submit-or-loop.md) | **decide:** does a served loom advance records inside the submit, or in loop passes? The brief has the options. Once decided it is cut into: an envelope-writing `EffectAdapter`, the dev loom on a tick, the ci loom on a tick, and the served looms' records behind the store | L | — | — |
+| 12.5 | **decided:** records move in loop passes, not inside the request that delivers them. [Decision 0001](../design/decisions/0001-records-move-in-loop-passes.md) | L | done | — |
+| [12.6](../design/work/12.6-envelope-effects.md) | an `EffectAdapter` that writes envelopes: `write_item` and `write_candidate` are named by the tables and implemented by nothing | S | — | 4.1 |
+| [12.7](../design/work/12.7-dev-loom-runs-passes.md) | the dev loom moves records in loop passes. `POST /records` gates and stores; a tick runs `run_once`; `drive_dev` goes | S | — | 4.5, 12.2, 12.6 |
+| [12.8](../design/work/12.8-ci-loom-runs-passes.md) | the ci loom likewise, polling through `HttpUpstream`; `drive_ci` and `poll_upstream` go | S | — | 4.5, 12.3, 12.4, 12.6 |
+| [12.9](../design/work/12.9-records-behind-the-store.md) | a loom keeps its records in the store it is given, so `FileStore` makes a running loom durable | S | — | 8.1, 12.7, 12.8 |
 
-**12.1–12.4 are independent** of each other and of §5. 12.5 is the owner's.
+**12.1–12.4 are independent** of each other and of §5. 12.6 needs only 4.1.
+12.7 and 12.8 touch the same file and must not race.
 
-## 13. A loom on a Worker, gating this repository (four items)
+## 13. A loom on a Worker, gating this repository (eight items)
 
 The direction is settled: a loom runs on a Cloudflare Worker or similar. This
 section ends when this repository's required status is a loom's answer, and
@@ -195,8 +200,12 @@ section ends when this repository's required status is a loom's answer, and
 |---|---|---|---|---|
 | [13.1](../design/work/13.1-core-builds-for-wasm.md) | `loom-core` builds for `wasm32-unknown-unknown` (it does today), and `./check` proves it on every commit | XS | — | — |
 | [13.2](../design/work/13.2-engine-builds-for-wasm.md) | the engine builds for WebAssembly: `run_once`, `RecordSet`, the two traits, the error types and `FailurePolicy` move to a crate with no tokio, axum, clap or reqwest. `loom-server` re-exports them | S | — | 4.5 |
-| [13.3](../design/work/13.3-decide-worker-shape.md) | **decide:** the shape of a loom on a Worker. The brief recommends one Durable Object per loom: its routes are the HTTP surface, its SQLite is the store, its alarm is the loop pass | L | — | 12.5 |
-| [13.4](../design/work/13.4-decide-who-does-the-work.md) | **decide:** what does the work when the dev loom claims a work item, and how the result comes back. The brief has three options | L | — | 12.5 |
+| 13.3 | **decided:** a loom on a Worker is one Durable Object. [Decision 0002](../design/decisions/0002-a-loom-on-a-worker-is-one-durable-object.md) | L | done | — |
+| [13.4](../design/work/13.4-decide-who-does-the-work.md) | **decide:** what does the work when the dev loom claims a work item, and how the result comes back. The brief has three options | L | — | 12.7 |
+| [13.5](../design/work/13.5-worker-host.md) | `crates/worker`: a loom's HTTP surface in a Durable Object, built with `workers-rs` | S | — | 13.2 |
+| [13.6](../design/work/13.6-store-on-durable-object-sqlite.md) | a store over Durable Object SQLite | S | — | 13.5, 12.9 |
+| [13.7](../design/work/13.7-pass-on-the-alarm.md) | the loop pass runs on the object's alarm; a POST sets it; an idle loom sets none | S | — | 13.5, 12.7 |
+| [13.8](../design/work/13.8-first-deployed-loom.md) | the first deployed loom: post a work item to it, poll it, see it move | XS | — | 13.6, 13.7 |
 
 ## Dependency graph
 
@@ -233,7 +242,8 @@ section ends when this repository's required status is a loom's answer, and
 1.3 → 11.1, 11.2              10.4 (anytime)
 
 12.1, 12.2, 12.3 (anytime)    4.2 → 12.4
-12.5 → 13.3, 13.4             13.1 (anytime)    4.5 → 13.2
+4.1 → 12.6 → 12.7, 12.8 → 12.9          12.7 → 13.4
+13.1 (anytime)    4.5 → 13.2 → 13.5 → 13.6, 13.7 → 13.8
 ```
 
 **Parallel lanes.** §2 and §3 share no files: two workers can run them at once.
