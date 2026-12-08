@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
-use loom_core::{Envelope, LoomManifest, Stateful, WalkResult, walk};
+use loom_core::{Envelope, LoomManifest, Stateful, Transition, WalkResult, walk};
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
     task::JoinHandle,
@@ -22,7 +22,7 @@ use crate::{
         ci::{CI_TABLE, Candidate},
         dev::{DEV_TABLE, WorkItem},
     },
-    http::{self, Records, SubmitError},
+    http::{self, EnvelopeView, Records, SubmitError},
 };
 
 const WORK_ITEM: &str = "work-item";
@@ -33,6 +33,46 @@ const REJECTION: &str = "rejection";
 /// A bounded walk, so a malformed table cannot loop forever in one submit.
 const MAX_STEPS: usize = 8;
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
+
+/// The gate a dev loom walks on every submitted envelope.
+///
+/// An envelope's type is both its state and its event, so the first row names
+/// the one type this loom consumes and the catch-all row refuses every other
+/// type.
+const DEV_ENVELOPES: &[Transition<EnvelopeView>] = &[
+    Transition {
+        from: WORK_ITEM,
+        event: WORK_ITEM,
+        guard: None,
+        to: Some("accepted"),
+        effects: &[],
+    },
+    Transition {
+        from: "*",
+        event: "*",
+        guard: None,
+        to: None,
+        effects: &[],
+    },
+];
+
+/// The gate a ci loom walks on every submitted envelope; see [`DEV_ENVELOPES`].
+const CI_ENVELOPES: &[Transition<EnvelopeView>] = &[
+    Transition {
+        from: CANDIDATE,
+        event: CANDIDATE,
+        guard: None,
+        to: Some("accepted"),
+        effects: &[],
+    },
+    Transition {
+        from: "*",
+        event: "*",
+        guard: None,
+        to: None,
+        effects: &[],
+    },
+];
 
 /// A loom serving its manifest and records on a random localhost port.
 pub struct RunningLoom {
@@ -81,7 +121,7 @@ pub async fn start_dev_at(address: impl ToSocketAddrs) -> Result<RunningLoom, st
     };
 
     let records = DevRecords(Arc::new(Mutex::new(DevState::new(manifest.id.clone()))));
-    let app = http::router_with(manifest.clone(), records);
+    let app = http::router_with(manifest.clone(), records, DEV_ENVELOPES);
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
@@ -125,7 +165,7 @@ pub async fn start_ci_at(
     };
 
     let records = CiRecords(Arc::new(Mutex::new(CiState::new(manifest.id.clone()))));
-    let app = http::router_with(manifest.clone(), records);
+    let app = http::router_with(manifest.clone(), records, CI_ENVELOPES);
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
@@ -182,20 +222,33 @@ impl DevState {
         }
     }
 
-    fn submit(&mut self, envelope: Envelope) {
+    fn submit(
+        &mut self,
+        table: &[Transition<EnvelopeView, ()>],
+        envelope: Envelope,
+    ) -> Result<(), SubmitError> {
+        let view = EnvelopeView(envelope);
+        match walk(table, &view, &view.0.envelope_type, &()) {
+            WalkResult::Allowed { .. } => {}
+            WalkResult::Error { reason } => {
+                return Err(SubmitError::Gate { message: reason });
+            }
+        }
+        let envelope = view.0;
+
         if envelope.envelope_type != WORK_ITEM {
-            return;
+            return Ok(());
         }
         if self.submitted.contains_key(&envelope.id) {
-            return;
+            return Ok(());
         }
         self.submitted.insert(envelope.id.clone(), ());
 
         let Ok(mut item) = serde_json::from_value::<WorkItem>(envelope.record.clone()) else {
-            return;
+            return Ok(());
         };
         if self.items.contains_key(&item.id) {
-            return;
+            return Ok(());
         }
 
         self.envelopes.push(envelope.clone());
@@ -224,6 +277,7 @@ impl DevState {
         }
 
         self.items.insert(item.id.clone(), item);
+        Ok(())
     }
 
     fn next_at(&mut self, floor: u64) -> u64 {
@@ -260,12 +314,15 @@ impl Records for DevRecords {
         filter(&state.envelopes, record_type, since)
     }
 
-    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError> {
+    fn submit(
+        &self,
+        table: &[Transition<EnvelopeView, ()>],
+        envelope: Envelope,
+    ) -> Result<(), SubmitError> {
         let Ok(mut state) = self.0.lock() else {
             return Ok(());
         };
-        state.submit(envelope);
-        Ok(())
+        state.submit(table, envelope)
     }
 }
 
@@ -293,20 +350,33 @@ impl CiState {
         }
     }
 
-    fn submit(&mut self, envelope: Envelope) {
+    fn submit(
+        &mut self,
+        table: &[Transition<EnvelopeView, ()>],
+        envelope: Envelope,
+    ) -> Result<(), SubmitError> {
+        let view = EnvelopeView(envelope);
+        match walk(table, &view, &view.0.envelope_type, &()) {
+            WalkResult::Allowed { .. } => {}
+            WalkResult::Error { reason } => {
+                return Err(SubmitError::Gate { message: reason });
+            }
+        }
+        let envelope = view.0;
+
         if envelope.envelope_type != CANDIDATE {
-            return;
+            return Ok(());
         }
         if self.submitted.contains_key(&envelope.id) {
-            return;
+            return Ok(());
         }
         self.submitted.insert(envelope.id.clone(), ());
 
         let Ok(mut candidate) = serde_json::from_value::<Candidate>(envelope.record.clone()) else {
-            return;
+            return Ok(());
         };
         if self.candidates.contains_key(&candidate.id) {
-            return;
+            return Ok(());
         }
 
         self.envelopes.push(envelope.clone());
@@ -317,7 +387,7 @@ impl CiState {
             "rejected" => (REJECTION, format!("{}::{REJECTION}", envelope.id)),
             _ => {
                 self.candidates.insert(candidate.id.clone(), candidate);
-                return;
+                return Ok(());
             }
         };
 
@@ -335,6 +405,7 @@ impl CiState {
         }
 
         self.candidates.insert(candidate.id.clone(), candidate);
+        Ok(())
     }
 
     fn next_at(&mut self, floor: u64) -> u64 {
@@ -370,12 +441,15 @@ impl Records for CiRecords {
         filter(&state.envelopes, record_type, since)
     }
 
-    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError> {
+    fn submit(
+        &self,
+        table: &[Transition<EnvelopeView, ()>],
+        envelope: Envelope,
+    ) -> Result<(), SubmitError> {
         let Ok(mut state) = self.0.lock() else {
             return Ok(());
         };
-        state.submit(envelope);
-        Ok(())
+        state.submit(table, envelope)
     }
 }
 

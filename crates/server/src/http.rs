@@ -31,10 +31,11 @@ pub const RECORDS_BY_TYPE_PATH: &str = "/records/{type}";
 
 /// The records this process holds, in production order.
 ///
-/// Every envelope offered to a store is walked against the table it was built
-/// over before it is stored, so the table's guard decides what is accepted.
-/// [`store`] builds one over a table that allows every envelope; a loom with a
-/// table of its own uses [`store_with`].
+/// Every envelope offered to a store is walked against the table passed to
+/// [`Records::submit`] before it is stored, so the table's guard decides what
+/// is accepted. A [`Store`] also carries the table it was built over, which is
+/// the table [`router`] walks; [`store`] builds one over a table that allows
+/// every envelope, and a loom with a table of its own uses [`store_with`].
 #[derive(Clone)]
 pub struct Store {
     table: &'static [Transition<EnvelopeView, ()>],
@@ -74,7 +75,8 @@ impl Stateful for EnvelopeView {
 /// The table a plain [`store`] uses: one catch-all row with no guard.
 ///
 /// A store built this way gates nothing, which is what a caller holding no
-/// loom table needs; a loom passes its own table to [`store_with`].
+/// loom table needs; a loom passes its own table to [`store_with`] or
+/// [`router_with`].
 const ALLOW_ALL: &[Transition<EnvelopeView>] = &[Transition {
     from: "*",
     event: "*",
@@ -147,12 +149,17 @@ pub trait Records: Send + Sync {
     /// Envelopes of `record_type` produced strictly after `since`.
     fn poll(&self, record_type: &str, since: u64) -> Vec<Envelope>;
 
-    /// Ingest one envelope.
+    /// Ingest one envelope, walking `table` first.
     ///
-    /// The table walks it first: an error stores nothing and returns
-    /// [`SubmitError::Gate`] carrying the guard's message. A duplicate ID is
-    /// idempotent.
-    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError>;
+    /// The table is the loom's gate, passed on every submit so no
+    /// implementation can store without walking one. An error stores nothing
+    /// and returns [`SubmitError::Gate`] carrying the guard's message. A
+    /// duplicate ID is idempotent.
+    fn submit(
+        &self,
+        table: &[Transition<EnvelopeView, ()>],
+        envelope: Envelope,
+    ) -> Result<(), SubmitError>;
 }
 
 impl Records for Store {
@@ -170,10 +177,14 @@ impl Records for Store {
             .collect()
     }
 
-    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError> {
+    fn submit(
+        &self,
+        table: &[Transition<EnvelopeView, ()>],
+        envelope: Envelope,
+    ) -> Result<(), SubmitError> {
         let view = EnvelopeView(envelope);
 
-        match walk(self.table, &view, &view.0.envelope_type, &()) {
+        match walk(table, &view, &view.0.envelope_type, &()) {
             WalkResult::Allowed { .. } => {}
             WalkResult::Error { reason } => return Err(SubmitError::Gate { message: reason }),
         }
@@ -191,18 +202,28 @@ impl Records for Store {
 }
 
 /// Build the router for a loom with `manifest`, reading and writing `records`.
+///
+/// The store carries the table it was built over, and that is the table every
+/// submit through this router walks.
 pub fn router(manifest: LoomManifest, records: Store) -> Router {
-    router_with(manifest, records)
+    let table = records.table;
+    router_with(manifest, records, table)
 }
 
-/// Build the router for a loom with `manifest`, backed by any [`Records`].
-pub fn router_with<S>(manifest: LoomManifest, records: S) -> Router
+/// Build the router for a loom with `manifest`, backed by any [`Records`] and
+/// gating every submit through `table`.
+pub fn router_with<S>(
+    manifest: LoomManifest,
+    records: S,
+    table: &'static [Transition<EnvelopeView, ()>],
+) -> Router
 where
     S: Records + 'static,
 {
     let state = AppState {
         manifest: Arc::new(manifest),
         records: Arc::new(records),
+        table,
     };
 
     Router::new()
@@ -216,6 +237,7 @@ where
 struct AppState {
     manifest: Arc<LoomManifest>,
     records: Arc<dyn Records>,
+    table: &'static [Transition<EnvelopeView, ()>],
 }
 
 /// `GET /.well-known/loom.json` — return this loom's manifest.
@@ -271,7 +293,7 @@ async fn submit(State(state): State<AppState>, Json(envelope): Json<Envelope>) -
 
     let result = match shape_error {
         Some(error) => Err(error),
-        None => state.records.submit(envelope),
+        None => state.records.submit(state.table, envelope),
     };
 
     match result {
@@ -644,11 +666,12 @@ mod tests {
     /// poll returns it.
     #[test]
     fn looms_guard_passed_envelope_is_stored() {
-        let records = store_with(sample_table(Box::new(pass)));
+        let table = sample_table(Box::new(pass));
+        let records = store_with(table);
 
         assert!(
             records
-                .submit(sample_envelope("ev-pass", "candidate", 100))
+                .submit(table, sample_envelope("ev-pass", "candidate", 100))
                 .is_ok()
         );
 
@@ -661,10 +684,11 @@ mod tests {
     /// the submit error carries that reason.
     #[test]
     fn looms_guard_erroring_envelope_is_not_stored() {
-        let records = store_with(sample_table(Box::new(error)));
+        let table = sample_table(Box::new(error));
+        let records = store_with(table);
 
         let error = records
-            .submit(sample_envelope("ev-fail", "candidate", 100))
+            .submit(table, sample_envelope("ev-fail", "candidate", 100))
             .err();
 
         assert!(matches!(
@@ -678,10 +702,11 @@ mod tests {
     /// error says which state and event were looked for.
     #[test]
     fn looms_walk_unmatched_envelope_is_not_stored() {
-        let records = store_with(no_matching_row());
+        let table = no_matching_row();
+        let records = store_with(table);
 
         let reason = records
-            .submit(sample_envelope("ev-none", "work-item", 100))
+            .submit(table, sample_envelope("ev-none", "work-item", 100))
             .err()
             .map(|error| error.to_string())
             .unwrap_or_default();
@@ -689,6 +714,22 @@ mod tests {
         assert!(reason.contains("no transition"), "{reason}");
         assert!(reason.contains("work-item"), "{reason}");
         assert!(records.poll("work-item", 0).is_empty());
+    }
+
+    /// **`LOOM-walk`.** The table passed to a submit is the one it walks, not
+    /// the table the store was built over.
+    #[test]
+    fn looms_walk_submit_walks_the_table_it_is_given() {
+        let records = store_with(sample_table(Box::new(pass)));
+        let refusing = sample_table(Box::new(error));
+
+        let outcome = records.submit(refusing, sample_envelope("ev-given", "candidate", 100));
+
+        assert!(matches!(
+            outcome,
+            Err(SubmitError::Gate { ref message }) if message == "tests are red"
+        ));
+        assert!(records.poll("candidate", 0).is_empty());
     }
 
     /// **`LOOM-walk`.** An envelope view reports the envelope's type as its
