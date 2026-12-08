@@ -95,7 +95,7 @@ fn dev_table_by_hand() -> Vec<Transition<WorkItem>> {
             event: "claim",
             guard: None,
             to: Some("leased"),
-            effects: &["write_item"],
+            effects: &["stamp_lease", "write_item"],
         },
         Transition {
             from: "leased",
@@ -272,7 +272,7 @@ fn dev_ways() -> Vec<Way> {
             d.state("queued")
                 .go("leased")
                 .named("claim")
-                .effects(WRITE)
+                .effects(&["stamp_lease", "write_item"])
                 .into()
         },
         |d| {
@@ -783,7 +783,7 @@ fn looms_construct_parts_carry_entry_states_and_what_is_produced() -> TestResult
 fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     let mut dev_parts = parts::<WorkItem>(dev::definition())?;
     dev_parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
-    dev_parts.effects = vec!["write_item".to_string()];
+    dev_parts.effects = vec!["stamp_lease".to_string(), "write_item".to_string()];
     let Ok(dev_loom) = Loom::new(dev_parts) else {
         return Err("the dev definition did not construct".into());
     };

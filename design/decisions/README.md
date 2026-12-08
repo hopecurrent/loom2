@@ -11,3 +11,4 @@ Append-only. A decision that changes gets a new file that supersedes the old one
 | [0005](0005-a-weave-may-have-a-cycle.md) | A weave may have a cycle: looms may consume each other's records | 2026-12-08 |
 | [0006](0006-guards-move-records.md) | Guards move records and an arriving record is placed in a state: no trigger. Supersedes parts of 0003 and 0004 | 2026-12-08 |
 | [0007](0007-order-does-not-decide.md) | The order of rows does not decide which edge is taken; a condition reads as `when`, `unless` or `otherwise` | 2026-12-08 |
+| [0008](0008-ways-out-of-a-state-are-a-ladder.md) | The ways out of one state are a ladder, first open wins; two open conditions are never a runtime error | 2026-12-08 |

@@ -1,306 +1,51 @@
 //! End-to-end tests for the CI loom over real HTTP.
 //!
-//! Each test binds the CI loom's router to port 0, waits for its manifest,
-//! posts a candidate envelope with `POST /records`, and then runs the loom's
-//! pass. A pass is `engine::run_once`: it polls the candidate back over HTTP,
-//! tries each candidate's rows of `CI_TABLE`, and applies the effects of the
-//! row whose guard passes. When a pass reaches `admitted` or
-//! `rejected`, the harness publishes the outcome into the loom's store — the
-//! effect a real adapter would perform — and the test reads it back with
-//! `GET /records/{admission,rejection}`.
+//! Each test starts the ci loom on port 0, posts a candidate envelope with
+//! `POST /records` or points the loom at a dev loom to poll, and reads the
+//! outcome back with `GET /records/{admission,rejection}`.
 //!
-//! The server has no tick loop of its own, so the harness supplies the passes,
-//! as the engine contract says a caller does.
+//! **`LOOM-loop`.** The loom moves a candidate in its own passes, on a tick:
+//! the submit answers while the candidate is still `queued`, and the test
+//! polls until an outcome is served — a bounded wait, a few milliseconds a
+//! try. A pass is `engine::run_once` with the loom's upstreams polled through
+//! `HttpUpstream` and its effects applied by its `EnvelopeWriter`; no test
+//! here runs a pass or writes an outcome by hand.
 
 use std::error::Error;
-use std::io;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use loom_core::{Envelope, LoomManifest, Stateful};
-use loom_server::domains::ci::{Candidate, ci_table};
-use loom_server::engine::{
-    EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
-};
-use loom_server::failure::DefaultPolicy;
-use loom_server::http::{self, MANIFEST_PATH, RECORDS_PATH, Store};
-use serde_json::{Value, json};
-use tokio::net::TcpListener;
-use tokio::task::JoinHandle;
+use loom_core::Envelope;
+use loom_server::domains::ci::Candidate;
+use loom_server::domains::dev::WorkItem;
+use loom_server::http::RECORDS_PATH;
+use loom_server::weave::{LoomConfig, RunningLoom, start_ci_at, start_dev_at};
+use serde::Serialize;
 
-type TestResult = Result<(), Box<dyn Error>>;
+type Failure = Box<dyn Error + Send + Sync>;
+type TestResult = Result<(), Failure>;
 
 const CANDIDATE: &str = "candidate";
 const ADMISSION: &str = "admission";
 const REJECTION: &str = "rejection";
-const PRODUCER: &str = "ci-loom::e2e";
 
-/// A running CI loom plus the pieces the test needs to drive its passes.
-struct CiLoom {
-    base: String,
-    client: reqwest::Client,
-    records: Store,
-    view: RecordSet<Candidate>,
-    server: JoinHandle<()>,
-}
+/// A pass every few milliseconds, and a lease no test outlives.
+const FAST: LoomConfig = LoomConfig {
+    tick: Duration::from_millis(5),
+    lease: Duration::from_secs(60),
+};
 
-impl Drop for CiLoom {
-    fn drop(&mut self) {
-        self.server.abort();
-    }
-}
+/// No pass within the life of a test: the first is an hour after the start.
+const STILL: LoomConfig = LoomConfig {
+    tick: Duration::from_secs(3_600),
+    lease: Duration::from_secs(60),
+};
 
-impl CiLoom {
-    /// Bind the CI loom to a random port, serve its routes, and wait until it
-    /// answers.
-    async fn start() -> Result<Self, Box<dyn Error>> {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
-        let address = listener.local_addr()?;
-        let base = format!("http://{address}");
-        let records = http::store();
+/// How many times a wait asks before it gives up, [`PAUSE`] apart.
+const TRIES: usize = 1_000;
+const PAUSE: Duration = Duration::from_millis(5);
 
-        let manifest = LoomManifest {
-            name: "ci-loom".to_string(),
-            id: PRODUCER.to_string(),
-            consumes: vec![CANDIDATE.to_string()],
-            produces: vec![ADMISSION.to_string(), REJECTION.to_string()],
-            gate: "merge, type, and lint checks must all be green".to_string(),
-            endpoint: base.clone(),
-        };
-
-        let app = http::router(manifest, records.clone());
-        let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
-
-        let loom = Self {
-            base,
-            client: reqwest::Client::new(),
-            records,
-            view: RecordSet::new(),
-            server,
-        };
-        loom.wait_until_ready().await?;
-        Ok(loom)
-    }
-
-    /// Wait until `GET /.well-known/loom.json` answers 200.
-    async fn wait_until_ready(&self) -> Result<(), Box<dyn Error>> {
-        for _ in 0..100 {
-            let response = self
-                .client
-                .get(format!("{}{MANIFEST_PATH}", self.base))
-                .send()
-                .await;
-
-            if let Ok(response) = response
-                && response.status().as_u16() == 200
-            {
-                return Ok(());
-            }
-
-            tokio::task::yield_now().await;
-        }
-
-        Err(io::Error::other("CI loom did not answer its manifest").into())
-    }
-
-    /// `POST /records` a candidate envelope whose record is `candidate`.
-    async fn post_candidate(&self, candidate: Candidate) -> Result<(), Box<dyn Error>> {
-        let envelope = Envelope {
-            id: candidate.id.clone(),
-            envelope_type: CANDIDATE.to_string(),
-            schema_version: 1,
-            produced_by: "dev-loom::e2e".to_string(),
-            produced_at: now(),
-            depends_on: Vec::new(),
-            record: candidate,
-        };
-
-        self.post(&envelope).await
-    }
-
-    /// `POST /records` one envelope.
-    async fn post<R: serde::Serialize>(
-        &self,
-        envelope: &Envelope<R>,
-    ) -> Result<(), Box<dyn Error>> {
-        let response = self
-            .client
-            .post(format!("{}{RECORDS_PATH}", self.base))
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(serde_json::to_vec(envelope)?)
-            .send()
-            .await?;
-
-        if response.status().as_u16() != 201 {
-            return Err(io::Error::other(format!(
-                "POST /records answered {} for {}",
-                response.status(),
-                envelope.id
-            ))
-            .into());
-        }
-
-        Ok(())
-    }
-
-    /// `GET /records/{record_type}?since=0`.
-    async fn poll(&self, record_type: &str) -> Result<Vec<Envelope>, Box<dyn Error>> {
-        let response = self
-            .client
-            .get(format!("{}{RECORDS_PATH}/{record_type}?since=0", self.base))
-            .send()
-            .await?;
-
-        if response.status().as_u16() != 200 {
-            return Err(io::Error::other(format!(
-                "GET /records/{record_type} answered {}",
-                response.status()
-            ))
-            .into());
-        }
-
-        Ok(serde_json::from_str(&response.text().await?)?)
-    }
-
-    /// Run passes and poll until `record_type` has at least one envelope.
-    async fn await_outcome(&mut self, record_type: &str) -> Result<Vec<Envelope>, Box<dyn Error>> {
-        for _ in 0..100 {
-            self.run_pass().await?;
-
-            let envelopes = self.poll(record_type).await?;
-            if !envelopes.is_empty() {
-                return Ok(envelopes);
-            }
-
-            tokio::task::yield_now().await;
-        }
-
-        Err(io::Error::other(format!("CI loom produced no {record_type} envelope")).into())
-    }
-
-    /// Run one CI pass over the loom's view, then publish any terminal state
-    /// into the loom's store.
-    async fn run_pass(&mut self) -> Result<(), Box<dyn Error>> {
-        let upstreams = [HttpUpstream {
-            base: self.base.clone(),
-            client: self.client.clone(),
-        }];
-        let produced_at = now();
-        let mut adapter = Recorder;
-        run_once(
-            ci_table(),
-            &mut self.view,
-            &upstreams,
-            &mut adapter,
-            &mut DefaultPolicy,
-            &(),
-            produced_at,
-        )
-        .await;
-
-        // Publishing is idempotent by ID, so a candidate already in a
-        // terminal state is not published twice.
-        for (candidate_id, candidate) in self.view.iter() {
-            if let Some(record_type) = terminal_record_type(candidate.state()) {
-                let envelope =
-                    outcome_envelope(candidate_id, record_type, candidate.state(), produced_at);
-                store_outcome(&self.records, envelope)?;
-            }
-        }
-
-        Ok(())
-    }
-}
-
-/// The CI loom's upstream edge: poll candidates back from its own HTTP store.
-struct HttpUpstream {
-    base: String,
-    client: reqwest::Client,
-}
-
-impl Upstream<Candidate> for HttpUpstream {
-    async fn poll(&self, since: u64) -> Result<Vec<Envelope<Candidate>>, UpstreamError> {
-        let response = self
-            .client
-            .get(format!(
-                "{}{RECORDS_PATH}/{CANDIDATE}?since={since}",
-                self.base
-            ))
-            .send()
-            .await;
-
-        let Ok(response) = response else {
-            return Ok(Vec::new());
-        };
-        if response.status().as_u16() != 200 {
-            return Ok(Vec::new());
-        }
-
-        let Ok(body) = response.text().await else {
-            return Ok(Vec::new());
-        };
-
-        Ok(serde_json::from_str(&body).unwrap_or_default())
-    }
-}
-
-/// The engine applies the winning row's effects through this adapter. The CI
-/// table's only effect is `write_candidate`; the store write happens when the
-/// pass publishes a terminal outcome.
-struct Recorder;
-
-impl EffectAdapter<()> for Recorder {
-    async fn apply(
-        &mut self,
-        _effect: &str,
-        _record_id: &str,
-        _params: &(),
-    ) -> Result<(), EffectError> {
-        Ok(())
-    }
-}
-
-/// Write an outcome envelope into the loom's store, once per ID.
-fn store_outcome(records: &Store, envelope: Envelope) -> Result<(), Box<dyn Error>> {
-    let mut stored = records
-        .lock()
-        .map_err(|_| io::Error::other("record store poisoned"))?;
-
-    if !stored.iter().any(|existing| existing.id == envelope.id) {
-        stored.push(envelope);
-    }
-
-    Ok(())
-}
-
-/// The record type for a terminal CI state.
-fn terminal_record_type(state: &str) -> Option<&'static str> {
-    match state {
-        "admitted" => Some(ADMISSION),
-        "rejected" => Some(REJECTION),
-        _ => None,
-    }
-}
-
-fn outcome_envelope(
-    candidate_id: &str,
-    record_type: &str,
-    state: &str,
-    produced_at: u64,
-) -> Envelope<Value> {
-    Envelope {
-        id: format!("{record_type}:{candidate_id}"),
-        envelope_type: record_type.to_string(),
-        schema_version: 1,
-        produced_by: PRODUCER.to_string(),
-        produced_at,
-        depends_on: vec![candidate_id.to_string()],
-        record: json!({
-            "candidateId": candidate_id,
-            "state": state,
-        }),
-    }
+async fn ci(upstreams: &[String], config: LoomConfig) -> Result<RunningLoom, std::io::Error> {
+    start_ci_at(("127.0.0.1", 0), upstreams, config).await
 }
 
 fn candidate(id: &str, merge_ok: bool, type_ok: bool, lint_ok: bool) -> Candidate {
@@ -311,61 +56,211 @@ fn candidate(id: &str, merge_ok: bool, type_ok: bool, lint_ok: bool) -> Candidat
     candidate
 }
 
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as u64)
-        .unwrap_or(0)
+/// An envelope of `record_type` whose ID is `id` and whose record is `record`.
+fn envelope<R>(id: &str, record_type: &str, record: R) -> Envelope<R> {
+    Envelope {
+        id: id.to_string(),
+        envelope_type: record_type.to_string(),
+        schema_version: 1,
+        produced_by: "upstream::e2e".to_string(),
+        produced_at: 1_000,
+        depends_on: Vec::new(),
+        record,
+    }
 }
 
-fn record_state(envelope: &Envelope) -> Option<&str> {
-    envelope.record.get("state").and_then(Value::as_str)
+/// `POST /records` one envelope and expect it stored.
+async fn post<R: Serialize>(
+    client: &reqwest::Client,
+    base: &str,
+    envelope: &Envelope<R>,
+) -> TestResult {
+    let response = client
+        .post(format!("{base}{RECORDS_PATH}"))
+        .json(envelope)
+        .send()
+        .await?;
+    assert_eq!(response.status().as_u16(), 201, "{}", envelope.id);
+    Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// **`LOOM-loop`** / **`LOOM-http-submit`** / **`LOOM-http-poll`.** A candidate
-// whose merge, type, and lint checks all pass is admitted over real HTTP.
-// ---------------------------------------------------------------------------
+/// `GET /records/{record_type}?since=0`, with each record read as a candidate.
+async fn poll(
+    client: &reqwest::Client,
+    base: &str,
+    record_type: &str,
+) -> Result<Vec<Envelope<Candidate>>, reqwest::Error> {
+    client
+        .get(format!("{base}{RECORDS_PATH}/{record_type}?since=0"))
+        .send()
+        .await?
+        .json()
+        .await
+}
 
+/// Poll until the loom's passes have produced an envelope of `record_type`.
+async fn await_outcome(
+    client: &reqwest::Client,
+    base: &str,
+    record_type: &str,
+) -> Result<Vec<Envelope<Candidate>>, Failure> {
+    for _ in 0..TRIES {
+        let envelopes = poll(client, base, record_type).await?;
+        if !envelopes.is_empty() {
+            return Ok(envelopes);
+        }
+        tokio::time::sleep(PAUSE).await;
+    }
+    // Reached only when the loom never produces one, which fails the test.
+    Err(format!("the ci loom produced no {record_type} envelope").into())
+}
+
+/// **`LOOM-loop`** / **`LOOM-http-submit`** / **`LOOM-http-poll`.** A
+/// candidate whose merge, type, and lint checks all pass is admitted by the
+/// loom's passes, and the admission is served over real HTTP.
 #[tokio::test]
 async fn ci_loom_admits_candidate_when_all_checks_are_green() -> TestResult {
-    let mut loom = CiLoom::start().await?;
-    loom.post_candidate(candidate("cand-admit", true, true, true))
-        .await?;
+    let loom = ci(&[], FAST).await?;
+    let client = reqwest::Client::new();
+    let posted = envelope(
+        "cand-admit",
+        CANDIDATE,
+        candidate("cand-admit", true, true, true),
+    );
+    post(&client, loom.base_url(), &posted).await?;
 
-    let admissions = loom.await_outcome(ADMISSION).await?;
+    let admissions = await_outcome(&client, loom.base_url(), ADMISSION).await?;
 
     assert_eq!(admissions.len(), 1);
     let admission = &admissions[0];
+    assert_eq!(admission.id, "cand-admit::admission");
     assert_eq!(admission.envelope_type, ADMISSION);
-    assert_eq!(admission.produced_by, PRODUCER);
-    assert_eq!(admission.depends_on, vec!["cand-admit".to_string()]);
-    assert_eq!(record_state(admission), Some("admitted"));
-    assert!(loom.poll(REJECTION).await?.is_empty());
+    assert_eq!(admission.produced_by, loom.manifest().id);
+    assert_eq!(admission.depends_on, ["cand-admit"]);
+    assert_eq!(admission.record.state, "admitted");
+    assert!(poll(&client, loom.base_url(), REJECTION).await?.is_empty());
+    // The candidate itself is served as it now stands.
+    let held = poll(&client, loom.base_url(), CANDIDATE).await?;
+    assert_eq!(held.len(), 1);
+    assert_eq!(
+        (held[0].id.as_str(), held[0].record.state.as_str()),
+        ("cand-admit", "admitted")
+    );
 
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// **`LOOM-guard`** / **`LOOM-http-poll`.** A candidate whose lint check fails
-// is rejected, not admitted, and the rejection is visible over HTTP.
-// ---------------------------------------------------------------------------
-
+/// **`LOOM-guard`** / **`LOOM-http-poll`.** A candidate whose lint check
+/// fails is rejected, not admitted, and the rejection is visible over HTTP.
+/// The three checks are whatever the candidate carries.
 #[tokio::test]
 async fn ci_loom_rejects_candidate_when_lint_fails() -> TestResult {
-    let mut loom = CiLoom::start().await?;
-    loom.post_candidate(candidate("cand-reject", true, true, false))
-        .await?;
+    let loom = ci(&[], FAST).await?;
+    let client = reqwest::Client::new();
+    let posted = envelope(
+        "cand-reject",
+        CANDIDATE,
+        candidate("cand-reject", true, true, false),
+    );
+    post(&client, loom.base_url(), &posted).await?;
 
-    let rejections = loom.await_outcome(REJECTION).await?;
+    let rejections = await_outcome(&client, loom.base_url(), REJECTION).await?;
 
     assert_eq!(rejections.len(), 1);
     let rejection = &rejections[0];
     assert_eq!(rejection.envelope_type, REJECTION);
-    assert_eq!(rejection.produced_by, PRODUCER);
-    assert_eq!(rejection.depends_on, vec!["cand-reject".to_string()]);
-    assert_eq!(record_state(rejection), Some("rejected"));
-    assert!(loom.poll(ADMISSION).await?.is_empty());
+    assert_eq!(rejection.produced_by, loom.manifest().id);
+    assert_eq!(rejection.depends_on, ["cand-reject"]);
+    assert_eq!(rejection.record.state, "rejected");
+    assert!(!rejection.record.lint_ok);
+    assert!(poll(&client, loom.base_url(), ADMISSION).await?.is_empty());
+
+    Ok(())
+}
+
+/// **`LOOM-http-submit`** / **`LOOM-loop`.** `POST /records` on the ci loom
+/// gates, stores and answers while the candidate is still `queued`: with no
+/// pass yet run, a poll returns the candidate as it was posted and no
+/// outcome.
+#[tokio::test]
+async fn looms_http_submit_answers_while_the_candidate_is_still_queued() -> TestResult {
+    let loom = ci(&[], STILL).await?;
+    let client = reqwest::Client::new();
+    let posted = envelope(
+        "cand-still",
+        CANDIDATE,
+        candidate("cand-still", true, true, true),
+    );
+
+    post(&client, loom.base_url(), &posted).await?;
+
+    let held = poll(&client, loom.base_url(), CANDIDATE).await?;
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].record, posted.record);
+    assert_eq!(held[0].record.state, "queued");
+    assert!(poll(&client, loom.base_url(), ADMISSION).await?.is_empty());
+    assert!(poll(&client, loom.base_url(), REJECTION).await?.is_empty());
+
+    Ok(())
+}
+
+/// **`LOOM-envelope-poll`** / **`LOOM-weave-no-orchestrator`** /
+/// **`LOOM-loop`.** The ci loom polls the dev loom it is pointed at over
+/// HTTP, in its pass, and moves what it finds: a work item posted to the dev
+/// loom alone comes out of the ci loom as an admission that depends on the
+/// dev loom's candidate. Nothing hands the ci loom a candidate.
+///
+/// The work item is posted as `returned`, standing in for the work: nothing
+/// places a record there yet (plan item 15.3).
+#[tokio::test]
+async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds() -> TestResult {
+    let dev = start_dev_at(("127.0.0.1", 0), &[], FAST).await?;
+    let loom = ci(&[dev.base_url().to_string()], FAST).await?;
+    let client = reqwest::Client::new();
+    let mut item = WorkItem::new("wi-polled", "fix", Vec::new(), Vec::new());
+    item.state = "returned".to_string();
+
+    post(
+        &client,
+        dev.base_url(),
+        &envelope("wi-polled", "work-item", item),
+    )
+    .await?;
+    let admissions = await_outcome(&client, loom.base_url(), ADMISSION).await?;
+
+    assert_eq!(admissions.len(), 1);
+    assert_eq!(admissions[0].id, "wi-polled::candidate::admission");
+    assert_eq!(admissions[0].depends_on, ["wi-polled::candidate"]);
+    assert_eq!(admissions[0].produced_by, loom.manifest().id);
+    assert_eq!(admissions[0].record.state, "admitted");
+    // The polled candidate is held by the ci loom, and served as it stands.
+    let held = poll(&client, loom.base_url(), CANDIDATE).await?;
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].produced_by, dev.manifest().id);
+    assert_eq!(held[0].record.state, "admitted");
+
+    Ok(())
+}
+
+/// **`LOOM-weave-cycle`.** A ci loom whose upstream cannot be reached starts,
+/// and keeps moving the records it is handed: the failed poll costs the pass
+/// nothing but the poll.
+#[tokio::test]
+async fn looms_weave_cycle_ci_loom_moves_records_while_its_upstream_is_down() -> TestResult {
+    // Nothing listens on port 1.
+    let loom = ci(&["http://127.0.0.1:1".to_string()], FAST).await?;
+    let client = reqwest::Client::new();
+    let posted = envelope(
+        "cand-alone",
+        CANDIDATE,
+        candidate("cand-alone", true, true, true),
+    );
+
+    post(&client, loom.base_url(), &posted).await?;
+    let admissions = await_outcome(&client, loom.base_url(), ADMISSION).await?;
+
+    assert_eq!(admissions.len(), 1);
+    assert_eq!(admissions[0].depends_on, ["cand-alone"]);
 
     Ok(())
 }

@@ -162,7 +162,7 @@ pub fn definition() -> Definition {
         .produces("candidate").on_entering("candidate")
         .enters_at("queued")
         .state("queued")
-            .go("leased").named("claim").effects(&["write_item"])
+            .go("leased").named("claim").effects(&["stamp_lease", "write_item"])
         .state("leased")
             .when(lease_has_run_out()).go("lost").named("timeout").effects(&["write_item"])
             .otherwise().go("running").named("start").effects(&["write_item"])
@@ -244,7 +244,7 @@ mod tests {
             result,
             WalkResult::Allowed {
                 new_state: "leased".to_string(),
-                effects: vec!["write_item".to_string()],
+                effects: vec!["stamp_lease".to_string(), "write_item".to_string()],
             }
         );
     }
@@ -316,7 +316,11 @@ mod tests {
     fn looms_loop_dev_queued_is_claimed() {
         assert_eq!(
             step(&DEV_TABLE, &item_in("work-q", "queued"), &(), 0),
-            moved("claim", "leased")
+            Step::Moved {
+                event: "claim".to_string(),
+                new_state: "leased".to_string(),
+                effects: vec!["stamp_lease".to_string(), "write_item".to_string()],
+            }
         );
     }
 
