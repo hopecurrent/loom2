@@ -166,15 +166,13 @@ mod tests {
     /// **`LOOM-walk`.** No row matches at all → error.
     #[test]
     fn looms_walk_no_row_matches_error() {
-        let table: &[Transition<TestRecord>] = &[
-            Transition {
-                from: "queued",
-                event: "claim",
-                guard: None,
-                to: Some("leased"),
-                effects: &[],
-            },
-        ];
+        let table: &[Transition<TestRecord>] = &[Transition {
+            from: "queued",
+            event: "claim",
+            guard: None,
+            to: Some("leased"),
+            effects: &[],
+        }];
 
         let record = TestRecord {
             id: "r1".into(),
@@ -193,15 +191,13 @@ mod tests {
     /// **`LOOM-guard`.** Guard returning None passes the transition.
     #[test]
     fn looms_guard_passes_when_none() {
-        let table: &[Transition<TestRecord>] = &[
-            Transition {
-                from: "queued",
-                event: "admit",
-                guard: Some(pass()),
-                to: Some("admitted"),
-                effects: &[],
-            },
-        ];
+        let table: &[Transition<TestRecord>] = &[Transition {
+            from: "queued",
+            event: "admit",
+            guard: Some(pass()),
+            to: Some("admitted"),
+            effects: &[],
+        }];
 
         let record = TestRecord {
             id: "r1".into(),
@@ -221,15 +217,13 @@ mod tests {
     /// **`LOOM-guard`.** Guard returning Some(reason) errors the transition.
     #[test]
     fn looms_guard_errors_on_some() {
-        let table: &[Transition<TestRecord>] = &[
-            Transition {
-                from: "queued",
-                event: "admit",
-                guard: Some(error()),
-                to: Some("admitted"),
-                effects: &[],
-            },
-        ];
+        let table: &[Transition<TestRecord>] = &[Transition {
+            from: "queued",
+            event: "admit",
+            guard: Some(error()),
+            to: Some("admitted"),
+            effects: &[],
+        }];
 
         let record = TestRecord {
             id: "r1".into(),
@@ -248,15 +242,13 @@ mod tests {
     /// **`LOOM-guard`.** Transition with no guard always passes.
     #[test]
     fn looms_no_guard_always_passes() {
-        let table: &[Transition<TestRecord>] = &[
-            Transition {
-                from: "queued",
-                event: "claim",
-                guard: None,
-                to: Some("leased"),
-                effects: &[],
-            },
-        ];
+        let table: &[Transition<TestRecord>] = &[Transition {
+            from: "queued",
+            event: "claim",
+            guard: None,
+            to: Some("leased"),
+            effects: &[],
+        }];
 
         let record = TestRecord {
             id: "r1".into(),
@@ -275,15 +267,13 @@ mod tests {
     /// declared in the table row.
     #[test]
     fn looms_effects_returned_in_declaration_order() {
-        let table: &[Transition<TestRecord>] = &[
-            Transition {
-                from: "queued",
-                event: "claim",
-                guard: None,
-                to: Some("leased"),
-                effects: &["stamp_fence", "notify_worker"],
-            },
-        ];
+        let table: &[Transition<TestRecord>] = &[Transition {
+            from: "queued",
+            event: "claim",
+            guard: None,
+            to: Some("leased"),
+            effects: &["stamp_fence", "notify_worker"],
+        }];
 
         let record = TestRecord {
             id: "r1".into(),
@@ -307,15 +297,13 @@ mod tests {
     /// Wildcard `"*"` from matches any state.
     #[test]
     fn wildcard_from_matches_any_state() {
-        let table: &[Transition<TestRecord>] = &[
-            Transition {
-                from: "*",
-                event: "timeout",
-                guard: None,
-                to: Some("lost"),
-                effects: &[],
-            },
-        ];
+        let table: &[Transition<TestRecord>] = &[Transition {
+            from: "*",
+            event: "timeout",
+            guard: None,
+            to: Some("lost"),
+            effects: &[],
+        }];
 
         let record = TestRecord {
             id: "r1".into(),
@@ -335,15 +323,13 @@ mod tests {
     /// Wildcard `"*"` event matches any event.
     #[test]
     fn wildcard_event_matches_any_event() {
-        let table: &[Transition<TestRecord>] = &[
-            Transition {
-                from: "queued",
-                event: "*",
-                guard: None,
-                to: Some("processing"),
-                effects: &[],
-            },
-        ];
+        let table: &[Transition<TestRecord>] = &[Transition {
+            from: "queued",
+            event: "*",
+            guard: None,
+            to: Some("processing"),
+            effects: &[],
+        }];
 
         let record = TestRecord {
             id: "r1".into(),

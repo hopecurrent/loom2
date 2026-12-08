@@ -204,7 +204,7 @@ pub fn decide_dev(items: &[WorkItem], now: u64) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{walk, WalkResult};
+    use loom_core::{WalkResult, walk};
 
     fn running_item(id: &str, red: &[&str], green: &[&str]) -> WorkItem {
         let mut item = WorkItem::new(
