@@ -1,0 +1,316 @@
+//! The host: a loom's store, what it is told, and calls to `step`.
+//!
+//! [`Host`] is everything the Worker does for a loom that is not a Worker
+//! type. It is handed a definition, as data, and a database; it names no
+//! table, no state and no record type (`LOOM-host`). It chooses no
+//! transition and evaluates no guard: every one of those is the engine's
+//! `step`. A record is the JSON that arrived.
+//!
+//! The host calls `step` twice and no other:
+//!
+//! - **A record arrives.** [`Host::fetch`] given a `POST /records` calls
+//!   `step` with the envelope, at the time now, and answers with the step's
+//!   answer, as the native host does.
+//! - **The alarm fires.** The Worker polls each upstream ([`Host::polls`],
+//!   [`crate::upstream::poll`]) and [`Host::alarm`] calls `step` with what
+//!   arrived, which may be nothing: that is a timer.
+//!
+//! **The alarm.** A Durable Object has one alarm. After every request and
+//! every alarm the host says when it next needs one: the wake time the step
+//! answered, or one poll interval from now when the loom has upstreams,
+//! whichever is sooner. A loom with no record due and no upstream needs
+//! none, and is idle until something arrives. Nothing but the store decides
+//! this, so a host that was stopped at any moment sets the right alarm on
+//! the next request (decision 0012: a poke may be lost).
+//!
+//! **Effects.** A step returns each effect a way out names as an envelope
+//! produced. This host has no leaf to carry one out, so an effect envelope
+//! is kept in the store, where an answer to it would find its record, and
+//! is not served. See [`Host::carry_out`] for where a leaf will go.
+
+use std::collections::HashMap;
+
+use loom_core::{Envelope, LoomManifest};
+use loom_engine::construct::Loom;
+use loom_engine::define::{Definition, read_duration};
+use loom_engine::serve::{self, Reply};
+use loom_engine::{Arrival, Engine, Store};
+use serde_json::Value;
+
+use crate::http::{Request, Response, Route, route};
+use crate::sql::Sql;
+use crate::store::SqlStore;
+use crate::upstream::{Polled, Polling};
+
+/// How long between two polls of each upstream unless the host is told
+/// otherwise, in milliseconds: the native host's.
+pub const DEFAULT_POLL_MS: u64 = 1_000;
+
+/// How long the host waits before it calls `step` again after its store
+/// failed, in milliseconds.
+const RETRY_MS: u64 = 1_000;
+
+/// The definitions built into the Worker, by name: the documents in
+/// `examples/definitions`.
+const BUNDLED: [(&str, &str); 3] = [
+    (
+        "dev",
+        include_str!("../../../examples/definitions/dev.json"),
+    ),
+    ("ci", include_str!("../../../examples/definitions/ci.json")),
+    (
+        "runner",
+        include_str!("../../../examples/definitions/runner.json"),
+    ),
+];
+
+/// What a host is told when it starts. All of it is data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    /// The loom's definition, as its JSON document.
+    pub definition: String,
+    /// The address the loom is reached at, with no trailing slash.
+    pub endpoint: String,
+    /// The address of each upstream.
+    pub upstreams: Vec<String>,
+    /// How long between two polls of each upstream, in milliseconds.
+    pub poll_ms: u64,
+}
+
+impl Config {
+    /// What a Worker's variables say.
+    ///
+    /// `loom` names a definition built in (`dev`, `ci`, `runner`).
+    /// `endpoint` is the address the Worker is reached at. `upstreams` is
+    /// the address of each upstream, with spaces or commas between, and may
+    /// be empty. `poll` is a length of time as a definition writes one
+    /// (`10s`, `1m`); empty is [`DEFAULT_POLL_MS`].
+    ///
+    /// # Errors
+    ///
+    /// Which variable is wrong, and how.
+    pub fn read(loom: &str, endpoint: &str, upstreams: &str, poll: &str) -> Result<Self, String> {
+        let definition = BUNDLED
+            .iter()
+            .find(|(name, _)| *name == loom)
+            .map(|(_, json)| (*json).to_string())
+            .ok_or_else(|| {
+                let names: Vec<&str> = BUNDLED.iter().map(|(name, _)| *name).collect();
+                format!("LOOM: no definition is called {loom:?}: there are {names:?}")
+            })?;
+        let poll_ms = if poll.trim().is_empty() {
+            DEFAULT_POLL_MS
+        } else {
+            let poll = read_duration(poll.trim()).map_err(|error| format!("POLL: {error}"))?;
+            u64::try_from(poll.as_millis()).unwrap_or(u64::MAX)
+        };
+        Ok(Self {
+            definition,
+            endpoint: endpoint.trim().trim_end_matches('/').to_string(),
+            upstreams: upstreams
+                .split([' ', ',', '\n', '\t'])
+                .filter(|address| !address.is_empty())
+                .map(str::to_string)
+                .collect(),
+            poll_ms,
+        })
+    }
+}
+
+/// What the host wants of the object's alarm after an alarm has fired.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alarm {
+    /// Set it to this time, in Unix milliseconds.
+    At(u64),
+    /// Leave none set: the loom is idle.
+    None,
+}
+
+/// A loom, hosted: its engine over a store in SQLite.
+pub struct Host<Q: Sql> {
+    engine: Engine<Value, SqlStore<Q, Value>>,
+    /// How long between two polls of each upstream, in milliseconds.
+    poll_ms: u64,
+    /// The manifest of each upstream that has answered with one, by its
+    /// endpoint. Kept in memory: a host that starts again asks again.
+    manifests: HashMap<String, LoomManifest>,
+    /// The time the alarm was last set to, as far as this host knows.
+    armed: Option<u64>,
+}
+
+impl<Q: Sql> Host<Q> {
+    /// The host for the loom `config` describes, keeping its records in
+    /// `sql`.
+    ///
+    /// The manifest's `id` is the loom's name and the address, and its
+    /// `endpoint` the address. Every effect the definition names is
+    /// declared: none stops the loom starting, and none is carried out.
+    ///
+    /// A database that already holds records is carried on with.
+    ///
+    /// # Errors
+    ///
+    /// Every reason the host cannot start: the definition is not one, it
+    /// does not make a loom, or the store's tables could not be made.
+    pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
+        let definition = Definition::from_json(&config.definition)
+            .map_err(|error| format!("definition: {error}"))?;
+        let mut parts = definition.parts::<Value, ()>().map_err(reasons)?;
+        parts.manifest.id = format!("{}::{}", parts.manifest.name, config.endpoint);
+        parts.manifest.endpoint.clone_from(&config.endpoint);
+        parts.upstreams.clone_from(&config.upstreams);
+        let named: Vec<String> = parts
+            .table
+            .iter()
+            .flat_map(|row| row.effects.iter().cloned())
+            .collect();
+        parts.effects.extend(named);
+        let loom = Loom::new(parts).map_err(reasons)?;
+        let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
+        Ok(Self {
+            engine: Engine::new(loom, store),
+            poll_ms: config.poll_ms,
+            manifests: HashMap::new(),
+            armed: None,
+        })
+    }
+
+    /// The manifest the loom serves.
+    pub fn manifest(&self) -> &LoomManifest {
+        self.engine.loom().manifest()
+    }
+
+    /// The store the loom's records are kept in.
+    pub fn store(&self) -> &SqlStore<Q, Value> {
+        self.engine.store()
+    }
+
+    /// Answer `request` at the time `now`, in Unix milliseconds.
+    ///
+    /// The second answer is the time to set the object's alarm to, when it
+    /// needs setting: the host needs one sooner than the one it last set.
+    /// Otherwise the alarm is left as it is.
+    pub fn fetch(&mut self, request: &Request, now: u64) -> (Response, Option<u64>) {
+        let response = match route(request) {
+            Err(response) => response,
+            Ok(Route::Manifest) => Reply::manifest(self.manifest()).into(),
+            Ok(Route::Poll { record_type, since }) => {
+                Reply::polled(serve::polled(&self.engine, &record_type, since)).into()
+            }
+            Ok(Route::Submit(envelope)) => {
+                let (reply, stepped) = serve::submit(&mut self.engine, envelope, now);
+                if let Some(stepped) = stepped {
+                    Self::carry_out(&stepped.produced);
+                }
+                reply.into()
+            }
+        };
+
+        // An alarm whose time has come is firing or has fired: it is not
+        // one to wait for.
+        let armed = self.armed.filter(|at| *at > now);
+        let wanted = self
+            .wanted(now)
+            .filter(|at| armed.is_none_or(|armed| *at < armed));
+        if wanted.is_some() {
+            self.armed = wanted;
+        }
+        (response, wanted)
+    }
+
+    /// The upstreams to poll when the alarm fires, each with how far it has
+    /// been polled. A cursor that cannot be read is 0: what arrives a
+    /// second time changes nothing (`LOOM-arrival`).
+    pub fn polls(&self) -> Vec<Polling> {
+        let upstreams = self.engine.loom().upstreams();
+        upstreams
+            .iter()
+            .map(|endpoint| Polling {
+                endpoint: endpoint.clone(),
+                cursor: self.engine.store().cursor(endpoint).unwrap_or(0),
+                manifest: self.manifests.get(endpoint).cloned(),
+            })
+            .collect()
+    }
+
+    /// The record types to ask each upstream for.
+    pub fn consumes(&self) -> &[String] {
+        &self.manifest().consumes
+    }
+
+    /// The alarm fired: call `step` at the time `now` with what the poll of
+    /// each upstream handed over, and answer what the alarm is set to next.
+    ///
+    /// When the step kept what arrived, each upstream's cursor moves to
+    /// where its poll ended. When the store failed, no cursor moves, and
+    /// the alarm is set a second on, to try again.
+    pub fn alarm(&mut self, polled: Vec<Polled>, now: u64) -> Alarm {
+        let mut arrivals: Vec<Arrival> = Vec::new();
+        let mut cursors = Vec::with_capacity(polled.len());
+        for upstream in polled {
+            arrivals.extend(upstream.arrivals);
+            if let Some(manifest) = upstream.manifest {
+                self.manifests.insert(upstream.endpoint.clone(), manifest);
+            }
+            cursors.push((upstream.endpoint, upstream.cursor));
+        }
+
+        let wanted = match self.engine.step(&arrivals, now) {
+            Ok(stepped) => {
+                Self::carry_out(&stepped.produced);
+                self.moved(&cursors)
+                    .map_or_else(|| Some(now.saturating_add(RETRY_MS)), |()| self.wanted(now))
+            }
+            Err(_) => Some(now.saturating_add(RETRY_MS)),
+        };
+        self.armed = wanted;
+        wanted.map_or(Alarm::None, Alarm::At)
+    }
+
+    /// Keep where each upstream's poll ended. `None` when one could not be
+    /// kept.
+    fn moved(&self, cursors: &[(String, u64)]) -> Option<()> {
+        for (endpoint, cursor) in cursors {
+            let store = self.engine.store();
+            if store.cursor(endpoint).ok()? != *cursor {
+                store.set_cursor(endpoint, *cursor).ok()?;
+            }
+        }
+        Some(())
+    }
+
+    /// When the host next needs its alarm, as the store stands: the
+    /// earliest wake time among the records, or one poll interval from
+    /// `now` when there are upstreams, whichever is sooner. A store that
+    /// cannot be read is asked again in a second.
+    fn wanted(&self, now: u64) -> Option<u64> {
+        let wake = match self.engine.store().next_wake() {
+            Ok(wake) => wake,
+            Err(_) => Some(now.saturating_add(RETRY_MS)),
+        };
+        let poll = (!self.engine.loom().upstreams().is_empty())
+            .then(|| now.saturating_add(self.poll_ms.max(1)));
+        match (wake, poll) {
+            (Some(wake), Some(poll)) => Some(wake.min(poll)),
+            (wake, poll) => wake.or(poll),
+        }
+    }
+
+    /// **Where a leaf will go.** `produced` is what a step produced. An
+    /// envelope in it whose type is one of the loom's effects is an
+    /// instruction to this host (`LOOM-effects`).
+    ///
+    /// The native host binds an effect to a command. A Worker cannot run
+    /// one; its leaf will be an HTTP request (an `http` leaf), made here
+    /// for each effect envelope that has one, with its answer handed to
+    /// `step` as an arrival. Until then nothing is carried out: the
+    /// envelope stays in the store, is not served, and the definition's
+    /// timeout is the record's way out.
+    fn carry_out(_produced: &[Envelope]) {}
+}
+
+/// Each reason a definition is not a loom, on one line.
+fn reasons<E: ToString>(errors: Vec<E>) -> String {
+    let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
+    reasons.join("; ")
+}

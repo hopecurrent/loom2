@@ -21,7 +21,7 @@ use loom_server::{
     domains::{self, dev::WorkItem},
     http::RECORDS_PATH,
     journal::Journal,
-    weave::{HostConfig, Served},
+    weave::HostConfig,
 };
 use serde_json::{Value, json};
 

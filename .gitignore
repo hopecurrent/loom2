@@ -2,3 +2,7 @@
 **/*.rs.bk
 # Where the example host documents keep their looms' records.
 /*.journal
+# What building and running the Worker leaves behind.
+/crates/worker/build
+/crates/worker/.wrangler
+/crates/worker/node_modules

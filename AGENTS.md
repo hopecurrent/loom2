@@ -16,6 +16,7 @@ Three documents, three jobs, and they do not overlap:
 - `crates/core` — types, `walk()`, guards. No IO, no clock.
 - `crates/engine` — a loom built from a definition, and `step`. No IO, no clock.
 - `crates/server` — the host: the axum surface, upstream polling, wiring, the domain tables.
+- `crates/worker` — the host on Cloudflare: one Durable Object, its SQLite the store, its alarm the timer.
 - planned: `crates/looms/{dev,ci}` and `crates/loom-bin`, per plan section 6.
 
 ## Build and check

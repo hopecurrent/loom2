@@ -1,0 +1,640 @@
+//! The Worker's host, driven as a Durable Object drives it: a request, the
+//! alarm, the time handed in, and SQLite under it.
+//!
+//! **`LOOM-host`.** The host is plain Rust over a database, so these tests
+//! are the object without the Worker: `fetch` is a request arriving,
+//! `alarm` is the alarm firing, and dropping the host and starting it again
+//! over the same database is the object being dropped from memory.
+
+mod support;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::error::Error;
+
+use loom_core::Envelope;
+use loom_engine::{Served, Store};
+use loom_worker::host::{Alarm, Config, DEFAULT_POLL_MS, Host};
+use loom_worker::http::{Request, Response};
+use loom_worker::upstream::{self, Fetch};
+use serde_json::{Value, json};
+
+use support::{Sqlite, carrying, envelope};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+const ENDPOINT: &str = "https://loom.test";
+
+/// The host for the definition `loom` over `sql`, polling `upstreams`.
+fn host_over(loom: &str, upstreams: &str, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
+    Host::start(&Config::read(loom, ENDPOINT, upstreams, "5s")?, sql.clone())
+}
+
+/// A host for `loom` over a database of its own.
+fn host(loom: &str) -> Result<(Host<Sqlite>, Sqlite), Box<dyn Error>> {
+    let sql = Sqlite::new()?;
+    Ok((host_over(loom, "", &sql)?, sql))
+}
+
+fn post(envelope: &Envelope) -> Result<Request, serde_json::Error> {
+    Ok(Request::post("/records", serde_json::to_vec(envelope)?))
+}
+
+fn body(response: &Response) -> Result<Value, serde_json::Error> {
+    serde_json::from_str(&response.body)
+}
+
+/// The records of `record_type` the host serves, as `GET` gives them.
+fn served(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<dyn Error>> {
+    let (response, _) = host.fetch(&Request::get(&format!("/records/{record_type}")), 0);
+    assert_eq!(response.status, 200);
+    Ok(serde_json::from_str(&response.body)?)
+}
+
+/// The state of each record of `record_type` the host serves.
+fn states(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<String>, Box<dyn Error>> {
+    let records = served(host, record_type)?;
+    Ok(records
+        .iter()
+        .filter_map(|envelope| envelope["record"]["state"].as_str())
+        .map(str::to_string)
+        .collect())
+}
+
+fn work_item(id: &str) -> Envelope {
+    carrying(
+        envelope(id, "work-item", 1_000, &[]),
+        json!({ "id": id, "repository": "loom2", "red_tests": ["a"] }),
+    )
+}
+
+fn candidate(id: &str) -> Envelope {
+    carrying(
+        envelope(id, "candidate", 1_000, &[]),
+        json!({ "id": id, "merge_ok": true, "type_ok": true, "lint_ok": true }),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 13.5: the HTTP surface
+// ---------------------------------------------------------------------------
+
+/// **`LOOM-http-manifest`.** The manifest is the definition's, with where
+/// the loom runs filled in as the native host fills it in.
+#[test]
+fn looms_http_manifest_names_the_loom_and_where_it_is() -> TestResult {
+    let (mut host, _) = host("dev")?;
+
+    let (response, _) = host.fetch(&Request::get("/.well-known/loom.json"), 0);
+
+    assert_eq!(response.status, 200);
+    assert_eq!(response.content_type, Some("application/json"));
+    let manifest = body(&response)?;
+    assert_eq!(manifest["name"], "dev");
+    assert_eq!(manifest["id"], "dev::https://loom.test");
+    assert_eq!(manifest["endpoint"], ENDPOINT);
+    assert_eq!(
+        manifest["consumes"],
+        json!(["work-item", "work-result", "admission", "rejection"])
+    );
+    assert_eq!(manifest["produces"], json!(["lease", "candidate"]));
+    Ok(())
+}
+
+/// **`LOOM-http-submit`.** A post is a call to `step`: the record is
+/// placed and takes its first way out before the answer is sent.
+#[test]
+fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
+    let (mut host, _) = host("dev")?;
+
+    let (response, _) = host.fetch(&post(&work_item("w1"))?, 2_000);
+
+    assert_eq!(response.status, 201);
+    assert_eq!(body(&response)?, json!({ "id": "w1" }));
+    let held = served(&mut host, "work-item")?;
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0]["record"]["state"], "leased");
+    assert_eq!(held[0]["record"]["entered_at"], 2_000);
+    assert_eq!(held[0]["producedAt"], 1_000);
+    let leases = served(&mut host, "lease")?;
+    assert_eq!(leases.len(), 1);
+    assert_eq!(leases[0]["id"], "w1::lease");
+    assert_eq!(leases[0]["producedBy"], "dev::https://loom.test");
+    assert_eq!(leases[0]["record"]["lease_expiry"], 62_000);
+    Ok(())
+}
+
+/// **`LOOM-http-submit`.** What is wrong with a post is answered as the
+/// native host answers it: 400 for a shape, 422 for the gate.
+#[test]
+fn looms_http_submit_shape_and_gate_errors() -> TestResult {
+    let (mut host, _) = host("dev")?;
+    let mut answers = Vec::new();
+    let mut unnamed = work_item("");
+    let mut untyped = work_item("w");
+    untyped.envelope_type = String::new();
+    let mut undated = work_item("w");
+    undated.produced_at = 0;
+    let not_an_object = carrying(work_item("w"), json!(7));
+    let not_consumed = envelope("x", "weather", 1_000, &[]);
+    unnamed.produced_at = 0;
+
+    for envelope in [unnamed, untyped, undated, not_an_object, not_consumed] {
+        let (response, alarm) = host.fetch(&post(&envelope)?, 2_000);
+        assert_eq!(alarm, None);
+        answers.push((response.status, body(&response)?["error"].clone()));
+    }
+
+    assert_eq!(answers[0], (400, json!("invalid id")));
+    assert_eq!(answers[1], (400, json!("invalid type")));
+    assert_eq!(answers[2], (400, json!("invalid producedAt")));
+    assert_eq!(answers[3], (400, json!("invalid record")));
+    assert_eq!(
+        answers[4],
+        (
+            422,
+            json!("no transition from \"weather\" on event \"weather\"")
+        )
+    );
+    assert!(served(&mut host, "work-item")?.is_empty());
+    Ok(())
+}
+
+/// **`LOOM-http-poll`.** A poll is by type and strictly after `since`.
+#[test]
+fn looms_http_poll_is_by_type_and_since() -> TestResult {
+    let (mut host, _) = host("dev")?;
+    host.fetch(&post(&work_item("w1"))?, 2_000);
+    let mut later = work_item("w2");
+    later.produced_at = 3_000;
+    host.fetch(&post(&later)?, 4_000);
+
+    let ids = |host: &mut Host<Sqlite>, target: &str| -> Result<Vec<String>, Box<dyn Error>> {
+        let (response, _) = host.fetch(&Request::get(target), 5_000);
+        let envelopes: Vec<Envelope> = serde_json::from_str(&response.body)?;
+        Ok(envelopes.into_iter().map(|envelope| envelope.id).collect())
+    };
+
+    assert_eq!(ids(&mut host, "/records/work-item")?, ["w1", "w2"]);
+    assert_eq!(ids(&mut host, "/records/work-item?since=1000")?, ["w2"]);
+    assert!(ids(&mut host, "/records/work-item?since=3000")?.is_empty());
+    assert_eq!(ids(&mut host, "/records/lease?since=2000")?, ["w2::lease"]);
+    assert!(ids(&mut host, "/records/weather")?.is_empty());
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 13.6: the store survives the object
+// ---------------------------------------------------------------------------
+
+/// **`LOOM-host`.** Three records posted are polled back after everything
+/// the host held in memory is gone, and the same record posted again is
+/// the same record.
+#[test]
+fn looms_host_three_posted_are_polled_after_the_object_is_dropped() -> TestResult {
+    let sql = Sqlite::new()?;
+    let mut before = host_over("dev", "", &sql)?;
+    for id in ["w1", "w2", "w3"] {
+        let (response, _) = before.fetch(&post(&work_item(id))?, 2_000);
+        assert_eq!(response.status, 201);
+    }
+    // Each record's next way out is open at once; one more step and all
+    // three wait out a minute.
+    before.alarm(Vec::new(), 2_000);
+    let held_before = served(&mut before, "work-item")?;
+    let leases_before = served(&mut before, "lease")?;
+    drop(before);
+
+    let mut after = host_over("dev", "", &sql)?;
+
+    assert_eq!(served(&mut after, "work-item")?, held_before);
+    assert_eq!(served(&mut after, "lease")?, leases_before);
+    assert_eq!(held_before.len(), 3);
+    assert_eq!(leases_before.len(), 3);
+
+    let (again, _) = after.fetch(&post(&work_item("w2"))?, 2_500);
+
+    assert_eq!(again.status, 201);
+    assert_eq!(served(&mut after, "work-item")?, held_before);
+    assert_eq!(served(&mut after, "lease")?, leases_before);
+    Ok(())
+}
+
+/// **`LOOM-host`.** A host started again knows when it next needs its
+/// alarm from the store alone.
+#[test]
+fn looms_host_started_again_asks_for_the_alarm_its_records_need() -> TestResult {
+    let sql = Sqlite::new()?;
+    let mut before = host_over("dev", "", &sql)?;
+    before.fetch(&post(&work_item("w1"))?, 2_000);
+    assert_eq!(before.alarm(Vec::new(), 2_000), Alarm::At(62_000));
+    drop(before);
+
+    let mut after = host_over("dev", "", &sql)?;
+    let (_, alarm) = after.fetch(&Request::get("/.well-known/loom.json"), 3_000);
+
+    assert_eq!(alarm, Some(62_000));
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 13.7: `step` on the alarm
+// ---------------------------------------------------------------------------
+
+/// **`LOOM-step`.** A post that leaves a record with a wake time sets the
+/// alarm to it; the alarm firing is a step, and moves the record on.
+#[test]
+fn looms_step_post_sets_the_alarm_and_the_alarm_moves_the_record() -> TestResult {
+    let (mut host, _) = host("dev")?;
+
+    let (_, alarm) = host.fetch(&post(&work_item("w1"))?, 2_000);
+
+    // Leased, with a way out that is open at once: the step answers now.
+    assert_eq!(alarm, Some(2_000));
+    assert_eq!(states(&mut host, "work-item")?, ["leased"]);
+
+    let next = host.alarm(Vec::new(), 2_005);
+
+    assert_eq!(states(&mut host, "work-item")?, ["running"]);
+    // Running times out a minute after it was entered.
+    assert_eq!(next, Alarm::At(62_005));
+
+    let last = host.alarm(Vec::new(), 62_005);
+
+    assert_eq!(states(&mut host, "work-item")?, ["lost"]);
+    assert_eq!(last, Alarm::At(62_005));
+    Ok(())
+}
+
+/// **`LOOM-step`.** An idle loom has no alarm: none before anything
+/// arrives, and none once nothing it holds can move.
+#[test]
+fn looms_step_idle_loom_leaves_no_alarm_set() -> TestResult {
+    let (mut host, _) = host("ci")?;
+
+    let (_, untouched) = host.fetch(&Request::get("/records/candidate"), 1_000);
+    assert_eq!(untouched, None);
+    assert_eq!(host.alarm(Vec::new(), 1_000), Alarm::None);
+
+    let (_, alarm) = host.fetch(&post(&candidate("c1"))?, 2_000);
+    assert_eq!(alarm, Some(2_000));
+    assert_eq!(states(&mut host, "candidate")?, ["testing"]);
+
+    let after = host.alarm(Vec::new(), 2_001);
+
+    assert_eq!(states(&mut host, "candidate")?, ["admitted"]);
+    assert_eq!(served(&mut host, "admission")?.len(), 1);
+    assert_eq!(after, Alarm::None);
+    let (_, later) = host.fetch(&Request::get("/records/candidate"), 9_000);
+    assert_eq!(later, None);
+    Ok(())
+}
+
+/// The alarm is set only when the host needs one sooner than the one it
+/// last set: a request does not push a waiting alarm back.
+#[test]
+fn looms_step_request_does_not_move_an_alarm_that_is_soon_enough() -> TestResult {
+    let (mut host, _) = host("dev")?;
+    host.fetch(&post(&work_item("w1"))?, 2_000);
+    assert_eq!(host.alarm(Vec::new(), 2_000), Alarm::At(62_000));
+
+    let (_, waiting) = host.fetch(&Request::get("/records/lease"), 3_000);
+    assert_eq!(waiting, None);
+
+    // A new record needs a step at once, which is sooner.
+    let (_, sooner) = host.fetch(&post(&work_item("w2"))?, 4_000);
+    assert_eq!(sooner, Some(4_000));
+
+    // That alarm's time has come, so it is not one to wait for: until it
+    // has fired, a request asks for it again.
+    let (_, due) = host.fetch(&Request::get("/records/lease"), 4_001);
+    assert_eq!(due, Some(4_000));
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// upstreams
+// ---------------------------------------------------------------------------
+
+/// An upstream that answers from what the test wrote, and says what it was
+/// asked.
+#[derive(Default)]
+struct Canned {
+    pages: RefCell<HashMap<String, String>>,
+    asked: RefCell<Vec<String>>,
+}
+
+impl Canned {
+    fn serve(&self, url: &str, page: &Value) {
+        self.pages
+            .borrow_mut()
+            .insert(url.to_string(), page.to_string());
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.borrow_mut().drain(..).collect()
+    }
+}
+
+impl Fetch for Canned {
+    async fn get(&self, url: &str) -> Result<String, String> {
+        self.asked.borrow_mut().push(url.to_string());
+        let page = self.pages.borrow().get(url).cloned();
+        page.ok_or_else(|| "status 404".to_string())
+    }
+}
+
+const DEV: &str = "http://dev.test";
+
+fn dev_manifest() -> Value {
+    json!({
+        "name": "dev",
+        "id": "dev::http://dev.test",
+        "consumes": ["work-item"],
+        "produces": ["lease", "candidate"],
+        "gate": "",
+        "endpoint": DEV,
+    })
+}
+
+fn lease(id: &str, produced_at: u64) -> Value {
+    json!({
+        "id": id,
+        "type": "lease",
+        "schemaVersion": 1,
+        "producedBy": "dev::http://dev.test",
+        "producedAt": produced_at,
+        "dependsOn": [],
+        "record": { "id": id, "red_tests": ["a"] },
+    })
+}
+
+/// The alarm firing: poll, then hand the host what arrived.
+async fn fire(host: &mut Host<Sqlite>, upstream: &Canned, now: u64) -> Alarm {
+    let consumes = host.consumes().to_vec();
+    let polled = upstream::poll(upstream, &consumes, host.polls()).await;
+    host.alarm(polled, now)
+}
+
+/// **`LOOM-envelope-poll`** / **`LOOM-effects`.** The alarm polls each
+/// upstream for what the loom consumes and steps with what arrived. The
+/// effect the step produced has no leaf here: it is kept, and not served.
+#[tokio::test]
+async fn looms_host_alarm_polls_upstreams_and_steps_with_what_arrived() -> TestResult {
+    let sql = Sqlite::new()?;
+    let mut host = host_over("runner", "http://dev.test/", &sql)?;
+    let dev = Canned::default();
+    dev.serve("http://dev.test/.well-known/loom.json", &dev_manifest());
+    dev.serve(
+        "http://dev.test/records/lease?since=0",
+        &json!([lease("w1::lease", 5_000), lease("w2::lease", 4_000)]),
+    );
+    dev.serve("http://dev.test/records/lease?since=5000", &json!([]));
+
+    // A loom with an upstream needs its alarm from the first request on.
+    let (_, first) = host.fetch(&Request::get("/.well-known/loom.json"), 1_000);
+    assert_eq!(first, Some(6_000));
+
+    let next = fire(&mut host, &dev, 6_000).await;
+
+    // The runner consumes more than leases; dev produces only those.
+    assert_eq!(
+        dev.asked(),
+        [
+            "http://dev.test/.well-known/loom.json",
+            "http://dev.test/records/lease?since=0"
+        ]
+    );
+    assert_eq!(states(&mut host, "lease")?, ["working", "working"]);
+    assert_eq!(next, Alarm::At(11_000));
+    // The effect is kept where an answer to it finds its record.
+    let work = host.store().produced_of("work", 0)?;
+    assert_eq!(work.len(), 2);
+    assert_eq!(
+        host.store()
+            .about(&work[0])?
+            .map(|held| held.id().to_string()),
+        Some("w1::lease".to_string())
+    );
+    assert!(served(&mut host, "work")?.is_empty());
+
+    // The manifest is not asked for twice, and the poll carries on from
+    // the highest `producedAt` handed over.
+    fire(&mut host, &dev, 11_000).await;
+    assert_eq!(dev.asked(), ["http://dev.test/records/lease?since=5000"]);
+
+    // The cursor is the store's: a host started again carries on from it.
+    drop(host);
+    let mut again = host_over("runner", "http://dev.test/", &sql)?;
+    fire(&mut again, &dev, 16_000).await;
+    assert_eq!(
+        dev.asked(),
+        [
+            "http://dev.test/.well-known/loom.json",
+            "http://dev.test/records/lease?since=5000"
+        ]
+    );
+    Ok(())
+}
+
+/// **`LOOM-weave-cycle`.** An upstream that cannot be asked costs nothing
+/// but that poll: nothing arrives, its cursor stays, and it is asked again
+/// one poll interval on.
+#[tokio::test]
+async fn looms_host_upstream_that_cannot_be_asked_is_asked_again() -> TestResult {
+    let sql = Sqlite::new()?;
+    let mut host = host_over("runner", "http://dev.test, http://other.test", &sql)?;
+    let dev = Canned::default();
+
+    // Nothing answers at all.
+    assert_eq!(fire(&mut host, &dev, 1_000).await, Alarm::At(6_000));
+    assert_eq!(
+        dev.asked(),
+        [
+            "http://dev.test/.well-known/loom.json",
+            "http://other.test/.well-known/loom.json"
+        ]
+    );
+
+    // The manifest answers; the records do not.
+    dev.serve("http://dev.test/.well-known/loom.json", &dev_manifest());
+    assert_eq!(fire(&mut host, &dev, 6_000).await, Alarm::At(11_000));
+    assert!(served(&mut host, "lease")?.is_empty());
+    assert_eq!(host.store().cursor(DEV)?, 0);
+
+    // A body that is not envelopes is no answer either.
+    dev.serve("http://dev.test/records/lease?since=0", &json!({ "no": 1 }));
+    fire(&mut host, &dev, 11_000).await;
+    assert_eq!(host.store().cursor(DEV)?, 0);
+
+    dev.serve(
+        "http://dev.test/records/lease?since=0",
+        &json!([lease("w1::lease", 5_000)]),
+    );
+    fire(&mut host, &dev, 16_000).await;
+    assert_eq!(states(&mut host, "lease")?, ["working"]);
+    assert_eq!(host.store().cursor(DEV)?, 5_000);
+    assert_eq!(host.store().cursor("http://other.test")?, 0);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// a store that fails
+// ---------------------------------------------------------------------------
+
+/// **`LOOM-http-submit`** / **`LOOM-http-poll`.** A post the store could
+/// not keep is not answered 201, and a poll it could not read is a 500;
+/// both carry the store's own words, and the alarm is asked for a second
+/// on.
+#[test]
+fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
+    let (mut host, sql) = host("dev")?;
+    sql.fail_after(0);
+
+    let (posted, alarm) = host.fetch(&post(&work_item("w1"))?, 2_000);
+    let (polled, _) = host.fetch(&Request::get("/records/work-item"), 2_000);
+
+    assert_eq!(posted.status, 422);
+    assert_eq!(
+        body(&posted)?,
+        json!({ "error": "record store: sql: the disk is gone" })
+    );
+    assert_eq!(alarm, Some(3_000));
+    assert_eq!(polled.status, 500);
+    assert_eq!(body(&polled)?, json!({ "error": "sql: the disk is gone" }));
+    assert_eq!(host.alarm(Vec::new(), 2_500), Alarm::At(3_500));
+
+    sql.mend();
+    assert!(served(&mut host, "work-item")?.is_empty());
+    assert_eq!(host.alarm(Vec::new(), 3_500), Alarm::None);
+    Ok(())
+}
+
+/// A step the store kept whose cursor it could not keep is tried again:
+/// the upstream is polled from where it was, and what arrives a second
+/// time changes nothing.
+#[tokio::test]
+async fn looms_host_cursor_that_cannot_be_kept_is_polled_again() -> TestResult {
+    let sql = Sqlite::new()?;
+    let mut host = host_over("ci", DEV, &sql)?;
+    let dev = Canned::default();
+    dev.serve("http://dev.test/.well-known/loom.json", &dev_manifest());
+    dev.serve("http://dev.test/records/candidate?since=0", &json!([]));
+    let consumes = host.consumes().to_vec();
+    let polled = upstream::poll(&dev, &consumes, host.polls()).await;
+    let mut moved = polled.clone();
+    moved[0].cursor = 7_000;
+
+    // The step reads what is due and when to wake; the cursor is next.
+    sql.fail_after(2);
+    assert_eq!(host.alarm(moved.clone(), 1_000), Alarm::At(2_000));
+    sql.mend();
+    assert_eq!(host.store().cursor(DEV)?, 0);
+
+    sql.fail_after(3);
+    assert_eq!(host.alarm(moved.clone(), 2_000), Alarm::At(3_000));
+    sql.mend();
+    assert_eq!(host.store().cursor(DEV)?, 0);
+
+    assert_eq!(host.alarm(moved, 3_000), Alarm::At(8_000));
+    assert_eq!(host.store().cursor(DEV)?, 7_000);
+    // A cursor that has not moved is not written again.
+    sql.fail_after(3);
+    assert_eq!(host.alarm(polled, 8_000), Alarm::At(9_000));
+    Ok(())
+}
+
+/// A cursor that cannot be read is polled from the epoch.
+#[test]
+fn looms_host_cursor_that_cannot_be_read_is_zero() -> TestResult {
+    let sql = Sqlite::new()?;
+    let host = host_over("ci", DEV, &sql)?;
+    host.store().set_cursor(DEV, 7_000)?;
+    assert_eq!(host.polls()[0].cursor, 7_000);
+
+    sql.fail_after(0);
+
+    assert_eq!(host.polls()[0].cursor, 0);
+    assert!(host.polls()[0].manifest.is_none());
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// what a host is told
+// ---------------------------------------------------------------------------
+
+/// **`LOOM-host`.** What a host is told is data: a definition by name, an
+/// address, the upstreams, and how often to poll them.
+#[test]
+fn looms_host_config_reads_the_workers_variables() -> TestResult {
+    let config = Config::read(
+        "ci",
+        " https://ci.test/ ",
+        "http://a.test,http://b.test\n http://c.test",
+        " 2m ",
+    )?;
+
+    assert!(config.definition.contains("\"loom\": \"ci\""));
+    assert_eq!(config.endpoint, "https://ci.test");
+    assert_eq!(
+        config.upstreams,
+        ["http://a.test", "http://b.test", "http://c.test"]
+    );
+    assert_eq!(config.poll_ms, 120_000);
+
+    let bare = Config::read("runner", "https://r.test", "", "")?;
+    assert!(bare.upstreams.is_empty());
+    assert_eq!(bare.poll_ms, DEFAULT_POLL_MS);
+
+    let unknown = Config::read("weather", ENDPOINT, "", "");
+    assert_eq!(
+        unknown,
+        Err(
+            "LOOM: no definition is called \"weather\": there are [\"dev\", \"ci\", \"runner\"]"
+                .to_string()
+        )
+    );
+    let unreadable = Config::read("dev", ENDPOINT, "", "soon").map_err(|error| error.len() > 6);
+    assert_eq!(unreadable, Err(true));
+    assert!(
+        Config::read("dev", ENDPOINT, "", "soon").is_err_and(|error| error.starts_with("POLL: "))
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** A host that cannot start says every reason.
+#[test]
+fn looms_host_that_cannot_start_says_why() -> TestResult {
+    let sql = Sqlite::new()?;
+    let reason = |config: &Config| Host::start(config, sql.clone()).err().unwrap_or_default();
+    let config = Config::read("dev", ENDPOINT, "", "")?;
+
+    let not_json = Config {
+        definition: "{".to_string(),
+        ..config.clone()
+    };
+    let nowhere = Config {
+        endpoint: String::new(),
+        upstreams: vec!["ftp://dev.test".to_string()],
+        ..config.clone()
+    };
+
+    assert!(reason(&not_json).starts_with("definition: "));
+    let reasons = reason(&nowhere);
+    assert!(reasons.contains("; "), "{reasons}");
+    assert!(reasons.contains("ftp://dev.test"), "{reasons}");
+
+    sql.fail_after(0);
+    assert_eq!(reason(&config), "record store: sql: the disk is gone");
+    Ok(())
+}
+
+/// Every effect a definition names is declared by this host, so a
+/// definition with effects starts; none is carried out.
+#[test]
+fn looms_effects_definition_with_effects_starts_with_no_leaf() -> TestResult {
+    let (host, _) = host("runner")?;
+
+    assert_eq!(host.manifest().name, "runner");
+    Ok(())
+}

@@ -5,7 +5,6 @@
 //! memory; this adapter owns no database.
 
 use std::{
-    fmt::{self, Display},
     sync::{Arc, LazyLock, LockResult, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -18,7 +17,8 @@ use axum::{
     routing::{get, post},
 };
 use loom_core::{Envelope, LoomManifest, Stateful, Transition, WalkResult, walk};
-use serde::{Deserialize, Serialize};
+use loom_engine::serve::{self, Reply};
+use serde::Deserialize;
 
 use crate::failure::StoreError;
 
@@ -34,12 +34,7 @@ pub(crate) fn unix_ms() -> u64 {
         })
 }
 
-/// Where a loom serves its manifest (`LOOM-http-manifest`).
-pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
-
-/// Where a loom serves and accepts records (`LOOM-http-poll`,
-/// `LOOM-http-submit`).
-pub const RECORDS_PATH: &str = "/records";
+pub use loom_engine::serve::{MANIFEST_PATH, RECORDS_PATH, SubmitError};
 
 /// The path pattern for polling one record type.
 pub const RECORDS_BY_TYPE_PATH: &str = "/records/{type}";
@@ -122,47 +117,6 @@ pub fn store_with(table: &'static [Transition<EnvelopeView, ()>]) -> Store {
         records: Arc::new(Mutex::new(Vec::new())),
     }
 }
-
-/// The reason a submit was refused (`LOOM-http-submit`).
-///
-/// `Gate` is the loom's answer about the record's substance; `Shape` is its
-/// answer about the envelope's form. The two are exhaustive so that a new
-/// variant breaks [`SubmitError::status_code`] at compile time.
-#[derive(Debug)]
-pub enum SubmitError {
-    /// The loom's gate refused the envelope.
-    Gate {
-        /// Why the gate refused it.
-        message: String,
-    },
-    /// The envelope is malformed.
-    Shape {
-        /// The malformed field.
-        field: String,
-    },
-}
-
-impl SubmitError {
-    /// The HTTP status this refusal is answered with.
-    #[must_use]
-    pub fn status_code(&self) -> StatusCode {
-        match self {
-            Self::Shape { .. } => StatusCode::BAD_REQUEST,
-            Self::Gate { .. } => StatusCode::UNPROCESSABLE_ENTITY,
-        }
-    }
-}
-
-impl Display for SubmitError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Shape { field } => write!(f, "invalid {field}"),
-            Self::Gate { message } => write!(f, "{message}"),
-        }
-    }
-}
-
-impl std::error::Error for SubmitError {}
 
 /// The record surface the HTTP adapter reads and writes.
 ///
@@ -286,19 +240,13 @@ async fn poll(
     Path(record_type): Path<String>,
     Query(query): Query<PollQuery>,
 ) -> Response {
-    match state.records.poll(&record_type, query.since) {
-        Ok(envelopes) => Json(envelopes).into_response(),
-        Err(StoreError::Poisoned) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": "record store poisoned" })),
-        )
-            .into_response(),
-    }
+    sent(Reply::polled(state.records.poll(&record_type, query.since)))
 }
 
-#[derive(Debug, Serialize)]
-struct Submitted {
-    id: String,
+/// The reply as axum sends it: its status, and its body as JSON.
+fn sent(reply: Reply) -> Response {
+    let status = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    (status, Json(reply.body)).into_response()
 }
 
 /// `POST /records` — ingest an envelope. A duplicate ID is idempotent: the
@@ -310,34 +258,8 @@ struct Submitted {
 /// the records; it is refused as a shape error before the gate is asked.
 async fn submit(State(state): State<AppState>, Json(envelope): Json<Envelope>) -> Response {
     let id = envelope.id.clone();
-
-    let shape_error = if envelope.id.is_empty() {
-        Some(SubmitError::Shape { field: "id".into() })
-    } else if envelope.envelope_type.is_empty() {
-        Some(SubmitError::Shape {
-            field: "type".into(),
-        })
-    } else if envelope.produced_at == 0 {
-        Some(SubmitError::Shape {
-            field: "producedAt".into(),
-        })
-    } else {
-        None
-    };
-
-    let result = match shape_error {
-        Some(error) => Err(error),
-        None => state.records.submit(state.table, envelope),
-    };
-
-    match result {
-        Ok(()) => (StatusCode::CREATED, Json(Submitted { id })).into_response(),
-        Err(error) => (
-            error.status_code(),
-            Json(serde_json::json!({ "error": error.to_string() })),
-        )
-            .into_response(),
-    }
+    let result = serve::shape(&envelope).and_then(|()| state.records.submit(state.table, envelope));
+    sent(Reply::submitted(&id, &result))
 }
 
 #[cfg(test)]
@@ -625,7 +547,7 @@ mod tests {
     fn loom_http_submit_shape_error_is_400_and_names_the_field() {
         let error = SubmitError::Shape { field: "id".into() };
 
-        assert_eq!(error.status_code(), StatusCode::BAD_REQUEST);
+        assert_eq!(error.status(), StatusCode::BAD_REQUEST.as_u16());
         assert_eq!(error.to_string(), "invalid id");
     }
 
@@ -640,7 +562,7 @@ mod tests {
             message: "tests are red".into(),
         };
 
-        assert_eq!(error.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error.status(), StatusCode::UNPROCESSABLE_ENTITY.as_u16());
         assert_eq!(error.to_string(), "tests are red");
     }
 

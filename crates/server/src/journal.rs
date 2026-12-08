@@ -128,6 +128,16 @@ where
         })
     }
 
+    /// Every record held, in the order each was first saved.
+    pub fn held(&self) -> Vec<&Held<R>> {
+        self.kept.iter().collect()
+    }
+
+    /// What was produced, the latest envelope of each ID.
+    pub fn produced(&self) -> &[Envelope] {
+        self.kept.produced()
+    }
+
     /// Write `line` and flush it to the disk. A write that fails leaves the
     /// file as it was: it is cut back to its last whole line.
     fn write(&mut self, line: &Wrote<'_, R>) -> io::Result<()> {
@@ -192,12 +202,14 @@ impl<R> Served<R> for Journal<R>
 where
     R: Clone + Serialize + DeserializeOwned,
 {
-    fn held(&self) -> Vec<&Held<R>> {
-        self.kept.iter().collect()
+    fn held_of(&self, record_type: &str, since: u64) -> io::Result<Vec<Held<R>>> {
+        let Ok(held) = self.kept.held_of(record_type, since);
+        Ok(held)
     }
 
-    fn produced(&self) -> &[Envelope] {
-        self.kept.produced()
+    fn produced_of(&self, record_type: &str, since: u64) -> io::Result<Vec<Envelope>> {
+        let Ok(produced) = self.kept.produced_of(record_type, since);
+        Ok(produced)
     }
 }
 

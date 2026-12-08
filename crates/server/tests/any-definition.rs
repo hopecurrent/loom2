@@ -243,12 +243,14 @@ impl Store<Parcel> for NoRoom {
 }
 
 impl Served<Parcel> for NoRoom {
-    fn held(&self) -> Vec<&Held<Parcel>> {
-        self.0.iter().collect()
+    fn held_of(&self, record_type: &str, since: u64) -> Result<Vec<Held<Parcel>>, Full> {
+        let Ok(held) = self.0.held_of(record_type, since);
+        Ok(held)
     }
 
-    fn produced(&self) -> &[Envelope] {
-        self.0.produced()
+    fn produced_of(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, Full> {
+        let Ok(produced) = self.0.produced_of(record_type, since);
+        Ok(produced)
     }
 }
 
