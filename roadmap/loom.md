@@ -32,7 +32,7 @@ Two things are already done:
 | # | item | size | brief | box | blocks |
 |---|---|---|---|---|
 | 1.1 | split `run()` from `main()` so the binary is testable — `main` parses then calls `run`, nothing more. A test can call `run(Cli{...})` without a process | XXS | `design/work/1.1-split-run-from-main.md` | - [x] | — |
-| 1.2 | add `--table` (dev or ci) to `Cli`. `run()` passes it through. No table is wired yet; the flag exists and is testable | XXS | `design/work/1.2-table-flag.md` | - [ ] | — |
+| 1.2 | add `--table` (dev or ci) to `Cli`. `run()` passes it through. No table is wired yet; the flag exists and is testable | XXS | `design/work/1.2-table-flag.md` | - [ ] | 1.1 |
 | 1.3 | wire the table. `run()` calls `start_dev()` or `start_ci()` and serves the loom's manifest on the port. The assembly exists; this connects it | XS | `design/work/1.3-wire-table.md` | - [ ] | 1.1, 1.2 |
 | 1.4 | test: GET the manifest, assert it names the loom and its gate is not "none wired". One integration test | XS | `design/work/1.4-test-manifest.md` | - [ ] | 1.3 |
 
