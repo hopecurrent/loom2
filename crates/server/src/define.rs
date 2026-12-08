@@ -1,8 +1,9 @@
 //! Definition — a loom written by state, as its diagram is drawn.
 //!
 //! Decision 0007: a definition names a state, then each way out of it with
-//! its condition. The ways out of one state do not compete, so nobody reasons
-//! about their order.
+//! its condition. Decision 0008: the ways out of one state are a ladder, read
+//! top to bottom as `if … else if … else` is, and the first that is open is
+//! taken. The order in which the states are written means nothing.
 //!
 //! ```
 //! use loom_core::{Expr, Op};
@@ -28,10 +29,10 @@
 //! ```
 //!
 //! A condition is a [`loom_core::Expr`]. `when(e)` is `e`; `unless(e)` is the
-//! negation of `e`; `otherwise()` is the negation of "any other way out of
-//! this state is open"; a way out with no condition has no guard. All four
-//! become plain expressions before a table is made, so the engine sees no
-//! difference between them.
+//! negation of `e`; a way out with no condition has no guard, and
+//! `otherwise()` is exactly that, written so the last rung reads as one. A
+//! way out written after an unconditioned one could never be taken, so it is
+//! a [`ConstructionError`].
 //!
 //! [`Definition::parts`] yields what [`Loom::new`] validates, or every reason
 //! the definition cannot be a loom (**`LOOM-construct`**).
@@ -48,27 +49,22 @@ const ANY: &str = "*";
 /// The condition of one way out, as it was written.
 #[derive(Debug, Clone, PartialEq)]
 enum Condition {
-    /// No condition: the way out is always open.
+    /// No condition, or `otherwise()`: the way out is always open.
     Always,
     /// `when(e)`: open when `e` holds.
     When(Expr),
     /// `unless(e)`: open when `e` does not hold.
     Unless(Expr),
-    /// `otherwise()`: open when no other way out of the state is.
-    Otherwise,
 }
 
 impl Condition {
-    /// The expression that says when a way out written `when`, `unless` or
-    /// with no condition is open; `None` for `otherwise`, which is said in
-    /// terms of the other ways out.
-    fn own_expr(&self) -> Option<Expr> {
+    /// The expression that says when the way out is open; `None` when it has
+    /// no condition, so its row has no guard.
+    fn open_when(&self) -> Option<Expr> {
         match self {
-            // `All` of nothing passes for every record.
-            Self::Always => Some(Expr::All(Vec::new())),
+            Self::Always => None,
             Self::When(expr) => Some(expr.clone()),
             Self::Unless(expr) => Some(Expr::negate(expr.clone())),
-            Self::Otherwise => None,
         }
     }
 }
@@ -80,7 +76,7 @@ struct WayOut {
     condition: Condition,
     to: String,
     event: Option<String>,
-    effects: &'static [&'static str],
+    effects: Vec<String>,
 }
 
 impl WayOut {
@@ -197,8 +193,8 @@ impl Definition {
     /// The table has one row for each way out, in the order written, then the
     /// catch-all row that answers a named event no row allows. Every
     /// condition is a plain expression by now (**`LOOM-guard`**): `unless` a
-    /// negation, `otherwise` the negation of any sibling being open. An
-    /// unnamed way out is named `from->to`.
+    /// negation, and a way out with no condition, `otherwise` included, a
+    /// row with no guard. An unnamed way out is named `from->to`.
     ///
     /// The manifest is derived: its `name` and `id` are the definition's
     /// name, its `consumes` and `produces` what the definition says. Its
@@ -209,9 +205,9 @@ impl Definition {
     /// # Errors
     ///
     /// Every fault in the definition, not only the first: no default entry
-    /// state; then, for each state in the order first written, more than one
-    /// unconditioned way out and more than one `otherwise`; then each entry
-    /// state the definition never mentions, the default first.
+    /// state; then each way out written after an unconditioned one of its
+    /// state, in the order written; then each entry state the definition
+    /// never mentions, the default first.
     pub fn parts<R, P>(self) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
@@ -226,16 +222,15 @@ impl Definition {
             return Err(errors);
         }
 
-        let mut table: Vec<Transition<R, P, String>> = self
+        let mut table: Vec<Transition<R, P>> = self
             .ways
             .iter()
-            .enumerate()
-            .map(|(index, way)| Transition {
+            .map(|way| Transition {
                 from: way.from.clone(),
                 event: way.event(),
-                guard: self.open_when(index).map(Expr::into_guard),
+                guard: way.condition.open_when().map(Expr::into_guard),
                 to: Some(way.to.clone()),
-                effects: way.effects,
+                effects: way.effects.clone(),
             })
             .collect();
         table.push(Transition {
@@ -243,7 +238,7 @@ impl Definition {
             event: ANY.to_string(),
             guard: None,
             to: None,
-            effects: &[],
+            effects: Vec::new(),
         });
 
         let mut produces: Vec<String> = Vec::new();
@@ -272,52 +267,22 @@ impl Definition {
         })
     }
 
-    /// The expression that says when way out `index` is open; `None` when it
-    /// has no condition, so its row has no guard.
-    fn open_when(&self, index: usize) -> Option<Expr> {
-        let way = self.ways.get(index)?;
-        match &way.condition {
-            Condition::Always => None,
-            Condition::Otherwise => {
-                let siblings = self
-                    .ways
-                    .iter()
-                    .filter(|other| other.from == way.from)
-                    .filter_map(|other| other.condition.own_expr())
-                    .collect();
-                Some(Expr::negate(Expr::Any(siblings)))
-            }
-            condition => condition.own_expr(),
-        }
-    }
-
     /// Every fault but a missing default entry state, in the order
     /// [`Definition::parts`] documents.
     fn faults(&self) -> Vec<ConstructionError> {
         let mut errors = Vec::new();
 
-        let mut seen: Vec<&str> = Vec::new();
-        for state in self.ways.iter().map(|way| way.from.as_str()) {
-            if seen.contains(&state) {
-                continue;
-            }
-            seen.push(state);
-
-            let count = |wanted: &Condition| {
-                self.ways
-                    .iter()
-                    .filter(|way| way.from == state && way.condition == *wanted)
-                    .count()
-            };
-            if count(&Condition::Always) > 1 {
-                errors.push(ConstructionError::TwoUnconditioned {
-                    state: state.to_string(),
+        // The states that already have a way out with no condition: nothing
+        // written after it in that state is ever reached.
+        let mut closed: Vec<&str> = Vec::new();
+        for way in &self.ways {
+            if closed.contains(&way.from.as_str()) {
+                errors.push(ConstructionError::DeadWayOut {
+                    state: way.from.clone(),
+                    to: way.to.clone(),
                 });
-            }
-            if count(&Condition::Otherwise) > 1 {
-                errors.push(ConstructionError::TwoOtherwise {
-                    state: state.to_string(),
-                });
+            } else if way.condition == Condition::Always {
+                closed.push(&way.from);
             }
         }
 
@@ -364,13 +329,17 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.conditioned(Condition::Unless(condition))
     }
 
-    /// The next way out is open when no other way out of this state is.
+    /// The next way out has no condition: it is the last rung, taken when
+    /// no way out written before it in this state is open. It reads as the
+    /// `else` of the ladder and is the same as writing no condition at all,
+    /// so nothing may be written after it in this state.
     #[must_use]
     pub fn otherwise(self) -> Conditioned {
-        self.conditioned(Condition::Otherwise)
+        self.conditioned(Condition::Always)
     }
 
-    /// A way out to `target` with no condition: it is always open.
+    /// A way out to `target` with no condition: it is always open, so it is
+    /// the last way out of this state.
     #[must_use]
     pub fn go(self, target: impl Into<String>) -> State<true> {
         self.conditioned(Condition::Always).go(target)
@@ -459,12 +428,11 @@ impl State<true> {
     }
 
     /// The effects of the way out just written, applied in this order after
-    /// it is taken. An effect names code an adapter carries, so the names
-    /// are written in source.
+    /// it is taken. An effect names code an adapter carries.
     #[must_use]
-    pub fn effects(mut self, effects: &'static [&'static str]) -> Self {
+    pub fn effects<E: Into<String>>(mut self, effects: impl IntoIterator<Item = E>) -> Self {
         if let Some(way) = self.definition.ways.last_mut() {
-            way.effects = effects;
+            way.effects = effects.into_iter().map(Into::into).collect();
         }
         self
     }
@@ -496,7 +464,7 @@ impl Conditioned {
             condition: self.condition,
             to: target.into(),
             event: None,
-            effects: &[],
+            effects: Vec::new(),
         });
         State {
             definition: self.definition,
@@ -522,27 +490,4 @@ impl Produces {
         });
         self.definition
     }
-}
-
-/// A built table as rows that borrow their names from it.
-///
-/// A table held in a `static` can be read where a table written in source is
-/// expected: each row here borrows the names of the row it stands for, and
-/// its guard calls that row's guard.
-#[must_use]
-pub fn borrowed<R: 'static, P: 'static>(
-    table: &'static [Transition<R, P, String>],
-) -> Vec<Transition<R, P>> {
-    table
-        .iter()
-        .map(|row| Transition {
-            from: row.from.as_str(),
-            event: row.event.as_str(),
-            guard: row.guard.as_ref().map(|guard| -> loom_core::Guard<R, P> {
-                Box::new(move |record, params, now| guard(record, params, now))
-            }),
-            to: row.to.as_deref(),
-            effects: row.effects,
-        })
-        .collect()
 }

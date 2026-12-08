@@ -3,18 +3,21 @@
 //!
 //! A pass is `engine::run_once` over `DEV_TABLE` or `CI_TABLE`, with no
 //! upstream and an adapter that accepts every effect — or, where the lease
-//! matters, the dev loom's own effects. A record is put in the
-//! set in the state the test wants, as a later item will place a record that
-//! is sent back; the passes do the rest.
+//! matters, the dev loom's own effects. A record is held in the state the
+//! test wants, as a loom holds the records it starts with; the passes do the
+//! rest. Placing a record that arrives is `tests/entry.rs`.
 
 use loom_core::{Envelope, Stateful, Transition, WalkResult};
 use loom_server::domains::ci::{CI_TABLE, Candidate};
 use loom_server::domains::dev::{DEV_TABLE, WorkItem};
 use loom_server::effects::DevEffects;
 use loom_server::engine::{
-    EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
+    Defined, EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
 };
 use loom_server::failure::DefaultPolicy;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 /// The time every lease in this file runs out after.
 const FENCE: u64 = 1_000;
@@ -22,8 +25,8 @@ const FENCE: u64 = 1_000;
 /// No upstream is polled here; this only names the type of an empty list.
 struct NoUpstream;
 
-impl<R: Send> Upstream<R> for NoUpstream {
-    async fn poll(&self, _since: u64) -> Result<Vec<Envelope<R>>, UpstreamError> {
+impl Upstream<Value> for NoUpstream {
+    async fn poll(&self, _since: u64) -> Result<Vec<Envelope>, UpstreamError> {
         Ok(Vec::new())
     }
 }
@@ -34,7 +37,7 @@ struct Accepts {
     applied: usize,
 }
 
-impl<R: Send> EffectAdapter<R, ()> for Accepts {
+impl<R: Send + Sync> EffectAdapter<R, ()> for Accepts {
     async fn apply(
         &mut self,
         _effect: &str,
@@ -47,33 +50,36 @@ impl<R: Send> EffectAdapter<R, ()> for Accepts {
         self.applied += 1;
         Ok(())
     }
+
+    async fn produce(
+        &mut self,
+        record_type: &str,
+        record_id: &str,
+        _record: &R,
+        _params: &(),
+        _now: u64,
+    ) -> Result<String, EffectError> {
+        Ok(format!("{record_id}::{record_type}"))
+    }
 }
 
 /// A set holding `record` alone, under the ID `r1`.
 fn holding<R>(record: R) -> RecordSet<R> {
     let mut records = RecordSet::new();
-    records.ingest(Envelope {
-        id: "r1".to_string(),
-        envelope_type: "test".to_string(),
-        schema_version: 1,
-        produced_by: "test".to_string(),
-        produced_at: 1,
-        depends_on: Vec::new(),
-        record,
-    });
+    records.insert("r1".to_string(), record);
     records
 }
 
 /// Run one pass at `now` and return the state the record is left in, with
 /// how many results the pass gave.
-async fn pass<R: Stateful + Clone + Send>(
+async fn pass<R: Stateful + Clone + Serialize + DeserializeOwned + Send + Sync>(
     table: &[Transition<R>],
     records: &mut RecordSet<R>,
     now: u64,
 ) -> (Option<String>, Vec<WalkResult>) {
     let upstreams: [NoUpstream; 0] = [];
     let results = run_once(
-        table,
+        &Defined::new(table, "queued"),
         records,
         &upstreams,
         &mut Accepts::default(),
@@ -128,7 +134,7 @@ async fn looms_loop_passes_take_a_queued_work_item_to_running() {
     let mut states = Vec::new();
     for now in [1_000_000, 1_000_001, 1_000_002, 1_000_003] {
         run_once(
-            &DEV_TABLE,
+            &Defined::new(&DEV_TABLE, "queued"),
             &mut records,
             &upstreams,
             &mut effects,
@@ -233,12 +239,11 @@ async fn looms_loop_testing_candidate_with_a_red_check_is_rejected() {
     assert!(results.is_empty(), "{results:?}");
 }
 
-/// **`LOOM-http-submit`.** A record handed to the loom is held once: a
-/// second under the same ID is not taken and the first stays. The poll
-/// cursor does not move for it, so it cannot make a poll skip what an
-/// upstream produced before it.
+/// **`LOOM-loop`.** A record a loom starts with is held once: a second
+/// under the same ID is not taken and the first stays. The poll cursor does
+/// not move for it.
 #[test]
-fn looms_http_submit_inserted_record_keeps_the_first_and_the_cursor() {
+fn looms_loop_inserted_record_keeps_the_first_and_the_cursor() {
     let mut records = holding(testing_candidate(true));
     let cursor = records.cursor();
 
@@ -250,33 +255,59 @@ fn looms_http_submit_inserted_record_keeps_the_first_and_the_cursor() {
     assert_eq!(records.cursor(), cursor);
 }
 
+/// An upstream that hands over one candidate envelope, produced at 700.
+struct OneCandidate;
+
+impl Upstream<Value> for OneCandidate {
+    async fn poll(&self, since: u64) -> Result<Vec<Envelope>, UpstreamError> {
+        let envelope = Envelope {
+            id: "polled".to_string(),
+            envelope_type: "candidate".to_string(),
+            schema_version: 1,
+            produced_by: "dev".to_string(),
+            produced_at: 700,
+            depends_on: Vec::new(),
+            record: serde_json::to_value(Candidate::new("cand-polled")).unwrap_or_default(),
+        };
+        Ok(if since < 700 {
+            vec![envelope]
+        } else {
+            Vec::new()
+        })
+    }
+}
+
 /// **`LOOM-loop`.** A pass may work on a copy of the record set. Taking the
-/// copy back in keeps what the pass moved and how far it polled, and keeps a
-/// record that arrived while the pass ran, which the copy never held.
+/// copy back in keeps what the pass moved, what it placed and how far it
+/// polled, and keeps a record that was held while the pass ran, which the
+/// copy never had.
 #[tokio::test]
-async fn looms_loop_absorb_takes_what_the_pass_moved_and_keeps_what_arrived_meanwhile() {
+async fn looms_loop_absorb_takes_what_the_pass_did_and_keeps_what_was_held_meanwhile() {
     let mut records = holding(testing_candidate(true));
     let mut copy = records.clone();
 
-    let (moved, _) = pass(&CI_TABLE, &mut copy, 100).await;
-    copy.ingest(Envelope {
-        id: "polled".to_string(),
-        envelope_type: "candidate".to_string(),
-        schema_version: 1,
-        produced_by: "dev".to_string(),
-        produced_at: 700,
-        depends_on: Vec::new(),
-        record: Candidate::new("cand-polled"),
-    });
+    run_once(
+        &Defined::new(&CI_TABLE, "queued"),
+        &mut copy,
+        &[OneCandidate],
+        &mut Accepts::default(),
+        &mut DefaultPolicy,
+        &(),
+        100,
+    )
+    .await;
     assert!(records.insert("arrived".to_string(), Candidate::new("cand-arrived")));
     records.absorb(copy);
 
-    assert_eq!(moved.as_deref(), Some("admitted"));
     assert_eq!(
         records.get("r1").map(|held| held.state.as_str()),
         Some("admitted")
     );
-    assert!(records.get("polled").is_some());
+    // Placed in `queued` and tried in the same pass.
+    assert_eq!(
+        records.get("polled").map(|held| held.state.as_str()),
+        Some("testing")
+    );
     assert!(records.get("arrived").is_some());
     assert_eq!(records.cursor(), 700);
 }

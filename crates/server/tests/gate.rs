@@ -46,13 +46,13 @@ fn work_item_envelope(id: &str, state: &str) -> Result<Envelope, serde_json::Err
 fn gate_table() -> &'static [Transition<EnvelopeView, ()>] {
     Box::leak(
         vec![Transition {
-            from: "*",
-            event: "*",
+            from: "*".to_string(),
+            event: "*".to_string(),
             guard: Some(Box::new(|_view: &EnvelopeView, _params: &(), _now: u64| {
                 Some(GATE_MESSAGE.to_string())
             })),
-            to: Some("stored"),
-            effects: &[],
+            to: Some("stored".to_string()),
+            effects: Vec::new(),
         }]
         .into_boxed_slice(),
     )
