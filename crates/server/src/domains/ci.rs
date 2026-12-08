@@ -100,7 +100,7 @@ pub fn checks_are_green() -> Expr {
 pub fn definition() -> Definition {
     Loom::define("ci")
         .gate("merge, type, and lint checks green")
-        .enters_at("queued")
+        .entry("queued")
         .state("queued")
             .go("testing")
         .state("testing")
@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn looms_ladder_ci_queued_is_tested() {
         assert_eq!(
-            way_out(&CI_TABLE, &Candidate::new("cand-6"), &(), 0),
+            way_out(&CI_TABLE, &Candidate::new("cand-6"), None, &(), 0),
             moved("queued", "testing")
         );
     }
@@ -244,6 +244,7 @@ mod tests {
             way_out(
                 &CI_TABLE,
                 &testing_candidate("cand-g", true, true, true),
+                None,
                 &(),
                 0
             ),
@@ -258,6 +259,7 @@ mod tests {
                 way_out(
                     &CI_TABLE,
                     &testing_candidate("cand-7", merge_ok, type_ok, lint_ok),
+                    None,
                     &(),
                     0
                 ),
@@ -275,7 +277,7 @@ mod tests {
             candidate.state = state.to_string();
 
             assert_eq!(
-                way_out(&CI_TABLE, &candidate, &(), 0),
+                way_out(&CI_TABLE, &candidate, None, &(), 0),
                 WayOut::Stays,
                 "state {state}"
             );

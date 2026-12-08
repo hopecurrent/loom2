@@ -8,11 +8,18 @@
 //! {
 //!   "loom": "runner",
 //!   "port": 3002,
-//!   "upstreams": ["http://127.0.0.1:3000"],
+//!   "upstreams": {
+//!     "http://127.0.0.1:3000": { "lease": "queued" }
+//!   },
 //!   "data": "runner.journal",
 //!   "poll": "1s",
 //!   "leaves": {
-//!     "work": { "command": "scripts/work", "limit": "10m" }
+//!     "work": {
+//!       "command": "scripts/work",
+//!       "limit": "10m",
+//!       "done": "reported",
+//!       "failed": "failed"
+//!     }
 //!   }
 //! }
 //! ```
@@ -21,15 +28,29 @@
 //! |---|---|---|
 //! | `loom` | the definition: a built-in name (`dev`, `ci`, `runner`), or the path of a definition's JSON document | the host does not start |
 //! | `port` | the port to serve on; 0 lets the system pick one | [`DEFAULT_PORT`] |
-//! | `upstreams` | the address of each loom to poll | none is polled |
+//! | `posted` | for each record type that may be posted, its entry state | every posted record is refused |
+//! | `upstreams` | for the address of each loom to poll, each record type to ask it for and that type's entry state | none is polled |
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
 //! | `poll` | how long between two polls of each upstream | [`DEFAULT_POLL`] |
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
+//!
+//! **`LOOM-entry`.** A definition names its entry states and no upstream.
+//! This document binds each source and record type to one of them: what is
+//! posted, what each upstream hands over, and what each leaf answers. There
+//! is no default. A record from a source and of a type the document binds
+//! to nothing is refused when it arrives, and a binding to a state the
+//! definition does not name as an entry state stops the host starting. An
+//! upstream is asked for the types bound for it and no other. So one
+//! definition runs under two documents that differ only in their
+//! addresses.
 //!
 //! A leaf is what the host binds to an effect. Today there is one kind, a
 //! command: `command` is the command line, run as [`crate::command`] says,
 //! and `limit` how long it may run, [`DEFAULT_LIMIT`] when it is left out.
 //! A leaf says its kind by the key it has, so another kind is another key.
+//! A leaf's answers are records that arrive: `done` is the entry state of
+//! `<effect>-done`, and `failed` that of `<effect>-failed`. One left out is
+//! an answer that is refused.
 //!
 //! A length of time is a whole number and a unit, `ms`, `s`, `m`, `h` or
 //! `d`. A path is read from the directory the host is started in, as a
@@ -40,7 +61,8 @@
 //!
 //! The command line builds this same document from its flags, and a flag
 //! given beside a document stands over what the document says
-//! ([`HostDocument::over`]).
+//! ([`HostDocument::over`]). No flag binds a source: `posted`, `upstreams`
+//! and a leaf's `done` and `failed` are said in a document only.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -51,6 +73,7 @@ use loom_engine::define::read_duration;
 use serde::{Deserialize, Deserializer};
 
 use crate::command::{DEFAULT_LIMIT, Leaf, Leaves};
+use crate::construct::Binding;
 use crate::domains;
 use crate::weave::{DEFAULT_POLL, HostConfig, RunningLoom};
 
@@ -75,7 +98,17 @@ pub struct WrittenLeaf {
     /// How long the command may run, when the leaf says.
     #[serde(default, deserialize_with = "span")]
     pub limit: Option<Duration>,
+    /// The entry state of the leaf's `<effect>-done` answer, when it says.
+    #[serde(default)]
+    pub done: Option<String>,
+    /// The entry state of the leaf's `<effect>-failed` answer, when it
+    /// says.
+    #[serde(default)]
+    pub failed: Option<String>,
 }
+
+/// An entry state for each record type, by the type's name.
+pub type Bound = BTreeMap<String, String>;
 
 /// What a host is told, as it was written: each thing is there or is not.
 ///
@@ -93,9 +126,13 @@ pub struct HostDocument {
     /// The port to serve on.
     #[serde(default)]
     pub port: Option<u16>,
-    /// The address of each upstream.
+    /// The entry state of each record type that may be posted.
     #[serde(default)]
-    pub upstreams: Option<Vec<String>>,
+    pub posted: Option<Bound>,
+    /// For each upstream, by its address, the entry state of each record
+    /// type it is asked for.
+    #[serde(default)]
+    pub upstreams: Option<BTreeMap<String, Bound>>,
     /// The file the loom's records are kept in.
     #[serde(default)]
     pub data: Option<PathBuf>,
@@ -136,21 +173,26 @@ impl HostDocument {
     /// This document laid over `under`: what this one says stands, and what
     /// it does not say is `under`'s.
     ///
-    /// The upstreams are one thing said: this document's list, when it has
-    /// one, is the whole list. The leaves are said effect by effect: a leaf
-    /// here stands over `under`'s leaf for the same effect, and keeps that
-    /// leaf's limit when it says none of its own.
+    /// What is posted is one thing said, and so are the upstreams: this
+    /// document's, when it has them, are the whole of them. The leaves are
+    /// said effect by effect: a leaf here stands over `under`'s leaf for
+    /// the same effect, and keeps that leaf's limit, and the entry states
+    /// of its answers, when it says none of its own.
     #[must_use]
     pub fn over(self, under: Self) -> Self {
         let mut leaves = under.leaves;
         for (effect, mut leaf) in self.leaves {
-            let said_under = leaves.get(&effect).and_then(|under| under.limit);
-            leaf.limit = leaf.limit.or(said_under);
+            if let Some(under) = leaves.remove(&effect) {
+                leaf.limit = leaf.limit.or(under.limit);
+                leaf.done = leaf.done.or(under.done);
+                leaf.failed = leaf.failed.or(under.failed);
+            }
             leaves.insert(effect, leaf);
         }
         Self {
             loom: self.loom.or(under.loom),
             port: self.port.or(under.port),
+            posted: self.posted.or(under.posted),
             upstreams: self.upstreams.or(under.upstreams),
             data: self.data.or(under.data),
             poll: self.poll.or(under.poll),
@@ -170,14 +212,27 @@ impl HostDocument {
                 domains::BUILT_IN
             ));
         };
-        let leaves = self.leaves.into_iter().map(|(effect, leaf)| {
-            let limit = leaf.limit.unwrap_or(DEFAULT_LIMIT);
-            (effect, Leaf::command(leaf.command).limited(limit))
+        let leaves = self.leaves.into_iter().map(|(effect, written)| {
+            let mut leaf = Leaf::command(written.command);
+            leaf.limit = written.limit.unwrap_or(DEFAULT_LIMIT);
+            leaf.done = written.done;
+            leaf.failed = written.failed;
+            (effect, leaf)
         });
+        let posted = self.posted.unwrap_or_default();
+        let mut bindings: Vec<Binding> = posted
+            .into_iter()
+            .map(|(record_type, state)| Binding::posted(record_type, state))
+            .collect();
+        for (address, bound) in self.upstreams.unwrap_or_default() {
+            for (record_type, state) in bound {
+                bindings.push(Binding::upstream(&address, record_type, state));
+            }
+        }
         Ok(Host {
             loom,
             port: self.port.unwrap_or(DEFAULT_PORT),
-            upstreams: self.upstreams.unwrap_or_default(),
+            bindings,
             data: self.data,
             poll: self.poll.unwrap_or(DEFAULT_POLL),
             leaves: leaves.collect(),
@@ -193,8 +248,10 @@ pub struct Host {
     pub loom: String,
     /// The port to serve on; 0 lets the system pick one.
     pub port: u16,
-    /// The address of each upstream.
-    pub upstreams: Vec<String>,
+    /// **`LOOM-entry`.** The entry state of each record type that may be
+    /// posted, then of each type each upstream is asked for. What a leaf
+    /// answers is bound by the leaf.
+    pub bindings: Vec<Binding>,
     /// The file the loom's records are kept in; none keeps them in memory.
     pub data: Option<PathBuf>,
     /// How long between two polls of each upstream.
@@ -213,7 +270,8 @@ impl Host {
     /// definition is neither built in nor a document that can be read, and
     /// as [`crate::weave::start`]: the definition is not a loom, an effect
     /// has no leaf, an upstream is not an address, the data file cannot be
-    /// opened.
+    /// opened, a source is bound to a state the definition does not name as
+    /// an entry state.
     pub async fn start(self, interface: &str) -> io::Result<RunningLoom> {
         let config = HostConfig {
             poll: self.poll,
@@ -223,7 +281,7 @@ impl Host {
             &self.loom,
             (interface, self.port),
             self.data.as_deref(),
-            &self.upstreams,
+            &self.bindings,
             config,
         )
         .await

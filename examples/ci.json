@@ -1,6 +1,8 @@
 {
   "loom": "ci",
   "port": 3001,
-  "upstreams": ["http://127.0.0.1:3000"],
+  "upstreams": {
+    "http://127.0.0.1:3000": { "candidate": "queued" }
+  },
   "data": "ci.journal"
 }

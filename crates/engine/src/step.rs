@@ -7,14 +7,38 @@
 //! what was produced belong to the host. It reads and writes records only
 //! through the [`Store`] it was built with.
 //!
-//! Stepping a loom is [`step_record`](crate::record::step_record) applied to each record that has
-//! something arriving or whose wake time has passed. Records do not interact
-//! (decision 0009), so nothing else is needed.
+//! Stepping a loom is [`step_record`] applied to each record that arrived,
+//! to the record each one names, and to each record whose wake time has
+//! passed. All of it, as decision 0014 writes it:
 //!
-//! **`LOOM-ladder`.** A record takes at most one transition in a step. A
-//! record that could take another at once is saved with `now` as its wake
-//! time, so the step answers `now` and the host calls again: a step always
-//! ends, and a chain of open ways out is walked one step at a time.
+//! ```c
+//! void arrive(Record in, Time now) {
+//!     if (store.has(in.id)) return;            // the same record again
+//!
+//!     in.state      = entry_state(in.source, in.type);
+//!     in.entered_at = now;
+//!     store.put(in);
+//!     move(&in, NULL, now);
+//!
+//!     Record *named = store.get(in.names);
+//!     if (named) move(named, &in, now);
+//! }
+//! ```
+//!
+//! **`LOOM-arrival`.** An arrival whose ID is already held is the same
+//! record again: nothing is placed, nothing is stepped, and it is shown to
+//! no record.
+//!
+//! **`LOOM-input`.** The one place two records touch is here: an arrival is
+//! routed to the record it names, which is one lookup by key, and that
+//! record is stepped once with the arrival as its input. Nothing is copied
+//! from one to the other.
+//!
+//! **`LOOM-ladder`.** A record takes at most one transition each time its
+//! ways out are tried. A record that could take another at once is saved
+//! with `now` as its wake time, so the step answers `now` and the host calls
+//! again: a step always ends, and a chain of open ways out is walked one
+//! step at a time.
 
 use std::collections::HashSet;
 
@@ -23,16 +47,19 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::construct::Loom;
-use crate::record::{Arrival, RecordStep, Unreadable, advance, arrive};
+use crate::record::Held;
+use crate::record::{Arrival, RecordStep, Unreadable, place, step_record};
 use crate::store::Store;
 
 /// The engine's answer to one arrival.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
-    /// The arrival was placed, or had been placed before.
+    /// The arrival is held: it was placed as a record of its own, or a
+    /// record of its ID was held already and nothing happened.
     Accepted,
     /// The gate's error: the loom does not consume records of the arrival's
-    /// type. Nothing is held for it.
+    /// type, or the host binds its source and type to no entry state
+    /// (`LOOM-entry`). Nothing is held for it.
     Refused {
         /// Why the gate refused it.
         reason: String,
@@ -93,17 +120,22 @@ where
     /// the loom's records; answer what was produced and when to wake next.
     ///
     /// Each arrival is answered, in order. One of a type the loom does not
-    /// consume is [`Answer::Refused`] with the gate's error; one whose
-    /// record cannot be read is [`Answer::Unreadable`]; neither costs the
-    /// step the arrivals beside it (`LOOM-weave-reverify`). Any other is
-    /// placed on the record it is about, or as a new record (`LOOM-entry`),
-    /// and that record takes the first open way out of its state
-    /// (`LOOM-ladder`). Then every record whose wake time has passed, and
-    /// that nothing arrived for, takes its first open way out.
+    /// consume is [`Answer::Refused`] with the gate's error; so is one from
+    /// a source the host binds, for that type, to no entry state: there is
+    /// no default, and the reason names the source and the type. One whose
+    /// record cannot be read is [`Answer::Unreadable`]. None costs the step
+    /// the arrivals beside it (`LOOM-weave-reverify`).
     ///
-    /// No record takes more than one transition in a step: a second arrival
-    /// about a record already stepped is placed, and the record moves on
-    /// the next step.
+    /// Any other arrival whose ID is not held already is placed as a record
+    /// of its own, in its entry state (`LOOM-entry`), and takes the first
+    /// open way out of that state (`LOOM-ladder`). Then, when it names a
+    /// held record, that record's ways out are tried once with the arrival
+    /// as the input (`LOOM-input`). An arrival whose ID is held already
+    /// does none of this (`LOOM-arrival`).
+    ///
+    /// Then every record whose wake time has passed, and that has not
+    /// arrived or moved in this step, takes its first open way out, with no
+    /// input.
     ///
     /// What a record produced is appended to the store before the record is
     /// saved. A host stopped between the two finds the record where it was
@@ -122,38 +154,61 @@ where
         let consumes = &self.loom.manifest().consumes;
         let mut produced = Vec::new();
         let mut answers = Vec::with_capacity(arrivals.len());
-        // The records stepped so far: each has had its one try.
+        // The records that arrived or moved in this step: the timer does
+        // not try them again.
         let mut stepped: HashSet<String> = HashSet::new();
 
         for arrival in arrivals {
-            let record_type = &arrival.envelope.envelope_type;
+            let envelope = &arrival.envelope;
+            let record_type = &envelope.envelope_type;
             if !consumes.contains(record_type) {
                 answers.push(Answer::Refused {
                     reason: format!("no transition from {record_type:?} on event {record_type:?}"),
                 });
                 continue;
             }
-            let held = self.store.about(&arrival.envelope)?;
-            let first = !held
-                .as_ref()
-                .is_some_and(|held| stepped.contains(held.id()));
-            // What `step_record` does with an arrival; a record already
-            // stepped is placed and not moved again.
-            match arrive(&loom, held, arrival, now, first) {
-                Ok(step) => {
+            if self.store.holds(&envelope.id)? {
+                answers.push(Answer::Accepted);
+                continue;
+            }
+            let Some(state) = loom.entry_state(&arrival.source, record_type) else {
+                answers.push(Answer::Refused {
+                    reason: format!(
+                        "no entry state is bound for {record_type:?} records from {}",
+                        arrival.source
+                    ),
+                });
+                continue;
+            };
+            let named = self.store.named(envelope)?;
+            let names = named.as_ref().map(Held::id);
+            let held = match place(envelope, state, names, now) {
+                Ok(held) => held,
+                Err(unreadable) => {
+                    answers.push(Answer::Unreadable(unreadable));
+                    continue;
+                }
+            };
+            stepped.insert(envelope.id.clone());
+            produced.extend(kept(&mut self.store, step_record(&loom, held, None, now))?);
+
+            if let Some(named) = named {
+                let step = step_record(&loom, named, Some(envelope), now);
+                // A record no input moved is as it was: there is nothing to
+                // save.
+                if step.moved {
                     stepped.insert(step.held.id().to_string());
                     produced.extend(kept(&mut self.store, step)?);
-                    answers.push(Answer::Accepted);
                 }
-                Err(unreadable) => answers.push(Answer::Unreadable(unreadable)),
             }
+            answers.push(Answer::Accepted);
         }
 
         for held in self.store.due(now)? {
             if stepped.contains(held.id()) {
                 continue;
             }
-            produced.extend(kept(&mut self.store, advance(&loom, held, now))?);
+            produced.extend(kept(&mut self.store, step_record(&loom, held, None, now))?);
         }
 
         Ok(Stepped {

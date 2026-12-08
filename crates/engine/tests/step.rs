@@ -7,8 +7,8 @@ use std::fmt;
 use std::time::Duration;
 
 use loom_core::{Envelope, Stateful};
-use loom_engine::construct::{Loom, LoomParts};
-use loom_engine::define::Definition;
+use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::define::{Definition, arrived as a};
 use loom_engine::{Answer, Arrival, Engine, Held, MemoryStore, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -41,31 +41,51 @@ fn parcel(state: &str) -> Parcel {
 }
 
 /// A parcel is sorted at once, which names two effects and produces a
-/// receipt, waits 50 milliseconds on the shelf, and is then held. One that
-/// comes back from the depot is placed in `returned`, and goes through
-/// `sorting` again.
+/// receipt, and waits on the shelf: it is collected when a signature for it
+/// arrives, and held after 50 milliseconds otherwise. A held parcel is
+/// sorted again when a recall for it arrives. A parcel placed in `returned`
+/// goes through `sorting`. A signature or a recall is a record of its own,
+/// placed in `noted`, which has no way out.
 #[rustfmt::skip]
 fn post() -> Definition {
     Loom::define("post")
-        .enters_at("sorting")
+        .entry("sorting")
+        .entry("returned")
+        .entry("noted")
         .state("sorting")
             .go("shelved").effects(["weigh", "label"])
         .state("shelved")
+            .when(a("signature")).go("collected")
             .after(Duration::from_millis(50)).go("held")
+        .state("held")
+            .when(a("recall")).go("sorting")
         .state("returned")
             .go("sorting")
-        .enters("depot", "returned")
+        .state("noted")
         .consumes("parcel")
-        .consumes("return")
+        .consumes("signature")
+        .consumes("recall")
         .produces("receipt").on_entering("shelved")
 }
 
-/// The loom [`post`] makes, built and checked.
+/// The address of the depot, an upstream.
+const DEPOT: &str = "http://depot.test";
+
+/// The loom [`post`] makes, built and checked. A posted parcel is placed in
+/// `sorting` and one from the depot in `returned`; a posted signature or
+/// recall is placed in `noted`.
 fn loom() -> Result<Loom<Parcel>, String> {
     let mut parts: LoomParts<Parcel> = post().parts().map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
     parts.manifest.endpoint = "http://post.test".to_string();
     parts.effects = vec!["weigh".to_string(), "label".to_string()];
+    parts.upstreams = vec![DEPOT.to_string()];
+    parts.bindings = vec![
+        Binding::posted("parcel", "sorting"),
+        Binding::posted("signature", "noted"),
+        Binding::posted("recall", "noted"),
+        Binding::upstream(DEPOT, "parcel", "returned"),
+    ];
     Loom::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
@@ -87,6 +107,15 @@ fn envelope(id: &str, record_type: &str, produced_at: u64, depends_on: &[&str]) 
 
 fn arrived(id: &str) -> Arrival {
     Arrival::handed(envelope(id, "parcel", 10, &[]))
+}
+
+/// A record of `record_type` from the desk, naming the envelopes in
+/// `depends_on`.
+fn from_desk(id: &str, record_type: &str, depends_on: &[&str]) -> Arrival {
+    let mut envelope = envelope(id, record_type, 20, depends_on);
+    envelope.produced_by = "desk".to_string();
+    envelope.record = json!({ "grams": 900, "state": "sorting" });
+    Arrival::handed(envelope)
 }
 
 /// Where the record `id` is, and since when.
@@ -203,9 +232,15 @@ impl Watched {
 impl Store<Parcel> for Watched {
     type Error = Broken;
 
-    fn about(&self, arrival: &Envelope) -> Result<Option<Held<Parcel>>, Broken> {
+    fn holds(&self, id: &str) -> Result<bool, Broken> {
         self.check()?;
-        let Ok(held) = self.inner.about(arrival);
+        let Ok(holds) = self.inner.holds(id);
+        Ok(holds)
+    }
+
+    fn named(&self, arrival: &Envelope) -> Result<Option<Held<Parcel>>, Broken> {
+        self.check()?;
+        let Ok(held) = self.inner.named(arrival);
         self.read.set(self.read.get() + usize::from(held.is_some()));
         Ok(held)
     }
@@ -280,10 +315,12 @@ fn looms_step_store_that_fails_is_the_steps_error() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-step`** / **`LOOM-weave-reverify`.** Every arrival is answered, in
-/// order. One of a type the loom does not consume is the gate's error; one
-/// whose record cannot be read is unreadable; neither is held, and neither
-/// costs the step the arrival beside it.
+/// **`LOOM-step`** / **`LOOM-weave-reverify`** / **`LOOM-entry`.** Every
+/// arrival is answered, in order. One of a type the loom does not consume is
+/// the gate's error; one whose source and type are bound to no entry state
+/// is refused with a reason that names both; one whose record cannot be read
+/// is unreadable. None is held, and none costs the step the arrival beside
+/// it.
 #[test]
 fn looms_step_each_arrival_is_answered_and_a_bad_one_costs_nothing_else() -> TestResult {
     let mut engine = engine()?;
@@ -293,11 +330,30 @@ fn looms_step_each_arrival_is_answered_and_a_bad_one_costs_nothing_else() -> Tes
         Arrival::handed(envelope("letter-1", "letter", 10, &[])),
         Arrival::handed(unreadable),
         arrived("p1"),
+        Arrival::polled(envelope("s9", "signature", 10, &["p1"]), DEPOT),
+        Arrival::answered(envelope("p9", "parcel", 10, &[]), "weigh"),
     ];
 
     let stepped = engine.step(&arrivals, 1_000)?;
 
-    assert_eq!(stepped.answers.len(), 3);
+    assert_eq!(stepped.answers.len(), 5);
+    assert_eq!(
+        stepped.answers[3],
+        Answer::Refused {
+            reason:
+                "no entry state is bound for \"signature\" records from upstream \"http://depot.test\""
+                    .to_string()
+        }
+    );
+    assert_eq!(
+        stepped.answers[4],
+        Answer::Refused {
+            reason: "no entry state is bound for \"parcel\" records from leaf \"weigh\""
+                .to_string()
+        }
+    );
+    assert!(engine.store().get("s9").is_none());
+    assert!(engine.store().get("p9").is_none());
     assert_eq!(
         stepped.answers[0],
         Answer::Refused {
@@ -343,19 +399,16 @@ fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResu
     Ok(())
 }
 
-/// **`LOOM-ladder`.** At most one transition for each record in a step. A
-/// record that comes back is placed in `returned` and goes to `sorting`, and
-/// the step answers `now` as the wake time; the next step takes it on. Two
-/// arrivals about one record in one step place it twice and move it once.
+/// **`LOOM-ladder`.** At most one transition for a record each time its ways
+/// out are tried. A parcel from the depot is placed in `returned` and goes
+/// to `sorting`, and the step answers `now` as the wake time; the next step
+/// takes it on.
 #[test]
 fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
     let mut engine = engine()?;
-    engine.step(&[arrived("p1")], 1_000)?;
-    let back = |id: &str, produced_at| {
-        Arrival::polled(envelope(id, "return", produced_at, &["p1"]), "depot")
-    };
+    let back = Arrival::polled(envelope("p1", "parcel", 20, &[]), DEPOT);
 
-    let stepped = engine.step(&[back("p1::back", 20)], 2_000)?;
+    let stepped = engine.step(&[back], 2_000)?;
     assert_eq!(stepped.wake, Some(2_000));
     assert!(stepped.produced.is_empty());
     assert_eq!(
@@ -366,42 +419,234 @@ fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
     let next = engine.step(&[], 2_000)?;
     assert_eq!(types(&next.produced), ["weigh", "label", "receipt"]);
     assert_eq!(next.wake, Some(2_050));
-
-    // Twice in one step: placed, moved, placed again, and not moved again.
-    let twice = engine.step(&[back("p1::again", 30), back("p1::again", 31)], 3_000)?;
-    assert_eq!(twice.answers, [Answer::Accepted, Answer::Accepted]);
-    assert_eq!(
-        stands(engine.store(), "p1"),
-        Some(("returned".to_string(), 3_000))
-    );
-    assert_eq!(twice.wake, Some(3_000));
-    assert_eq!(engine.store().len(), 1);
     Ok(())
 }
 
-/// **`LOOM-entry`.** What depends on an envelope a record produced is about
-/// that record: an arrival that names `p1::receipt` in `dependsOn` is placed
-/// on `p1`. So is one that depends on an envelope placed on it before.
+/// The record held under `id`, as JSON text, without its state: its data.
+fn data(store: &MemoryStore<Parcel>, id: &str) -> Result<String, Box<dyn Error>> {
+    let held = store.get(id).ok_or("no such record")?;
+    let mut record = serde_json::to_value(held.record())?;
+    if let Some(fields) = record.as_object_mut() {
+        fields.remove("state");
+    }
+    Ok(serde_json::to_string(&record)?)
+}
+
+/// **`LOOM-input`** / **`LOOM-entry`.** A held record with a way out that
+/// listens moves when a record naming it arrives, and its data is byte for
+/// byte what it was. The arrival is a record of its own: held under its own
+/// ID, in its entry state, with its own fields. Nothing of either is written
+/// to the other.
 #[test]
-fn looms_entry_arrival_about_what_a_record_produced_is_about_the_record() -> TestResult {
+fn looms_input_arrival_moves_the_record_it_names_and_is_held_as_its_own() -> TestResult {
+    let mut engine = engine()?;
+    let mut parcel = envelope("p1", "parcel", 10, &[]);
+    parcel.record = json!({ "grams": 7 });
+    engine.step(&[Arrival::handed(parcel)], 1_000)?;
+    let before = data(engine.store(), "p1")?;
+    assert_eq!(before, r#"{"grams":7}"#);
+
+    let stepped = engine.step(&[from_desk("s1", "signature", &["p1"])], 1_020)?;
+
+    assert_eq!(stepped.answers, [Answer::Accepted]);
+    assert!(stepped.produced.is_empty());
+    assert_eq!(
+        stands(engine.store(), "p1"),
+        Some(("collected".to_string(), 1_020))
+    );
+    assert_eq!(data(engine.store(), "p1")?, before);
+    assert_eq!(
+        stands(engine.store(), "s1"),
+        Some(("noted".to_string(), 1_020))
+    );
+    assert_eq!(data(engine.store(), "s1")?, r#"{"grams":900}"#);
+    let signature = engine.store().get("s1").ok_or("no signature")?;
+    assert_eq!(signature.envelope.envelope_type, "signature");
+    assert_eq!(signature.names.as_deref(), Some("p1"));
+    assert_eq!(engine.store().get("p1").ok_or("no parcel")?.names, None);
+    assert_eq!(engine.store().len(), 2);
+    // Both are parked: the timeout the parcel left is not waited for.
+    assert_eq!(stepped.wake, None);
+    Ok(())
+}
+
+/// **`LOOM-input`.** An arrival for a record whose state has no way out that
+/// listens for it moves nothing, and the arrival is held. A record that
+/// passes through such a state misses what arrives at that moment: the
+/// signature is not shown again when the parcel is back on the shelf.
+#[test]
+fn looms_input_arrival_for_a_record_that_is_not_listening_moves_nothing_and_is_held() -> TestResult
+{
     let mut engine = engine()?;
     engine.step(&[arrived("p1")], 1_000)?;
+    engine.step(&[], 1_050)?;
+    let held = stands(engine.store(), "p1");
+    assert_eq!(held, Some(("held".to_string(), 1_050)));
 
-    let about_receipt =
-        Arrival::polled(envelope("claim-1", "return", 20, &["p1::receipt"]), "depot");
-    engine.step(&[about_receipt], 2_000)?;
-    assert_eq!(engine.store().len(), 1);
+    // `held` listens for a recall, not for a signature.
+    let stepped = engine.step(&[from_desk("s1", "signature", &["p1"])], 1_060)?;
+
+    assert_eq!(stepped.answers, [Answer::Accepted]);
+    assert_eq!(stands(engine.store(), "p1"), held);
     assert_eq!(
-        stands(engine.store(), "p1"),
-        Some(("sorting".to_string(), 2_000))
+        stands(engine.store(), "s1"),
+        Some(("noted".to_string(), 1_060))
     );
 
-    let about_claim = Arrival::polled(envelope("claim-2", "return", 30, &["claim-1"]), "depot");
-    engine.step(&[about_claim], 2_500)?;
-    assert_eq!(engine.store().len(), 1);
+    // A recall puts the parcel back on the shelf, where a signature would
+    // move it; the one that came too early stays where it is.
+    engine.step(&[from_desk("r1", "recall", &["p1"])], 1_070)?;
+    engine.step(&[], 1_070)?;
     assert_eq!(
         stands(engine.store(), "p1"),
-        Some(("sorting".to_string(), 2_500))
+        Some(("shelved".to_string(), 1_070))
+    );
+    engine.step(&[], 1_080)?;
+    assert_eq!(
+        stands(engine.store(), "p1"),
+        Some(("shelved".to_string(), 1_070))
+    );
+    Ok(())
+}
+
+/// **`LOOM-arrival`.** The same arrival twice moves nothing the second
+/// time: its ID is held, so no step is taken and it is shown to no record,
+/// though the record it names is listening again. No list of what arrived
+/// is kept on any record: a held record is its envelope, its time of entry
+/// and, when it names one, the record it names.
+#[test]
+fn looms_arrival_same_identity_again_is_shown_to_nothing_and_no_list_is_kept() -> TestResult {
+    let mut engine = engine()?;
+    engine.step(&[arrived("p1")], 1_000)?;
+    engine.step(&[], 1_050)?;
+    let signature = from_desk("s1", "signature", &["p1"]);
+    engine.step(std::slice::from_ref(&signature), 1_060)?;
+    engine.step(&[from_desk("r1", "recall", &["p1"])], 1_070)?;
+    engine.step(&[], 1_070)?;
+    assert_eq!(
+        stands(engine.store(), "p1"),
+        Some(("shelved".to_string(), 1_070))
+    );
+    let before = serde_json::to_value(engine.store())?;
+
+    // The parcel is on the shelf, where a signature moves it. This one
+    // arrived before, and changing what it says does not make it another.
+    let mut changed = signature.clone();
+    changed.envelope.produced_at = 99;
+    changed.envelope.record = json!({ "grams": 1 });
+    let again = engine.step(&[signature, changed], 1_080)?;
+
+    assert_eq!(again.answers, [Answer::Accepted, Answer::Accepted]);
+    assert!(again.produced.is_empty());
+    assert_eq!(serde_json::to_value(engine.store())?, before);
+    for held in engine.store().iter() {
+        let kept = serde_json::to_value(held)?;
+        let keys: Vec<&str> = kept
+            .as_object()
+            .map(|held| held.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        let expected: &[&str] = if held.names.is_some() {
+            &["entered_at", "envelope", "names"]
+        } else {
+            &["entered_at", "envelope"]
+        };
+        assert_eq!(keys, expected, "{}", held.id());
+    }
+
+    // A signature under a new ID is another record, and does move it.
+    engine.step(&[from_desk("s2", "signature", &["p1"])], 1_090)?;
+    assert_eq!(
+        stands(engine.store(), "p1"),
+        Some(("collected".to_string(), 1_090))
+    );
+    Ok(())
+}
+
+/// **`LOOM-input`.** Naming something a record produced names that record:
+/// an arrival that depends on `p1::receipt` has `p1` as the record it names.
+/// A record that names one is a reply, and naming a reply names the record
+/// the reply was to: the second signature depends on the first, and is
+/// shown to `p1`. Each hop is one key the store wrote down, so no chain is
+/// walked. An arrival that names nothing the loom holds is shown to nothing.
+#[test]
+fn looms_input_naming_what_a_record_produced_names_the_record() -> TestResult {
+    let mut engine = engine()?;
+    engine.step(&[arrived("p1"), arrived("p2")], 1_000)?;
+    let names = |engine: &Engine<Parcel, MemoryStore<Parcel>>, id: &str| {
+        engine.store().get(id).and_then(|held| held.names.clone())
+    };
+
+    // One hop: the receipt was produced by `p1`.
+    engine.step(&[from_desk("s1", "signature", &["p1::receipt"])], 1_010)?;
+    assert_eq!(names(&engine, "s1").as_deref(), Some("p1"));
+    assert_eq!(
+        stands(engine.store(), "p1"),
+        Some(("collected".to_string(), 1_010))
+    );
+    assert_eq!(
+        stands(engine.store(), "p2"),
+        Some(("shelved".to_string(), 1_000))
+    );
+
+    // A reply to a reply: `s1` names `p1`, so naming `s1` names `p1`.
+    engine.step(&[from_desk("s2", "signature", &["s1"])], 1_020)?;
+    assert_eq!(names(&engine, "s2").as_deref(), Some("p1"));
+
+    // The first of `dependsOn` the loom knows is the one named.
+    let both = from_desk("s3", "signature", &["elsewhere", "p2::receipt", "p1"]);
+    engine.step(&[both], 1_030)?;
+    assert_eq!(names(&engine, "s3").as_deref(), Some("p2"));
+    assert_eq!(
+        stands(engine.store(), "p2"),
+        Some(("collected".to_string(), 1_030))
+    );
+
+    // Nothing known, and a record naming itself: shown to nothing.
+    engine.step(
+        &[
+            from_desk("s4", "signature", &["nobody"]),
+            from_desk("s5", "signature", &["s5"]),
+        ],
+        1_040,
+    )?;
+    assert_eq!(names(&engine, "s4"), None);
+    assert_eq!(names(&engine, "s5"), None);
+    assert_eq!(engine.store().len(), 7);
+    Ok(())
+}
+
+/// **`LOOM-input`** / **`LOOM-ladder`.** Two arrivals in one step that name
+/// one record are each shown to it, in order: each is one try of its ways
+/// out. The timer of that step does not try a record again that an input
+/// has moved in it.
+#[test]
+fn looms_input_two_arrivals_naming_one_record_are_each_shown_to_it() -> TestResult {
+    let mut engine = engine()?;
+    engine.step(&[arrived("p1")], 1_000)?;
+    engine.step(&[], 1_050)?;
+
+    // A recall, then a parcel: `p1` is recalled into `sorting`, which has
+    // an open way out, and is not moved on by this step's timer.
+    let stepped = engine.step(&[from_desk("r1", "recall", &["p1"])], 1_060)?;
+    assert_eq!(
+        stands(engine.store(), "p1"),
+        Some(("sorting".to_string(), 1_060))
+    );
+    assert_eq!(stepped.wake, Some(1_060));
+    engine.step(&[], 1_060)?;
+
+    // A signature and a recall together: the signature collects it, and the
+    // recall finds it in a state that does not listen for one.
+    engine.step(
+        &[
+            from_desk("s1", "signature", &["p1"]),
+            from_desk("r2", "recall", &["p1"]),
+        ],
+        1_070,
+    )?;
+    assert_eq!(
+        stands(engine.store(), "p1"),
+        Some(("collected".to_string(), 1_070))
     );
     Ok(())
 }
@@ -422,8 +667,9 @@ fn looms_envelope_produced_at_only_goes_up() -> TestResult {
     assert_eq!(stamps, (5_000..5_009).collect::<Vec<u64>>());
     assert_eq!(engine.store().produced().len(), 9);
 
-    let back = Arrival::polled(envelope("a::back", "return", 20, &["a"]), "depot");
-    engine.step(&[back], 9_000)?;
+    // `a` is held after its timeout, recalled, and sorted again.
+    engine.step(&[], 5_100)?;
+    engine.step(&[from_desk("a::back", "recall", &["a"])], 9_000)?;
     engine.step(&[], 9_000)?;
     let produced = engine.store().produced();
     assert_eq!(produced.len(), 9);

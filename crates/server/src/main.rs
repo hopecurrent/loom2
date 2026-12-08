@@ -3,8 +3,11 @@
 //!
 //! The binary holds no domain knowledge. What it is told is a host document
 //! ([`loom_server::host`]): `--host <file>` reads one, and every other flag
-//! says one thing a document says, so the flags alone build the same
-//! document, and a flag given beside a file stands over the file. From
+//! says one thing a document says, so the flags build a document too, and a
+//! flag given beside a file stands over the file. No flag binds a source to
+//! an entry state (`LOOM-entry`): what is posted, each upstream and what a
+//! leaf answers are bound in a host document only, so `--upstream` is gone.
+//! From
 //! there [`loom_server::domains`] finds the definition the document names,
 //! and the host in [`loom_server::weave`] owns the listener, the router, the
 //! manifest this process serves at `/.well-known/loom.json`, and every call
@@ -18,7 +21,7 @@ use std::time::Duration;
 
 use clap::Parser;
 use loom_server::command;
-use loom_server::construct::register_upstreams;
+use loom_server::construct::{bound_upstreams, register_upstreams};
 use loom_server::define::write_duration;
 use loom_server::host::{HostDocument, WrittenLeaf};
 use tokio::signal::unix::{SignalKind, signal};
@@ -28,19 +31,15 @@ use tokio::signal::unix::{SignalKind, signal};
 #[command(name = "loom", about = "Serve one loom's HTTP surface")]
 struct Cli {
     /// A host document: one JSON file that says everything the flags below
-    /// say, and each leaf's time limit. A flag given too stands over it.
+    /// say, and what no flag says: the entry state of each record type that
+    /// is posted, polled from each upstream or answered by a leaf, and each
+    /// leaf's time limit. A flag given too stands over it.
     #[arg(long = "host", value_name = "FILE")]
     host: Option<PathBuf>,
 
     /// Port to serve on. 3000 when neither this nor the host document says.
     #[arg(short = 'p', long = "port", value_name = "PORT")]
     port: Option<u16>,
-
-    /// Upstream loom endpoint to poll, e.g. http://localhost:3001. Repeatable.
-    /// Given at all, these are all the upstreams: the host document's are
-    /// not added to them.
-    #[arg(short = 'u', long = "upstream", value_name = "URL")]
-    upstream: Vec<String>,
 
     /// Loom name, e.g. dev-loom.
     #[arg(long = "name", value_name = "NAME", default_value = "loom")]
@@ -65,8 +64,8 @@ struct Cli {
     /// A command that carries out one of the loom's effects, as
     /// `<effect>=<command>`. The command is run with `sh -c`, is handed the
     /// effect's envelope as JSON on stdin, and prints one JSON object.
-    /// Repeatable. Its time limit is the host document's for that effect,
-    /// or thirty minutes.
+    /// Repeatable. Its time limit, and the entry states of what it answers,
+    /// are the host document's for that effect.
     #[arg(long = "run", value_name = "EFFECT=COMMAND", value_parser = command::parse)]
     run: Vec<(String, String)>,
 }
@@ -78,7 +77,8 @@ impl Cli {
         HostDocument {
             loom: self.loom.clone(),
             port: self.port,
-            upstreams: Some(self.upstream.clone()).filter(|upstreams| !upstreams.is_empty()),
+            posted: None,
+            upstreams: None,
             data: self.data.clone(),
             poll: self.poll_ms.map(Duration::from_millis),
             leaves: self
@@ -88,6 +88,8 @@ impl Cli {
                     let leaf = WrittenLeaf {
                         command: command.clone(),
                         limit: None,
+                        done: None,
+                        failed: None,
                     };
                     (effect.clone(), leaf)
                 })
@@ -154,8 +156,14 @@ async fn run<F: Future>(
     let host = document.host()?;
     println!("loom: {}", host.loom);
 
-    for endpoint in register_upstreams(&host.upstreams)? {
+    for endpoint in register_upstreams(&bound_upstreams(&host.bindings))? {
         println!("polling upstream {endpoint}");
+    }
+    for binding in host.bindings.iter().chain(&host.leaves.bindings()) {
+        println!(
+            "{}: {:?} records enter at {:?}",
+            binding.source, binding.record_type, binding.state
+        );
     }
     for effect in host.leaves.effects() {
         if let Some(leaf) = host.leaves.of(effect) {
@@ -189,6 +197,7 @@ async fn run<F: Future>(
 #[cfg(test)]
 mod tests {
     use loom_core::Envelope;
+    use loom_server::construct::Binding;
     use loom_server::http::RECORDS_PATH;
     use loom_server::weave::HostConfig;
     use loom_server::{command::Leaves, domains, domains::dev::WorkItem};
@@ -201,7 +210,6 @@ mod tests {
         Cli {
             host: None,
             port: Some(0),
-            upstream: Vec::new(),
             name: "test".to_string(),
             loom: loom.map(str::to_string),
             poll_ms: Some(5),
@@ -241,7 +249,7 @@ mod tests {
     /// serves an admission: a bounded wait, a few milliseconds a try.
     ///
     /// **`LOOM-entry`.** The `work-result` stands in for the work: the dev
-    /// loom places the work item it is about in `returned`.
+    /// loom holds it in `returned`, as a record of its own.
     async fn admissions_after_a_work_item(
         dev_url: String,
         ci_url: String,
@@ -260,8 +268,14 @@ mod tests {
                 "wi-flag::result",
                 "work-result",
                 "runner",
-                &["wi-flag"],
-                serde_json::json!({}),
+                &["wi-flag::lease"],
+                serde_json::json!({
+                    "id": "wi-flag",
+                    "red_tests": [],
+                    "allowed_paths": [],
+                    "green_tests": [],
+                    "changed_files": [],
+                }),
             ),
         ];
         for envelope in &sent {
@@ -289,26 +303,43 @@ mod tests {
         Err("the ci loom served no admission".into())
     }
 
-    /// **`LOOM-weave-no-orchestrator`** / **`LOOM-envelope-poll`.**
-    /// `--upstream` reaches the loom: a ci loom started by `run` with the
-    /// flag naming a dev loom polls that loom, so a work item posted to the
-    /// dev loom alone comes out of the ci loom as an admission. Nothing here
-    /// hands the ci loom a candidate.
+    /// **`LOOM-weave-no-orchestrator`** / **`LOOM-envelope-poll`** /
+    /// **`LOOM-entry`.** The host document's upstream reaches the loom: a
+    /// ci loom started by `run` with a document that binds a dev loom's
+    /// `candidate` to `queued` polls that loom, so a work item posted to
+    /// the dev loom alone comes out of the ci loom as an admission. Nothing
+    /// here hands the ci loom a candidate.
     #[test]
-    fn looms_weave_upstream_flag_reaches_the_ci_loom() -> Result<(), Failure> {
+    fn looms_weave_host_document_upstream_reaches_the_ci_loom() -> Result<(), Failure> {
         // The dev loom lives on a runtime of its own: `run` builds its own
         // and returns when the closure's future does.
         let runtime = tokio::runtime::Runtime::new()?;
-        let dev = runtime.block_on(domains::start_at("dev", ("127.0.0.1", 0), None, &[], FAST))?;
+        let posted = [
+            Binding::posted("work-item", "queued"),
+            Binding::posted("work-result", "returned"),
+        ];
+        let dev = runtime.block_on(domains::start_at(
+            "dev",
+            ("127.0.0.1", 0),
+            None,
+            &posted,
+            FAST,
+        ))?;
         let dev_url = dev.base_url().to_string();
-        let mut cli = cli(Some("ci"));
-        cli.upstream = vec![format!("{dev_url}/")];
+        let document = Written::new(
+            "ci-upstream",
+            &format!(
+                r#"{{ "loom": "ci", "upstreams": {{ "{dev_url}/": {{ "candidate": "queued" }} }} }}"#
+            ),
+        )?;
+        let mut cli = cli(None);
+        cli.host = Some(document.0.clone());
 
         let admissions = run(cli, |ci_url| admissions_after_a_work_item(dev_url, ci_url))??;
 
         assert_eq!(admissions.len(), 1);
         assert_eq!(admissions[0].envelope_type, "admission");
-        assert_eq!(admissions[0].depends_on, ["wi-flag::candidate"]);
+        assert_eq!(admissions[0].depends_on, ["wi-flag::result::candidate"]);
         assert_eq!(
             admissions[0]
                 .record
@@ -389,10 +420,6 @@ mod tests {
             "runner",
             "--port",
             "3002",
-            "--upstream",
-            "http://127.0.0.1:3000",
-            "--upstream",
-            "http://127.0.0.1:3001",
             "--data",
             "runner.journal",
             "--poll-ms",
@@ -404,13 +431,15 @@ mod tests {
             r#"{
                 "loom": "runner",
                 "port": 3002,
-                "upstreams": ["http://127.0.0.1:3000", "http://127.0.0.1:3001"],
                 "data": "runner.journal",
                 "poll": "250ms",
                 "leaves": { "work": { "command": "scripts/work" } }
             }"#,
         )?;
         assert_eq!(all.document(), written);
+
+        // **`LOOM-entry`.** No flag binds a source to an entry state.
+        assert!(Cli::try_parse_from(["loom", "--upstream", "http://127.0.0.1:1"]).is_err());
         Ok(())
     }
 
@@ -583,8 +612,17 @@ mod tests {
     fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> {
         let file = std::env::temp_dir().join(format!("loom-main-{}.jsonl", std::process::id()));
         let _ = std::fs::remove_file(&file);
+        let document = Written::new(
+            "data",
+            r#"{ "loom": "dev", "posted": { "work-item": "queued" } }"#,
+        )?;
+        let hosted = || {
+            let mut cli = cli(None);
+            cli.host = Some(document.0.clone());
+            cli
+        };
         let with_data = || {
-            let mut cli = cli(Some("dev"));
+            let mut cli = hosted();
             cli.data = Some(file.clone());
             cli
         };
@@ -593,7 +631,7 @@ mod tests {
         run(with_data(), |url| post_work_items(url, ids))??;
         let written = std::fs::metadata(&file).map(|file| file.len());
         let after = run(with_data(), work_items);
-        let without = run(cli(Some("dev")), work_items);
+        let without = run(hosted(), work_items);
         let _ = std::fs::remove_file(&file);
 
         assert!(written? > 0);
@@ -602,23 +640,83 @@ mod tests {
         Ok(())
     }
 
+    /// A cli whose host document is `document`.
+    fn hosted_by(document: &Written) -> Cli {
+        let mut cli = cli(None);
+        cli.host = Some(document.0.clone());
+        cli
+    }
+
     /// **`LOOM-weave-no-orchestrator`.** An upstream is a URL this loom can
     /// fetch a manifest from, so a non-http one is refused before a loom
     /// starts.
     #[test]
-    fn run_refuses_a_non_http_upstream() {
-        let mut cli = cli(Some("dev"));
-        cli.upstream = vec!["ftp://example.invalid".to_string()];
-        assert!(run(cli, |_| async {}).is_err());
+    fn run_refuses_a_non_http_upstream() -> Result<(), Failure> {
+        let document = Written::new(
+            "ftp",
+            r#"{ "loom": "ci", "upstreams": { "ftp://example.invalid": { "candidate": "queued" } } }"#,
+        )?;
+        assert!(run(hosted_by(&document), |_| async {}).is_err());
+        Ok(())
     }
 
     /// **`LOOM-weave-no-orchestrator`.** An http upstream is accepted; the
     /// endpoint is printed without a trailing slash. The run still returns on
     /// the ready shutdown future.
     #[test]
-    fn run_accepts_an_http_upstream() {
-        let mut cli = cli(Some("dev"));
-        cli.upstream = vec!["http://127.0.0.1:1/".to_string()];
-        assert!(run(cli, |_| async {}).is_ok());
+    fn run_accepts_an_http_upstream() -> Result<(), Failure> {
+        let document = Written::new(
+            "http",
+            r#"{ "loom": "ci", "upstreams": { "http://127.0.0.1:1/": { "candidate": "queued" } } }"#,
+        )?;
+        assert!(run(hosted_by(&document), |_| async {}).is_ok());
+        Ok(())
+    }
+
+    /// **`LOOM-entry`.** A host document that binds a source to a state the
+    /// definition does not name as an entry state is refused before the
+    /// loom starts, and the reason names the binding and the state. With no
+    /// binding at all the loom starts, and a posted record is refused with
+    /// the reason: there is no default.
+    #[test]
+    fn run_refuses_a_binding_to_a_state_that_is_no_entry() -> Result<(), Failure> {
+        let document = Written::new(
+            "no-entry",
+            r#"{ "loom": "dev", "posted": { "work-item": "leased" } }"#,
+        )?;
+        let error = run(hosted_by(&document), |_| async {})
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(error.contains("posted"), "{error}");
+        assert!(error.contains("\"work-item\""), "{error}");
+        assert!(
+            error.contains("\"leased\", which the definition does not name as an entry state"),
+            "{error}"
+        );
+
+        let answered = run(cli(Some("dev")), |url| async move {
+            let item = WorkItem::new("wi-unbound", "fix", Vec::new(), Vec::new());
+            let sent = envelope(
+                "wi-unbound",
+                "work-item",
+                "inbox",
+                &[],
+                serde_json::json!(item),
+            );
+            let posted = reqwest::Client::new()
+                .post(format!("{url}{RECORDS_PATH}"))
+                .json(&sent)
+                .send()
+                .await?;
+            let status = posted.status().as_u16();
+            Ok::<_, Failure>((status, posted.json::<serde_json::Value>().await?))
+        })??;
+        assert_eq!(answered.0, 422, "{}", answered.1);
+        assert_eq!(
+            answered.1["error"],
+            "no entry state is bound for \"work-item\" records from posted"
+        );
+        Ok(())
     }
 }

@@ -1,7 +1,7 @@
 {
   "loom": "ci",
   "gate": "merge, type, and lint checks green",
-  "enters_at": "queued",
+  "entries": ["queued"],
   "states": {
     "queued": [{ "go": "testing" }],
     "testing": [

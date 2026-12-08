@@ -1,15 +1,20 @@
 {
   "loom": "dev",
   "gate": "tests green, allowed paths only",
-  "enters_at": "queued",
+  "entries": ["queued", "returned", "admitted", "rejected"],
   "states": {
-    "queued": [{ "go": "leased" }],
-    "leased": [
-      { "after": "1m", "go": "lost" },
-      { "otherwise": true, "go": "running" }
+    "queued": [
+      { "when": { "arrived": "work-result" }, "go": "answered" },
+      { "otherwise": true, "go": "leased" }
     ],
-    "running": [{ "after": "1m", "go": "lost" }],
-    "lost": [{ "go": "queued" }],
+    "leased": [
+      { "when": { "arrived": "work-result" }, "go": "answered" },
+      { "after": "1m", "go": "queued" }
+    ],
+    "answered": [
+      { "when": { "arrived": "admission" }, "go": "done" },
+      { "when": { "arrived": "rejection" }, "go": "queued" }
+    ],
     "returned": [
       {
         "when": {
@@ -27,16 +32,12 @@
           ]
         },
         "go": "candidate"
-      }
+      },
+      { "otherwise": true, "go": "refused" }
     ],
-    "admitted": [{ "go": "done" }],
-    "rejected": [{ "go": "queued" }]
+    "admitted": [],
+    "rejected": []
   },
-  "enters": [
-    { "from": "runner", "at": "returned" },
-    { "from": "ci", "as": "admission", "at": "admitted" },
-    { "from": "ci", "as": "rejection", "at": "rejected" }
-  ],
   "consumes": ["work-item", "work-result", "admission", "rejection"],
   "produces": [
     {

@@ -5,20 +5,20 @@
 //! file, and the host is told one thing about it: the command for the effect
 //! called `ask`. A step returns the effect as a produced envelope; the host
 //! runs the command with that envelope on its stdin and steps the loom with
-//! what the command printed. Nothing here is the runner's.
+//! what the command printed, which is held as a record of its own and shown
+//! to the question it names (`LOOM-input`). Nothing here is the runner's.
 
 use std::error::Error;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use loom_core::{Envelope, Stateful};
+use loom_core::Envelope;
 use loom_engine::MemoryStore;
 use loom_server::command::{Leaf, Leaves};
-use loom_server::construct::{Loom, LoomParts};
-use loom_server::define::{Definition, minutes};
+use loom_server::construct::{Binding, Loom, LoomParts};
+use loom_server::define::{Definition, arrived, minutes};
 use loom_server::http::RECORDS_PATH;
 use loom_server::weave::{self, HostConfig, RunningLoom};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -28,62 +28,48 @@ type TestResult = Result<(), Failure>;
 const TRIES: usize = 2_000;
 const PAUSE: Duration = Duration::from_millis(5);
 
-/// A question: a state, its text, and what came back when it was asked.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Question {
-    state: String,
-    #[serde(default)]
-    text: String,
-    /// What the command printed as `reply`.
-    #[serde(default)]
-    reply: Option<String>,
-    /// What the command printed as `record`: `cat` prints the envelope it
-    /// was handed, whose `record` is the question as it stood.
-    #[serde(default)]
-    record: Option<Value>,
-    #[serde(default)]
-    failure_reason: Option<String>,
-}
-
-impl Stateful for Question {
-    fn state(&self) -> &str {
-        &self.state
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        self.state = new_state;
-    }
-}
-
-/// A question is asked at once, by the effect `ask`, and waits. What the
-/// host's command answers places it in `answered`, from where it is closed,
-/// which produces an `answer`; or in `unanswered`.
+/// A question is asked at once, by the effect `ask`, and waits, listening.
+/// What the host's command answers is a record of its own, held where the
+/// leaf places it: `heard` when the command was done, `unheard` when it
+/// failed. It
+/// names the question, which is `closed` by the one, producing an `answer`,
+/// and `unanswered` by the other, or by a minute with neither.
 #[rustfmt::skip]
 fn desk() -> Definition {
     Loom::define("desk")
-        .enters_at("new")
+        .entry("new")
+        .entry("heard")
+        .entry("unheard")
         .state("new")
             .go("asked").effects(["ask"])
         .state("asked")
+            .when(arrived("ask-done")).go("closed")
+            .when(arrived("ask-failed")).go("unanswered")
             .after(minutes(1)).go("unanswered")
-        .state("answered")
-            .go("closed")
-        .enters_as("host", "ask-done", "answered")
-        .enters_as("host", "ask-failed", "unanswered")
+        .state("heard")
+        .state("unheard")
         .consumes("question")
         .consumes("ask-done")
         .consumes("ask-failed")
         .produces("answer").on_entering("closed")
 }
 
-/// The desk loom on a random localhost port, its host given `leaves`.
+/// The leaf for `ask` that runs `command`: what it answers is placed in
+/// `heard` when the command was done and `unheard` when it failed.
+fn asking(command: &str) -> Leaf {
+    Leaf::command(command).done("heard").failed("unheard")
+}
+
+/// The desk loom on a random localhost port, its host given `leaves`. A
+/// posted question is placed in `new`.
 async fn serve(leaves: Leaves) -> Result<RunningLoom, Failure> {
-    let parts: LoomParts<Question> = desk().parts().map_err(|errors| format!("{errors:?}"))?;
+    let parts: LoomParts<Value> = desk().parts().map_err(|errors| format!("{errors:?}"))?;
     let config = HostConfig {
         leaves,
         ..HostConfig::default()
     };
-    Ok(weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), &[], config).await?)
+    let posted = [Binding::posted("question", "new")];
+    Ok(weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), &posted, config).await?)
 }
 
 fn question(id: &str, produced_at: u64) -> Envelope {
@@ -121,11 +107,22 @@ async fn poll(
         .await
 }
 
-/// The one question the loom at `base` holds, as it stands.
-async fn the_question(client: &reqwest::Client, base: &str) -> Result<Question, Failure> {
-    let held = poll(client, base, "question").await?;
+/// The one record of `record_type` the loom at `base` holds, as it stands.
+async fn the_one(
+    client: &reqwest::Client,
+    base: &str,
+    record_type: &str,
+) -> Result<Envelope, Failure> {
+    let mut held = poll(client, base, record_type).await?;
     assert_eq!(held.len(), 1, "{held:?}");
-    Ok(serde_json::from_value(held[0].record.clone())?)
+    held.pop().ok_or_else(|| "nothing held".into())
+}
+
+/// The state of the one question the loom at `base` holds.
+async fn question_state(client: &reqwest::Client, base: &str) -> Result<String, Failure> {
+    let question = the_one(client, base, "question").await?;
+    let state = question.record["state"].as_str().unwrap_or_default();
+    Ok(state.to_string())
 }
 
 /// Poll until the one question the loom at `base` holds is in `state`.
@@ -133,10 +130,10 @@ async fn wait_for_state(
     client: &reqwest::Client,
     base: &str,
     state: &str,
-) -> Result<Question, Failure> {
+) -> Result<Envelope, Failure> {
     for _ in 0..TRIES {
-        let question = the_question(client, base).await?;
-        if question.state == state {
+        let question = the_one(client, base, "question").await?;
+        if question.record["state"] == state {
             return Ok(question);
         }
         tokio::time::sleep(PAUSE).await;
@@ -144,24 +141,32 @@ async fn wait_for_state(
     Err(format!("the question never was {state}").into())
 }
 
-/// **`LOOM-effects`** / **`LOOM-host`.** A loom defined in this file names
-/// an effect; its host, told only `ask` is `cat`, runs `cat` with the effect
-/// envelope on stdin and steps the loom with what `cat` printed. The
-/// question is placed by that arrival and the loom carries on: it produces
-/// its `answer`. Nothing was posted but the question.
+/// **`LOOM-effects`** / **`LOOM-host`** / **`LOOM-input`.** A loom defined
+/// in this file names an effect; its host, told only `ask` is `cat`, runs
+/// `cat` with the effect envelope on stdin and steps the loom with what
+/// `cat` printed. That arrival is held as a record of its own, and the
+/// question it names, which was listening, carries on: it produces its
+/// `answer`, and its data is what was posted. Nothing was posted but the
+/// question.
 #[tokio::test]
 async fn looms_effects_host_runs_the_command_and_the_answer_arrives() -> TestResult {
-    let loom = serve(Leaves::none().with("ask", "cat")).await?;
+    let loom = serve(Leaves::none().bound("ask", asking("cat"))).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-1", 1_000)).await?;
     let closed = wait_for_state(&client, loom.base_url(), "closed").await?;
+    assert_eq!(closed.record["text"], "is it open?");
+    assert_eq!(closed.record.get("record"), None);
 
     // `cat` was handed the envelope: its `record` is the question as it
-    // stood when the effect was produced.
-    let handed = closed.record.ok_or("the command printed no record")?;
-    assert_eq!(handed["text"], "is it open?");
-    assert_eq!(handed["state"], "asked");
+    // stood when the effect was produced. What it printed is held under the
+    // answer's own ID, where the definition places it.
+    let heard = the_one(&client, loom.base_url(), "ask-done").await?;
+    assert_eq!(heard.id, "q-1::ask::result");
+    assert_eq!(heard.depends_on, ["q-1::ask"]);
+    assert_eq!(heard.record["state"], "heard");
+    assert_eq!(heard.record["record"]["text"], "is it open?");
+    assert_eq!(heard.record["record"]["state"], "asked");
 
     let answers = poll(&client, loom.base_url(), "answer").await?;
     assert_eq!(answers.len(), 1, "{answers:?}");
@@ -174,7 +179,7 @@ async fn looms_effects_host_runs_the_command_and_the_answer_arrives() -> TestRes
 /// served, and the manifest does not say the loom produces it.
 #[tokio::test]
 async fn looms_effects_effect_envelope_is_not_served() -> TestResult {
-    let loom = serve(Leaves::none().with("ask", "cat")).await?;
+    let loom = serve(Leaves::none().bound("ask", asking("cat"))).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-private", 1_000)).await?;
@@ -186,18 +191,23 @@ async fn looms_effects_effect_envelope_is_not_served() -> TestResult {
 }
 
 /// **`LOOM-effects`.** A command that ends with a status other than 0 is an
-/// arrival that says so: the loom places the question where its definition
-/// puts a failure, and the record carries the end of the command's stderr.
+/// arrival that says so: the loom holds it where its definition puts a
+/// failure, carrying the end of the command's stderr, and the question it
+/// names takes the way out that listens for a failure.
 #[tokio::test]
 async fn looms_effects_failed_command_arrives_with_its_reason() -> TestResult {
-    let commands = Leaves::none().with("ask", "echo the desk is closed >&2; exit 2");
+    let commands = Leaves::none().bound("ask", asking("echo the desk is closed >&2; exit 2"));
     let loom = serve(commands).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-2", 1_000)).await?;
-    let unanswered = wait_for_state(&client, loom.base_url(), "unanswered").await?;
+    wait_for_state(&client, loom.base_url(), "unanswered").await?;
 
-    let reason = unanswered.failure_reason.unwrap_or_default();
+    let unheard = the_one(&client, loom.base_url(), "ask-failed").await?;
+    assert_eq!(unheard.record["state"], "unheard");
+    let reason = unheard.record["failure_reason"]
+        .as_str()
+        .unwrap_or_default();
     assert!(reason.contains("the desk is closed"), "{reason}");
     assert!(poll(&client, loom.base_url(), "answer").await?.is_empty());
     Ok(())
@@ -223,9 +233,9 @@ impl Drop for Scratch {
 
 /// **`LOOM-host`.** A command runs off to one side: the post that produced
 /// the effect is answered, and the loom is polled, while the command is
-/// still running. And one command runs for an effect envelope at a time:
-/// the question arriving again while it runs produces the same effect
-/// envelope again and starts no second command.
+/// still running. And one command runs for a question: the question
+/// arriving again while it runs is a record already held, so nothing
+/// happens and no second command starts (`LOOM-arrival`).
 #[tokio::test]
 async fn looms_host_command_blocks_nothing_and_is_not_started_twice() -> TestResult {
     let runs = Scratch::new("runs");
@@ -237,14 +247,14 @@ async fn looms_host_command_blocks_nothing_and_is_not_started_twice() -> TestRes
         runs = runs.0.display(),
         go = go.0.display(),
     );
-    let loom = serve(Leaves::none().with("ask", command)).await?;
+    let loom = serve(Leaves::none().bound("ask", asking(&command))).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-3", 1_000)).await?;
-    assert_eq!(the_question(&client, loom.base_url()).await?.state, "asked");
-    // The same question, sent again later, is placed again and asked again.
+    assert_eq!(question_state(&client, loom.base_url()).await?, "asked");
+    // The same question, sent again later, is held already.
     post(&client, loom.base_url(), &question("q-3", 2_000)).await?;
-    assert_eq!(the_question(&client, loom.base_url()).await?.state, "asked");
+    assert_eq!(question_state(&client, loom.base_url()).await?, "asked");
 
     // Long enough for a second command to have started, had one been.
     for _ in 0..TRIES {
@@ -256,8 +266,9 @@ async fn looms_host_command_blocks_nothing_and_is_not_started_twice() -> TestRes
     tokio::time::sleep(Duration::from_millis(100)).await;
     std::fs::write(&go.0, b"")?;
 
-    let closed = wait_for_state(&client, loom.base_url(), "closed").await?;
-    assert_eq!(closed.reply.as_deref(), Some("yes"));
+    wait_for_state(&client, loom.base_url(), "closed").await?;
+    let heard = the_one(&client, loom.base_url(), "ask-done").await?;
+    assert_eq!(heard.record["reply"], "yes");
     assert_eq!(std::fs::read_to_string(&runs.0)?, "run\n");
     Ok(())
 }
@@ -279,7 +290,7 @@ async fn looms_construct_effect_with_no_command_does_not_start() -> TestResult {
 /// not keep the loom from stopping.
 #[tokio::test]
 async fn looms_host_stopping_does_not_wait_for_a_command() -> TestResult {
-    let loom = serve(Leaves::none().with("ask", "sleep 30")).await?;
+    let loom = serve(Leaves::none().bound("ask", asking("sleep 30"))).await?;
     let client = reqwest::Client::new();
     post(&client, loom.base_url(), &question("q-4", 1_000)).await?;
 
@@ -289,20 +300,23 @@ async fn looms_host_stopping_does_not_wait_for_a_command() -> TestResult {
 
 /// **`LOOM-effects`** / **`LOOM-host`.** A leaf's time limit is the host's
 /// to keep: a command that sleeps past it is killed, and the loom is stepped
-/// with an arrival that says the effect failed. The question is placed
-/// where the definition puts a failure, long before the definition's own
-/// minute, and its reason says the command ran out of time.
+/// with an arrival that says the effect failed. The question hears of it
+/// long before the definition's own minute, and the reason held says the
+/// command ran out of time.
 #[tokio::test]
 async fn looms_effects_command_past_its_limit_arrives_as_a_failure() -> TestResult {
-    let slow = Leaf::command("sleep 30").limited(Duration::from_millis(150));
+    let slow = asking("sleep 30").limited(Duration::from_millis(150));
     let loom = serve(Leaves::none().bound("ask", slow)).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-5", 1_000)).await?;
-    assert_eq!(the_question(&client, loom.base_url()).await?.state, "asked");
-    let unanswered = wait_for_state(&client, loom.base_url(), "unanswered").await?;
+    assert_eq!(question_state(&client, loom.base_url()).await?, "asked");
+    wait_for_state(&client, loom.base_url(), "unanswered").await?;
 
-    let reason = unanswered.failure_reason.unwrap_or_default();
+    let unheard = the_one(&client, loom.base_url(), "ask-failed").await?;
+    let reason = unheard.record["failure_reason"]
+        .as_str()
+        .unwrap_or_default();
     assert!(reason.contains("ran out of time"), "{reason}");
     assert!(reason.contains("150ms"), "{reason}");
     assert!(poll(&client, loom.base_url(), "answer").await?.is_empty());

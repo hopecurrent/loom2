@@ -7,9 +7,9 @@
 //!
 //! | table | a row is | read by |
 //! |---|---|---|
-//! | `records` | a record held: its ID, the type and `producedAt` it arrived with, its wake time, and the record as the engine holds it, as JSON | `about`, `due`, `next_wake`, a poll |
+//! | `records` | a record held: its ID, the type and `producedAt` it arrived with, its wake time, and the record as the engine holds it, as JSON | `holds`, `named`, `due`, `next_wake`, a poll |
 //! | `produced` | an envelope produced, the latest of its ID, as JSON, with its type and `producedAt` | a poll, and `append` for the last `producedAt` |
-//! | `about` | the ID of an envelope placed on a held record or produced by one, and that record's ID | `about` |
+//! | `about` | the ID of an envelope a held record produced, or of a held record that itself names one, and the ID of the held record that naming it names | `named` |
 //!
 //! `records` has an index on the wake time, so a step reads the records
 //! that are due and no others (decision 0013), and both it and `produced`
@@ -151,19 +151,20 @@ impl<Q: Sql, R> SqlStore<Q, R> {
             .collect()
     }
 
-    /// The ID of the held record the envelope `id` is, or is about.
+    /// The ID of the held record that naming `id` names: the one written
+    /// down for it, else the record held under it.
     fn resolve(&self, id: &str) -> Answer<Option<String>, Q> {
         let resolved = self.one(
             "SELECT COALESCE(
-                (SELECT id FROM records WHERE id = ?),
-                (SELECT record FROM about WHERE id = ?)
+                (SELECT record FROM about WHERE id = ?),
+                (SELECT id FROM records WHERE id = ?)
             )",
             vec![id.into(), id.into()],
         )?;
         Ok(resolved.and_then(SqlValue::into_text))
     }
 
-    /// Say that the envelope `id` is about the record held under `record`.
+    /// Say that naming `id` names the record held under `record`.
     fn is_about(&self, id: &str, record: &str) -> Answer<(), Q> {
         self.run(
             "INSERT INTO about (id, record) VALUES (?, ?)
@@ -221,12 +222,18 @@ where
 {
     type Error = SqlStoreError<Q::Error>;
 
-    fn about(&self, arrival: &Envelope) -> Answer<Option<Held<R>>, Q> {
-        if let Some(held) = self.get(&arrival.id)? {
-            return Ok(Some(held));
-        }
+    fn holds(&self, id: &str) -> Answer<bool, Q> {
+        let held = self.one("SELECT 1 FROM records WHERE id = ?", vec![id.into()])?;
+        Ok(held.is_some())
+    }
+
+    fn named(&self, arrival: &Envelope) -> Answer<Option<Held<R>>, Q> {
         for id in &arrival.depends_on {
             if let Some(record) = self.resolve(id)? {
+                // An arrival does not name itself.
+                if record == arrival.id {
+                    return Ok(None);
+                }
                 return self.get(&record);
             }
         }
@@ -240,16 +247,14 @@ where
         )
     }
 
-    /// The rows that say what is about the record are written first and
-    /// the record's own row last, so a record whose row could not be
-    /// written is held as it was.
+    /// The row that says which record naming this one names is written
+    /// first and the record's own row last, so a record whose row could not
+    /// be written is held as it was.
     fn save(&mut self, held: Held<R>, wake: Option<u64>) -> Answer<(), Q> {
         let json = serde_json::to_string(&held)?;
         let id = held.id();
-        for delivery in &held.placed {
-            if delivery.id != id {
-                self.is_about(&delivery.id, id)?;
-            }
+        if let Some(names) = &held.names {
+            self.is_about(id, names)?;
         }
         self.run(
             "INSERT INTO records (id, type, produced_at, wake, held) VALUES (?, ?, ?, ?, ?)
@@ -277,10 +282,12 @@ where
         for mut envelope in produced {
             produced_at = envelope.produced_at.max(produced_at.saturating_add(1));
             envelope.produced_at = produced_at;
-            // What depends on the envelope is about the record it came from.
-            // A record that has just arrived is saved after what it
-            // produced is appended, so it may not be held yet: then the
-            // envelope's first `dependsOn` is the ID it will be held under.
+            // Naming the envelope names the record it came from, or the one
+            // that record names. A record that has just arrived is saved
+            // after what it produced is appended, so it may not be held
+            // yet: then the record it names is found first, and failing
+            // that the envelope's first `dependsOn` is the ID the record
+            // will be held under.
             let mut from = None;
             for id in &envelope.depends_on {
                 from = self.resolve(id)?;

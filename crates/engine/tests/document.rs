@@ -37,7 +37,9 @@ impl Stateful for Ticket {
 fn code() -> Definition {
     Loom::define("code")
         .gate("tests green")
-        .enters_at("queued")
+        .entry("queued")
+        .entry("returned")
+        .entry("candidate")
         .state("queued")
             .go("leased")
         .state("leased")
@@ -49,8 +51,6 @@ fn code() -> Definition {
             .when(Expr::field("green")).go("candidate").effects(["tell", "log"])
             .unless(Expr::compare(Op::Lt, Expr::SinceEntered, Expr::literal(5))).go("lost")
         .state("candidate")
-        .enters("runner", "returned")
-        .enters_as("ci", "admission", "candidate")
         .consumes("work-item")
         .consumes("admission")
         .produces("lease")
@@ -101,8 +101,9 @@ fn looms_construct_definition_round_trips_through_json() -> TestResult {
     );
     assert_eq!(rows(&read), rows(&built));
     assert_eq!(read.manifest.gate, "tests green");
-    assert_eq!(read.default_entry_state, built.default_entry_state);
-    assert_eq!(read.entry_states, built.entry_states);
+    assert_eq!(read.entries, ["queued", "returned", "candidate"]);
+    assert_eq!(read.entries, built.entries);
+    assert!(read.bindings.is_empty() && built.bindings.is_empty());
     assert_eq!(read.produces_on_entering, built.produces_on_entering);
     assert_eq!(read.timeouts, built.timeouts);
     for state in ["queued", "leased", "running", "returned", "candidate"] {
@@ -113,10 +114,10 @@ fn looms_construct_definition_round_trips_through_json() -> TestResult {
                     green,
                 };
                 let at = Times::at(10_000 + waited).entered(10_000);
-                let taken: WayOut = way_out(&read.table, &ticket, &(), at);
+                let taken: WayOut = way_out(&read.table, &ticket, None, &(), at);
                 assert_eq!(
                     taken,
-                    way_out(&built.table, &ticket, &(), at),
+                    way_out(&built.table, &ticket, None, &(), at),
                     "{state} {green} {waited}"
                 );
             }
@@ -136,7 +137,7 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
         json!({
             "loom": "code",
             "gate": "tests green",
-            "enters_at": "queued",
+            "entries": ["queued", "returned", "candidate"],
             "states": {
                 "queued": [{ "go": "leased" }],
                 "leased": [
@@ -157,10 +158,6 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
                 ],
                 "candidate": []
             },
-            "enters": [
-                { "from": "runner", "at": "returned" },
-                { "from": "ci", "as": "admission", "at": "candidate" }
-            ],
             "consumes": ["work-item", "admission"],
             "produces": [
                 {
@@ -206,9 +203,13 @@ fn looms_construct_definition_document_is_laid_out_to_be_read() {
 }
 
 /// **`LOOM-construct`.** A definition read from JSON with a way out that can
-/// never be taken gets the error a Rust one gets, and so does one with no
-/// default entry state, and one whose entry state it does not have: every
+/// never be taken gets the error a Rust one gets, and so does one whose
+/// entry state it does not have, and one that names no entry state: every
 /// fault, in the same order.
+///
+/// **`LOOM-entry`.** A document names its entry states and no upstream: the
+/// keys that named one, `enters_at` and `enters`, are keys the document does
+/// not know.
 #[test]
 fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResult {
     #[rustfmt::skip]
@@ -216,18 +217,18 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
         .state("queued")
             .go("leased")
             .when(Expr::field("green")).go("lost")
-        .enters("runner", "nowhere")
+        .entry("nowhere")
         .consumes("work-item");
     let read = Definition::from_json(
         r#"{
             "loom": "faulty",
+            "entries": ["nowhere"],
             "states": {
                 "queued": [
                     { "go": "leased" },
                     { "when": { "field": "green" }, "go": "lost" }
                 ]
             },
-            "enters": [{ "from": "runner", "at": "nowhere" }],
             "consumes": ["work-item"]
         }"#,
     )?;
@@ -237,7 +238,6 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
     assert_eq!(
         errors,
         [
-            ConstructionError::NoDefaultEntryState,
             ConstructionError::DeadWayOut {
                 state: "queued".to_string(),
                 to: "lost".to_string(),
@@ -248,6 +248,31 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
         ]
     );
     assert_eq!(parts(built).err().unwrap_or_default(), errors);
+
+    let nowhere_to_enter = r#"{ "loom": "bare", "states": { "queued": [{ "go": "leased" }] } }"#;
+    let bare = Definition::from_json(nowhere_to_enter)?;
+    assert_eq!(
+        bare,
+        Loom::define("bare").state("queued").go("leased").into()
+    );
+    let errors = parts(bare).err().unwrap_or_default();
+    assert_eq!(errors, [ConstructionError::NoEntryState]);
+    assert_eq!(errors[0].to_string(), "the definition names no entry state");
+
+    for gone in [
+        r#"{ "loom": "old", "enters_at": "queued" }"#,
+        r#"{ "loom": "old", "enters": [{ "from": "runner", "at": "queued" }] }"#,
+    ] {
+        let error = Definition::from_json(gone)
+            .err()
+            .map(|error| error.to_string());
+        assert!(
+            error
+                .as_deref()
+                .is_some_and(|error| error.contains("unknown field `enters")),
+            "{error:?}"
+        );
+    }
     Ok(())
 }
 
@@ -259,7 +284,7 @@ fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestR
     let read = Definition::from_json(
         r#"{
             "loom": "post",
-            "enters_at": "sorting",
+            "entries": ["sorting"],
             "states": { "sorting": [{ "go": "shelved", "effects": ["weigh"] }] },
             "consumes": ["parcel"]
         }"#,
@@ -458,7 +483,7 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
     let read = Definition::from_json(
         r#"{
             "loom": "dev",
-            "enters_at": "queued",
+            "entries": ["queued"],
             "states": { "queued": [{ "go": "leased" }] },
             "consumes": ["work-item"],
             "produces": [
@@ -477,13 +502,7 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
         id: "wi-1".to_string(),
     };
 
-    let stepped = step_record(
-        &parts.defined(),
-        Some(Held::starting("wi-1", item, 0)),
-        None,
-        500,
-    )?
-    .ok_or("nothing was stepped")?;
+    let stepped = step_record(&parts.defined(), Held::starting("wi-1", item, 0), None, 500);
 
     let records: Vec<&Value> = stepped.produced.iter().map(|e| &e.record).collect();
     assert_eq!(

@@ -17,8 +17,8 @@ use std::{
 use loom_core::Envelope;
 use loom_engine::{Answer, Arrival, Engine, Store};
 use loom_server::{
-    construct::Loom,
-    domains::{self, dev::WorkItem},
+    construct::{Binding, Loom},
+    domains,
     http::RECORDS_PATH,
     journal::Journal,
     weave::HostConfig,
@@ -59,13 +59,14 @@ impl Drop for JournalFile {
     }
 }
 
-type Dev = Engine<WorkItem, Journal<WorkItem>>;
+type Dev = Engine<Value, Journal<Value>>;
 
 /// The dev loom over the journal at `path`, as it is when a process starts.
 fn dev(path: &Path) -> Result<Dev, Failure> {
     let mut parts = domains::dev_parts()?;
     parts.manifest.id = "dev::journal-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
+    parts.bindings = vec![Binding::posted("work-item", "queued")];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     Ok(Engine::new(loom, Journal::open(path)?))
 }
@@ -90,13 +91,15 @@ fn stands(dev: &Dev, id: &str) -> Option<(String, u64)> {
         .held()
         .into_iter()
         .find(|held| held.id() == id)?;
-    Some((held.record().state.clone(), held.entered_at))
+    let state = held.record().get("state")?.as_str()?;
+    Some((state.to_string(), held.entered_at))
 }
 
 /// **`LOOM-host`.** A loom stepped over a journal and opened again holds
 /// what it held: each record in its state with the time it entered it, what
 /// was produced, and the next wake time. The steps after the restart carry
-/// on from there, and an arrival seen before it is still seen.
+/// on from there, and a record held before it is still held
+/// (`LOOM-arrival`).
 #[test]
 fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult {
     const T: u64 = 1_700_000_000_000;
@@ -106,47 +109,38 @@ fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult 
     let arrived = before.step(&[Arrival::handed(work_item("wi-1"))], T)?;
     assert_eq!(arrived.answers, [Answer::Accepted]);
     assert_eq!(stands(&before, "wi-1"), Some(("leased".to_string(), T)));
+    let produced = before.store().produced().to_vec();
+    assert_eq!(produced.len(), 1);
+    assert!(arrived.wake.is_some());
     drop(before);
 
     // Stopped with the item leased: it is leased when the loom is back.
-    let mut before = dev(file.path())?;
-    assert_eq!(stands(&before, "wi-1"), Some(("leased".to_string(), T)));
-    let started = before.step(&[], T + 1)?;
-    assert_eq!(
-        stands(&before, "wi-1"),
-        Some(("running".to_string(), T + 1))
-    );
-    let produced = before.store().produced().to_vec();
-    assert_eq!(produced.len(), 1);
-    drop(before);
-
     let mut after = dev(file.path())?;
-    assert_eq!(stands(&after, "wi-1"), Some(("running".to_string(), T + 1)));
+    assert_eq!(stands(&after, "wi-1"), Some(("leased".to_string(), T)));
     assert_eq!(after.store().produced(), produced);
-    assert_eq!(after.store().next_wake()?, started.wake);
-    assert!(started.wake.is_some());
+    assert_eq!(after.store().next_wake()?, arrived.wake);
 
-    // The same work item again was seen before the restart: one record,
-    // still running, and no second lease.
+    // The same work item again is a record held before the restart: one
+    // record, still leased, and no second lease.
     let again = after.step(&[Arrival::handed(work_item("wi-1"))], T + 2)?;
     assert_eq!(again.answers, [Answer::Accepted]);
     assert!(again.produced.is_empty());
     assert_eq!(after.store().held().len(), 1);
-    assert_eq!(stands(&after, "wi-1"), Some(("running".to_string(), T + 1)));
+    assert_eq!(stands(&after, "wi-1"), Some(("leased".to_string(), T)));
 
     // The lease is counted from the entry the journal kept.
-    let lease_ends = started.wake.ok_or("a running item has no wake time")?;
+    let lease_ends = arrived.wake.ok_or("a leased item has no wake time")?;
     after.step(&[], lease_ends)?;
     assert_eq!(
         stands(&after, "wi-1"),
-        Some(("lost".to_string(), lease_ends))
+        Some(("queued".to_string(), lease_ends))
     );
     drop(after);
 
     let last = dev(file.path())?;
     assert_eq!(
         stands(&last, "wi-1"),
-        Some(("lost".to_string(), lease_ends))
+        Some(("queued".to_string(), lease_ends))
     );
     Ok(())
 }
@@ -205,10 +199,11 @@ fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
     assert_eq!(fs::read(file.path())?, whole);
 
     // What is written next starts on a line of its own.
-    after.step(&[], T + 1)?;
+    after.step(&[Arrival::handed(work_item("wi-3"))], T + 1)?;
     drop(after);
     let last = dev(file.path())?;
-    assert_eq!(stands(&last, "wi-1"), Some(("running".to_string(), T + 1)));
+    assert_eq!(stands(&last, "wi-1"), Some(("leased".to_string(), T)));
+    assert_eq!(stands(&last, "wi-3"), Some(("leased".to_string(), T + 1)));
     Ok(())
 }
 
@@ -220,13 +215,13 @@ fn looms_host_journal_does_not_guess_past_a_damaged_line() -> TestResult {
     let file = JournalFile::new("damaged");
     fs::write(file.path(), "{\"Produced\":[]}\nnot a line\n")?;
 
-    let Err(error) = Journal::<WorkItem>::open(file.path()) else {
+    let Err(error) = Journal::<Value>::open(file.path()) else {
         return Err("a damaged journal opened".into());
     };
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert!(error.to_string().starts_with("line 2: "), "{error}");
 
-    assert!(Journal::<WorkItem>::open(std::env::temp_dir()).is_err());
+    assert!(Journal::<Value>::open(std::env::temp_dir()).is_err());
     Ok(())
 }
 
@@ -243,18 +238,18 @@ async fn poll(
         .await
 }
 
-/// Poll until the one work item the loom at `base` holds is `running`.
-async fn running(client: &reqwest::Client, base: &str) -> Result<Envelope, Failure> {
+/// Poll until the one work item the loom at `base` holds is `leased`.
+async fn leased(client: &reqwest::Client, base: &str) -> Result<Envelope, Failure> {
     for _ in 0..1_000 {
         let held = poll(client, base, "work-item").await?;
         assert_eq!(held.len(), 1, "{held:?}");
-        if held[0].record.get("state") == Some(&json!("running")) {
+        if held[0].record.get("state") == Some(&json!("leased")) {
             return Ok(held[0].clone());
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    // Reached only when the item never runs, which fails the test.
-    Err("the work item never ran".into())
+    // Reached only when the item is never claimed, which fails the test.
+    Err("the work item was never leased".into())
 }
 
 /// **`LOOM-host`** / **`LOOM-http-submit`.** A loom started with a journal,
@@ -266,12 +261,13 @@ async fn running(client: &reqwest::Client, base: &str) -> Result<Envelope, Failu
 async fn looms_host_restarted_loom_loses_nothing_it_answered_201_for() -> TestResult {
     let file = JournalFile::new("restart");
     let client = reqwest::Client::new();
+    let posted = [Binding::posted("work-item", "queued")];
     let start = || {
         domains::start_at(
             "dev",
             ("127.0.0.1", 0),
             Some(file.path()),
-            &[],
+            &posted,
             HostConfig::default(),
         )
     };
@@ -283,12 +279,11 @@ async fn looms_host_restarted_loom_loses_nothing_it_answered_201_for() -> TestRe
         .send()
         .await?;
     assert_eq!(posted.status().as_u16(), 201);
-    // Stopped the moment the post is answered: the work item is claimed,
-    // and the step that would start it may not have run.
+    // Stopped the moment the post is answered: the work item is claimed.
     first.shutdown().await;
 
     let second = start().await?;
-    let item = running(&client, second.base_url()).await?;
+    let item = leased(&client, second.base_url()).await?;
     assert_eq!(item.id, "wi-kept");
     let leases = poll(&client, second.base_url(), "lease").await?;
     assert_eq!(leases.len(), 1, "{leases:?}");
@@ -303,7 +298,7 @@ async fn looms_host_restarted_loom_loses_nothing_it_answered_201_for() -> TestRe
         .send()
         .await?;
     assert_eq!(again.status().as_u16(), 201);
-    assert_eq!(running(&client, third.base_url()).await?, item);
+    assert_eq!(leased(&client, third.base_url()).await?, item);
     let leases = poll(&client, third.base_url(), "lease").await?;
     assert_eq!(leases.len(), 1, "{leases:?}");
     assert_eq!(

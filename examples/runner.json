@@ -1,9 +1,16 @@
 {
   "loom": "runner",
   "port": 3002,
-  "upstreams": ["http://127.0.0.1:3000"],
+  "upstreams": {
+    "http://127.0.0.1:3000": { "lease": "queued" }
+  },
   "data": "runner.journal",
   "leaves": {
-    "work": { "command": "scripts/work", "limit": "10m" }
+    "work": {
+      "command": "scripts/work",
+      "limit": "10m",
+      "done": "reported",
+      "failed": "failed"
+    }
   }
 }

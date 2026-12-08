@@ -295,12 +295,22 @@ mod tests {
     }
 
     /// A table that admits every envelope.
-    fn pass(_view: &EnvelopeView, _params: &(), _at: Times) -> Option<String> {
+    fn pass(
+        _view: &EnvelopeView,
+        _input: Option<&Envelope>,
+        _params: &(),
+        _at: Times,
+    ) -> Option<String> {
         None
     }
 
     /// A table that errors on every envelope.
-    fn error(_view: &EnvelopeView, _params: &(), _at: Times) -> Option<String> {
+    fn error(
+        _view: &EnvelopeView,
+        _input: Option<&Envelope>,
+        _params: &(),
+        _at: Times,
+    ) -> Option<String> {
         Some("tests are red".to_string())
     }
 

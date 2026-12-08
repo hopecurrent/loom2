@@ -52,7 +52,7 @@ fn looms_ladder_json_record_takes_its_way_out() {
             effects: Vec::new(),
         },
     ];
-    let taken = |record: Value| match way_out(&table, &record, &(), 0) {
+    let taken = |record: Value| match way_out(&table, &record, None, &(), 0) {
         WayOut::Open { new_state, .. } => new_state,
         WayOut::Stays => "stays".to_string(),
     };

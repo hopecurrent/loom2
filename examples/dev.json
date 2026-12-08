@@ -1,6 +1,10 @@
 {
   "loom": "dev",
   "port": 3000,
-  "upstreams": ["http://127.0.0.1:3001", "http://127.0.0.1:3002"],
+  "posted": { "work-item": "queued" },
+  "upstreams": {
+    "http://127.0.0.1:3001": { "admission": "admitted", "rejection": "rejected" },
+    "http://127.0.0.1:3002": { "work-result": "returned" }
+  },
   "data": "dev.journal"
 }
