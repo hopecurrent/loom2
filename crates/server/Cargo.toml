@@ -18,6 +18,7 @@ tokio = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
 reqwest = { workspace = true }
+nix = { workspace = true }
 
 [[bin]]
 name = "loom"

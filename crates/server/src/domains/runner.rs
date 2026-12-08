@@ -26,7 +26,7 @@ use loom_core::{Expr, Stateful};
 use serde::{Deserialize, Serialize};
 
 use crate::construct::Loom;
-use crate::define::{Definition, minutes};
+use crate::define::{Carries, Definition, minutes};
 
 /// The effect that does the work. The host is told the command for it.
 pub const WORK: &str = "work";
@@ -116,9 +116,20 @@ pub fn tests_are_green() -> Expr {
 /// It consumes the dev loom's `lease` and, from its own host, what the work
 /// command answered. It produces a `work-result` for each lease that
 /// finishes.
+///
+/// A `work-result` carries what the work command reported, and nothing the
+/// dev loom decides for itself: the dev loom merges what arrives over its
+/// work item, so a result that carried the lease's `red_tests` or
+/// `allowed_paths` back would be a runner rewriting the gate it is checked
+/// by. The `work` effect carries the lease as the runner holds it.
 #[rustfmt::skip]
 pub fn definition(patience: Duration) -> Definition {
+    let reported = Carries::fields([
+        "branch", "head", "tested_on", "green_tests", "changed_files",
+    ]);
+
     Loom::define("runner")
+        .gate("red tests reported green")
         .enters_at("queued")
         .state("queued")
             .go("working").effects([WORK])
@@ -132,7 +143,7 @@ pub fn definition(patience: Duration) -> Definition {
         .consumes("lease")
         .consumes("work-done")
         .consumes("work-failed")
-        .produces("work-result").on_entering("finished")
+        .produces("work-result").carrying(reported).on_entering("finished")
 }
 
 #[cfg(test)]

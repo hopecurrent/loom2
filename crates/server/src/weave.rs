@@ -24,9 +24,12 @@
 //!   not call at all: a loom with nothing to do and no upstream is idle.
 //! - **A command answers.** A step returns each effect a way out names as a
 //!   produced envelope typed by the effect's name (decision 0013). When the
-//!   host was given a command for that name ([`HostConfig::commands`]) it
-//!   runs it, off to one side, so no request and no step waits for it, and
-//!   calls `step` with what the command answered: see [`crate::command`].
+//!   host was given a leaf for that name ([`HostConfig::leaves`]) it runs
+//!   the leaf's command, off to one side, so no request and no step waits
+//!   for it, and calls `step` with what the command answered: see
+//!   [`crate::command`]. A command still running when its leaf's time limit
+//!   passes is killed, with everything it started, and what the host calls
+//!   `step` with says the effect failed.
 //!   While a command is running for an effect envelope, the same envelope
 //!   produced again does not start a second. A command still running when
 //!   the host stops is killed and is not run again when the host starts:
@@ -64,7 +67,7 @@ use tokio::{
 };
 
 use crate::{
-    command::{self, Commands},
+    command::{self, Leaves},
     construct::{ConstructionError, Loom, LoomParts},
     failure::StoreError,
     http::{self, EnvelopeView, Records, SubmitError, unix_ms},
@@ -86,18 +89,18 @@ pub struct HostConfig {
     /// a record that arrives, or one whose wake time passes, is stepped
     /// then.
     pub poll: Duration,
-    /// The command that carries out each effect the host is to carry out.
+    /// The leaf that carries out each effect the host is to carry out.
     /// The loom's adapters are these: an effect a way out names and no
-    /// command is given for is a loom that does not start.
-    pub commands: Commands,
+    /// leaf is given for is a loom that does not start.
+    pub leaves: Leaves,
 }
 
 impl Default for HostConfig {
-    /// A poll every [`DEFAULT_POLL`], and no command.
+    /// A poll every [`DEFAULT_POLL`], and no leaf.
     fn default() -> Self {
         Self {
             poll: DEFAULT_POLL,
-            commands: Commands::none(),
+            leaves: Leaves::none(),
         }
     }
 }
@@ -227,8 +230,8 @@ struct Hosted<R, S> {
     /// until it.
     wake: watch::Sender<Option<u64>>,
     steps: AtomicU64,
-    /// The command for each effect the host carries out.
-    commands: Commands,
+    /// The leaf for each effect the host carries out.
+    leaves: Leaves,
     /// The ID of each effect envelope a command is running for.
     running: Mutex<HashSet<String>>,
     /// Told to stop when the loom is: a command still running is killed.
@@ -283,10 +286,10 @@ where
     /// that comes is the answer to both. An answer the store could not keep
     /// is lost, and the record's timeout is its way out.
     fn carry_out(self: &Arc<Self>, produced: Envelope) {
-        let Some(command) = self.commands.of(&produced.envelope_type) else {
+        let Some(leaf) = self.leaves.of(&produced.envelope_type) else {
             return;
         };
-        let command = command.to_string();
+        let leaf = leaf.clone();
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         if !running.insert(produced.id.clone()) {
             return;
@@ -297,7 +300,7 @@ where
         let mut stopped = self.stopped.clone();
         tokio::spawn(async move {
             let answered = tokio::select! {
-                answer = command::carry_out(&command, &produced) => Some(answer),
+                answer = command::carry_out(&leaf, &produced) => Some(answer),
                 _ = stopped.changed() => None,
             };
             hosted
@@ -510,7 +513,7 @@ where
 /// author gave them. Where the loom runs is filled in here: the manifest's
 /// `id` is the loom's name and the address, its `endpoint` the address, the
 /// loom's upstreams are `upstreams`, and the effects it can name are the
-/// ones `config` gives a command for, beside any the parts already declare.
+/// ones `config` gives a leaf for, beside any the parts already declare.
 ///
 /// A store that already holds records is carried on with: what is due is
 /// stepped at once.
@@ -537,7 +540,7 @@ where
     parts.manifest.id = format!("{}::{base_url}", parts.manifest.name);
     parts.manifest.endpoint = base_url;
     parts.upstreams = upstreams.to_vec();
-    let effects = config.commands.effects().map(str::to_string);
+    let effects = config.leaves.effects().map(str::to_string);
     parts.effects.extend(effects);
     let loom = Loom::new(parts).map_err(|errors| refused(&errors))?;
 
@@ -558,7 +561,7 @@ where
         engine: Mutex::new(Engine::new(loom, store)),
         wake: watch::Sender::new(due),
         steps: AtomicU64::new(0),
-        commands: config.commands,
+        leaves: config.leaves,
         running: Mutex::new(HashSet::new()),
         stopped: stop.subscribe(),
     });

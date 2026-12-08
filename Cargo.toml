@@ -23,7 +23,8 @@ loom-core = { path = "crates/core" }
 loom-engine = { path = "crates/engine" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "net", "time", "process", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "net", "time", "process", "io-util", "signal"] }
 axum = "0.8"
 clap = { version = "4", features = ["derive"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+nix = { version = "0.32", default-features = false, features = ["signal"] }

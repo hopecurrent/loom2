@@ -16,7 +16,7 @@ use std::{error::Error, time::Duration};
 
 use loom_core::{Envelope, LoomManifest};
 use loom_server::{
-    command::Commands,
+    command::Leaves,
     domains::{self, ci::Candidate, dev::WorkItem},
     http::{MANIFEST_PATH, RECORDS_PATH},
     weave::{HostConfig, RunningLoom},
@@ -30,7 +30,7 @@ type TestResult = Result<(), Failure>;
 /// A poll every few milliseconds. No test outlives the dev loom's lease.
 const FAST: HostConfig = HostConfig {
     poll: Duration::from_millis(5),
-    commands: Commands::none(),
+    leaves: Leaves::none(),
 };
 
 /// How many times a wait asks before it gives up, [`PAUSE`] apart.

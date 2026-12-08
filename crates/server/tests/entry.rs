@@ -16,7 +16,6 @@ use loom_engine::{
 use loom_server::construct::{EntryState, Loom, LoomParts};
 use loom_server::domains::ci::Candidate;
 use loom_server::domains::dev::{self, WorkItem};
-use loom_server::effects::dev_payloads;
 use loom_server::failure::FailureKind;
 use serde_json::{Value, json};
 
@@ -50,7 +49,6 @@ fn dev_loom() -> Result<Loom<WorkItem>, String> {
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::entry-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
-    parts.payloads = dev_payloads(dev::LEASE);
     Loom::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 

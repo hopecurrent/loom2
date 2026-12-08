@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_engine::MemoryStore;
-use loom_server::command::Commands;
+use loom_server::command::Leaves;
 use loom_server::domains::{self, dev};
 use loom_server::http::RECORDS_PATH;
 use loom_server::weave::{self, HostConfig, RunningLoom};
@@ -123,7 +123,7 @@ async fn start(lease: Duration, work: String) -> Result<Weave, Failure> {
     let runner_url = format!("http://{}", runner_listener.local_addr()?);
     let polling = || HostConfig {
         poll: POLL,
-        commands: Commands::none(),
+        leaves: Leaves::none(),
     };
 
     let dev = weave::start(
@@ -137,7 +137,7 @@ async fn start(lease: Duration, work: String) -> Result<Weave, Failure> {
     let ci = domains::start_on("ci", ci_listener, None, &to_dev, polling())?;
     let with_work = HostConfig {
         poll: POLL,
-        commands: Commands::none().with("work", work),
+        leaves: Leaves::none().with("work", work),
     };
     let runner = domains::start_on("runner", runner_listener, None, &to_dev, with_work)?;
     Ok(Weave { dev, ci, runner })
