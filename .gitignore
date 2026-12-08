@@ -1,2 +1,4 @@
 /target
 **/*.rs.bk
+# Where the example host documents keep their looms' records.
+/*.journal

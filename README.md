@@ -84,15 +84,40 @@ cargo run --bin loom -- --loom dev --port 3000   # /.well-known/loom.json
 
 Three looms on one machine do a piece of work from start to finish: `dev`
 hands the work out and gates what comes back, `runner` has the work done,
-and `ci` admits the result. Start each in its own terminal:
+and `ci` admits the result. Each has a host document under
+[`examples/`](examples), and one command starts it. Start each in its own
+terminal, from this directory:
 
 ```bash
-cargo run --bin loom -- --loom dev --port 3000 \
-    --upstream http://localhost:3001 --upstream http://localhost:3002
-cargo run --bin loom -- --loom ci --port 3001 --upstream http://localhost:3000
-LOOM_AGENT='your-agent-command' cargo run --bin loom -- --loom runner --port 3002 \
-    --upstream http://localhost:3000 --run work=scripts/work
+cargo run --bin loom -- --host examples/dev.json
+cargo run --bin loom -- --host examples/ci.json
+LOOM_AGENT='your-agent-command' cargo run --bin loom -- --host examples/runner.json
 ```
+
+A host document is everything a host is told, as data. This is the
+runner's:
+
+```json
+{
+  "loom": "runner",
+  "port": 3002,
+  "upstreams": ["http://127.0.0.1:3000"],
+  "data": "runner.journal",
+  "leaves": {
+    "work": { "command": "scripts/work", "limit": "10m" }
+  }
+}
+```
+
+`loom` is the definition: a built-in name, or the path of a definition
+written as JSON. `upstreams` are the looms it polls, `data` the file its
+records are kept in, and `leaves` binds each effect the definition names to
+the command that carries it out, with a time limit. `poll` says how often
+the upstreams are asked, `"1s"` when it is left out. A key the document
+does not know is an error. Every flag says one of these things too
+(`--loom`, `--port`, `--upstream`, `--data`, `--poll-ms`, `--run`), and a
+flag given beside `--host` stands over the document: `--port 4002` moves
+this runner and changes nothing else.
 
 Then post a work item to the dev loom:
 
@@ -113,10 +138,12 @@ curl -X POST http://localhost:3000/records -H 'content-type: application/json' -
 
 `curl http://localhost:3000/records/work-item` shows where it stands, and
 `curl http://localhost:3000/records/candidate` shows the commit once the
-work has passed the gate.
+work has passed the gate. Each loom keeps its records in a `.journal` file
+in this directory, so stopping one loses nothing; delete the three files
+to start again from nothing.
 
-`--run work=scripts/work` tells the runner's host which command does the
-work. [`scripts/work`](scripts/work) clones the repository, starts the
+The `work` leaf tells the runner's host which command does the work.
+[`scripts/work`](scripts/work) clones the repository, starts the
 branch `work/<id>` from `base`, runs `LOOM_AGENT` in the checkout, commits
 what it changed, runs each red test, and pushes the branch. It needs `git`
 and `jq`, and the repository must be one you can push to.
@@ -127,7 +154,52 @@ The agent is whatever command you set `LOOM_AGENT` to. It is run with
 nothing is assumed about it, so start with something free, a script of
 your own. The dev loom's lease is one minute: work that takes longer is
 not started a second time while it runs, and its result is taken when it
-comes. If your agent can hang, give it a time limit of its own.
+comes. If your agent hangs, the leaf's `limit` ends it: after ten minutes
+the host kills the command and everything it started, and the runner hears
+that the work failed because it ran out of time. A leaf that writes no
+limit has thirty minutes.
+
+## A loom is data
+
+The three looms above are built in, and each is also written out as one
+JSON document under [`examples/definitions/`](examples/definitions): its
+states, each with its ways out in order, where a record enters, what it
+consumes, and what it produces. This is the ci loom, whole:
+
+```json
+{
+  "loom": "ci",
+  "gate": "merge, type, and lint checks green",
+  "enters_at": "queued",
+  "states": {
+    "queued": [{ "go": "testing" }],
+    "testing": [
+      {
+        "when": {
+          "all": [
+            { "field": "merge_ok" },
+            { "field": "type_ok" },
+            { "field": "lint_ok" }
+          ]
+        },
+        "go": "admitted"
+      },
+      { "otherwise": true, "go": "rejected" }
+    ]
+  },
+  "consumes": ["candidate"],
+  "produces": [
+    { "record": "admission", "on_entering": "admitted" },
+    { "record": "rejection", "on_entering": "rejected" }
+  ]
+}
+```
+
+A host serves a definition file as it serves a built-in one: put its path
+where the name goes, `"loom": "examples/definitions/ci.json"`. Nothing is
+compiled for it, and no Rust type describes its record: the record is the
+JSON that arrived. A loom of your own is a file like this one and a host
+document that names it.
 
 ## How it is built
 
@@ -141,5 +213,5 @@ That is the whole specification: the tables in `crates/server/src/domains/`
 say what each loom allows, `crates/core/src/walk.rs` enforces it,
 `crates/engine/src/step.rs` moves the records, and
 `crates/server/src/weave.rs` is the host that serves any of them and
-calls `step`. There is no other
-document.
+calls `step`. The same tables, as data, are the documents in
+`examples/definitions/`; a test holds the two to the letter.

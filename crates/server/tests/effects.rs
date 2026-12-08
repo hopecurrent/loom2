@@ -15,7 +15,7 @@ use loom_engine::{Engine, MemoryStore, Stepped};
 use loom_server::construct::{Loom, LoomParts};
 use loom_server::domains::ci::{self, Candidate};
 use loom_server::domains::dev::{self, WorkItem};
-use loom_server::effects::{Lease, dev_payloads};
+use loom_server::effects::Lease;
 use loom_server::http;
 use loom_server::upstream::HttpUpstream;
 use tokio::net::TcpListener;
@@ -50,7 +50,6 @@ fn dev_holding(items: Vec<(&str, WorkItem)>) -> Result<Dev, String> {
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = DEV.to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
-    parts.payloads = dev_payloads(LEASE);
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
 
     let mut store = MemoryStore::new();

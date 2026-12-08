@@ -15,6 +15,15 @@
 //! - **stdout** is one JSON object, and nothing else.
 //! - **Exit status 0** says the effect was carried out. Anything else says
 //!   it was not, and the end of **stderr** says why.
+//! - It has a **time limit**, the leaf's `limit`, [`DEFAULT_LIMIT`] when
+//!   none is written. A command still running when its limit passes is
+//!   killed, and so is everything it started: it is run in a process group
+//!   of its own, and the whole group is sent `SIGKILL`, with no warning. The
+//!   effect has then failed, and the reason says it ran out of time. The
+//!   limit counts until the command's stdout and stderr are closed, so a
+//!   command that ends and leaves something holding them is still running.
+//! - A command still running when its host stops is killed the same way.
+//!   One that ends in time leaves what it started in the background alone.
 //!
 //! What the command answered comes back to the loom as an arrival, built by
 //! [`carry_out`]:
@@ -35,8 +44,12 @@
 //! consumes both types.
 
 use std::process::Stdio;
+use std::time::Duration;
 
 use loom_core::Envelope;
+use loom_engine::define::write_duration;
+use nix::sys::signal::{Signal, killpg};
+use nix::unistd::Pid;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
@@ -49,43 +62,86 @@ pub const SENDER: &str = "host";
 /// in bytes.
 const TAIL: usize = 2_000;
 
-/// Which command carries out which effect: what a host is told, and all it
+/// How long a command may run when its leaf writes no limit: thirty minutes.
+///
+/// It is as long as the built-in runner waits for its work before it gives
+/// the lease up, so a host that is told no limit kills no command a
+/// definition is still waiting for.
+pub const DEFAULT_LIMIT: Duration = Duration::from_secs(30 * 60);
+
+/// A leaf: what a host binds to one effect. Today it is a command and how
+/// long the command may run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leaf {
+    /// The command line, run with `sh -c`.
+    pub command: String,
+    /// How long the command may run before it is killed.
+    pub limit: Duration,
+}
+
+impl Leaf {
+    /// The leaf that runs `command`, for no longer than [`DEFAULT_LIMIT`].
+    #[must_use]
+    pub fn command(command: impl Into<String>) -> Self {
+        Self {
+            command: command.into(),
+            limit: DEFAULT_LIMIT,
+        }
+    }
+
+    /// The same leaf, its command run for no longer than `limit`.
+    #[must_use]
+    pub const fn limited(mut self, limit: Duration) -> Self {
+        self.limit = limit;
+        self
+    }
+}
+
+/// Which leaf carries out which effect: what a host is told, and all it
 /// knows about an effect.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Commands(Vec<(String, String)>);
+pub struct Leaves(Vec<(String, Leaf)>);
 
-impl Commands {
-    /// No command: the host carries out no effect.
+impl Leaves {
+    /// No leaf: the host carries out no effect.
     #[must_use]
     pub const fn none() -> Self {
         Self(Vec::new())
     }
 
-    /// The same commands, and `command` for the effect called `effect`. The
-    /// first command given for an effect is the one run.
+    /// The same leaves, and `command` for the effect called `effect`, with
+    /// [`DEFAULT_LIMIT`]. The first leaf given for an effect is the one
+    /// used.
     #[must_use]
-    pub fn with(mut self, effect: impl Into<String>, command: impl Into<String>) -> Self {
-        self.0.push((effect.into(), command.into()));
+    pub fn with(self, effect: impl Into<String>, command: impl Into<String>) -> Self {
+        self.bound(effect, Leaf::command(command))
+    }
+
+    /// The same leaves, and `leaf` for the effect called `effect`. The first
+    /// leaf given for an effect is the one used.
+    #[must_use]
+    pub fn bound(mut self, effect: impl Into<String>, leaf: Leaf) -> Self {
+        self.0.push((effect.into(), leaf));
         self
     }
 
-    /// The name of each effect a command is given for.
+    /// The name of each effect a leaf is given for.
     pub fn effects(&self) -> impl Iterator<Item = &str> {
         self.0.iter().map(|(effect, _)| effect.as_str())
     }
 
-    /// The command that carries out `effect`, when one was given.
+    /// The leaf that carries out `effect`, when one was given.
     #[must_use]
-    pub fn of(&self, effect: &str) -> Option<&str> {
+    pub fn of(&self, effect: &str) -> Option<&Leaf> {
         self.0
             .iter()
             .find(|(name, _)| name == effect)
-            .map(|(_, command)| command.as_str())
+            .map(|(_, leaf)| leaf)
     }
 }
 
-impl FromIterator<(String, String)> for Commands {
-    fn from_iter<I: IntoIterator<Item = (String, String)>>(pairs: I) -> Self {
+impl FromIterator<(String, Leaf)> for Leaves {
+    fn from_iter<I: IntoIterator<Item = (String, Leaf)>>(pairs: I) -> Self {
         Self(pairs.into_iter().collect())
     }
 }
@@ -106,15 +162,16 @@ pub fn parse(pair: &str) -> Result<(String, String), String> {
     }
 }
 
-/// Carry out `effect` by running `command`, and answer with the arrival that
-/// says how it went: see the module for its fields.
+/// Carry out `effect` by running `leaf`'s command, and answer with the
+/// arrival that says how it went: see the module for its fields.
 ///
 /// This never fails: a command that could not be started, that ended with a
-/// status other than 0, or that printed something other than one JSON
-/// object, is an arrival of type `<effect>-failed` whose record gives the
-/// reason as `failure_reason`.
-pub async fn carry_out(command: &str, effect: &Envelope) -> Envelope {
-    let (outcome, record) = match run(command, effect).await {
+/// status other than 0, that printed something other than one JSON object,
+/// or that was still running when its limit passed and was killed, is an
+/// arrival of type `<effect>-failed` whose record gives the reason as
+/// `failure_reason`.
+pub async fn carry_out(leaf: &Leaf, effect: &Envelope) -> Envelope {
+    let (outcome, record) = match run(leaf, effect).await {
         Ok(record) => ("done", record),
         Err(reason) => ("failed", json!({ "failure_reason": reason })),
     };
@@ -129,21 +186,56 @@ pub async fn carry_out(command: &str, effect: &Envelope) -> Envelope {
     }
 }
 
-/// Run `command` with `effect` on its stdin, and read the object it printed.
+/// The process group a command was started in, killed when this is dropped
+/// unless the command is [`done`](Group::done).
 ///
-/// A command stopped with its host is killed, not left running.
-async fn run(command: &str, effect: &Envelope) -> Result<Value, String> {
+/// A command run by `sh -c` starts processes of its own, and killing the
+/// shell alone leaves them running. They are all in the shell's group, so
+/// the group is what is killed.
+struct Group(Option<Pid>);
+
+impl Group {
+    /// The group led by the process `id`. A process that has been waited
+    /// for has no ID, and then there is no group to kill.
+    fn led_by(id: Option<u32>) -> Self {
+        Self(id.and_then(|id| i32::try_from(id).ok()).map(Pid::from_raw))
+    }
+
+    /// The command ended by itself: its group is left alone.
+    fn done(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        if let Some(group) = self.0 {
+            // A group with nothing left in it is already gone.
+            let _ = killpg(group, Signal::SIGKILL);
+        }
+    }
+}
+
+/// Run `leaf`'s command with `effect` on its stdin, and read the object it
+/// printed.
+///
+/// The command leads a process group of its own. When `leaf`'s limit passes
+/// before the command is done, or this future is dropped, as it is when the
+/// host stops, the whole group is killed.
+async fn run(leaf: &Leaf, effect: &Envelope) -> Result<Value, String> {
     // An envelope that was read from JSON is written as JSON.
     let input = serde_json::to_vec(effect).unwrap_or_default();
     let mut child = Command::new("sh")
         .arg("-c")
-        .arg(command)
+        .arg(&leaf.command)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .process_group(0)
         .kill_on_drop(true)
         .spawn()
         .map_err(|error| format!("the command could not be started: {error}"))?;
+    let id = child.id();
 
     // Written while the output is read, so neither side waits on a full
     // pipe. A command that does not read its stdin is not failed for that:
@@ -154,7 +246,20 @@ async fn run(command: &str, effect: &Envelope) -> Result<Value, String> {
             let _ = stdin.write_all(&input).await;
         }
     };
-    let (output, ()) = tokio::join!(child.wait_with_output(), fed);
+    let ended = async { tokio::join!(child.wait_with_output(), fed).0 };
+    tokio::pin!(ended);
+    // Declared after the command, so dropped before it: the group is killed
+    // while its leader's ID is still the leader's.
+    let group = Group::led_by(id);
+
+    let Ok(output) = tokio::time::timeout(leaf.limit, &mut ended).await else {
+        drop(group);
+        return Err(format!(
+            "the command ran out of time: it was still running after its limit of {}, and was killed",
+            write_duration(leaf.limit)
+        ));
+    };
+    group.done();
     let output = output.map_err(|error| format!("the command could not be waited for: {error}"))?;
 
     if !output.status.success() {
@@ -209,16 +314,175 @@ mod tests {
         }
     }
 
-    /// **`LOOM-host`.** The first command given for an effect is the one
-    /// run, and an effect no command was given for has none.
+    /// **`LOOM-host`.** The first leaf given for an effect is the one used,
+    /// and an effect no leaf was given for has none. A leaf that writes no
+    /// limit has [`DEFAULT_LIMIT`].
     #[test]
-    fn looms_host_commands_are_found_by_effect_name() {
-        let commands = Commands::none().with("ask", "cat").with("ask", "false");
+    fn looms_host_leaves_are_found_by_effect_name() {
+        let quick = Leaf::command("true").limited(Duration::from_secs(5));
+        let leaves = Leaves::none()
+            .with("ask", "cat")
+            .with("ask", "false")
+            .bound("tell", quick.clone());
 
-        assert_eq!(commands.of("ask"), Some("cat"));
-        assert_eq!(commands.of("tell"), None);
-        assert_eq!(commands.effects().collect::<Vec<_>>(), ["ask", "ask"]);
-        assert_eq!(Commands::default(), Commands::none());
+        assert_eq!(leaves.of("ask"), Some(&Leaf::command("cat")));
+        assert_eq!(leaves.of("ask").map(|leaf| leaf.limit), Some(DEFAULT_LIMIT));
+        assert_eq!(leaves.of("tell"), Some(&quick));
+        assert_eq!(leaves.of("shout"), None);
+        assert_eq!(leaves.effects().collect::<Vec<_>>(), ["ask", "ask", "tell"]);
+        assert_eq!(Leaves::default(), Leaves::none());
+        assert_eq!(
+            Leaves::from_iter([("tell".to_string(), quick.clone())]).of("tell"),
+            Some(&quick)
+        );
+    }
+
+    /// Whether the process `id` is still there. Signal 0 asks without
+    /// sending anything.
+    fn alive(id: &str) -> bool {
+        id.trim()
+            .parse()
+            .is_ok_and(|id| nix::sys::signal::kill(Pid::from_raw(id), None).is_ok())
+    }
+
+    /// Wait, for a bounded time, until `file` holds something, and read it.
+    async fn written(file: &std::path::Path) -> String {
+        for _ in 0..2_000 {
+            match std::fs::read_to_string(file) {
+                Ok(text) if text.ends_with('\n') => return text,
+                _ => tokio::time::sleep(Duration::from_millis(5)).await,
+            }
+        }
+        String::new()
+    }
+
+    /// Wait, for a bounded time, until the process `id` is gone.
+    async fn gone(id: &str) -> bool {
+        for _ in 0..2_000 {
+            if !alive(id) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        false
+    }
+
+    /// A file in the temporary directory for this test, removed when
+    /// dropped.
+    struct Scratch(std::path::PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let file = format!("loom-leaf-{}-{name}", std::process::id());
+            let path = std::env::temp_dir().join(file);
+            let _ = std::fs::remove_file(&path);
+            Self(path)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    /// **`LOOM-effects`.** A command still running when its limit passes is
+    /// killed, and the effect has failed: the arrival is `<effect>-failed`
+    /// and its reason says the command ran out of time, and what its limit
+    /// was. The host waited the limit, not the half minute the command
+    /// would have slept.
+    #[tokio::test]
+    async fn looms_effects_command_past_its_limit_is_killed_and_has_failed() {
+        let leaf = Leaf::command("sleep 30").limited(Duration::from_millis(200));
+        let started = std::time::Instant::now();
+
+        let failed = carry_out(&leaf, &effect()).await;
+
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert_eq!(failed.id, "r1::ask::result");
+        assert_eq!(failed.envelope_type, "ask-failed");
+        let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
+        assert!(reason.contains("ran out of time"), "{reason}");
+        assert!(reason.contains("200ms"), "{reason}");
+    }
+
+    /// **`LOOM-effects`.** The limit kills the whole process group, not only
+    /// the shell: a process the command started, and one that process
+    /// started, are gone too. The command here ends at once and leaves a
+    /// grandchild holding its stdout, so it is the grandchild the host is
+    /// waiting for when the limit passes.
+    #[tokio::test]
+    async fn looms_effects_limit_kills_what_the_command_started() {
+        let ids = Scratch::new("ids");
+        // The shell starts a second shell in the background, which starts a
+        // sleep and waits for it. Each writes its process ID.
+        let command = format!(
+            "sh -c 'echo $$ >>{ids}; sleep 30 & echo $! >>{ids}; wait' & echo $$ >>{ids}",
+            ids = ids.0.display()
+        );
+        let leaf = Leaf::command(command).limited(Duration::from_millis(400));
+
+        let running = tokio::spawn(async move { carry_out(&leaf, &effect()).await });
+        let mut started = String::new();
+        for _ in 0..2_000 {
+            started = written(&ids.0).await;
+            if started.lines().count() == 3 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let started: Vec<&str> = started.lines().collect();
+        assert_eq!(started.len(), 3, "{started:?}");
+        // The child and the grandchild are running before the limit passes.
+        assert!(started.iter().filter(|id| alive(id)).count() >= 2);
+
+        let failed = running.await.ok();
+
+        let reason = failed
+            .as_ref()
+            .and_then(|failed| failed.record["failure_reason"].as_str())
+            .unwrap_or_default();
+        assert!(reason.contains("ran out of time"), "{reason}");
+        for id in started {
+            assert!(gone(id).await, "process {id} outlived the limit");
+        }
+    }
+
+    /// **`LOOM-host`.** A command dropped before it is done, as it is when
+    /// its host stops, is killed with everything it started.
+    #[tokio::test]
+    async fn looms_host_command_dropped_is_killed_with_what_it_started() {
+        let ids = Scratch::new("dropped");
+        let command = format!("sleep 30 & echo $! >>{ids}; wait", ids = ids.0.display());
+        let leaf = Leaf::command(command);
+
+        let running = tokio::spawn(async move { carry_out(&leaf, &effect()).await });
+        let started = written(&ids.0).await;
+        assert!(alive(&started), "{started:?}");
+        running.abort();
+
+        assert!(gone(&started).await, "process {started} outlived its host");
+    }
+
+    /// **`LOOM-effects`.** A command that ends within its limit is not
+    /// killed, and neither is what it left running in the background.
+    #[tokio::test]
+    async fn looms_effects_command_done_in_time_leaves_its_background_alone() {
+        let ids = Scratch::new("background");
+        let command = format!(
+            "sleep 30 >/dev/null 2>&1 & echo $! >>{ids}; echo '{{}}'",
+            ids = ids.0.display()
+        );
+        let leaf = Leaf::command(command).limited(Duration::from_secs(20));
+
+        let done = carry_out(&leaf, &effect()).await;
+
+        assert_eq!(done.envelope_type, "ask-done");
+        let started = written(&ids.0).await;
+        assert!(alive(&started), "{started:?}");
+        if let Ok(id) = started.trim().parse() {
+            let _ = nix::sys::signal::kill(Pid::from_raw(id), Signal::SIGKILL);
+        }
     }
 
     /// **`LOOM-effects`** / **`LOOM-arrival`.** The command is handed the
@@ -229,7 +493,7 @@ mod tests {
     async fn looms_effects_command_answer_is_an_arrival_named_for_the_effect() {
         let effect = effect();
 
-        let arrival = carry_out("cat", &effect).await;
+        let arrival = carry_out(&Leaf::command("cat"), &effect).await;
 
         assert_eq!(arrival.id, "r1::ask::result");
         assert_eq!(arrival.envelope_type, "ask-done");
@@ -241,7 +505,7 @@ mod tests {
             serde_json::to_value(&effect).ok(),
             Some(arrival.record.clone())
         );
-        assert_eq!(carry_out("cat", &effect).await, arrival);
+        assert_eq!(carry_out(&Leaf::command("cat"), &effect).await, arrival);
     }
 
     /// **`LOOM-effects`.** A command that ends with a status other than 0
@@ -250,7 +514,7 @@ mod tests {
     /// and one that does not read its stdin is judged by its status alone.
     #[tokio::test]
     async fn looms_effects_command_that_fails_is_an_arrival_that_says_why() {
-        let failed = carry_out("echo no such branch >&2; exit 3", &effect()).await;
+        let failed = carry_out(&Leaf::command("echo no such branch >&2; exit 3"), &effect()).await;
         assert_eq!(failed.id, "r1::ask::result");
         assert_eq!(failed.envelope_type, "ask-failed");
         let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
@@ -262,13 +526,13 @@ mod tests {
             ("echo '[1, 2]'", "not an object"),
             ("true", "no JSON record"),
         ] {
-            let failed = carry_out(command, &effect()).await;
+            let failed = carry_out(&Leaf::command(command), &effect()).await;
             assert_eq!(failed.envelope_type, "ask-failed", "{command}");
             let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
             assert!(reason.contains(says), "{command}: {reason}");
         }
 
-        let done = carry_out("echo '{\"reply\": 1}'", &effect()).await;
+        let done = carry_out(&Leaf::command("echo '{\"reply\": 1}'"), &effect()).await;
         assert_eq!(done.envelope_type, "ask-done");
         assert_eq!(done.record, json!({ "reply": 1 }));
     }

@@ -21,7 +21,7 @@ use loom_server::construct::{Loom, LoomParts};
 use loom_server::define::Definition;
 use loom_server::domains::ci::{self, Candidate};
 use loom_server::domains::dev::{self, LEASE, WorkItem};
-use loom_server::effects::{Lease, dev_payloads};
+use loom_server::effects::Lease;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -49,7 +49,6 @@ fn dev_engine() -> Result<Engine<WorkItem, MemoryStore<WorkItem>>, String> {
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::stepped-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
-    parts.payloads = dev_payloads(LEASE);
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     Ok(Engine::new(loom, MemoryStore::new()))
 }

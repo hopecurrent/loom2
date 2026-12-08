@@ -1,0 +1,40 @@
+{
+  "loom": "runner",
+  "gate": "red tests reported green",
+  "enters_at": "queued",
+  "states": {
+    "queued": [{ "go": "working", "effects": ["work"] }],
+    "working": [{ "after": "30m", "go": "abandoned" }],
+    "reported": [
+      {
+        "when": {
+          "subset": { "field": "red_tests" },
+          "of": { "field": "green_tests" },
+          "message": "tests still red"
+        },
+        "go": "finished"
+      },
+      { "otherwise": true, "go": "failed" }
+    ]
+  },
+  "enters": [
+    { "from": "host", "as": "work-done", "at": "reported" },
+    { "from": "host", "as": "work-failed", "at": "failed" }
+  ],
+  "consumes": ["lease", "work-done", "work-failed"],
+  "produces": [
+    {
+      "record": "work-result",
+      "on_entering": "finished",
+      "carries": {
+        "fields": [
+          "branch",
+          "head",
+          "tested_on",
+          "green_tests",
+          "changed_files"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,456 @@
+//! A definition as one JSON document (decision 0003).
+//!
+//! The document is written by state, in the builder's words, not as the
+//! table the engine walks: see the [parent module](super) for what it looks
+//! like. This module is the shape serde reads and writes, and the two
+//! conversions between it and a [`Definition`].
+
+use std::fmt;
+use std::time::Duration;
+
+use loom_core::Expr;
+use serde::de::{Error as _, MapAccess, Visitor};
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use super::{Carries, Condition, Definition, WayOut};
+use crate::construct::{EntryState, Produced};
+
+/// The units a length of time is written in, longest first, each with its
+/// length in milliseconds.
+const UNITS: [(&str, u64); 5] = [
+    ("d", 86_400_000),
+    ("h", 3_600_000),
+    ("m", 60_000),
+    ("s", 1_000),
+    ("ms", 1),
+];
+
+/// Read a length of time as it is written in a document: a whole number and
+/// a unit, `ms`, `s`, `m`, `h` or `d`, as in `"10m"`.
+///
+/// # Errors
+///
+/// What was expected, when `text` is anything else.
+pub fn read_duration(text: &str) -> Result<Duration, String> {
+    let expected = || {
+        format!(
+            "a length of time is a whole number and ms, s, m, h or d, as in \"10m\", not {text:?}"
+        )
+    };
+    let digits = text.chars().take_while(char::is_ascii_digit).count();
+    let (number, unit) = text.split_at(digits);
+    let number: u64 = number.parse().map_err(|_| expected())?;
+    let (_, length) = UNITS
+        .iter()
+        .find(|(name, _)| *name == unit)
+        .ok_or_else(expected)?;
+    Ok(Duration::from_millis(number.saturating_mul(*length)))
+}
+
+/// Write a length of time as a document does: in the longest unit that
+/// gives a whole number, so one minute is `"1m"` and ninety seconds `"90s"`.
+/// Only whole milliseconds are written.
+#[must_use]
+pub fn write_duration(duration: Duration) -> String {
+    let millis = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
+    let (unit, length) = UNITS
+        .iter()
+        .find(|(_, length)| millis != 0 && millis % length == 0)
+        // Nothing is no time in any unit.
+        .unwrap_or(&("s", 1_000));
+    format!("{}{unit}", millis / length)
+}
+
+/// A length of time, written as [`write_duration`] writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Span(pub(super) Duration);
+
+impl Serialize for Span {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&write_duration(self.0))
+    }
+}
+
+impl<'de> Deserialize<'de> for Span {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        read_duration(&text).map(Self).map_err(D::Error::custom)
+    }
+}
+
+/// The whole document.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Document {
+    loom: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    gate: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    enters_at: Option<String>,
+    #[serde(default)]
+    states: States,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    enters: Vec<Enters>,
+    #[serde(default)]
+    consumes: Vec<String>,
+    #[serde(default)]
+    produces: Vec<Produces>,
+}
+
+/// Each state and its ways out, in the order written.
+///
+/// A JSON object, read and written in the document's own order, which a map
+/// would not keep.
+#[derive(Debug, Default)]
+struct States(Vec<(String, Vec<Way>)>);
+
+impl Serialize for States {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (state, ways) in &self.0 {
+            map.serialize_entry(state, ways)?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for States {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct InOrder;
+
+        impl<'de> Visitor<'de> for InOrder {
+            type Value = States;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "each state with the list of its ways out")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<States, A::Error> {
+                let mut states = Vec::new();
+                while let Some(entry) = map.next_entry()? {
+                    states.push(entry);
+                }
+                Ok(States(states))
+            }
+        }
+
+        deserializer.deserialize_map(InOrder)
+    }
+}
+
+/// One way out of a state.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Way {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    when: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unless: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    after: Option<Span>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    otherwise: Option<bool>,
+    go: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    named: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    effects: Vec<String>,
+}
+
+impl Way {
+    /// The way out `way`, which is the first of its state when `first`. An
+    /// unconditioned way out that follows another is written `otherwise`.
+    fn of(way: &WayOut, first: bool) -> Self {
+        let mut written = Self {
+            when: None,
+            unless: None,
+            after: None,
+            otherwise: None,
+            go: way.to.clone(),
+            named: way.event.clone(),
+            effects: way.effects.clone(),
+        };
+        match &way.condition {
+            Condition::Always if first => {}
+            Condition::Always => written.otherwise = Some(true),
+            Condition::When(expr) => written.when = Some(expr.clone()),
+            Condition::Unless(expr) => written.unless = Some(expr.clone()),
+            Condition::After(duration) => written.after = Some(Span(*duration)),
+        }
+        written
+    }
+
+    /// The way out this writes, leaving `state`.
+    fn way_out(self, state: &str) -> Result<WayOut, String> {
+        let to = &self.go;
+        let one = || format!("state {state:?}: the way out to {to:?} has more than one condition");
+        let condition = match (self.when, self.unless, self.after, self.otherwise) {
+            (None, None, None, None | Some(true)) => Condition::Always,
+            (Some(expr), None, None, None) => Condition::When(expr),
+            (None, Some(expr), None, None) => Condition::Unless(expr),
+            (None, None, Some(span), None) => Condition::After(span.0),
+            (None, None, None, Some(false)) => {
+                return Err(format!(
+                    "state {state:?}: the way out to {to:?} says `otherwise` is false; write `true` or leave it out"
+                ));
+            }
+            _ => return Err(one()),
+        };
+        Ok(WayOut {
+            from: state.to_string(),
+            condition,
+            to: self.go,
+            event: self.named,
+            effects: self.effects,
+        })
+    }
+}
+
+/// An entry state that is not the default.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Enters {
+    from: String,
+    #[serde(rename = "as", default, skip_serializing_if = "Option::is_none")]
+    record: Option<String>,
+    at: String,
+}
+
+/// A record type produced on entering a state, and what it carries.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Produces {
+    record: String,
+    on_entering: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    carries: Option<Carries>,
+}
+
+impl From<Definition> for Document {
+    /// The document of `definition`: each state once, where it was first
+    /// opened, with every way out of it in the order written. What a record
+    /// type carries is written where the type is first produced.
+    fn from(definition: Definition) -> Self {
+        let mut states: Vec<(String, Vec<Way>)> = Vec::new();
+        for state in &definition.states {
+            if !states.iter().any(|(name, _)| name == state) {
+                states.push((state.clone(), Vec::new()));
+            }
+        }
+        for way in &definition.ways {
+            // The builder writes a way out only from a state it has opened.
+            if let Some((_, ways)) = states.iter_mut().find(|(name, _)| *name == way.from) {
+                ways.push(Way::of(way, ways.is_empty()));
+            }
+        }
+
+        let mut carries = definition.carries;
+        let produces = definition
+            .produces
+            .into_iter()
+            .map(|produced| {
+                let said = carries
+                    .iter()
+                    .position(|(record_type, _)| *record_type == produced.record_type)
+                    .map(|index| carries.remove(index).1);
+                // What is left for the type was said again: the first stands.
+                carries.retain(|(record_type, _)| *record_type != produced.record_type);
+                Produces {
+                    record: produced.record_type,
+                    on_entering: produced.on_entering,
+                    carries: said,
+                }
+            })
+            .collect();
+
+        Self {
+            loom: definition.name,
+            gate: definition.gate,
+            enters_at: definition.default_entry,
+            states: States(states),
+            enters: definition
+                .entry_states
+                .into_iter()
+                .map(|entry| Enters {
+                    from: entry.upstream,
+                    record: entry.record_type,
+                    at: entry.state,
+                })
+                .collect(),
+            consumes: definition.consumes,
+            produces,
+        }
+    }
+}
+
+impl TryFrom<Document> for Definition {
+    type Error = String;
+
+    /// The definition `document` writes.
+    ///
+    /// # Errors
+    ///
+    /// A way out with more than one condition, naming its state.
+    fn try_from(document: Document) -> Result<Self, String> {
+        let mut definition = Self {
+            name: document.loom,
+            gate: document.gate,
+            default_entry: document.enters_at,
+            consumes: document.consumes,
+            ..Self::default()
+        };
+        for (state, ways) in document.states.0 {
+            for way in ways {
+                definition.ways.push(way.way_out(&state)?);
+            }
+            definition.states.push(state);
+        }
+        for entry in document.enters {
+            definition.entry_states.push(EntryState {
+                upstream: entry.from,
+                record_type: entry.record,
+                state: entry.at,
+            });
+        }
+        for produced in document.produces {
+            if let Some(carries) = produced.carries {
+                definition.carries.push((produced.record.clone(), carries));
+            }
+            definition.produces.push(Produced {
+                record_type: produced.record,
+                on_entering: produced.on_entering,
+            });
+        }
+        Ok(definition)
+    }
+}
+
+/// How wide a line of a written document may be before what it holds is
+/// written one to a line instead.
+const WIDTH: usize = 80;
+
+/// JSON as it was written, keys in their order.
+enum Node {
+    /// A string, a number, `true`, `false` or `null`, as written.
+    Leaf(String),
+    /// A list.
+    List(Vec<Node>),
+    /// An object.
+    Object(Vec<(String, Node)>),
+}
+
+/// Lay `compact` out to be read. It is JSON with no space between its
+/// parts, as serde writes it. A list or an object that fits on its line
+/// stays on it, and one that does not has each member on a line of its own.
+pub(super) fn laid_out(compact: &str) -> String {
+    let mut text = String::new();
+    let node = read_node(&mut compact.chars().peekable());
+    write_node(&node, 0, 0, &mut text);
+    text
+}
+
+type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
+/// Read the members of a list or an object up to `close`, each with `member`.
+fn read_members<T>(chars: &mut Chars<'_>, close: char, member: fn(&mut Chars<'_>) -> T) -> Vec<T> {
+    let mut members = Vec::new();
+    chars.next();
+    while let Some(next) = chars.peek().copied() {
+        chars.next_if(|next| *next == ',');
+        if next == close {
+            chars.next();
+            break;
+        }
+        if next != ',' {
+            members.push(member(chars));
+        }
+    }
+    members
+}
+
+fn read_node(chars: &mut Chars<'_>) -> Node {
+    match chars.peek() {
+        Some('[') => Node::List(read_members(chars, ']', read_node)),
+        Some('{') => Node::Object(read_members(chars, '}', |chars| {
+            let key = read_leaf(chars);
+            // The colon.
+            chars.next();
+            (key, read_node(chars))
+        })),
+        _ => Node::Leaf(read_leaf(chars)),
+    }
+}
+
+/// Read a string, with its quotes and escapes, or a bare word or number.
+fn read_leaf(chars: &mut Chars<'_>) -> String {
+    let mut leaf = String::new();
+    let quoted = chars.peek() == Some(&'"');
+    while let Some(next) = chars.next_if(|next| quoted || !matches!(next, ',' | ':' | ']' | '}')) {
+        leaf.push(next);
+        if quoted && next == '\\' {
+            leaf.extend(chars.next());
+        } else if quoted && next == '"' && leaf.len() > 1 {
+            break;
+        }
+    }
+    leaf
+}
+
+/// `node` on one line.
+fn on_one_line(node: &Node) -> String {
+    match node {
+        Node::Leaf(leaf) => leaf.clone(),
+        Node::List(members) => {
+            let members: Vec<String> = members.iter().map(on_one_line).collect();
+            format!("[{}]", members.join(", "))
+        }
+        Node::Object(members) if members.is_empty() => "{}".to_string(),
+        Node::Object(members) => {
+            let members: Vec<String> = members
+                .iter()
+                .map(|(key, value)| format!("{key}: {}", on_one_line(value)))
+                .collect();
+            format!("{{ {} }}", members.join(", "))
+        }
+    }
+}
+
+/// Write `node` to `text`, which is `indent` deep and has `used` columns of
+/// its line taken already.
+fn write_node(node: &Node, indent: usize, used: usize, text: &mut String) {
+    let line = on_one_line(node);
+    let members: Vec<(Option<&String>, &Node)> = match node {
+        Node::Object(members) => members
+            .iter()
+            .map(|(key, value)| (Some(key), value))
+            .collect(),
+        Node::List(members) => members.iter().map(|member| (None, member)).collect(),
+        Node::Leaf(_) => Vec::new(),
+    };
+    // One column is kept for the comma that may follow.
+    if members.is_empty() || used + line.len() < WIDTH {
+        text.push_str(&line);
+        return;
+    }
+    let (open, close) = match node {
+        Node::Object(_) => ('{', '}'),
+        _ => ('[', ']'),
+    };
+    let inner = indent + 2;
+    text.push(open);
+    for (index, (key, member)) in members.iter().enumerate() {
+        text.push_str(if index == 0 { "\n" } else { ",\n" });
+        text.push_str(&" ".repeat(inner));
+        let mut used = inner;
+        if let Some(key) = key {
+            text.push_str(key);
+            text.push_str(": ");
+            used += key.len() + 2;
+        }
+        write_node(member, inner, used, text);
+    }
+    text.push('\n');
+    text.push_str(&" ".repeat(indent));
+    text.push(close);
+}
