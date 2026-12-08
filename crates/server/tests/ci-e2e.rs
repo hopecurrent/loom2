@@ -22,6 +22,7 @@ use loom_server::domains::ci::{Candidate, ci_table, decide_ci};
 use loom_server::engine::{
     EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
 };
+use loom_server::failure::DefaultPolicy;
 use loom_server::http::{self, MANIFEST_PATH, RECORDS_PATH, Store};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -215,6 +216,7 @@ impl CiLoom {
             &upstreams,
             decide,
             &mut adapter,
+            &mut DefaultPolicy,
             produced_at,
         )
         .await;

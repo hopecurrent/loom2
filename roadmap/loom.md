@@ -91,7 +91,7 @@ effects — a failed effect leaves the record advanced).
 | [4.2](../design/work/4.2-upstream-poll-returns-result.md) | `Upstream::poll` returns `Result<Vec<_>, UpstreamError>`. Test adapter returns `Ok(vec![])`; no behaviour change | XXS | done | 3.4 |
 | [4.3](../design/work/4.3-records-poll-returns-result.md) | `Records::poll` returns `Result<Vec<_>, StoreError>`. `Store` returns `Ok(...)`; a poisoned mutex now returns `Err(StoreError::Poisoned)` instead of an empty `Vec` | XS | done | 3.4, 2.1 |
 | [4.4](../design/work/4.4-commit-after-effects.md) | the ordering fix: `run_once` applies all effects, and only commits `new_state` when every one returns `Ok`. A failed effect → `AbortPass`, record unchanged. The old ordering is a test that now fails | XS | done | 4.1 |
-| [4.5](../design/work/4.5-loop-asks-policy.md) | `DefaultPolicy` is wired into `run_once`: it receives each failure and returns the action. Today the loop hardcodes retry/abort; after this it asks the policy | XS | — | 4.4, 3.3 |
+| [4.5](../design/work/4.5-loop-asks-policy.md) | `DefaultPolicy` is wired into `run_once`: it receives each failure and returns the action. Today the loop hardcodes retry/abort; after this it asks the policy | XS | done | 4.4, 3.3 |
 
 **Sequential within §4.** 4.1 and 4.2 are different traits in the same file — two commits or one.
 

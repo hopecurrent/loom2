@@ -11,7 +11,7 @@ use std::future::Future;
 
 use loom_core::{Envelope, Event, Stateful, Transition, WalkResult, walk};
 
-use crate::failure::FailureKind;
+use crate::failure::{Action, FailureKind, FailurePolicy};
 
 /// The view `decide()` reads: every record this loom holds, plus the cursor
 /// saying how far upstream has been polled.
@@ -110,6 +110,19 @@ impl UpstreamError {
     }
 }
 
+impl fmt::Display for UpstreamError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreachable { endpoint, cause } => {
+                write!(f, "upstream {endpoint} unreachable: {cause}")
+            }
+            Self::Timeout { endpoint } => write!(f, "upstream {endpoint} timed out"),
+        }
+    }
+}
+
+impl std::error::Error for UpstreamError {}
+
 /// An upstream loom this loom polls for envelopes.
 ///
 /// Discovery is by manifest (`LOOM-weave-no-orchestrator`); this trait is only
@@ -178,6 +191,17 @@ pub trait EffectAdapter<P> {
     ) -> impl Future<Output = Result<(), EffectError>> + Send;
 }
 
+/// Whether a pass carries on after a failure answered with `action`.
+///
+/// The match has no wildcard: a fifth action fails to compile here until the
+/// loop is taught what it means.
+const fn carries_on(action: Action) -> bool {
+    match action {
+        Action::Retry => true,
+        Action::AbortPass | Action::Exit | Action::Answer => false,
+    }
+}
+
 /// Run one pass of the main loop.
 ///
 /// In order: poll every upstream from the record set's cursor and ingest what
@@ -187,19 +211,33 @@ pub trait EffectAdapter<P> {
 /// state.
 ///
 /// The state is set only when every effect returned `Ok`. A failed effect
-/// leaves the record where it was, yields an `Error` naming the effect, and
-/// stops the pass: the events after it are not walked. Effects of that row
-/// already applied stay applied.
+/// leaves the record where it was and yields an `Error` naming the effect.
+/// Effects of that row already applied stay applied.
+///
+/// **`LOOM-failure-kinds`.** Each failure the pass meets — an upstream that
+/// could not be polled, an effect that did not happen — goes to `policy` with
+/// its kind and message, and the pass does what the answer says:
+///
+/// - [`Action::Retry`]: the pass carries on. Nothing was ingested or
+///   committed for the step that failed, so the next pass takes it again.
+/// - any other action: the pass stops here. A pass stopped at an upstream
+///   decides nothing and yields no result; a pass stopped at an effect does
+///   not walk the events after it.
+///
+/// `run_once` returns only walk results, so it cannot itself stop the process
+/// or answer a caller: [`Action::Exit`] and [`Action::Answer`] stop the pass,
+/// and what follows is the caller's.
 ///
 /// Every event walked yields exactly one [`WalkResult`], in event order. An
 /// event naming a record this loom does not hold yields an `Error`, since
 /// [`WalkResult`] has no other channel for that.
-pub async fn run_once<R, P, D, U, A>(
+pub async fn run_once<R, P, D, U, A, F>(
     table: &[Transition<R, P>],
     records: &mut RecordSet<R>,
     upstreams: &[U],
     decide_fn: D,
     adapter: &mut A,
+    policy: &mut F,
     now: u64,
 ) -> Vec<WalkResult>
 where
@@ -207,13 +245,22 @@ where
     D: Fn(&RecordSet<R>, u64) -> Vec<Event<P>>,
     U: Upstream<R>,
     A: EffectAdapter<P>,
+    F: FailurePolicy,
 {
     // Poll upstreams. Ingestion is idempotent by ID, so a re-poll is harmless.
-    // An upstream that fails gives nothing, and the cursor stays where it was.
+    // An upstream that fails gives nothing, and the cursor stays where it was;
+    // the policy says whether the pass carries on without it.
     for upstream in upstreams {
-        if let Ok(envelopes) = upstream.poll(records.cursor()).await {
-            for envelope in envelopes {
-                records.ingest(envelope);
+        match upstream.poll(records.cursor()).await {
+            Ok(envelopes) => {
+                for envelope in envelopes {
+                    records.ingest(envelope);
+                }
+            }
+            Err(error) => {
+                if !carries_on(policy.on(error.kind(), &error.to_string())) {
+                    return Vec::new();
+                }
             }
         }
     }
@@ -241,18 +288,28 @@ where
             WalkResult::Allowed { new_state, effects } => {
                 // Effects first. The transition is committed only when every
                 // one of them happened.
+                let mut failed = None;
                 for effect in &effects {
                     if let Err(error) = adapter.apply(effect, &record_id, &params).await {
-                        results.push(WalkResult::Error {
-                            reason: error.to_string(),
-                        });
-                        return results;
+                        failed = Some(error);
+                        break;
                     }
                 }
-                if let Some(stored) = records.get_mut(&record_id) {
-                    stored.set_state(new_state.clone());
+                let Some(error) = failed else {
+                    if let Some(stored) = records.get_mut(&record_id) {
+                        stored.set_state(new_state.clone());
+                    }
+                    results.push(WalkResult::Allowed { new_state, effects });
+                    continue;
+                };
+
+                // Not committed. The policy says whether the pass carries on.
+                let reason = error.to_string();
+                let action = policy.on(error.kind(), &reason);
+                results.push(WalkResult::Error { reason });
+                if !carries_on(action) {
+                    return results;
                 }
-                results.push(WalkResult::Allowed { new_state, effects });
             }
             error => results.push(error),
         }
@@ -264,6 +321,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::failure::DefaultPolicy;
 
     const fn always_pass(_r: &WorkItem, _p: &()) -> Option<String> {
         None
@@ -372,6 +430,47 @@ mod tests {
         }
     }
 
+    /// A policy double: records every failure it is asked about, and answers
+    /// one action for upstream failures and one for local ones.
+    #[derive(Debug)]
+    struct Asked {
+        upstream: Action,
+        local: Action,
+        failures: Vec<(FailureKind, String)>,
+    }
+
+    impl Asked {
+        fn answering(upstream: Action, local: Action) -> Self {
+            Self {
+                upstream,
+                local,
+                failures: Vec::new(),
+            }
+        }
+
+        fn kinds(&self) -> Vec<FailureKind> {
+            self.failures.iter().map(|(kind, _)| *kind).collect()
+        }
+    }
+
+    impl FailurePolicy for Asked {
+        fn on(&mut self, kind: FailureKind, message: &str) -> Action {
+            self.failures.push((kind, message.to_string()));
+            if kind == FailureKind::Upstream {
+                self.upstream
+            } else {
+                self.local
+            }
+        }
+    }
+
+    fn down_upstream() -> FakeUpstream {
+        FakeUpstream {
+            envelopes: Vec::new(),
+            down: true,
+        }
+    }
+
     fn three_effect_table() -> Vec<Transition<WorkItem>> {
         vec![Transition {
             from: "queued",
@@ -439,7 +538,16 @@ mod tests {
         let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
 
-        let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+        let results = run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut DefaultPolicy,
+            100,
+        )
+        .await;
 
         assert_eq!(
             results,
@@ -465,7 +573,16 @@ mod tests {
         };
         let mut adapter = Recorder::default();
 
-        run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+        run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut DefaultPolicy,
+            100,
+        )
+        .await;
 
         assert_eq!(seen.get(), 1);
     }
@@ -487,7 +604,16 @@ mod tests {
         let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
 
-        let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+        let results = run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut DefaultPolicy,
+            100,
+        )
+        .await;
 
         assert!(matches!(results.as_slice(), [WalkResult::Allowed { .. }]));
         assert_eq!(
@@ -510,7 +636,16 @@ mod tests {
         let decide = |_view: &RecordSet<WorkItem>, _now: u64| Vec::new();
         let mut adapter = Recorder::default();
 
-        let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+        let results = run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut DefaultPolicy,
+            100,
+        )
+        .await;
 
         assert!(results.is_empty());
         assert!(adapter.applied.is_empty());
@@ -526,7 +661,16 @@ mod tests {
         let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
 
-        let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+        let results = run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut DefaultPolicy,
+            100,
+        )
+        .await;
 
         assert!(matches!(results.as_slice(), [WalkResult::Error { .. }]));
         assert!(adapter.applied.is_empty());
@@ -543,11 +687,29 @@ mod tests {
         let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
 
-        run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+        run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut DefaultPolicy,
+            100,
+        )
+        .await;
         assert_eq!(records.cursor(), 10);
 
         // A second pass sees the world as it now stands, not as it arrived.
-        run_once(&table, &mut records, &upstreams, decide, &mut adapter, 200).await;
+        run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut DefaultPolicy,
+            200,
+        )
+        .await;
 
         assert_eq!(records.len(), 1);
         assert_eq!(records.cursor(), 10);
@@ -567,7 +729,16 @@ mod tests {
             envelopes: vec![envelope("w1", 10, "queued")],
             down: true,
         }];
-        run_once(&table, &mut records, &down, decide, &mut adapter, 100).await;
+        run_once(
+            &table,
+            &mut records,
+            &down,
+            decide,
+            &mut adapter,
+            &mut DefaultPolicy,
+            100,
+        )
+        .await;
 
         assert!(records.is_empty());
         assert_eq!(records.cursor(), 0);
@@ -579,7 +750,16 @@ mod tests {
             },
             FakeUpstream::holding(vec![envelope("w2", 20, "queued")]),
         ];
-        run_once(&table, &mut records, &mixed, decide, &mut adapter, 200).await;
+        run_once(
+            &table,
+            &mut records,
+            &mixed,
+            decide,
+            &mut adapter,
+            &mut DefaultPolicy,
+            200,
+        )
+        .await;
 
         assert_eq!(records.len(), 1);
         assert!(records.get("w2").is_some());
@@ -603,7 +783,16 @@ mod tests {
         let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim("w1")];
         let mut adapter = FailsOn::new("notify_worker");
 
-        let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+        let results = run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut DefaultPolicy,
+            100,
+        )
+        .await;
 
         assert_eq!(records.get("w1").map(Stateful::state), Some("queued"));
         assert_eq!(
@@ -632,10 +821,222 @@ mod tests {
         let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim("w1"), claim("w2")];
         let mut adapter = FailsOn::new("notify_worker");
 
-        let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+        let results = run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut DefaultPolicy,
+            100,
+        )
+        .await;
 
         assert_eq!(results.len(), 1, "{results:?}");
         assert_eq!(records.get("w2").map(Stateful::state), Some("queued"));
         assert!(adapter.applied.iter().all(|(_, record)| record == "w1"));
+    }
+
+    // -----------------------------------------------------------------------
+    // **`LOOM-failure-kinds`.** A failure reaches exactly one kind, and that
+    // kind determines the answer: the loop asks the policy and does what it
+    // says.
+    // -----------------------------------------------------------------------
+
+    /// **`LOOM-failure-kinds`.** The policy is asked once per failure, with
+    /// the failure's own kind: upstream for a poll that failed, local for an
+    /// effect that failed. The message names what failed.
+    #[tokio::test]
+    async fn looms_failure_kinds_policy_is_asked_once_per_failure_with_its_kind() {
+        let table = three_effect_table();
+        let mut records = RecordSet::new();
+        let upstreams = vec![
+            down_upstream(),
+            FakeUpstream::holding(vec![envelope("w1", 10, "queued")]),
+        ];
+        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim("w1")];
+        let mut adapter = FailsOn::new("notify_worker");
+        let mut policy = Asked::answering(Action::Retry, Action::AbortPass);
+
+        run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut policy,
+            100,
+        )
+        .await;
+
+        assert_eq!(
+            policy.kinds(),
+            vec![FailureKind::Upstream, FailureKind::Local]
+        );
+        let messages: Vec<&str> = policy
+            .failures
+            .iter()
+            .map(|(_, message)| message.as_str())
+            .collect();
+        assert!(
+            matches!(
+                messages.as_slice(),
+                [upstream, effect]
+                    if upstream.contains("http://upstream.test")
+                        && effect.contains("notify_worker")
+            ),
+            "{messages:?}"
+        );
+    }
+
+    /// **`LOOM-failure-kinds`.** A pass with no failure asks the policy
+    /// nothing.
+    #[tokio::test]
+    async fn looms_failure_kinds_policy_is_not_asked_when_nothing_fails() {
+        let table = claim_table();
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
+        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
+        let mut adapter = Recorder::default();
+        let mut policy = Asked::answering(Action::AbortPass, Action::AbortPass);
+
+        run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut policy,
+            100,
+        )
+        .await;
+
+        assert!(policy.failures.is_empty());
+        assert_eq!(records.get("w1").map(Stateful::state), Some("leased"));
+    }
+
+    /// **`LOOM-failure-kinds`.** A policy answering `AbortPass` for an
+    /// upstream failure stops the pass: the upstreams after it are not polled,
+    /// `decide()` is not called, and there are no results.
+    #[tokio::test]
+    async fn looms_failure_kinds_abort_pass_on_upstream_failure_stops_the_pass() {
+        let table = claim_table();
+        let mut records = RecordSet::new();
+        let upstreams = vec![
+            down_upstream(),
+            FakeUpstream::holding(vec![envelope("w1", 10, "queued")]),
+        ];
+        let decided = std::cell::Cell::new(false);
+        let decide = |_view: &RecordSet<WorkItem>, _now: u64| {
+            decided.set(true);
+            vec![claim_event()]
+        };
+        let mut adapter = Recorder::default();
+        let mut policy = Asked::answering(Action::AbortPass, Action::AbortPass);
+
+        let results = run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut policy,
+            100,
+        )
+        .await;
+
+        assert_eq!(policy.kinds(), vec![FailureKind::Upstream]);
+        assert!(results.is_empty());
+        assert!(!decided.get());
+        assert!(records.is_empty());
+        assert!(adapter.applied.is_empty());
+    }
+
+    /// **`LOOM-failure-kinds`.** A policy answering `Retry` for a failed
+    /// effect leaves that record uncommitted for the next pass and carries on:
+    /// the events after it are walked.
+    #[tokio::test]
+    async fn looms_failure_kinds_retry_on_effect_failure_carries_on_with_the_pass() {
+        let table: Vec<Transition<WorkItem>> = vec![
+            Transition {
+                from: "queued",
+                event: "claim",
+                guard: None,
+                to: Some("leased"),
+                effects: &["notify_worker"],
+                trigger: None,
+            },
+            Transition {
+                from: "leased",
+                event: "start",
+                guard: None,
+                to: Some("running"),
+                effects: &["stamp_fence"],
+                trigger: None,
+            },
+        ];
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream::holding(vec![
+            envelope("w1", 10, "queued"),
+            envelope("w2", 20, "leased"),
+        ])];
+        let decide = |_view: &RecordSet<WorkItem>, _now: u64| {
+            vec![
+                claim("w1"),
+                Event {
+                    record_id: "w2".to_string(),
+                    kind: "start".to_string(),
+                    params: (),
+                },
+            ]
+        };
+        let mut adapter = FailsOn::new("notify_worker");
+        let mut policy = Asked::answering(Action::Retry, Action::Retry);
+
+        let results = run_once(
+            &table,
+            &mut records,
+            &upstreams,
+            decide,
+            &mut adapter,
+            &mut policy,
+            100,
+        )
+        .await;
+
+        assert_eq!(policy.kinds(), vec![FailureKind::Local]);
+        assert!(
+            matches!(
+                results.as_slice(),
+                [WalkResult::Error { .. }, WalkResult::Allowed { .. }]
+            ),
+            "{results:?}"
+        );
+        assert_eq!(records.get("w1").map(Stateful::state), Some("queued"));
+        assert_eq!(records.get("w2").map(Stateful::state), Some("running"));
+    }
+
+    /// **`LOOM-failure-kinds`.** Only `Retry` lets a pass carry on; every
+    /// other action stops it.
+    #[test]
+    fn looms_failure_kinds_only_retry_carries_the_pass_on() {
+        assert!(carries_on(Action::Retry));
+        assert!(!carries_on(Action::AbortPass));
+        assert!(!carries_on(Action::Exit));
+        assert!(!carries_on(Action::Answer));
+    }
+
+    /// **`LOOM-failure-kinds`.** An upstream error's message names the
+    /// endpoint, so the policy and the log can say which upstream failed.
+    #[test]
+    fn looms_failure_kinds_upstream_error_message_names_the_endpoint() {
+        let unreachable = UpstreamError::Unreachable {
+            endpoint: "http://upstream.test".to_string(),
+            cause: "connection refused".to_string(),
+        };
+        assert_eq!(
+            unreachable.to_string(),
+            "upstream http://upstream.test unreachable: connection refused"
+        );
     }
 }
