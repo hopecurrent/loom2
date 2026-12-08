@@ -246,15 +246,17 @@ struct Submitted {
 }
 
 /// `POST /records` — ingest an envelope. A duplicate ID is idempotent: the
-/// first copy is kept and the same ID is returned. A refused envelope is 422.
+/// first copy is kept and the same ID is returned. A refused envelope is
+/// answered with the status its [`SubmitError`] names — 400 for a shape error,
+/// 422 for a gate error — and a body carrying the error's message.
 async fn submit(State(state): State<AppState>, Json(envelope): Json<Envelope>) -> Response {
     let id = envelope.id.clone();
 
     match state.records.submit(envelope) {
         Ok(()) => (StatusCode::CREATED, Json(Submitted { id })).into_response(),
-        Err(_) => (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(serde_json::json!({ "error": "not yet wired" })),
+        Err(error) => (
+            error.status_code(),
+            Json(serde_json::json!({ "error": error.to_string() })),
         )
             .into_response(),
     }
@@ -512,6 +514,37 @@ mod tests {
 
         assert_eq!(error.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(error.to_string(), "tests are red");
+    }
+
+    // -----------------------------------------------------------------------
+    // **`LOOM-http-submit`.** A gate error answers 422 with the gate's message,
+    // and nothing is stored.
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn loom_http_submit_gate_error_answers_422_with_its_message() -> TestResult {
+        let records = store_with(sample_table(Box::new(error)));
+        let server = start(sample_manifest(), records).await?;
+
+        let response = reqwest::Client::new()
+            .post(format!("{}{RECORDS_PATH}", server.base))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(serde_json::to_vec(&sample_envelope(
+                "ev-gated",
+                "candidate",
+                100,
+            ))?)
+            .send()
+            .await?;
+
+        assert_eq!(response.status().as_u16(), 422);
+
+        let body: serde_json::Value = serde_json::from_str(&response.text().await?)?;
+        assert_eq!(
+            body.get("error").and_then(|error| error.as_str()),
+            Some("tests are red")
+        );
+        Ok(())
     }
 
     // -----------------------------------------------------------------------
