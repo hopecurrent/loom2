@@ -83,6 +83,7 @@ const ALLOW_ALL: &[Transition<EnvelopeView>] = &[Transition {
     guard: None,
     to: Some("stored"),
     effects: &[],
+    trigger: None,
 }];
 
 /// An empty in-memory record store that gates nothing.
@@ -357,6 +358,7 @@ mod tests {
                 guard: Some(guard),
                 to: Some("stored"),
                 effects: &[],
+                trigger: None,
             }]
             .into_boxed_slice(),
         )
@@ -371,6 +373,7 @@ mod tests {
                 guard: None,
                 to: Some("leased"),
                 effects: &[],
+                trigger: None,
             }]
             .into_boxed_slice(),
         )
