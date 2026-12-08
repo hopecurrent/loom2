@@ -1,0 +1,396 @@
+//! The main loop — one pass: poll upstreams, ingest, decide, walk, apply effects.
+//!
+//! `LOOM-loop`: one pass MUST poll upstreams, build the view, call `decide()`,
+//! and for each event call `walk()` and apply effects. `LOOM-effects`: the
+//! effects of a winning row MUST be applied in declaration order, through the
+//! adapter.
+
+use std::collections::HashMap;
+use std::future::Future;
+
+use loom_core::{Envelope, Event, Stateful, Transition, WalkResult, walk};
+
+/// The view `decide()` reads: every record this loom holds, plus the cursor
+/// saying how far upstream has been polled.
+///
+/// Keyed by envelope ID, so a record's own type needs no ID accessor.
+#[derive(Debug, Clone)]
+pub struct RecordSet<R> {
+    /// Records by envelope ID.
+    entries: HashMap<String, R>,
+    /// Highest `producedAt` ingested so far — the upstream poll cursor.
+    cursor: u64,
+}
+
+impl<R> Default for RecordSet<R> {
+    fn default() -> Self {
+        Self {
+            entries: HashMap::new(),
+            cursor: 0,
+        }
+    }
+}
+
+impl<R> RecordSet<R> {
+    /// An empty record set, with the poll cursor at the epoch.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Ingest one envelope.
+    ///
+    /// Duplicate IDs are idempotent: the first record wins, and the later
+    /// envelope is ignored. The cursor advances to `produced_at`.
+    pub fn ingest(&mut self, envelope: Envelope<R>) {
+        self.cursor = self.cursor.max(envelope.produced_at);
+        self.entries.entry(envelope.id).or_insert(envelope.record);
+    }
+
+    /// The highest `producedAt` ingested so far. Poll upstreams from here.
+    pub fn cursor(&self) -> u64 {
+        self.cursor
+    }
+
+    /// Borrow one record by ID, as an event names it.
+    pub fn get(&self, id: &str) -> Option<&R> {
+        self.entries.get(id)
+    }
+
+    /// Borrow one record by ID, mutably, so the loop can commit a transition.
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut R> {
+        self.entries.get_mut(id)
+    }
+
+    /// Every record, with its ID, in unspecified order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &R)> {
+        self.entries
+            .iter()
+            .map(|(id, record)| (id.as_str(), record))
+    }
+
+    /// How many records are held.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// True when no record is held.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+/// An upstream loom this loom polls for envelopes.
+///
+/// Discovery is by manifest (`LOOM-weave-no-orchestrator`); this trait is only
+/// the poll edge.
+pub trait Upstream<R> {
+    /// Envelopes produced strictly after `since`, and of a type this loom
+    /// consumes (`LOOM-envelope-poll`).
+    fn poll(&self, since: u64) -> impl Future<Output = Vec<Envelope<R>>> + Send;
+}
+
+/// The IO boundary: applies one named effect from a transition row.
+pub trait EffectAdapter<P> {
+    /// Apply `effect` to record `record_id`, with the event's params.
+    ///
+    /// The loop calls this once per effect, in the order the winning row
+    /// declares them (`LOOM-effects`).
+    fn apply(
+        &mut self,
+        effect: &str,
+        record_id: &str,
+        params: &P,
+    ) -> impl Future<Output = ()> + Send;
+}
+
+/// Run one pass of the main loop.
+///
+/// In order: poll every upstream from the record set's cursor and ingest what
+/// arrives; build the view; call `decide_fn(view, now)`; then for each event,
+/// call `walk()` on the named record and, when the transition is allowed, set
+/// the record's state and apply the row's effects in declaration order.
+///
+/// Every event yields exactly one [`WalkResult`], in event order. An event
+/// naming a record this loom does not hold yields a `Refused`, since
+/// [`WalkResult`] has no other channel for that.
+pub async fn run_once<R, P, D, U, A>(
+    table: &[Transition<R, P>],
+    records: &mut RecordSet<R>,
+    upstreams: &[U],
+    decide_fn: D,
+    adapter: &mut A,
+    now: u64,
+) -> Vec<WalkResult>
+where
+    R: Stateful + Clone,
+    D: Fn(&RecordSet<R>, u64) -> Vec<Event<P>>,
+    U: Upstream<R>,
+    A: EffectAdapter<P>,
+{
+    // Poll upstreams. Ingestion is idempotent by ID, so a re-poll is harmless.
+    for upstream in upstreams {
+        for envelope in upstream.poll(records.cursor()).await {
+            records.ingest(envelope);
+        }
+    }
+
+    // Build the view and decide.
+    let events = decide_fn(records, now);
+
+    // Walk each event; apply effects in declaration order.
+    let mut results = Vec::with_capacity(events.len());
+    for event in events {
+        let Event {
+            record_id,
+            kind,
+            params,
+        } = event;
+
+        let Some(record) = records.get(&record_id) else {
+            results.push(WalkResult::Refused {
+                reason: format!("no record {record_id:?} to act on"),
+            });
+            continue;
+        };
+
+        match walk(table, record, &kind, &params) {
+            WalkResult::Allowed { new_state, effects } => {
+                if let Some(stored) = records.get_mut(&record_id) {
+                    stored.set_state(new_state.clone());
+                }
+                for effect in &effects {
+                    adapter.apply(effect, &record_id, &params).await;
+                }
+                results.push(WalkResult::Allowed { new_state, effects });
+            }
+            refused => results.push(refused),
+        }
+    }
+
+    results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn always_pass(_r: &WorkItem, _p: &()) -> Option<String> {
+        None
+    }
+
+    /// A record that carries a state, as every loom record does.
+    #[derive(Debug, Clone)]
+    struct WorkItem {
+        state: String,
+    }
+
+    impl Stateful for WorkItem {
+        fn state(&self) -> &str {
+            &self.state
+        }
+
+        fn set_state(&mut self, new_state: String) {
+            self.state = new_state;
+        }
+    }
+
+    /// An upstream holding a fixed batch of envelopes.
+    struct FakeUpstream {
+        envelopes: Vec<Envelope<WorkItem>>,
+    }
+
+    impl Upstream<WorkItem> for FakeUpstream {
+        async fn poll(&self, since: u64) -> Vec<Envelope<WorkItem>> {
+            self.envelopes
+                .iter()
+                .filter(|env| env.produced_at > since)
+                .cloned()
+                .collect()
+        }
+    }
+
+    /// An adapter that records what it was asked to apply.
+    #[derive(Debug, Default)]
+    struct Recorder {
+        applied: Vec<(String, String)>,
+    }
+
+    impl EffectAdapter<()> for Recorder {
+        async fn apply(&mut self, effect: &str, record_id: &str, _params: &()) {
+            self.applied
+                .push((effect.to_string(), record_id.to_string()));
+        }
+    }
+
+    fn envelope(id: &str, produced_at: u64, state: &str) -> Envelope<WorkItem> {
+        Envelope {
+            id: id.to_string(),
+            envelope_type: "work-item".to_string(),
+            schema_version: 1,
+            produced_by: "inbox".to_string(),
+            produced_at,
+            depends_on: Vec::new(),
+            record: WorkItem {
+                state: state.to_string(),
+            },
+        }
+    }
+
+    fn claim_table() -> Vec<Transition<WorkItem>> {
+        vec![Transition {
+            from: "queued",
+            event: "claim",
+            guard: Some(Box::new(always_pass)),
+            to: Some("leased"),
+            effects: &["stamp_fence"],
+        }]
+    }
+
+    fn claim_event() -> Event<()> {
+        Event {
+            record_id: "w1".to_string(),
+            kind: "claim".to_string(),
+            params: (),
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // **`LOOM-loop`.** One pass MUST: poll upstreams, build view, call
+    // `decide()`, for each event call `walk()` and apply effects.
+    // -----------------------------------------------------------------------
+
+    /// **`LOOM-loop`.** One pass polls the upstream, ingests the envelope, and
+    /// leaves the record in the target state of the table row.
+    #[tokio::test]
+    async fn looms_loop_one_pass_moves_queued_to_leased() {
+        let table = claim_table();
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream {
+            envelopes: vec![envelope("w1", 10, "queued")],
+        }];
+        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
+        let mut adapter = Recorder::default();
+
+        let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+
+        assert_eq!(
+            results,
+            vec![WalkResult::Allowed {
+                new_state: "leased".to_string(),
+                effects: vec!["stamp_fence".to_string()],
+            }]
+        );
+        assert_eq!(records.get("w1").map(Stateful::state), Some("leased"));
+    }
+
+    /// **`LOOM-loop`.** One pass polls upstreams and builds the view before
+    /// `decide()` runs: decide sees the ingested record.
+    #[tokio::test]
+    async fn looms_loop_builds_the_view_before_deciding() {
+        let table = claim_table();
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream {
+            envelopes: vec![envelope("w1", 10, "queued")],
+        }];
+        let seen = std::cell::Cell::new(usize::MAX);
+        let decide = |view: &RecordSet<WorkItem>, _now: u64| {
+            seen.set(view.len());
+            Vec::new()
+        };
+        let mut adapter = Recorder::default();
+
+        run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+
+        assert_eq!(seen.get(), 1);
+    }
+
+    /// **`LOOM-loop`** (with **`LOOM-effects`**). Every effect of the winning
+    /// row is applied, in declaration order.
+    #[tokio::test]
+    async fn looms_loop_applies_effects_in_order() {
+        let table: Vec<Transition<WorkItem>> = vec![Transition {
+            from: "queued",
+            event: "claim",
+            guard: None,
+            to: Some("leased"),
+            effects: &["stamp_fence", "notify_worker", "emit_envelope"],
+        }];
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream {
+            envelopes: vec![envelope("w1", 10, "queued")],
+        }];
+        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
+        let mut adapter = Recorder::default();
+
+        let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+
+        assert!(matches!(results.as_slice(), [WalkResult::Allowed { .. }]));
+        assert_eq!(
+            adapter.applied,
+            vec![
+                ("stamp_fence".to_string(), "w1".to_string()),
+                ("notify_worker".to_string(), "w1".to_string()),
+                ("emit_envelope".to_string(), "w1".to_string()),
+            ]
+        );
+    }
+
+    /// **`LOOM-loop`.** When `decide()` returns no events, one pass yields no
+    /// results and applies no effect.
+    #[tokio::test]
+    async fn looms_loop_no_events_when_decide_returns_empty() {
+        let table = claim_table();
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream {
+            envelopes: vec![envelope("w1", 10, "queued")],
+        }];
+        let decide = |_view: &RecordSet<WorkItem>, _now: u64| Vec::new();
+        let mut adapter = Recorder::default();
+
+        let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+
+        assert!(results.is_empty());
+        assert!(adapter.applied.is_empty());
+        assert_eq!(records.get("w1").map(Stateful::state), Some("queued"));
+    }
+
+    /// **`LOOM-loop`.** A refused walk changes nothing and applies no effect.
+    #[tokio::test]
+    async fn looms_loop_refused_event_applies_no_effect() {
+        let table = claim_table();
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream {
+            envelopes: vec![envelope("w1", 10, "leased")],
+        }];
+        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
+        let mut adapter = Recorder::default();
+
+        let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+
+        assert!(matches!(results.as_slice(), [WalkResult::Refused { .. }]));
+        assert!(adapter.applied.is_empty());
+        assert_eq!(records.get("w1").map(Stateful::state), Some("leased"));
+    }
+
+    /// **`LOOM-loop`.** A second pass polls from the cursor and does not
+    /// re-ingest what it already holds.
+    #[tokio::test]
+    async fn looms_loop_second_pass_polls_from_the_cursor() {
+        let table = claim_table();
+        let mut records = RecordSet::new();
+        let upstreams = vec![FakeUpstream {
+            envelopes: vec![envelope("w1", 10, "queued")],
+        }];
+        let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
+        let mut adapter = Recorder::default();
+
+        run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
+        assert_eq!(records.cursor(), 10);
+
+        // A second pass sees the world as it now stands, not as it arrived.
+        run_once(&table, &mut records, &upstreams, decide, &mut adapter, 200).await;
+
+        assert_eq!(records.len(), 1);
+        assert_eq!(records.cursor(), 10);
+    }
+}
