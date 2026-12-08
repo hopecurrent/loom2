@@ -265,7 +265,7 @@ sits on 16.6.
 | # | item | size | state | blocks |
 |---|---|---|---|---|
 | 16.1 | **decided:** a timeout is one more way out. [Decision 0011](../design/decisions/0011-a-timeout-is-one-more-way-out.md) | L | done | — |
-| [16.2](../design/work/16.2-entered-at.md) | a pass stamps when each record entered its state; a condition can read how long it has been there | XS | — | 15.3 |
+| [16.2](../design/work/16.2-entered-at.md) | a pass stamps when each record entered its state; a condition can read how long it has been there | XS | done | 15.3 |
 | [16.3](../design/work/16.3-after.md) | `.after(duration).go(state)` in the builder; the dev loom's lease is written with it and `stamp_lease` and `fence` go | S | — | 16.2 |
 | [16.4](../design/work/16.4-waiting-advice.md) | building a loom lists, as advice, each waiting state with no time limit and each timeout nobody consumes | XS | — | 16.3, 14.11 |
 | 16.5 | **decided:** a host calls two things. [Decision 0012](../design/decisions/0012-a-host-calls-two-things.md) | L | done | — |

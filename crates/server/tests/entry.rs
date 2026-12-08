@@ -83,7 +83,7 @@ fn holding(state: &str) -> RecordSet<WorkItem> {
     item.state = state.to_string();
     item.fence = u64::MAX;
     let mut records = RecordSet::new();
-    records.insert("wi-1".to_string(), item);
+    records.insert("wi-1".to_string(), item, 0);
     records
 }
 
@@ -160,7 +160,7 @@ fn looms_entry_work_result_from_the_runner_places_the_work_item_in_returned() ->
         matches!(&placement, Placement::Held { id, .. } if id == "wi-1"),
         "{placement:?}"
     );
-    assert!(records.place(&result, placement));
+    assert!(records.place(&result, placement, 0));
 
     assert_eq!(records.len(), 1);
     let item = records.get("wi-1").ok_or("the work item is gone")?;
@@ -184,7 +184,7 @@ async fn looms_entry_one_more_pass_makes_the_returned_work_item_a_candidate() ->
     let mut records = holding("running");
     let result = work_result(2_000);
     let placement = records.placement(&parts.defined(), None, &result)?;
-    records.place(&result, placement);
+    records.place(&result, placement, 0);
     let mut effects = DevEffects::new("dev::entry-test", LEASE_MS);
 
     let results = pass(&parts, &mut records, &[], &mut effects, 3_000).await;
@@ -229,7 +229,7 @@ async fn looms_entry_same_envelope_twice_places_once_and_moves_once() -> TestRes
     let again = work_result(2_000);
     let placement = records.placement(&parts.defined(), Some("runner"), &again)?;
     assert_eq!(placement, Placement::Seen);
-    assert!(!records.place(&again, placement));
+    assert!(!records.place(&again, placement, 0));
     assert_eq!(state_of(&records), Some("candidate"));
     Ok(())
 }
@@ -257,7 +257,7 @@ fn looms_entry_record_from_an_unmapped_upstream_is_placed_in_the_default_state()
         matches!(&placement, Placement::New(item) if item.state == "queued"),
         "{placement:?}"
     );
-    records.place(&arriving, placement);
+    records.place(&arriving, placement, 0);
 
     assert_eq!(records.len(), 1);
     assert_eq!(records.get("wi-new").map(Stateful::state), Some("queued"));

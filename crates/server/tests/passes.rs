@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use loom_core::{Envelope, LoomManifest};
 use loom_server::domains::dev::WorkItem;
 use loom_server::http::{self, MANIFEST_PATH, RECORDS_PATH};
-use loom_server::weave::{LoomConfig, RunningLoom, start_dev_at};
+use loom_server::weave::{ENTERED_AT, LoomConfig, RunningLoom, start_dev_at};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -453,5 +453,65 @@ async fn looms_loop_shutdown_stops_the_tick_and_the_server() -> TestResult {
     drop(loom);
     assert!(stops_answering(&client, &base).await);
 
+    Ok(())
+}
+
+/// When the one work item the loom at `base` holds entered its state, as
+/// the loom serves it.
+async fn served_entry(client: &reqwest::Client, base: &str) -> Result<(String, u64), Failure> {
+    let held = poll(client, base, "work-item").await?;
+    assert_eq!(held.len(), 1, "{held:?}");
+    let state = held[0].record.get("state").and_then(Value::as_str);
+    let entered_at = held[0].record.get(ENTERED_AT).and_then(Value::as_u64);
+    Ok((
+        state.ok_or("the served record has no state")?.to_string(),
+        entered_at.ok_or("the served record does not say when it entered its state")?,
+    ))
+}
+
+/// **`LOOM-loop`** / **`LOOM-http-poll`.** A held record is served with the
+/// time it entered the state it is in, so a person can see how long it has
+/// waited. A record no pass has touched entered when it was posted, and
+/// polling it again does not change that; once passes have moved it, the
+/// time is that of the pass that last did, and then it stands.
+#[tokio::test]
+async fn looms_loop_served_record_says_when_it_entered_its_state() -> TestResult {
+    let client = reqwest::Client::new();
+
+    let still = dev(&[], STILL).await?;
+    let before = unix_ms()?;
+    post(&client, still.base_url(), &work_item("wi-seen", "queued")?).await?;
+    let after = unix_ms()?;
+    let (state, posted_at) = served_entry(&client, still.base_url()).await?;
+    assert_eq!(state, "queued");
+    assert!((before..=after).contains(&posted_at), "{posted_at}");
+    assert_eq!(
+        served_entry(&client, still.base_url()).await?,
+        (state, posted_at)
+    );
+
+    let moving = dev(&[], FAST).await?;
+    post(&client, moving.base_url(), &work_item("wi-seen", "queued")?).await?;
+    let mut entry = served_entry(&client, moving.base_url()).await?;
+    let queued_at = entry.1;
+    for _ in 0..TRIES {
+        if entry.0 == "running" {
+            break;
+        }
+        tokio::time::sleep(PAUSE).await;
+        entry = served_entry(&client, moving.base_url()).await?;
+    }
+    let (state, running_since) = entry;
+    assert_eq!(state, "running");
+    assert!(running_since >= queued_at, "{running_since} < {queued_at}");
+
+    // More passes, in which it stays: the time of entry does too.
+    for _ in 0..5 {
+        tokio::time::sleep(PAUSE).await;
+        assert_eq!(
+            served_entry(&client, moving.base_url()).await?,
+            ("running".to_string(), running_since)
+        );
+    }
     Ok(())
 }

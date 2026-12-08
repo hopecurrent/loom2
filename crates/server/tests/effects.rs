@@ -80,7 +80,7 @@ impl Upstream<Value> for NoUpstream {
 /// A set holding one queued work item with no lease, under the ID `wi-1`.
 fn one_queued() -> RecordSet<WorkItem> {
     let mut records = RecordSet::new();
-    records.insert("wi-1".to_string(), work_item("wi-1"));
+    records.insert("wi-1".to_string(), work_item("wi-1"), 0);
     records
 }
 
@@ -203,7 +203,7 @@ async fn looms_effects_a_pass_writes_what_the_definition_produces_on_entering() 
         ("wi-1::lease", 1_000)
     );
 
-    assert!(records.insert("wi-2".to_string(), item_in("wi-2", "returned")));
+    assert!(records.insert("wi-2".to_string(), item_in("wi-2", "returned"), 0));
     let results = pass(&parts.defined(), &mut records, &mut effects, 1_002).await;
 
     // No effect is named on the row that was taken.
@@ -350,7 +350,7 @@ async fn looms_effects_claim_writes_one_lease_that_depends_on_the_work_item() ->
     item.base = Some("7414ee1".to_string());
     item.brief_path = Some("design/work/15.7.md".to_string());
     let mut records = RecordSet::new();
-    records.insert("wi-1".to_string(), item);
+    records.insert("wi-1".to_string(), item, 0);
     let mut effects = DevEffects::new(DEV, LEASE_MS);
 
     pass(&parts.defined(), &mut records, &mut effects, T).await;

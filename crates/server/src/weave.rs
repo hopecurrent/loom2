@@ -23,8 +23,8 @@
 //! is: authenticating senders is not done here.
 //!
 //! A record a loom holds is served under its own type as it stands now, with
-//! the state the last pass left it in; what the loom produced is served under
-//! the type produced.
+//! the state the last pass left it in and, as `entered_at`, when it entered
+//! that state; what the loom produced is served under the type produced.
 //!
 //! Two looms may be each other's upstream (`LOOM-weave-cycle`): the dev loom
 //! pointed at a ci loom polls it for the `admission` or `rejection` of each
@@ -342,6 +342,9 @@ impl Writes<Candidate> for EnvelopeWriter<Candidate> {
     }
 }
 
+/// The name a served record's time of entry goes by.
+pub const ENTERED_AT: &str = "entered_at";
+
 /// What one loom holds: its records, and the envelopes it serves.
 struct Held<R> {
     /// The records the loop moves, by envelope ID.
@@ -359,9 +362,20 @@ struct Held<R> {
 impl<R: Serialize> Held<R> {
     /// The envelope a record arrived in, carrying the record as it stands
     /// now (`LOOM-envelope-poll`: computed from the domain record).
+    ///
+    /// The served record also says when it entered the state it is in, as
+    /// [`ENTERED_AT`] in Unix milliseconds, so a person reading it can see
+    /// how long it has waited. That is the record set's to know, not a field
+    /// of the record: it is added here, where the record is shown, and a
+    /// record sent back with it is read without it.
     fn as_it_stands(&self, arrived: &Envelope) -> Envelope {
         let mut envelope = arrived.clone();
-        if let Some(Ok(record)) = self.records.get(&arrived.id).map(serde_json::to_value) {
+        if let Some(Ok(mut record)) = self.records.get(&arrived.id).map(serde_json::to_value) {
+            if let (Some(fields), Some(entered_at)) =
+                (record.as_object_mut(), self.records.entered_at(&arrived.id))
+            {
+                fields.insert(ENTERED_AT.to_string(), Value::from(entered_at));
+            }
             envelope.record = record;
         }
         envelope
@@ -395,7 +409,8 @@ where
     /// Walk the gate, place the record, and answer (`LOOM-entry`). The
     /// record is not moved here: that is the next pass's part.
     ///
-    /// A new record is held at once, in its entry state. An envelope about a
+    /// A new record is held at once, in its entry state, which it entered
+    /// now. An envelope about a
     /// record already held waits for the next pass to place it. The same
     /// envelope again changes nothing.
     ///
@@ -406,10 +421,9 @@ where
         table: &[Transition<EnvelopeView, ()>],
         envelope: Envelope,
     ) -> Result<(), SubmitError> {
+        let now = unix_ms();
         let view = EnvelopeView(envelope);
-        if let WalkResult::Error { reason } =
-            walk(table, &view, &view.0.envelope_type, &(), unix_ms())
-        {
+        if let WalkResult::Error { reason } = walk(table, &view, &view.0.envelope_type, &(), now) {
             return Err(SubmitError::Gate { message: reason });
         }
         let envelope = view.0;
@@ -430,7 +444,7 @@ where
             Placement::Seen => {}
             Placement::Held { .. } => held.waiting.push(envelope),
             new @ Placement::New(_) => {
-                held.records.place(&envelope, new);
+                held.records.place(&envelope, new, now);
                 held.arrived.push(envelope);
             }
         }
@@ -507,13 +521,16 @@ async fn pass<R, A>(
         return;
     };
 
+    // One time for the whole pass: what it places and what it moves entered
+    // their states at the same moment.
+    let now = unix_ms();
     let defined = loom.defined();
     for envelope in &waiting {
         // It was readable when it was submitted. If the record it is about
         // has changed so that it no longer is, it is left out, as a polled
         // record this loom cannot read is.
         if let Ok(placement) = working.placement(&defined, None, envelope) {
-            working.place(envelope, placement);
+            working.place(envelope, placement, now);
         }
     }
 
@@ -534,7 +551,7 @@ async fn pass<R, A>(
         effects,
         &mut DefaultPolicy,
         &(),
-        unix_ms(),
+        now,
     )
     .await;
     drop(polled);

@@ -337,7 +337,7 @@ async fn submit(State(state): State<AppState>, Json(envelope): Json<Envelope>) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::Guard;
+    use loom_core::{Guard, Times};
     use std::error::Error;
     use std::io;
 
@@ -367,12 +367,12 @@ mod tests {
     }
 
     /// A table that admits every envelope.
-    fn pass(_view: &EnvelopeView, _params: &(), _now: u64) -> Option<String> {
+    fn pass(_view: &EnvelopeView, _params: &(), _at: Times) -> Option<String> {
         None
     }
 
     /// A table that errors on every envelope.
-    fn error(_view: &EnvelopeView, _params: &(), _now: u64) -> Option<String> {
+    fn error(_view: &EnvelopeView, _params: &(), _at: Times) -> Option<String> {
         Some("tests are red".to_string())
     }
 

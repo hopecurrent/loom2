@@ -8,7 +8,7 @@
 
 use std::error::Error;
 
-use loom_core::{Expr, Op, Stateful, Step, Transition, step, walk};
+use loom_core::{Expr, Op, Stateful, Step, Times, Transition, step, walk};
 use loom_server::{
     construct::{ConstructionError, EntryState, Loom, LoomParts, Produced},
     define::Definition,
@@ -78,7 +78,7 @@ fn open(table: &[Transition<Ticket>], event: &str, record: &Ticket) -> Result<bo
     Ok(row
         .guard
         .as_ref()
-        .is_none_or(|guard| guard(record, &(), 0).is_none()))
+        .is_none_or(|guard| guard(record, &(), Times::at(0)).is_none()))
 }
 
 /// A row from `from` to `to`, named as an unnamed way out is.

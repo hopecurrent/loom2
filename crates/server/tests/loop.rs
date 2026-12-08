@@ -66,7 +66,7 @@ impl<R: Send + Sync> EffectAdapter<R, ()> for Accepts {
 /// A set holding `record` alone, under the ID `r1`.
 fn holding<R>(record: R) -> RecordSet<R> {
     let mut records = RecordSet::new();
-    records.insert("r1".to_string(), record);
+    records.insert("r1".to_string(), record, 0);
     records
 }
 
@@ -247,8 +247,8 @@ fn looms_loop_inserted_record_keeps_the_first_and_the_cursor() {
     let mut records = holding(testing_candidate(true));
     let cursor = records.cursor();
 
-    assert!(records.insert("r2".to_string(), testing_candidate(true)));
-    assert!(!records.insert("r2".to_string(), testing_candidate(false)));
+    assert!(records.insert("r2".to_string(), testing_candidate(true), 0));
+    assert!(!records.insert("r2".to_string(), testing_candidate(false), 0));
 
     assert_eq!(records.len(), 2);
     assert_eq!(records.get("r2").map(|held| held.lint_ok), Some(true));
@@ -296,7 +296,7 @@ async fn looms_loop_absorb_takes_what_the_pass_did_and_keeps_what_was_held_meanw
         100,
     )
     .await;
-    assert!(records.insert("arrived".to_string(), Candidate::new("cand-arrived")));
+    assert!(records.insert("arrived".to_string(), Candidate::new("cand-arrived"), 0));
     records.absorb(copy);
 
     assert_eq!(

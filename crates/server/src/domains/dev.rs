@@ -231,7 +231,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Step, WalkResult, step, walk};
+    use loom_core::{Step, Times, WalkResult, step, walk};
 
     /// A work item the runner has sent back, with what its run reported.
     fn returned_item(id: &str, red: &[&str], green: &[&str]) -> WorkItem {
@@ -467,7 +467,12 @@ mod tests {
             let expected = finish_guard(&item, &(), 0);
             errors += usize::from(expected.is_some());
 
-            assert_eq!(guard(&item, &(), 0), expected, "item {}", item.id);
+            assert_eq!(
+                guard(&item, &(), Times::at(0)),
+                expected,
+                "item {}",
+                item.id
+            );
         }
         assert_eq!(errors, 5);
     }
@@ -478,7 +483,10 @@ mod tests {
     fn looms_guard_finish_expr_names_what_failed() {
         let guard: loom_core::Guard<WorkItem> = finish_expr().into_guard();
         let cases = finish_cases();
-        let reasons: Vec<Option<String>> = cases.iter().map(|item| guard(item, &(), 0)).collect();
+        let reasons: Vec<Option<String>> = cases
+            .iter()
+            .map(|item| guard(item, &(), Times::at(0)))
+            .collect();
 
         assert_eq!(
             reasons,
