@@ -5,6 +5,7 @@
 //! loom domain definitions (dev, ci, etc.), and the failure vocabulary
 //! policy branches on.
 
+pub mod construct;
 pub mod domains;
 pub mod engine;
 pub mod failure;

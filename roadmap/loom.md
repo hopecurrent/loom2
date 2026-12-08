@@ -102,10 +102,10 @@ Blocked by §3 (uses `FailureKind::Construction`). The parked brief is
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [5.1](../design/work/5.1-construction-error.md) | `ConstructionError` — variants for empty table, empty `from`/`event`/`to`, dead rows, effect with no adapter. In `construct.rs` | XS | — | 3.4 |
-| [5.2](../design/work/5.2-loom-new.md) | `Loom` struct — every field private. `LoomParts` holds the inputs. `Loom::new(parts) -> Result<Loom, Vec<ConstructionError>>`. Validates the table | XS | — | 5.1 |
-| [5.3](../design/work/5.3-manifest-and-upstream-checks.md) | manifest checks: name, endpoint, upstreams. `register_upstreams` moves in from `main.rs`. The manifest stays an input; construction checks it against the table | XS | — | 5.2 |
-| [5.4](../design/work/5.4-test-construction.md) | test: one per variant, plus a fixture with three faults asserting all are reported. Cite `LOOM-construct` | XS | — | 5.3 |
+| [5.1](../design/work/5.1-construction-error.md) | `ConstructionError` — variants for empty table, empty `from`/`event`/`to`, dead rows, effect with no adapter. In `construct.rs` | XS | done | 3.4 |
+| [5.2](../design/work/5.2-loom-new.md) | `Loom` struct — every field private. `LoomParts` holds the inputs. `Loom::new(parts) -> Result<Loom, Vec<ConstructionError>>`. Validates the table | XS | done | 5.1 |
+| [5.3](../design/work/5.3-manifest-and-upstream-checks.md) | manifest checks: name, endpoint, upstreams. `register_upstreams` moves in from `main.rs`. The manifest stays an input; construction checks it against the table | XS | done | 5.2 |
+| [5.4](../design/work/5.4-test-construction.md) | test: one per variant, plus a fixture with three faults asserting all are reported. Cite `LOOM-construct` | XS | done | 5.3 |
 | [5.5](../design/work/5.5-main-calls-loom-new.md) | `main.rs` calls `Loom::new`. On `Err`, prints every reason to stderr and exits 1. On `Ok`, serves | XS | — | 5.4 |
 
 ## 6. Looms as crates (E5, four items)
