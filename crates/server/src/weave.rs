@@ -22,6 +22,7 @@ use crate::{
         ci::{CI_TABLE, Candidate},
         dev::{DEV_TABLE, WorkItem},
     },
+    failure::StoreError,
     http::{self, EnvelopeView, Records, SubmitError},
 };
 
@@ -311,11 +312,9 @@ fn drive_dev(item: &mut WorkItem) {
 struct DevRecords(Arc<Mutex<DevState>>);
 
 impl Records for DevRecords {
-    fn poll(&self, record_type: &str, since: u64) -> Vec<Envelope> {
-        let Ok(state) = self.0.lock() else {
-            return Vec::new();
-        };
-        filter(&state.envelopes, record_type, since)
+    fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError> {
+        let state = self.0.lock().map_err(|_| StoreError::Poisoned)?;
+        Ok(filter(&state.envelopes, record_type, since))
     }
 
     fn submit(
@@ -438,11 +437,9 @@ fn drive_ci(candidate: &mut Candidate) {
 struct CiRecords(Arc<Mutex<CiState>>);
 
 impl Records for CiRecords {
-    fn poll(&self, record_type: &str, since: u64) -> Vec<Envelope> {
-        let Ok(state) = self.0.lock() else {
-            return Vec::new();
-        };
-        filter(&state.envelopes, record_type, since)
+    fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError> {
+        let state = self.0.lock().map_err(|_| StoreError::Poisoned)?;
+        Ok(filter(&state.envelopes, record_type, since))
     }
 
     fn submit(
