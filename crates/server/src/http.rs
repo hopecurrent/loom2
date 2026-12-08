@@ -19,6 +19,8 @@ use axum::{
 use loom_core::{Envelope, LoomManifest, Stateful, Transition, WalkResult, walk};
 use serde::{Deserialize, Serialize};
 
+use crate::failure::StoreError;
+
 /// Where a loom serves its manifest (`LOOM-http-manifest`).
 pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
 
@@ -148,7 +150,10 @@ impl std::error::Error for SubmitError {}
 /// typed domain records implements this trait over its own state.
 pub trait Records: Send + Sync {
     /// Envelopes of `record_type` produced strictly after `since`.
-    fn poll(&self, record_type: &str, since: u64) -> Vec<Envelope>;
+    ///
+    /// A store that cannot be read answers with a [`StoreError`], so a caller
+    /// can tell "nothing new" from "could not look".
+    fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError>;
 
     /// Ingest one envelope, walking `table` first.
     ///
@@ -164,18 +169,16 @@ pub trait Records: Send + Sync {
 }
 
 impl Records for Store {
-    fn poll(&self, record_type: &str, since: u64) -> Vec<Envelope> {
-        let Ok(records) = self.lock() else {
-            return Vec::new();
-        };
+    fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError> {
+        let records = self.lock().map_err(|_| StoreError::Poisoned)?;
 
-        records
+        Ok(records
             .iter()
             .filter(|envelope| {
                 envelope.envelope_type == record_type && envelope.produced_at > since
             })
             .cloned()
-            .collect()
+            .collect())
     }
 
     fn submit(
@@ -255,12 +258,22 @@ struct PollQuery {
 
 /// `GET /records/:type?since=<ts>` — return envelopes of `record_type`
 /// produced strictly after `since`.
+///
+/// A store that cannot be read is answered with a 500 and the same JSON error
+/// body a refused submit gets: the failure is this loom's, not the caller's.
 async fn poll(
     State(state): State<AppState>,
     Path(record_type): Path<String>,
     Query(query): Query<PollQuery>,
-) -> Json<Vec<Envelope>> {
-    Json(state.records.poll(&record_type, query.since))
+) -> Response {
+    match state.records.poll(&record_type, query.since) {
+        Ok(envelopes) => Json(envelopes).into_response(),
+        Err(StoreError::Poisoned) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": "record store poisoned" })),
+        )
+            .into_response(),
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -474,6 +487,56 @@ mod tests {
         Ok(())
     }
 
+    /// Poison `records`: a thread takes the lock and unwinds while holding it.
+    fn poison(records: &Store) {
+        let held = records.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = held.lock();
+            std::panic::resume_unwind(Box::new("poisoning the record store"));
+        })
+        .join();
+    }
+
+    /// **`LOOM-http-poll`** (with **`LOOM-failure-kinds`**). A store whose
+    /// lock is poisoned says so: `poll` answers `StoreError::Poisoned`, not an
+    /// empty list that would read as "nothing new".
+    #[test]
+    fn looms_http_poll_poisoned_store_is_a_store_error() -> TestResult {
+        let records = store();
+        push(&records, sample_envelope("held", "candidate", 100))?;
+        poison(&records);
+
+        assert!(matches!(
+            records.poll("candidate", 0),
+            Err(StoreError::Poisoned)
+        ));
+        Ok(())
+    }
+
+    /// **`LOOM-http-poll`** (with **`LOOM-failure-kinds`**). The poll handler
+    /// answers a poisoned store with 500 and the JSON error body a refused
+    /// submit gets.
+    #[tokio::test]
+    async fn looms_http_poll_poisoned_store_answers_500() -> TestResult {
+        let records = store();
+        poison(&records);
+
+        let server = start(sample_manifest(), records).await?;
+        let response = reqwest::Client::new()
+            .get(format!("{}{RECORDS_PATH}/candidate", server.base))
+            .send()
+            .await?;
+
+        assert_eq!(response.status().as_u16(), 500);
+
+        let body: serde_json::Value = serde_json::from_str(&response.text().await?)?;
+        assert_eq!(
+            body.get("error").and_then(|error| error.as_str()),
+            Some("record store poisoned")
+        );
+        Ok(())
+    }
+
     // -----------------------------------------------------------------------
     // **`LOOM-http-submit`.** `POST /records` ingests an envelope, answers
     // 201 with its ID, and keeps only one copy of a duplicate ID.
@@ -678,7 +741,7 @@ mod tests {
                 .is_ok()
         );
 
-        let stored = records.poll("candidate", 0);
+        let stored = records.poll("candidate", 0).unwrap_or_default();
         assert_eq!(stored.len(), 1);
         assert_eq!(stored[0].id, "ev-pass");
     }
@@ -698,7 +761,7 @@ mod tests {
             error,
             Some(SubmitError::Gate { ref message }) if message == "tests are red"
         ));
-        assert!(records.poll("candidate", 0).is_empty());
+        assert!(matches!(records.poll("candidate", 0), Ok(stored) if stored.is_empty()));
     }
 
     /// **`LOOM-walk`.** An envelope no row matches is not stored, and the
@@ -716,7 +779,7 @@ mod tests {
 
         assert!(reason.contains("no transition"), "{reason}");
         assert!(reason.contains("work-item"), "{reason}");
-        assert!(records.poll("work-item", 0).is_empty());
+        assert!(matches!(records.poll("work-item", 0), Ok(stored) if stored.is_empty()));
     }
 
     /// **`LOOM-walk`.** The table passed to a submit is the one it walks, not
@@ -732,7 +795,7 @@ mod tests {
             outcome,
             Err(SubmitError::Gate { ref message }) if message == "tests are red"
         ));
-        assert!(records.poll("candidate", 0).is_empty());
+        assert!(matches!(records.poll("candidate", 0), Ok(stored) if stored.is_empty()));
     }
 
     /// **`LOOM-walk`.** An envelope view reports the envelope's type as its
