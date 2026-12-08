@@ -1,15 +1,16 @@
 //! The table's two readers: `walk()` scans it for one (record, event) pair,
 //! and `step()` tries a record's transitions without being told an event.
 
-use crate::types::{Stateful, Step, Transition, WalkResult};
+use crate::types::{Stateful, Step, Times, Transition, WalkResult};
 
-/// Walk the DFA table for one (record, event, params) triple at the time
-/// `now`, in Unix milliseconds.
+/// Walk the DFA table for one (record, event, params) triple at the times
+/// `at`: the time now and the time the record entered its state. A bare time
+/// in Unix milliseconds is a record that has only just entered.
 ///
 /// Rows are scanned in array order and the first row whose `from` (or `"*"`)
 /// matches the record's state and whose `event` (or `"*"`)
 /// matches the event wins. That row's guard decides the outcome: no guard or
-/// `None` passes, `Some(reason)` errors. The guard is handed `now`; `walk()`
+/// `None` passes, `Some(reason)` errors. The guard is handed `at`; `walk()`
 /// reads no clock of its own. A row with no target state errors.
 /// If no row matches, the result is an error with a descriptive reason.
 pub fn walk<R: Stateful, P>(
@@ -17,8 +18,9 @@ pub fn walk<R: Stateful, P>(
     record: &R,
     event: &str,
     params: &P,
-    now: u64,
+    at: impl Into<Times>,
 ) -> WalkResult {
+    let at = at.into();
     for row in table {
         let from_matches = row.from == "*" || row.from == record.state();
         let event_matches = row.event == "*" || row.event == event;
@@ -28,7 +30,7 @@ pub fn walk<R: Stateful, P>(
         }
 
         if let Some(guard) = &row.guard
-            && let Some(reason) = guard(record, params, now)
+            && let Some(reason) = guard(record, params, at)
         {
             return WalkResult::Error { reason };
         }
@@ -57,8 +59,9 @@ pub fn walk<R: Stateful, P>(
     }
 }
 
-/// **`LOOM-loop`.** What a loop pass does with one record at the time `now`,
-/// in Unix milliseconds.
+/// **`LOOM-loop`.** What a loop pass does with one record at the times `at`:
+/// the time now and the time the record entered its state, both in Unix
+/// milliseconds. A bare time is a record that has only just entered.
 ///
 /// The rows whose `from` is exactly the record's state are a ladder: they
 /// are tried in the order the table writes them, and the first that is open
@@ -77,7 +80,13 @@ pub fn walk<R: Stateful, P>(
 /// tried: they answer a named event in `walk()`, and `step()` is given none.
 /// At most one transition is returned, so a pass that calls this once for
 /// each record always ends.
-pub fn step<R: Stateful, P>(table: &[Transition<R, P>], record: &R, params: &P, now: u64) -> Step {
+pub fn step<R: Stateful, P>(
+    table: &[Transition<R, P>],
+    record: &R,
+    params: &P,
+    at: impl Into<Times>,
+) -> Step {
+    let at = at.into();
     for row in table {
         let Some(new_state) = &row.to else {
             continue;
@@ -88,7 +97,7 @@ pub fn step<R: Stateful, P>(table: &[Transition<R, P>], record: &R, params: &P, 
         let open = row
             .guard
             .as_ref()
-            .is_none_or(|guard| guard(record, params, now).is_none());
+            .is_none_or(|guard| guard(record, params, at).is_none());
         if open {
             return Step::Moved {
                 event: row.event.clone(),
@@ -124,11 +133,11 @@ mod tests {
         }
     }
 
-    fn always_pass<R: Stateful>(_r: &R, _p: &(), _now: u64) -> Option<String> {
+    fn always_pass<R: Stateful>(_r: &R, _p: &(), _at: Times) -> Option<String> {
         None
     }
 
-    fn always_error<R: Stateful>(_r: &R, _p: &(), _now: u64) -> Option<String> {
+    fn always_error<R: Stateful>(_r: &R, _p: &(), _at: Times) -> Option<String> {
         Some("nope".to_string())
     }
 
@@ -231,7 +240,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // **`LOOM-guard`.** A guard is pure fn(&R, &P, u64) -> Option<String>.
+    // **`LOOM-guard`.** A guard is pure fn(&R, &P, Times) -> Option<String>.
     // None passes, Some(reason) errors.
     // -----------------------------------------------------------------------
 

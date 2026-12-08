@@ -2,12 +2,65 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A guard is a pure predicate over a record, the params, and the time now
-/// in Unix milliseconds. Returns `None` to pass; `Some(reason)` to error.
+/// The times a guard is handed, both in Unix milliseconds: the time now, and
+/// the time the record entered the state it is in.
 ///
-/// The time is handed in, never read: a guard that asks whether a lease has
-/// run out gives the same answer for the same three arguments.
-pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P, u64) -> Option<String> + Send + Sync>;
+/// Neither is read from a clock or from the record: whoever holds the record
+/// keeps when it entered its state, and hands that in beside `now`. A bare
+/// time converts to one with nothing elapsed, a record that has only just
+/// entered its state, which is what an arriving envelope is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Times {
+    /// The time now.
+    pub now: u64,
+    /// When the record entered the state it is in.
+    pub entered_at: u64,
+}
+
+impl Times {
+    /// The time `now`, for a record that entered its state at that moment.
+    #[must_use]
+    pub const fn at(now: u64) -> Self {
+        Self {
+            now,
+            entered_at: now,
+        }
+    }
+
+    /// The same time now, for a record that entered its state at
+    /// `entered_at`.
+    #[must_use]
+    pub const fn entered(self, entered_at: u64) -> Self {
+        Self {
+            now: self.now,
+            entered_at,
+        }
+    }
+
+    /// How long the record has been in its state, in milliseconds. A record
+    /// said to have entered after `now` has been there no time at all.
+    #[must_use]
+    pub const fn in_state(self) -> u64 {
+        self.now.saturating_sub(self.entered_at)
+    }
+}
+
+impl From<u64> for Times {
+    /// [`Times::at`]: a bare time is a record that has only just entered
+    /// its state.
+    fn from(now: u64) -> Self {
+        Self::at(now)
+    }
+}
+
+/// A guard is a pure predicate over a record, the params, and the
+/// [`Times`]: the time now and the time the record entered its state.
+/// Returns `None` to pass; `Some(reason)` to error.
+///
+/// The times are handed in, never read: a guard that asks whether a record
+/// has waited long enough gives the same answer for the same three
+/// arguments.
+pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P, Times) -> Option<String> + Send + Sync>;
 
 /// One row in a DFA table. `walk()` scans the rows in array order and the
 /// first to match a named event wins; `step()` tries the rows from a record's

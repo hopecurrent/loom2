@@ -26,10 +26,9 @@ use tokio::net::TcpListener;
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
 
-/// A pass every few milliseconds, and a lease no test outlives.
+/// A pass every few milliseconds. No test outlives the dev loom's lease.
 const FAST: LoomConfig = LoomConfig {
     tick: Duration::from_millis(5),
-    lease: Duration::from_secs(60),
 };
 
 /// How many times a wait asks before it gives up, [`PAUSE`] apart.
@@ -269,8 +268,14 @@ async fn looms_weave_cycle_rejected_work_item_goes_back_to_the_queue() -> TestRe
 
     let candidates = wait_for(&client, dev.base_url(), "candidate").await?;
     assert_eq!(candidates.len(), 1);
-    let first_claim = the_work_item(&client, dev.base_url()).await?;
-    assert_eq!(first_claim.state, "candidate");
+    assert_eq!(
+        the_work_item(&client, dev.base_url()).await?.state,
+        "candidate"
+    );
+    let first_lease = poll(&client, dev.base_url(), "lease").await?;
+    assert_eq!(first_lease.len(), 1, "{first_lease:?}");
+    let expiry = |lease: &Envelope| lease.record.get("lease_expiry").and_then(Value::as_u64);
+    let first_expiry = expiry(&first_lease[0]).ok_or("the first lease has no expiry")?;
 
     let mut candidate: Candidate = serde_json::from_value(candidates[0].record.clone())?;
     assert!(candidate.checks_green());
@@ -293,20 +298,17 @@ async fn looms_weave_cycle_rejected_work_item_goes_back_to_the_queue() -> TestRe
     assert!(!seen.iter().any(|state| state == "done"), "{seen:?}");
     let item = the_work_item(&client, dev.base_url()).await?;
     assert_eq!(item.id, "wi-reject");
-    assert!(
-        item.fence >= first_claim.fence,
-        "the second lease, {}, ends before the first, {}",
-        item.fence,
-        first_claim.fence
-    );
     assert_eq!(item.red_tests, ["weave-login"]);
-    // The lease served is the second claim's.
+    // The lease served is the second claim's: written later, and it ends no
+    // sooner than the first.
     let leases = poll(&client, dev.base_url(), "lease").await?;
     assert_eq!(leases.len(), 1, "{leases:?}");
     assert_eq!(leases[0].depends_on, ["wi-reject"]);
-    assert_eq!(
-        leases[0].record.get("lease_expiry"),
-        Some(&json!(item.fence))
+    assert!(leases[0].produced_at > first_lease[0].produced_at);
+    let second_expiry = expiry(&leases[0]).ok_or("the second lease has no expiry")?;
+    assert!(
+        second_expiry >= first_expiry,
+        "the second lease, {second_expiry}, ends before the first, {first_expiry}"
     );
 
     Ok(())

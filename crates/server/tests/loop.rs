@@ -2,15 +2,18 @@
 //! their tables alone: nothing names a move.
 //!
 //! A pass is `engine::run_once` over `DEV_TABLE` or `CI_TABLE`, with no
-//! upstream and an adapter that accepts every effect — or, where the lease
-//! matters, the dev loom's own effects. A record is held in the state the
-//! test wants, as a loom holds the records it starts with; the passes do the
-//! rest. Placing a record that arrives is `tests/entry.rs`.
+//! upstream and an adapter that accepts every effect. A record is held in
+//! the state the test wants, entered at the time 0, as a loom holds the
+//! records it starts with; the passes do the rest, each at a time the test
+//! chooses. Placing a record that arrives is `tests/entry.rs`.
+//!
+//! **`LOOM-loop`.** A timeout is one more way out (decision 0011): the dev
+//! loom's lease is `after(lease)` on `leased` and on `running`, and a state
+//! with no timeout parks its records for as long as nothing else moves them.
 
 use loom_core::{Envelope, Stateful, Transition, WalkResult};
 use loom_server::domains::ci::{CI_TABLE, Candidate};
-use loom_server::domains::dev::{DEV_TABLE, WorkItem};
-use loom_server::effects::DevEffects;
+use loom_server::domains::dev::{DEV_TABLE, LEASE, WorkItem};
 use loom_server::engine::{
     Defined, EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
 };
@@ -19,8 +22,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-/// The time every lease in this file runs out after.
-const FENCE: u64 = 1_000;
+/// How long the dev loom's lease lasts, in milliseconds: a record held from
+/// the time 0 has been in its state that long at this time.
+fn lease_ms() -> u64 {
+    u64::try_from(LEASE.as_millis()).unwrap_or(u64::MAX)
+}
 
 /// No upstream is polled here; this only names the type of an empty list.
 struct NoUpstream;
@@ -63,10 +69,11 @@ impl<R: Send + Sync> EffectAdapter<R, ()> for Accepts {
     }
 }
 
-/// A set holding `record` alone, under the ID `r1`.
+/// A set holding `record` alone, under the ID `r1`, in a state it entered
+/// at the time 0.
 fn holding<R>(record: R) -> RecordSet<R> {
     let mut records = RecordSet::new();
-    records.insert("r1".to_string(), record);
+    records.insert("r1".to_string(), record, 0);
     records
 }
 
@@ -92,9 +99,7 @@ async fn pass<R: Stateful + Clone + Serialize + DeserializeOwned + Send + Sync>(
     (state, results)
 }
 
-/// A work item in `state`, with a lease that runs out after [`FENCE`]. The
-/// lease is set here because stamping it is the `stamp_lease` effect's part,
-/// and [`Accepts`] does not play it.
+/// A work item in `state`.
 fn work_item(state: &str, red: &[&str], green: &[&str]) -> WorkItem {
     let mut item = WorkItem::new(
         "work-1",
@@ -103,7 +108,6 @@ fn work_item(state: &str, red: &[&str], green: &[&str]) -> WorkItem {
         vec!["src/".to_string()],
     );
     item.state = state.to_string();
-    item.fence = FENCE;
     item.green_tests = green.iter().map(|test| (*test).to_string()).collect();
     item.changed_files = vec!["src/login.rs".to_string()];
     item
@@ -119,66 +123,128 @@ fn testing_candidate(lint_ok: bool) -> Candidate {
     candidate
 }
 
-/// **`LOOM-loop`** / **`LOOM-effects`.** Passes take a queued work item to
-/// `running`, one transition a pass, with nothing supplied but the table,
-/// the dev loom's effects and the time. No fence is set by hand: the claim
-/// stamps the lease, so the item starts on the next pass instead of being
-/// lost, and there it waits while the lease stands.
+/// **`LOOM-loop`.** Passes take a queued work item to `running`, one
+/// transition a pass, with nothing supplied but the table and the time. A
+/// leased item whose lease stands starts on the next pass instead of being
+/// lost, and in `running` it waits. Each move is an entry: the item has been
+/// `running` since the pass that took it there.
 #[tokio::test]
 async fn looms_loop_passes_take_a_queued_work_item_to_running() {
-    const LEASE_MS: u64 = 60_000;
     let mut records = holding(WorkItem::new("work-1", "fix", Vec::new(), Vec::new()));
-    let mut effects = DevEffects::new("dev-loom::loop-test", LEASE_MS);
-    let upstreams: [NoUpstream; 0] = [];
 
     let mut states = Vec::new();
     for now in [1_000_000, 1_000_001, 1_000_002, 1_000_003] {
-        run_once(
-            &Defined::new(&DEV_TABLE, "queued"),
-            &mut records,
-            &upstreams,
-            &mut effects,
-            &mut DefaultPolicy,
-            &(),
-            now,
-        )
-        .await;
-        states.extend(records.get("r1").map(|item| item.state.clone()));
+        let (state, _) = pass(&DEV_TABLE, &mut records, now).await;
+        states.extend(state);
     }
 
     assert_eq!(states, ["leased", "running", "running", "running"]);
-    assert_eq!(
-        records.get("r1").map(|item| item.fence),
-        Some(1_000_000 + LEASE_MS)
-    );
+    assert_eq!(records.entered_at("r1"), Some(1_000_001));
 }
 
-/// **`LOOM-loop`.** A leased work item past its lease goes to `lost`, and on
-/// the next pass back to `queued`: the lease running out is a guard, and no
-/// one has to report it.
+/// **`LOOM-loop`.** A work item that has been `leased` for the lease length
+/// goes to `lost`, and on the next pass back to `queued`: the lease running
+/// out is a timeout, and no one has to report it. Not a millisecond before:
+/// a pass that comes sooner starts the item instead.
 #[tokio::test]
-async fn looms_loop_leased_item_past_its_lease_is_lost_then_queued() {
+async fn looms_loop_leased_item_is_lost_after_the_lease_length_and_not_before() {
+    let mut early = holding(work_item("leased", &[], &[]));
+    let (state, _) = pass(&DEV_TABLE, &mut early, lease_ms() - 1).await;
+    assert_eq!(state.as_deref(), Some("running"));
+
     let mut records = holding(work_item("leased", &[], &[]));
 
-    let (first, _) = pass(&DEV_TABLE, &mut records, FENCE + 1).await;
+    let (first, _) = pass(&DEV_TABLE, &mut records, lease_ms()).await;
     assert_eq!(first.as_deref(), Some("lost"));
+    assert_eq!(records.entered_at("r1"), Some(lease_ms()));
 
-    let (second, _) = pass(&DEV_TABLE, &mut records, FENCE + 2).await;
+    let (second, _) = pass(&DEV_TABLE, &mut records, lease_ms() + 1).await;
     assert_eq!(second.as_deref(), Some("queued"));
 }
 
 /// **`LOOM-loop`.** A running work item inside its lease does not move,
 /// however many passes run, and a pass that moves nothing gives no result:
-/// staying is not an error.
+/// staying is not an error. Once it has run for the lease length it is lost.
 #[tokio::test]
-async fn looms_loop_running_item_inside_its_lease_does_not_move() {
+async fn looms_loop_running_item_is_lost_after_the_lease_length_and_not_before() {
     let mut records = holding(work_item("running", &["login"], &["login"]));
 
-    for now in [0, 1, 500, FENCE - 1, FENCE] {
+    for now in [0, 1, 500, lease_ms() - 1] {
         let (state, results) = pass(&DEV_TABLE, &mut records, now).await;
 
         assert_eq!(state.as_deref(), Some("running"), "at {now}");
         assert!(results.is_empty(), "at {now}: {results:?}");
+        assert_eq!(records.entered_at("r1"), Some(0), "at {now}");
+    }
+
+    let (state, results) = pass(&DEV_TABLE, &mut records, lease_ms()).await;
+    assert_eq!(state.as_deref(), Some("lost"));
+    assert_eq!(results.len(), 1);
+}
+
+/// **`LOOM-loop`.** The lease is counted from each entry, not from the first
+/// claim: a work item claimed, started, lost and claimed again has a whole
+/// lease the second time. From a queue at T: leased at T, running at T+1,
+/// lost a lease after that, queued, leased, running, and still running one
+/// millisecond short of a lease later.
+#[tokio::test]
+async fn looms_loop_a_lease_is_counted_from_each_entry() {
+    const T: u64 = 1_700_000_000_000;
+    let mut records = holding(WorkItem::new("work-1", "fix", Vec::new(), Vec::new()));
+    let lost_at = T + 1 + lease_ms();
+    let running_again = lost_at + 3;
+
+    let mut seen = Vec::new();
+    for now in [
+        T,
+        T + 1,
+        lost_at - 1,
+        lost_at,
+        lost_at + 1,
+        lost_at + 2,
+        running_again,
+        running_again + lease_ms() - 1,
+        running_again + lease_ms(),
+    ] {
+        let (state, _) = pass(&DEV_TABLE, &mut records, now).await;
+        seen.extend(state);
+    }
+
+    assert_eq!(
+        seen,
+        [
+            "leased", "running", "running", "lost", "queued", "leased", "running", "running",
+            "lost"
+        ]
+    );
+}
+
+/// **`LOOM-loop`.** No state has to have a timeout. A record parked in a
+/// state with none does not move however many passes run or however long it
+/// has been there, and keeps the time it entered: a work item that is a
+/// `candidate`, one that is `done`, and a returned one whose tests are still
+/// red, which has a way out that is not a timeout and is not open.
+#[tokio::test]
+async fn looms_loop_record_parked_in_a_state_with_no_timeout_never_moves() {
+    let parked = [
+        work_item("candidate", &[], &[]),
+        work_item("done", &[], &[]),
+        work_item("returned", &["login"], &[]),
+    ];
+
+    for item in parked {
+        let state = item.state.clone();
+        let mut records = holding(item);
+
+        // A thousand passes, a day apart, and one at the end of time.
+        let days = (1..=1_000).map(|day| day * 86_400_000);
+        for now in days.chain([u64::MAX]) {
+            let (stands, results) = pass(&DEV_TABLE, &mut records, now).await;
+
+            assert_eq!(stands.as_deref(), Some(state.as_str()), "at {now}");
+            assert!(results.is_empty(), "{state} at {now}: {results:?}");
+        }
+        assert_eq!(records.entered_at("r1"), Some(0), "{state}");
     }
 }
 
@@ -195,7 +261,7 @@ async fn looms_loop_returned_item_with_every_red_test_green_becomes_a_candidate(
     let (first, _) = pass(&DEV_TABLE, &mut records, 100).await;
     assert_eq!(first.as_deref(), Some("candidate"));
 
-    let (second, results) = pass(&DEV_TABLE, &mut records, FENCE + 1).await;
+    let (second, results) = pass(&DEV_TABLE, &mut records, lease_ms() + 1).await;
     assert_eq!(second.as_deref(), Some("candidate"));
     assert!(results.is_empty(), "{results:?}");
 }
@@ -207,7 +273,7 @@ async fn looms_loop_returned_item_with_every_red_test_green_becomes_a_candidate(
 async fn looms_loop_returned_item_with_a_red_test_still_red_stays_returned() {
     let mut records = holding(work_item("returned", &["login", "signup"], &["login"]));
 
-    for now in [100, 200, FENCE + 1] {
+    for now in [100, 200, lease_ms() + 1] {
         let (state, results) = pass(&DEV_TABLE, &mut records, now).await;
 
         assert_eq!(state.as_deref(), Some("returned"), "at {now}");
@@ -247,8 +313,8 @@ fn looms_loop_inserted_record_keeps_the_first_and_the_cursor() {
     let mut records = holding(testing_candidate(true));
     let cursor = records.cursor();
 
-    assert!(records.insert("r2".to_string(), testing_candidate(true)));
-    assert!(!records.insert("r2".to_string(), testing_candidate(false)));
+    assert!(records.insert("r2".to_string(), testing_candidate(true), 0));
+    assert!(!records.insert("r2".to_string(), testing_candidate(false), 0));
 
     assert_eq!(records.len(), 2);
     assert_eq!(records.get("r2").map(|held| held.lint_ok), Some(true));
@@ -296,7 +362,7 @@ async fn looms_loop_absorb_takes_what_the_pass_did_and_keeps_what_was_held_meanw
         100,
     )
     .await;
-    assert!(records.insert("arrived".to_string(), Candidate::new("cand-arrived")));
+    assert!(records.insert("arrived".to_string(), Candidate::new("cand-arrived"), 0));
     records.absorb(copy);
 
     assert_eq!(

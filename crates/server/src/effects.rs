@@ -7,12 +7,13 @@
 //! the envelope with the record's own envelope in `dependsOn` and a
 //! `producedAt` that only goes up. No row names an effect for that.
 //!
-//! A row names an effect only when it does something else. The dev table
-//! names one: `stamp_lease`, on the way out of `queued`. [`DevEffects`] sets
-//! the lease there and writes what the dev loom produces through its writer.
+//! A row names an effect only when it does something else, and neither the
+//! dev table nor the ci table names one.
 //!
 //! [`EffectAdapter::produce`] is handed the record as it stands in the state
-//! it has entered, and the time, so an envelope is written inside the pass.
+//! it has entered, and the time it entered it, so an envelope is written
+//! inside the pass and its record may say something that follows from that
+//! time: a `lease` says when it runs out.
 //! The host takes what was written with [`EnvelopeWriter::take`] and serves
 //! it:
 //!
@@ -21,6 +22,8 @@
 //! let produced = writer.take();
 //! ```
 
+use std::time::Duration;
+
 use loom_core::Envelope;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -28,10 +31,6 @@ use serde_json::Value;
 use crate::domains::ci::Candidate;
 use crate::domains::dev::WorkItem;
 use crate::engine::{EffectAdapter, EffectError};
-
-/// The effect the dev table's way out of `queued` names: the claimed work
-/// item is given its lease.
-pub const STAMP_LEASE: &str = "stamp_lease";
 
 /// The `schemaVersion` of every envelope written here.
 const SCHEMA_VERSION: u32 = 1;
@@ -58,9 +57,10 @@ pub struct Lease {
 }
 
 impl Lease {
-    /// The lease `item` carries now: its `fence` is when the lease runs out.
+    /// The lease on `item` that runs out at `lease_expiry`, in Unix
+    /// milliseconds.
     #[must_use]
-    pub fn of(item: &WorkItem) -> Self {
+    pub fn of(item: &WorkItem, lease_expiry: u64) -> Self {
         Self {
             id: item.id.clone(),
             repository: item.repository.clone(),
@@ -68,13 +68,14 @@ impl Lease {
             brief_path: item.brief_path.clone(),
             allowed_paths: item.allowed_paths.clone(),
             red_tests: item.red_tests.clone(),
-            lease_expiry: item.fence,
+            lease_expiry,
         }
     }
 }
 
-/// Builds the `record` of a produced envelope from the record that moved.
-pub type Payload<R> = fn(&R) -> Result<Value, serde_json::Error>;
+/// Builds the `record` of a produced envelope from the record that moved and
+/// the time, in Unix milliseconds, it entered the state that produces one.
+pub type Payload<R> = Box<dyn Fn(&R, u64) -> Result<Value, serde_json::Error> + Send + Sync>;
 
 /// An [`EffectAdapter`] that writes the envelopes a loom produces.
 pub struct EnvelopeWriter<R> {
@@ -100,13 +101,18 @@ impl<R> EnvelopeWriter<R> {
     }
 
     /// The same writer, writing envelopes of `record_type` whose `record` is
-    /// `payload` of the record that produced them.
+    /// `payload` of the record that produced them and the time it entered
+    /// the state that does.
     ///
     /// When a record produces one is the definition's to say
     /// (`produces(type).on_entering(state)`), not the writer's.
     #[must_use]
-    pub fn payload(mut self, record_type: impl Into<String>, payload: Payload<R>) -> Self {
-        self.payloads.push((record_type.into(), payload));
+    pub fn payload(
+        mut self,
+        record_type: impl Into<String>,
+        payload: impl Fn(&R, u64) -> Result<Value, serde_json::Error> + Send + Sync + 'static,
+    ) -> Self {
+        self.payloads.push((record_type.into(), Box::new(payload)));
         self
     }
 
@@ -124,16 +130,21 @@ impl EnvelopeWriter<WorkItem> {
     /// The dev loom's writer: it writes `lease` and `candidate` envelopes.
     ///
     /// A `lease` says what a runner needs to do the work and until when the
-    /// work is its to do: see [`Lease`].
+    /// work is its to do: see [`Lease`]. It runs out `lease` after the work
+    /// item entered the state that produces it, which is the length the dev
+    /// definition is given, so the two are handed the same one.
     ///
     /// A `candidate` envelope's record is a queued [`Candidate`] with the
     /// work item's ID. The finish gate has passed by then and nothing yet
     /// reports the ci checks one by one, so all three are set, as the dev
     /// loom has always sent them; real results are plan item 15.12.
-    pub fn dev(loom_id: impl Into<String>) -> Self {
+    pub fn dev(loom_id: impl Into<String>, lease: Duration) -> Self {
+        let lease_ms = u64::try_from(lease.as_millis()).unwrap_or(u64::MAX);
         Self::new(loom_id)
-            .payload("lease", |item| serde_json::to_value(Lease::of(item)))
-            .payload("candidate", |item| {
+            .payload("lease", move |item, entered_at| {
+                serde_json::to_value(Lease::of(item, entered_at.saturating_add(lease_ms)))
+            })
+            .payload("candidate", |item, _entered_at| {
                 let mut candidate = Candidate::new(item.id.clone());
                 candidate.merge_ok = true;
                 candidate.type_ok = true;
@@ -148,8 +159,12 @@ impl EnvelopeWriter<Candidate> {
     /// envelopes. Either carries the candidate as it then stands.
     pub fn ci(loom_id: impl Into<String>) -> Self {
         Self::new(loom_id)
-            .payload("admission", |candidate| serde_json::to_value(candidate))
-            .payload("rejection", |candidate| serde_json::to_value(candidate))
+            .payload("admission", |candidate, _entered_at| {
+                serde_json::to_value(candidate)
+            })
+            .payload("rejection", |candidate, _entered_at| {
+                serde_json::to_value(candidate)
+            })
     }
 }
 
@@ -183,7 +198,8 @@ where
     /// The envelope has the ID `<record id>::<type>`, the record's own ID in
     /// `dependsOn`, and a `producedAt` that is `now` or, when `now` has not
     /// passed the last envelope written, one past that. Its `record` is the
-    /// payload of the record as it stands.
+    /// payload of the record as it stands and of `now`, the time the record
+    /// entered the state.
     ///
     /// A record type this writer was given no payload for is an
     /// [`EffectError`]: a definition producing a type nothing writes must
@@ -208,7 +224,7 @@ where
                 "the adapter writes no such record type".to_string(),
             ));
         };
-        let payload = payload(record).map_err(|error| not_produced(error.to_string()))?;
+        let payload = payload(record, now).map_err(|error| not_produced(error.to_string()))?;
 
         let id = format!("{record_id}::{record_type}");
         self.produced_at = now.max(self.produced_at.saturating_add(1));
@@ -222,69 +238,5 @@ where
             record: payload,
         });
         Ok(id)
-    }
-}
-
-/// The dev loom's [`EffectAdapter`]: it stamps the lease on a claimed work
-/// item and writes the envelopes the dev loom produces.
-pub struct DevEffects {
-    /// How long a lease lasts, in milliseconds.
-    lease_ms: u64,
-    writer: EnvelopeWriter<WorkItem>,
-}
-
-impl DevEffects {
-    /// The effects of the dev loom `loom_id`, whose leases last `lease_ms`
-    /// milliseconds.
-    ///
-    /// The lease length is the loom's to choose: the engine knows nothing of
-    /// leases, and the table says only that leaving `queued` stamps one.
-    pub fn new(loom_id: impl Into<String>, lease_ms: u64) -> Self {
-        Self {
-            lease_ms,
-            writer: EnvelopeWriter::dev(loom_id),
-        }
-    }
-
-    /// The envelopes written since the last take; see [`EnvelopeWriter::take`].
-    pub fn take(&mut self) -> Vec<Envelope> {
-        self.writer.take()
-    }
-}
-
-impl<P: Sync> EffectAdapter<WorkItem, P> for DevEffects {
-    /// [`STAMP_LEASE`] sets the work item's `fence` to `now` plus the lease
-    /// length, so the lease runs out that long after the claim. Every other
-    /// effect is the writer's, which refuses a name it does not declare.
-    async fn apply(
-        &mut self,
-        effect: &str,
-        record_id: &str,
-        record: &mut WorkItem,
-        entering: &str,
-        params: &P,
-        now: u64,
-    ) -> Result<(), EffectError> {
-        if effect == STAMP_LEASE {
-            record.fence = now.saturating_add(self.lease_ms);
-            return Ok(());
-        }
-        self.writer
-            .apply(effect, record_id, record, entering, params, now)
-            .await
-    }
-
-    /// The writer's: see [`EnvelopeWriter::produce`].
-    async fn produce(
-        &mut self,
-        record_type: &str,
-        record_id: &str,
-        record: &WorkItem,
-        params: &P,
-        now: u64,
-    ) -> Result<String, EffectError> {
-        self.writer
-            .produce(record_type, record_id, record, params, now)
-            .await
     }
 }

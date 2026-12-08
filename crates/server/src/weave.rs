@@ -23,8 +23,8 @@
 //! is: authenticating senders is not done here.
 //!
 //! A record a loom holds is served under its own type as it stands now, with
-//! the state the last pass left it in; what the loom produced is served under
-//! the type produced.
+//! the state the last pass left it in and, as `entered_at`, when it entered
+//! that state; what the loom produced is served under the type produced.
 //!
 //! Two looms may be each other's upstream (`LOOM-weave-cycle`): the dev loom
 //! pointed at a ci loom polls it for the `admission` or `rejection` of each
@@ -52,7 +52,7 @@ use crate::{
         ci::{self, Candidate},
         dev::{self, WorkItem},
     },
-    effects::{DevEffects, EnvelopeWriter},
+    effects::EnvelopeWriter,
     engine::{EffectAdapter, Placement, RecordSet, Upstream, UpstreamError, run_once},
     failure::{DefaultPolicy, StoreError},
     http::{self, EnvelopeView, Records, SubmitError, unix_ms},
@@ -62,27 +62,18 @@ use crate::{
 /// How often a loom runs a pass unless it is told otherwise.
 pub const DEFAULT_TICK: Duration = Duration::from_secs(1);
 
-/// How long a dev loom's lease lasts unless it is told otherwise.
-pub const DEFAULT_LEASE: Duration = Duration::from_secs(60);
-
 /// What a running loom is told when it starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoomConfig {
     /// How long the loom waits between two passes of the loop. The first
     /// pass runs one tick after the loom starts.
     pub tick: Duration,
-    /// How long the lease stamped on a claimed work item lasts. Only the dev
-    /// loom leases.
-    pub lease: Duration,
 }
 
 impl Default for LoomConfig {
-    /// A pass every [`DEFAULT_TICK`], and leases of [`DEFAULT_LEASE`].
+    /// A pass every [`DEFAULT_TICK`].
     fn default() -> Self {
-        Self {
-            tick: DEFAULT_TICK,
-            lease: DEFAULT_LEASE,
-        }
+        Self { tick: DEFAULT_TICK }
     }
 }
 
@@ -126,7 +117,7 @@ fn gate_of<R: Serialize + 'static>(definition: Definition) -> Vec<Transition<Env
 
 /// The gate a dev loom walks on every submitted envelope.
 static DEV_ENVELOPES: LazyLock<Vec<Transition<EnvelopeView>>> =
-    LazyLock::new(|| gate_of::<WorkItem>(dev::definition()));
+    LazyLock::new(|| gate_of::<WorkItem>(dev::definition(dev::LEASE)));
 
 /// The gate a ci loom walks on every submitted envelope.
 static CI_ENVELOPES: LazyLock<Vec<Transition<EnvelopeView>>> =
@@ -171,7 +162,8 @@ impl RunningLoom {
 /// It consumes `work-item` envelopes, and produces a `lease` envelope for
 /// each claim and a `candidate` envelope for work that passes its gate. A
 /// submitted work item is placed in `queued` and moved through the table of
-/// [`dev::definition`] by the loom's passes.
+/// [`dev::definition`] by the loom's passes. A lease lasts [`dev::LEASE`]:
+/// how long is the definition's to say, not the host's.
 pub async fn start_dev() -> Result<RunningLoom, std::io::Error> {
     start_dev_at(("127.0.0.1", 0), &[], LoomConfig::default()).await
 }
@@ -208,12 +200,11 @@ pub fn start_dev_on(
     config: LoomConfig,
 ) -> Result<RunningLoom, std::io::Error> {
     let loom = built(
-        dev::definition(),
+        dev::definition(dev::LEASE),
         &listener,
         "tests green, allowed paths only",
     )?;
-    let lease_ms = u64::try_from(config.lease.as_millis()).unwrap_or(u64::MAX);
-    let effects = DevEffects::new(loom.manifest.id.clone(), lease_ms);
+    let effects = EnvelopeWriter::dev(loom.manifest.id.clone(), dev::LEASE);
 
     Ok(start(
         listener,
@@ -330,17 +321,14 @@ trait Writes<R>: EffectAdapter<R, ()> {
     fn take_written(&mut self) -> Vec<Envelope>;
 }
 
-impl Writes<WorkItem> for DevEffects {
+impl<R: Send + Sync> Writes<R> for EnvelopeWriter<R> {
     fn take_written(&mut self) -> Vec<Envelope> {
         self.take()
     }
 }
 
-impl Writes<Candidate> for EnvelopeWriter<Candidate> {
-    fn take_written(&mut self) -> Vec<Envelope> {
-        self.take()
-    }
-}
+/// The name a served record's time of entry goes by.
+pub const ENTERED_AT: &str = "entered_at";
 
 /// What one loom holds: its records, and the envelopes it serves.
 struct Held<R> {
@@ -359,9 +347,20 @@ struct Held<R> {
 impl<R: Serialize> Held<R> {
     /// The envelope a record arrived in, carrying the record as it stands
     /// now (`LOOM-envelope-poll`: computed from the domain record).
+    ///
+    /// The served record also says when it entered the state it is in, as
+    /// [`ENTERED_AT`] in Unix milliseconds, so a person reading it can see
+    /// how long it has waited. That is the record set's to know, not a field
+    /// of the record: it is added here, where the record is shown, and a
+    /// record sent back with it is read without it.
     fn as_it_stands(&self, arrived: &Envelope) -> Envelope {
         let mut envelope = arrived.clone();
-        if let Some(Ok(record)) = self.records.get(&arrived.id).map(serde_json::to_value) {
+        if let Some(Ok(mut record)) = self.records.get(&arrived.id).map(serde_json::to_value) {
+            if let (Some(fields), Some(entered_at)) =
+                (record.as_object_mut(), self.records.entered_at(&arrived.id))
+            {
+                fields.insert(ENTERED_AT.to_string(), Value::from(entered_at));
+            }
             envelope.record = record;
         }
         envelope
@@ -395,7 +394,8 @@ where
     /// Walk the gate, place the record, and answer (`LOOM-entry`). The
     /// record is not moved here: that is the next pass's part.
     ///
-    /// A new record is held at once, in its entry state. An envelope about a
+    /// A new record is held at once, in its entry state, which it entered
+    /// now. An envelope about a
     /// record already held waits for the next pass to place it. The same
     /// envelope again changes nothing.
     ///
@@ -406,10 +406,9 @@ where
         table: &[Transition<EnvelopeView, ()>],
         envelope: Envelope,
     ) -> Result<(), SubmitError> {
+        let now = unix_ms();
         let view = EnvelopeView(envelope);
-        if let WalkResult::Error { reason } =
-            walk(table, &view, &view.0.envelope_type, &(), unix_ms())
-        {
+        if let WalkResult::Error { reason } = walk(table, &view, &view.0.envelope_type, &(), now) {
             return Err(SubmitError::Gate { message: reason });
         }
         let envelope = view.0;
@@ -430,7 +429,7 @@ where
             Placement::Seen => {}
             Placement::Held { .. } => held.waiting.push(envelope),
             new @ Placement::New(_) => {
-                held.records.place(&envelope, new);
+                held.records.place(&envelope, new, now);
                 held.arrived.push(envelope);
             }
         }
@@ -507,13 +506,16 @@ async fn pass<R, A>(
         return;
     };
 
+    // One time for the whole pass: what it places and what it moves entered
+    // their states at the same moment.
+    let now = unix_ms();
     let defined = loom.defined();
     for envelope in &waiting {
         // It was readable when it was submitted. If the record it is about
         // has changed so that it no longer is, it is left out, as a polled
         // record this loom cannot read is.
         if let Ok(placement) = working.placement(&defined, None, envelope) {
-            working.place(envelope, placement);
+            working.place(envelope, placement, now);
         }
     }
 
@@ -534,7 +536,7 @@ async fn pass<R, A>(
         effects,
         &mut DefaultPolicy,
         &(),
-        unix_ms(),
+        now,
     )
     .await;
     drop(polled);

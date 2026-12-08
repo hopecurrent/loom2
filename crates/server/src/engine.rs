@@ -13,6 +13,12 @@
 //! arriving fields are merged over the held record; see
 //! [`RecordSet::placement`].
 //!
+//! The set keeps, with each record, when the record entered the state it is
+//! in: the time it was placed, or the time of the pass that last moved it.
+//! That time is not a field of the record, so no record type declares it. A
+//! pass hands it to the guards beside `now`, which is how a way out can wait
+//! for a duration. No state is known here by its name.
+//!
 //! A record that enters a state the definition produces a record type on
 //! (`produces(type).on_entering(state)`) has that envelope written by the
 //! pass, through the adapter. No row names an effect for it.
@@ -22,9 +28,9 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 
-use loom_core::{Envelope, Stateful, Step, Transition, WalkResult, step};
-use serde::Serialize;
+use loom_core::{Envelope, Stateful, Step, Times, Transition, WalkResult, step};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::construct::{EntryState, Produced};
@@ -162,17 +168,31 @@ pub enum Placement<R> {
     },
 }
 
+/// A record as the set keeps it: the record, and when it entered the state
+/// it is in.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Kept<R> {
+    record: R,
+    /// Unix milliseconds.
+    entered_at: u64,
+}
+
 /// Every record this loom holds, plus the cursor saying how far upstream has
 /// been polled.
 ///
-/// Keyed by envelope ID, so a record's own type needs no ID accessor. The
-/// set also remembers which envelopes it has placed, and which held record
-/// each envelope it has placed or written is about, so that a later envelope
-/// that depends on one of them finds its way back to the record.
-#[derive(Debug, Clone)]
+/// Keyed by envelope ID, so a record's own type needs no ID accessor. Each
+/// record is kept with the time it entered the state it is in
+/// ([`RecordSet::entered_at`]). The set also remembers which envelopes it has
+/// placed, and which held record each envelope it has placed or written is
+/// about, so that a later envelope that depends on one of them finds its way
+/// back to the record.
+///
+/// The whole set reads and writes as JSON, times of entry included, so a
+/// host that stores it gets back what it stored.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecordSet<R> {
-    /// Records by envelope ID.
-    entries: HashMap<String, R>,
+    /// Records by envelope ID, each with its time of entry.
+    entries: HashMap<String, Kept<R>>,
     /// Highest `producedAt` polled so far — the upstream poll cursor.
     cursor: u64,
     /// The ID of the held record an envelope is about, by the ID of each
@@ -199,16 +219,17 @@ impl<R> RecordSet<R> {
         Self::default()
     }
 
-    /// Hold `record` under `id` as it is, in the state it carries: for a
-    /// record the loom starts with, which did not arrive and so is not
-    /// placed. The cursor does not move.
+    /// Hold `record` under `id` as it is, in the state it carries, which it
+    /// entered at `entered_at`, in Unix milliseconds: for a record the loom
+    /// starts with, which did not arrive and so is not placed. The cursor
+    /// does not move.
     ///
-    /// Duplicate IDs are idempotent: the first record wins. Returns whether
-    /// the record was taken.
-    pub fn insert(&mut self, id: String, record: R) -> bool {
+    /// Duplicate IDs are idempotent: the first record wins, and keeps its
+    /// time of entry. Returns whether the record was taken.
+    pub fn insert(&mut self, id: String, record: R, entered_at: u64) -> bool {
         match self.entries.entry(id) {
             Entry::Vacant(free) => {
-                free.insert(record);
+                free.insert(Kept { record, entered_at });
                 true
             }
             Entry::Occupied(_) => false,
@@ -286,7 +307,7 @@ impl<R> RecordSet<R> {
         // record starts from nothing.
         let mut fields = held
             .and_then(|id| self.entries.get(id))
-            .and_then(|record| serde_json::to_value(record).ok())
+            .and_then(|kept| serde_json::to_value(&kept.record).ok())
             .and_then(|record| match record {
                 Value::Object(fields) => Some(fields),
                 _ => None,
@@ -311,30 +332,46 @@ impl<R> RecordSet<R> {
     }
 
     /// **`LOOM-entry`.** Do what `placement` says for `envelope`, the
-    /// envelope it was worked out for on this set. The cursor does not move.
+    /// envelope it was worked out for on this set, at the time `now`. The
+    /// cursor does not move.
+    ///
+    /// A record placed has entered its entry state at `now`, a held record
+    /// placed again included: being placed is entering.
     ///
     /// Returns whether a record was placed: `false` for an envelope seen
     /// before.
-    pub fn place(&mut self, envelope: &Envelope, placement: Placement<R>) -> bool {
+    pub fn place(&mut self, envelope: &Envelope, placement: Placement<R>, now: u64) -> bool {
         match placement {
             Placement::Seen => return false,
             Placement::New(record) => {
-                self.entries.insert(envelope.id.clone(), record);
+                self.enter(envelope.id.clone(), record, now);
             }
             Placement::Held { id, record } => {
                 if id != envelope.id {
                     self.about.insert(envelope.id.clone(), id.clone());
                 }
-                self.entries.insert(id, record);
+                self.enter(id, record, now);
             }
         }
         self.placed.insert(delivery(envelope));
         true
     }
 
+    /// Keep `record` under `id`, in a state it entered at `now`: what placing
+    /// a record and moving one both come to.
+    fn enter(&mut self, id: String, record: R, now: u64) {
+        self.entries.insert(
+            id,
+            Kept {
+                record,
+                entered_at: now,
+            },
+        );
+    }
+
     /// Take in every record of `passed`, a copy of this set that a pass has
-    /// worked on: each record of the copy replaces the one held under its
-    /// ID, the cursor goes as far as the copy's, and what the copy remembers
+    /// worked on: each record of the copy, with its time of entry, replaces
+    /// the one held under its ID, the cursor goes as far as the copy's, and what the copy remembers
     /// of the envelopes it placed and wrote is remembered here.
     ///
     /// A record this set took while the pass ran is not in the copy, and
@@ -353,19 +390,29 @@ impl<R> RecordSet<R> {
 
     /// Borrow one record by ID.
     pub fn get(&self, id: &str) -> Option<&R> {
-        self.entries.get(id)
+        self.entries.get(id).map(|kept| &kept.record)
     }
 
-    /// Borrow one record by ID, mutably, so the loop can commit a transition.
+    /// Borrow one record by ID, mutably. What is changed through this is not
+    /// a move: the record's time of entry stays as it was.
     pub fn get_mut(&mut self, id: &str) -> Option<&mut R> {
-        self.entries.get_mut(id)
+        self.entries.get_mut(id).map(|kept| &mut kept.record)
+    }
+
+    /// **`LOOM-loop`.** When the record held under `id` entered the state it
+    /// is in, in Unix milliseconds: the time it was placed, or the time of
+    /// the pass that last moved it. A pass the record stays through does not
+    /// change it.
+    #[must_use]
+    pub fn entered_at(&self, id: &str) -> Option<u64> {
+        self.entries.get(id).map(|kept| kept.entered_at)
     }
 
     /// Every record, with its ID, in unspecified order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &R)> {
         self.entries
             .iter()
-            .map(|(id, record)| (id.as_str(), record))
+            .map(|(id, kept)| (id.as_str(), &kept.record))
     }
 
     /// How many records are held.
@@ -510,9 +557,9 @@ pub trait EffectAdapter<R, P> {
     /// The loop calls this once per effect, in the order the winning row
     /// declares them (`LOOM-effects`). `record` still carries the state it is
     /// leaving; the loop sets the new one once every effect of the row has
-    /// answered `Ok`. An effect may change the record — stamp a lease on it,
-    /// say — and what it changes is kept only if the transition is. An effect
-    /// that did not happen answers with an [`EffectError`].
+    /// answered `Ok`. An effect may change the record, and what it changes is
+    /// kept only if the transition is. An effect that did not happen answers
+    /// with an [`EffectError`].
     fn apply(
         &mut self,
         effect: &str,
@@ -524,8 +571,9 @@ pub trait EffectAdapter<R, P> {
     ) -> impl Future<Output = Result<(), EffectError>> + Send;
 
     /// Write the envelope of type `record_type` that `record`, held under
-    /// `record_id`, produces at the time `now`, and answer with the ID of
-    /// the envelope written.
+    /// `record_id`, produces at the time `now`, which is when it entered the
+    /// state that produces one, and answer with the ID of the envelope
+    /// written.
     ///
     /// The loop calls this once for each record type the definition produces
     /// on entering the state the record has just entered, after every effect
@@ -561,10 +609,12 @@ const fn carries_on(action: Action) -> bool {
 /// [`RecordSet::placement`]), placing nothing from an upstream whose poll
 /// fails; then, for
 /// each record in ID order, ask [`step`] for the first transition out of the
-/// record's state whose guard passes at `now`, apply that row's effects in
-/// declaration order to a copy of the record, set the copy's state, have the
-/// adapter write each envelope the definition produces on entering that
-/// state, and keep the copy.
+/// record's state whose guard passes at `now`, handing the guards the time
+/// the record entered its state beside it ([`RecordSet::entered_at`]); apply
+/// that row's effects in declaration order to a copy of the record, set the
+/// copy's state, have the adapter write each envelope the definition produces
+/// on entering that state, and keep the copy, which entered its new state at
+/// `now`. A record that stays keeps its time of entry.
 ///
 /// Nothing names an event: the table says what a record in each state may
 /// do, and its guards, handed `params` and `now`, say whether it does. The
@@ -627,7 +677,7 @@ where
                     // not cost the pass the rest of the poll: a loom
                     // re-verifies what it receives (`LOOM-weave-reverify`).
                     if let Ok(placement) = records.placement(loom, name.as_deref(), &envelope) {
-                        records.place(&envelope, placement);
+                        records.place(&envelope, placement, now);
                     }
                 }
             }
@@ -646,7 +696,7 @@ where
 
     let mut results = Vec::new();
     for record_id in ids {
-        let Some(record) = records.get(&record_id) else {
+        let Some(Kept { record, entered_at }) = records.entries.get(&record_id) else {
             continue;
         };
 
@@ -654,7 +704,12 @@ where
         // record with none stays where it is.
         let Step::Moved {
             new_state, effects, ..
-        } = step(loom.table, record, params, now)
+        } = step(
+            loom.table,
+            record,
+            params,
+            Times::at(now).entered(*entered_at),
+        )
         else {
             continue;
         };
@@ -697,9 +752,7 @@ where
             }
         }
         let Some(error) = failed else {
-            if let Some(stored) = records.get_mut(&record_id) {
-                *stored = entered;
-            }
+            records.enter(record_id, entered, now);
             results.push(WalkResult::Allowed { new_state, effects });
             continue;
         };
@@ -721,7 +774,7 @@ mod tests {
     use super::*;
     use crate::failure::DefaultPolicy;
 
-    const fn always_pass(_r: &WorkItem, _p: &(), _now: u64) -> Option<String> {
+    const fn always_pass(_r: &WorkItem, _p: &(), _at: Times) -> Option<String> {
         None
     }
 
@@ -1120,8 +1173,8 @@ mod tests {
         let table: Vec<Transition<WorkItem>> = vec![Transition {
             from: "leased".to_string(),
             event: "timeout".to_string(),
-            guard: Some(Box::new(|_item: &WorkItem, _params: &(), now: u64| {
-                (now <= 300).then(|| "the lease still stands".to_string())
+            guard: Some(Box::new(|_item: &WorkItem, _params: &(), at: Times| {
+                (at.now <= 300).then(|| "the lease still stands".to_string())
             })),
             to: Some("lost".to_string()),
             effects: vec!["stamp_fence".to_string()],
@@ -1588,6 +1641,7 @@ mod tests {
             WorkItem {
                 state: "leased".to_string(),
             },
+            0,
         );
         let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
         let mut adapter = FailsOn::new("notify_worker");

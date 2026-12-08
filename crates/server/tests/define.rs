@@ -3,18 +3,21 @@
 //! **`LOOM-construct`.** A definition that cannot be a loom is not built, and
 //! every reason is reported. **`LOOM-loop`.** The ways out of one state are a
 //! ladder; the order the states are written in decides nothing.
-//! **`LOOM-guard`.** `when` and `unless` are plain expressions by the time a
-//! table holds them, and `otherwise` is a way out with no condition.
+//! **`LOOM-guard`.** `when`, `unless` and `after` are plain expressions by
+//! the time a table holds them, and `otherwise` is a way out with no
+//! condition. `after(duration)` is a timeout (decision 0011): one more way
+//! out, open once a record has been in the state that long.
 
 use std::error::Error;
+use std::time::Duration;
 
-use loom_core::{Expr, Op, Stateful, Step, Transition, step, walk};
+use loom_core::{Expr, Op, Stateful, Step, Times, Transition, step, walk};
 use loom_server::{
     construct::{ConstructionError, EntryState, Loom, LoomParts, Produced},
-    define::Definition,
+    define::{Definition, days, minutes},
     domains::{
         ci::{self, CI_TABLE, Candidate},
-        dev::{self, DEV_TABLE, WorkItem, finish_expr, lease_has_run_out},
+        dev::{self, DEV_TABLE, LEASE, WorkItem, finish_expr},
     },
     failure::FailureKind,
 };
@@ -78,7 +81,7 @@ fn open(table: &[Transition<Ticket>], event: &str, record: &Ticket) -> Result<bo
     Ok(row
         .guard
         .as_ref()
-        .is_none_or(|guard| guard(record, &(), 0).is_none()))
+        .is_none_or(|guard| guard(record, &(), Times::at(0)).is_none()))
 }
 
 /// A row from `from` to `to`, named as an unnamed way out is.
@@ -92,14 +95,19 @@ fn way(from: &str, guard: Option<Expr>, to: &str, effects: &[&str]) -> Transitio
     }
 }
 
+/// [`LEASE`] in milliseconds.
+fn lease_ms() -> u64 {
+    u64::try_from(LEASE.as_millis()).unwrap_or(u64::MAX)
+}
+
 /// The dev table written out by hand, row by row: each way out named
 /// `from->to`, `leased->running` the rung under `leased->lost` with no guard
-/// of its own, the one effect on the way out of `queued`, then the catch-all
-/// row.
+/// of its own, no effect on any of them, then the catch-all row. The lease
+/// is the time in the state compared to the lease length.
 fn dev_table_by_hand() -> Vec<Transition<WorkItem>> {
-    let expired = || Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"));
+    let expired = || Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(lease_ms()));
     vec![
-        way("queued", None, "leased", &["stamp_lease"]),
+        way("queued", None, "leased", &[]),
         way("leased", Some(expired()), "lost", &[]),
         way("leased", None, "running", &[]),
         way("running", Some(expired()), "lost", &[]),
@@ -118,7 +126,7 @@ fn dev_table_by_hand() -> Vec<Transition<WorkItem>> {
 }
 
 /// Work items in every state of the dev loom and one it does not have, with
-/// the finish gate passing and not. Each lease runs out after 1000.
+/// the finish gate passing and not.
 fn dev_items() -> Vec<WorkItem> {
     let states = [
         "queued",
@@ -142,7 +150,6 @@ fn dev_items() -> Vec<WorkItem> {
                 vec!["src/".to_string()],
             );
             item.state = state.to_string();
-            item.fence = 1_000;
             item.green_tests = green;
             items.push(item);
         }
@@ -150,8 +157,11 @@ fn dev_items() -> Vec<WorkItem> {
     items
 }
 
-/// Times before the lease runs out, as it does, and after.
-const TIMES: [u64; 4] = [0, 1_000, 1_001, u64::MAX];
+/// Times before the lease runs out, as it does, and after, for an item that
+/// entered its state at the time 0.
+fn times() -> [Times; 4] {
+    [0, lease_ms() - 1, lease_ms(), u64::MAX].map(|now| Times::at(now).entered(0))
+}
 
 /// The names of a row.
 fn names(row: &Transition<WorkItem>) -> (&str, &str, Option<&str>, &[String]) {
@@ -170,7 +180,7 @@ fn names(row: &Transition<WorkItem>) -> (&str, &str, Option<&str>, &[String]) {
 #[test]
 fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
-    let built = parts::<WorkItem>(dev::definition())?.table;
+    let built = parts::<WorkItem>(dev::definition(LEASE))?.table;
 
     assert_eq!(built.len(), by_hand.len());
     assert_eq!(DEV_TABLE.len(), by_hand.len());
@@ -190,33 +200,37 @@ fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
 #[test]
 fn looms_loop_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
-    let built = parts::<WorkItem>(dev::definition())?.table;
+    let built = parts::<WorkItem>(dev::definition(LEASE))?.table;
     let mut moved = 0;
 
     for item in dev_items() {
-        for now in TIMES {
+        for now in times() {
             let expected = step(&by_hand, &item, &(), now);
             moved += usize::from(matches!(expected, Step::Moved { .. }));
 
-            assert_eq!(step(&built, &item, &(), now), expected, "{item:?} at {now}");
+            assert_eq!(
+                step(&built, &item, &(), now),
+                expected,
+                "{item:?} at {now:?}"
+            );
             assert_eq!(
                 step(&DEV_TABLE, &item, &(), now),
                 expected,
-                "{item:?} at {now}"
+                "{item:?} at {now:?}"
             );
             for row in &by_hand {
                 assert_eq!(
                     walk(&DEV_TABLE, &item, &row.event, &(), now),
                     walk(&by_hand, &item, &row.event, &(), now),
-                    "{item:?} on {} at {now}",
+                    "{item:?} on {} at {now:?}",
                     row.event
                 );
             }
         }
     }
     // Not vacuous: queued, lost, admitted and rejected always move, leased
-    // always moves one way or the other, running moves once its lease is
-    // out, and returned moves when its gate passes.
+    // always moves one way or the other, running moves once it has run for
+    // the lease length, and returned moves when its gate passes.
     assert_eq!(moved, 48);
     Ok(())
 }
@@ -229,26 +243,16 @@ type WrittenState = fn(Definition) -> Definition;
 /// in any order.
 fn dev_states() -> Vec<WrittenState> {
     vec![
-        |d| {
-            d.state("queued")
-                .go("leased")
-                .effects(["stamp_lease"])
-                .into()
-        },
+        |d| d.state("queued").go("leased").into(),
         |d| {
             d.state("leased")
-                .when(lease_has_run_out())
+                .after(LEASE)
                 .go("lost")
                 .otherwise()
                 .go("running")
                 .into()
         },
-        |d| {
-            d.state("running")
-                .when(lease_has_run_out())
-                .go("lost")
-                .into()
-        },
+        |d| d.state("running").after(LEASE).go("lost").into(),
         |d| d.state("lost").go("queued").into(),
         |d| {
             d.state("returned")
@@ -297,11 +301,11 @@ fn looms_loop_states_in_any_order_behave_the_same() -> TestResult {
         let table = parts::<WorkItem>(definition)?.table;
 
         for item in &items {
-            for now in TIMES {
+            for now in times() {
                 assert_eq!(
                     step(&table, item, &(), now),
                     step(&DEV_TABLE, item, &(), now),
-                    "seed {seed}: {item:?} at {now}"
+                    "seed {seed}: {item:?} at {now:?}"
                 );
             }
         }
@@ -674,7 +678,7 @@ fn looms_construct_definition_faults_are_construction_failures() {
 /// entering two states is named once.
 #[test]
 fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
-    let manifest = parts::<WorkItem>(dev::definition())?.manifest;
+    let manifest = parts::<WorkItem>(dev::definition(LEASE))?.manifest;
 
     assert_eq!(manifest.name, "dev");
     assert_eq!(manifest.id, "dev");
@@ -705,7 +709,7 @@ fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
 /// stands.
 #[test]
 fn looms_construct_parts_carry_entry_states_and_what_is_produced() -> TestResult {
-    let parts = parts::<WorkItem>(dev::definition().enters_at("lost").enters_at("queued"))?;
+    let parts = parts::<WorkItem>(dev::definition(LEASE).enters_at("lost").enters_at("queued"))?;
 
     assert_eq!(parts.default_entry_state, "queued");
     assert_eq!(
@@ -748,15 +752,14 @@ fn looms_construct_parts_carry_entry_states_and_what_is_produced() -> TestResult
 }
 
 /// **`LOOM-construct`.** A definition's parts are what `Loom::new`
-/// validates: wired with an address and the effect its rows name, the dev
-/// and ci definitions each make a loom, and the loom hands back what the
-/// definition said. Unwired, the dev definition is refused for the address
-/// and the effect alone.
+/// validates: wired with an address, the dev and ci definitions each make a
+/// loom, and the loom hands back what the definition said. Neither names an
+/// effect, so neither needs one declared. Unwired, the dev definition is
+/// refused for the address alone.
 #[test]
 fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
-    let mut dev_parts = parts::<WorkItem>(dev::definition())?;
+    let mut dev_parts = parts::<WorkItem>(dev::definition(LEASE))?;
     dev_parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
-    dev_parts.effects = vec!["stamp_lease".to_string()];
     let Ok(dev_loom) = Loom::new(dev_parts) else {
         return Err("the dev definition did not construct".into());
     };
@@ -769,24 +772,17 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     assert_eq!(ci_parts.manifest.consumes, ["candidate"]);
     assert_eq!(ci_parts.manifest.produces, ["admission", "rejection"]);
     assert_eq!(ci_parts.table.len(), CI_TABLE.len());
-    // The ci definition names no effect, so it needs none declared.
     ci_parts.manifest.endpoint = "http://127.0.0.1:3001".to_string();
     assert!(Loom::new(ci_parts).is_ok());
 
-    let Err(unwired) = Loom::new(parts::<WorkItem>(dev::definition())?) else {
+    let Err(unwired) = Loom::new(parts::<WorkItem>(dev::definition(LEASE))?) else {
         return Err("an unwired definition constructed".into());
     };
     assert_eq!(
         unwired,
-        vec![
-            ConstructionError::UnknownEffect {
-                row: 0,
-                effect: "stamp_lease".to_string(),
-            },
-            ConstructionError::InvalidEndpoint {
-                endpoint: String::new(),
-            },
-        ]
+        vec![ConstructionError::InvalidEndpoint {
+            endpoint: String::new(),
+        }]
     );
     Ok(())
 }
@@ -820,5 +816,180 @@ fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
     assert_eq!(parts.manifest.produces, ["candidate"]);
     assert_eq!(parts.entry_states.len(), 2);
     assert_eq!(parts.table.len(), 4);
+    Ok(())
+}
+
+/// What a pass does with a ticket in `waiting`, with `a` as given, that has
+/// been there for `waited` milliseconds.
+fn after_waiting(table: &[Transition<Ticket>], a: bool, waited: u64) -> Step {
+    let entered_at = 1_700_000_000_000;
+    step(
+        table,
+        &ticket("waiting", a, false),
+        &(),
+        Times::at(entered_at + waited).entered(entered_at),
+    )
+}
+
+/// **`LOOM-construct`** / **`LOOM-guard`.** `after(duration)` reads as a way
+/// out and is one: a row like any other, named `from->to` unless it is given
+/// a name, with no effect, whose guard is the plain expression "the time in
+/// this state is at least the duration, in milliseconds". A record that has
+/// been in the state one millisecond less stays; at the duration it goes.
+#[test]
+fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> TestResult {
+    let table = parts::<Ticket>(
+        Loom::define("patient")
+            .enters_at("waiting")
+            .state("waiting")
+            .after(Duration::from_secs(60))
+            .go("lost"),
+    )?
+    .table;
+
+    assert_eq!(table.len(), 2);
+    assert_eq!(table[0].from, "waiting");
+    assert_eq!(table[0].event, "waiting->lost");
+    assert_eq!(table[0].to.as_deref(), Some("lost"));
+    assert!(table[0].effects.is_empty());
+
+    let by_hand: loom_core::Guard<Ticket> =
+        Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(60_000)).into_guard();
+    let built = table[0].guard.as_ref().ok_or("the timeout has no guard")?;
+    for waited in [0, 1, 59_999, 60_000, 60_001, u64::MAX] {
+        let at = Times::at(waited).entered(0);
+        let waiting = ticket("waiting", false, false);
+        assert_eq!(built(&waiting, &(), at), by_hand(&waiting, &(), at));
+    }
+
+    assert_eq!(after_waiting(&table, false, 0), Step::Stays);
+    assert_eq!(after_waiting(&table, false, 59_999), Step::Stays);
+    assert_eq!(
+        after_waiting(&table, false, 60_000),
+        moved("waiting->lost", "lost")
+    );
+    assert_eq!(
+        after_waiting(&table, false, 86_400_000),
+        moved("waiting->lost", "lost")
+    );
+    Ok(())
+}
+
+/// **`LOOM-loop`.** A timeout is a rung on the ladder like any other
+/// (decision 0011). A way out written above it is taken first, even once the
+/// time has passed; one written below it is taken until the time has passed;
+/// and it can be named, as any way out can.
+#[test]
+fn looms_loop_after_is_a_rung_on_the_ladder() -> TestResult {
+    let table = parts::<Ticket>(
+        Loom::define("ladder")
+            .enters_at("waiting")
+            .state("waiting")
+            .when(Expr::field("a"))
+            .go("answered")
+            .after(minutes(1))
+            .go("lost")
+            .named("timeout")
+            .otherwise()
+            .go("asked"),
+    )?
+    .table;
+
+    for waited in [0, 59_999, 60_000, 600_000] {
+        assert_eq!(
+            after_waiting(&table, true, waited),
+            moved("waiting->answered", "answered"),
+            "after {waited}"
+        );
+    }
+    assert_eq!(
+        after_waiting(&table, false, 59_999),
+        moved("waiting->asked", "asked")
+    );
+    assert_eq!(
+        after_waiting(&table, false, 60_000),
+        moved("timeout", "lost")
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** A timeout is a condition, so it does not close its
+/// state: ways out may follow it. Written after an unconditioned way out it
+/// can never be taken, and is refused as any other would be.
+#[test]
+fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
+    let two_timeouts = Loom::define("patient")
+        .enters_at("waiting")
+        .state("waiting")
+        .after(minutes(1))
+        .go("nudged")
+        .after(days(7))
+        .go("lost");
+    assert_eq!(parts::<Ticket>(two_timeouts)?.table.len(), 3);
+
+    let unreachable = Loom::define("patient")
+        .enters_at("waiting")
+        .state("waiting")
+        .go("answered")
+        .after(minutes(1))
+        .go("lost");
+    assert_eq!(faults(unreachable)?, vec![dead("waiting", "lost")]);
+    Ok(())
+}
+
+/// **`LOOM-construct`.** The helpers say a duration as a definition reads
+/// it, and a duration too long to count is the longest wait there is: it is
+/// built, and its way out stays shut.
+#[test]
+fn looms_construct_durations_read_as_they_are_written() -> TestResult {
+    assert_eq!(minutes(1), Duration::from_secs(60));
+    assert_eq!(minutes(90), Duration::from_secs(5_400));
+    assert_eq!(days(7), Duration::from_secs(604_800));
+
+    let table = parts::<Ticket>(
+        Loom::define("patient")
+            .enters_at("waiting")
+            .state("waiting")
+            .after(Duration::MAX)
+            .go("lost"),
+    )?
+    .table;
+    assert_eq!(after_waiting(&table, false, u64::MAX / 2), Step::Stays);
+    Ok(())
+}
+
+/// **`LOOM-construct`.** The dev definition names no effect on any way out:
+/// the lease is a timeout, written `after(lease)` on `leased` and on
+/// `running`, and nothing is stamped on a work item for it. Those two ways
+/// out are the only ones that wait for a time.
+#[test]
+fn looms_construct_dev_definition_names_no_effect_on_any_way_out() -> TestResult {
+    let short = Duration::from_millis(20);
+    let parts = parts::<WorkItem>(dev::definition(short))?;
+
+    assert!(parts.effects.is_empty());
+    for row in parts.table.iter().chain(DEV_TABLE.iter()) {
+        assert!(
+            row.effects.is_empty(),
+            "{} names {:?}",
+            row.event,
+            row.effects
+        );
+    }
+
+    // The rows that open for a record that only waits: the same item, shut
+    // when it has just entered and open twenty milliseconds on.
+    let mut timeouts = Vec::new();
+    for row in &parts.table {
+        let Some(guard) = &row.guard else { continue };
+        let mut item = WorkItem::new("work-1", "fix", vec!["login".to_string()], Vec::new());
+        item.state = row.from.clone();
+        let shut = guard(&item, &(), Times::at(1_019).entered(1_000)).is_some();
+        let open = guard(&item, &(), Times::at(1_020).entered(1_000)).is_none();
+        if shut && open {
+            timeouts.push(row.event.as_str());
+        }
+    }
+    assert_eq!(timeouts, ["leased->lost", "running->lost"]);
     Ok(())
 }
