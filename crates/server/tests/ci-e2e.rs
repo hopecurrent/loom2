@@ -19,7 +19,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use loom_core::{Envelope, Event, LoomManifest, WalkResult};
 use loom_server::domains::ci::{Candidate, ci_table, decide_ci};
-use loom_server::engine::{EffectAdapter, EffectError, RecordSet, Upstream, run_once};
+use loom_server::engine::{
+    EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
+};
 use loom_server::http::{self, MANIFEST_PATH, RECORDS_PATH, Store};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -239,7 +241,7 @@ struct HttpUpstream {
 }
 
 impl Upstream<Candidate> for HttpUpstream {
-    async fn poll(&self, since: u64) -> Vec<Envelope<Candidate>> {
+    async fn poll(&self, since: u64) -> Result<Vec<Envelope<Candidate>>, UpstreamError> {
         let response = self
             .client
             .get(format!(
@@ -250,17 +252,17 @@ impl Upstream<Candidate> for HttpUpstream {
             .await;
 
         let Ok(response) = response else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
         if response.status().as_u16() != 200 {
-            return Vec::new();
+            return Ok(Vec::new());
         }
 
         let Ok(body) = response.text().await else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
 
-        serde_json::from_str(&body).unwrap_or_default()
+        Ok(serde_json::from_str(&body).unwrap_or_default())
     }
 }
 

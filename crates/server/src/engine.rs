@@ -115,8 +115,12 @@ impl UpstreamError {
 /// the poll edge.
 pub trait Upstream<R> {
     /// Envelopes produced strictly after `since`, and of a type this loom
-    /// consumes (`LOOM-envelope-poll`).
-    fn poll(&self, since: u64) -> impl Future<Output = Vec<Envelope<R>>> + Send;
+    /// consumes (`LOOM-envelope-poll`). An upstream that could not be asked
+    /// answers with an [`UpstreamError`].
+    fn poll(
+        &self,
+        since: u64,
+    ) -> impl Future<Output = Result<Vec<Envelope<R>>, UpstreamError>> + Send;
 }
 
 /// The reason an effect could not be applied.
@@ -162,7 +166,7 @@ pub trait EffectAdapter<P> {
 /// Run one pass of the main loop.
 ///
 /// In order: poll every upstream from the record set's cursor and ingest what
-/// arrives; build the view; call `decide_fn(view, now)`; then for each event,
+/// arrives, ingesting nothing from an upstream whose poll fails; build the view; call `decide_fn(view, now)`; then for each event,
 /// call `walk()` on the named record and, when the transition is allowed, set
 /// the record's state and apply the row's effects in declaration order.
 ///
@@ -184,9 +188,12 @@ where
     A: EffectAdapter<P>,
 {
     // Poll upstreams. Ingestion is idempotent by ID, so a re-poll is harmless.
+    // An upstream that fails gives nothing, and the cursor stays where it was.
     for upstream in upstreams {
-        for envelope in upstream.poll(records.cursor()).await {
-            records.ingest(envelope);
+        if let Ok(envelopes) = upstream.poll(records.cursor()).await {
+            for envelope in envelopes {
+                records.ingest(envelope);
+            }
         }
     }
 
@@ -254,15 +261,32 @@ mod tests {
     /// An upstream holding a fixed batch of envelopes.
     struct FakeUpstream {
         envelopes: Vec<Envelope<WorkItem>>,
+        /// When set, every poll fails.
+        down: bool,
+    }
+
+    impl FakeUpstream {
+        fn holding(envelopes: Vec<Envelope<WorkItem>>) -> Self {
+            Self {
+                envelopes,
+                down: false,
+            }
+        }
     }
 
     impl Upstream<WorkItem> for FakeUpstream {
-        async fn poll(&self, since: u64) -> Vec<Envelope<WorkItem>> {
-            self.envelopes
+        async fn poll(&self, since: u64) -> Result<Vec<Envelope<WorkItem>>, UpstreamError> {
+            if self.down {
+                return Err(UpstreamError::Timeout {
+                    endpoint: "http://upstream.test".to_string(),
+                });
+            }
+            Ok(self
+                .envelopes
                 .iter()
                 .filter(|env| env.produced_at > since)
                 .cloned()
-                .collect()
+                .collect())
         }
     }
 
@@ -329,9 +353,7 @@ mod tests {
     async fn looms_loop_one_pass_moves_queued_to_leased() {
         let table = claim_table();
         let mut records = RecordSet::new();
-        let upstreams = vec![FakeUpstream {
-            envelopes: vec![envelope("w1", 10, "queued")],
-        }];
+        let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
         let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
 
@@ -353,9 +375,7 @@ mod tests {
     async fn looms_loop_builds_the_view_before_deciding() {
         let table = claim_table();
         let mut records = RecordSet::new();
-        let upstreams = vec![FakeUpstream {
-            envelopes: vec![envelope("w1", 10, "queued")],
-        }];
+        let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
         let seen = std::cell::Cell::new(usize::MAX);
         let decide = |view: &RecordSet<WorkItem>, _now: u64| {
             seen.set(view.len());
@@ -381,9 +401,7 @@ mod tests {
             trigger: None,
         }];
         let mut records = RecordSet::new();
-        let upstreams = vec![FakeUpstream {
-            envelopes: vec![envelope("w1", 10, "queued")],
-        }];
+        let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
         let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
 
@@ -406,9 +424,7 @@ mod tests {
     async fn looms_loop_no_events_when_decide_returns_empty() {
         let table = claim_table();
         let mut records = RecordSet::new();
-        let upstreams = vec![FakeUpstream {
-            envelopes: vec![envelope("w1", 10, "queued")],
-        }];
+        let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
         let decide = |_view: &RecordSet<WorkItem>, _now: u64| Vec::new();
         let mut adapter = Recorder::default();
 
@@ -424,9 +440,7 @@ mod tests {
     async fn looms_loop_error_event_applies_no_effect() {
         let table = claim_table();
         let mut records = RecordSet::new();
-        let upstreams = vec![FakeUpstream {
-            envelopes: vec![envelope("w1", 10, "leased")],
-        }];
+        let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "leased")])];
         let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
 
@@ -443,9 +457,7 @@ mod tests {
     async fn looms_loop_second_pass_polls_from_the_cursor() {
         let table = claim_table();
         let mut records = RecordSet::new();
-        let upstreams = vec![FakeUpstream {
-            envelopes: vec![envelope("w1", 10, "queued")],
-        }];
+        let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
         let decide = |_view: &RecordSet<WorkItem>, _now: u64| vec![claim_event()];
         let mut adapter = Recorder::default();
 
@@ -457,5 +469,38 @@ mod tests {
 
         assert_eq!(records.len(), 1);
         assert_eq!(records.cursor(), 10);
+    }
+
+    /// **`LOOM-loop`.** An upstream whose poll fails gives the pass nothing:
+    /// no record is ingested from it and the cursor stays where it was, while
+    /// a healthy upstream beside it is still ingested.
+    #[tokio::test]
+    async fn looms_loop_failed_upstream_ingests_nothing_and_keeps_the_cursor() {
+        let table = claim_table();
+        let mut records = RecordSet::new();
+        let mut adapter = Recorder::default();
+        let decide = |_view: &RecordSet<WorkItem>, _now: u64| Vec::new();
+
+        let down = vec![FakeUpstream {
+            envelopes: vec![envelope("w1", 10, "queued")],
+            down: true,
+        }];
+        run_once(&table, &mut records, &down, decide, &mut adapter, 100).await;
+
+        assert!(records.is_empty());
+        assert_eq!(records.cursor(), 0);
+
+        let mixed = vec![
+            FakeUpstream {
+                envelopes: vec![envelope("w1", 10, "queued")],
+                down: true,
+            },
+            FakeUpstream::holding(vec![envelope("w2", 20, "queued")]),
+        ];
+        run_once(&table, &mut records, &mixed, decide, &mut adapter, 200).await;
+
+        assert_eq!(records.len(), 1);
+        assert!(records.get("w2").is_some());
+        assert_eq!(records.cursor(), 20);
     }
 }
