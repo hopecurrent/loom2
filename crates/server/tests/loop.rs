@@ -232,3 +232,51 @@ async fn looms_loop_testing_candidate_with_a_red_check_is_rejected() {
     assert_eq!(second.as_deref(), Some("rejected"));
     assert!(results.is_empty(), "{results:?}");
 }
+
+/// **`LOOM-http-submit`.** A record handed to the loom is held once: a
+/// second under the same ID is not taken and the first stays. The poll
+/// cursor does not move for it, so it cannot make a poll skip what an
+/// upstream produced before it.
+#[test]
+fn looms_http_submit_inserted_record_keeps_the_first_and_the_cursor() {
+    let mut records = holding(testing_candidate(true));
+    let cursor = records.cursor();
+
+    assert!(records.insert("r2".to_string(), testing_candidate(true)));
+    assert!(!records.insert("r2".to_string(), testing_candidate(false)));
+
+    assert_eq!(records.len(), 2);
+    assert_eq!(records.get("r2").map(|held| held.lint_ok), Some(true));
+    assert_eq!(records.cursor(), cursor);
+}
+
+/// **`LOOM-loop`.** A pass may work on a copy of the record set. Taking the
+/// copy back in keeps what the pass moved and how far it polled, and keeps a
+/// record that arrived while the pass ran, which the copy never held.
+#[tokio::test]
+async fn looms_loop_absorb_takes_what_the_pass_moved_and_keeps_what_arrived_meanwhile() {
+    let mut records = holding(testing_candidate(true));
+    let mut copy = records.clone();
+
+    let (moved, _) = pass(&CI_TABLE, &mut copy, 100).await;
+    copy.ingest(Envelope {
+        id: "polled".to_string(),
+        envelope_type: "candidate".to_string(),
+        schema_version: 1,
+        produced_by: "dev".to_string(),
+        produced_at: 700,
+        depends_on: Vec::new(),
+        record: Candidate::new("cand-polled"),
+    });
+    assert!(records.insert("arrived".to_string(), Candidate::new("cand-arrived")));
+    records.absorb(copy);
+
+    assert_eq!(moved.as_deref(), Some("admitted"));
+    assert_eq!(
+        records.get("r1").map(|held| held.state.as_str()),
+        Some("admitted")
+    );
+    assert!(records.get("polled").is_some());
+    assert!(records.get("arrived").is_some());
+    assert_eq!(records.cursor(), 700);
+}

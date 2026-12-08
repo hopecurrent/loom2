@@ -185,7 +185,7 @@ The seam doc names these gaps; the plan had no boxes for them. Until 12.7 and
 | [12.4](../design/work/12.4-http-upstream.md) | `HttpUpstream` — an `Upstream` that finds a loom by its manifest and polls it. The logic is in `weave.rs` `poll_upstream` today, behind no trait | S | done | 4.2 |
 | 12.5 | **decided:** records move in loop passes, not inside the request that delivers them. [Decision 0001](../design/decisions/0001-records-move-in-loop-passes.md) | L | done | — |
 | [12.6](../design/work/12.6-envelope-effects.md) | an `EffectAdapter` that writes envelopes: `write_item` and `write_candidate` are named by the tables and implemented by nothing | S | done | 4.1 |
-| [12.7](../design/work/12.7-dev-loom-runs-passes.md) | the dev loom moves records in loop passes. `POST /records` gates and stores; a tick runs `run_once`; `drive_dev` goes | S | — | 14.10, 12.6 |
+| [12.7](../design/work/12.7-dev-loom-runs-passes.md) | the dev loom moves records in loop passes. `POST /records` gates and stores; a tick runs `run_once`; `drive_dev` goes | S | done | 14.10, 12.6 |
 | [12.8](../design/work/12.8-ci-loom-runs-passes.md) | the ci loom likewise, polling through `HttpUpstream`; `drive_ci` and `poll_upstream` go | S | — | 14.4, 12.4, 12.6 |
 | [12.9](../design/work/12.9-records-behind-the-store.md) | a loom keeps its records in the store it is given, so `FileStore` makes a running loom durable | S | — | 8.1, 12.7, 12.8 |
 

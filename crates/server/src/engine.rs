@@ -7,6 +7,7 @@
 //! when every effect succeeded.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fmt;
 use std::future::Future;
 
@@ -48,6 +49,34 @@ impl<R> RecordSet<R> {
     pub fn ingest(&mut self, envelope: Envelope<R>) {
         self.cursor = self.cursor.max(envelope.produced_at);
         self.entries.entry(envelope.id).or_insert(envelope.record);
+    }
+
+    /// Hold `record` under `id`, for a record that was handed to this loom
+    /// and not polled from an upstream: the cursor does not move, so a
+    /// submitted record cannot make a poll skip what an upstream produced
+    /// before it.
+    ///
+    /// Duplicate IDs are idempotent, as in [`RecordSet::ingest`]: the first
+    /// record wins. Returns whether the record was taken.
+    pub fn insert(&mut self, id: String, record: R) -> bool {
+        match self.entries.entry(id) {
+            Entry::Vacant(free) => {
+                free.insert(record);
+                true
+            }
+            Entry::Occupied(_) => false,
+        }
+    }
+
+    /// Take in every record of `passed`, a copy of this set that a pass has
+    /// worked on: each record of the copy replaces the one held under its
+    /// ID, and the cursor goes as far as the copy's.
+    ///
+    /// A record this set took while the pass ran is not in the copy, and
+    /// stays as it is.
+    pub fn absorb(&mut self, passed: Self) {
+        self.cursor = self.cursor.max(passed.cursor);
+        self.entries.extend(passed.entries);
     }
 
     /// The highest `producedAt` ingested so far. Poll upstreams from here.
