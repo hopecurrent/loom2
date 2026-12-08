@@ -80,7 +80,23 @@ impl std::error::Error for InputError {}
 pub enum StoreError {
     /// A lock on the store was poisoned.
     Poisoned,
+    /// The store could not be read.
+    Unreadable {
+        /// Why, in the store's own words.
+        cause: String,
+    },
 }
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Poisoned => write!(f, "record store poisoned"),
+            Self::Unreadable { cause } => write!(f, "record store: {cause}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
 
 impl StoreError {
     /// The kind this failure reaches.
@@ -172,6 +188,12 @@ mod tests {
     #[test]
     fn store_error_is_local() {
         assert_eq!(StoreError::Poisoned.kind(), FailureKind::Local);
+        assert_eq!(StoreError::Poisoned.to_string(), "record store poisoned");
+        let unreadable = StoreError::Unreadable {
+            cause: "disk gone".to_string(),
+        };
+        assert_eq!(unreadable.kind(), FailureKind::Local);
+        assert_eq!(unreadable.to_string(), "record store: disk gone");
     }
 
     /// **`LOOM-failure-kinds`.** Every kind reaches exactly one arm. The match
