@@ -393,3 +393,227 @@ fn looms_construct_table_reasons_name_what_is_wrong() {
         "{effect}"
     );
 }
+
+/// Parts whose one-row table and manifest have nothing wrong in them.
+fn sound() -> LoomParts<Ticket> {
+    parts(vec![row("queued", "claim", "leased"), catch_all()], &[])
+}
+
+/// **`LOOM-construct`.** An empty `from`, `event` or `to` is refused, naming
+/// the row and the field. `to: None`, the catch-all row, is not an empty `to`.
+#[test]
+fn looms_construct_empty_field_is_refused() -> TestResult {
+    let table = vec![
+        row("", "claim", "leased"),
+        row("leased", "", "running"),
+        row("running", "finish", ""),
+        catch_all(),
+    ];
+
+    assert_eq!(
+        reasons(parts(table, &[]))?,
+        vec![
+            ConstructionError::EmptyField {
+                row: 0,
+                field: "from"
+            },
+            ConstructionError::EmptyField {
+                row: 1,
+                field: "event"
+            },
+            ConstructionError::EmptyField {
+                row: 2,
+                field: "to"
+            },
+        ]
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** A row that goes to a state with no trigger is
+/// refused; the catch-all row beside it, which goes nowhere, needs none.
+#[test]
+fn looms_construct_missing_trigger_is_refused() -> TestResult {
+    let mut untriggered = row("queued", "claim", "leased");
+    untriggered.trigger = None;
+
+    assert_eq!(
+        reasons(parts(vec![untriggered, catch_all()], &[]))?,
+        vec![ConstructionError::MissingTrigger { row: 0 }]
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** A second unguarded row with the same `from` and
+/// `event` can never match, and is refused, naming the row that wins.
+#[test]
+fn looms_construct_dead_row_is_refused() -> TestResult {
+    let table = vec![
+        row("queued", "claim", "leased"),
+        row("leased", "start", "running"),
+        row("queued", "claim", "lost"),
+    ];
+
+    assert_eq!(
+        reasons(parts(table, &[]))?,
+        vec![ConstructionError::DeadRow { row: 2, first: 0 }]
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** Rows that share a `from` and `event` are not dead
+/// when a guard chooses between them, or when they are catch-all rows.
+#[test]
+fn looms_construct_guarded_and_catch_all_rows_are_not_dead() {
+    let mut guarded = row("queued", "claim", "lost");
+    guarded.guard = Some(Box::new(|_ticket, _params| None));
+    let table = vec![
+        row("queued", "claim", "leased"),
+        guarded,
+        row("*", "cancel", "cancelled"),
+        row("*", "cancel", "cancelled"),
+        row("leased", "*", "lost"),
+        row("leased", "*", "lost"),
+        catch_all(),
+        catch_all(),
+    ];
+
+    assert!(Loom::new(parts(table, &[])).is_ok());
+}
+
+/// **`LOOM-construct`.** A row naming an effect no adapter declares is
+/// refused, naming the row and the effect; a declared effect is not.
+#[test]
+fn looms_construct_unknown_effect_is_refused() -> TestResult {
+    let mut effectful = row("queued", "claim", "leased");
+    effectful.effects = &["write_item", "page_owner"];
+
+    assert_eq!(
+        reasons(parts(vec![effectful], &["write_item"]))?,
+        vec![ConstructionError::UnknownEffect {
+            row: 0,
+            effect: "page_owner".to_string()
+        }]
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** A manifest name that is empty, or is not
+/// `[a-z0-9-]+`, is refused.
+#[test]
+fn looms_construct_invalid_name_is_refused() -> TestResult {
+    for name in ["", "Dev-Loom", "dev loom", "dev_loom"] {
+        let mut parts = sound();
+        parts.manifest.name = name.to_string();
+
+        assert_eq!(
+            reasons(parts)?,
+            vec![ConstructionError::InvalidName {
+                name: name.to_string()
+            }]
+        );
+    }
+    Ok(())
+}
+
+/// **`LOOM-construct`.** A manifest endpoint that is not http(s), or ends in
+/// `/`, is refused; an https endpoint is sound.
+#[test]
+fn looms_construct_invalid_endpoint_is_refused() -> TestResult {
+    for endpoint in ["", "ftp://loom.example", "https://loom.example/"] {
+        let mut parts = sound();
+        parts.manifest.endpoint = endpoint.to_string();
+
+        assert_eq!(
+            reasons(parts)?,
+            vec![ConstructionError::InvalidEndpoint {
+                endpoint: endpoint.to_string()
+            }]
+        );
+    }
+
+    let mut parts = sound();
+    parts.manifest.endpoint = "https://loom.example".to_string();
+    assert!(Loom::new(parts).is_ok());
+    Ok(())
+}
+
+/// **`LOOM-construct`.** An upstream that is not an http(s) URL is refused.
+#[test]
+fn looms_construct_invalid_upstream_is_refused() -> TestResult {
+    let mut parts = sound();
+    parts.upstreams = vec!["ftp://up.example".to_string()];
+
+    assert_eq!(
+        reasons(parts)?,
+        vec![ConstructionError::InvalidUpstream {
+            url: "ftp://up.example".to_string()
+        }]
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** The same upstream registered twice is refused, and a
+/// trailing slash does not make it a different upstream.
+#[test]
+fn looms_construct_duplicate_upstream_is_refused() -> TestResult {
+    let mut parts = sound();
+    parts.upstreams = vec![
+        "http://up.example".to_string(),
+        "http://up.example/".to_string(),
+    ];
+
+    assert_eq!(
+        reasons(parts)?,
+        vec![ConstructionError::DuplicateUpstream {
+            url: "http://up.example".to_string()
+        }]
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** An upstream registered on a loom that consumes
+/// nothing is refused: there is nothing to poll it for.
+#[test]
+fn looms_construct_upstream_without_consumes_is_refused() -> TestResult {
+    let mut parts = sound();
+    parts.manifest.consumes = Vec::new();
+    parts.upstreams = vec!["http://up.example".to_string()];
+
+    assert_eq!(
+        reasons(parts)?,
+        vec![ConstructionError::UpstreamWithoutConsumes {
+            upstream: "http://up.example".to_string()
+        }]
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** Three faults, in the table, the manifest and the
+/// upstreams, are all three reported, in that order: construction does not
+/// stop at the first.
+#[test]
+fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
+    let mut effectful = row("queued", "claim", "leased");
+    effectful.effects = &["page_owner"];
+    let mut parts = parts(vec![effectful, catch_all()], &[]);
+    parts.manifest.name = "Dev Loom".to_string();
+    parts.upstreams = vec!["ftp://up.example".to_string()];
+
+    assert_eq!(
+        reasons(parts)?,
+        vec![
+            ConstructionError::UnknownEffect {
+                row: 0,
+                effect: "page_owner".to_string()
+            },
+            ConstructionError::InvalidName {
+                name: "Dev Loom".to_string()
+            },
+            ConstructionError::InvalidUpstream {
+                url: "ftp://up.example".to_string()
+            },
+        ]
+    );
+    Ok(())
+}
