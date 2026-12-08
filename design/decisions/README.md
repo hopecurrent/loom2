@@ -17,3 +17,4 @@ Append-only. A decision that changes gets a new file that supersedes the old one
 | [0011](0011-a-timeout-is-one-more-way-out.md) | A timeout is one more way out of a state: optional, advice only, and the engine knows no state by name | 2026-12-08 |
 | [0012](0012-a-host-calls-two-things.md) | A host calls two things, `deliver` and `pass`; `pass` answers its next wake time; no fixed tick | 2026-12-08 |
 | [0013](0013-a-host-calls-step.md) | A host calls one thing, `step`: arrivals and the time in; what was produced, answers and the next wake out. No input or output in the engine | 2026-12-08 |
+| [0014](0014-an-arrival-is-a-record.md) | An arrival is a record of its own and may be the input to the one record it names; nothing is copied or replaced; the host binds sources to entry states. Supersedes parts of 0006 | 2026-12-08 |
