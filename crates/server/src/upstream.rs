@@ -4,10 +4,10 @@
 //! output, and what a poll returns is handed to `step` as arrivals.
 //!
 //! `LOOM-weave-no-orchestrator`: a loom finds another by its manifest. An
-//! [`HttpUpstream`] is given a URL and the record types its own loom consumes.
-//! It reads the manifest served there once, then polls
-//! `GET /records/:type?since=` for each consumed type the manifest says that
-//! loom produces (`LOOM-envelope-poll`).
+//! [`HttpUpstream`] is given a URL and the record types its host binds for
+//! that upstream. It reads the manifest served there once, then polls
+//! `GET /records/:type?since=` for each of those types the manifest says
+//! that loom produces (`LOOM-envelope-poll`).
 //!
 //! `LOOM-weave-cycle`: an upstream that cannot be reached is an
 //! [`UpstreamError`], never a panic and never an empty answer. Until the
@@ -190,11 +190,5 @@ impl HttpUpstream {
             envelopes.extend(self.get::<Vec<Envelope<R>>>(&path).await?);
         }
         Ok(envelopes)
-    }
-
-    /// The `name` of the upstream's manifest, once a poll has read it. It
-    /// chooses the entry state of what the upstream sends (`LOOM-entry`).
-    pub fn name(&self) -> Option<String> {
-        self.manifest.get().map(|manifest| manifest.name.clone())
     }
 }

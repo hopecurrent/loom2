@@ -14,7 +14,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{Carries, Condition, Definition, WayOut};
-use crate::construct::{EntryState, Produced};
+use crate::construct::Produced;
 
 /// The units a length of time is written in, longest first, each with its
 /// length in milliseconds.
@@ -86,12 +86,10 @@ pub(super) struct Document {
     loom: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     gate: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    enters_at: Option<String>,
+    #[serde(default)]
+    entries: Vec<String>,
     #[serde(default)]
     states: States,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    enters: Vec<Enters>,
     #[serde(default)]
     consumes: Vec<String>,
     #[serde(default)]
@@ -207,16 +205,6 @@ impl Way {
     }
 }
 
-/// An entry state that is not the default.
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Enters {
-    from: String,
-    #[serde(rename = "as", default, skip_serializing_if = "Option::is_none")]
-    record: Option<String>,
-    at: String,
-}
-
 /// A record type produced on entering a state, and what it carries.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -267,17 +255,8 @@ impl From<Definition> for Document {
         Self {
             loom: definition.name,
             gate: definition.gate,
-            enters_at: definition.default_entry,
+            entries: definition.entries,
             states: States(states),
-            enters: definition
-                .entry_states
-                .into_iter()
-                .map(|entry| Enters {
-                    from: entry.upstream,
-                    record: entry.record_type,
-                    at: entry.state,
-                })
-                .collect(),
             consumes: definition.consumes,
             produces,
         }
@@ -296,7 +275,7 @@ impl TryFrom<Document> for Definition {
         let mut definition = Self {
             name: document.loom,
             gate: document.gate,
-            default_entry: document.enters_at,
+            entries: document.entries,
             consumes: document.consumes,
             ..Self::default()
         };
@@ -305,13 +284,6 @@ impl TryFrom<Document> for Definition {
                 definition.ways.push(way.way_out(&state)?);
             }
             definition.states.push(state);
-        }
-        for entry in document.enters {
-            definition.entry_states.push(EntryState {
-                upstream: entry.from,
-                record_type: entry.record,
-                state: entry.at,
-            });
         }
         for produced in document.produces {
             if let Some(carries) = produced.carries {

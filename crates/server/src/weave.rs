@@ -1,7 +1,7 @@
 //! A host: a loom's store, the clock, the network, and calls to `step`.
 //!
-//! [`start`] serves any loom: it is handed the loom's parts, a store and the
-//! addresses of its upstreams, and knows nothing else about it. This module
+//! [`start`] serves any loom: it is handed the loom's parts, a store and
+//! where the loom's records come from, and knows nothing else about it. This module
 //! names no table, no state and no record type (`LOOM-host`). It chooses no
 //! transition and evaluates no guard: every one of those is the engine's
 //! `step`.
@@ -35,9 +35,14 @@
 //!   the host stops is killed and is not run again when the host starts:
 //!   the definition's timeout is the record's way out.
 //!
-//! A posted envelope names no upstream, so its entry state is chosen by the
-//! name in its `producedBy`. Nothing checks that a sender is who it says it
-//! is: authenticating senders is not done here.
+//! **`LOOM-entry`.** The host knows where each record arrived from: it was
+//! posted, or polled from the upstream at an address, or answered by the
+//! leaf of an effect. It is told an entry state for each of those and each
+//! record type ([`Binding`]), and tells the engine the source of every
+//! arrival. A record from a source and of a type it was told nothing for is
+//! refused, with the reason. An upstream is polled for the types bound for
+//! it and no other. Nothing checks that a sender is who it says it is:
+//! authenticating senders is not done here.
 //!
 //! A record a loom holds is served under the type it arrived as, as it
 //! stands now, with the state the last step left it in and, as `entered_at`,
@@ -69,7 +74,7 @@ use tokio::{
 
 use crate::{
     command::{self, Leaves},
-    construct::{ConstructionError, Loom, LoomParts},
+    construct::{Binding, ConstructionError, Loom, LoomParts, Source, bound_upstreams},
     failure::StoreError,
     http::{self, EnvelopeView, Records, SubmitError, unix_ms},
     upstream::HttpUpstream,
@@ -260,7 +265,8 @@ where
                 .unwrap_or_else(PoisonError::into_inner)
                 .remove(&produced.id);
             if let Some(answer) = answered {
-                let _ = hosted.step(&[Arrival::polled(answer, command::SENDER)]);
+                let effect = produced.envelope_type.as_str();
+                let _ = hosted.step(&[Arrival::answered(answer, effect)]);
             }
         });
     }
@@ -374,13 +380,9 @@ where
     for polled in upstreams.iter() {
         let mut cursor = polled.cursor;
         if let Ok(envelopes) = polled.upstream.poll::<Value>(polled.cursor).await {
-            let name = polled.upstream.name();
             for envelope in envelopes {
                 cursor = cursor.max(envelope.produced_at);
-                arrivals.push(Arrival {
-                    envelope,
-                    upstream: name.clone(),
-                });
+                arrivals.push(Arrival::polled(envelope, polled.upstream.endpoint()));
             }
         }
         cursors.push(cursor);
@@ -429,16 +431,18 @@ where
 }
 
 /// Start the loom `parts` make on `listener`, which is already bound: keep
-/// its records in `store`, serve its routes over them, poll each of
-/// `upstreams` for what the loom consumes, and call `step` as the module
-/// says.
+/// its records in `store`, serve its routes over them, place what arrives as
+/// `bindings` say, poll each upstream they name for the types bound for it,
+/// and call `step` as the module says.
 ///
 /// This is the one way a loom is started, whatever its definition. The
 /// parts are a definition's, with whatever payloads and gate words its
 /// author gave them. Where the loom runs is filled in here: the manifest's
 /// `id` is the loom's name and the address, its `endpoint` the address, the
-/// loom's upstreams are `upstreams`, and the effects it can name are the
-/// ones `config` gives a leaf for, beside any the parts already declare.
+/// loom's upstreams are the ones `bindings` name, its bindings are
+/// `bindings` and what each leaf of `config` says of its answers, and the
+/// effects it can name are the ones `config` gives a leaf for, beside any
+/// the parts already declare.
 ///
 /// A store that already holds records is carried on with: what is due is
 /// stepped at once.
@@ -449,12 +453,14 @@ where
 /// # Errors
 ///
 /// An [`std::io::Error`] when the listener has no address, when the parts do
-/// not make a loom, each reason given, or when the store cannot be read.
+/// not make a loom, each reason given: a binding to a state the definition
+/// does not name as an entry state is one. Or when the store cannot be
+/// read.
 pub fn start<R, S>(
     listener: TcpListener,
     mut parts: LoomParts<R>,
     store: S,
-    upstreams: &[String],
+    bindings: &[Binding],
     config: HostConfig,
 ) -> Result<RunningLoom, std::io::Error>
 where
@@ -464,7 +470,9 @@ where
     let base_url = base_url(&listener)?;
     parts.manifest.id = format!("{}::{base_url}", parts.manifest.name);
     parts.manifest.endpoint = base_url;
-    parts.upstreams = upstreams.to_vec();
+    parts.upstreams = bound_upstreams(bindings);
+    parts.bindings = bindings.to_vec();
+    parts.bindings.extend(config.leaves.bindings());
     let effects = config.leaves.effects().map(str::to_string);
     parts.effects.extend(effects);
     let loom = Loom::new(parts).map_err(|errors| refused(&errors))?;
@@ -473,9 +481,12 @@ where
     let upstreams: Vec<Polled> = loom
         .upstreams()
         .iter()
-        .map(|endpoint| Polled {
-            upstream: HttpUpstream::new(endpoint.as_str(), manifest.consumes.iter().cloned()),
-            cursor: 0,
+        .map(|endpoint| {
+            let source = Source::Upstream(endpoint.clone());
+            Polled {
+                upstream: HttpUpstream::new(endpoint.as_str(), loom.bound_types(&source)),
+                cursor: 0,
+            }
         })
         .collect();
     let due = store
@@ -525,7 +536,7 @@ pub async fn start_at<R, S>(
     address: impl ToSocketAddrs,
     parts: LoomParts<R>,
     store: S,
-    upstreams: &[String],
+    bindings: &[Binding],
     config: HostConfig,
 ) -> Result<RunningLoom, std::io::Error>
 where
@@ -536,7 +547,7 @@ where
         TcpListener::bind(address).await?,
         parts,
         store,
-        upstreams,
+        bindings,
         config,
     )
 }

@@ -22,7 +22,8 @@ fn held(id: &str) -> Held<Value> {
 
 /// Nothing is kept in memory: a store opened again over the same database
 /// holds each record with its time of entry and its wake time, what was
-/// produced, what each envelope is about, and each upstream's cursor.
+/// produced, which record naming each envelope names, and each upstream's
+/// cursor.
 #[test]
 fn looms_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
     let sql = Sqlite::new()?;
@@ -40,7 +41,8 @@ fn looms_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
     assert_eq!(after.due(700)?, [held("a")]);
     assert_eq!(after.produced_of("note", 0)?, produced);
     let answer = envelope("a::answer", "answer", 2_000, &["a::note"]);
-    assert_eq!(after.about(&answer)?, Some(held("a")));
+    assert!(after.holds("a")?);
+    assert_eq!(after.named(&answer)?, Some(held("a")));
     assert_eq!(after.cursor("http://dev.test")?, 50);
     assert_eq!(after.cursor("http://other.test")?, 0);
     // `producedAt` goes on up from what the database holds.
@@ -80,14 +82,9 @@ fn looms_host_sqlite_store_that_cannot_write_keeps_the_record_as_it_was() -> Tes
     store.save(held("a"), Some(700))?;
     let mut moved = held("a");
     moved.entered_at = 900;
-    moved.placed.push(loom_engine::Delivery::of(&envelope(
-        "a::result",
-        "result",
-        800,
-        &["a"],
-    )));
+    moved.names = Some("b".to_string());
 
-    // What is about the record is written; the record's own row is not.
+    // Which record it names is written; the record's own row is not.
     sql.fail_after(1);
     let saved = store.save(moved, None);
     let appended = store.append(vec![envelope("a::note", "note", 1_000, &["a"])]);

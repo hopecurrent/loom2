@@ -101,23 +101,46 @@ runner's:
 {
   "loom": "runner",
   "port": 3002,
-  "upstreams": ["http://127.0.0.1:3000"],
+  "upstreams": {
+    "http://127.0.0.1:3000": { "lease": "queued" }
+  },
   "data": "runner.journal",
   "leaves": {
-    "work": { "command": "scripts/work", "limit": "10m" }
+    "work": {
+      "command": "scripts/work",
+      "limit": "10m",
+      "done": "reported",
+      "failed": "failed"
+    }
   }
 }
 ```
 
 `loom` is the definition: a built-in name, or the path of a definition
-written as JSON. `upstreams` are the looms it polls, `data` the file its
-records are kept in, and `leaves` binds each effect the definition names to
-the command that carries it out, with a time limit. `poll` says how often
-the upstreams are asked, `"1s"` when it is left out. A key the document
-does not know is an error. Every flag says one of these things too
-(`--loom`, `--port`, `--upstream`, `--data`, `--poll-ms`, `--run`), and a
-flag given beside `--host` stands over the document: `--port 4002` moves
-this runner and changes nothing else.
+written as JSON. `data` is the file its records are kept in, and `leaves`
+binds each effect the definition names to the command that carries it out,
+with a time limit. `poll` says how often the upstreams are asked, `"1s"`
+when it is left out. A key the document does not know is an error.
+
+A definition names its entry states, the states a record that arrives may
+be placed in, and names no other loom. The host document says where each
+record is placed: it binds each source and record type to one entry state.
+There are three sources. `upstreams` gives, for the address of each loom to
+poll, each record type to ask it for and that type's entry state: this
+runner asks the dev loom for `lease` records and places them in `queued`.
+`posted` does the same for what is sent with `POST /records`; the dev
+loom's document says `"posted": { "work-item": "queued" }`. A leaf is a
+source too: `done` and `failed` are the entry states of what its command
+answers. There is no default. A record from a source and of a type the
+document binds to nothing is refused, with the reason, and a binding to a
+state the definition does not name as an entry state stops the host
+starting. So the same definition runs anywhere: move a loom and only the
+addresses in the host documents change.
+
+Some flags say one of these things too (`--loom`, `--port`, `--data`,
+`--poll-ms`, `--run`), and a flag given beside `--host` stands over the
+document: `--port 4002` moves this runner and changes nothing else. No
+flag binds a source to an entry state: that is said in a host document.
 
 Then post a work item to the dev loom:
 
@@ -138,15 +161,21 @@ curl -X POST http://localhost:3000/records -H 'content-type: application/json' -
 
 `curl http://localhost:3000/records/work-item` shows where it stands, and
 `curl http://localhost:3000/records/candidate` shows the commit once the
-work has passed the gate. Each loom keeps its records in a `.journal` file
+work has passed the gate. What the runner sends back is a record of its
+own on the dev loom, at `/records/work-result`, and so is the ci loom's
+answer, at `/records/admission`: the work item hears of each, and nothing
+is copied onto it. Each loom keeps its records in a `.journal` file
 in this directory, so stopping one loses nothing; delete the three files
 to start again from nothing.
 
 The `work` leaf tells the runner's host which command does the work.
 [`scripts/work`](scripts/work) clones the repository, starts the
 branch `work/<id>` from `base`, runs `LOOM_AGENT` in the checkout, commits
-what it changed, runs each red test, and pushes the branch. It needs `git`
-and `jq`, and the repository must be one you can push to.
+what it changed, runs each red test, and pushes the branch. What it prints
+is the whole result: the branch, the commit, the tests that are green, the
+files that changed, and the work item's ID, repository, red tests and
+allowed paths said again. It needs `git` and `jq`, and the repository must
+be one you can push to.
 
 The agent is whatever command you set `LOOM_AGENT` to. It is run with
 `sh -c` in the checkout, with the brief's text on stdin and its path in
@@ -163,14 +192,14 @@ limit has thirty minutes.
 
 The three looms above are built in, and each is also written out as one
 JSON document under [`examples/definitions/`](examples/definitions): its
-states, each with its ways out in order, where a record enters, what it
+states, each with its ways out in order, its entry states, what it
 consumes, and what it produces. This is the ci loom, whole:
 
 ```json
 {
   "loom": "ci",
   "gate": "merge, type, and lint checks green",
-  "enters_at": "queued",
+  "entries": ["queued"],
   "states": {
     "queued": [{ "go": "testing" }],
     "testing": [

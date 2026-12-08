@@ -259,7 +259,9 @@ fn looms_store_gate_error_writes_nothing() -> TestResult {
         from: "*".to_string(),
         event: "*".to_string(),
         guard: Some(Box::new(
-            |_view: &EnvelopeView, _params: &(), _at: Times| Some("tests still red".to_string()),
+            |_view: &EnvelopeView, _input: Option<&Envelope>, _params: &(), _at: Times| {
+                Some("tests still red".to_string())
+            },
         )),
         to: Some("stored".to_string()),
         effects: Vec::new(),

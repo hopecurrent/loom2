@@ -24,7 +24,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
-use crate::construct::LoomParts;
+use crate::construct::{Binding, LoomParts};
 use crate::define::Definition;
 use crate::journal::Journal;
 use crate::weave::{self, HostConfig, RunningLoom};
@@ -42,10 +42,14 @@ pub const BUILT_IN: [&str; 3] = ["dev", "ci", "runner"];
 /// each claim and a `candidate` envelope for work that passes its gate. How
 /// long a lease lasts is the definition's to say, not the host's.
 ///
+/// Its records are JSON: a work item, a work-result, an admission and a
+/// rejection are each held as a record of their own, and no one Rust type
+/// is all four.
+///
 /// # Errors
 ///
 /// An [`io::Error`] giving each reason the definition is not a loom.
-pub fn dev_parts() -> io::Result<LoomParts<dev::WorkItem>> {
+pub fn dev_parts() -> io::Result<LoomParts<Value>> {
     dev_parts_with(dev::LEASE)
 }
 
@@ -56,7 +60,7 @@ pub fn dev_parts() -> io::Result<LoomParts<dev::WorkItem>> {
 /// # Errors
 ///
 /// As [`dev_parts`].
-pub fn dev_parts_with(lease: Duration) -> io::Result<LoomParts<dev::WorkItem>> {
+pub fn dev_parts_with(lease: Duration) -> io::Result<LoomParts<Value>> {
     dev::definition(lease)
         .parts()
         .map_err(|errors| weave::refused(&errors))
@@ -66,14 +70,14 @@ pub fn dev_parts_with(lease: Duration) -> io::Result<LoomParts<dev::WorkItem>> {
 /// ([`runner::PATIENCE`] for the built-in loom).
 ///
 /// It consumes the dev loom's `lease` envelopes and produces a `work-result`
-/// for each lease whose work finished. The parts declare no effect: the host
+/// for each answer of the work command that finished. Its records are JSON. The parts declare no effect: the host
 /// that is given a command for [`runner::WORK`] declares it, and a host
 /// that is given none does not start this loom.
 ///
 /// # Errors
 ///
 /// An [`io::Error`] giving each reason the definition is not a loom.
-pub fn runner_parts(patience: Duration) -> io::Result<LoomParts<runner::LeasedWork>> {
+pub fn runner_parts(patience: Duration) -> io::Result<LoomParts<Value>> {
     runner::definition(patience)
         .parts()
         .map_err(|errors| weave::refused(&errors))
@@ -102,15 +106,15 @@ fn kept<R>(
     listener: TcpListener,
     parts: LoomParts<R>,
     journal: Option<&Path>,
-    upstreams: &[String],
+    bindings: &[Binding],
     config: HostConfig,
 ) -> io::Result<RunningLoom>
 where
     R: Stateful + Clone + Serialize + DeserializeOwned + Send + Sync + 'static,
 {
     match journal {
-        Some(path) => weave::start(listener, parts, Journal::open(path)?, upstreams, config),
-        None => weave::start(listener, parts, MemoryStore::new(), upstreams, config),
+        Some(path) => weave::start(listener, parts, Journal::open(path)?, bindings, config),
+        None => weave::start(listener, parts, MemoryStore::new(), bindings, config),
     }
 }
 
@@ -139,7 +143,8 @@ pub fn parts_of(definition: Definition) -> io::Result<LoomParts<Value>> {
 }
 
 /// Start the definition `name` names on `listener`, which is already bound,
-/// polling every loom in `upstreams`.
+/// placing what arrives as `bindings` say and polling every upstream they
+/// name.
 ///
 /// `name` is one of [`BUILT_IN`], or the path of a definition's JSON
 /// document, which is read and served with JSON records ([`parts_of`]). A
@@ -158,15 +163,15 @@ pub fn start_on(
     name: &str,
     listener: TcpListener,
     journal: Option<&Path>,
-    upstreams: &[String],
+    bindings: &[Binding],
     config: HostConfig,
 ) -> io::Result<RunningLoom> {
     match name {
-        "dev" => kept(listener, dev_parts()?, journal, upstreams, config),
-        "ci" => kept(listener, ci_parts()?, journal, upstreams, config),
+        "dev" => kept(listener, dev_parts()?, journal, bindings, config),
+        "ci" => kept(listener, ci_parts()?, journal, bindings, config),
         "runner" => {
             let parts = runner_parts(runner::PATIENCE)?;
-            kept(listener, parts, journal, upstreams, config)
+            kept(listener, parts, journal, bindings, config)
         }
         path => {
             let definition = read_definition(Path::new(path)).map_err(|error| {
@@ -174,7 +179,7 @@ pub fn start_on(
                     "no built-in loom is called {path:?}: there are {BUILT_IN:?}. As a file: {error}"
                 ))
             })?;
-            kept(listener, parts_of(definition)?, journal, upstreams, config)
+            kept(listener, parts_of(definition)?, journal, bindings, config)
         }
     }
 }
@@ -189,14 +194,14 @@ pub async fn start_at(
     name: &str,
     address: impl ToSocketAddrs,
     journal: Option<&Path>,
-    upstreams: &[String],
+    bindings: &[Binding],
     config: HostConfig,
 ) -> io::Result<RunningLoom> {
     start_on(
         name,
         TcpListener::bind(address).await?,
         journal,
-        upstreams,
+        bindings,
         config,
     )
 }

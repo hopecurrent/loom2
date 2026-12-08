@@ -6,27 +6,41 @@
 //! like any other, and nothing in the dev loom knows it is this one.
 //!
 //! The loom does none of the work itself. Leaving `queued` names one effect,
-//! [`WORK`], and its host carries that out by running the command it was
-//! given for it (`--run work=<command>`). Which command, and so which agent
-//! and which model, is the host's configuration: no row here names one.
+//! [`WORK`], and its host carries that out by running the command of the
+//! leaf it was given for it. Which command, and so which agent and which
+//! model, is the host's configuration: no row here names one.
 //!
-//! What the command answers arrives from the host (`LOOM-entry`): `work-done`
-//! places the lease in `reported`, with what the command reported merged
-//! over it, and `work-failed` places it in `failed`. A report is this loom's
-//! to check: the lease is `finished`, which produces the `work-result`, only
-//! when every red test it was handed is reported green.
+//! The loom holds two kinds of record, each with its own way through
+//! (decision 0014). Nothing is copied from one to the other.
 //!
-//! A lease that is `failed` or `abandoned` produces nothing. The dev loom
-//! hears nothing, its lease runs out, and the work is claimed again, which
-//! arrives here as the same lease once more and is placed in `queued`.
+//! - **A lease** is worked on at once (`queued -> working`), and then
+//!   listens: what the command answered names it, and it is `answered`. A
+//!   command that never answers does not hold it for ever: it is
+//!   `abandoned` after the loom's patience.
+//! - **What the command answered** arrives from the leaf (`LOOM-entry`),
+//!   and the host places it where the leaf says: its `done` is `reported`
+//!   and its `failed` is `failed`. A `work-done` in `reported` checks
+//!   itself, on its own fields: it is `finished`, which produces the
+//!   `work-result`, only when every red test it names is reported green,
+//!   and `unfinished` otherwise. A `work-failed` in `failed` stays there:
+//!   it is the record of what arrived.
+//!
+//! So a work command reports the whole of its result: beside the branch it
+//! pushed and the tests it saw green, it says again the `id`, `repository`,
+//! `red_tests` and `allowed_paths` it was handed. The dev loom checks the
+//! result on what it says, and the ci loom checks the commit for itself
+//! (decision 0010).
+//!
+//! A lease that is `abandoned`, and an answer that is `failed` or
+//! `unfinished`, produce nothing. The dev loom hears nothing and its lease
+//! runs out.
 
 use std::time::Duration;
 
-use loom_core::{Expr, Stateful};
-use serde::{Deserialize, Serialize};
+use loom_core::Expr;
 
 use crate::construct::Loom;
-use crate::define::{Carries, Definition, minutes};
+use crate::define::{Carries, Definition, arrived, minutes};
 
 /// The effect that does the work. The host is told the command for it.
 pub const WORK: &str = "work";
@@ -35,66 +49,9 @@ pub const WORK: &str = "work";
 /// [`definition`] is told otherwise.
 pub const PATIENCE: Duration = minutes(30);
 
-/// A lease as the runner holds it: the work handed out, and what the work
-/// command reported back.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LeasedWork {
-    /// The ID of the work item leased.
-    pub id: String,
-    /// Current DFA state: queued, working, reported, finished, failed, or
-    /// abandoned.
-    pub state: String,
-    /// The repository the work is done in.
-    #[serde(default)]
-    pub repository: Option<String>,
-    /// The commit the work starts from.
-    #[serde(default)]
-    pub base: Option<String>,
-    /// Where in the repository the brief for the work is.
-    #[serde(default)]
-    pub brief_path: Option<String>,
-    /// Path prefixes the work may modify.
-    #[serde(default)]
-    pub allowed_paths: Vec<String>,
-    /// Tests that must go from red to green: each is a command, run in the
-    /// repository.
-    #[serde(default)]
-    pub red_tests: Vec<String>,
-    /// When the dev loom's lease runs out, in Unix milliseconds.
-    #[serde(default)]
-    pub lease_expiry: u64,
-    /// The branch the work was pushed to, once reported.
-    #[serde(default)]
-    pub branch: Option<String>,
-    /// The commit at the head of that branch.
-    #[serde(default)]
-    pub head: Option<String>,
-    /// The commit the red tests were run on top of.
-    #[serde(default)]
-    pub tested_on: Option<String>,
-    /// The files the work changed.
-    #[serde(default)]
-    pub changed_files: Vec<String>,
-    /// The red tests that passed after the work.
-    #[serde(default)]
-    pub green_tests: Vec<String>,
-    /// Why the work command failed, when it did.
-    #[serde(default)]
-    pub failure_reason: Option<String>,
-}
-
-impl Stateful for LeasedWork {
-    fn state(&self) -> &str {
-        &self.state
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        self.state = new_state;
-    }
-}
-
-/// **`LOOM-guard`.** The runner's gate: every red test the lease names is
-/// reported green. The error names the ones that are not.
+/// **`LOOM-guard`.** The runner's gate, which a `work-done` passes on its
+/// own fields: every red test it names is reported green. The error names
+/// the ones that are not.
 pub fn tests_are_green() -> Expr {
     Expr::subset(
         Expr::field("red_tests"),
@@ -107,39 +64,48 @@ pub fn tests_are_green() -> Expr {
 /// its diagram is drawn.
 ///
 /// A `queued` lease is worked on at once: the way out names the effect
-/// [`WORK`], and the loom then waits in `working`. Its only way out of there
-/// by the table is having waited `patience` ([`PATIENCE`], unless a test
-/// wants less), so a command that never answers does not hold a lease for
-/// ever. `finished`, `failed` and `abandoned` have no way out: a lease is
-/// parked there until the dev loom hands the work out again.
+/// [`WORK`], and the lease then waits in `working`. There it listens for
+/// what the command answered, `work-done` or `work-failed`, and is
+/// `answered` by either; with neither it is `abandoned` once it has waited
+/// `patience` ([`PATIENCE`], unless a test wants less). `answered` and
+/// `abandoned` have no way out.
+///
+/// A `reported` answer is `finished` when its red tests are green and
+/// `unfinished` when they are not. `failed` has no way out: a `work-failed`
+/// is held where it is placed.
+///
+/// **`LOOM-entry`.** It names three entry states, `queued`, `reported` and
+/// `failed`, and no upstream: its host binds an upstream's `lease` to the
+/// first and the leaf's two answers to the others.
 ///
 /// It consumes the dev loom's `lease` and, from its own host, what the work
-/// command answered. It produces a `work-result` for each lease that
-/// finishes.
-///
-/// A `work-result` carries what the work command reported, and nothing the
-/// dev loom decides for itself: the dev loom merges what arrives over its
-/// work item, so a result that carried the lease's `red_tests` or
-/// `allowed_paths` back would be a runner rewriting the gate it is checked
-/// by. The `work` effect carries the lease as the runner holds it.
+/// command answered. It produces a `work-result` for each answer that
+/// finishes, made of the answer's own fields. The `work` effect carries the
+/// lease as the runner holds it.
 #[rustfmt::skip]
 pub fn definition(patience: Duration) -> Definition {
     let reported = Carries::fields([
-        "branch", "head", "tested_on", "green_tests", "changed_files",
+        "id", "repository", "branch", "head", "tested_on",
+        "green_tests", "changed_files", "red_tests", "allowed_paths",
     ]);
 
     Loom::define("runner")
         .gate("red tests reported green")
-        .enters_at("queued")
+        .entry("queued")
+        .entry("reported")
+        .entry("failed")
+        // The lease.
         .state("queued")
             .go("working").effects([WORK])
         .state("working")
+            .when(arrived("work-done")).go("answered")
+            .when(arrived("work-failed")).go("answered")
             .after(patience).go("abandoned")
+        // What the command answered, a record of its own.
         .state("reported")
             .when(tests_are_green()).go("finished")
-            .otherwise().go("failed")
-        .enters_as("host", "work-done", "reported")
-        .enters_as("host", "work-failed", "failed")
+            .otherwise().go("unfinished")
+        .state("failed")
         .consumes("lease")
         .consumes("work-done")
         .consumes("work-failed")
@@ -148,38 +114,36 @@ pub fn definition(patience: Duration) -> Definition {
 
 #[cfg(test)]
 mod tests {
-    use loom_core::{Times, Transition, WayOut, way_out};
+    use loom_core::{Envelope, Times, Transition, WayOut, way_out};
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::construct::{ConstructionError, LoomParts};
 
-    fn parts(patience: Duration) -> Result<LoomParts<LeasedWork>, String> {
+    fn parts(patience: Duration) -> Result<LoomParts<Value>, String> {
         definition(patience)
             .parts()
             .map_err(|errors| format!("{errors:?}"))
     }
 
-    fn table() -> Result<Vec<Transition<LeasedWork>>, String> {
+    fn table() -> Result<Vec<Transition<Value>>, String> {
         Ok(parts(PATIENCE)?.table)
     }
 
-    fn lease_in(state: &str, red: &[&str], green: &[&str]) -> LeasedWork {
-        let named = |tests: &[&str]| tests.iter().map(|test| (*test).to_string()).collect();
-        LeasedWork {
-            id: "wi-1".to_string(),
-            state: state.to_string(),
-            repository: None,
-            base: None,
-            brief_path: None,
-            allowed_paths: Vec::new(),
-            red_tests: named(red),
-            lease_expiry: 0,
-            branch: None,
-            head: None,
-            tested_on: None,
-            changed_files: Vec::new(),
-            green_tests: named(green),
-            failure_reason: None,
+    fn record_in(state: &str, red: &[&str], green: &[&str]) -> Value {
+        json!({ "id": "wi-1", "state": state, "red_tests": red, "green_tests": green })
+    }
+
+    /// A record of `record_type` arriving from the host, as an input.
+    fn arriving(record_type: &str) -> Envelope {
+        Envelope {
+            id: "wi-1::lease::work::result".to_string(),
+            envelope_type: record_type.to_string(),
+            schema_version: 1,
+            produced_by: "host".to_string(),
+            produced_at: 1,
+            depends_on: vec!["wi-1::lease::work".to_string()],
+            record: json!({}),
         }
     }
 
@@ -196,7 +160,7 @@ mod tests {
     /// the effect.
     #[test]
     fn looms_construct_runner_is_a_loom_when_its_effect_has_an_adapter() -> Result<(), String> {
-        let located = |mut parts: LoomParts<LeasedWork>| {
+        let located = |mut parts: LoomParts<Value>| {
             parts.manifest.endpoint = "http://runner.test".to_string();
             parts
         };
@@ -229,7 +193,7 @@ mod tests {
     #[test]
     fn looms_ladder_runner_queued_lease_is_worked_on_by_the_effect() -> Result<(), String> {
         assert_eq!(
-            way_out(&table()?, &lease_in("queued", &[], &[]), &(), 0),
+            way_out(&table()?, &record_in("queued", &[], &[]), None, &(), 0),
             moved("queued", "working", &[WORK])
         );
         Ok(())
@@ -240,53 +204,85 @@ mod tests {
     #[test]
     fn looms_timeout_runner_working_lease_is_abandoned_after_its_patience() -> Result<(), String> {
         let table = parts(Duration::from_millis(20))?.table;
-        let lease = lease_in("working", &[], &[]);
+        let lease = record_in("working", &[], &[]);
         let after = |waited: u64| Times::at(1_000 + waited).entered(1_000);
 
-        assert_eq!(way_out(&table, &lease, &(), after(19)), WayOut::Stays);
+        assert_eq!(way_out(&table, &lease, None, &(), after(19)), WayOut::Stays);
         assert_eq!(
-            way_out(&table, &lease, &(), after(20)),
+            way_out(&table, &lease, None, &(), after(20)),
             moved("working", "abandoned", &[])
         );
         Ok(())
     }
 
-    /// **`LOOM-guard`.** A reported lease is finished when every red test is
-    /// reported green, and failed when one is not.
+    /// **`LOOM-input`.** A lease being worked on is answered by what the
+    /// command answered, done or failed, and by no other record. A queued
+    /// lease does not listen: it is worked on.
     #[test]
-    fn looms_guard_runner_reported_lease_is_finished_only_with_its_tests_green()
+    fn looms_input_runner_working_lease_listens_for_the_commands_answer() -> Result<(), String> {
+        let table = table()?;
+        let lease = record_in("working", &["a"], &[]);
+
+        for answer in ["work-done", "work-failed"] {
+            assert_eq!(
+                way_out(&table, &lease, Some(&arriving(answer)), &(), 0),
+                moved("working", "answered", &[]),
+                "{answer}"
+            );
+        }
+        assert_eq!(
+            way_out(&table, &lease, Some(&arriving("lease")), &(), 0),
+            WayOut::Stays
+        );
+        Ok(())
+    }
+
+    /// **`LOOM-guard`.** A reported answer is finished when every red test
+    /// it names is reported green, and unfinished when one is not.
+    #[test]
+    fn looms_guard_runner_reported_answer_is_finished_only_with_its_tests_green()
     -> Result<(), String> {
         let table = table()?;
 
         for (red, green) in [(vec![], vec![]), (vec!["a", "b"], vec!["b", "a", "c"])] {
             assert_eq!(
-                way_out(&table, &lease_in("reported", &red, &green), &(), 0),
+                way_out(&table, &record_in("reported", &red, &green), None, &(), 0),
                 moved("reported", "finished", &[])
             );
         }
         assert_eq!(
-            way_out(&table, &lease_in("reported", &["a", "b"], &["a"]), &(), 0),
-            moved("reported", "failed", &[])
+            way_out(
+                &table,
+                &record_in("reported", &["a", "b"], &["a"]),
+                None,
+                &(),
+                0
+            ),
+            moved("reported", "unfinished", &[])
         );
         Ok(())
     }
 
-    /// **`LOOM-ladder`.** `finished`, `failed` and `abandoned` have no way
-    /// out.
+    /// **`LOOM-ladder`.** The ends have no way out, by the clock or by an
+    /// answer that arrives late.
     #[test]
     fn looms_ladder_runner_ends_have_no_way_out() -> Result<(), String> {
         let table = table()?;
-        for state in ["finished", "failed", "abandoned"] {
-            assert_eq!(
-                way_out(
-                    &table,
-                    &lease_in(state, &[], &[]),
-                    &(),
-                    Times::at(u64::MAX).entered(0)
-                ),
-                WayOut::Stays,
-                "state {state}"
-            );
+        let late = arriving("work-done");
+        for state in ["answered", "abandoned", "finished", "unfinished", "failed"] {
+            for input in [None, Some(&late)] {
+                assert_eq!(
+                    way_out(
+                        &table,
+                        &record_in(state, &[], &[]),
+                        input,
+                        &(),
+                        Times::at(u64::MAX).entered(0)
+                    ),
+                    WayOut::Stays,
+                    "state {state}"
+                );
+            }
         }
         Ok(())
     }

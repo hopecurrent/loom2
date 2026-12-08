@@ -1,7 +1,7 @@
 //! The table's two readers: `walk()` scans it for one (record, event) pair,
 //! and `way_out()` tries a record's transitions without being told an event.
 
-use crate::types::{Stateful, Times, Transition, WalkResult, WayOut};
+use crate::types::{Envelope, Stateful, Times, Transition, WalkResult, WayOut};
 
 /// Walk the DFA table for one (record, event, params) triple at the times
 /// `at`: the time now and the time the record entered its state. A bare time
@@ -11,7 +11,8 @@ use crate::types::{Stateful, Times, Transition, WalkResult, WayOut};
 /// matches the record's state and whose `event` (or `"*"`)
 /// matches the event wins. That row's guard decides the outcome: no guard or
 /// `None` passes, `Some(reason)` errors. The guard is handed `at`; `walk()`
-/// reads no clock of its own. A row with no target state errors.
+/// reads no clock of its own. It is handed no input: a named event is not a
+/// record arriving. A row with no target state errors.
 /// If no row matches, the result is an error with a descriptive reason.
 pub fn walk<R: Stateful, P>(
     table: &[Transition<R, P>],
@@ -30,7 +31,7 @@ pub fn walk<R: Stateful, P>(
         }
 
         if let Some(guard) = &row.guard
-            && let Some(reason) = guard(record, params, at)
+            && let Some(reason) = guard(record, None, params, at)
         {
             return WalkResult::Error { reason };
         }
@@ -63,6 +64,9 @@ pub fn walk<R: Stateful, P>(
 /// the time now and the time the record entered its state, both in Unix
 /// milliseconds. A bare time is a record that has only just entered.
 ///
+/// **`LOOM-input`.** `input` is the record that arrived for this one try,
+/// when one did: each guard is handed it, and nothing of it is kept.
+///
 /// The rows whose `from` is exactly the record's state are a ladder: they
 /// are tried in the order the table writes them, and the first that is open
 /// is taken. A row with no guard is open.
@@ -83,6 +87,7 @@ pub fn walk<R: Stateful, P>(
 pub fn way_out<R: Stateful, P>(
     table: &[Transition<R, P>],
     record: &R,
+    input: Option<&Envelope>,
     params: &P,
     at: impl Into<Times>,
 ) -> WayOut {
@@ -97,7 +102,7 @@ pub fn way_out<R: Stateful, P>(
         let open = row
             .guard
             .as_ref()
-            .is_none_or(|guard| guard(record, params, at).is_none());
+            .is_none_or(|guard| guard(record, input, params, at).is_none());
         if open {
             return WayOut::Open {
                 event: row.event.clone(),
@@ -133,11 +138,21 @@ mod tests {
         }
     }
 
-    fn always_pass<R: Stateful>(_r: &R, _p: &(), _at: Times) -> Option<String> {
+    fn always_pass<R: Stateful>(
+        _r: &R,
+        _input: Option<&Envelope>,
+        _p: &(),
+        _at: Times,
+    ) -> Option<String> {
         None
     }
 
-    fn always_error<R: Stateful>(_r: &R, _p: &(), _at: Times) -> Option<String> {
+    fn always_error<R: Stateful>(
+        _r: &R,
+        _input: Option<&Envelope>,
+        _p: &(),
+        _at: Times,
+    ) -> Option<String> {
         Some("nope".to_string())
     }
 
@@ -240,7 +255,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // **`LOOM-guard`.** A guard is pure fn(&R, &P, Times) -> Option<String>.
+    // **`LOOM-guard`.** A guard is pure fn(&R, input, &P, Times) -> Option<String>.
     // None passes, Some(reason) errors.
     // -----------------------------------------------------------------------
 

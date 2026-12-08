@@ -28,7 +28,8 @@ Three documents, three jobs, and they do not overlap:
   Never `--workspace` for a one-crate edit.
 - `cargo llvm-cov --workspace --summary-only` — the per-file table.
 - `cargo run --bin loom -- --loom dev --port 3000` — one loom, on the wire.
-  `--upstream <url>` names a loom to poll, `--poll-ms` how often, and
+  `--host <file>` names a host document, which binds each source and record
+  type to an entry state; `--poll-ms` says how often upstreams are polled, and
   `--data <file>` keeps the records across a restart.
 
 ## Rules of this repo

@@ -4,6 +4,10 @@
 //! definition is data. An expression reads the record as JSON, so it needs no
 //! Rust type for the record, and it reads no clock: the time now and the time
 //! the record entered its state are handed to it, as [`Times`].
+//!
+//! Decision 0014: an expression may also ask about the input, the record
+//! that arrived for this one step, when there is one. It reads the input and
+//! never writes it.
 
 use std::cmp::Ordering;
 
@@ -12,7 +16,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Number, Value};
 
-use crate::types::{Guard, Times};
+use crate::types::{Envelope, Guard, Times};
 
 /// How a [`Expr::Compare`] compares its two sides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,12 +67,12 @@ impl Op {
     }
 }
 
-/// **`LOOM-guard`.** An expression over a record, the time now and the time
-/// the record entered its state.
+/// **`LOOM-guard`.** An expression over a record, the input if there is one,
+/// the time now and the time the record entered its state.
 ///
-/// Four blocks give a value: [`Expr::Field`], [`Expr::Literal`],
-/// [`Expr::Now`] and [`Expr::SinceEntered`]. The rest answer pass or an error
-/// message, as a guard does.
+/// Five blocks give a value: [`Expr::Field`], [`Expr::Input`],
+/// [`Expr::Literal`], [`Expr::Now`] and [`Expr::SinceEntered`]. The rest
+/// answer pass or an error message, as a guard does.
 /// Evaluation is pure and never panics: a missing field or a value of the
 /// wrong type is an error message.
 ///
@@ -78,6 +82,8 @@ impl Op {
 /// | block | JSON |
 /// |---|---|
 /// | [`Expr::Field`] | `{"field": "red_tests"}` |
+/// | [`Expr::Input`] | `{"input": "green_tests"}` |
+/// | [`Expr::Arrived`] | `{"arrived": "work-result"}` |
 /// | [`Expr::Literal`] | `{"value": 3}` |
 /// | [`Expr::Now`] | `"now"` |
 /// | [`Expr::SinceEntered`] | `"since_entered"` |
@@ -93,6 +99,13 @@ impl Op {
 pub enum Expr {
     /// The record's field of this name.
     Field(String),
+    /// **`LOOM-input`.** The input's field of this name: a field of the
+    /// record that arrived, read and never written. With no input there is
+    /// nothing to read, which is an error message.
+    Input(String),
+    /// **`LOOM-input`.** Passes when a record of this type arrived: the
+    /// input is one. With no input it does not pass.
+    Arrived(String),
     /// A fixed value.
     Literal(Value),
     /// The time now, in Unix milliseconds.
@@ -155,6 +168,16 @@ impl Expr {
         Self::Field(name.into())
     }
 
+    /// The input's field named `name`.
+    pub fn input(name: impl Into<String>) -> Self {
+        Self::Input(name.into())
+    }
+
+    /// A record of type `record_type` arrived.
+    pub fn arrived(record_type: impl Into<String>) -> Self {
+        Self::Arrived(record_type.into())
+    }
+
     /// The fixed value `value`.
     pub fn literal(value: impl Into<Value>) -> Self {
         Self::Literal(value.into())
@@ -197,8 +220,27 @@ impl Expr {
     /// `at`: the time now and the time the record entered its state. A bare
     /// time in Unix milliseconds is a record that has only just entered.
     /// `None` is pass; `Some(message)` is the error.
+    ///
+    /// There is no input: nothing arrived. [`Expr::check_with`] is handed
+    /// one.
     pub fn check(&self, record: &Value, at: impl Into<Times>) -> Option<String> {
-        flatten(self.verdict(record, at.into()))
+        self.check_with(record, None, at)
+    }
+
+    /// **`LOOM-input`.** Evaluate as [`Expr::check`] does, with `input` the
+    /// record that arrived for this one step, when one did.
+    pub fn check_with(
+        &self,
+        record: &Value,
+        input: Option<&Envelope>,
+        at: impl Into<Times>,
+    ) -> Option<String> {
+        let seen = Seen {
+            record,
+            input,
+            at: at.into(),
+        };
+        flatten(self.verdict(seen))
     }
 
     /// Whether the expression passes for `record` at the times `at`: the
@@ -206,36 +248,47 @@ impl Expr {
     /// not hold.
     pub fn holds<R: Serialize>(&self, record: &R, at: impl Into<Times>) -> bool {
         match serde_json::to_value(record) {
-            Ok(json) => matches!(self.verdict(&json, at.into()), Ok(None)),
+            Ok(json) => self.check(&json, at).is_none(),
             Err(_) => false,
         }
     }
 
     /// **`LOOM-guard`.** This expression as the guard of a transition whose
-    /// record is `R`. The guard is handed the times, so [`Expr::Now`] inside
-    /// one is that time now and [`Expr::SinceEntered`] is counted from that
-    /// time of entry.
+    /// record is `R`. The guard is handed the input and the times, so
+    /// [`Expr::Arrived`] inside one asks about that input, [`Expr::Now`] is
+    /// that time now and [`Expr::SinceEntered`] is counted from that time of
+    /// entry.
     pub fn into_guard<R: Serialize + 'static, P: 'static>(self) -> Guard<R, P> {
         Box::new(
-            move |record: &R, _params: &P, at: Times| match serde_json::to_value(record) {
-                Ok(json) => self.check(&json, at),
-                Err(error) => Some(format!("the record cannot be read as JSON: {error}")),
+            move |record: &R, input: Option<&Envelope>, _params: &P, at: Times| {
+                match serde_json::to_value(record) {
+                    Ok(json) => self.check_with(&json, input, at),
+                    Err(error) => Some(format!("the record cannot be read as JSON: {error}")),
+                }
             },
         )
     }
 
-    fn verdict(&self, record: &Value, at: Times) -> Verdict {
+    fn verdict(&self, seen: Seen<'_>) -> Verdict {
         match self {
-            Self::Field(_) | Self::Literal(_) | Self::Now | Self::SinceEntered => {
-                match self.value(record, at)? {
+            Self::Arrived(record_type) => Ok(match seen.input {
+                Some(input) if input.envelope_type == *record_type => None,
+                Some(input) => Some(format!(
+                    "a `{}` arrived, not a `{record_type}`",
+                    input.envelope_type
+                )),
+                None => Some(format!("no `{record_type}` arrived")),
+            }),
+            Self::Field(_) | Self::Input(_) | Self::Literal(_) | Self::Now | Self::SinceEntered => {
+                match self.value(seen)? {
                     Value::Bool(true) => Ok(None),
                     Value::Bool(false) => Ok(Some(format!("{} is false", self.describe()))),
                     other => Err(format!("{} is {other}, not true or false", self.describe())),
                 }
             }
             Self::Compare { op, left, right } => {
-                let left_value = left.value(record, at)?;
-                let right_value = right.value(record, at)?;
+                let left_value = left.value(seen)?;
+                let right_value = right.value(seen)?;
                 if compare(*op, &left_value, &right_value)? {
                     return Ok(None);
                 }
@@ -251,9 +304,9 @@ impl Expr {
                 of,
                 message,
             } => {
-                let of_value = of.value(record, at)?;
+                let of_value = of.value(seen)?;
                 let allowed = list(of, &of_value)?;
-                let members_value = members.value(record, at)?;
+                let members_value = members.value(seen)?;
                 let missing: Vec<String> = list(members, &members_value)?
                     .iter()
                     .filter(|member| !allowed.contains(member))
@@ -266,9 +319,9 @@ impl Expr {
                 prefixes,
                 message,
             } => {
-                let prefixes_value = prefixes.value(record, at)?;
+                let prefixes_value = prefixes.value(seen)?;
                 let allowed = strings(prefixes, &prefixes_value)?;
-                let members_value = members.value(record, at)?;
+                let members_value = members.value(seen)?;
                 let outside: Vec<String> = strings(members, &members_value)?
                     .into_iter()
                     .filter(|member| !allowed.iter().any(|prefix| member.starts_with(prefix)))
@@ -278,7 +331,7 @@ impl Expr {
             }
             Self::All(parts) => {
                 for part in parts {
-                    if let Some(message) = part.verdict(record, at)? {
+                    if let Some(message) = part.verdict(seen)? {
                         return Ok(Some(message));
                     }
                 }
@@ -287,29 +340,37 @@ impl Expr {
             Self::Any(parts) => {
                 let mut last = "no expression passed".to_string();
                 for part in parts {
-                    match part.verdict(record, at)? {
+                    match part.verdict(seen)? {
                         None => return Ok(None),
                         Some(message) => last = message,
                     }
                 }
                 Ok(Some(last))
             }
-            Self::Not(inner) => match inner.verdict(record, at)? {
+            Self::Not(inner) => match inner.verdict(seen)? {
                 None => Ok(Some("a condition holds that must not".to_string())),
                 Some(_) => Ok(None),
             },
         }
     }
 
-    fn value(&self, record: &Value, at: Times) -> Result<Value, String> {
+    fn value(&self, seen: Seen<'_>) -> Result<Value, String> {
         match self {
-            Self::Field(name) => record
+            Self::Field(name) => seen
+                .record
                 .get(name)
                 .cloned()
                 .ok_or_else(|| format!("the record has no field `{name}`")),
+            Self::Input(name) => seen
+                .input
+                .ok_or_else(|| format!("nothing arrived, so there is no input `{name}`"))?
+                .record
+                .get(name)
+                .cloned()
+                .ok_or_else(|| format!("the input has no field `{name}`")),
             Self::Literal(value) => Ok(value.clone()),
-            Self::Now => Ok(Value::from(at.now)),
-            Self::SinceEntered => Ok(Value::from(at.in_state())),
+            Self::Now => Ok(Value::from(seen.at.now)),
+            Self::SinceEntered => Ok(Value::from(seen.at.in_state())),
             _ => Err("a condition was used where a value is needed".to_string()),
         }
     }
@@ -317,6 +378,7 @@ impl Expr {
     fn describe(&self) -> String {
         match self {
             Self::Field(name) => format!("`{name}`"),
+            Self::Input(name) => format!("the input's `{name}`"),
             Self::Literal(value) => value.to_string(),
             Self::SinceEntered => "the time in this state".to_string(),
             // Only a block that gave a value is ever described, so the
@@ -326,9 +388,19 @@ impl Expr {
     }
 }
 
+/// What an expression is handed: the record, the input when a record
+/// arrived for this step, and the times.
+#[derive(Clone, Copy)]
+struct Seen<'a> {
+    record: &'a Value,
+    input: Option<&'a Envelope>,
+    at: Times,
+}
+
 /// The keys an expression written as a JSON object is known by.
-const KEYS: [&str; 13] = [
-    "field", "value", "eq", "ne", "lt", "le", "gt", "ge", "subset", "prefixed", "all", "any", "not",
+const KEYS: [&str; 15] = [
+    "field", "input", "arrived", "value", "eq", "ne", "lt", "le", "gt", "ge", "subset", "prefixed",
+    "all", "any", "not",
 ];
 
 /// Write the JSON object `{key: value}`.
@@ -362,6 +434,8 @@ impl Serialize for Expr {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
             Self::Field(name) => one(serializer, "field", name),
+            Self::Input(name) => one(serializer, "input", name),
+            Self::Arrived(record_type) => one(serializer, "arrived", record_type),
             Self::Literal(value) => one(serializer, "value", value),
             Self::Now => serializer.serialize_str("now"),
             Self::SinceEntered => serializer.serialize_str("since_entered"),
@@ -457,6 +531,14 @@ fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
         "field" => match inner {
             Value::String(name) => Ok(Expr::field(name.clone())),
             other => Err(format!("`field` is a field's name, not {other}")),
+        },
+        "input" => match inner {
+            Value::String(name) => Ok(Expr::input(name.clone())),
+            other => Err(format!("`input` is a field's name, not {other}")),
+        },
+        "arrived" => match inner {
+            Value::String(record_type) => Ok(Expr::arrived(record_type.clone())),
+            other => Err(format!("`arrived` is a record type, not {other}")),
         },
         "value" => Ok(Expr::Literal(inner.clone())),
         "subset" => Ok(Expr::subset(read(inner)?, read(part("of")?)?, message()?)),

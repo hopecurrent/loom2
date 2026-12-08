@@ -12,6 +12,7 @@ use std::error::Error;
 
 use loom_core::{Envelope, LoomManifest, Times, Transition};
 use loom_server::{
+    construct::Binding,
     domains::{self, dev::WorkItem},
     http::{self, EnvelopeView, RECORDS_PATH},
     weave::HostConfig,
@@ -49,7 +50,9 @@ fn gate_table() -> &'static [Transition<EnvelopeView, ()>] {
             from: "*".to_string(),
             event: "*".to_string(),
             guard: Some(Box::new(
-                |_view: &EnvelopeView, _params: &(), _at: Times| Some(GATE_MESSAGE.to_string()),
+                |_view: &EnvelopeView, _input: Option<&Envelope>, _params: &(), _at: Times| {
+                    Some(GATE_MESSAGE.to_string())
+                },
             )),
             to: Some("stored".to_string()),
             effects: Vec::new(),
@@ -139,7 +142,9 @@ async fn loom_walk_gate_error_answers_422_with_its_message_and_stores_nothing() 
 /// `/records/work-item?since=0` returns that same envelope with the same id.
 #[tokio::test]
 async fn loom_submit_poll_admits_a_queued_work_item_and_returns_it() -> TestResult {
-    let loom = domains::start_at("dev", ("127.0.0.1", 0), None, &[], HostConfig::default()).await?;
+    let posted = [Binding::posted("work-item", "queued")];
+    let config = HostConfig::default();
+    let loom = domains::start_at("dev", ("127.0.0.1", 0), None, &posted, config).await?;
     let client = reqwest::Client::new();
     let submitted = work_item_envelope("wi-admitted", "queued")?;
 

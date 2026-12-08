@@ -16,11 +16,12 @@ use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_engine::MemoryStore;
-use loom_server::command::Leaves;
+use loom_server::command::{Leaf, Leaves};
+use loom_server::construct::Binding;
 use loom_server::domains::{self, dev};
 use loom_server::http::RECORDS_PATH;
 use loom_server::weave::{self, HostConfig, RunningLoom};
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::net::TcpListener;
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -126,20 +127,32 @@ async fn start(lease: Duration, work: String) -> Result<Weave, Failure> {
         leaves: Leaves::none(),
     };
 
+    // **`LOOM-entry`.** No definition names another: each host is told the
+    // entry state of what is posted, of what each upstream hands over, and
+    // of what its leaf answers.
+    let to_dev = [
+        Binding::posted("work-item", "queued"),
+        Binding::posted("work-result", "returned"),
+        Binding::upstream(&runner_url, "work-result", "returned"),
+        Binding::upstream(&ci_url, "admission", "admitted"),
+        Binding::upstream(&ci_url, "rejection", "rejected"),
+    ];
     let dev = weave::start(
         dev_listener,
         domains::dev_parts_with(lease)?,
         MemoryStore::new(),
-        &[ci_url, runner_url],
+        &to_dev,
         polling(),
     )?;
-    let to_dev = [dev_url];
-    let ci = domains::start_on("ci", ci_listener, None, &to_dev, polling())?;
+    let to_ci = [Binding::upstream(&dev_url, "candidate", "queued")];
+    let ci = domains::start_on("ci", ci_listener, None, &to_ci, polling())?;
+    let leaf = Leaf::command(work).done("reported").failed("failed");
     let with_work = HostConfig {
         poll: POLL,
-        leaves: Leaves::none().with("work", work),
+        leaves: Leaves::none().bound("work", leaf),
     };
-    let runner = domains::start_on("runner", runner_listener, None, &to_dev, with_work)?;
+    let to_runner = [Binding::upstream(&dev_url, "lease", "queued")];
+    let runner = domains::start_on("runner", runner_listener, None, &to_runner, with_work)?;
     Ok(Weave { dev, ci, runner })
 }
 
@@ -218,10 +231,15 @@ fn in_state(envelopes: &[Envelope], state: &str) -> Option<Envelope> {
 /// the dev loom, and nothing else is done by hand. The dev loom leases it;
 /// the runner polls the lease and its host runs the work command, which
 /// clones the repository, runs the agent, commits, runs the red test and
-/// pushes; the runner checks the report and produces a `work-result`; the
-/// dev loom polls it and its gate makes the work item a `candidate` naming
-/// the commit; the ci loom admits it; the dev loom ends at `done`. The
-/// commit the candidate names is on the pushed branch, and holds the work.
+/// pushes; the runner holds the report as a record of its own, checks it and
+/// produces a `work-result`; the dev loom polls it, holds it, and its gate
+/// makes it the `candidate` naming the commit, while the work item it names
+/// is answered; the ci loom admits the candidate; the admission names the
+/// work item, which ends at `done`. The commit the candidate names is on
+/// the pushed branch, and holds the work.
+///
+/// **`LOOM-input`.** A second result for the same work, under a new ID,
+/// arrives after that and leaves the work item `done`.
 #[tokio::test]
 async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_commit()
 -> TestResult {
@@ -260,24 +278,77 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
     let answer = git(&repository, &["show", &format!("{head}:src/answer.txt")])?;
     assert_eq!(answer, "src/answer.txt must say: fixed");
 
-    // What the runner reported is what the dev loom's gate read.
-    assert_eq!(done.record["head"], head);
-    assert_eq!(done.record["tested_on"], base.as_str());
-    assert_eq!(done.record["green_tests"], json!(["sh check.sh"]));
-    assert_eq!(done.record["changed_files"], json!(["src/answer.txt"]));
+    // Nothing the runner reported was copied onto the work item.
+    assert_eq!(done.record.get("head"), None);
+    assert_eq!(done.record.get("green_tests"), None);
 
-    // The runner's result is about the lease, and so about the work item;
-    // it was placed by the dev loom because the runner is called `runner`.
+    // Each hop, by envelope ID. The runner's lease record produced the
+    // `work` effect; the command's answer names the effect, and so the
+    // lease record. The result the answer produced names the answer and
+    // the lease, and by the lease the dev loom finds its work item.
+    let leases = poll(&client, looms.runner.base_url(), "lease").await?;
+    assert_eq!(leases.len(), 1, "{leases:?}");
+    assert_eq!(leases[0].id, "wi-local::lease");
+    assert_eq!(leases[0].record["state"], "answered");
+    assert_eq!(leases[0].record.get("head"), None);
+    let answers = poll(&client, looms.runner.base_url(), "work-done").await?;
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    assert_eq!(answers[0].id, "wi-local::lease::work::result");
+    assert_eq!(answers[0].depends_on, ["wi-local::lease::work"]);
+    assert_eq!(answers[0].record["state"], "finished");
     let results = poll(&client, looms.runner.base_url(), "work-result").await?;
     assert_eq!(results.len(), 1, "{results:?}");
-    assert_eq!(results[0].depends_on, ["wi-local::lease"]);
+    assert_eq!(results[0].id, "wi-local::lease::work::result::work-result");
+    assert_eq!(
+        results[0].depends_on,
+        ["wi-local::lease::work::result", "wi-local::lease"]
+    );
     assert_eq!(results[0].produced_by, looms.runner.manifest().id);
     assert_eq!(looms.runner.manifest().name, "runner");
-    assert_eq!(results[0].record.get("red_tests"), None);
-    assert_eq!(results[0].record.get("allowed_paths"), None);
 
+    // What the runner reported is what the dev loom holds as the result,
+    // and what its gate read.
+    let held = poll(&client, looms.dev.base_url(), "work-result").await?;
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(held[0].id, results[0].id);
+    let result = &held[0].record;
+    assert_eq!(result["state"], "candidate");
+    assert_eq!(result["id"], "wi-local");
+    assert_eq!(result["head"], head);
+    assert_eq!(result["tested_on"], base.as_str());
+    assert_eq!(result["red_tests"], json!(["sh check.sh"]));
+    assert_eq!(result["allowed_paths"], json!(["src/"]));
+    assert_eq!(result["green_tests"], json!(["sh check.sh"]));
+    assert_eq!(result["changed_files"], json!(["src/answer.txt"]));
+
+    // The candidate names the result and the work item; the admission
+    // names the candidate, and so the work item.
+    assert_eq!(
+        candidates[0].depends_on,
+        [results[0].id.as_str(), "wi-local"]
+    );
     let admissions = poll(&client, looms.ci.base_url(), "admission").await?;
     assert_eq!(admissions.len(), 1, "{admissions:?}");
+    assert_eq!(admissions[0].depends_on, [candidates[0].id.as_str()]);
+    let held = poll(&client, looms.dev.base_url(), "admission").await?;
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(held[0].record["state"], "admitted");
+
+    // A reply that arrives late: the same result under a new ID. It is
+    // held, and the work item it names stays `done`.
+    let mut late = results[0].clone();
+    late.id = "wi-local::late-result".to_string();
+    post(&client, looms.dev.base_url(), &late).await?;
+    wait_for(&client, looms.dev.base_url(), "work-result", |held| {
+        (held.len() == 2).then_some(())
+    })
+    .await?;
+    for _ in 0..10 {
+        tokio::time::sleep(PAUSE).await;
+        let items = poll(&client, looms.dev.base_url(), "work-item").await?;
+        assert_eq!(items.len(), 1, "{items:?}");
+        assert_eq!(items[0].record["state"], "done");
+    }
     Ok(())
 }
 
@@ -287,10 +358,10 @@ fn expiry(leases: &[Envelope]) -> Option<u64> {
 }
 
 /// **`LOOM-timeout`.** Work that is not done is claimed again. No agent is
-/// configured, so the work command fails and says why; the runner places
-/// the lease in `failed` and produces nothing; the dev loom hears nothing,
-/// its lease runs out, and it leases the work item again. There is no
-/// `work-result` and no `candidate`.
+/// configured, so the work command fails and says why; the runner holds
+/// that answer in `failed`, its lease is `answered`, and it produces
+/// nothing; the dev loom hears nothing, its lease runs out, and it leases
+/// the work item again. There is no `work-result` and no `candidate`.
 #[tokio::test]
 async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again() -> TestResult {
     let scratch = Scratch::new("again")?;
@@ -307,12 +378,16 @@ async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again()
     .await?;
     let first = wait_for(&client, looms.dev.base_url(), "lease", expiry).await?;
 
-    let failed = wait_for(&client, looms.runner.base_url(), "lease", |leases| {
-        in_state(leases, "failed")
+    let failed = wait_for(&client, looms.runner.base_url(), "work-failed", |answers| {
+        in_state(answers, "failed")
     })
     .await?;
     let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
     assert!(reason.contains("LOOM_AGENT is not set"), "{reason}");
+    wait_for(&client, looms.runner.base_url(), "lease", |leases| {
+        in_state(leases, "answered")
+    })
+    .await?;
 
     // The same work item, leased again: a lease that ends later.
     let second = wait_for(&client, looms.dev.base_url(), "lease", |leases| {
@@ -332,8 +407,8 @@ async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again()
 
 /// **`LOOM-guard`.** A report is the runner's to check. The agent here
 /// changes a file and the red test stays red: the work command reports
-/// honestly, the runner's gate does not pass, and the lease is `failed`
-/// with no `work-result` sent.
+/// honestly, the runner's gate does not pass, and the report is
+/// `unfinished` with no `work-result` sent.
 #[tokio::test]
 async fn looms_guard_runner_sends_no_result_while_a_red_test_is_red() -> TestResult {
     let scratch = Scratch::new("red")?;
@@ -348,14 +423,18 @@ async fn looms_guard_runner_sends_no_result_while_a_red_test_is_red() -> TestRes
         &work_item("wi-red", &repository, &base),
     )
     .await?;
-    let failed = wait_for(&client, looms.runner.base_url(), "lease", |leases| {
-        in_state(leases, "failed")
+    let unfinished = wait_for(&client, looms.runner.base_url(), "work-done", |answers| {
+        in_state(answers, "unfinished")
     })
     .await?;
 
-    assert_eq!(failed.record["green_tests"], json!([]));
-    assert_eq!(failed.record["changed_files"], json!(["src/answer.txt"]));
-    assert_eq!(failed.record["failure_reason"], Value::Null);
+    assert_eq!(unfinished.record["green_tests"], json!([]));
+    assert_eq!(unfinished.record["red_tests"], json!(["sh check.sh"]));
+    assert_eq!(
+        unfinished.record["changed_files"],
+        json!(["src/answer.txt"])
+    );
+    assert_eq!(unfinished.record.get("failure_reason"), None);
     let results = poll(&client, looms.runner.base_url(), "work-result").await?;
     assert_eq!(results, []);
     Ok(())

@@ -11,7 +11,7 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use loom_core::Envelope;
-use loom_engine::{Delivery, Held, MemoryStore, Served};
+use loom_engine::{Held, MemoryStore, Served};
 use loom_server::journal::Journal;
 use loom_worker::store::SqlStore;
 use serde_json::{Value, json};
@@ -26,9 +26,9 @@ fn held(id: &str, record_type: &str, produced_at: u64, state: &str) -> Held<Valu
     let mut arrived = envelope(id, record_type, produced_at, &[]);
     arrived.record = json!({ "id": id, "state": state });
     Held {
-        placed: vec![Delivery::of(&arrived)],
         envelope: arrived,
         entered_at: produced_at,
+        names: None,
     }
 }
 
@@ -42,7 +42,8 @@ fn state(held: Option<Held<Value>>) -> Option<String> {
 
 /// An empty store holds nothing, is due nothing and wakes for nothing.
 fn empty_store_answers_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error> {
-    assert!(store.about(&envelope("a", "parcel", 1, &["b"]))?.is_none());
+    assert!(!store.holds("a")?);
+    assert!(store.named(&envelope("a", "parcel", 1, &["b"]))?.is_none());
     assert!(store.due(u64::MAX)?.is_empty());
     assert_eq!(store.next_wake()?, None);
     assert!(store.held_of("parcel", 0)?.is_empty());
@@ -50,21 +51,26 @@ fn empty_store_answers_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Err
     Ok(())
 }
 
-/// A record saved is the record an arrival with its ID is about, whole;
-/// saved again it takes the place of the one held, and keeps its place in
-/// the order records are served.
+/// **`LOOM-arrival`.** A record saved is held under its ID, whole; saved
+/// again it takes the place of the one held, and keeps its place in the
+/// order records are served.
 fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
     let first = held("a", "parcel", 10, "shelved");
     store.save(first.clone(), None)?;
     store.save(held("b", "parcel", 20, "shelved"), None)?;
 
-    assert_eq!(store.about(&envelope("a", "parcel", 99, &[]))?, Some(first));
+    assert!(store.holds("a")?);
+    assert!(store.holds("b")?);
+    assert!(!store.holds("c")?);
+    let naming_a = envelope("reply", "receipt", 99, &["a"]);
+    assert_eq!(store.named(&naming_a)?, Some(first));
 
     let mut moved = held("a", "parcel", 10, "sent");
     moved.entered_at = 500;
     store.save(moved.clone(), Some(700))?;
 
-    assert_eq!(store.about(&envelope("a", "parcel", 99, &[]))?, Some(moved));
+    assert!(store.holds("a")?);
+    assert_eq!(store.named(&naming_a)?, Some(moved));
     assert_eq!(ids(&store.held_of("parcel", 0)?), ["a", "b"]);
     Ok(())
 }
@@ -94,70 +100,80 @@ fn due_is_by_wake_time<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> 
     Ok(())
 }
 
-/// An arrival is about the record held under its own ID, else the first of
-/// its `dependsOn` that is a held record, an envelope placed on one, or an
-/// envelope one produced.
-fn about_follows_what_was_placed_and_produced<S: Served<Value>>(
+/// **`LOOM-input`.** An arrival names the first of its `dependsOn` that is
+/// a held record or an envelope one produced. A held record that itself
+/// names one is a reply: naming it, or what it produced, names the record
+/// the reply was to. Each is one read by key. An arrival does not name
+/// itself, and an envelope that was produced is not thereby held.
+fn names_follow_what_was_produced_and_what_a_reply_names<S: Served<Value>>(
     store: &mut S,
 ) -> Result<(), S::Error> {
-    let mut item = held("item", "work-item", 10, "leased");
-    item.placed.push(Delivery::of(&envelope(
-        "item::result",
-        "work-result",
-        30,
-        &["item"],
-    )));
-    store.save(item, None)?;
+    store.save(held("item", "work-item", 10, "leased"), None)?;
     store.save(held("other", "work-item", 11, "queued"), None)?;
+    store.append(vec![envelope("item::lease", "lease", 20, &["item"])])?;
+    // A reply: a record of its own, which names the item.
+    let mut reply = held("item::result", "work-result", 30, "returned");
+    reply.names = Some("item".to_string());
+    // What it produces is appended before it is saved, as a step does.
     store.append(vec![envelope(
-        "item::candidate",
+        "item::result::candidate",
         "candidate",
         40,
-        &["item"],
+        &["item::result", "item"],
     )])?;
-    // What was produced from what was produced is still about the record.
+    store.save(reply, None)?;
+    // What was produced from what was produced still names the record.
     store.append(vec![envelope(
-        "item::candidate::note",
+        "item::result::candidate::note",
         "note",
         50,
-        &["item::candidate"],
+        &["item::result::candidate"],
     )])?;
 
-    let about = |store: &S, depends_on: &[&str]| {
+    let named = |store: &S, depends_on: &[&str]| {
         store
-            .about(&envelope("arriving", "admission", 60, depends_on))
+            .named(&envelope("arriving", "admission", 60, depends_on))
             .map(|held| held.map(|held| held.id().to_string()))
     };
-    assert_eq!(about(store, &["item"])?.as_deref(), Some("item"));
-    assert_eq!(about(store, &["item::result"])?.as_deref(), Some("item"));
-    assert_eq!(about(store, &["item::candidate"])?.as_deref(), Some("item"));
+    assert_eq!(named(store, &["item"])?.as_deref(), Some("item"));
+    assert_eq!(named(store, &["item::lease"])?.as_deref(), Some("item"));
+    assert_eq!(named(store, &["item::result"])?.as_deref(), Some("item"));
     assert_eq!(
-        about(store, &["item::candidate::note"])?.as_deref(),
+        named(store, &["item::result::candidate"])?.as_deref(),
         Some("item")
     );
     assert_eq!(
-        about(store, &["nobody", "other"])?.as_deref(),
+        named(store, &["item::result::candidate::note"])?.as_deref(),
+        Some("item")
+    );
+    assert_eq!(
+        named(store, &["nobody", "other"])?.as_deref(),
         Some("other")
     );
-    assert_eq!(about(store, &["nobody"])?, None);
-    assert_eq!(about(store, &[])?, None);
-    // Its own ID comes before anything it depends on.
-    let own = store.about(&envelope("other", "work-item", 60, &["item"]))?;
-    assert_eq!(own.as_ref().map(Held::id), Some("other"));
+    assert_eq!(named(store, &["nobody"])?, None);
+    assert_eq!(named(store, &[])?, None);
+    // An arrival does not name itself.
+    let own = store.named(&envelope("other", "work-item", 60, &["other"]))?;
+    assert_eq!(own, None);
+    // What is held is what was saved, not what was produced.
+    assert!(store.holds("item")?);
+    assert!(store.holds("item::result")?);
+    assert!(!store.holds("item::lease")?);
+    assert!(!store.holds("item::result::candidate")?);
     Ok(())
 }
 
 /// What a record produces is appended before the record is saved: once it
-/// is, an arrival that depends on what it produced is about it.
+/// is, an arrival that depends on what it produced names it.
 fn produced_before_its_record_is_saved<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
     store.append(vec![envelope("new::lease", "lease", 10, &["new"])])?;
     let answer = envelope("new::done", "work-done", 20, &["new::lease"]);
 
-    assert!(store.about(&answer)?.is_none());
+    assert!(store.named(&answer)?.is_none());
 
     store.save(held("new", "work-item", 5, "leased"), None)?;
 
-    assert_eq!(state(store.about(&answer)?).as_deref(), Some("leased"));
+    assert_eq!(state(store.named(&answer)?).as_deref(), Some("leased"));
     Ok(())
 }
 
@@ -260,7 +276,7 @@ where
     empty_store_answers_nothing(&open()?)?;
     saved_record_is_held_and_replaced(&mut open()?)?;
     due_is_by_wake_time(&mut open()?)?;
-    about_follows_what_was_placed_and_produced(&mut open()?)?;
+    names_follow_what_was_produced_and_what_a_reply_names(&mut open()?)?;
     produced_before_its_record_is_saved(&mut open()?)?;
     append_stamps_and_replaces(&mut open()?)?;
     served_by_type_and_since(&mut open()?)?;

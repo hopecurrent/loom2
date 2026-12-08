@@ -14,9 +14,12 @@
 #           red_tests      commands that fail now and must pass after
 #           allowed_paths  not read here: the dev loom's gate checks them
 #
-# stdout  One JSON object, and nothing else:
-#           {"branch", "head", "tested_on", "changed_files", "green_tests"}
-#         or, when the work could not be done:
+# stdout  One JSON object, and nothing else: the whole result of the work.
+#           {"id", "repository", "red_tests", "allowed_paths",
+#            "branch", "head", "tested_on", "changed_files", "green_tests"}
+#         The first four are the lease's, said again: the result is a record
+#         of its own, and nothing is copied onto it from the lease.
+#         Or, when the work could not be done:
 #           {"failure_reason"}
 #         Everything else this script, git, your agent and the tests print
 #         goes to stderr.
@@ -101,7 +104,11 @@ done <"$scratch/red"
 git push --quiet --force origin "$branch" || fail "could not push $branch to $repository"
 
 jq -cn \
+    --argjson lease "$lease" \
     --arg branch "$branch" --arg head "$head" --arg tested_on "$tested_on" \
     --argjson changed "$changed" --argjson green "$green" \
-    '{branch: $branch, head: $head, tested_on: $tested_on,
+    '{id: $lease.id, repository: $lease.repository,
+      red_tests: ($lease.red_tests // []),
+      allowed_paths: ($lease.allowed_paths // []),
+      branch: $branch, head: $head, tested_on: $tested_on,
       changed_files: $changed, green_tests: $green}' >&3
