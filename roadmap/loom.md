@@ -242,7 +242,7 @@ naming a commit, first from one machine (15.9), then with that machine off
 | [15.3](../design/work/15.3-record-triggers-fire.md) | an arriving envelope fires the transition its type names, on the record its `dependsOn` names | S | — | 14.4 |
 | [15.4](../design/work/15.4-several-upstreams.md) | one cursor per upstream; identity is id plus `producedBy`; one upstream failing does not stop the rest | S | — | 12.4, 14.4 |
 | [15.5](../design/work/15.5-private-upstreams.md) | a type may be private: absent from the manifest and from the public surface | XS | — | 15.4, 14.5 |
-| [15.6](../design/work/15.6-running-times-out.md) | `running --timeout--> lost`: a worker that dies mid-run no longer strands its work item | XXS | — | 14.2 |
+| [15.6](../design/work/15.6-running-times-out.md) | `running --timeout--> lost`: a worker that dies mid-run no longer strands its work item | XXS | done | 14.2 |
 | [15.7](../design/work/15.7-produce-on-entering-a-state.md) | `produces(type).on_entering(state)`; the dev loom produces a `lease` on entering `leased`. `WorkItem` gains repository, base, brief path | XS | — | 12.6, 14.5 |
 | [15.8](../design/work/15.8-code-loom-definition.md) | the code loom: `finish`, `accept` and `reject` fired by `work-result`, `admission`, `rejection` | XS | — | 15.3, 15.6, 15.7 |
 | [15.9](../design/work/15.9-local-runner.md) | the first runner is the queue on one machine: it polls for a `lease` and posts a `work-result` | S | — | 15.8 |

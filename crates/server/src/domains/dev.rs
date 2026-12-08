@@ -2,7 +2,8 @@
 //!
 //! A work item is a task with red tests. The loom moves it through
 //! `queued -> leased -> running -> candidate`, with recovery paths for a
-//! dead lease (`timeout -> lost -> reclaim -> queued`) and a rejected
+//! dead lease, before or after the work starts
+//! (`timeout -> lost -> reclaim -> queued`), and a rejected
 //! candidate (`reject -> queued`).
 //!
 //! `decide_dev()` is the pure strategy: it names the moves to try. The
@@ -174,6 +175,14 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             trigger: Some(Trigger::When(lease_expired)),
         },
         Transition {
+            from: "running",
+            event: "timeout",
+            guard: None,
+            to: Some("lost"),
+            effects: &["write_item"],
+            trigger: Some(Trigger::When(lease_expired)),
+        },
+        Transition {
             from: "lost",
             event: "reclaim",
             guard: None,
@@ -201,7 +210,7 @@ fn event(item: &WorkItem, kind: &str) -> String {
 /// Each returned string names a record and an event as `record_id:kind`.
 /// The engine walks each event against [`DEV_TABLE`] separately. `finish`,
 /// `accept`, and `reject` are external reports, so this function never
-/// emits them. A leased item whose fence has passed times out; a lost item
+/// emits them. A leased or running item whose fence has passed times out; a lost item
 /// is reclaimed; a queued item is claimed.
 pub fn decide_dev(items: &[WorkItem], now: u64) -> Vec<String> {
     let mut events = Vec::new();
@@ -211,6 +220,7 @@ pub fn decide_dev(items: &[WorkItem], now: u64) -> Vec<String> {
             "queued" => events.push(event(item, "claim")),
             "leased" if now > item.fence => events.push(event(item, "timeout")),
             "leased" => events.push(event(item, "start")),
+            "running" if now > item.fence => events.push(event(item, "timeout")),
             "lost" => events.push(event(item, "reclaim")),
             _ => {}
         }
@@ -459,5 +469,28 @@ mod tests {
         for row in DEV_TABLE.iter() {
             assert_eq!(row.trigger.is_some(), row.to.is_some(), "row {}", row.event);
         }
+    }
+
+    /// **`LOOM-walk`.** A running work item whose lease has run out goes to
+    /// `lost` and back to `queued`: a worker that dies mid-run strands nothing.
+    #[test]
+    fn looms_walk_running_past_its_lease_is_lost_then_queued() {
+        let mut item = running_item("work-late", &[], &[]);
+        item.fence = 100;
+
+        assert_eq!(fired(&item, 100), Vec::<String>::new());
+        assert_eq!(fired(&item, 101), vec!["work-late:timeout".to_string()]);
+
+        let lost = walk(&DEV_TABLE, &item, "timeout", &());
+        assert_eq!(
+            lost,
+            WalkResult::Allowed {
+                new_state: "lost".to_string(),
+                effects: vec!["write_item".to_string()],
+            }
+        );
+
+        item.state = "lost".to_string();
+        assert_eq!(fired(&item, 101), vec!["work-late:reclaim".to_string()]);
     }
 }
