@@ -15,7 +15,7 @@ use loom_core::{Envelope, LoomManifest};
 use loom_server::{
     domains::{ci::Candidate, dev::WorkItem},
     http::{MANIFEST_PATH, RECORDS_PATH},
-    weave::{LoomConfig, RunningLoom, start_ci, start_dev_at},
+    weave::{LoomConfig, RunningLoom, start_ci_at, start_dev_at},
 };
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
@@ -30,11 +30,11 @@ async fn start_pair(
     with_upstream: bool,
 ) -> Result<(RunningLoom, RunningLoom), Box<dyn Error + Send + Sync>> {
     let dev = start_dev_at(("127.0.0.1", 0), &[], FAST).await?;
-    let ci = if with_upstream {
-        start_ci(Some(dev.base_url())).await?
-    } else {
-        start_ci(None).await?
-    };
+    let upstreams: Vec<String> = with_upstream
+        .then(|| dev.base_url().to_string())
+        .into_iter()
+        .collect();
+    let ci = start_ci_at(("127.0.0.1", 0), &upstreams, FAST).await?;
     Ok((dev, ci))
 }
 
@@ -124,7 +124,8 @@ async fn wait_for_records(
     .into())
 }
 
-/// The full weave: a work item posted to dev becomes a candidate, that
+/// **`LOOM-loop`** / **`LOOM-envelope-poll`.** The full weave, moved only by
+/// the looms' passes: a work item posted to dev becomes a candidate, that
 /// candidate is admitted by CI, and the chain links by envelope dependency.
 #[tokio::test]
 async fn weave_happy_path_work_item_becomes_admission() -> TestResult {
@@ -179,7 +180,8 @@ async fn weave_happy_path_work_item_becomes_admission() -> TestResult {
     Ok(())
 }
 
-/// The rejection path: CI re-verifies a candidate whose lint check fails and
+/// **`LOOM-loop`** / **`LOOM-weave-reverify`.** The rejection path: CI
+/// re-verifies in its passes a candidate whose lint check fails and
 /// produces a rejection envelope instead of an admission.
 #[tokio::test]
 async fn weave_rejection_path_lint_failure_produces_rejection() -> TestResult {

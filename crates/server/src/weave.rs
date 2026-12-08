@@ -3,33 +3,29 @@
 //! [`start_dev`] and [`start_ci`] compose the pure domain definitions with the
 //! adapter's three routes.
 //!
-//! The dev loom moves its records in passes of the loop (`LOOM-loop`), not
-//! inside the request that delivers them. `POST /records` walks the gate,
-//! stores the record and answers. A task ticks at the loom's
-//! [`LoomConfig::tick`]; each tick is one pass of [`run_once`] over the loom's
-//! table, with the loom's upstreams polled over HTTP, its effects applied
+//! A loom moves its records in passes of the loop (`LOOM-loop`), not inside
+//! the request that delivers them. `POST /records` walks the gate, stores the
+//! record and answers. A task ticks at the loom's [`LoomConfig::tick`]; each
+//! tick is one pass of [`run_once`] over the loom's table, with the loom's
+//! upstreams polled over HTTP through [`HttpUpstream`], its effects applied
 //! through its adapter, and [`DefaultPolicy`] asked about every failure. So a
 //! poll straight after a submit may see the record before it has moved.
 //!
 //! A record a loom holds is served under its own type as it stands now, with
 //! the state the last pass left it in; what the loom produced is served under
 //! the type produced.
-//!
-//! The ci loom still walks a candidate through its table inside the submit;
-//! plan item 12.8 moves it to passes.
 
-use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
-use loom_core::{Envelope, LoomManifest, Stateful, Step, Transition, WalkResult, step, walk};
+use loom_core::{Envelope, LoomManifest, Stateful, Transition, WalkResult, walk};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
     sync::watch,
     task::JoinHandle,
-    time::{Duration, Instant, MissedTickBehavior, interval_at, sleep},
+    time::{Duration, Instant, MissedTickBehavior, interval_at},
 };
 
 use crate::{
@@ -37,7 +33,7 @@ use crate::{
         ci::{CI_TABLE, Candidate},
         dev::{DEV_TABLE, WorkItem},
     },
-    effects::DevEffects,
+    effects::{DevEffects, EnvelopeWriter},
     engine::{EffectAdapter, RecordSet, Upstream, UpstreamError, run_once},
     failure::{DefaultPolicy, StoreError},
     http::{self, EnvelopeView, Records, SubmitError, unix_ms},
@@ -48,11 +44,6 @@ const WORK_ITEM: &str = "work-item";
 const CANDIDATE: &str = "candidate";
 const ADMISSION: &str = "admission";
 const REJECTION: &str = "rejection";
-
-/// A bounded walk, so a malformed table cannot loop forever in one submit.
-const MAX_STEPS: usize = 8;
-
-const POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 /// How often a loom runs a pass unless it is told otherwise.
 pub const DEFAULT_TICK: Duration = Duration::from_secs(1);
@@ -205,27 +196,35 @@ pub async fn start_dev_at(
     ))
 }
 
-/// Start a CI loom on a random localhost port.
+/// Start a CI loom on a random localhost port, with the default
+/// [`LoomConfig`].
 ///
 /// It consumes `candidate` envelopes and produces an `admission` envelope for
-/// a green candidate or a `rejection` envelope for a failed one. When
-/// `upstream` names a dev loom, a background task discovers that loom by
-/// manifest and polls it for candidates, submitting each one to this loom.
+/// a green candidate or a `rejection` envelope for a failed one. A candidate
+/// is held as it arrives and moved through [`CI_TABLE`] by the loom's passes.
+/// When `upstream` names a dev loom, each pass polls that loom for
+/// candidates.
 pub async fn start_ci(upstream: Option<&str>) -> Result<RunningLoom, std::io::Error> {
     let upstreams: Vec<String> = upstream.iter().map(|url| (*url).to_string()).collect();
-    start_ci_at(("127.0.0.1", 0), &upstreams).await
+    start_ci_at(("127.0.0.1", 0), &upstreams, LoomConfig::default()).await
 }
 
-/// Start a CI loom listening on `address`, polling every loom in `upstreams`;
-/// port 0 picks a free port.
+/// Start a CI loom listening on `address`, polling every loom in `upstreams`
+/// for candidates, and paced by `config`; port 0 picks a free port.
 ///
 /// The binary uses this with the port from `--port` and the endpoints from
 /// `--upstream`, so the loom serves where the operator asked and polls what
-/// it was pointed at. It is the same loom as [`start_ci`]: the manifest
-/// carries the address actually bound.
+/// it was pointed at. The manifest carries the address actually bound.
+///
+/// An upstream is found by its manifest and polled in the pass, through
+/// [`HttpUpstream`]; one that cannot be reached yet is asked again on the
+/// next pass (`LOOM-weave-cycle`). The merge, type and lint checks of a
+/// candidate are whatever the candidate carries; real results are plan item
+/// 15.12.
 pub async fn start_ci_at(
     address: impl ToSocketAddrs,
     upstreams: &[String],
+    config: LoomConfig,
 ) -> Result<RunningLoom, std::io::Error> {
     let listener = TcpListener::bind(address).await?;
     let base_url = base_url(&listener)?;
@@ -236,32 +235,23 @@ pub async fn start_ci_at(
         consumes: vec![CANDIDATE.to_string()],
         produces: vec![ADMISSION.to_string(), REJECTION.to_string()],
         gate: "merge, type, and lint checks green".to_string(),
-        endpoint: base_url.clone(),
+        endpoint: base_url,
     };
+    let effects = EnvelopeWriter::ci(manifest.id.clone());
+    let upstreams = upstreams
+        .iter()
+        .map(|endpoint| HttpUpstream::new(endpoint.as_str(), [CANDIDATE]))
+        .collect();
 
-    let (stop, _) = watch::channel(());
-    let records = CiRecords(Arc::new(Mutex::new(CiState::new(manifest.id.clone()))));
-    let app = http::router_with(manifest.clone(), records, CI_ENVELOPES);
-    let mut tasks = vec![serve(listener, app, stop.subscribe())];
-
-    for upstream in upstreams {
-        let upstream = upstream.clone();
-        let self_base = base_url.clone();
-        let mut stopped = stop.subscribe();
-        tasks.push(tokio::spawn(async move {
-            tokio::select! {
-                () = poll_upstream(upstream, self_base) => {}
-                _ = stopped.changed() => {}
-            }
-        }));
-    }
-
-    Ok(RunningLoom {
-        base_url,
+    Ok(start(
+        listener,
         manifest,
-        stop,
-        tasks,
-    })
+        CI_ENVELOPES,
+        &CI_TABLE,
+        upstreams,
+        effects,
+        config.tick,
+    ))
 }
 
 fn base_url(listener: &TcpListener) -> Result<String, std::io::Error> {
@@ -288,6 +278,12 @@ trait Writes<R>: EffectAdapter<R, ()> {
 }
 
 impl Writes<WorkItem> for DevEffects {
+    fn take_written(&mut self) -> Vec<Envelope> {
+        self.take()
+    }
+}
+
+impl Writes<Candidate> for EnvelopeWriter<Candidate> {
     fn take_written(&mut self) -> Vec<Envelope> {
         self.take()
     }
@@ -561,197 +557,4 @@ where
         stop,
         tasks,
     }
-}
-
-// ---------------------------------------------------------------------------
-// CI: candidate -> admission or rejection
-// ---------------------------------------------------------------------------
-
-#[derive(Debug)]
-struct CiState {
-    candidates: HashMap<String, Candidate>,
-    envelopes: Vec<Envelope>,
-    submitted: HashMap<String, ()>,
-    produced_at: u64,
-    loom_id: String,
-}
-
-impl CiState {
-    fn new(loom_id: String) -> Self {
-        Self {
-            candidates: HashMap::new(),
-            envelopes: Vec::new(),
-            submitted: HashMap::new(),
-            produced_at: 0,
-            loom_id,
-        }
-    }
-
-    fn submit(
-        &mut self,
-        table: &[Transition<EnvelopeView, ()>],
-        envelope: Envelope,
-    ) -> Result<(), SubmitError> {
-        let view = EnvelopeView(envelope);
-        match walk(table, &view, &view.0.envelope_type, &(), unix_ms()) {
-            WalkResult::Allowed { .. } => {}
-            WalkResult::Error { reason } => {
-                return Err(SubmitError::Gate { message: reason });
-            }
-        }
-        let envelope = view.0;
-
-        if envelope.envelope_type != CANDIDATE {
-            return Ok(());
-        }
-        if self.submitted.contains_key(&envelope.id) {
-            return Ok(());
-        }
-        self.submitted.insert(envelope.id.clone(), ());
-
-        let Ok(mut candidate) = serde_json::from_value::<Candidate>(envelope.record.clone()) else {
-            return Ok(());
-        };
-        if self.candidates.contains_key(&candidate.id) {
-            return Ok(());
-        }
-
-        self.envelopes.push(envelope.clone());
-        drive_ci(&mut candidate, unix_ms());
-
-        let (record_type, record_id) = match candidate.state() {
-            "admitted" => (ADMISSION, format!("{}::{ADMISSION}", envelope.id)),
-            "rejected" => (REJECTION, format!("{}::{REJECTION}", envelope.id)),
-            _ => {
-                self.candidates.insert(candidate.id.clone(), candidate);
-                return Ok(());
-            }
-        };
-
-        if let Ok(record) = serde_json::to_value(&candidate) {
-            let produced_at = self.next_at(envelope.produced_at);
-            self.envelopes.push(Envelope {
-                id: record_id,
-                envelope_type: record_type.to_string(),
-                schema_version: 1,
-                produced_by: self.loom_id.clone(),
-                produced_at,
-                depends_on: vec![envelope.id],
-                record,
-            });
-        }
-
-        self.candidates.insert(candidate.id.clone(), candidate);
-        Ok(())
-    }
-
-    fn next_at(&mut self, floor: u64) -> u64 {
-        self.produced_at = self.produced_at.max(floor).saturating_add(1);
-        self.produced_at
-    }
-}
-
-/// Take a candidate as far as [`CI_TABLE`] lets it go at `now`, one
-/// transition at a time.
-fn drive_ci(candidate: &mut Candidate, now: u64) {
-    for _ in 0..MAX_STEPS {
-        let Step::Moved { new_state, .. } = step(&CI_TABLE, candidate, &(), now) else {
-            break;
-        };
-        candidate.set_state(new_state);
-    }
-}
-
-#[derive(Clone)]
-struct CiRecords(Arc<Mutex<CiState>>);
-
-impl Records for CiRecords {
-    fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError> {
-        let state = self.0.lock().map_err(|_| StoreError::Poisoned)?;
-        Ok(filter(&state.envelopes, record_type, since))
-    }
-
-    fn submit(
-        &self,
-        table: &[Transition<EnvelopeView, ()>],
-        envelope: Envelope,
-    ) -> Result<(), SubmitError> {
-        let Ok(mut state) = self.0.lock() else {
-            return Ok(());
-        };
-        state.submit(table, envelope)
-    }
-}
-
-fn filter(envelopes: &[Envelope], record_type: &str, since: u64) -> Vec<Envelope> {
-    envelopes
-        .iter()
-        .filter(|envelope| envelope.envelope_type == record_type && envelope.produced_at > since)
-        .cloned()
-        .collect()
-}
-
-// ---------------------------------------------------------------------------
-// CI upstream poller
-// ---------------------------------------------------------------------------
-
-async fn poll_upstream(upstream: String, self_base: String) {
-    let client = reqwest::Client::new();
-    let mut cursor = 0_u64;
-    let mut discovered = false;
-
-    loop {
-        if !discovered {
-            discovered = upstream_produces_candidate(&client, &upstream)
-                .await
-                .unwrap_or(false);
-            if !discovered {
-                sleep(POLL_INTERVAL).await;
-                continue;
-            }
-        }
-
-        if let Ok(envelopes) = fetch_candidates(&client, &upstream, cursor).await {
-            for envelope in envelopes {
-                cursor = cursor.max(envelope.produced_at);
-                let _ = client
-                    .post(format!("{self_base}{}", http::RECORDS_PATH))
-                    .json(&envelope)
-                    .send()
-                    .await;
-            }
-        }
-
-        sleep(POLL_INTERVAL).await;
-    }
-}
-
-async fn upstream_produces_candidate(
-    client: &reqwest::Client,
-    upstream: &str,
-) -> Result<bool, reqwest::Error> {
-    let manifest: LoomManifest = client
-        .get(format!("{upstream}{}", http::MANIFEST_PATH))
-        .send()
-        .await?
-        .json()
-        .await?;
-
-    Ok(manifest.produces.iter().any(|value| value == CANDIDATE))
-}
-
-async fn fetch_candidates(
-    client: &reqwest::Client,
-    upstream: &str,
-    cursor: u64,
-) -> Result<Vec<Envelope>, reqwest::Error> {
-    client
-        .get(format!(
-            "{upstream}{}/{CANDIDATE}?since={cursor}",
-            http::RECORDS_PATH
-        ))
-        .send()
-        .await?
-        .json()
-        .await
 }

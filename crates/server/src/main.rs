@@ -95,7 +95,7 @@ async fn run<F: Future>(
     };
     let loom = match table {
         "dev" => weave::start_dev_at(address, &upstreams, config).await?,
-        "ci" => weave::start_ci_at(address, &upstreams).await?,
+        "ci" => weave::start_ci_at(address, &upstreams, config).await?,
         other => {
             return Err(format!("unknown table {other:?}: pass --table dev or --table ci").into());
         }
