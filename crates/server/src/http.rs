@@ -249,10 +249,32 @@ struct Submitted {
 /// first copy is kept and the same ID is returned. A refused envelope is
 /// answered with the status its [`SubmitError`] names — 400 for a shape error,
 /// 422 for a gate error — and a body carrying the error's message.
+///
+/// An envelope with no `id`, no `type`, or a `producedAt` of 0 never reaches
+/// the records; it is refused as a shape error before the gate is asked.
 async fn submit(State(state): State<AppState>, Json(envelope): Json<Envelope>) -> Response {
     let id = envelope.id.clone();
 
-    match state.records.submit(envelope) {
+    let shape_error = if envelope.id.is_empty() {
+        Some(SubmitError::Shape { field: "id".into() })
+    } else if envelope.envelope_type.is_empty() {
+        Some(SubmitError::Shape {
+            field: "type".into(),
+        })
+    } else if envelope.produced_at == 0 {
+        Some(SubmitError::Shape {
+            field: "producedAt".into(),
+        })
+    } else {
+        None
+    };
+
+    let result = match shape_error {
+        Some(error) => Err(error),
+        None => state.records.submit(envelope),
+    };
+
+    match result {
         Ok(()) => (StatusCode::CREATED, Json(Submitted { id })).into_response(),
         Err(error) => (
             error.status_code(),
@@ -517,8 +539,9 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // **`LOOM-http-submit`.** A gate error answers 422 with the gate's message,
-    // and nothing is stored.
+    // **`LOOM-http-submit`.** A well-formed envelope still reaches the gate: a
+    // gate that errors answers 422 with the gate's message, and nothing is
+    // stored.
     // -----------------------------------------------------------------------
 
     #[tokio::test]
@@ -545,6 +568,70 @@ mod tests {
             Some("tests are red")
         );
         Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+    // **`LOOM-envelope-fields`** / **`LOOM-http-submit`.** A well-formed JSON
+    // body whose envelope has an empty field is refused as malformed: 400, and
+    // the body names the field. The gate is never asked.
+    // -----------------------------------------------------------------------
+
+    /// POST `envelope` and check it is refused as a shape error naming `field`,
+    /// with nothing stored.
+    async fn assert_shape_refusal(envelope: Envelope, field: &str) -> TestResult {
+        let records = store();
+        let server = start(sample_manifest(), records.clone()).await?;
+
+        let response = reqwest::Client::new()
+            .post(format!("{}{RECORDS_PATH}", server.base))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(serde_json::to_vec(&envelope)?)
+            .send()
+            .await?;
+
+        assert_eq!(response.status().as_u16(), 400);
+
+        let expected = format!("invalid {field}");
+        let body: serde_json::Value = serde_json::from_str(&response.text().await?)?;
+        assert_eq!(
+            body.get("error").and_then(|error| error.as_str()),
+            Some(expected.as_str())
+        );
+
+        let stored = records
+            .lock()
+            .map_err(|_| io::Error::other("record store poisoned"))?
+            .len();
+        assert_eq!(stored, 0);
+        Ok(())
+    }
+
+    /// **`LOOM-http-submit`.** An empty `id` is refused, and the body names it.
+    #[tokio::test]
+    async fn loom_http_submit_empty_id_answers_400_and_names_id() -> TestResult {
+        let mut envelope = sample_envelope("ev-empty-id", "candidate", 100);
+        envelope.id = String::new();
+
+        assert_shape_refusal(envelope, "id").await
+    }
+
+    /// **`LOOM-http-submit`.** An empty `type` is refused, and the body names
+    /// it.
+    #[tokio::test]
+    async fn loom_http_submit_empty_type_answers_400_and_names_type() -> TestResult {
+        let mut envelope = sample_envelope("ev-empty-type", "candidate", 100);
+        envelope.envelope_type = String::new();
+
+        assert_shape_refusal(envelope, "type").await
+    }
+
+    /// **`LOOM-http-submit`.** A `producedAt` of 0 is refused, and the body
+    /// names it.
+    #[tokio::test]
+    async fn loom_http_submit_zero_produced_at_answers_400_and_names_produced_at() -> TestResult {
+        let envelope = sample_envelope("ev-zero-time", "candidate", 0);
+
+        assert_shape_refusal(envelope, "producedAt").await
     }
 
     // -----------------------------------------------------------------------
