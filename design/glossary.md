@@ -1,0 +1,46 @@
+# loom2's words
+
+One word for one idea, per `doc-controlled-vocabulary` in the org spec: a
+project keeps its own glossary for its own words, and a word that changes here
+changes in the code and the docs the same day.
+
+**A new name for an old thing is a defect, not a nuance.** `W-standard-term`:
+where the field has a standard term, use it. A project word is allowed only for
+something the field has no word for — and then it goes in this table, first.
+
+| word | one meaning | retired |
+|---|---|---|
+| **the project** | this repository: the engine, input validation, deployment, the built-in adapters | "the engine" for the whole thing; "core" for anything but the crate |
+| **loom** | one running gate: a table, a strategy, the adapters it uses, and a manifest. `dev` and `ci` are looms | "instance", "domain", "agent", "worker" |
+| **builtin** | something the project hands a loom: the HTTP surface, the loop, the record store kinds, discovery, the error types | "plugin", "framework", "library" for the same idea |
+| **record** | the thing a loom gates, in whatever shape its table expects | "item", "task", "document" in code |
+
+**record, settled 2026-12-07.** The org glossary gives "record" to a test run's
+JUnit XML file. That sense does not occur anywhere in loom2, where the word has
+meant the gated thing since the first commit and appears in `RecordSet`, the
+`/records` routes, and every seam. Renaming it would buy a dictionary entry and
+cost a sweep across code, seams and spec for no behaviour. The collision is
+recorded here rather than resolved, and the org table wants one line at its next
+pass.
+| **envelope** | the wire form of a record, what travels between looms | "message", "payload", "event" |
+| **table** | the transitions a loom allows, in order; first match wins | "rules", "policy", "config", "state machine" |
+| **transition** | one row: from, event, guard, to, effects | "step", "edge", "rule" |
+| **guard** | a pure predicate: pass, or an error message | "check", "validator", "predicate" |
+| **effect** | a named side effect a transition declares, applied after it is allowed | "action", "hook", "callback", "side effect" |
+| **error** | the gate's negative answer: a message saying why it did not pass. The verb "refuse" is ordinary English for a machine declining; the *noun* is retired | "refusal", "rejection", "denial", "violation" |
+| **failure kind** | which of the four answers a failure gets: input, upstream, local, construction | "class", "category", "severity", "level" |
+| **upstream** | a loom this one polls, found by its manifest | "parent", "source", "dependency" |
+| **weave** | two or more looms chained by what they produce and consume | "pipeline", "graph", "dag", "flow" |
+| **manifest** | what a loom declares about itself at `/.well-known/loom.json` | "descriptor", "metadata", "config" |
+
+## One collision still open with the org glossary
+
+- **check.** The org glossary reserves "check" for a program that enforces a
+  rule, and `loom.md` uses it in prose for a gate's verification. In loom2, use
+  **guard** for the predicate and **check** only for a program. This is a wording
+  fix in `loom.md`, not a rename.
+
+## Words this table does not cover
+
+Anything the field already names well: HTTP, JSON, cursor, idempotent, retry,
+rollback. Those are not project words and do not belong here.
