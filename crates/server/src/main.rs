@@ -13,10 +13,11 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
-use loom_server::command::{self, Commands};
+use loom_server::command::{self, Leaf};
 use loom_server::construct::register_upstreams;
 use loom_server::domains::{self, BUILT_IN};
 use loom_server::weave::HostConfig;
+use tokio::signal::unix::{SignalKind, signal};
 
 /// The command line.
 #[derive(Debug, Parser)]
@@ -65,12 +66,34 @@ struct Cli {
 /// Parse the CLI, then run the server. Nothing else lives here, so [`run`] is
 /// the whole binary and can be called in-process by a test.
 fn main() -> ExitCode {
-    match run(Cli::parse(), |_| std::future::pending::<()>()) {
+    match run(Cli::parse(), |_| told_to_stop()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("loom: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Resolves when the process is told to stop: an interrupt, as Ctrl-C
+/// sends, or a request to terminate.
+///
+/// A command the host runs is in a process group of its own, so neither
+/// signal reaches it by itself. The host stops when this resolves, and a
+/// host that stops kills what it was running.
+async fn told_to_stop() {
+    let terminated = async {
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                terminate.recv().await;
+            }
+            // With no way to hear it, only the interrupt stops the host.
+            Err(_) => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        () = terminated => {}
     }
 }
 
@@ -109,7 +132,11 @@ async fn run<F: Future>(
     }
     let config = HostConfig {
         poll: Duration::from_millis(cli.poll_ms),
-        commands: Commands::from_iter(cli.run),
+        leaves: cli
+            .run
+            .into_iter()
+            .map(|(effect, command)| (effect, Leaf::command(command)))
+            .collect(),
     };
     let loom =
         domains::start_at(definition, address, cli.data.as_deref(), &upstreams, config).await?;
@@ -132,8 +159,8 @@ async fn run<F: Future>(
 #[cfg(test)]
 mod tests {
     use loom_core::Envelope;
-    use loom_server::domains::dev::WorkItem;
     use loom_server::http::RECORDS_PATH;
+    use loom_server::{command::Leaves, domains::dev::WorkItem};
 
     use super::*;
 
@@ -155,7 +182,7 @@ mod tests {
     /// one: what [`cli`] asks for, too.
     const FAST: HostConfig = HostConfig {
         poll: Duration::from_millis(5),
-        commands: Commands::none(),
+        leaves: Leaves::none(),
     };
 
     /// An envelope from `produced_by`, about the envelopes in `depends_on`.
@@ -331,6 +358,32 @@ mod tests {
         with_command.run = vec![("work".to_string(), "cat".to_string())];
         assert!(run(with_command, |_| async {}).is_ok());
         assert!(run(cli(Some("runner")), |_| async {}).is_err());
+    }
+
+    /// **`LOOM-host`.** The binary serves until it is told to stop, and a
+    /// request to terminate is that: the future `main` waits on resolves
+    /// when one arrives. The request is sent to this process, which hears
+    /// it and carries on.
+    #[tokio::test]
+    async fn main_is_told_to_stop_by_a_request_to_terminate() -> Result<(), Failure> {
+        use nix::sys::signal::{Signal, kill};
+        use nix::unistd::Pid;
+
+        // Listening before anything is sent: a request to terminate that
+        // nothing listens for ends the process.
+        let _listening = signal(SignalKind::terminate())?;
+        let stopping = tokio::spawn(told_to_stop());
+
+        for _ in 0..1_000 {
+            if stopping.is_finished() {
+                break;
+            }
+            kill(Pid::this(), Signal::SIGTERM)?;
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+
+        assert!(stopping.is_finished());
+        Ok(())
     }
 
     /// Post a work item under each of `ids` to the loom at `url`.

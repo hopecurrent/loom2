@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use loom_core::{Envelope, Stateful};
 use loom_engine::MemoryStore;
-use loom_server::command::Commands;
+use loom_server::command::{Leaf, Leaves};
 use loom_server::construct::{Loom, LoomParts};
 use loom_server::define::{Definition, minutes};
 use loom_server::http::RECORDS_PATH;
@@ -76,11 +76,11 @@ fn desk() -> Definition {
         .produces("answer").on_entering("closed")
 }
 
-/// The desk loom on a random localhost port, its host given `commands`.
-async fn serve(commands: Commands) -> Result<RunningLoom, Failure> {
+/// The desk loom on a random localhost port, its host given `leaves`.
+async fn serve(leaves: Leaves) -> Result<RunningLoom, Failure> {
     let parts: LoomParts<Question> = desk().parts().map_err(|errors| format!("{errors:?}"))?;
     let config = HostConfig {
-        commands,
+        leaves,
         ..HostConfig::default()
     };
     Ok(weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), &[], config).await?)
@@ -151,7 +151,7 @@ async fn wait_for_state(
 /// its `answer`. Nothing was posted but the question.
 #[tokio::test]
 async fn looms_effects_host_runs_the_command_and_the_answer_arrives() -> TestResult {
-    let loom = serve(Commands::none().with("ask", "cat")).await?;
+    let loom = serve(Leaves::none().with("ask", "cat")).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-1", 1_000)).await?;
@@ -174,7 +174,7 @@ async fn looms_effects_host_runs_the_command_and_the_answer_arrives() -> TestRes
 /// served, and the manifest does not say the loom produces it.
 #[tokio::test]
 async fn looms_effects_effect_envelope_is_not_served() -> TestResult {
-    let loom = serve(Commands::none().with("ask", "cat")).await?;
+    let loom = serve(Leaves::none().with("ask", "cat")).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-private", 1_000)).await?;
@@ -190,7 +190,7 @@ async fn looms_effects_effect_envelope_is_not_served() -> TestResult {
 /// puts a failure, and the record carries the end of the command's stderr.
 #[tokio::test]
 async fn looms_effects_failed_command_arrives_with_its_reason() -> TestResult {
-    let commands = Commands::none().with("ask", "echo the desk is closed >&2; exit 2");
+    let commands = Leaves::none().with("ask", "echo the desk is closed >&2; exit 2");
     let loom = serve(commands).await?;
     let client = reqwest::Client::new();
 
@@ -237,7 +237,7 @@ async fn looms_host_command_blocks_nothing_and_is_not_started_twice() -> TestRes
         runs = runs.0.display(),
         go = go.0.display(),
     );
-    let loom = serve(Commands::none().with("ask", command)).await?;
+    let loom = serve(Leaves::none().with("ask", command)).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-3", 1_000)).await?;
@@ -267,7 +267,7 @@ async fn looms_host_command_blocks_nothing_and_is_not_started_twice() -> TestRes
 /// loom, and does not start. The error names the effect.
 #[tokio::test]
 async fn looms_construct_effect_with_no_command_does_not_start() -> TestResult {
-    let refused = serve(Commands::none().with("tell", "cat")).await;
+    let refused = serve(Leaves::none().with("tell", "cat")).await;
 
     let reason = refused.err().map(|error| error.to_string());
     let reason = reason.ok_or("a loom started with no command for its effect")?;
@@ -279,10 +279,32 @@ async fn looms_construct_effect_with_no_command_does_not_start() -> TestResult {
 /// not keep the loom from stopping.
 #[tokio::test]
 async fn looms_host_stopping_does_not_wait_for_a_command() -> TestResult {
-    let loom = serve(Commands::none().with("ask", "sleep 30")).await?;
+    let loom = serve(Leaves::none().with("ask", "sleep 30")).await?;
     let client = reqwest::Client::new();
     post(&client, loom.base_url(), &question("q-4", 1_000)).await?;
 
     tokio::time::timeout(Duration::from_secs(5), loom.shutdown()).await?;
+    Ok(())
+}
+
+/// **`LOOM-effects`** / **`LOOM-host`.** A leaf's time limit is the host's
+/// to keep: a command that sleeps past it is killed, and the loom is stepped
+/// with an arrival that says the effect failed. The question is placed
+/// where the definition puts a failure, long before the definition's own
+/// minute, and its reason says the command ran out of time.
+#[tokio::test]
+async fn looms_effects_command_past_its_limit_arrives_as_a_failure() -> TestResult {
+    let slow = Leaf::command("sleep 30").limited(Duration::from_millis(150));
+    let loom = serve(Leaves::none().bound("ask", slow)).await?;
+    let client = reqwest::Client::new();
+
+    post(&client, loom.base_url(), &question("q-5", 1_000)).await?;
+    assert_eq!(the_question(&client, loom.base_url()).await?.state, "asked");
+    let unanswered = wait_for_state(&client, loom.base_url(), "unanswered").await?;
+
+    let reason = unanswered.failure_reason.unwrap_or_default();
+    assert!(reason.contains("ran out of time"), "{reason}");
+    assert!(reason.contains("150ms"), "{reason}");
+    assert!(poll(&client, loom.base_url(), "answer").await?.is_empty());
     Ok(())
 }
