@@ -1,17 +1,21 @@
-//! The `loom` binary: read the CLI, start one loom's table, and serve it.
+//! The `loom` binary: read the CLI, start one built-in loom, and serve it.
 //!
 //! The binary holds no domain knowledge. It turns arguments into a running
-//! loom from [`loom_server::weave`], which owns the listener, the router, and
-//! the manifest this process serves at `/.well-known/loom.json`.
+//! loom: [`loom_server::domains`] finds the definition `--loom` names, and
+//! the host in [`loom_server::weave`] owns the listener, the router, the
+//! manifest this process serves at `/.well-known/loom.json`, and every call
+//! to the loom's `step`.
 
 use std::error::Error;
 use std::future::Future;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
 use loom_server::construct::register_upstreams;
-use loom_server::weave::{self, LoomConfig};
+use loom_server::domains::{self, BUILT_IN};
+use loom_server::weave::HostConfig;
 
 /// The command line.
 #[derive(Debug, Parser)]
@@ -34,13 +38,20 @@ struct Cli {
     #[arg(long = "name", value_name = "NAME", default_value = "loom")]
     name: String,
 
-    /// Transition table to run: `dev` or `ci`. `run` refuses a missing table.
-    #[arg(long = "table", value_name = "TABLE", value_parser = ["dev", "ci"])]
-    table: Option<String>,
+    /// The built-in definition to serve: `dev` or `ci`. `run` refuses a
+    /// missing one.
+    #[arg(long = "loom", value_name = "DEFINITION", value_parser = BUILT_IN)]
+    loom: Option<String>,
 
-    /// Milliseconds between two passes of the loop.
-    #[arg(long = "tick-ms", value_name = "MS", default_value_t = 1000)]
-    tick_ms: u64,
+    /// Milliseconds between two polls of each upstream. It paces nothing
+    /// else: a posted record, and a record whose time has come, moves then.
+    #[arg(long = "poll-ms", value_name = "MS", default_value_t = 1000)]
+    poll_ms: u64,
+
+    /// File to keep the loom's records in, so a restart loses none. Without
+    /// it they are kept in memory.
+    #[arg(long = "data", value_name = "FILE")]
+    data: Option<PathBuf>,
 }
 
 /// Parse the CLI, then run the server. Nothing else lives here, so [`run`] is
@@ -55,13 +66,14 @@ fn main() -> ExitCode {
     }
 }
 
-/// Start the table's loom on `--port`, polling every `--upstream` and running
-/// a pass every `--tick-ms`, then serve until the future `until` makes
-/// resolves, stop the loom, and return what the future resolved to.
+/// Start the loom `--loom` names on `--port`, polling every `--upstream`
+/// each `--poll-ms` and keeping its records in `--data`, then serve until
+/// the future `until` makes resolves, stop the loom, and return what the
+/// future resolved to.
 ///
 /// The loom starts its own listener and router, so `run` binds nothing: it
-/// starts the table, prints where the loom serves, hands `until` the loom's
-/// base URL, and waits. `main` passes a future that never resolves, so the
+/// starts the loom, prints where it serves, hands `until` the loom's base
+/// URL, and waits. `main` passes a future that never resolves, so the
 /// process serves until it is stopped. A test passes one that is ready, or
 /// one that talks to the loom at the URL it was handed: `run` starts the loom
 /// and returns without starting a process or guessing a port.
@@ -70,11 +82,11 @@ async fn run<F: Future>(
     cli: Cli,
     until: impl FnOnce(String) -> F,
 ) -> Result<F::Output, Box<dyn Error + Send + Sync>> {
-    let Some(table) = cli.table.as_deref() else {
-        eprintln!("no table selected");
-        return Err("no table selected: pass --table dev or --table ci".into());
+    let Some(definition) = cli.loom.as_deref() else {
+        eprintln!("no loom selected");
+        return Err(format!("no loom selected: pass --loom with one of {BUILT_IN:?}").into());
     };
-    println!("table: {table}");
+    println!("loom: {definition}");
 
     let upstreams = register_upstreams(&cli.upstream)?;
     for endpoint in &upstreams {
@@ -84,16 +96,11 @@ async fn run<F: Future>(
     // Port 0 lets the OS pick one; the manifest then carries the port actually
     // bound, so the endpoint it advertises is true (`LOOM-http-manifest`).
     let address = ("0.0.0.0", cli.port);
-    let config = LoomConfig {
-        tick: Duration::from_millis(cli.tick_ms),
+    let config = HostConfig {
+        poll: Duration::from_millis(cli.poll_ms),
     };
-    let loom = match table {
-        "dev" => weave::start_dev_at(address, &upstreams, config).await?,
-        "ci" => weave::start_ci_at(address, &upstreams, config).await?,
-        other => {
-            return Err(format!("unknown table {other:?}: pass --table dev or --table ci").into());
-        }
-    };
+    let loom =
+        domains::start_at(definition, address, cli.data.as_deref(), &upstreams, config).await?;
 
     let manifest = loom.manifest();
     println!("{} listening on {}", cli.name, loom.base_url());
@@ -120,20 +127,21 @@ mod tests {
 
     type Failure = Box<dyn Error + Send + Sync>;
 
-    fn cli(table: Option<&str>) -> Cli {
+    fn cli(loom: Option<&str>) -> Cli {
         Cli {
             port: 0,
             upstream: Vec::new(),
             name: "test".to_string(),
-            table: table.map(str::to_string),
-            tick_ms: 5,
+            loom: loom.map(str::to_string),
+            poll_ms: 5,
+            data: None,
         }
     }
 
-    /// A pass every few milliseconds, so a test does not wait a second for
+    /// A poll every few milliseconds, so a test does not wait a second for
     /// one: what [`cli`] asks for, too.
-    const FAST: LoomConfig = LoomConfig {
-        tick: Duration::from_millis(5),
+    const FAST: HostConfig = HostConfig {
+        poll: Duration::from_millis(5),
     };
 
     /// An envelope from `produced_by`, about the envelopes in `depends_on`.
@@ -218,7 +226,7 @@ mod tests {
         // The dev loom lives on a runtime of its own: `run` builds its own
         // and returns when the closure's future does.
         let runtime = tokio::runtime::Runtime::new()?;
-        let dev = runtime.block_on(weave::start_dev_at(("127.0.0.1", 0), &[], FAST))?;
+        let dev = runtime.block_on(domains::start_at("dev", ("127.0.0.1", 0), None, &[], FAST))?;
         let dev_url = dev.base_url().to_string();
         let mut cli = cli(Some("ci"));
         cli.upstream = vec![format!("{dev_url}/")];
@@ -238,44 +246,50 @@ mod tests {
         Ok(())
     }
 
-    /// **`LOOM-construct`.** A loom is not built without a table: with no
-    /// `--table` the binary refuses before it starts a loom. The ready
+    /// **`LOOM-construct`.** A loom is not built without a definition: with
+    /// no `--loom` the binary refuses before it starts a loom. The ready
     /// shutdown future means a run that did proceed would return here, so
     /// `Err` is the flag being absent, not the server failing.
     #[test]
-    fn run_refuses_without_a_table() {
+    fn run_refuses_without_a_loom() {
         assert!(run(cli(None), |_| async {}).is_err());
     }
 
     /// **`LOOM-construct`.** `run` starts and serves the dev loom without a
-    /// process, given a table name. A ready shutdown future lets it return
+    /// process, given its name. A ready shutdown future lets it return
     /// instead of serving forever, so the binary's whole body is reachable
     /// from a test.
     #[test]
-    fn run_accepts_the_dev_table() {
+    fn run_accepts_the_dev_loom() {
         assert!(run(cli(Some("dev")), |_| async {}).is_ok());
     }
 
-    /// **`LOOM-construct`.** The ci table starts the ci loom the same way, on
-    /// the same port-0 path, and returns without a process.
+    /// **`LOOM-construct`.** The ci loom starts the same way, on the same
+    /// port-0 path, and returns without a process.
     #[test]
-    fn run_accepts_the_ci_table() {
+    fn run_accepts_the_ci_loom() {
         assert!(run(cli(Some("ci")), |_| async {}).is_ok());
     }
 
-    /// **`LOOM-construct`.** `dev` and `ci` are the only tables the binary
-    /// knows; any other name is rejected at parse time, before `run` exists.
+    /// **`LOOM-construct`.** `dev` and `ci` are the only built-in looms; any
+    /// other name is rejected at parse time, before `run` exists. The flags
+    /// of the fixed tick are gone with it: `--table` and `--tick-ms` are not
+    /// flags, and `--poll-ms` paces the upstream polls alone.
     #[test]
-    fn cli_rejects_an_unknown_table() {
-        assert!(Cli::try_parse_from(["loom", "--table", "bogus"]).is_err());
-        assert!(Cli::try_parse_from(["loom", "--table", "dev"]).is_ok());
+    fn cli_rejects_an_unknown_loom() {
+        assert!(Cli::try_parse_from(["loom", "--loom", "bogus"]).is_err());
+        assert!(Cli::try_parse_from(["loom", "--loom", "dev"]).is_ok());
+        assert!(Cli::try_parse_from(["loom", "--table", "dev"]).is_err());
+        assert!(Cli::try_parse_from(["loom", "--loom", "dev", "--tick-ms", "5"]).is_err());
+        let cli = Cli::try_parse_from(["loom", "--loom", "ci", "--poll-ms", "250"]);
+        assert_eq!(cli.map(|cli| cli.poll_ms).ok(), Some(250));
     }
 
-    /// **`LOOM-construct`.** Clap rejects an unknown table before `run`, but a
+    /// **`LOOM-construct`.** Clap rejects an unknown loom before `run`, but a
     /// [`Cli`] built directly (as a test does) reaches `run`, which refuses
-    /// rather than starting a loom with no table behind it.
+    /// rather than starting a loom with no definition behind it.
     #[test]
-    fn run_refuses_an_unknown_table() {
+    fn run_refuses_an_unknown_loom() {
         assert!(run(cli(Some("bogus")), |_| async {}).is_err());
     }
 

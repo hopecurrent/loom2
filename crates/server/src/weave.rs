@@ -1,22 +1,27 @@
-//! Running looms — a definition, the engine's `step`, and the HTTP adapter.
+//! A host: a loom's store, the clock, the network, and calls to `step`.
 //!
-//! [`start_dev`] and [`start_ci`] compose the pure domain definitions with the
-//! adapter's three routes.
+//! [`start`] serves any loom: it is handed the loom's parts, a store and the
+//! addresses of its upstreams, and knows nothing else about it. This module
+//! names no table, no state and no record type (`LOOM-host`). It chooses no
+//! transition and evaluates no guard: every one of those is the engine's
+//! `step`.
 //!
-//! This module is a host (`LOOM-host`): it keeps the loom's store, has the
-//! clock and the network, and calls `step`. It chooses no transition and
-//! evaluates no guard.
+//! The host calls `step` three times and no other:
 //!
-//! - `POST /records` calls `step` with the envelope that arrived, at the
-//!   time now, and answers with the step's answer: accepted, the gate's
-//!   error, or a record the loom cannot read. The record is placed in its
-//!   entry state (`LOOM-entry`) and takes its first open way out in that
-//!   same step.
-//! - A task ticks at the loom's [`LoomConfig::tick`]. Each tick polls the
-//!   loom's upstreams over HTTP through [`HttpUpstream`] and calls `step`
-//!   with what came back, which also moves every record whose wake time has
-//!   passed. An upstream that cannot be reached costs the tick nothing but
-//!   that poll, and is asked again on the next one.
+//! - **A record arrives.** `POST /records` calls `step` with the envelope,
+//!   at the time now, and answers with the step's answer: accepted, the
+//!   gate's error, or a record the loom cannot read. The record is placed
+//!   in its entry state (`LOOM-entry`) and takes its first open way out in
+//!   that same step, so it does not wait to move.
+//! - **An upstream poll returns records.** Each upstream is polled over
+//!   HTTP through [`HttpUpstream`] every [`HostConfig::poll`], and `step` is
+//!   called with what came back. A poll that returns nothing calls nothing.
+//!   An upstream that cannot be reached costs nothing but that poll, and is
+//!   asked again on the next one.
+//! - **The wake time passes.** Every `step` answers the next time a record
+//!   needs looking at, or none. The host sleeps until the time the last
+//!   step answered and calls `step` with nothing. With no wake time it does
+//!   not call at all: a loom with nothing to do and no upstream is idle.
 //!
 //! A posted envelope names no upstream, so its entry state is chosen by the
 //! name in its `producedBy`. Nothing checks that a sender is who it says it
@@ -27,16 +32,15 @@
 //! when it entered that state; what the loom produced is served under the
 //! type produced.
 //!
-//! Two looms may be each other's upstream (`LOOM-weave-cycle`): the dev loom
-//! pointed at a ci loom polls it for the `admission` or `rejection` of each
-//! candidate it produced, and places the work item the candidate came from
-//! in `admitted` or `rejected`.
+//! Two looms may be each other's upstream (`LOOM-weave-cycle`): each polls
+//! the other for what it consumes.
 
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use loom_core::{Envelope, LoomManifest, Stateful, Transition};
-use loom_engine::{Answer, Arrival, Engine, Held, MemoryStore, Payloads};
+use loom_engine::{Answer, Arrival, Engine, Held, MemoryStore, Store};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -49,39 +53,66 @@ use tokio::{
 
 use crate::{
     construct::{ConstructionError, Loom, LoomParts},
-    define::Definition,
-    domains::{ci, dev},
-    effects::dev_payloads,
     failure::StoreError,
     http::{self, EnvelopeView, Records, SubmitError, unix_ms},
     upstream::HttpUpstream,
 };
 
-/// How often a loom polls its upstreams and steps unless it is told otherwise.
-pub const DEFAULT_TICK: Duration = Duration::from_secs(1);
+/// How often a host polls its loom's upstreams unless it is told otherwise.
+pub const DEFAULT_POLL: Duration = Duration::from_secs(1);
 
-/// What a running loom is told when it starts.
+/// How long a host waits before it calls `step` again after its store
+/// failed, in milliseconds.
+const RETRY_MS: u64 = 1_000;
+
+/// What a host is told when it starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LoomConfig {
-    /// How long the loom waits between two polls of its upstreams. The
-    /// first runs one tick after the loom starts.
-    pub tick: Duration,
+pub struct HostConfig {
+    /// How long the host waits between two polls of each upstream. The
+    /// first is one such wait after the loom starts. It paces nothing else:
+    /// a record that arrives, or one whose wake time passes, is stepped
+    /// then.
+    pub poll: Duration,
 }
 
-impl Default for LoomConfig {
-    /// A poll every [`DEFAULT_TICK`].
+impl Default for HostConfig {
+    /// A poll every [`DEFAULT_POLL`].
     fn default() -> Self {
-        Self { tick: DEFAULT_TICK }
+        Self { poll: DEFAULT_POLL }
     }
 }
 
-/// A loom serving its manifest and records, and stepping on a POST and on a
-/// tick.
+/// A store a host can serve a loom's records from.
+///
+/// The engine's [`Store`] answers what a step asks. A host also answers
+/// `GET /records/{type}`, which reads every record held and everything
+/// produced.
+pub trait Served<R>: Store<R> {
+    /// Every record held, in the order each was first saved.
+    fn held(&self) -> Vec<&Held<R>>;
+
+    /// What was produced, the latest envelope of each ID.
+    fn produced(&self) -> &[Envelope];
+}
+
+impl<R: Clone> Served<R> for MemoryStore<R> {
+    fn held(&self) -> Vec<&Held<R>> {
+        self.iter().collect()
+    }
+
+    fn produced(&self) -> &[Envelope] {
+        MemoryStore::produced(self)
+    }
+}
+
+/// A loom serving its manifest and records, with a host calling its `step`.
 ///
 /// The loom runs until it is shut down or dropped: either stops its tasks.
 pub struct RunningLoom {
     base_url: String,
     manifest: LoomManifest,
+    /// How many times the host has called `step`.
+    steps: Arc<dyn Fn() -> u64 + Send + Sync>,
     /// Tells every task of this loom to stop, when sent on or dropped.
     stop: watch::Sender<()>,
     tasks: Vec<JoinHandle<()>>,
@@ -98,6 +129,14 @@ impl RunningLoom {
         &self.manifest
     }
 
+    /// How many times the host has called `step` since the loom started.
+    ///
+    /// A loom with nothing arriving and no record due is not stepped, so
+    /// this stands still while the loom is idle.
+    pub fn steps(&self) -> u64 {
+        (self.steps)()
+    }
+
     /// Stop the loom and wait until it has stopped: no further step runs, and
     /// the address it served on answers no more.
     pub async fn shutdown(self) {
@@ -109,136 +148,11 @@ impl RunningLoom {
     }
 }
 
-/// Start a dev loom on a random localhost port, with the default
-/// [`LoomConfig`] and no upstream.
-///
-/// It consumes `work-item` envelopes, and produces a `lease` envelope for
-/// each claim and a `candidate` envelope for work that passes its gate. A
-/// submitted work item is placed in `queued` and moved through the table of
-/// [`dev::definition`] by the loom's steps. A lease lasts [`dev::LEASE`]:
-/// how long is the definition's to say, not the host's.
-pub async fn start_dev() -> Result<RunningLoom, std::io::Error> {
-    start_dev_at(("127.0.0.1", 0), &[], LoomConfig::default()).await
-}
-
-/// Start a dev loom listening on `address`, polling every loom in
-/// `upstreams`, and paced by `config`; port 0 picks a free port.
-///
-/// The binary uses this with the port from `--port` and the endpoints from
-/// `--upstream`, so the loom serves where the operator asked and polls what
-/// it was pointed at. The manifest carries the address actually bound.
-pub async fn start_dev_at(
-    address: impl ToSocketAddrs,
-    upstreams: &[String],
-    config: LoomConfig,
-) -> Result<RunningLoom, std::io::Error> {
-    start_dev_on(TcpListener::bind(address).await?, upstreams, config)
-}
-
-/// Start a dev loom on `listener`, which is already bound, polling every
-/// loom in `upstreams`, and paced by `config`.
-///
-/// Two looms that are each other's upstream need each other's address
-/// before either runs; binding both listeners first gives both.
-///
-/// An upstream is polled for every record type the dev loom consumes that
-/// the upstream's manifest says it produces: work items from a loom that
-/// produces them, and `admission` and `rejection` from a ci loom, which
-/// place the work item they are about in `admitted` or `rejected`. An
-/// upstream that cannot be reached yet is asked again on the next tick
-/// (`LOOM-weave-cycle`).
-pub fn start_dev_on(
-    listener: TcpListener,
-    upstreams: &[String],
-    config: LoomConfig,
-) -> Result<RunningLoom, std::io::Error> {
-    start(
-        listener,
-        dev::definition(dev::LEASE),
-        dev_payloads(dev::LEASE),
-        "tests green, allowed paths only",
-        upstreams,
-        config.tick,
-    )
-}
-
-/// Start a CI loom on a random localhost port, with the default
-/// [`LoomConfig`].
-///
-/// It consumes `candidate` envelopes and produces an `admission` envelope for
-/// a green candidate or a `rejection` envelope for a failed one. A candidate
-/// is placed in `queued` and moved through the table of [`ci::definition`]
-/// by the loom's steps. When `upstream` names a dev loom, each tick polls
-/// that loom for candidates.
-pub async fn start_ci(upstream: Option<&str>) -> Result<RunningLoom, std::io::Error> {
-    let upstreams: Vec<String> = upstream.iter().map(|url| (*url).to_string()).collect();
-    start_ci_at(("127.0.0.1", 0), &upstreams, LoomConfig::default()).await
-}
-
-/// Start a CI loom listening on `address`, polling every loom in `upstreams`
-/// for candidates, and paced by `config`; port 0 picks a free port.
-///
-/// The binary uses this with the port from `--port` and the endpoints from
-/// `--upstream`, so the loom serves where the operator asked and polls what
-/// it was pointed at. The manifest carries the address actually bound.
-pub async fn start_ci_at(
-    address: impl ToSocketAddrs,
-    upstreams: &[String],
-    config: LoomConfig,
-) -> Result<RunningLoom, std::io::Error> {
-    start_ci_on(TcpListener::bind(address).await?, upstreams, config)
-}
-
-/// Start a CI loom on `listener`, which is already bound, polling every loom
-/// in `upstreams` for candidates, and paced by `config`.
-///
-/// An upstream is found by its manifest and polled on the tick, through
-/// [`HttpUpstream`]; one that cannot be reached yet is asked again on the
-/// next tick (`LOOM-weave-cycle`). The merge, type and lint checks of a
-/// candidate are whatever the candidate carries; real results are plan item
-/// 15.12.
-pub fn start_ci_on(
-    listener: TcpListener,
-    upstreams: &[String],
-    config: LoomConfig,
-) -> Result<RunningLoom, std::io::Error> {
-    start::<ci::Candidate>(
-        listener,
-        ci::definition(),
-        Payloads::new(),
-        "merge, type, and lint checks green",
-        upstreams,
-        config.tick,
-    )
-}
-
-/// The loom `definition` makes, for serving on `listener` and polling
-/// `upstreams`: its parts, checked.
-///
-/// The manifest is the definition's: its name, what it consumes and what it
-/// produces. Where the loom runs is filled in here: the `id` is the name and
-/// the address, the `endpoint` the address, and `gate` says the gate in
-/// words.
-fn built<R: Serialize + 'static>(
-    definition: Definition,
-    payloads: Payloads<R>,
-    listener: &TcpListener,
-    gate: &str,
-    upstreams: &[String],
-) -> Result<Loom<R>, std::io::Error> {
-    let reasons = |errors: Vec<ConstructionError>| {
-        let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
-        std::io::Error::other(reasons.join("; "))
-    };
-    let mut parts: LoomParts<R> = definition.parts().map_err(reasons)?;
-
-    let base_url = base_url(listener)?;
-    parts.manifest.id = format!("{}::{base_url}", parts.manifest.name);
-    parts.manifest.gate = gate.to_string();
-    parts.manifest.endpoint = base_url;
-    parts.upstreams = upstreams.to_vec();
-    parts.payloads = payloads;
-    Loom::new(parts).map_err(reasons)
+/// Why a loom was not built, as the error a start answers with.
+#[must_use]
+pub fn refused(errors: &[ConstructionError]) -> std::io::Error {
+    let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
+    std::io::Error::other(reasons.join("; "))
 }
 
 fn base_url(listener: &TcpListener) -> Result<String, std::io::Error> {
@@ -253,10 +167,6 @@ fn base_url(listener: &TcpListener) -> Result<String, std::io::Error> {
     };
     Ok(format!("http://{address}"))
 }
-
-// ---------------------------------------------------------------------------
-// The host: a store, a clock, the network, and calls to `step`
-// ---------------------------------------------------------------------------
 
 /// The name a served record's time of entry goes by.
 pub const ENTERED_AT: &str = "entered_at";
@@ -287,22 +197,63 @@ fn as_it_stands<R: Serialize>(held: &Held<R>) -> Envelope {
     }
 }
 
-/// A loom's engine behind the HTTP adapter. One lock, so at any moment one
-/// `step` is writing (`LOOM-writer`).
-struct Hosted<R> {
-    engine: Arc<Mutex<Engine<R, MemoryStore<R>>>>,
+/// A loom's engine with its host's side of it: the lock, the wake time the
+/// last step answered, and the count of steps.
+///
+/// One lock, so at any moment one `step` is writing (`LOOM-writer`).
+struct Hosted<R, S> {
+    engine: Mutex<Engine<R, S>>,
+    /// The wake time the last step answered, for the task that sleeps
+    /// until it.
+    wake: watch::Sender<Option<u64>>,
+    steps: AtomicU64,
 }
 
-impl<R> Records for Hosted<R>
+impl<R, S> Hosted<R, S>
 where
-    R: Stateful + Clone + Serialize + DeserializeOwned + Send + Sync,
+    R: Stateful + Serialize + DeserializeOwned,
+    S: Store<R>,
+{
+    /// Call `step` with `arrivals` at the time now, keep the wake time it
+    /// answers, and return its answer for each arrival.
+    ///
+    /// This is the only place the host calls `step`.
+    ///
+    /// # Errors
+    ///
+    /// The store's error, as words, when the step could not keep what it
+    /// did. The host then calls again in a second.
+    fn step(&self, arrivals: &[Arrival]) -> Result<Vec<Answer>, String> {
+        // A poisoned lock is taken anyway: a step changes the store only
+        // through the store, which keeps itself whole.
+        let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        self.steps.fetch_add(1, Ordering::Relaxed);
+        match engine.step(arrivals, unix_ms()) {
+            Ok(stepped) => {
+                self.wake.send_replace(stepped.wake);
+                Ok(stepped.answers)
+            }
+            Err(error) => {
+                self.wake
+                    .send_replace(Some(unix_ms().saturating_add(RETRY_MS)));
+                Err(error.to_string())
+            }
+        }
+    }
+}
+
+impl<R, S> Records for Arc<Hosted<R, S>>
+where
+    R: Stateful + Serialize + DeserializeOwned + Send + Sync,
+    S: Served<R> + Send,
 {
     fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError> {
-        let engine = self.engine.lock().map_err(|_| StoreError::Poisoned)?;
+        let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
         let store = engine.store();
 
         let consumed = store
-            .iter()
+            .held()
+            .into_iter()
             .filter(|held| {
                 held.envelope.envelope_type == record_type && held.envelope.produced_at > since
             })
@@ -322,19 +273,20 @@ where
     /// handed in here is not walked.
     ///
     /// A record this loom cannot read is a shape error, and nothing is held
-    /// for it. The same envelope again changes nothing.
+    /// for it. The same envelope again changes nothing. `SubmitError` has no
+    /// variant for a store that could not write, so that is a
+    /// [`SubmitError::Gate`] whose message starts `record store:`.
     fn submit(
         &self,
         _table: &[Transition<EnvelopeView, ()>],
         envelope: Envelope,
     ) -> Result<(), SubmitError> {
-        // A poisoned lock cannot be reached from a test: nothing panics while
-        // holding it. It is answered as every store here answers it.
-        let Ok(mut engine) = self.engine.lock() else {
-            return Ok(());
-        };
-        let Ok(stepped) = engine.step(&[Arrival::handed(envelope)], unix_ms());
-        match stepped.answers.into_iter().next() {
+        let answers =
+            self.step(&[Arrival::handed(envelope)])
+                .map_err(|error| SubmitError::Gate {
+                    message: format!("record store: {error}"),
+                })?;
+        match answers.into_iter().next() {
             Some(Answer::Refused { reason }) => Err(SubmitError::Gate { message: reason }),
             Some(Answer::Unreadable(_)) => Err(SubmitError::Shape {
                 field: "record".to_string(),
@@ -359,6 +311,43 @@ fn serve(
     })
 }
 
+/// Sleep until the wake time the last step answered, then call `step` with
+/// nothing; and again, until `stopped` is told to stop.
+///
+/// With no wake time the task waits for a step to answer one, and calls
+/// nothing. A step that answers a new wake time while the task sleeps
+/// changes what it sleeps until.
+fn wakes<R, S>(hosted: Arc<Hosted<R, S>>, mut stopped: watch::Receiver<()>) -> JoinHandle<()>
+where
+    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
+    S: Store<R> + Send + 'static,
+{
+    let mut wake = hosted.wake.subscribe();
+
+    tokio::spawn(async move {
+        loop {
+            let due = *wake.borrow_and_update();
+            let slept = async {
+                match due {
+                    Some(at) => {
+                        let wait = at.saturating_sub(unix_ms());
+                        tokio::time::sleep(Duration::from_millis(wait)).await;
+                    }
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                // A store that failed is asked again: `step` set the time.
+                () = slept => {
+                    let _ = hosted.step(&[]);
+                }
+                _ = wake.changed() => {}
+                _ = stopped.changed() => break,
+            }
+        }
+    })
+}
+
 /// An upstream, and how far it has been polled: the highest `producedAt` it
 /// has handed over. A host that starts again polls from the epoch, and what
 /// arrives a second time changes nothing (`LOOM-arrival`).
@@ -367,50 +356,57 @@ struct Polled {
     cursor: u64,
 }
 
-/// Poll each of `upstreams` from its cursor and call `step` with what came
-/// back, at the time now.
+/// Poll each of `upstreams` from its cursor and, when anything came back,
+/// call `step` with it.
 ///
 /// An upstream that could not be asked gives nothing and keeps its cursor,
-/// so the next poll asks again from the same point.
-async fn poll_and_step<R>(engine: &Mutex<Engine<R, MemoryStore<R>>>, upstreams: &mut [Polled])
+/// so the next poll asks again from the same point. So does every upstream
+/// when the step could not keep what arrived.
+async fn poll_and_step<R, S>(hosted: &Hosted<R, S>, upstreams: &mut [Polled])
 where
-    R: Stateful + Clone + Serialize + DeserializeOwned + Send,
+    R: Stateful + Serialize + DeserializeOwned,
+    S: Store<R>,
 {
     let mut arrivals = Vec::new();
-    for polled in upstreams.iter_mut() {
-        let Ok(envelopes) = polled.upstream.poll::<Value>(polled.cursor).await else {
-            continue;
-        };
-        let name = polled.upstream.name();
-        for envelope in envelopes {
-            polled.cursor = polled.cursor.max(envelope.produced_at);
-            arrivals.push(Arrival {
-                envelope,
-                upstream: name.clone(),
-            });
+    let mut cursors = Vec::with_capacity(upstreams.len());
+    for polled in upstreams.iter() {
+        let mut cursor = polled.cursor;
+        if let Ok(envelopes) = polled.upstream.poll::<Value>(polled.cursor).await {
+            let name = polled.upstream.name();
+            for envelope in envelopes {
+                cursor = cursor.max(envelope.produced_at);
+                arrivals.push(Arrival {
+                    envelope,
+                    upstream: name.clone(),
+                });
+            }
         }
+        cursors.push(cursor);
     }
-    // A poisoned lock cannot be reached from a test; see `submit`.
-    if let Ok(mut engine) = engine.lock() {
-        let Ok(_stepped) = engine.step(&arrivals, unix_ms());
+
+    if !arrivals.is_empty() && hosted.step(&arrivals).is_ok() {
+        for (polled, cursor) in upstreams.iter_mut().zip(cursors) {
+            polled.cursor = cursor;
+        }
     }
 }
 
-/// Poll and step every `period` until `stopped` is told to stop.
+/// Poll `upstreams` every `period` until `stopped` is told to stop.
 ///
-/// The first runs one period after the loom starts. One that takes longer
+/// The first poll is one period after the loom starts. One that takes longer
 /// than a period delays the next; they do not pile up.
-fn tick<R>(
-    engine: Arc<Mutex<Engine<R, MemoryStore<R>>>>,
+fn polls<R, S>(
+    hosted: Arc<Hosted<R, S>>,
     mut upstreams: Vec<Polled>,
     period: Duration,
     mut stopped: watch::Receiver<()>,
 ) -> JoinHandle<()>
 where
-    R: Stateful + Clone + Serialize + DeserializeOwned + Send + Sync + 'static,
+    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
+    S: Store<R> + Send + 'static,
 {
     // An interval of no length is refused by tokio; a millisecond is as often
-    // as a loom is asked to run.
+    // as an upstream is asked.
     let period = period.max(Duration::from_millis(1));
 
     tokio::spawn(async move {
@@ -420,7 +416,7 @@ where
         loop {
             let next = async {
                 ticker.tick().await;
-                poll_and_step(&engine, &mut upstreams).await;
+                poll_and_step(&hosted, &mut upstreams).await;
             };
             tokio::select! {
                 () = next => {}
@@ -430,24 +426,46 @@ where
     })
 }
 
-/// Start the loom `definition` makes on `listener`: serve its routes over
-/// what it holds, and step it on a POST and on a tick.
+/// Start the loom `parts` make on `listener`, which is already bound: keep
+/// its records in `store`, serve its routes over them, poll each of
+/// `upstreams` for what the loom consumes, and call `step` as the module
+/// says.
 ///
-/// Each of `upstreams` is polled for the types the definition consumes.
-fn start<R>(
+/// This is the one way a loom is started, whatever its definition. The
+/// parts are a definition's, with whatever payloads and gate words its
+/// author gave them. Where the loom runs is filled in here: the manifest's
+/// `id` is the loom's name and the address, its `endpoint` the address, and
+/// the loom's upstreams are `upstreams`.
+///
+/// A store that already holds records is carried on with: what is due is
+/// stepped at once.
+///
+/// Two looms that are each other's upstream need each other's address before
+/// either runs; binding both listeners first gives both.
+///
+/// # Errors
+///
+/// An [`std::io::Error`] when the listener has no address, when the parts do
+/// not make a loom, each reason given, or when the store cannot be read.
+pub fn start<R, S>(
     listener: TcpListener,
-    definition: Definition,
-    payloads: Payloads<R>,
-    gate: &str,
+    mut parts: LoomParts<R>,
+    store: S,
     upstreams: &[String],
-    period: Duration,
+    config: HostConfig,
 ) -> Result<RunningLoom, std::io::Error>
 where
-    R: Stateful + Clone + Serialize + DeserializeOwned + Send + Sync + 'static,
+    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
+    S: Served<R> + Send + 'static,
 {
-    let loom = built(definition, payloads, &listener, gate, upstreams)?;
+    let base_url = base_url(&listener)?;
+    parts.manifest.id = format!("{}::{base_url}", parts.manifest.name);
+    parts.manifest.endpoint = base_url;
+    parts.upstreams = upstreams.to_vec();
+    let loom = Loom::new(parts).map_err(|errors| refused(&errors))?;
+
     let manifest = loom.manifest().clone();
-    let upstreams = loom
+    let upstreams: Vec<Polled> = loom
         .upstreams()
         .iter()
         .map(|endpoint| Polled {
@@ -455,22 +473,62 @@ where
             cursor: 0,
         })
         .collect();
-    let engine = Arc::new(Mutex::new(Engine::new(loom, MemoryStore::new())));
+    let due = store
+        .next_wake()
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    let hosted = Arc::new(Hosted {
+        engine: Mutex::new(Engine::new(loom, store)),
+        wake: watch::Sender::new(due),
+        steps: AtomicU64::new(0),
+    });
     let (stop, _) = watch::channel(());
 
-    let records = Hosted {
-        engine: Arc::clone(&engine),
-    };
-    let app = http::router_with(manifest.clone(), records, http::ungated());
-    let tasks = vec![
+    let app = http::router_with(manifest.clone(), Arc::clone(&hosted), http::ungated());
+    let mut tasks = vec![
         serve(listener, app, stop.subscribe()),
-        tick(engine, upstreams, period, stop.subscribe()),
+        wakes(Arc::clone(&hosted), stop.subscribe()),
     ];
+    // A loom with no upstream polls nothing.
+    if !upstreams.is_empty() {
+        tasks.push(polls(
+            Arc::clone(&hosted),
+            upstreams,
+            config.poll,
+            stop.subscribe(),
+        ));
+    }
 
     Ok(RunningLoom {
         base_url: manifest.endpoint.clone(),
         manifest,
+        steps: Arc::new(move || hosted.steps.load(Ordering::Relaxed)),
         stop,
         tasks,
     })
+}
+
+/// Bind `address` and [`start`] the loom `parts` make on it; port 0 picks a
+/// free port, and the manifest carries the address actually bound.
+///
+/// # Errors
+///
+/// As [`start`], and when the address cannot be bound.
+pub async fn start_at<R, S>(
+    address: impl ToSocketAddrs,
+    parts: LoomParts<R>,
+    store: S,
+    upstreams: &[String],
+    config: HostConfig,
+) -> Result<RunningLoom, std::io::Error>
+where
+    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
+    S: Served<R> + Send + 'static,
+{
+    start(
+        TcpListener::bind(address).await?,
+        parts,
+        store,
+        upstreams,
+        config,
+    )
 }

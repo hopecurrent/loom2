@@ -5,9 +5,9 @@
 //! outcome back with `GET /records/{admission,rejection}`.
 //!
 //! **`LOOM-host`.** The loom moves a candidate in its own steps: the submit
-//! is one call to `step`, later steps move the candidate on, and the test
-//! polls until an outcome is served — a bounded wait, a few milliseconds a
-//! try. The loom's upstreams are polled through `HttpUpstream` and what
+//! is one call to `step`, the host calls again for as long as the candidate
+//! can move, and the test polls until an outcome is served — a bounded wait,
+//! a few milliseconds a try. The loom's upstreams are polled through `HttpUpstream` and what
 //! comes back is handed to `step`; no test here steps a loom or writes an
 //! outcome by hand.
 
@@ -17,8 +17,9 @@ use std::time::Duration;
 use loom_core::Envelope;
 use loom_server::domains::ci::Candidate;
 use loom_server::domains::dev::WorkItem;
+use loom_server::domains::start_at;
 use loom_server::http::RECORDS_PATH;
-use loom_server::weave::{LoomConfig, RunningLoom, start_ci_at, start_dev_at};
+use loom_server::weave::{HostConfig, RunningLoom};
 use serde::Serialize;
 use serde_json::json;
 
@@ -29,22 +30,17 @@ const CANDIDATE: &str = "candidate";
 const ADMISSION: &str = "admission";
 const REJECTION: &str = "rejection";
 
-/// A step every few milliseconds.
-const FAST: LoomConfig = LoomConfig {
-    tick: Duration::from_millis(5),
-};
-
-/// No tick within the life of a test: the first is an hour after the start.
-const STILL: LoomConfig = LoomConfig {
-    tick: Duration::from_secs(3_600),
+/// A poll of each upstream every few milliseconds.
+const FAST: HostConfig = HostConfig {
+    poll: Duration::from_millis(5),
 };
 
 /// How many times a wait asks before it gives up, [`PAUSE`] apart.
 const TRIES: usize = 1_000;
 const PAUSE: Duration = Duration::from_millis(5);
 
-async fn ci(upstreams: &[String], config: LoomConfig) -> Result<RunningLoom, std::io::Error> {
-    start_ci_at(("127.0.0.1", 0), upstreams, config).await
+async fn ci(upstreams: &[String], config: HostConfig) -> Result<RunningLoom, std::io::Error> {
+    start_at("ci", ("127.0.0.1", 0), None, upstreams, config).await
 }
 
 fn candidate(id: &str, merge_ok: bool, type_ok: bool, lint_ok: bool) -> Candidate {
@@ -178,13 +174,12 @@ async fn ci_loom_rejects_candidate_when_lint_fails() -> TestResult {
 }
 
 /// **`LOOM-http-submit`** / **`LOOM-host`.** `POST /records` on the ci loom
-/// is one call to `step`, and a step takes a record through one transition:
-/// by the time it answers, the candidate has been placed in `queued` and
-/// has taken the one way out open there, with no tick run. A poll returns
-/// the candidate, with every check as it was posted, and no outcome yet.
+/// is one call to `step`: by the time it answers, the candidate has been
+/// placed in `queued` and has taken the one way out open there. A poll
+/// returns the candidate, with every check as it was posted, never `queued`.
 #[tokio::test]
-async fn looms_http_submit_steps_the_candidate_once_before_it_answers() -> TestResult {
-    let loom = ci(&[], STILL).await?;
+async fn looms_http_submit_steps_the_candidate_before_it_answers() -> TestResult {
+    let loom = ci(&[], FAST).await?;
     let client = reqwest::Client::new();
     let posted = envelope(
         "cand-still",
@@ -200,12 +195,6 @@ async fn looms_http_submit_steps_the_candidate_once_before_it_answers() -> TestR
     as_posted.state = posted.record.state.clone();
     assert_eq!(as_posted, posted.record);
     assert_ne!(held[0].record.state, "queued");
-    assert!(
-        !["admitted", "rejected"].contains(&held[0].record.state.as_str()),
-        "{}",
-        held[0].record.state
-    );
-    assert!(poll(&client, loom.base_url(), ADMISSION).await?.is_empty());
     assert!(poll(&client, loom.base_url(), REJECTION).await?.is_empty());
 
     Ok(())
@@ -222,7 +211,7 @@ async fn looms_http_submit_steps_the_candidate_once_before_it_answers() -> TestR
 /// `returned`.
 #[tokio::test]
 async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds() -> TestResult {
-    let dev = start_dev_at(("127.0.0.1", 0), &[], FAST).await?;
+    let dev = start_at("dev", ("127.0.0.1", 0), None, &[], FAST).await?;
     let loom = ci(&[dev.base_url().to_string()], FAST).await?;
     let client = reqwest::Client::new();
     let item = WorkItem::new("wi-polled", "fix", Vec::new(), Vec::new());
