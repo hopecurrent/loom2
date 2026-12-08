@@ -118,7 +118,7 @@ pub enum WayOut {
 }
 
 /// Every record that moves between looms is wrapped in an envelope.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Envelope<R = serde_json::Value> {
     /// Unique record ID.
     pub id: String,

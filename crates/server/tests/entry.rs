@@ -3,49 +3,26 @@
 //! state is not read. A record that comes back is merged over the one held.
 //!
 //! These tests place envelopes on the dev loom's definition, directly with
-//! `RecordSet::placement` and `RecordSet::place` where the state a record is
-//! placed in has to be seen, and through real passes of `engine::run_once`
-//! where what the pass then does with it is the point: a pass places what
-//! arrived and tries it in the same pass.
+//! `loom_engine::place` where the state a record is placed in has to be
+//! seen, and through `Engine::step` where what the step then does with it is
+//! the point: a step places what arrived and tries it in the same step.
 
 use std::error::Error;
 
-use loom_core::{Envelope, Stateful, WalkResult};
-use loom_server::construct::{EntryState, LoomParts};
+use loom_core::Envelope;
+use loom_engine::{
+    Answer, Arrival, Engine, Held, MemoryStore, Placement, Store, place, step_record,
+};
+use loom_server::construct::{EntryState, Loom, LoomParts};
 use loom_server::domains::ci::Candidate;
 use loom_server::domains::dev::{self, WorkItem};
-use loom_server::effects::EnvelopeWriter;
-use loom_server::engine::{Defined, Placement, RecordSet, Upstream, UpstreamError, run_once};
-use loom_server::failure::{DefaultPolicy, FailureKind};
+use loom_server::effects::dev_payloads;
+use loom_server::failure::FailureKind;
 use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The dev loom's writer. Every time in this file is well inside a lease.
-fn dev_writer() -> EnvelopeWriter<WorkItem> {
-    EnvelopeWriter::dev("dev::entry-test", dev::LEASE)
-}
-
-/// An upstream that hands over a fixed batch, under a name or under none.
-struct Sends {
-    name: Option<&'static str>,
-    envelopes: Vec<Envelope>,
-}
-
-impl Upstream<Value> for Sends {
-    async fn poll(&self, since: u64) -> Result<Vec<Envelope>, UpstreamError> {
-        Ok(self
-            .envelopes
-            .iter()
-            .filter(|envelope| envelope.produced_at > since)
-            .cloned()
-            .collect())
-    }
-
-    fn name(&self) -> Option<String> {
-        self.name.map(str::to_string)
-    }
-}
+type Dev = Engine<WorkItem, MemoryStore<WorkItem>>;
 
 fn envelope(
     id: &str,
@@ -66,16 +43,20 @@ fn envelope(
     }
 }
 
-/// The dev definition's parts.
-fn dev_parts() -> Result<LoomParts<WorkItem>, String> {
-    dev::definition(dev::LEASE)
+/// The dev loom. Every time in this file is well inside a lease.
+fn dev_loom() -> Result<Loom<WorkItem>, String> {
+    let mut parts: LoomParts<WorkItem> = dev::definition(dev::LEASE)
         .parts()
-        .map_err(|errors| format!("{errors:?}"))
+        .map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.id = "dev::entry-test".to_string();
+    parts.manifest.endpoint = "http://dev.test".to_string();
+    parts.payloads = dev_payloads(dev::LEASE);
+    Loom::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
-/// A set holding the work item `wi-1` in `state`. Its red test and its
-/// allowed path are the loom's: no runner sends them.
-fn holding(state: &str) -> RecordSet<WorkItem> {
+/// The work item `wi-1` in `state`. Its red test and its allowed path are
+/// the loom's: no runner sends them.
+fn item(state: &str) -> WorkItem {
     let mut item = WorkItem::new(
         "wi-1",
         "fix",
@@ -83,9 +64,19 @@ fn holding(state: &str) -> RecordSet<WorkItem> {
         vec!["src/".to_string()],
     );
     item.state = state.to_string();
-    let mut records = RecordSet::new();
-    records.insert("wi-1".to_string(), item, 0);
-    records
+    item
+}
+
+/// `wi-1` in `state`, as a loom holds it from the time 0.
+fn held(state: &str) -> Held<WorkItem> {
+    Held::starting("wi-1", item(state), 0)
+}
+
+/// The dev loom holding `item` under the ID `wi-1`.
+fn holding(item: WorkItem) -> Result<Dev, String> {
+    let mut store = MemoryStore::new();
+    store.insert("wi-1", item, 0);
+    Ok(Engine::new(dev_loom()?, store))
 }
 
 /// What the runner sends back about `wi-1`: the tests that went green and
@@ -121,117 +112,103 @@ fn ci_answer(record_type: &str, produced_at: u64) -> Result<Envelope, serde_json
     ))
 }
 
-/// One real pass over the dev definition at `now`.
-async fn pass(
-    parts: &LoomParts<WorkItem>,
-    records: &mut RecordSet<WorkItem>,
-    upstreams: &[Sends],
-    effects: &mut EnvelopeWriter<WorkItem>,
-    now: u64,
-) -> Vec<WalkResult> {
-    run_once(
-        &parts.defined(),
-        records,
-        upstreams,
-        effects,
-        &mut DefaultPolicy,
-        &(),
-        now,
-    )
-    .await
+fn state_of(dev: &Dev) -> Option<String> {
+    dev.store()
+        .get("wi-1")
+        .map(|held| held.record().state.clone())
 }
 
-fn state_of(records: &RecordSet<WorkItem>) -> Option<&str> {
-    records.get("wi-1").map(Stateful::state)
+/// The record a placement placed.
+fn placed(placement: Placement<WorkItem>) -> Result<Held<WorkItem>, String> {
+    match placement {
+        Placement::Placed(held) => Ok(held),
+        Placement::Seen(_) => Err("the arrival had been seen".to_string()),
+    }
 }
 
 /// **`LOOM-entry`.** A `work-result` from the runner about a running work
-/// item places that work item in `returned`: there is still one record, it
+/// item places that work item in `returned`: it is the same record, it
 /// carries the result's `green_tests` and `changed_files`, and what the
 /// runner did not send — the loom's `red_tests` and `allowed_paths` — is
 /// kept. The state the runner wrote is not read.
 #[test]
 fn looms_entry_work_result_from_the_runner_places_the_work_item_in_returned() -> TestResult {
-    let parts = dev_parts()?;
-    let mut records = holding("running");
-    let result = work_result(2_000);
+    let loom = dev_loom()?;
+    let result = Arrival::handed(work_result(2_000));
 
-    let placement = records.placement(&parts.defined(), None, &result)?;
-    assert!(
-        matches!(&placement, Placement::Held { id, .. } if id == "wi-1"),
-        "{placement:?}"
-    );
-    assert!(records.place(&result, placement, 0));
+    let placed = placed(place(
+        &loom.defined(),
+        Some(held("running")),
+        &result,
+        2_500,
+    )?)?;
 
-    assert_eq!(records.len(), 1);
-    let item = records.get("wi-1").ok_or("the work item is gone")?;
+    assert_eq!(placed.id(), "wi-1");
+    let item = placed.record();
     assert_eq!(item.state, "returned");
     assert_eq!(item.green_tests, ["login"]);
     assert_eq!(item.changed_files, ["src/login.rs"]);
     assert_eq!(item.red_tests, ["login"]);
     assert_eq!(item.allowed_paths, ["src/"]);
     assert_eq!((item.id.as_str(), item.kind.as_str()), ("wi-1", "fix"));
-    // Placing is not polling: the cursor has not moved.
-    assert_eq!(records.cursor(), 0);
+    // Being placed is entering.
+    assert_eq!(placed.entered_at, 2_500);
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-loop`.** One more pass takes the work item the
-/// result placed in `returned` through the finish gate: it becomes a
-/// `candidate`, and the loom writes the candidate envelope.
-#[tokio::test]
-async fn looms_entry_one_more_pass_makes_the_returned_work_item_a_candidate() -> TestResult {
-    let parts = dev_parts()?;
-    let mut records = holding("running");
-    let result = work_result(2_000);
-    let placement = records.placement(&parts.defined(), None, &result)?;
-    records.place(&result, placement, 0);
-    let mut effects = dev_writer();
+/// **`LOOM-entry`** / **`LOOM-ladder`.** One more step takes the work item
+/// the result placed in `returned` through the finish gate: it becomes a
+/// `candidate`, and the loom produces the candidate envelope.
+#[test]
+fn looms_entry_one_more_step_makes_the_returned_work_item_a_candidate() -> TestResult {
+    let loom = dev_loom()?;
+    let result = Arrival::handed(work_result(2_000));
+    let placed = placed(place(
+        &loom.defined(),
+        Some(held("running")),
+        &result,
+        2_500,
+    )?)?;
 
-    let results = pass(&parts, &mut records, &[], &mut effects, 3_000).await;
+    let stepped = step_record(&loom.defined(), Some(placed), None, 3_000)?
+        .ok_or("there was no record to step")?;
 
-    assert_eq!(
-        results,
-        [WalkResult::Allowed {
-            new_state: "candidate".to_string(),
-            effects: Vec::new(),
-        }]
+    assert!(stepped.moved);
+    assert_eq!(stepped.held.record().state, "candidate");
+    assert_eq!(stepped.produced.len(), 1);
+    assert_eq!(stepped.produced[0].id, "wi-1::candidate");
+    Ok(())
+}
+
+/// **`LOOM-entry`** / **`LOOM-arrival`.** The same envelope arriving twice
+/// places once: twice in one step and again in the next, it leaves one
+/// record, which took one transition, and one candidate produced.
+#[test]
+fn looms_entry_same_envelope_twice_places_once_and_moves_once() -> TestResult {
+    let mut dev = holding(item("running"))?;
+    let twice = [
+        Arrival::polled(work_result(2_000), "runner"),
+        Arrival::polled(work_result(2_000), "runner"),
+    ];
+
+    let first = dev.step(&twice, 3_000)?;
+    let second = dev.step(&twice, 3_001)?;
+
+    assert_eq!(dev.store().len(), 1);
+    assert_eq!(first.answers, [Answer::Accepted, Answer::Accepted]);
+    assert_eq!(state_of(&dev).as_deref(), Some("candidate"));
+    assert_eq!(first.produced.len() + second.produced.len(), 1);
+    assert_eq!(dev.store().produced().len(), 1);
+
+    // Offered again by hand: it has been seen, and the candidate is not put
+    // back in `returned`.
+    let again = Arrival::polled(work_result(2_000), "runner");
+    let held = dev.store().about(&again.envelope)?;
+    let placement = place(&dev.loom().defined(), held, &again, 4_000)?;
+    assert!(
+        matches!(&placement, Placement::Seen(held) if held.record().state == "candidate"),
+        "{placement:?}"
     );
-    assert_eq!(state_of(&records), Some("candidate"));
-    let written = effects.take();
-    assert_eq!(written.len(), 1);
-    assert_eq!(written[0].id, "wi-1::candidate");
-    Ok(())
-}
-
-/// **`LOOM-entry`.** The same envelope delivered twice places once: polled
-/// twice in one pass and offered again afterwards, it leaves one record,
-/// which took one transition, and one candidate written.
-#[tokio::test]
-async fn looms_entry_same_envelope_twice_places_once_and_moves_once() -> TestResult {
-    let parts = dev_parts()?;
-    let mut records = holding("running");
-    let mut effects = dev_writer();
-    let runner = [Sends {
-        name: Some("runner"),
-        envelopes: vec![work_result(2_000), work_result(2_000)],
-    }];
-
-    let mut results = pass(&parts, &mut records, &runner, &mut effects, 3_000).await;
-    results.extend(pass(&parts, &mut records, &runner, &mut effects, 3_001).await);
-
-    assert_eq!(records.len(), 1);
-    assert_eq!(results.len(), 1, "{results:?}");
-    assert_eq!(state_of(&records), Some("candidate"));
-    assert_eq!(effects.take().len(), 1);
-
-    // Offered again by hand, past the cursor's reach: it has been seen, and
-    // the candidate is not put back in `returned`.
-    let again = work_result(2_000);
-    let placement = records.placement(&parts.defined(), Some("runner"), &again)?;
-    assert_eq!(placement, Placement::Seen);
-    assert!(!records.place(&again, placement, 0));
-    assert_eq!(state_of(&records), Some("candidate"));
     Ok(())
 }
 
@@ -240,28 +217,25 @@ async fn looms_entry_same_envelope_twice_places_once_and_moves_once() -> TestRes
 /// wrote: a work item sent as `done` is placed in `queued`.
 #[test]
 fn looms_entry_record_from_an_unmapped_upstream_is_placed_in_the_default_state() -> TestResult {
-    let parts = dev_parts()?;
-    let mut records: RecordSet<WorkItem> = RecordSet::new();
+    let loom = dev_loom()?;
     let mut sent = WorkItem::new("wi-new", "fix", Vec::new(), Vec::new());
     sent.state = "done".to_string();
-    let arriving = envelope(
-        "wi-new",
-        "work-item",
-        "inbox::desk",
-        1_000,
-        &[],
-        serde_json::to_value(sent)?,
+    let arriving = Arrival::polled(
+        envelope(
+            "wi-new",
+            "work-item",
+            "inbox::desk",
+            1_000,
+            &[],
+            serde_json::to_value(sent)?,
+        ),
+        "inbox",
     );
 
-    let placement = records.placement(&parts.defined(), Some("inbox"), &arriving)?;
-    assert!(
-        matches!(&placement, Placement::New(item) if item.state == "queued"),
-        "{placement:?}"
-    );
-    records.place(&arriving, placement, 0);
+    let placed = placed(place(&loom.defined(), None, &arriving, 1_500)?)?;
 
-    assert_eq!(records.len(), 1);
-    assert_eq!(records.get("wi-new").map(Stateful::state), Some("queued"));
+    assert_eq!(placed.id(), "wi-new");
+    assert_eq!(placed.record().state, "queued");
     Ok(())
 }
 
@@ -269,23 +243,19 @@ fn looms_entry_record_from_an_unmapped_upstream_is_placed_in_the_default_state()
 /// the loom gives it the only state it will have.
 #[test]
 fn looms_entry_record_sent_with_no_state_is_placed() -> TestResult {
-    let parts = dev_parts()?;
-    let records: RecordSet<WorkItem> = RecordSet::new();
-    let arriving = envelope(
+    let loom = dev_loom()?;
+    let arriving = Arrival::handed(envelope(
         "wi-bare",
         "work-item",
         "inbox",
         1_000,
         &[],
         json!({ "id": "wi-bare", "kind": "fix", "red_tests": [], "allowed_paths": [] }),
-    );
+    ));
 
-    let placement = records.placement(&parts.defined(), None, &arriving)?;
+    let placed = placed(place(&loom.defined(), None, &arriving, 1_500)?)?;
 
-    assert!(
-        matches!(&placement, Placement::New(item) if item.state == "queued"),
-        "{placement:?}"
-    );
+    assert_eq!(placed.record().state, "queued");
     Ok(())
 }
 
@@ -305,7 +275,7 @@ fn looms_entry_state_is_chosen_by_upstream_and_type_then_upstream_then_default()
         entry("runner", None, "returned"),
     ];
     let table: [loom_core::Transition<WorkItem>; 0] = [];
-    let loom = Defined::new(&table, "queued").entering(&entries);
+    let loom = loom_engine::Defined::new(&table, "queued").entering(&entries);
 
     assert_eq!(loom.entry_state("ci", "admission"), "admitted");
     assert_eq!(loom.entry_state("ci", "rejection"), "answered");
@@ -319,17 +289,17 @@ fn looms_entry_state_is_chosen_by_upstream_and_type_then_upstream_then_default()
 /// by the name in its `producedBy`, read up to the first `::`.
 #[test]
 fn looms_entry_known_upstream_decides_and_produced_by_only_when_none_is_known() -> TestResult {
-    let parts = dev_parts()?;
-    let records: RecordSet<WorkItem> = RecordSet::new();
+    let loom = dev_loom()?;
     let item = serde_json::to_value(WorkItem::new("wi-2", "fix", Vec::new(), Vec::new()))?;
     let placed_in = |upstream: Option<&str>, produced_by: &str| {
-        let arriving = envelope("wi-2", "work-item", produced_by, 1_000, &[], item.clone());
-        records
-            .placement(&parts.defined(), upstream, &arriving)
-            .map(|placement| match placement {
-                Placement::New(item) | Placement::Held { record: item, .. } => item.state,
-                Placement::Seen => "seen".to_string(),
-            })
+        let arriving = Arrival {
+            envelope: envelope("wi-2", "work-item", produced_by, 1_000, &[], item.clone()),
+            upstream: upstream.map(str::to_string),
+        };
+        place(&loom.defined(), None, &arriving, 1_500).map(|placement| match placement {
+            Placement::Placed(held) => held.envelope.record.state,
+            Placement::Seen(_) => "seen".to_string(),
+        })
     };
 
     assert_eq!(placed_in(None, "runner")?, "returned");
@@ -340,91 +310,73 @@ fn looms_entry_known_upstream_decides_and_produced_by_only_when_none_is_known() 
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-weave-cycle`.** The ci loom's `admission`
-/// depends on the candidate's envelope, which the dev loom wrote for the
-/// work item: following `dependsOn` back, the admission is about the work
-/// item, and places it in `admitted`. The next pass takes it to `done`.
-#[tokio::test]
-async fn looms_entry_admission_about_a_candidate_places_the_work_item_in_admitted() -> TestResult {
-    let parts = dev_parts()?;
-    let mut records = holding("returned");
-    if let Some(item) = records.get_mut("wi-1") {
-        item.green_tests = vec!["login".to_string()];
-    }
-    let mut effects = dev_writer();
-    // The pass that writes `wi-1::candidate`.
-    pass(&parts, &mut records, &[], &mut effects, 3_000).await;
-    assert_eq!(state_of(&records), Some("candidate"));
+/// The dev loom holding `wi-1` as a candidate it has produced the candidate
+/// envelope for.
+fn with_a_candidate() -> Result<Dev, Box<dyn Error>> {
+    let mut returned = item("returned");
+    returned.green_tests = vec!["login".to_string()];
+    let mut dev = holding(returned)?;
+    // The step that produces `wi-1::candidate`.
+    dev.step(&[], 3_000)?;
+    assert_eq!(state_of(&dev).as_deref(), Some("candidate"));
+    Ok(dev)
+}
 
-    let admission = ci_answer("admission", 4_000)?;
-    assert_eq!(records.about(&admission), Some("wi-1"));
-    let placement = records.placement(&parts.defined(), Some("ci"), &admission)?;
+/// **`LOOM-entry`** / **`LOOM-weave-cycle`.** The ci loom's `admission`
+/// depends on the candidate's envelope, which the dev loom produced for the
+/// work item: following `dependsOn` back, the admission is about the work
+/// item, and places it in `admitted`. The step that placed it takes it to
+/// `done`.
+#[test]
+fn looms_entry_admission_about_a_candidate_places_the_work_item_in_admitted() -> TestResult {
+    let mut dev = with_a_candidate()?;
+
+    let admission = Arrival::polled(ci_answer("admission", 4_000)?, "ci");
+    let about = dev.store().about(&admission.envelope)?;
+    assert_eq!(about.as_ref().map(Held::id), Some("wi-1"));
+    let placement = place(&dev.loom().defined(), about, &admission, 4_500)?;
     assert!(
-        matches!(&placement, Placement::Held { id, record }
-            if id == "wi-1" && record.state == "admitted" && record.red_tests == ["login"]),
+        matches!(&placement, Placement::Placed(held)
+            if held.id() == "wi-1"
+                && held.record().state == "admitted"
+                && held.record().red_tests == ["login"]),
         "{placement:?}"
     );
 
-    // Polled from the ci loom in a pass: placed, and tried in the same pass.
-    let ci = [Sends {
-        name: Some("ci"),
-        envelopes: vec![admission],
-    }];
-    let results = pass(&parts, &mut records, &ci, &mut effects, 5_000).await;
+    // Polled from the ci loom: placed, and tried in the same step.
+    let stepped = dev.step(&[admission], 5_000)?;
 
-    assert_eq!(
-        results,
-        [WalkResult::Allowed {
-            new_state: "done".to_string(),
-            effects: Vec::new(),
-        }]
-    );
-    assert_eq!(records.len(), 1);
-    assert_eq!(state_of(&records), Some("done"));
-    assert_eq!(records.cursor(), 4_000);
+    assert_eq!(stepped.answers, [Answer::Accepted]);
+    assert!(stepped.produced.is_empty());
+    assert_eq!(dev.store().len(), 1);
+    assert_eq!(state_of(&dev).as_deref(), Some("done"));
     Ok(())
 }
 
 /// **`LOOM-entry`** / **`LOOM-weave-cycle`.** A `rejection` about the
-/// candidate places the work item in `rejected`, and the pass that placed it
+/// candidate places the work item in `rejected`, and the step that placed it
 /// puts it back in the queue. A second rejection of the same candidate,
 /// produced later, is another envelope and is placed again.
-#[tokio::test]
-async fn looms_entry_rejection_about_a_candidate_sends_the_work_item_back_to_the_queue()
--> TestResult {
-    let parts = dev_parts()?;
-    let mut records = holding("returned");
-    if let Some(item) = records.get_mut("wi-1") {
-        item.green_tests = vec!["login".to_string()];
-    }
-    let mut effects = dev_writer();
-    pass(&parts, &mut records, &[], &mut effects, 3_000).await;
+#[test]
+fn looms_entry_rejection_about_a_candidate_sends_the_work_item_back_to_the_queue() -> TestResult {
+    let mut dev = with_a_candidate()?;
 
-    let rejection = ci_answer("rejection", 4_000)?;
-    let placement = records.placement(&parts.defined(), Some("ci"), &rejection)?;
+    let rejection = Arrival::polled(ci_answer("rejection", 4_000)?, "ci");
+    let about = dev.store().about(&rejection.envelope)?;
+    let placement = place(&dev.loom().defined(), about, &rejection, 4_500)?;
     assert!(
-        matches!(&placement, Placement::Held { record, .. } if record.state == "rejected"),
+        matches!(&placement, Placement::Placed(held) if held.record().state == "rejected"),
         "{placement:?}"
     );
 
-    let ci = [Sends {
-        name: Some("ci"),
-        envelopes: vec![rejection],
-    }];
-    let results = pass(&parts, &mut records, &ci, &mut effects, 5_000).await;
-    assert_eq!(
-        results,
-        [WalkResult::Allowed {
-            new_state: "queued".to_string(),
-            effects: Vec::new(),
-        }]
-    );
-    assert_eq!(state_of(&records), Some("queued"));
+    dev.step(&[rejection], 5_000)?;
+    assert_eq!(state_of(&dev).as_deref(), Some("queued"));
 
-    let later = ci_answer("rejection", 9_000)?;
-    let placement = records.placement(&parts.defined(), Some("ci"), &later)?;
+    let later = Arrival::polled(ci_answer("rejection", 9_000)?, "ci");
+    let about = dev.store().about(&later.envelope)?;
+    let placement = place(&dev.loom().defined(), about, &later, 9_500)?;
     assert!(
-        matches!(&placement, Placement::Held { record, .. } if record.state == "rejected"),
+        matches!(&placement, Placement::Placed(held) if held.record().state == "rejected"),
         "{placement:?}"
     );
     Ok(())
@@ -433,12 +385,11 @@ async fn looms_entry_rejection_about_a_candidate_sends_the_work_item_back_to_the
 /// **`LOOM-entry`** / **`LOOM-weave-reverify`.** A record the loom cannot
 /// read is not placed: one that is not an object, a new one that is not a
 /// work item, and one that would make the held work item unreadable. Each is
-/// an input failure naming the envelope. In a pass it is left out, and does
-/// not cost the pass the record beside it.
-#[tokio::test]
-async fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
-    let parts = dev_parts()?;
-    let mut records = holding("running");
+/// an input failure naming the envelope. In a step it is answered as
+/// unreadable and left out, and does not cost the step the record beside it.
+#[test]
+fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
+    let mut dev = holding(item("running"))?;
     let not_an_object = envelope("odd-1", "work-item", "inbox", 1_000, &[], json!(7));
     let not_a_work_item = envelope(
         "odd-2",
@@ -458,7 +409,9 @@ async fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
     );
 
     for unreadable in [&not_an_object, &not_a_work_item, &spoils_the_held] {
-        let Err(error) = records.placement(&parts.defined(), None, unreadable) else {
+        let about = dev.store().about(unreadable)?;
+        let arrival = Arrival::handed(unreadable.clone());
+        let Err(error) = place(&dev.loom().defined(), about, &arrival, 1_500) else {
             return Err(format!("{} was read", unreadable.id).into());
         };
         assert_eq!(error.kind(), FailureKind::Input);
@@ -480,16 +433,25 @@ async fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
         &[],
         serde_json::to_value(WorkItem::new("wi-good", "fix", Vec::new(), Vec::new()))?,
     );
-    let inbox = [Sends {
-        name: None,
-        envelopes: vec![not_an_object, not_a_work_item, spoils_the_held, good],
-    }];
-    let mut effects = dev_writer();
-    pass(&parts, &mut records, &inbox, &mut effects, 2_000).await;
+    let arrivals = [not_an_object, not_a_work_item, spoils_the_held, good].map(Arrival::handed);
+    let stepped = dev.step(&arrivals, 2_000)?;
 
-    assert_eq!(records.len(), 2);
-    assert_eq!(state_of(&records), Some("running"));
-    assert_eq!(records.get("wi-good").map(Stateful::state), Some("leased"));
-    assert_eq!(records.cursor(), 1_003);
+    assert!(
+        matches!(
+            stepped.answers.as_slice(),
+            [
+                Answer::Unreadable(_),
+                Answer::Unreadable(_),
+                Answer::Unreadable(_),
+                Answer::Accepted
+            ]
+        ),
+        "{:?}",
+        stepped.answers
+    );
+    assert_eq!(dev.store().len(), 2);
+    assert_eq!(state_of(&dev).as_deref(), Some("running"));
+    let good = dev.store().get("wi-good").ok_or("wi-good is not held")?;
+    assert_eq!(good.record().state, "leased");
     Ok(())
 }

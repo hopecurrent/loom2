@@ -15,10 +15,9 @@ use axum::http::StatusCode;
 use axum::{Json, Router, routing::get};
 use loom_core::{Envelope, LoomManifest};
 use loom_server::domains::ci::Candidate;
-use loom_server::engine::{Upstream, UpstreamError};
 use loom_server::failure::FailureKind;
 use loom_server::http::{self, MANIFEST_PATH, RECORDS_BY_TYPE_PATH, Store};
-use loom_server::upstream::HttpUpstream;
+use loom_server::upstream::{HttpUpstream, UpstreamError};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 

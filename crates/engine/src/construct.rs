@@ -13,8 +13,8 @@ use std::fmt;
 
 use loom_core::{LoomManifest, Transition};
 
-use crate::engine::{Defined, RecordSet};
 use crate::failure::FailureKind;
+use crate::record::{Defined, Payloads};
 
 /// The row field that matches every state or every event.
 const ANY: &str = "*";
@@ -29,8 +29,6 @@ pub struct LoomParts<R, P = ()> {
     pub manifest: LoomManifest,
     /// The transitions the loom allows, in order; first match wins.
     pub table: Vec<Transition<R, P>>,
-    /// The records the loom starts with.
-    pub records: RecordSet<R>,
     /// The address of each upstream the loom polls.
     pub upstreams: Vec<String>,
     /// The name of every effect the loom's adapters declare.
@@ -44,15 +42,25 @@ pub struct LoomParts<R, P = ()> {
     /// The record types the loom produces, each with the state a record
     /// enters to produce it.
     pub produces_on_entering: Vec<Produced>,
+    /// Each timeout of the table: a state, and how long a record is in it
+    /// before a way out of it opens. A step answers its next wake time from
+    /// these.
+    pub timeouts: Vec<Timeout>,
+    /// How the `record` of each produced envelope is built. A record type
+    /// with no payload carries the record that produced it, as it stands.
+    pub payloads: Payloads<R>,
 }
 
 impl<R, P> LoomParts<R, P> {
-    /// What a pass reads of these parts.
+    /// What a step reads of these parts.
     #[must_use]
     pub fn defined(&self) -> Defined<'_, R, P> {
         Defined::new(&self.table, &self.default_entry_state)
             .entering(&self.entry_states)
             .producing(&self.produces_on_entering)
+            .timing(&self.timeouts)
+            .carrying(&self.payloads)
+            .produced_by(&self.manifest.id)
     }
 }
 
@@ -79,6 +87,17 @@ pub struct Produced {
     pub on_entering: String,
 }
 
+/// A timeout: a way out of `state` that opens once a record has been in the
+/// state for `after` milliseconds (decision 0011).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Timeout {
+    /// The state the way out leaves.
+    pub state: String,
+    /// How long a record is in the state before the way out opens, in
+    /// milliseconds.
+    pub after: u64,
+}
+
 /// A loom whose parts have been checked against each other.
 ///
 /// Every field is private and [`Loom::new`] is the only way to obtain one, so
@@ -86,12 +105,13 @@ pub struct Produced {
 pub struct Loom<R, P = ()> {
     manifest: LoomManifest,
     table: Vec<Transition<R, P>>,
-    records: RecordSet<R>,
     upstreams: Vec<String>,
     effects: Vec<String>,
     default_entry_state: String,
     entry_states: Vec<EntryState>,
     produces_on_entering: Vec<Produced>,
+    timeouts: Vec<Timeout>,
+    payloads: Payloads<R>,
 }
 
 impl<R, P> Loom<R, P> {
@@ -117,12 +137,13 @@ impl<R, P> Loom<R, P> {
         let LoomParts {
             manifest,
             table,
-            records,
             upstreams,
             effects,
             default_entry_state,
             entry_states,
             produces_on_entering,
+            timeouts,
+            payloads,
         } = parts;
 
         let mut errors = check_table(&table, &effects);
@@ -136,12 +157,13 @@ impl<R, P> Loom<R, P> {
         Ok(Self {
             manifest,
             table,
-            records,
             upstreams,
             effects,
             default_entry_state,
             entry_states,
             produces_on_entering,
+            timeouts,
+            payloads,
         })
     }
 
@@ -155,12 +177,6 @@ impl<R, P> Loom<R, P> {
     #[must_use]
     pub fn table(&self) -> &[Transition<R, P>] {
         &self.table
-    }
-
-    /// The records the loom holds.
-    #[must_use]
-    pub fn records(&self) -> &RecordSet<R> {
-        &self.records
     }
 
     /// The address of each upstream the loom polls.
@@ -194,12 +210,22 @@ impl<R, P> Loom<R, P> {
         &self.produces_on_entering
     }
 
-    /// What a pass reads of this loom.
+    /// Each timeout of the table: a state, and how long a record is in it
+    /// before a way out of it opens.
+    #[must_use]
+    pub fn timeouts(&self) -> &[Timeout] {
+        &self.timeouts
+    }
+
+    /// What a step reads of this loom.
     #[must_use]
     pub fn defined(&self) -> Defined<'_, R, P> {
         Defined::new(&self.table, &self.default_entry_state)
             .entering(&self.entry_states)
             .producing(&self.produces_on_entering)
+            .timing(&self.timeouts)
+            .carrying(&self.payloads)
+            .produced_by(&self.manifest.id)
     }
 }
 

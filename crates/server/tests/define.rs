@@ -1,7 +1,7 @@
 //! A loom written by state, as its diagram is drawn (decisions 0007, 0008).
 //!
 //! **`LOOM-construct`.** A definition that cannot be a loom is not built, and
-//! every reason is reported. **`LOOM-loop`.** The ways out of one state are a
+//! every reason is reported. **`LOOM-ladder`.** The ways out of one state are a
 //! ladder; the order the states are written in decides nothing.
 //! **`LOOM-guard`.** `when`, `unless` and `after` are plain expressions by
 //! the time a table holds them, and `otherwise` is a way out with no
@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use loom_core::{Expr, Op, Stateful, Times, Transition, WayOut, walk, way_out};
 use loom_server::{
-    construct::{ConstructionError, EntryState, Loom, LoomParts, Produced},
+    construct::{ConstructionError, EntryState, Loom, LoomParts, Produced, Timeout},
     define::{Definition, days, minutes},
     domains::{
         ci::{self, CI_TABLE, Candidate},
@@ -193,12 +193,12 @@ fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-loop`.** The dev definition behaves exactly as the table it
+/// **`LOOM-ladder`.** The dev definition behaves exactly as the table it
 /// replaces: for every state, before and after the lease runs out, with the
-/// finish gate passing and not, a pass does the same thing, and a named
+/// finish gate passing and not, a step does the same thing, and a named
 /// event gets the same answer.
 #[test]
-fn looms_loop_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
+fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
     let built = parts::<WorkItem>(dev::definition(LEASE))?.table;
     let mut moved = 0;
@@ -279,12 +279,12 @@ fn shuffled<T>(mut items: Vec<T>, seed: u64) -> Vec<T> {
     items
 }
 
-/// **`LOOM-loop`.** The order in which states are written MUST NOT matter.
+/// **`LOOM-ladder`.** The order in which states are written MUST NOT matter.
 /// The dev loom's states written in two hundred orders, each with its ways
 /// out in the order the definition gives them, make looms that all do what
 /// the dev table does, for every state and time.
 #[test]
-fn looms_loop_states_in_any_order_behave_the_same() -> TestResult {
+fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
     let items = dev_items();
     let mut orders = Vec::new();
 
@@ -315,7 +315,7 @@ fn looms_loop_states_in_any_order_behave_the_same() -> TestResult {
     Ok(())
 }
 
-/// What a pass does with a ticket in `s` whose `a` and `b` both hold.
+/// What a step does with a ticket in `s` whose `a` and `b` both hold.
 fn taken(definition: impl Into<Definition>) -> Result<WayOut, String> {
     let table = parts::<Ticket>(definition)?.table;
     Ok(way_out(&table, &ticket("s", true, true), &(), 0))
@@ -329,11 +329,11 @@ fn moved(event: &str, new_state: &str) -> WayOut {
     }
 }
 
-/// **`LOOM-loop`.** A pass MUST NOT fail because two guards pass for the
+/// **`LOOM-ladder`.** A step MUST NOT fail because two guards pass for the
 /// same record: of two open ways out of one state the first written is
 /// taken, and the definition is built without complaint.
 #[test]
-fn looms_loop_two_open_ways_out_take_the_first_written() -> TestResult {
+fn looms_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
     let overlapping = Loom::define("pair")
         .enters_at("s")
         .state("s")
@@ -346,10 +346,10 @@ fn looms_loop_two_open_ways_out_take_the_first_written() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-loop`.** Only the order of the transitions out of one state
+/// **`LOOM-ladder`.** Only the order of the transitions out of one state
 /// matters: the same two overlapping ways out, swapped, take the other.
 #[test]
-fn looms_loop_swapping_two_overlapping_ways_out_takes_the_other() -> TestResult {
+fn looms_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResult {
     let swapped = Loom::define("pair")
         .enters_at("s")
         .state("s")
@@ -745,7 +745,14 @@ fn looms_construct_parts_carry_entry_states_and_what_is_produced() -> TestResult
             },
         ]
     );
-    assert!(parts.records.is_empty());
+    // **`LOOM-timeout`.** Each `after` is also said as data: the lease, on
+    // `leased` and on `running`.
+    let lease = u64::try_from(LEASE.as_millis())?;
+    let timeout = |state: &str| Timeout {
+        state: state.to_string(),
+        after: lease,
+    };
+    assert_eq!(parts.timeouts, [timeout("leased"), timeout("running")]);
     assert!(parts.upstreams.is_empty());
     assert!(parts.effects.is_empty());
     Ok(())
@@ -819,7 +826,7 @@ fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
     Ok(())
 }
 
-/// What a pass does with a ticket in `waiting`, with `a` as given, that has
+/// What a step does with a ticket in `waiting`, with `a` as given, that has
 /// been there for `waited` milliseconds.
 fn after_waiting(table: &[Transition<Ticket>], a: bool, waited: u64) -> WayOut {
     let entered_at = 1_700_000_000_000;
@@ -875,12 +882,12 @@ fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Tes
     Ok(())
 }
 
-/// **`LOOM-loop`.** A timeout is a rung on the ladder like any other
+/// **`LOOM-ladder`.** A timeout is a rung on the ladder like any other
 /// (decision 0011). A way out written above it is taken first, even once the
 /// time has passed; one written below it is taken until the time has passed;
 /// and it can be named, as any way out can.
 #[test]
-fn looms_loop_after_is_a_rung_on_the_ladder() -> TestResult {
+fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
     let table = parts::<Ticket>(
         Loom::define("ladder")
             .enters_at("waiting")

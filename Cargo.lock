@@ -709,12 +709,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "loom-engine"
+version = "0.1.0"
+dependencies = [
+ "loom-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "loom-server"
 version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
  "loom-core",
+ "loom-engine",
  "reqwest",
  "serde",
  "serde_json",

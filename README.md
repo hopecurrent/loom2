@@ -65,7 +65,7 @@ Four things can fail, and each is answered differently. **Input** goes back
 to the caller: the record is not accepted, and the response carries the
 gate's own message. An **upstream** is retried: the cursor stays where it
 was, so nothing is skipped and nothing is invented. A **local** failure
-(the store, an effect) aborts the pass, and the transition is not
+(the store) fails the step, and the transition is not
 committed. A **construction** failure stops the process: a loom either
 starts valid, or does not start.
 
@@ -82,11 +82,12 @@ cargo run --bin loom -- --port 3000   # /.well-known/loom.json
 
 The engine is a table-driven state machine. Write a table of legal
 transitions, each behind the rule that opens it, and connect an adapter
-for storage and communication. Both are swappable. Each pass the engine
-tries every record against its table and takes the one transition whose
-rule passes; nothing else has to say what to try next.
+for storage and communication. Both are swappable. Each step the engine
+tries each record that is due against its table and takes the one
+transition whose rule passes; nothing else has to say what to try next.
 
 That is the whole specification: the tables in `crates/server/src/domains/`
-say what each loom allows, `crates/core/src/walk.rs` enforces it, and
+say what each loom allows, `crates/core/src/walk.rs` enforces it,
+`crates/engine/src/step.rs` moves the records, and
 `crates/server/src/weave.rs` chains looms together. There is no other
 document.

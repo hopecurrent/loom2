@@ -10,7 +10,7 @@
 //! that definition's table.
 //!
 //! Nothing names a move: a way out is known by where it leaves and where it
-//! goes, `testing->admitted`. Each pass the loop tries the rows of
+//! goes, `testing->admitted`. Each step tries the rows of
 //! [`CI_TABLE`] from a candidate's state, in the order written, and takes the
 //! first whose guard passes: admission is behind its gate and rejection is
 //! taken otherwise.
@@ -212,20 +212,20 @@ mod tests {
         }
     }
 
-    /// **`LOOM-loop`.** A queued candidate is tested, with nothing naming
+    /// **`LOOM-ladder`.** A queued candidate is tested, with nothing naming
     /// the move.
     #[test]
-    fn looms_loop_ci_queued_is_tested() {
+    fn looms_ladder_ci_queued_is_tested() {
         assert_eq!(
             way_out(&CI_TABLE, &Candidate::new("cand-6"), &(), 0),
             moved("queued", "testing")
         );
     }
 
-    /// **`LOOM-loop`.** A testing candidate is admitted when every check is
+    /// **`LOOM-ladder`.** A testing candidate is admitted when every check is
     /// green, and rejected when any one is not.
     #[test]
-    fn looms_loop_ci_testing_is_admitted_or_rejected_by_the_gate() {
+    fn looms_ladder_ci_testing_is_admitted_or_rejected_by_the_gate() {
         assert_eq!(
             way_out(
                 &CI_TABLE,
@@ -252,10 +252,10 @@ mod tests {
         }
     }
 
-    /// **`LOOM-loop`.** `admitted` and `rejected` have no way out: a rejected
+    /// **`LOOM-ladder`.** `admitted` and `rejected` have no way out: a rejected
     /// candidate is not put back in the queue by this table.
     #[test]
-    fn looms_loop_ci_admitted_and_rejected_have_no_way_out() {
+    fn looms_ladder_ci_admitted_and_rejected_have_no_way_out() {
         for state in ["admitted", "rejected"] {
             let mut candidate = testing_candidate("cand-end", true, true, true);
             candidate.state = state.to_string();
