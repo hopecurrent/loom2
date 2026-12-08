@@ -62,15 +62,17 @@ config.
 ## Quick start
 
 ```bash
-npm install
-npm test          # 33 tests, all passing
-npm run check     # TypeScript, no errors
+cargo test --workspace       # 62 tests, all passing
+cargo clippy --workspace --all-targets -- -D warnings
+cargo run --bin loom -- --port 3000   # /.well-known/loom.json
 ```
 
 The engine is a table-driven state machine. Write a table of legal
 transitions, write a strategy for what to try next, and connect an adapter
-for storage and communication. All three are swappable. The engine is ~30
+for storage and communication. All three are swappable. The engine is 43
 lines and doesn't grow.
 
-See `spec/loom2.md` for the full specification: wire format, HTTP API,
-weave topology.
+That is the whole specification: the tables in `crates/server/src/domains/`
+say what each loom allows, `crates/core/src/walk.rs` enforces it, and
+`crates/server/src/weave.rs` chains looms together. There is no other
+document.
