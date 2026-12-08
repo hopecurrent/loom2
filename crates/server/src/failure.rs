@@ -51,3 +51,79 @@ pub enum Action {
     /// Answer the caller. `http.rs` chooses the status code.
     Answer,
 }
+
+/// The question a loom asks when something fails: given this kind, what next?
+///
+/// **`LOOM-failure-kinds`.** An impl answers one `Action` per failure. The
+/// kind is the only input policy is allowed to branch on; the message travels
+/// beside it so an override can log or park it without the answer depending on
+/// the words. `&mut self` is deliberate: an override may keep state (a count, a
+/// dead-letter buffer), and the default carries none.
+pub trait FailurePolicy {
+    /// Decide what happens after a failure of `kind`, described by `message`.
+    fn on(&mut self, kind: FailureKind, message: &str) -> Action;
+}
+
+/// The floor: the answer every failure gets before a loom overrides it.
+///
+/// A unit struct, so it carries no state and cannot disagree with itself. The
+/// match is exhaustive over `FailureKind`; a fifth kind fails to compile here
+/// until it is given an answer.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct DefaultPolicy;
+
+impl FailurePolicy for DefaultPolicy {
+    fn on(&mut self, kind: FailureKind, _message: &str) -> Action {
+        // The message is for the caller and the log; the kind decides.
+        match kind {
+            FailureKind::Input => Action::Answer,
+            FailureKind::Upstream => Action::Retry,
+            FailureKind::Local => Action::AbortPass,
+            FailureKind::Construction => Action::Exit,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// **`LOOM-failure-kinds`.** A failed gate is the caller's to answer.
+    #[test]
+    fn default_policy_answers_input() {
+        assert_eq!(
+            DefaultPolicy.on(FailureKind::Input, "gate rejected the record"),
+            Action::Answer
+        );
+    }
+
+    /// **`LOOM-failure-kinds`.** An unreachable upstream leaves the cursor put,
+    /// so the pass is retried.
+    #[test]
+    fn default_policy_retries_upstream() {
+        assert_eq!(
+            DefaultPolicy.on(FailureKind::Upstream, "upstream timed out"),
+            Action::Retry
+        );
+    }
+
+    /// **`LOOM-failure-kinds`.** A failed store or effect aborts the pass, and
+    /// nothing is committed.
+    #[test]
+    fn default_policy_aborts_local() {
+        assert_eq!(
+            DefaultPolicy.on(FailureKind::Local, "store is poisoned"),
+            Action::AbortPass
+        );
+    }
+
+    /// **`LOOM-failure-kinds`.** A loom that cannot be built has nothing left
+    /// to carry on with, so the process stops.
+    #[test]
+    fn default_policy_exits_on_construction() {
+        assert_eq!(
+            DefaultPolicy.on(FailureKind::Construction, "empty table"),
+            Action::Exit
+        );
+    }
+}
