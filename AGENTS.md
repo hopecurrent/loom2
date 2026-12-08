@@ -26,7 +26,9 @@ Three documents, three jobs, and they do not overlap:
 - Inner loop, seconds: `cargo check -p <crate>`, `cargo nextest run -p <crate>`.
   Never `--workspace` for a one-crate edit.
 - `cargo llvm-cov --workspace --summary-only` — the per-file table.
-- `cargo run --bin loom -- --table dev --port 3000` — one loom, on the wire.
+- `cargo run --bin loom -- --loom dev --port 3000` — one loom, on the wire.
+  `--upstream <url>` names a loom to poll, `--poll-ms` how often, and
+  `--data <file>` keeps the records across a restart.
 
 ## Rules of this repo
 

@@ -12,6 +12,7 @@
 pub mod domains;
 pub mod effects;
 pub mod http;
+pub mod journal;
 pub mod store;
 pub mod upstream;
 pub mod weave;

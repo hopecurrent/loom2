@@ -12,9 +12,9 @@ use std::error::Error;
 
 use loom_core::{Envelope, LoomManifest, Times, Transition};
 use loom_server::{
-    domains::dev::WorkItem,
+    domains::{self, dev::WorkItem},
     http::{self, EnvelopeView, RECORDS_PATH},
-    weave::start_dev,
+    weave::HostConfig,
 };
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
@@ -139,7 +139,7 @@ async fn loom_walk_gate_error_answers_422_with_its_message_and_stores_nothing() 
 /// `/records/work-item?since=0` returns that same envelope with the same id.
 #[tokio::test]
 async fn loom_submit_poll_admits_a_queued_work_item_and_returns_it() -> TestResult {
-    let loom = start_dev().await?;
+    let loom = domains::start_at("dev", ("127.0.0.1", 0), None, &[], HostConfig::default()).await?;
     let client = reqwest::Client::new();
     let submitted = work_item_envelope("wi-admitted", "queued")?;
 
