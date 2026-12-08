@@ -18,11 +18,22 @@ Zero other state is recorded here.
 
 ## Where we are
 
-The binary gates nothing. `walk()` is reached from unit tests and one e2e test,
-never from the server. `POST /records` stores the envelope and answers 201 no
-matter what. `main.rs` serves an empty manifest with `gate: "none wired"`.
+Sections 1 to 3 are done: the binary serves a table, `POST /records` walks the
+gate before it stores, and the four failure kinds have their types. `./check`
+runs on every pull request, and `main` takes nothing that has not passed it.
 
-Two things are already done:
+Three things the code does not do yet, which §12 and §13 are for:
+
+- **No running loom calls the loop.** `weave.rs` walks a submitted record through
+  the whole table inside the one request, with the ci results set to `true` by
+  hand. `run_once` is reached only from tests.
+- **`--upstream` is parsed and dropped.** The binary cannot chain two looms.
+- **Only `loom-core` builds for WebAssembly.** The engine could; it sits in
+  `loom-server`, beside tokio and axum.
+
+Each open item's detail is its brief in `design/work/`, linked from its number.
+
+Done before the sections below:
 
 - [x] `WalkResult::Error` — the gate's negative answer has one name (`ea39622`)
 - [x] `./check` — fmt, clippy, 62 tests, 93.5% line coverage, green (`b6da38c`)
@@ -74,11 +85,11 @@ effects — a failed effect leaves the record advanced).
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| 4.1 | `EffectAdapter::apply` returns `Result<(), EffectError>`. The test adapter returns `Ok(())`; no behaviour change | XXS | — | 3.4 |
-| 4.2 | `Upstream::poll` returns `Result<Vec<_>, UpstreamError>`. Test adapter returns `Ok(vec![])`; no behaviour change | XXS | — | 3.4 |
-| 4.3 | `Records::poll` returns `Result<Vec<_>, StoreError>`. `Store` returns `Ok(...)`; a poisoned mutex now returns `Err(StoreError::Poisoned)` instead of an empty `Vec` | XS | — | 3.4, 2.1 |
-| 4.4 | the ordering fix: `run_once` applies all effects, and only commits `new_state` when every one returns `Ok`. A failed effect → `AbortPass`, record unchanged. The old ordering is a test that now fails | XS | — | 4.1 |
-| 4.5 | `DefaultPolicy` is wired into `run_once`: it receives each failure and returns the action. Today the loop hardcodes retry/abort; after this it asks the policy | XS | — | 4.4, 3.3 |
+| [4.1](../design/work/4.1-effect-apply-returns-result.md) | `EffectAdapter::apply` returns `Result<(), EffectError>`. The test adapter returns `Ok(())`; no behaviour change | XXS | — | 3.4 |
+| [4.2](../design/work/4.2-upstream-poll-returns-result.md) | `Upstream::poll` returns `Result<Vec<_>, UpstreamError>`. Test adapter returns `Ok(vec![])`; no behaviour change | XXS | — | 3.4 |
+| [4.3](../design/work/4.3-records-poll-returns-result.md) | `Records::poll` returns `Result<Vec<_>, StoreError>`. `Store` returns `Ok(...)`; a poisoned mutex now returns `Err(StoreError::Poisoned)` instead of an empty `Vec` | XS | — | 3.4, 2.1 |
+| [4.4](../design/work/4.4-commit-after-effects.md) | the ordering fix: `run_once` applies all effects, and only commits `new_state` when every one returns `Ok`. A failed effect → `AbortPass`, record unchanged. The old ordering is a test that now fails | XS | — | 4.1 |
+| [4.5](../design/work/4.5-loop-asks-policy.md) | `DefaultPolicy` is wired into `run_once`: it receives each failure and returns the action. Today the loop hardcodes retry/abort; after this it asks the policy | XS | — | 4.4, 3.3 |
 
 **Sequential within §4.** 4.1 and 4.2 are different traits in the same file — two commits or one.
 
@@ -89,11 +100,11 @@ Blocked by §3 (uses `FailureKind::Construction`). The parked brief is
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| 5.1 | `ConstructionError` — variants for empty table, empty `from`/`event`/`to`, dead rows, effect with no adapter. In `construct.rs` | XS | — | 3.4 |
-| 5.2 | `Loom` struct — every field private. `LoomParts` holds the inputs. `Loom::new(parts) -> Result<Loom, Vec<ConstructionError>>`. Validates the table | XS | — | 5.1 |
-| 5.3 | manifest checks: name, endpoint, upstreams. `register_upstreams` moves in from `main.rs`. The manifest stays an input; construction checks it against the table | XS | — | 5.2 |
-| 5.4 | test: one per variant, plus a fixture with three faults asserting all are reported. Cite `LOOM-construct` | XS | — | 5.3 |
-| 5.5 | `main.rs` calls `Loom::new`. On `Err`, prints every reason to stderr and exits 1. On `Ok`, serves | XS | — | 5.4 |
+| [5.1](../design/work/5.1-construction-error.md) | `ConstructionError` — variants for empty table, empty `from`/`event`/`to`, dead rows, effect with no adapter. In `construct.rs` | XS | — | 3.4 |
+| [5.2](../design/work/5.2-loom-new.md) | `Loom` struct — every field private. `LoomParts` holds the inputs. `Loom::new(parts) -> Result<Loom, Vec<ConstructionError>>`. Validates the table | XS | — | 5.1 |
+| [5.3](../design/work/5.3-manifest-and-upstream-checks.md) | manifest checks: name, endpoint, upstreams. `register_upstreams` moves in from `main.rs`. The manifest stays an input; construction checks it against the table | XS | — | 5.2 |
+| [5.4](../design/work/5.4-test-construction.md) | test: one per variant, plus a fixture with three faults asserting all are reported. Cite `LOOM-construct` | XS | — | 5.3 |
+| [5.5](../design/work/5.5-main-calls-loom-new.md) | `main.rs` calls `Loom::new`. On `Err`, prints every reason to stderr and exits 1. On `Ok`, serves | XS | — | 5.4 |
 
 ## 6. Looms as crates (E5, four items)
 
@@ -102,10 +113,10 @@ construct one).
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| 6.1 | `crates/looms/dev` — `DEV_TABLE`, `decide_dev`, dev adapters. Depends on `loom-core`, `loom-server` | XS | — | 5.5 |
-| 6.2 | `crates/looms/ci` — `CI_TABLE`, `decide_ci`, ci adapters. Same deps | XS | — | 5.5 |
-| 6.3 | `crates/loom-bin` — `main.rs` moves in. Depends on `loom-core`, `loom-server`, `loom-looms` | XS | — | 6.1, 6.2 |
-| 6.4 | `tests/boundary.rs` — reads every `Cargo.toml`, fails if `loom-core` or `loom-server` depends on a loom crate, or if one loom depends on another | XS | — | 6.3 |
+| [6.1](../design/work/6.1-dev-loom-crate.md) | `crates/looms/dev` — `DEV_TABLE`, `decide_dev`, dev adapters. Depends on `loom-core`, `loom-server` | XS | — | 5.5 |
+| [6.2](../design/work/6.2-ci-loom-crate.md) | `crates/looms/ci` — `CI_TABLE`, `decide_ci`, ci adapters. Same deps | XS | — | 5.5 |
+| [6.3](../design/work/6.3-loom-bin-crate.md) | `crates/loom-bin` — `main.rs` moves in. Depends on `loom-core`, `loom-server`, `loom-looms` | XS | — | 6.1, 6.2 |
+| [6.4](../design/work/6.4-test-boundary.md) | `tests/boundary.rs` — reads every `Cargo.toml`, fails if `loom-core` or `loom-server` depends on a loom crate, or if one loom depends on another | XS | — | 6.3 |
 
 **6.1 and 6.2 parallel.** 6.3 waits for both. 6.4 is the last item in this phase.
 
@@ -116,24 +127,24 @@ crates).
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| 7.1 | the dev loom overrides one `FailureKind` — e.g. upstream → park with a dead-letter envelope instead of retry. Shows what an override looks like | XS | — | 4.5, 6.1 |
-| 7.2 | README says the default is the floor; the dev loom's override is where a reader looks to learn the pattern | XXS | — | 7.1 |
+| [7.1](../design/work/7.1-dev-overrides-one-kind.md) | the dev loom overrides one `FailureKind` — e.g. upstream → park with a dead-letter envelope instead of retry. Shows what an override looks like | XS | — | 4.5, 6.1 |
+| [7.2](../design/work/7.2-readme-default-is-the-floor.md) | README says the default is the floor; the dev loom's override is where a reader looks to learn the pattern | XXS | — | 7.1 |
 
 ## 8. Durable store (W3, three items)
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| 8.1 | `FileStore` — a `Records` impl that appends one envelope per line, replays on open. Behind `crates/server/src/store.rs` | XS | — | 4.3 |
-| 8.2 | `--data-dir` flag in `main.rs`. `FileStore` opens there; default is an in-memory store so the quick start still works with no flag | XS | — | 8.1, 1.2 |
-| 8.3 | integration test: start, post three, kill, start, poll → the three are there | XS | — | 8.2 |
+| [8.1](../design/work/8.1-file-store.md) | `FileStore` — a `Records` impl that appends one envelope per line, replays on open. Behind `crates/server/src/store.rs` | XS | — | 4.3 |
+| [8.2](../design/work/8.2-data-dir-flag.md) | `--data-dir` flag in `main.rs`. `FileStore` opens there; default is an in-memory store so the quick start still works with no flag | XS | — | 8.1, 1.2 |
+| [8.3](../design/work/8.3-test-restart.md) | integration test: start, post three, kill, start, poll → the three are there | XS | — | 8.2 |
 
 ## 9. Re-verify (W4, three items)
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| 9.1 | when an upstream sends a candidate of a type this loom also gates, walk the local table before accepting. Not a wiring check — actually enforced at ingest | S | — | 4.2 |
-| 9.2 | record a disagreement when the local gate errors and the upstream passed. The disagreement is an envelope so downstream looms can see it | XS | — | 9.1 |
-| 9.3 | test: an upstream that passes a candidate the local gate errors on → refused, disagreement recorded, not ingested | XS | — | 9.2 |
+| [9.1](../design/work/9.1-reverify-at-ingest.md) | when an upstream sends a candidate of a type this loom also gates, walk the local table before accepting. Not a wiring check — actually enforced at ingest | S | — | 4.2 |
+| [9.2](../design/work/9.2-disagreement-envelope.md) | record a disagreement when the local gate errors and the upstream passed. The disagreement is an envelope so downstream looms can see it | XS | — | 9.1 |
+| [9.3](../design/work/9.3-test-reverify.md) | test: an upstream that passes a candidate the local gate errors on → refused, disagreement recorded, not ingested | XS | — | 9.2 |
 
 ## 10. Tests (C1–C4, six items)
 
@@ -142,12 +153,12 @@ but is last for the same reason: it enforces a bar nothing today reaches.
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| 10.1 | tests for `main.rs` (0% of 45 instrumented lines). Split into: `--table dev` → manifest is true, no `--table` → construction error, `--port 0` → binds and serves | XS | — | 2.7 |
-| 10.2 | `weave.rs` coverage (36 uncovered of 264). Tests for upstream discovery, `start_ci` without an upstream, and refusal paths the e2e does not cover | S | — | 2.7 |
-| 10.3 | refactor where tests live: behaviour to `crates/<crate>/tests/`, private-access internals to sibling files (`walk/tests.rs`). Zero assertion changes | S | — | 3.5 |
-| 10.4 | `cargo xtask check` or a CI workflow — `./check` runs without a human. The lowest-cost form: a single `.github/workflows/check.yml` | XXS | — | — |
-| 10.5 | per-file coverage floor in `./check` — every file ≥ 90% of lines, read from `cargo llvm-cov --json`. A file below it carries a reason in a comment and appears in an exemption list in this file | XS | — | 10.3 |
-| 10.6 | diff coverage in `./check` — every line changed since the merge base is covered. Intersects `git diff --unified=0` with the JSON's per-line hit counts. Fails naming the uncovered lines the commit introduced | XS | — | 10.5 |
+| [10.1](../design/work/10.1-main-coverage.md) | `main.rs` reaches the coverage floor (84% of lines today). Its tests cover the tables and the upstream URLs; missing: `--port 0` binds and serves, and the printed manifest is the served one | XS | — | 2.7 |
+| [10.2](../design/work/10.2-weave-coverage.md) | `weave.rs` coverage (33 uncovered of 306). Tests for upstream discovery, `start_ci` without an upstream, and refusal paths the e2e does not cover | S | — | 2.7 |
+| [10.3](../design/work/10.3-tests-live-by-need.md) | refactor where tests live: behaviour to `crates/<crate>/tests/`, private-access internals to sibling files (`walk/tests.rs`). Zero assertion changes | S | — | 3.5 |
+| 10.4 | `cargo xtask check` or a CI workflow — `./check` runs without a human. The lowest-cost form: a single `.github/workflows/check.yml` | XXS | done | — |
+| [10.5](../design/work/10.5-per-file-floor.md) | per-file coverage floor in `./check` — every file ≥ 90% of lines, read from `cargo llvm-cov --json`. A file below it carries a reason in a comment and appears in an exemption list in this file | XS | — | 10.3 |
+| [10.6](../design/work/10.6-diff-coverage.md) | diff coverage in `./check` — every line changed since the merge base is covered. Intersects `git diff --unified=0` with the JSON's per-line hit counts. Fails naming the uncovered lines the commit introduced | XS | — | 10.5 |
 
 **10.5 and 10.6 are the gate that makes "every commit has tests" a property, not a hope.**
 
@@ -155,9 +166,46 @@ but is last for the same reason: it enforces a bar nothing today reaches.
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| 11.1 | `docker build -t loom .` — the image has never been built. One command, verify it starts and answers the manifest | XS | — | 1.3 |
-| 11.2 | health endpoint `GET /health` → 200. The server answers while the socket is open. Graceful shutdown: on SIGTERM, stop accepting, finish in-flight requests, exit | S | — | 1.3 |
-| 11.3 | CI workflow — a push to any branch runs `./check`. The lowest-cost form: `.github/workflows/check.yml` with `cargo llvm-cov` | XXS | — | — |
+| [11.1](../design/work/11.1-docker-image.md) | `docker build -t loom .` — the image has never been built. One command, verify it starts and answers the manifest | XS | — | 1.3 |
+| [11.2](../design/work/11.2-health-and-graceful-stop.md) | health endpoint `GET /health` → 200. The server answers while the socket is open. Graceful shutdown: on SIGTERM, stop accepting, finish in-flight requests, exit | S | — | 1.3 |
+| 11.3 | CI workflow — a push to any branch runs `./check`. The lowest-cost form: `.github/workflows/check.yml` with `cargo llvm-cov` | XXS | done | — |
+
+## 12. The loop serves (nine items)
+
+The seam doc names these gaps; the plan had no boxes for them. Until 12.7 and
+12.8 land, §4 fixes a loop that no running loom calls.
+
+| # | item | size | state | blocks |
+|---|---|---|---|---|
+| [12.1](../design/work/12.1-upstream-flag-reaches-loom.md) | `--upstream` reaches the loom. `main.rs` parses it, prints it, and passes `None` | XS | — | — |
+| [12.2](../design/work/12.2-decide-dev-loop-shape.md) | `decide_dev` in the shape `run_once` calls: `Fn(&RecordSet<WorkItem>, u64) -> Vec<Event<()>>`. Today it returns `"id:kind"` strings | XS | — | — |
+| [12.3](../design/work/12.3-decide-ci-loop-shape.md) | `decide_ci` likewise | XS | — | — |
+| [12.4](../design/work/12.4-http-upstream.md) | `HttpUpstream` — an `Upstream` that finds a loom by its manifest and polls it. The logic is in `weave.rs` `poll_upstream` today, behind no trait | S | — | 4.2 |
+| 12.5 | **decided:** records move in loop passes, not inside the request that delivers them. [Decision 0001](../design/decisions/0001-records-move-in-loop-passes.md) | L | done | — |
+| [12.6](../design/work/12.6-envelope-effects.md) | an `EffectAdapter` that writes envelopes: `write_item` and `write_candidate` are named by the tables and implemented by nothing | S | — | 4.1 |
+| [12.7](../design/work/12.7-dev-loom-runs-passes.md) | the dev loom moves records in loop passes. `POST /records` gates and stores; a tick runs `run_once`; `drive_dev` goes | S | — | 4.5, 12.2, 12.6 |
+| [12.8](../design/work/12.8-ci-loom-runs-passes.md) | the ci loom likewise, polling through `HttpUpstream`; `drive_ci` and `poll_upstream` go | S | — | 4.5, 12.3, 12.4, 12.6 |
+| [12.9](../design/work/12.9-records-behind-the-store.md) | a loom keeps its records in the store it is given, so `FileStore` makes a running loom durable | S | — | 8.1, 12.7, 12.8 |
+
+**12.1–12.4 are independent** of each other and of §5. 12.6 needs only 4.1.
+12.7 and 12.8 touch the same file and must not race.
+
+## 13. A loom on a Worker, gating this repository (eight items)
+
+The direction is settled: a loom runs on a Cloudflare Worker or similar. This
+section ends when this repository's required status is a loom's answer, and
+`.github/workflows/check.yml` is only how the tests get run.
+
+| # | item | size | state | blocks |
+|---|---|---|---|---|
+| [13.1](../design/work/13.1-core-builds-for-wasm.md) | `loom-core` builds for `wasm32-unknown-unknown` (it does today), and `./check` proves it on every commit | XS | — | — |
+| [13.2](../design/work/13.2-engine-builds-for-wasm.md) | the engine builds for WebAssembly: `run_once`, `RecordSet`, the two traits, the error types and `FailurePolicy` move to a crate with no tokio, axum, clap or reqwest. `loom-server` re-exports them | S | — | 4.5 |
+| 13.3 | **decided:** a loom on a Worker is one Durable Object. [Decision 0002](../design/decisions/0002-a-loom-on-a-worker-is-one-durable-object.md) | L | done | — |
+| [13.4](../design/work/13.4-decide-who-does-the-work.md) | **decide:** what does the work when the dev loom claims a work item, and how the result comes back. The brief has three options | L | — | 12.7 |
+| [13.5](../design/work/13.5-worker-host.md) | `crates/worker`: a loom's HTTP surface in a Durable Object, built with `workers-rs` | S | — | 13.2 |
+| [13.6](../design/work/13.6-store-on-durable-object-sqlite.md) | a store over Durable Object SQLite | S | — | 13.5, 12.9 |
+| [13.7](../design/work/13.7-pass-on-the-alarm.md) | the loop pass runs on the object's alarm; a POST sets it; an idle loom sets none | S | — | 13.5, 12.7 |
+| [13.8](../design/work/13.8-first-deployed-loom.md) | the first deployed loom: post a work item to it, poll it, see it move | XS | — | 13.6, 13.7 |
 
 ## Dependency graph
 
@@ -192,6 +240,10 @@ but is last for the same reason: it enforces a bar nothing today reaches.
 2.7 → 10.1 → 10.2 → 10.3 → 10.5 → 10.6
                                ↑
 1.3 → 11.1, 11.2              10.4 (anytime)
+
+12.1, 12.2, 12.3 (anytime)    4.2 → 12.4
+4.1 → 12.6 → 12.7, 12.8 → 12.9          12.7 → 13.4
+13.1 (anytime)    4.5 → 13.2 → 13.5 → 13.6, 13.7 → 13.8
 ```
 
 **Parallel lanes.** §2 and §3 share no files: two workers can run them at once.

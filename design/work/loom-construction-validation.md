@@ -53,7 +53,9 @@ invalid — row index, effect name, url, or field name:
 5. `name` is empty, or is not `[a-z0-9-]+`
 6. `endpoint` is not `http(s)`, or ends in `/`
 7. the same upstream is registered twice
-8. `consumes` is non-empty and no upstream is registered
+8. ~~`consumes` is non-empty and no upstream is registered~~ — withdrawn
+   2026-12-08: the first loom in a weave consumes an external input, which
+   arrives by `POST /records`, and has no upstream
 9. `consumes` is empty and one is
 
 Faults 1–9 are collected, not short-circuited: a run reports all of them, in
