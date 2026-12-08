@@ -149,13 +149,14 @@ pub trait EffectAdapter<P> {
     /// Apply `effect` to record `record_id`, with the event's params.
     ///
     /// The loop calls this once per effect, in the order the winning row
-    /// declares them (`LOOM-effects`).
+    /// declares them (`LOOM-effects`). An effect that did not happen answers
+    /// with an [`EffectError`].
     fn apply(
         &mut self,
         effect: &str,
         record_id: &str,
         params: &P,
-    ) -> impl Future<Output = ()> + Send;
+    ) -> impl Future<Output = Result<(), EffectError>> + Send;
 }
 
 /// Run one pass of the main loop.
@@ -214,7 +215,8 @@ where
                     stored.set_state(new_state.clone());
                 }
                 for effect in &effects {
-                    adapter.apply(effect, &record_id, &params).await;
+                    // The result is carried, not yet acted on: plan item 4.4.
+                    let _ = adapter.apply(effect, &record_id, &params).await;
                 }
                 results.push(WalkResult::Allowed { new_state, effects });
             }
@@ -271,9 +273,15 @@ mod tests {
     }
 
     impl EffectAdapter<()> for Recorder {
-        async fn apply(&mut self, effect: &str, record_id: &str, _params: &()) {
+        async fn apply(
+            &mut self,
+            effect: &str,
+            record_id: &str,
+            _params: &(),
+        ) -> Result<(), EffectError> {
             self.applied
                 .push((effect.to_string(), record_id.to_string()));
+            Ok(())
         }
     }
 

@@ -87,7 +87,7 @@ effects — a failed effect leaves the record advanced).
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [4.1](../design/work/4.1-effect-apply-returns-result.md) | `EffectAdapter::apply` returns `Result<(), EffectError>`. The test adapter returns `Ok(())`; no behaviour change | XXS | — | 3.4 |
+| [4.1](../design/work/4.1-effect-apply-returns-result.md) | `EffectAdapter::apply` returns `Result<(), EffectError>`. The test adapter returns `Ok(())`; no behaviour change | XXS | done | 3.4 |
 | [4.2](../design/work/4.2-upstream-poll-returns-result.md) | `Upstream::poll` returns `Result<Vec<_>, UpstreamError>`. Test adapter returns `Ok(vec![])`; no behaviour change | XXS | — | 3.4 |
 | [4.3](../design/work/4.3-records-poll-returns-result.md) | `Records::poll` returns `Result<Vec<_>, StoreError>`. `Store` returns `Ok(...)`; a poisoned mutex now returns `Err(StoreError::Poisoned)` instead of an empty `Vec` | XS | — | 3.4, 2.1 |
 | [4.4](../design/work/4.4-commit-after-effects.md) | the ordering fix: `run_once` applies all effects, and only commits `new_state` when every one returns `Ok`. A failed effect → `AbortPass`, record unchanged. The old ordering is a test that now fails | XS | — | 4.1 |

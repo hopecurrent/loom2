@@ -19,7 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use loom_core::{Envelope, Event, LoomManifest, WalkResult};
 use loom_server::domains::ci::{Candidate, ci_table, decide_ci};
-use loom_server::engine::{EffectAdapter, RecordSet, Upstream, run_once};
+use loom_server::engine::{EffectAdapter, EffectError, RecordSet, Upstream, run_once};
 use loom_server::http::{self, MANIFEST_PATH, RECORDS_PATH, Store};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -270,7 +270,14 @@ impl Upstream<Candidate> for HttpUpstream {
 struct Recorder;
 
 impl EffectAdapter<()> for Recorder {
-    async fn apply(&mut self, _effect: &str, _record_id: &str, _params: &()) {}
+    async fn apply(
+        &mut self,
+        _effect: &str,
+        _record_id: &str,
+        _params: &(),
+    ) -> Result<(), EffectError> {
+        Ok(())
+    }
 }
 
 /// Write an outcome envelope into the loom's store, once per ID.
