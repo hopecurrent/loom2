@@ -53,14 +53,19 @@ impl From<u64> for Times {
     }
 }
 
-/// A guard is a pure predicate over a record, the params, and the
-/// [`Times`]: the time now and the time the record entered its state.
+/// A guard is a pure predicate over a record, the input, the params, and
+/// the [`Times`]: the time now and the time the record entered its state.
 /// Returns `None` to pass; `Some(reason)` to error.
 ///
+/// **`LOOM-input`.** The input is the record that arrived for this one
+/// step, as the envelope it arrived in, when one did: a guard may read it
+/// and cannot write it. A record looked at because its time came has none.
+///
 /// The times are handed in, never read: a guard that asks whether a record
-/// has waited long enough gives the same answer for the same three
+/// has waited long enough gives the same answer for the same four
 /// arguments.
-pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P, Times) -> Option<String> + Send + Sync>;
+pub type Guard<R, P = ()> =
+    Box<dyn Fn(&R, Option<&Envelope>, &P, Times) -> Option<String> + Send + Sync>;
 
 /// One row in a DFA table. `walk()` scans the rows in array order and the
 /// first to match a named event wins; `way_out()` tries the rows from a record's

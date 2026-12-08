@@ -42,10 +42,14 @@ pub const BUILT_IN: [&str; 3] = ["dev", "ci", "runner"];
 /// each claim and a `candidate` envelope for work that passes its gate. How
 /// long a lease lasts is the definition's to say, not the host's.
 ///
+/// Its records are JSON: a work item, a work-result, an admission and a
+/// rejection are each held as a record of their own, and no one Rust type
+/// is all four.
+///
 /// # Errors
 ///
 /// An [`io::Error`] giving each reason the definition is not a loom.
-pub fn dev_parts() -> io::Result<LoomParts<dev::WorkItem>> {
+pub fn dev_parts() -> io::Result<LoomParts<Value>> {
     dev_parts_with(dev::LEASE)
 }
 
@@ -56,7 +60,7 @@ pub fn dev_parts() -> io::Result<LoomParts<dev::WorkItem>> {
 /// # Errors
 ///
 /// As [`dev_parts`].
-pub fn dev_parts_with(lease: Duration) -> io::Result<LoomParts<dev::WorkItem>> {
+pub fn dev_parts_with(lease: Duration) -> io::Result<LoomParts<Value>> {
     dev::definition(lease)
         .parts()
         .map_err(|errors| weave::refused(&errors))
@@ -66,14 +70,14 @@ pub fn dev_parts_with(lease: Duration) -> io::Result<LoomParts<dev::WorkItem>> {
 /// ([`runner::PATIENCE`] for the built-in loom).
 ///
 /// It consumes the dev loom's `lease` envelopes and produces a `work-result`
-/// for each lease whose work finished. The parts declare no effect: the host
+/// for each answer of the work command that finished. Its records are JSON. The parts declare no effect: the host
 /// that is given a command for [`runner::WORK`] declares it, and a host
 /// that is given none does not start this loom.
 ///
 /// # Errors
 ///
 /// An [`io::Error`] giving each reason the definition is not a loom.
-pub fn runner_parts(patience: Duration) -> io::Result<LoomParts<runner::LeasedWork>> {
+pub fn runner_parts(patience: Duration) -> io::Result<LoomParts<Value>> {
     runner::definition(patience)
         .parts()
         .map_err(|errors| weave::refused(&errors))

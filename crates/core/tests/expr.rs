@@ -2,7 +2,7 @@
 //! from, evaluated against a record read as JSON, the time now and the time
 //! the record entered its state.
 
-use loom_core::{Expr, Guard, Op, Times};
+use loom_core::{Envelope, Expr, Guard, Op, Times};
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 
@@ -317,15 +317,15 @@ fn looms_guard_expr_becomes_a_guard() {
         Expr::subset(Expr::field("red"), Expr::field("green"), "still red").into_guard();
 
     assert_eq!(
-        guard(&record(), &(), Times::at(0)),
+        guard(&record(), None, &(), Times::at(0)),
         Some("still red: signup".to_string())
     );
     assert_eq!(
-        guard(&json!({"red": [], "green": []}), &(), Times::at(0)),
+        guard(&json!({"red": [], "green": []}), None, &(), Times::at(0)),
         None
     );
     assert_eq!(
-        guard(&json!({}), &(), Times::at(0)),
+        guard(&json!({}), None, &(), Times::at(0)),
         Some("the record has no field `green`".to_string())
     );
 }
@@ -339,10 +339,10 @@ fn looms_guard_expr_guard_is_handed_the_time() {
     let leased = json!({"fence": 100});
 
     assert_eq!(
-        expired(&leased, &(), Times::at(100)),
+        expired(&leased, None, &(), Times::at(100)),
         Some("expected now > `fence`, got 100 and 100".to_string())
     );
-    assert_eq!(expired(&leased, &(), Times::at(101)), None);
+    assert_eq!(expired(&leased, None, &(), Times::at(101)), None);
 }
 
 /// **`LOOM-guard`.** A record that has no JSON form is an error.
@@ -350,7 +350,7 @@ fn looms_guard_expr_guard_is_handed_the_time() {
 fn looms_guard_expr_guard_needs_json() {
     let unreadable: Guard<Unreadable> = Expr::literal(true).into_guard();
     assert_eq!(
-        unreadable(&Unreadable, &(), Times::at(0)),
+        unreadable(&Unreadable, None, &(), Times::at(0)),
         Some("the record cannot be read as JSON: no JSON form".to_string())
     );
 }
@@ -438,8 +438,8 @@ fn looms_guard_expr_since_entered_is_a_value_inside_a_guard() {
 
     let timed_out: Guard<Value> = waited(60).into_guard();
     let at = Times::at(1_000);
-    assert!(timed_out(&json!({}), &(), at.entered(941)).is_some());
-    assert_eq!(timed_out(&json!({}), &(), at.entered(940)), None);
+    assert!(timed_out(&json!({}), None, &(), at.entered(941)).is_some());
+    assert_eq!(timed_out(&json!({}), None, &(), at.entered(940)), None);
 }
 
 /// **`LOOM-guard`.** An expression is written in JSON to be read by a
@@ -490,7 +490,7 @@ fn looms_guard_expr_json_that_is_not_one_is_refused_in_words() {
     let cases = [
         (json!("soon"), "an expression is \"now\", \"since_entered\""),
         (json!(7), "not 7"),
-        (json!({}), "exactly one of field, value"),
+        (json!({}), "exactly one of field, input, arrived, value"),
         (json!({ "field": "a", "value": 1 }), "exactly one of"),
         (json!({ "feild": "a" }), "exactly one of"),
         (
@@ -498,6 +498,15 @@ fn looms_guard_expr_json_that_is_not_one_is_refused_in_words() {
             "unknown key `of` beside `field`",
         ),
         (json!({ "field": 3 }), "`field` is a field's name, not 3"),
+        (json!({ "input": 3 }), "`input` is a field's name, not 3"),
+        (
+            json!({ "arrived": [] }),
+            "`arrived` is a record type, not []",
+        ),
+        (
+            json!({ "arrived": "reply", "input": "a" }),
+            "exactly one of",
+        ),
         (
             json!({ "eq": [{ "value": 1 }] }),
             "`eq` compares exactly two values",
@@ -535,4 +544,110 @@ fn looms_guard_expr_json_that_is_not_one_is_refused_in_words() {
             .unwrap_or_default();
         assert!(error.contains(says), "{json}: {error:?}");
     }
+}
+
+/// A record of `record_type` that arrived, carrying `record`.
+fn arriving(record_type: &str, record: Value) -> Envelope {
+    Envelope {
+        id: "reply-1".to_string(),
+        envelope_type: record_type.to_string(),
+        schema_version: 1,
+        produced_by: "elsewhere".to_string(),
+        produced_at: 1_000,
+        depends_on: vec!["r1".to_string()],
+        record,
+    }
+}
+
+/// **`LOOM-input`.** "A record of this type arrived" passes when the input
+/// is one, and only then: another type does not pass, and with no input
+/// nothing arrived. Its negation holds exactly where it does not.
+#[test]
+fn looms_input_arrived_passes_only_for_an_input_of_that_type() {
+    let arrived = Expr::arrived("reply");
+    let reply = arriving("reply", json!({}));
+    let other = arriving("notice", json!({}));
+
+    assert_eq!(arrived.check_with(&record(), Some(&reply), 0), None);
+    assert_eq!(
+        arrived.check_with(&record(), Some(&other), 0),
+        Some("a `notice` arrived, not a `reply`".to_string())
+    );
+    assert_eq!(
+        arrived.check_with(&record(), None, 0),
+        Some("no `reply` arrived".to_string())
+    );
+    assert_eq!(
+        arrived.check(&record(), 0),
+        Some("no `reply` arrived".to_string())
+    );
+    assert!(!arrived.holds(&record(), 0));
+
+    let nothing_arrived = Expr::negate(arrived);
+    assert_eq!(nothing_arrived.check(&record(), 0), None);
+    assert!(
+        nothing_arrived
+            .check_with(&record(), Some(&reply), 0)
+            .is_some()
+    );
+}
+
+/// **`LOOM-input`.** A condition reads a field of the input beside the
+/// record's own: here every red test of the record is green in the input.
+/// With no input, or an input without the field, there is nothing to read,
+/// which is an error message and not a pass, under a negation too.
+#[test]
+fn looms_input_field_of_the_input_is_read_beside_the_records_own() {
+    let green = Expr::subset(Expr::field("red"), Expr::input("green"), "still red");
+    let all_green = arriving("reply", json!({ "green": ["signup", "login"] }));
+    let one_green = arriving("reply", json!({ "green": ["login"] }));
+    let no_field = arriving("reply", json!({}));
+
+    assert_eq!(green.check_with(&record(), Some(&all_green), 0), None);
+    assert_eq!(
+        green.check_with(&record(), Some(&one_green), 0),
+        Some("still red: signup".to_string())
+    );
+    assert_eq!(
+        green.check_with(&record(), Some(&no_field), 0),
+        Some("the input has no field `green`".to_string())
+    );
+    assert_eq!(
+        green.check(&record(), 0),
+        Some("nothing arrived, so there is no input `green`".to_string())
+    );
+    assert!(Expr::negate(green).check(&record(), 0).is_some());
+
+    // A field of the input that is true or false is a condition by itself,
+    // and one that is neither says so by its name.
+    let ok = arriving("reply", json!({ "ok": true, "count": 2 }));
+    assert_eq!(Expr::input("ok").check_with(&record(), Some(&ok), 0), None);
+    assert_eq!(
+        Expr::input("count").check_with(&record(), Some(&ok), 0),
+        Some("the input's `count` is 2, not true or false".to_string())
+    );
+}
+
+/// **`LOOM-input`.** A guard made from an expression is handed the input, and
+/// the two blocks are written in JSON under their own words.
+#[test]
+fn looms_input_guard_is_handed_the_input_and_the_blocks_are_written_by_their_words()
+-> Result<(), serde_json::Error> {
+    let listening = Expr::All(vec![
+        Expr::arrived("reply"),
+        Expr::compare(Op::Eq, Expr::input("about"), Expr::field("state")),
+    ]);
+    let guard: Guard<Value> = listening.clone().into_guard();
+    let reply = arriving("reply", json!({ "about": "running" }));
+
+    assert_eq!(guard(&record(), Some(&reply), &(), Times::at(0)), None);
+    assert!(guard(&record(), None, &(), Times::at(0)).is_some());
+
+    let written = json!({ "all": [
+        { "arrived": "reply" },
+        { "eq": [{ "input": "about" }, { "field": "state" }] }
+    ] });
+    assert_eq!(serde_json::to_value(&listening)?, written);
+    assert_eq!(serde_json::from_value::<Expr>(written)?, listening);
+    Ok(())
 }

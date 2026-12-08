@@ -25,8 +25,10 @@ const TRIES: usize = 2_000;
 const PAUSE: Duration = Duration::from_millis(5);
 
 /// A book club: a book proposed with enough votes is chosen, which has the
-/// host announce it; announced, it is being read, which produces the pick.
-/// One that does not get the votes in time is dropped.
+/// host announce it, and waits to hear. What the host answers is a record
+/// of its own: an announcement is told, which produces the pick. The book
+/// it names is then being read, when the announcement reached anyone. A
+/// book that does not get the votes in time is dropped.
 const CLUB: &str = r#"{
   "loom": "club",
   "gate": "three votes, in time",
@@ -40,17 +42,30 @@ const CLUB: &str = r#"{
       },
       { "after": "60ms", "go": "dropped" }
     ],
-    "announced": [{ "go": "reading" }]
+    "chosen": [
+      {
+        "when": {
+          "all": [
+            { "arrived": "announce-done" },
+            { "ge": [{ "input": "announced_to" }, { "value": 1 }] }
+          ]
+        },
+        "go": "reading"
+      },
+      { "when": { "arrived": "announce-failed" }, "go": "dropped" }
+    ],
+    "announced": [{ "go": "told" }],
+    "unannounced": []
   },
   "enters": [
     { "from": "host", "as": "announce-done", "at": "announced" },
-    { "from": "host", "as": "announce-failed", "at": "dropped" }
+    { "from": "host", "as": "announce-failed", "at": "unannounced" }
   ],
   "consumes": ["book", "announce-done", "announce-failed"],
   "produces": [
     {
       "record": "pick",
-      "on_entering": "reading",
+      "on_entering": "told",
       "carries": {
         "fields": ["title", "announced_to"],
         "set": { "club": "tuesday" },
@@ -154,11 +169,12 @@ async fn wait_for(
 /// **`LOOM-host`.** A loom is served from a definition file with no Rust
 /// type for it. The host document names the file; the manifest is the
 /// definition's. A book with the votes passes the guard, the host runs the
-/// leaf for the effect the way out names, what the command printed is merged
-/// over the record, and entering `reading` produces a pick that carries
-/// what the definition says. A book without the votes, and one that does
-/// not say, wait for the timeout and are dropped. Stopped and started again
-/// from the same data file, the loom still holds all three.
+/// leaf for the effect the way out names, and what the command printed is
+/// held as a record of its own (`LOOM-input`): it produces a pick that
+/// carries what the definition says, and the book it names, which reads a
+/// field of it as its input, is being read. A book without the votes, and
+/// one that does not say, wait for the timeout and are dropped. Stopped and
+/// started again from the same data file, the loom still holds all of them.
 #[tokio::test]
 async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> TestResult {
     let definition = Scratch::holding("club.json", CLUB)?;
@@ -169,7 +185,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         "data": data.path(),
         "leaves": {
             "announce": {
-                "command": "cat >/dev/null; echo '{\"announced_to\": 12}'",
+                "command": "cat >/dev/null; echo '{\"title\": \"Middlemarch\", \"announced_to\": 12}'",
                 "limit": "20s"
             }
         }
@@ -211,12 +227,23 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     let read = wait_for(&client, &base, "book", "b-1", "reading").await?;
     assert_eq!(read["title"], "Middlemarch");
     assert_eq!(read["votes"], 5);
-    assert_eq!(read["announced_to"], 12);
-    let entered_at = read["entered_at"].as_u64().ok_or("no time of entry")?;
+    // Nothing of the announcement was copied onto the book.
+    assert_eq!(read.get("announced_to"), None);
+    let told = wait_for(
+        &client,
+        &base,
+        "announce-done",
+        "b-1::announce::result",
+        "told",
+    )
+    .await?;
+    assert_eq!(told["announced_to"], 12);
+    let entered_at = told["entered_at"].as_u64().ok_or("no time of entry")?;
 
     let picks = poll(&client, &base, "pick").await?;
     assert_eq!(picks.len(), 1);
-    assert_eq!(picks[0].id, "b-1::pick");
+    assert_eq!(picks[0].id, "b-1::announce::result::pick");
+    assert_eq!(picks[0].depends_on, ["b-1::announce::result", "b-1"]);
     assert_eq!(
         picks[0].record,
         json!({
@@ -249,6 +276,9 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         ]
     );
     assert_eq!(poll(&client, again.base_url(), "pick").await?.len(), 1);
+    let told = poll(&client, again.base_url(), "announce-done").await?;
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].record["state"], "told");
     Ok(())
 }
 
@@ -275,8 +305,8 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     assert!(error.contains("unknown field `starts_at`"), "{error}");
 
     let dead = CLUB.replace(
-        r#""announced": [{ "go": "reading" }]"#,
-        r#""announced": [{ "go": "reading" }, { "after": "1s", "go": "dropped" }]"#,
+        r#""announced": [{ "go": "told" }]"#,
+        r#""announced": [{ "go": "told" }, { "after": "1s", "go": "dropped" }]"#,
     );
     let dead = Scratch::holding("dead.json", &dead)?;
     let error = refused(json!({
@@ -311,9 +341,9 @@ fn checked_in(name: &str) -> String {
 /// **`LOOM-weave-cycle`** / **`LOOM-host`.** The dev and ci looms, each
 /// served from its checked-in definition file and so with no Rust type
 /// between them, are each other's upstream and do what the built-in ones
-/// do: a work item and the work done on it go in at the dev loom, the ci
-/// loom admits the candidate that comes out, and the admission brings the
-/// work item to `done`.
+/// do: a work item and the result of the work on it go in at the dev loom,
+/// the ci loom admits the candidate that comes out, and the admission
+/// brings the work item to `done`.
 #[tokio::test]
 async fn looms_weave_dev_and_ci_from_definition_files_bring_work_to_done() -> TestResult {
     let dev_listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
@@ -344,16 +374,23 @@ async fn looms_weave_dev_and_ci_from_definition_files_bring_work_to_done() -> Te
         "id": "wi-1",
         "kind": "fix",
         "red_tests": ["login"],
-        "allowed_paths": ["src/"],
-        "branch": "work/wi-1"
+        "allowed_paths": ["src/"]
     });
     let result = Envelope {
-        depends_on: vec!["wi-1".to_string()],
+        depends_on: vec!["wi-1::lease".to_string()],
         ..envelope(
             "wi-1::result",
             "work-result",
             "runner::test",
-            json!({ "green_tests": ["login"], "changed_files": ["src/login.rs"], "head": "abc1234" }),
+            json!({
+                "id": "wi-1",
+                "red_tests": ["login"],
+                "allowed_paths": ["src/"],
+                "green_tests": ["login"],
+                "changed_files": ["src/login.rs"],
+                "branch": "work/wi-1",
+                "head": "abc1234"
+            }),
         )
     };
     let base = dev.base_url();
@@ -364,8 +401,10 @@ async fn looms_weave_dev_and_ci_from_definition_files_bring_work_to_done() -> Te
     assert_eq!(post(&client, base, &result).await?, 201);
 
     let done = wait_for(&client, base, "work-item", "wi-1", "done").await?;
-    assert_eq!(done["head"], "abc1234");
+    assert_eq!(done.get("head"), None);
     assert_eq!(done["red_tests"], json!(["login"]));
+    let returned = wait_for(&client, base, "work-result", "wi-1::result", "candidate").await?;
+    assert_eq!(returned["head"], "abc1234");
 
     let leases = poll(&client, base, "lease").await?;
     assert_eq!(leases.len(), 1);
@@ -390,7 +429,7 @@ async fn looms_weave_dev_and_ci_from_definition_files_bring_work_to_done() -> Te
     );
     let admissions = poll(&client, ci.base_url(), "admission").await?;
     assert_eq!(admissions.len(), 1);
-    assert_eq!(admissions[0].depends_on, ["wi-1::candidate"]);
+    assert_eq!(admissions[0].depends_on, ["wi-1::result::candidate"]);
     assert_eq!(admissions[0].record["state"], "admitted");
     Ok(())
 }

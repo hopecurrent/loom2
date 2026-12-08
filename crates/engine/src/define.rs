@@ -193,6 +193,16 @@ impl Carries {
     }
 }
 
+/// **`LOOM-input`.** The condition that a record of type `record_type`
+/// arrived, naming this one: `.when(arrived("work-result")).go("answered")`.
+///
+/// A way out with this condition listens: it is open only in the step that
+/// shows the record such an input, and never by the clock.
+#[must_use]
+pub fn arrived(record_type: impl Into<String>) -> Expr {
+    Expr::arrived(record_type)
+}
+
 /// `n` minutes, for [`State::after`]: `.after(minutes(1)).go("lost")`.
 #[must_use]
 pub const fn minutes(n: u64) -> Duration {

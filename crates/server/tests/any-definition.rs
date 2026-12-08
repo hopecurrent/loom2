@@ -218,9 +218,14 @@ struct NoRoom(MemoryStore<Parcel>);
 impl Store<Parcel> for NoRoom {
     type Error = Full;
 
-    fn about(&self, arrival: &Envelope) -> Result<Option<Held<Parcel>>, Full> {
-        let Ok(held) = self.0.about(arrival);
-        Ok(held)
+    fn holds(&self, id: &str) -> Result<bool, Full> {
+        let Ok(holds) = self.0.holds(id);
+        Ok(holds)
+    }
+
+    fn named(&self, arrival: &Envelope) -> Result<Option<Held<Parcel>>, Full> {
+        let Ok(named) = self.0.named(arrival);
+        Ok(named)
     }
 
     fn due(&self, now: u64) -> Result<Vec<Held<Parcel>>, Full> {
@@ -281,7 +286,9 @@ async fn looms_host_post_the_store_cannot_keep_is_not_answered_201() -> TestResu
 #[tokio::test]
 async fn looms_host_does_not_start_what_is_not_a_loom() -> TestResult {
     let mut parts = post_parts()?;
-    parts.default_entry_state = "nowhere".to_string();
+    if let Some(row) = parts.table.first_mut() {
+        row.effects.push("shout".to_string());
+    }
 
     let started = weave::start_at(
         ("127.0.0.1", 0),
@@ -293,8 +300,8 @@ async fn looms_host_does_not_start_what_is_not_a_loom() -> TestResult {
     .await;
 
     let Err(error) = started else {
-        return Err("a loom with no such entry state was started".into());
+        return Err("a loom naming an effect nothing carries out was started".into());
     };
-    assert!(error.to_string().contains("nowhere"), "{error}");
+    assert!(error.to_string().contains("shout"), "{error}");
     Ok(())
 }

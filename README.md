@@ -138,15 +138,21 @@ curl -X POST http://localhost:3000/records -H 'content-type: application/json' -
 
 `curl http://localhost:3000/records/work-item` shows where it stands, and
 `curl http://localhost:3000/records/candidate` shows the commit once the
-work has passed the gate. Each loom keeps its records in a `.journal` file
+work has passed the gate. What the runner sends back is a record of its
+own on the dev loom, at `/records/work-result`, and so is the ci loom's
+answer, at `/records/admission`: the work item hears of each, and nothing
+is copied onto it. Each loom keeps its records in a `.journal` file
 in this directory, so stopping one loses nothing; delete the three files
 to start again from nothing.
 
 The `work` leaf tells the runner's host which command does the work.
 [`scripts/work`](scripts/work) clones the repository, starts the
 branch `work/<id>` from `base`, runs `LOOM_AGENT` in the checkout, commits
-what it changed, runs each red test, and pushes the branch. It needs `git`
-and `jq`, and the repository must be one you can push to.
+what it changed, runs each red test, and pushes the branch. What it prints
+is the whole result: the branch, the commit, the tests that are green, the
+files that changed, and the work item's ID, repository, red tests and
+allowed paths said again. It needs `git` and `jq`, and the repository must
+be one you can push to.
 
 The agent is whatever command you set `LOOM_AGENT` to. It is run with
 `sh -c` in the checkout, with the brief's text on stdin and its path in

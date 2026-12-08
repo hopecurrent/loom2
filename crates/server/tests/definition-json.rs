@@ -9,12 +9,12 @@
 use std::error::Error;
 use std::path::PathBuf;
 
-use loom_core::{Times, WayOut, way_out};
-use loom_engine::{Engine, MemoryStore};
+use loom_core::{Envelope, Times, WayOut, way_out};
+use loom_engine::{Arrival, Engine, MemoryStore};
 use loom_server::construct::{ConstructionError, Loom, LoomParts};
 use loom_server::define::Definition;
-use loom_server::domains::dev::{self, LEASE, WorkItem};
-use loom_server::domains::runner::{self, LeasedWork};
+use loom_server::domains::dev::{self, LEASE};
+use loom_server::domains::runner;
 use loom_server::domains::{BUILT_IN, ci};
 use serde_json::{Value, json};
 
@@ -54,7 +54,7 @@ fn looms_construct_built_in_definitions_are_their_checked_in_documents() -> Test
 }
 
 /// What a table says of each row, guards aside.
-fn rows(parts: &LoomParts<WorkItem>) -> Vec<(&str, &str, Option<&str>, &[String])> {
+fn rows(parts: &LoomParts<Value>) -> Vec<(&str, &str, Option<&str>, &[String])> {
     parts
         .table
         .iter()
@@ -71,46 +71,72 @@ fn rows(parts: &LoomParts<WorkItem>) -> Vec<(&str, &str, Option<&str>, &[String]
 
 /// **`LOOM-construct`.** The dev definition written to JSON and read back
 /// builds the table the built one builds: the same rows, and the same way
-/// out for a work item in each state, with its gate passed or not, before
-/// and after its lease.
+/// out for a record in each state, with its gate passed or not, before and
+/// after its lease, with no input and with each record that may arrive as
+/// one.
 #[test]
 fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> TestResult {
-    let parts = |definition: Definition| -> Result<LoomParts<WorkItem>, String> {
+    let parts = |definition: Definition| -> Result<LoomParts<Value>, String> {
         definition.parts().map_err(|errors| format!("{errors:?}"))
     };
     let built = parts(dev::definition(LEASE))?;
     let read = parts(Definition::from_json(&dev::definition(LEASE).to_json())?)?;
+    let arriving = |record_type: &str| Envelope {
+        id: "in-1".to_string(),
+        envelope_type: record_type.to_string(),
+        schema_version: 1,
+        produced_by: "elsewhere".to_string(),
+        produced_at: 1,
+        depends_on: Vec::new(),
+        record: json!({}),
+    };
+    let inputs = [
+        None,
+        Some(arriving("work-result")),
+        Some(arriving("admission")),
+        Some(arriving("rejection")),
+    ];
 
     assert_eq!(rows(&read), rows(&built));
     assert_eq!(read.manifest.gate, "tests green, allowed paths only");
     assert_eq!(read.timeouts, built.timeouts);
     let lease = u64::try_from(LEASE.as_millis())?;
+    let mut moved = 0;
     for state in [
         "queued",
         "leased",
-        "running",
-        "lost",
+        "answered",
         "returned",
         "candidate",
+        "refused",
         "admitted",
         "rejected",
         "done",
     ] {
-        for green in [vec![], vec!["login".to_string()]] {
+        for green in [vec![], vec!["login"]] {
             for waited in [0, lease - 1, lease] {
-                let mut item = WorkItem::new("wi-1", "fix", vec!["login".to_string()], Vec::new());
-                item.state = state.to_string();
-                item.green_tests.clone_from(&green);
-                let at = Times::at(5_000 + waited).entered(5_000);
-                let taken: WayOut = way_out(&read.table, &item, &(), at);
-                assert_eq!(
-                    taken,
-                    way_out(&built.table, &item, &(), at),
-                    "{state} {green:?} {waited}"
-                );
+                for input in &inputs {
+                    let item = json!({
+                        "id": "wi-1",
+                        "state": state,
+                        "red_tests": ["login"],
+                        "allowed_paths": [],
+                        "green_tests": green,
+                        "changed_files": [],
+                    });
+                    let at = Times::at(5_000 + waited).entered(5_000);
+                    let taken: WayOut = way_out(&read.table, &item, input.as_ref(), &(), at);
+                    moved += usize::from(matches!(taken, WayOut::Open { .. }));
+                    assert_eq!(
+                        taken,
+                        way_out(&built.table, &item, input.as_ref(), &(), at),
+                        "{state} {green:?} {waited}"
+                    );
+                }
             }
         }
     }
+    assert!(moved > 0);
     Ok(())
 }
 
@@ -122,22 +148,41 @@ fn located<R>(mut parts: LoomParts<R>) -> Result<Loom<R>, String> {
 
 /// **`LOOM-effects`.** What the dev loom's `lease` and `candidate` carry is
 /// said by its definition, as data, and survives the trip through JSON: a
-/// work item claimed produces a lease with what a runner needs and when it
-/// runs out, and one that passes the finish gate produces a queued candidate
-/// with its three checks set.
+/// work item claimed produces a lease with what a runner needs, as far as
+/// the item says it, and when it runs out, and a work-result that passes the finish gate produces a queued
+/// candidate, made of its own fields, with its three checks set.
 #[test]
 fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> TestResult {
     let read = Definition::from_json(&checked_in("dev")?)?;
-    let parts: LoomParts<WorkItem> = read.parts().map_err(|errors| format!("{errors:?}"))?;
+    let parts: LoomParts<Value> = read.parts().map_err(|errors| format!("{errors:?}"))?;
     let mut store = MemoryStore::new();
-    let mut item = WorkItem::new("wi-1", "fix", vec!["login".to_string()], Vec::new());
-    item.repository = Some("git@example.test:r.git".to_string());
-    item.branch = Some("work/wi-1".to_string());
-    store.insert("wi-1", item.clone(), 0);
-    item.state = "returned".to_string();
-    item.green_tests = vec!["login".to_string()];
-    item.head = Some("abc1234".to_string());
-    store.insert("wi-2", item, 0);
+    store.insert(
+        "wi-1",
+        json!({
+            "id": "wi-1",
+            "state": "queued",
+            "kind": "fix",
+            "red_tests": ["login"],
+            "allowed_paths": [],
+            "repository": "git@example.test:r.git",
+        }),
+        0,
+    );
+    store.insert(
+        "wr-1",
+        json!({
+            "id": "wi-1",
+            "state": "returned",
+            "red_tests": ["login"],
+            "allowed_paths": [],
+            "green_tests": ["login"],
+            "changed_files": [],
+            "repository": "git@example.test:r.git",
+            "branch": "work/wi-1",
+            "head": "abc1234",
+        }),
+        0,
+    );
     let mut dev = Engine::new(located(parts)?, store);
 
     let produced = dev.step(&[], 1_000)?.produced;
@@ -154,8 +199,6 @@ fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> 
                 &json!({
                     "id": "wi-1",
                     "repository": "git@example.test:r.git",
-                    "base": null,
-                    "brief_path": null,
                     "allowed_paths": [],
                     "red_tests": ["login"],
                     "lease_expiry": 61_000,
@@ -165,13 +208,13 @@ fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> 
                 "candidate",
                 &json!({
                     "id": "wi-1",
+                    "repository": "git@example.test:r.git",
+                    "branch": "work/wi-1",
+                    "head": "abc1234",
                     "state": "queued",
                     "merge_ok": true,
                     "type_ok": true,
                     "lint_ok": true,
-                    "repository": "git@example.test:r.git",
-                    "branch": "work/wi-1",
-                    "head": "abc1234",
                 })
             ),
         ]
@@ -179,41 +222,86 @@ fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> 
     Ok(())
 }
 
-/// **`LOOM-effects`.** The runner's `work-result` carries what the work
-/// command reported and nothing else: no red test and no allowed path goes
-/// back to the loom whose gate they are.
+/// **`LOOM-effects`** / **`LOOM-input`.** The runner definition read from
+/// JSON holds what the work command answered as a record of its own, and
+/// its `work-result` is made of that record's fields: what the command
+/// reported, with the work item's ID and the gate's words as the command
+/// said them again. The lease the answer names is `answered`, and its data
+/// is as it was.
 #[test]
-fn looms_effects_runner_definition_read_from_json_carries_only_the_report() -> TestResult {
+fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() -> TestResult {
     let read = Definition::from_json(&checked_in("runner")?)?;
-    let mut parts: LoomParts<LeasedWork> = read.parts().map_err(|errors| format!("{errors:?}"))?;
+    let mut parts: LoomParts<Value> = read.parts().map_err(|errors| format!("{errors:?}"))?;
     parts.effects = vec![runner::WORK.to_string()];
-    let work: LeasedWork = serde_json::from_value(json!({
-        "id": "wi-1",
-        "state": "reported",
-        "red_tests": ["login"],
-        "allowed_paths": ["src/"],
-        "green_tests": ["login"],
-        "branch": "work/wi-1",
-        "head": "abc1234",
-        "changed_files": ["src/login.rs"],
-    }))?;
-    let mut store = MemoryStore::new();
-    store.insert("wi-1", work, 0);
-    let mut runner = Engine::new(located(parts)?, store);
+    let mut runner = Engine::new(located(parts)?, MemoryStore::new());
+    let envelope = |id: &str, record_type: &str, depends_on: &[&str], record: Value| Envelope {
+        id: id.to_string(),
+        envelope_type: record_type.to_string(),
+        schema_version: 1,
+        produced_by: "elsewhere".to_string(),
+        produced_at: 1_000,
+        depends_on: depends_on.iter().map(|id| (*id).to_string()).collect(),
+        record,
+    };
+    let lease = json!({ "id": "wi-1", "red_tests": ["login"], "allowed_paths": ["src/"] });
 
-    let produced = runner.step(&[], 1_000)?.produced;
+    let leased = runner.step(
+        &[Arrival::polled(
+            envelope("wi-1::lease", "lease", &["wi-1"], lease.clone()),
+            "dev",
+        )],
+        1_000,
+    )?;
+    assert_eq!(leased.produced.len(), 1);
+    assert_eq!(leased.produced[0].id, "wi-1::lease::work");
+    assert_eq!(leased.produced[0].envelope_type, "work");
+
+    let answer = envelope(
+        "wi-1::lease::work::result",
+        "work-done",
+        &["wi-1::lease::work"],
+        json!({
+            "id": "wi-1",
+            "red_tests": ["login"],
+            "allowed_paths": ["src/"],
+            "green_tests": ["login"],
+            "branch": "work/wi-1",
+            "head": "abc1234",
+            "changed_files": ["src/login.rs"],
+        }),
+    );
+    let produced = runner
+        .step(&[Arrival::polled(answer, "host")], 2_000)?
+        .produced;
 
     assert_eq!(produced.len(), 1);
     assert_eq!(produced[0].envelope_type, "work-result");
+    assert_eq!(produced[0].id, "wi-1::lease::work::result::work-result");
+    // The result names the answer it is made of, and the lease the answer
+    // names: the dev loom finds its work item by the lease.
+    assert_eq!(
+        produced[0].depends_on,
+        ["wi-1::lease::work::result", "wi-1::lease"]
+    );
     assert_eq!(
         produced[0].record,
         json!({
+            "id": "wi-1",
             "branch": "work/wi-1",
             "head": "abc1234",
-            "tested_on": null,
             "green_tests": ["login"],
             "changed_files": ["src/login.rs"],
+            "red_tests": ["login"],
+            "allowed_paths": ["src/"],
         })
+    );
+    let held = |id: &str| runner.store().get(id).map(|held| held.record().clone());
+    let mut answered = lease;
+    answered["state"] = json!("answered");
+    assert_eq!(held("wi-1::lease"), Some(answered));
+    assert_eq!(
+        held("wi-1::lease::work::result").map(|record| record["state"].clone()),
+        Some(json!("finished"))
     );
     Ok(())
 }
@@ -224,12 +312,12 @@ fn looms_effects_runner_definition_read_from_json_carries_only_the_report() -> T
 #[test]
 fn looms_construct_dev_document_with_a_dead_way_out_is_refused() -> TestResult {
     let document = checked_in("dev")?.replace(
-        r#""queued": [{ "go": "leased" }],"#,
-        r#""queued": [{ "go": "leased" }, { "after": "1m", "go": "lost" }],"#,
+        r#"{ "otherwise": true, "go": "leased" }"#,
+        r#"{ "otherwise": true, "go": "leased" }, { "after": "1m", "go": "lost" }"#,
     );
 
     let errors = Definition::from_json(&document)?
-        .parts::<WorkItem, ()>()
+        .parts::<Value, ()>()
         .err()
         .unwrap_or_default();
 
@@ -246,7 +334,7 @@ fn looms_construct_dev_document_with_a_dead_way_out_is_refused() -> TestResult {
             .state("queued")
             .after(LEASE)
             .go("lost")
-            .parts::<WorkItem, ()>()
+            .parts::<Value, ()>()
             .err()
             .unwrap_or_default()
     );

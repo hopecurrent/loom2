@@ -108,10 +108,9 @@ fn unix_ms() -> Result<u64, Failure> {
     Ok(u64::try_from(since.as_millis())?)
 }
 
-/// The states a posted work item may be seen in once its `POST` is answered:
-/// it has left `queued` by the one way out open there, and a later step may
-/// have started it.
-const CLAIMED: [&str; 2] = ["leased", "running"];
+/// The state a posted work item is seen in once its `POST` is answered: it
+/// has left `queued` by the way out open there.
+const CLAIMED: [&str; 1] = ["leased"];
 
 /// **`LOOM-http-submit`** / **`LOOM-host`.** `POST /records` on the dev loom
 /// is one call to `step`: by the time it answers, the work item has been
@@ -141,16 +140,15 @@ async fn looms_http_submit_steps_the_work_item_before_it_answers() -> TestResult
 
 /// **`LOOM-ladder`** / **`LOOM-effects`.** After the dev loom's steps have
 /// run, a posted work item has moved by the one row open from each state it
-/// was in, and by nothing else: `queued`, `leased`, `running`, never out of
-/// that order, with a lease produced that ends a lease length after the
-/// claim.
+/// was in, and by nothing else: `queued`, `leased`, never out of that order,
+/// with a lease produced that ends a lease length after the claim.
 ///
-/// The item stops at `running`, and that is expected: until a runner sends
-/// a `work-result` about it, no step takes it further while its lease
+/// The item stops at `leased`, and that is expected: until a runner sends a
+/// `work-result` that names it, no step takes it further while its lease
 /// stands, and the loom produces no candidate.
 #[tokio::test]
-async fn looms_ladder_dev_steps_take_a_posted_work_item_to_running_and_no_further() -> TestResult {
-    const ORDER: [&str; 3] = ["queued", "leased", "running"];
+async fn looms_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further() -> TestResult {
+    const ORDER: [&str; 2] = ["queued", "leased"];
     let loom = dev(&[], FAST).await?;
     let client = reqwest::Client::new();
 
@@ -166,13 +164,13 @@ async fn looms_ladder_dev_steps_take_a_posted_work_item_to_running_and_no_furthe
         let at = at.ok_or_else(|| format!("the item is in {:?}", item.state))?;
         assert!(at >= reached, "{:?} after {:?}", item.state, ORDER[reached]);
         reached = at;
-        if item.state == "running" {
+        if item.state == "leased" {
             break;
         }
         tokio::time::sleep(PAUSE).await;
     }
     let after = unix_ms()?;
-    assert_eq!(ORDER[reached], "running");
+    assert_eq!(ORDER[reached], "leased");
 
     let item = the_work_item(&client, loom.base_url()).await?;
     let leases = poll(&client, loom.base_url(), "lease").await?;
@@ -282,12 +280,12 @@ async fn looms_weave_cycle_dev_loom_moves_records_while_its_upstream_is_down() -
     let mut state = String::new();
     for _ in 0..TRIES {
         state = the_work_item(&client, loom.base_url()).await?.state;
-        if state == "running" {
+        if state == "leased" {
             break;
         }
         tokio::time::sleep(PAUSE).await;
     }
-    assert_eq!(state, "running");
+    assert_eq!(state, "leased");
 
     Ok(())
 }
@@ -341,13 +339,13 @@ async fn looms_effects_claimed_work_item_is_polled_as_one_lease() -> TestResult 
 }
 
 /// **`LOOM-http-submit`.** A work-item envelope whose record the dev loom
-/// cannot read as a work item is a shape error: 400, naming `record`, and
-/// nothing is held for it.
+/// cannot read, because it is not a JSON object, is a shape error: 400,
+/// naming `record`, and nothing is held for it.
 #[tokio::test]
 async fn looms_http_submit_unreadable_record_answers_400_and_names_record() -> TestResult {
     let loom = dev(&[], STILL).await?;
     let client = reqwest::Client::new();
-    let unreadable = envelope("wi-odd", "work-item", json!({ "kind": 7 }));
+    let unreadable = envelope("wi-odd", "work-item", json!(7));
 
     let answer = post(&client, loom.base_url(), &unreadable).await?;
 
@@ -390,7 +388,7 @@ async fn looms_envelope_poll_dev_loom_takes_work_items_from_its_upstream() -> Te
         .lock()
         .map_err(|_| std::io::Error::other("record store poisoned"))?
         .extend([
-            envelope("wi-odd", "work-item", json!({ "kind": 7 })),
+            envelope("wi-odd", "work-item", json!(7)),
             work_item("wi-polled", "returned")?,
         ]);
     let app = http::router(manifest, store);
@@ -405,7 +403,7 @@ async fn looms_envelope_poll_dev_loom_takes_work_items_from_its_upstream() -> Te
         held = poll(&client, loom.base_url(), "work-item").await?;
         if held
             .iter()
-            .any(|held| held.record.get("state") == Some(&json!("running")))
+            .any(|held| held.record.get("state") == Some(&json!("leased")))
         {
             break;
         }
@@ -418,7 +416,7 @@ async fn looms_envelope_poll_dev_loom_takes_work_items_from_its_upstream() -> Te
     let item = the_work_item(&client, loom.base_url()).await?;
     assert_eq!(
         (item.id.as_str(), item.state.as_str()),
-        ("wi-polled", "running")
+        ("wi-polled", "leased")
     );
     // It was sent as `returned`, and was never placed there: no candidate.
     assert!(
@@ -448,9 +446,9 @@ async fn stops_answering(client: &reqwest::Client, base: &str) -> bool {
 
 /// **`LOOM-host`.** An idle loom is not stepped. A loom with no upstream and
 /// nothing posted makes no call to `step` over a quiet second. A posted work
-/// item brings two: the post, and the one the first step asked for at once,
-/// which starts the work. Then the next wake time is the end of the lease,
-/// and over another quiet second the host calls nothing.
+/// item brings one: the post, which claims it. Then the next wake time is
+/// the end of the lease, and over another quiet second the host calls
+/// nothing.
 #[tokio::test]
 async fn looms_host_idle_loom_makes_no_step_calls() -> TestResult {
     const QUIET: Duration = Duration::from_secs(1);
@@ -465,22 +463,22 @@ async fn looms_host_idle_loom_makes_no_step_calls() -> TestResult {
     let mut state = String::new();
     for _ in 0..TRIES {
         state = the_work_item(&client, loom.base_url()).await?.state;
-        if state == "running" {
+        if state == "leased" {
             break;
         }
         tokio::time::sleep(PAUSE).await;
     }
-    assert_eq!(state, "running");
-    assert_eq!(loom.steps(), 2);
+    assert_eq!(state, "leased");
+    assert_eq!(loom.steps(), 1);
 
     tokio::time::sleep(QUIET).await;
-    assert_eq!(loom.steps(), 2);
+    assert_eq!(loom.steps(), 1);
     // Polling the loom is reading it, not stepping it.
     assert_eq!(
         the_work_item(&client, loom.base_url()).await?.state,
-        "running"
+        "leased"
     );
-    assert_eq!(loom.steps(), 2);
+    assert_eq!(loom.steps(), 1);
 
     Ok(())
 }
@@ -600,17 +598,17 @@ async fn looms_host_served_record_says_when_it_entered_its_state() -> TestResult
     let mut entry = served_entry(&client, moving.base_url()).await?;
     let first_seen_at = entry.1;
     for _ in 0..TRIES {
-        if entry.0 == "running" {
+        if entry.0 == "leased" {
             break;
         }
         tokio::time::sleep(PAUSE).await;
         entry = served_entry(&client, moving.base_url()).await?;
     }
-    let (state, running_since) = entry;
-    assert_eq!(state, "running");
+    let (state, leased_since) = entry;
+    assert_eq!(state, "leased");
     assert!(
-        running_since >= first_seen_at,
-        "{running_since} < {first_seen_at}"
+        leased_since >= first_seen_at,
+        "{leased_since} < {first_seen_at}"
     );
 
     // More steps, in which it stays: the time of entry does too.
@@ -618,7 +616,7 @@ async fn looms_host_served_record_says_when_it_entered_its_state() -> TestResult
         tokio::time::sleep(PAUSE).await;
         assert_eq!(
             served_entry(&client, moving.base_url()).await?,
-            ("running".to_string(), running_since)
+            ("leased".to_string(), leased_since)
         );
     }
     Ok(())

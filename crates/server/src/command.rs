@@ -42,6 +42,12 @@
 //! changes nothing (`LOOM-arrival`). A definition places the arrival as it
 //! places any other: `.enters_as("host", "<effect>-done", <state>)`, and it
 //! consumes both types.
+//!
+//! **`LOOM-input`.** The arrival is held as a record of its own. It names
+//! the effect envelope, and so the record that produced the effect: that
+//! record hears of it when a way out of its state listens,
+//! `.when(arrived("<effect>-done"))`. Nothing the command printed is copied
+//! onto the record that asked.
 
 use std::process::Stdio;
 use std::time::Duration;

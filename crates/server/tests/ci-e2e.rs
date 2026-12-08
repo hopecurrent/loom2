@@ -209,17 +209,27 @@ async fn looms_http_submit_steps_the_candidate_before_it_answers() -> TestResult
 /// dev loom's candidate. Nothing hands the ci loom a candidate.
 ///
 /// **`LOOM-entry`.** The work is stood in for by what a runner would send
-/// back: a `work-result` about the work item, which the dev loom places in
-/// `returned`.
+/// back: a `work-result` that names the work item's lease, which the dev
+/// loom holds in `returned` as a record of its own.
 #[tokio::test]
 async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds() -> TestResult {
     let dev = start_at("dev", ("127.0.0.1", 0), None, &[], FAST).await?;
     let loom = ci(&[dev.base_url().to_string()], FAST).await?;
     let client = reqwest::Client::new();
     let item = WorkItem::new("wi-polled", "fix", Vec::new(), Vec::new());
-    let mut result = envelope("wi-polled::result", "work-result", json!({}));
+    let mut result = envelope(
+        "wi-polled::result",
+        "work-result",
+        json!({
+            "id": "wi-polled",
+            "red_tests": [],
+            "allowed_paths": [],
+            "green_tests": [],
+            "changed_files": [],
+        }),
+    );
     result.produced_by = "runner::e2e".to_string();
-    result.depends_on = vec!["wi-polled".to_string()];
+    result.depends_on = vec!["wi-polled::lease".to_string()];
 
     post(
         &client,
@@ -231,8 +241,8 @@ async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds
     let admissions = await_outcome(&client, loom.base_url(), ADMISSION).await?;
 
     assert_eq!(admissions.len(), 1);
-    assert_eq!(admissions[0].id, "wi-polled::candidate::admission");
-    assert_eq!(admissions[0].depends_on, ["wi-polled::candidate"]);
+    assert_eq!(admissions[0].id, "wi-polled::result::candidate::admission");
+    assert_eq!(admissions[0].depends_on, ["wi-polled::result::candidate"]);
     assert_eq!(admissions[0].produced_by, loom.manifest().id);
     assert_eq!(admissions[0].record.state, "admitted");
     // The polled candidate is held by the ci loom, and served as it stands.

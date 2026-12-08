@@ -198,8 +198,7 @@ fn looms_host_three_posted_are_polled_after_the_object_is_dropped() -> TestResul
         let (response, _) = before.fetch(&post(&work_item(id))?, 2_000);
         assert_eq!(response.status, 201);
     }
-    // Each record's next way out is open at once; one more step and all
-    // three wait out a minute.
+    // One more step moves nothing: all three wait out a minute.
     before.alarm(Vec::new(), 2_000);
     let held_before = served(&mut before, "work-item")?;
     let leases_before = served(&mut before, "lease")?;
@@ -249,20 +248,27 @@ fn looms_step_post_sets_the_alarm_and_the_alarm_moves_the_record() -> TestResult
 
     let (_, alarm) = host.fetch(&post(&work_item("w1"))?, 2_000);
 
-    // Leased, with a way out that is open at once: the step answers now.
-    assert_eq!(alarm, Some(2_000));
+    // Leased: it times out a minute after it was entered.
+    assert_eq!(alarm, Some(62_000));
     assert_eq!(states(&mut host, "work-item")?, ["leased"]);
 
+    // An alarm that fires early moves nothing, and asks for the same time.
     let next = host.alarm(Vec::new(), 2_005);
 
-    assert_eq!(states(&mut host, "work-item")?, ["running"]);
-    // Running times out a minute after it was entered.
-    assert_eq!(next, Alarm::At(62_005));
+    assert_eq!(states(&mut host, "work-item")?, ["leased"]);
+    assert_eq!(next, Alarm::At(62_000));
 
-    let last = host.alarm(Vec::new(), 62_005);
+    let last = host.alarm(Vec::new(), 62_000);
 
-    assert_eq!(states(&mut host, "work-item")?, ["lost"]);
-    assert_eq!(last, Alarm::At(62_005));
+    // Queued again, with a way out that is open at once: the step answers
+    // now.
+    assert_eq!(states(&mut host, "work-item")?, ["queued"]);
+    assert_eq!(last, Alarm::At(62_000));
+
+    let claimed = host.alarm(Vec::new(), 62_001);
+
+    assert_eq!(states(&mut host, "work-item")?, ["leased"]);
+    assert_eq!(claimed, Alarm::At(122_001));
     Ok(())
 }
 
@@ -295,20 +301,20 @@ fn looms_step_idle_loom_leaves_no_alarm_set() -> TestResult {
 #[test]
 fn looms_step_request_does_not_move_an_alarm_that_is_soon_enough() -> TestResult {
     let (mut host, _) = host("dev")?;
-    host.fetch(&post(&work_item("w1"))?, 2_000);
-    assert_eq!(host.alarm(Vec::new(), 2_000), Alarm::At(62_000));
+    let (_, first) = host.fetch(&post(&work_item("w1"))?, 2_000);
+    assert_eq!(first, Some(62_000));
 
     let (_, waiting) = host.fetch(&Request::get("/records/lease"), 3_000);
     assert_eq!(waiting, None);
 
-    // A new record needs a step at once, which is sooner.
-    let (_, sooner) = host.fetch(&post(&work_item("w2"))?, 4_000);
-    assert_eq!(sooner, Some(4_000));
+    // A new record needs a step later than the alarm that is set.
+    let (_, later) = host.fetch(&post(&work_item("w2"))?, 4_000);
+    assert_eq!(later, None);
 
     // That alarm's time has come, so it is not one to wait for: until it
     // has fired, a request asks for it again.
-    let (_, due) = host.fetch(&Request::get("/records/lease"), 4_001);
-    assert_eq!(due, Some(4_000));
+    let (_, due) = host.fetch(&Request::get("/records/lease"), 62_001);
+    assert_eq!(due, Some(62_000));
     Ok(())
 }
 
@@ -407,12 +413,14 @@ async fn looms_host_alarm_polls_upstreams_and_steps_with_what_arrived() -> TestR
     );
     assert_eq!(states(&mut host, "lease")?, ["working", "working"]);
     assert_eq!(next, Alarm::At(11_000));
-    // The effect is kept where an answer to it finds its record.
+    // The effect is kept where an answer to it finds its record: an
+    // answer names the effect envelope, and so the lease that produced it.
     let work = host.store().produced_of("work", 0)?;
     assert_eq!(work.len(), 2);
+    let answer = envelope("an-answer", "work-done", 7_000, &[&work[0].id]);
     assert_eq!(
         host.store()
-            .about(&work[0])?
+            .named(&answer)?
             .map(|held| held.id().to_string()),
         Some("w1::lease".to_string())
     );

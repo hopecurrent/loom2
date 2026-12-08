@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn looms_ladder_ci_queued_is_tested() {
         assert_eq!(
-            way_out(&CI_TABLE, &Candidate::new("cand-6"), &(), 0),
+            way_out(&CI_TABLE, &Candidate::new("cand-6"), None, &(), 0),
             moved("queued", "testing")
         );
     }
@@ -244,6 +244,7 @@ mod tests {
             way_out(
                 &CI_TABLE,
                 &testing_candidate("cand-g", true, true, true),
+                None,
                 &(),
                 0
             ),
@@ -258,6 +259,7 @@ mod tests {
                 way_out(
                     &CI_TABLE,
                     &testing_candidate("cand-7", merge_ok, type_ok, lint_ok),
+                    None,
                     &(),
                     0
                 ),
@@ -275,7 +277,7 @@ mod tests {
             candidate.state = state.to_string();
 
             assert_eq!(
-                way_out(&CI_TABLE, &candidate, &(), 0),
+                way_out(&CI_TABLE, &candidate, None, &(), 0),
                 WayOut::Stays,
                 "state {state}"
             );

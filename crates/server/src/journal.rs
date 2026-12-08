@@ -165,9 +165,14 @@ where
 {
     type Error = io::Error;
 
-    fn about(&self, arrival: &Envelope) -> io::Result<Option<Held<R>>> {
-        let Ok(held) = self.kept.about(arrival);
-        Ok(held)
+    fn holds(&self, id: &str) -> io::Result<bool> {
+        let Ok(holds) = self.kept.holds(id);
+        Ok(holds)
+    }
+
+    fn named(&self, arrival: &Envelope) -> io::Result<Option<Held<R>>> {
+        let Ok(named) = self.kept.named(arrival);
+        Ok(named)
     }
 
     fn due(&self, now: u64) -> io::Result<Vec<Held<R>>> {

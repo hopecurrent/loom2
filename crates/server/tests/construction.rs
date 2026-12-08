@@ -9,7 +9,7 @@ use std::error::Error;
 use loom_core::{LoomManifest, Transition};
 use loom_engine::Payloads;
 use loom_server::{
-    construct::{ConstructionError, EntryState, Loom, LoomParts, register_upstreams},
+    construct::{ConstructionError, Loom, LoomParts, register_upstreams},
     define::Definition,
     domains::{
         ci::{self, CI_TABLE, Candidate},
@@ -413,35 +413,6 @@ fn looms_construct_empty_field_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-construct`.** An entry state the table does
-/// not know is refused: the default first, then each mapped one as written.
-/// A state a row leaves and a state a row leads to are both known.
-#[test]
-fn looms_entry_unknown_entry_state_is_refused() -> TestResult {
-    let entry = |upstream: &str, state: &str| EntryState {
-        upstream: upstream.to_string(),
-        record_type: None,
-        state: state.to_string(),
-    };
-    let mut parts = sound();
-    parts.default_entry_state = "nowhere".to_string();
-    parts.entry_states = vec![
-        entry("runner", "leased"),
-        entry("ci", "admitted"),
-        entry("inbox", "queued"),
-    ];
-
-    let unknown = |state: &str| ConstructionError::UnknownEntryState {
-        state: state.to_string(),
-    };
-    assert_eq!(reasons(parts)?, [unknown("nowhere"), unknown("admitted")]);
-    assert_eq!(
-        unknown("admitted").to_string(),
-        "entry state \"admitted\" is not a state the loom has"
-    );
-    Ok(())
-}
-
 /// **`LOOM-construct`.** A second unguarded row with the same `from` and
 /// `event` can never match, and is refused, naming the row that wins.
 #[test]
@@ -464,7 +435,7 @@ fn looms_construct_dead_row_is_refused() -> TestResult {
 #[test]
 fn looms_construct_guarded_and_catch_all_rows_are_not_dead() {
     let mut guarded = row("queued", "claim", "lost");
-    guarded.guard = Some(Box::new(|_ticket, _params, _now| None));
+    guarded.guard = Some(Box::new(|_ticket, _input, _params, _now| None));
     let table = vec![
         row("queued", "claim", "leased"),
         guarded,

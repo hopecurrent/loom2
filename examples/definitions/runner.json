@@ -4,7 +4,11 @@
   "enters_at": "queued",
   "states": {
     "queued": [{ "go": "working", "effects": ["work"] }],
-    "working": [{ "after": "30m", "go": "abandoned" }],
+    "working": [
+      { "when": { "arrived": "work-done" }, "go": "answered" },
+      { "when": { "arrived": "work-failed" }, "go": "answered" },
+      { "after": "30m", "go": "abandoned" }
+    ],
     "reported": [
       {
         "when": {
@@ -14,8 +18,9 @@
         },
         "go": "finished"
       },
-      { "otherwise": true, "go": "failed" }
-    ]
+      { "otherwise": true, "go": "unfinished" }
+    ],
+    "failed": []
   },
   "enters": [
     { "from": "host", "as": "work-done", "at": "reported" },
@@ -28,11 +33,15 @@
       "on_entering": "finished",
       "carries": {
         "fields": [
+          "id",
+          "repository",
           "branch",
           "head",
           "tested_on",
           "green_tests",
-          "changed_files"
+          "changed_files",
+          "red_tests",
+          "allowed_paths"
         ]
       }
     }

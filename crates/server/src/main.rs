@@ -241,7 +241,7 @@ mod tests {
     /// serves an admission: a bounded wait, a few milliseconds a try.
     ///
     /// **`LOOM-entry`.** The `work-result` stands in for the work: the dev
-    /// loom places the work item it is about in `returned`.
+    /// loom holds it in `returned`, as a record of its own.
     async fn admissions_after_a_work_item(
         dev_url: String,
         ci_url: String,
@@ -260,8 +260,14 @@ mod tests {
                 "wi-flag::result",
                 "work-result",
                 "runner",
-                &["wi-flag"],
-                serde_json::json!({}),
+                &["wi-flag::lease"],
+                serde_json::json!({
+                    "id": "wi-flag",
+                    "red_tests": [],
+                    "allowed_paths": [],
+                    "green_tests": [],
+                    "changed_files": [],
+                }),
             ),
         ];
         for envelope in &sent {
@@ -308,7 +314,7 @@ mod tests {
 
         assert_eq!(admissions.len(), 1);
         assert_eq!(admissions[0].envelope_type, "admission");
-        assert_eq!(admissions[0].depends_on, ["wi-flag::candidate"]);
+        assert_eq!(admissions[0].depends_on, ["wi-flag::result::candidate"]);
         assert_eq!(
             admissions[0]
                 .record

@@ -1,17 +1,21 @@
 //! One record, stepped: the strictly pure function under `step`.
 //!
 //! **`LOOM-step-record`.** [`step_record`] depends only on the record, the
-//! time it entered its state, the arrival about it if there is one, and the
-//! time now. It reads no store, no clock and no other record, so it can be
-//! called by hand with nothing else in reach.
+//! time it entered its state, the input if there is one, and the time now.
+//! It reads no store, no clock and no other record, so it can be called by
+//! hand with nothing else in reach.
 //!
-//! **`LOOM-entry`.** An arriving record is placed in its entry state, chosen
-//! by the upstream that sent it and its type. The state its sender wrote is
-//! not read. When the loom already holds the record the arrival is about, the
-//! arriving fields are merged over the held record; see [`place`].
+//! **`LOOM-entry`.** An arriving record is a record of its own (decision
+//! 0014): [`place`] makes it one, in its entry state, held under the ID of
+//! the envelope it arrived in. The state its sender wrote is not read.
+//! Nothing of an arriving record is ever written onto another.
 //!
-//! **`LOOM-ladder`.** A record then takes the first way out of its state
-//! that is open, and at most one.
+//! **`LOOM-input`.** A record that arrives may name one held record. For one
+//! step that record's ways out are tried with the arriving record as the
+//! input: its guards may read it, and nothing about it is kept.
+//!
+//! **`LOOM-ladder`.** A record takes the first way out of its state that is
+//! open, and at most one.
 //!
 //! **`LOOM-effects`.** Nothing is performed here. An effect a way out names,
 //! and each record type the definition produces on entering the new state,
@@ -63,52 +67,34 @@ impl Arrival {
     }
 }
 
-/// **`LOOM-arrival`.** The identity of one arrival: the same three values
-/// are the same envelope, arriving again.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Delivery {
-    /// The envelope's ID.
-    pub id: String,
-    /// The envelope's `producedBy`.
-    pub produced_by: String,
-    /// The envelope's `producedAt`.
-    pub produced_at: u64,
-}
-
-impl Delivery {
-    /// The identity of `envelope`.
-    #[must_use]
-    pub fn of(envelope: &Envelope) -> Self {
-        Self {
-            id: envelope.id.clone(),
-            produced_by: envelope.produced_by.clone(),
-            produced_at: envelope.produced_at,
-        }
-    }
-}
-
-/// A record as a loom holds it: the record, when it entered the state it is
-/// in, and every arrival that has been placed on it.
+/// A record as a loom holds it: its identity and data, which are the
+/// envelope it arrived in, the state it is in, which the record carries,
+/// and when it entered that state (decision 0014, point 1).
 ///
 /// The time of entry is not a field of the record, so no record type
-/// declares it. The arrivals placed are kept with the record, so whether an
-/// arrival has been seen before is decided from the record alone.
+/// declares it. Nothing is kept of what has arrived since: a record that
+/// arrives again is known because its ID is already held.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Held<R> {
-    /// The envelope the record first arrived in, carrying the record as it
-    /// stands now. Its ID is the ID the record is held under.
+    /// The envelope the record arrived in, carrying the record as it stands
+    /// now. Its ID is the record's identity: the ID it is held under.
     pub envelope: Envelope<R>,
     /// When the record entered the state it is in, in Unix milliseconds: the
     /// time it was placed, or the time of the step that last moved it.
     pub entered_at: u64,
-    /// Each arrival placed on this record, in the order placed.
-    pub placed: Vec<Delivery>,
+    /// **`LOOM-input`.** The ID of the held record this one names, when it
+    /// named one as it arrived: the record it is a reply to, or is about.
+    /// It is found once, when the record arrives, and never changes. What
+    /// this record produces carries it, so the next loom can find its own
+    /// record without knowing this loom's IDs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<String>,
 }
 
 impl<R> Held<R> {
     /// `record` held under `id` as it is, in the state it carries, which it
     /// entered at `entered_at`: a record a loom starts with, which did not
-    /// arrive and so was not placed.
+    /// arrive and so was not placed. It names no record.
     #[must_use]
     pub fn starting(id: impl Into<String>, record: R, entered_at: u64) -> Self {
         Self {
@@ -122,7 +108,7 @@ impl<R> Held<R> {
                 record,
             },
             entered_at,
-            placed: Vec::new(),
+            names: None,
         }
     }
 
@@ -287,8 +273,8 @@ fn producer(envelope: &Envelope) -> &str {
 }
 
 /// An arriving envelope whose record this loom cannot read: it is not a JSON
-/// object, or, set in its entry state and merged over the record held, it is
-/// not a record of this loom's type.
+/// object, or, set in its entry state, it is not a record of this loom's
+/// type.
 ///
 /// `FailureKind::Input`: the sender can fix it by sending something else.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -319,57 +305,35 @@ impl fmt::Display for Unreadable {
 
 impl std::error::Error for Unreadable {}
 
-/// What placing an arrival came to (`LOOM-entry`).
-#[derive(Debug, Clone, PartialEq)]
-pub enum Placement<R> {
-    /// This very arrival has been placed on the record before. The record is
-    /// as it was (`LOOM-arrival`).
-    Seen(Held<R>),
-    /// The record, in its entry state, which it entered now: a new record
-    /// held under the arrival's ID, or the held record with the arriving
-    /// fields merged over it.
-    Placed(Held<R>),
-}
-
-/// **`LOOM-entry`.** Place `arrival` at the time `now`: on `held`, the record
-/// it is about, or as a new record when the loom holds none.
+/// **`LOOM-entry`.** The record `arrival` is, placed at the time `now`: its
+/// own record, in its entry state, which it entered at `now`, held under
+/// the ID of the envelope it arrived in.
 ///
 /// The entry state is `loom`'s for the arrival's upstream and the envelope's
 /// type. Nothing checks that a sender is who its envelope says:
 /// authenticating senders is not this function's part.
 ///
-/// - The same arrival again, one with the same `id`, `producedBy` and
-///   `producedAt` as one placed on the record before, is
-///   [`Placement::Seen`].
-/// - An arrival about a held record is merged over it: a field the arriving
-///   record does not carry keeps the loom's value, and the state becomes the
-///   entry state.
-/// - Any other arrival is a new record: its record, in the entry state, held
-///   under the envelope's ID.
+/// `names` is the ID of the held record the arrival names, when it names
+/// one; whoever holds the records finds it. It is kept with the record and
+/// nothing is read from the record it names: no field of one record is ever
+/// written from another.
 ///
-/// The state the sender wrote in the record is never read. A record placed
-/// has entered its entry state at `now`, a held record placed again
-/// included: being placed is entering.
+/// The state the sender wrote in the record is never read.
 ///
 /// # Errors
 ///
 /// [`Unreadable`] when the arriving record is not a JSON object, or is not,
-/// once merged and set in its entry state, a record of type `R`.
+/// set in its entry state, a record of type `R`.
 pub fn place<R, P>(
     loom: &Defined<'_, R, P>,
-    held: Option<Held<R>>,
     arrival: &Arrival,
+    names: Option<&str>,
     now: u64,
-) -> Result<Placement<R>, Unreadable>
+) -> Result<Held<R>, Unreadable>
 where
-    R: Stateful + Serialize + DeserializeOwned,
+    R: Stateful + DeserializeOwned,
 {
     let envelope = &arrival.envelope;
-    let delivery = Delivery::of(envelope);
-    let held = match held {
-        Some(held) if held.placed.contains(&delivery) => return Ok(Placement::Seen(held)),
-        held => held,
-    };
     let unreadable = |cause: String| Unreadable {
         envelope: envelope.id.clone(),
         cause,
@@ -384,46 +348,28 @@ where
         .unwrap_or_else(|| producer(envelope));
     let state = loom.entry_state(upstream, &envelope.envelope_type);
 
-    // The held record's fields, then the arriving ones over them. A new
-    // record starts from nothing.
-    let mut fields = held
-        .as_ref()
-        .and_then(|held| serde_json::to_value(held.record()).ok())
-        .and_then(|record| match record {
-            Value::Object(fields) => Some(fields),
-            _ => None,
-        })
-        .unwrap_or_default();
-    fields.extend(arriving.clone());
     // The sender's state is overwritten before the record is read, so a
     // record sent with none is still a record, and set again after, for a
     // record type that keeps its state under another name.
+    let mut fields = arriving.clone();
     fields.insert("state".to_string(), Value::String(state.to_string()));
     let mut record: R = serde_json::from_value(Value::Object(fields))
         .map_err(|error| unreadable(error.to_string()))?;
     record.set_state(state.to_string());
 
-    Ok(Placement::Placed(match held {
-        Some(mut held) => {
-            held.envelope.record = record;
-            held.entered_at = now;
-            held.placed.push(delivery);
-            held
-        }
-        None => Held {
-            envelope: Envelope {
-                id: envelope.id.clone(),
-                envelope_type: envelope.envelope_type.clone(),
-                schema_version: envelope.schema_version,
-                produced_by: envelope.produced_by.clone(),
-                produced_at: envelope.produced_at,
-                depends_on: envelope.depends_on.clone(),
-                record,
-            },
-            entered_at: now,
-            placed: vec![delivery],
+    Ok(Held {
+        envelope: Envelope {
+            id: envelope.id.clone(),
+            envelope_type: envelope.envelope_type.clone(),
+            schema_version: envelope.schema_version,
+            produced_by: envelope.produced_by.clone(),
+            produced_at: envelope.produced_at,
+            depends_on: envelope.depends_on.clone(),
+            record,
         },
-    }))
+        entered_at: now,
+        names: names.map(str::to_string),
+    })
 }
 
 /// What stepping one record came to.
@@ -437,7 +383,9 @@ pub struct RecordStep<R> {
     pub produced: Vec<Envelope>,
     /// When the record next needs looking at, in Unix milliseconds: `now`
     /// when a way out of its state is open already, else the earliest moment
-    /// a timeout of its state opens, else never.
+    /// a timeout of its state opens, else never. No input is counted on: a
+    /// record whose ways out all listen for one needs no look until
+    /// something arrives.
     pub wake: Option<u64>,
     /// Whether the record took a way out in this step.
     pub moved: bool,
@@ -445,10 +393,12 @@ pub struct RecordStep<R> {
 
 /// The envelope of type `record_type` that `held` produces at `now`.
 ///
-/// Its ID is `<record id>::<type>`, its `dependsOn` the record's own ID and
-/// its `producedAt` is `now`. Its `record` is the loom's payload for the
-/// type, of the record as it stands and of `now`, or the record itself when
-/// the loom gives none.
+/// Its ID is `<record id>::<type>` and its `producedAt` is `now`. Its
+/// `dependsOn` is the record's own ID, then the ID of the record that one
+/// names, when it names one: whoever receives the envelope finds its own
+/// record by either. Its `record` is the loom's payload for the type, of the
+/// record as it stands and of `now`, or the record itself when the loom
+/// gives none.
 fn envelope_of<R: Serialize, P>(
     loom: &Defined<'_, R, P>,
     record_type: &str,
@@ -467,7 +417,10 @@ fn envelope_of<R: Serialize, P>(
         schema_version: SCHEMA_VERSION,
         produced_by: loom.loom_id.to_string(),
         produced_at: now,
-        depends_on: vec![held.id().to_string()],
+        depends_on: std::iter::once(held.id())
+            .chain(held.names.as_deref())
+            .map(str::to_string)
+            .collect(),
         record,
     }
 }
@@ -478,11 +431,12 @@ fn envelope_of<R: Serialize, P>(
 /// the next step. Otherwise the earliest moment after `now` at which a
 /// timeout of its state opens, which is its time of entry plus the
 /// timeout's length. A record in a state with no timeout, and no way out
-/// open, needs no look until something arrives for it.
+/// open, needs no look until something arrives for it. No input is counted
+/// on: a way out that listens for one is not open here.
 pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
     let at = Times::at(now).entered(held.entered_at);
     if matches!(
-        way_out(loom.table, held.record(), &(), at),
+        way_out(loom.table, held.record(), None, &(), at),
         WayOut::Open { .. }
     ) {
         return Some(now);
@@ -495,22 +449,40 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
         .min()
 }
 
-/// **`LOOM-ladder`.** Try the ways out of the state `held` is in, at `now`,
-/// and take the first that is open; at most one.
+/// **`LOOM-step-record`.** Step one record at the time `now`: try the ways
+/// out of the state `held` is in and take the first that is open; at most
+/// one (`LOOM-ladder`).
+///
+/// **`LOOM-input`.** `input` is the record that arrived naming this one,
+/// when one did, as the envelope it arrived in. For this one step the
+/// guards may read it. Nothing of it is written to `held` and nothing about
+/// it is kept: the record after the step is the record before it, in its
+/// new state.
 ///
 /// A record that moves has entered its new state at `now`, and produces an
 /// envelope for each effect the way out names, in declaration order, then
 /// one for each record type the definition produces on entering that state.
 /// A record with no way out open stays as it is, time of entry included,
 /// which is not an error.
-pub(crate) fn advance<R>(loom: &Defined<'_, R>, mut held: Held<R>, now: u64) -> RecordStep<R>
+///
+/// The answer is the record after, what it produced, and when it next needs
+/// looking at.
+///
+/// This function is strictly pure: the same four arguments give the same
+/// answer, and nothing else is read or written.
+pub fn step_record<R>(
+    loom: &Defined<'_, R>,
+    mut held: Held<R>,
+    input: Option<&Envelope>,
+    now: u64,
+) -> RecordStep<R>
 where
     R: Stateful + Serialize,
 {
     let at = Times::at(now).entered(held.entered_at);
     let WayOut::Open {
         new_state, effects, ..
-    } = way_out(loom.table, held.record(), &(), at)
+    } = way_out(loom.table, held.record(), input, &(), at)
     else {
         return RecordStep {
             wake: wake_of(loom, &held, now),
@@ -538,62 +510,5 @@ where
         held,
         produced,
         moved: true,
-    }
-}
-
-/// Place `arrival` and, when `may_move`, let the record take one way out.
-pub(crate) fn arrive<R>(
-    loom: &Defined<'_, R>,
-    held: Option<Held<R>>,
-    arrival: &Arrival,
-    now: u64,
-    may_move: bool,
-) -> Result<RecordStep<R>, Unreadable>
-where
-    R: Stateful + Serialize + DeserializeOwned,
-{
-    match place(loom, held, arrival, now)? {
-        Placement::Placed(held) if may_move => Ok(advance(loom, held, now)),
-        Placement::Placed(held) | Placement::Seen(held) => Ok(RecordStep {
-            wake: wake_of(loom, &held, now),
-            held,
-            produced: Vec::new(),
-            moved: false,
-        }),
-    }
-}
-
-/// **`LOOM-step-record`.** Step one record at the time `now`.
-///
-/// `held` is the record and the time it entered its state, when the loom
-/// holds it; `arrival` is what arrived about it, when something did. An
-/// arrival is placed first ([`place`]): the record enters its entry state at
-/// `now`. Then the record takes the first way out of its state that is open,
-/// and at most one (`LOOM-ladder`). An arrival seen before changes nothing
-/// and moves nothing (`LOOM-arrival`).
-///
-/// The answer is the record after, what it produced, and when it next needs
-/// looking at. With neither a record nor an arrival there is nothing to
-/// step, and the answer is `None`.
-///
-/// This function is strictly pure: the same four arguments give the same
-/// answer, and nothing else is read or written.
-///
-/// # Errors
-///
-/// [`Unreadable`] when the arrival's record cannot be read; see [`place`].
-pub fn step_record<R>(
-    loom: &Defined<'_, R>,
-    held: Option<Held<R>>,
-    arrival: Option<&Arrival>,
-    now: u64,
-) -> Result<Option<RecordStep<R>>, Unreadable>
-where
-    R: Stateful + Serialize + DeserializeOwned,
-{
-    match (held, arrival) {
-        (held, Some(arrival)) => arrive(loom, held, arrival, now, true).map(Some),
-        (Some(held), None) => Ok(Some(advance(loom, held, now))),
-        (None, None) => Ok(None),
     }
 }

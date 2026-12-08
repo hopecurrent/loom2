@@ -18,6 +18,7 @@ use loom_server::domains::dev::{self, WorkItem};
 use loom_server::effects::Lease;
 use loom_server::http;
 use loom_server::upstream::HttpUpstream;
+use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -29,23 +30,31 @@ const CI: &str = "ci-loom::effects-test";
 const LEASE_MS: u64 = 60_000;
 const LEASE: Duration = Duration::from_millis(LEASE_MS);
 
-type Dev = Engine<WorkItem, MemoryStore<WorkItem>>;
+type Dev = Engine<Value, MemoryStore<Value>>;
 
-fn work_item(id: &str) -> WorkItem {
-    WorkItem::new(format!("item-{id}"), "fix", Vec::new(), Vec::new())
+/// A queued record of the dev loom, with the fields a work item has and the
+/// ones a work-result adds, so that it passes the finish gate.
+fn work_item(id: &str) -> Value {
+    item_in(id, "queued")
 }
 
-/// A work item in `state`.
-fn item_in(id: &str, state: &str) -> WorkItem {
-    let mut item = work_item(id);
-    item.state = state.to_string();
-    item
+/// The same record in `state`.
+fn item_in(id: &str, state: &str) -> Value {
+    json!({
+        "id": format!("item-{id}"),
+        "state": state,
+        "kind": "fix",
+        "red_tests": [],
+        "allowed_paths": [],
+        "green_tests": [],
+        "changed_files": [],
+    })
 }
 
 /// The dev loom with leases of [`LEASE`], holding each of `items` under its
 /// ID from the time 0.
-fn dev_holding(items: Vec<(&str, WorkItem)>) -> Result<Dev, String> {
-    let mut parts: LoomParts<WorkItem> = dev::definition(LEASE)
+fn dev_holding(items: Vec<(&str, Value)>) -> Result<Dev, String> {
+    let mut parts: LoomParts<Value> = dev::definition(LEASE)
         .parts()
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = DEV.to_string();
@@ -70,12 +79,14 @@ fn step(dev: &mut Dev, now: u64) -> Result<Stepped, Box<dyn Error>> {
 }
 
 fn state_of(dev: &Dev, id: &str) -> Option<String> {
-    dev.store().get(id).map(|held| held.record().state.clone())
+    dev.store()
+        .get(id)
+        .map(|held| held.record().state().to_string())
 }
 
-/// **`LOOM-effects`** / **`LOOM-envelope-fields`.** A work item that becomes
-/// a candidate produces one `candidate` envelope, produced by this loom, with
-/// the work item's envelope in `dependsOn`.
+/// **`LOOM-effects`** / **`LOOM-envelope-fields`.** A record that becomes
+/// the candidate produces one `candidate` envelope, produced by this loom,
+/// with the record's envelope in `dependsOn`.
 #[test]
 fn looms_effects_dev_loom_produces_one_candidate_depending_on_the_work_item() -> TestResult {
     let mut dev = dev_holding(vec![("wi-1", item_in("wi-1", "returned"))])?;
@@ -105,8 +116,8 @@ fn looms_effects_dev_loom_produces_one_candidate_depending_on_the_work_item() ->
 
 /// **`LOOM-effects`.** The dev definition names no effect for what it
 /// produces, and the step produces it all the same: a work item taken from
-/// `queued` to `running` produces one `lease` envelope, on entering `leased`
-/// and not on entering `running`, and one that goes from `returned` to
+/// `queued` to `leased` produces one `lease` envelope, on entering `leased`
+/// and in no step after it, and a record that goes from `returned` to
 /// `candidate` produces one `candidate` envelope, because the definition
 /// produces a `candidate` on entering `candidate`.
 #[test]
@@ -120,7 +131,7 @@ fn looms_effects_a_step_produces_what_the_definition_produces_on_entering() -> T
     for now in [1_000, 1_001] {
         leases.extend(step(&mut dev, now)?.produced);
     }
-    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("running"));
+    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
     assert_eq!(leases.len(), 1);
     assert_eq!(
         (leases[0].id.as_str(), leases[0].produced_at),
@@ -229,7 +240,7 @@ fn looms_effects_claim_produces_one_lease_that_depends_on_the_work_item() -> Tes
     item.repository = Some("example/widgets".to_string());
     item.base = Some("7414ee1".to_string());
     item.brief_path = Some("design/work/15.7.md".to_string());
-    let mut dev = dev_holding(vec![("wi-1", item)])?;
+    let mut dev = dev_holding(vec![("wi-1", serde_json::to_value(item)?)])?;
 
     let written = step(&mut dev, T)?.produced;
 
@@ -258,7 +269,7 @@ fn looms_effects_claim_produces_one_lease_that_depends_on_the_work_item() -> Tes
 }
 
 /// **`LOOM-effects`** / **`LOOM-timeout`.** A work item leased for the lease
-/// length is lost, reclaimed and claimed again, and the second claim
+/// length is queued and claimed again, and the second claim
 /// produces a second `lease`: the same envelope ID, produced later, with an
 /// expiry counted from the second claim.
 #[test]
@@ -269,18 +280,18 @@ fn looms_effects_reclaim_and_claim_again_produces_a_second_lease_that_ends_later
     let first = step(&mut dev, T)?.produced;
     assert_eq!(first.len(), 1);
 
-    // No step runs until the lease has run out: lost, back in the queue,
-    // claimed again.
+    // No step runs until the lease has run out: back in the queue, claimed
+    // again.
     let later = T + LEASE_MS;
     let mut states = Vec::new();
     let mut second = Vec::new();
-    for now in [later, later + 1, later + 2] {
+    for now in [later, later + 1] {
         second.extend(step(&mut dev, now)?.produced);
         states.push(state_of(&dev, "wi-1"));
     }
     assert_eq!(
         states,
-        ["lost", "queued", "leased"].map(|state| Some(state.to_string()))
+        ["queued", "leased"].map(|state| Some(state.to_string()))
     );
 
     assert_eq!(second.len(), 1, "{second:?}");
@@ -291,7 +302,7 @@ fn looms_effects_reclaim_and_claim_again_produces_a_second_lease_that_ends_later
         Ok(serde_json::from_value::<Lease>(envelope.record.clone())?.lease_expiry)
     };
     assert_eq!(expiry(&first[0])?, T + LEASE_MS);
-    assert_eq!(expiry(&second[0])?, later + 2 + LEASE_MS);
+    assert_eq!(expiry(&second[0])?, later + 1 + LEASE_MS);
 
     Ok(())
 }
