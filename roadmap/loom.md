@@ -22,7 +22,9 @@ Sections 1 to 3 are done: the binary serves a table, `POST /records` walks the
 gate before it stores, and the four failure kinds have their types. `./check`
 runs on every pull request, and `main` takes nothing that has not passed it.
 
-Three things the code does not do yet, which §12 and §13 are for:
+Three things the code does not do yet, which §12 and §13 are for. §14 and §15
+come from decisions 0003 and 0004: a loom is its definition, and what does the
+work is another loom.
 
 - **No running loom calls the loop.** `weave.rs` walks a submitted record through
   the whole table inside the one request, with the ci results set to `true` by
@@ -113,8 +115,8 @@ construct one).
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [6.1](../design/work/6.1-dev-loom-crate.md) | `crates/looms/dev` — `DEV_TABLE`, `decide_dev`, dev adapters. Depends on `loom-core`, `loom-server` | XS | — | 5.5 |
-| [6.2](../design/work/6.2-ci-loom-crate.md) | `crates/looms/ci` — `CI_TABLE`, `decide_ci`, ci adapters. Same deps | XS | — | 5.5 |
+| [6.1](../design/work/6.1-dev-loom-crate.md) | `crates/looms/dev` — `DEV_TABLE`, `WorkItem`, dev adapters. Depends on `loom-core`, `loom-server` | XS | — | 5.5 |
+| [6.2](../design/work/6.2-ci-loom-crate.md) | `crates/looms/ci` — `CI_TABLE`, `Candidate`, ci adapters. Same deps | XS | — | 5.5 |
 | [6.3](../design/work/6.3-loom-bin-crate.md) | `crates/loom-bin` — `main.rs` moves in. Depends on `loom-core`, `loom-server`, `loom-looms` | XS | — | 6.1, 6.2 |
 | [6.4](../design/work/6.4-test-boundary.md) | `tests/boundary.rs` — reads every `Cargo.toml`, fails if `loom-core` or `loom-server` depends on a loom crate, or if one loom depends on another | XS | — | 6.3 |
 
@@ -178,16 +180,16 @@ The seam doc names these gaps; the plan had no boxes for them. Until 12.7 and
 | # | item | size | state | blocks |
 |---|---|---|---|---|
 | [12.1](../design/work/12.1-upstream-flag-reaches-loom.md) | `--upstream` reaches the loom. `main.rs` parses it, prints it, and passes `None` | XS | — | — |
-| [12.2](../design/work/12.2-decide-dev-loop-shape.md) | `decide_dev` in the shape `run_once` calls: `Fn(&RecordSet<WorkItem>, u64) -> Vec<Event<()>>`. Today it returns `"id:kind"` strings | XS | — | — |
-| [12.3](../design/work/12.3-decide-ci-loop-shape.md) | `decide_ci` likewise | XS | — | — |
+| 12.2 | retired by [decision 0003](../design/decisions/0003-a-loom-is-its-definition.md): the strategy goes (14.4) | XS | retired | — |
+| 12.3 | retired with 12.2 | XS | retired | — |
 | [12.4](../design/work/12.4-http-upstream.md) | `HttpUpstream` — an `Upstream` that finds a loom by its manifest and polls it. The logic is in `weave.rs` `poll_upstream` today, behind no trait | S | — | 4.2 |
 | 12.5 | **decided:** records move in loop passes, not inside the request that delivers them. [Decision 0001](../design/decisions/0001-records-move-in-loop-passes.md) | L | done | — |
 | [12.6](../design/work/12.6-envelope-effects.md) | an `EffectAdapter` that writes envelopes: `write_item` and `write_candidate` are named by the tables and implemented by nothing | S | — | 4.1 |
-| [12.7](../design/work/12.7-dev-loom-runs-passes.md) | the dev loom moves records in loop passes. `POST /records` gates and stores; a tick runs `run_once`; `drive_dev` goes | S | — | 4.5, 12.2, 12.6 |
-| [12.8](../design/work/12.8-ci-loom-runs-passes.md) | the ci loom likewise, polling through `HttpUpstream`; `drive_ci` and `poll_upstream` go | S | — | 4.5, 12.3, 12.4, 12.6 |
+| [12.7](../design/work/12.7-dev-loom-runs-passes.md) | the dev loom moves records in loop passes. `POST /records` gates and stores; a tick runs `run_once`; `drive_dev` goes | S | — | 14.4, 12.6 |
+| [12.8](../design/work/12.8-ci-loom-runs-passes.md) | the ci loom likewise, polling through `HttpUpstream`; `drive_ci` and `poll_upstream` go | S | — | 14.4, 12.4, 12.6 |
 | [12.9](../design/work/12.9-records-behind-the-store.md) | a loom keeps its records in the store it is given, so `FileStore` makes a running loom durable | S | — | 8.1, 12.7, 12.8 |
 
-**12.1–12.4 are independent** of each other and of §5. 12.6 needs only 4.1.
+**12.1 and 12.4 are independent** of each other and of §5. 12.6 needs only 4.1.
 12.7 and 12.8 touch the same file and must not race.
 
 ## 13. A loom on a Worker, gating this repository (eight items)
@@ -201,11 +203,55 @@ section ends when this repository's required status is a loom's answer, and
 | [13.1](../design/work/13.1-core-builds-for-wasm.md) | `loom-core` builds for `wasm32-unknown-unknown` (it does today), and `./check` proves it on every commit | XS | — | — |
 | [13.2](../design/work/13.2-engine-builds-for-wasm.md) | the engine builds for WebAssembly: `run_once`, `RecordSet`, the two traits, the error types and `FailurePolicy` move to a crate with no tokio, axum, clap or reqwest. `loom-server` re-exports them | S | — | 4.5 |
 | 13.3 | **decided:** a loom on a Worker is one Durable Object. [Decision 0002](../design/decisions/0002-a-loom-on-a-worker-is-one-durable-object.md) | L | done | — |
-| [13.4](../design/work/13.4-decide-who-does-the-work.md) | **decide:** what does the work when the dev loom claims a work item, and how the result comes back. The brief has three options | L | — | 12.7 |
+| 13.4 | **decided:** what does the work is another loom. [Decision 0004](../design/decisions/0004-what-does-the-work-is-another-loom.md) | L | done | — |
 | [13.5](../design/work/13.5-worker-host.md) | `crates/worker`: a loom's HTTP surface in a Durable Object, built with `workers-rs` | S | — | 13.2 |
 | [13.6](../design/work/13.6-store-on-durable-object-sqlite.md) | a store over Durable Object SQLite | S | — | 13.5, 12.9 |
 | [13.7](../design/work/13.7-pass-on-the-alarm.md) | the loop pass runs on the object's alarm; a POST sets it; an idle loom sets none | S | — | 13.5, 12.7 |
 | [13.8](../design/work/13.8-first-deployed-loom.md) | the first deployed loom: post a work item to it, poll it, see it move | XS | — | 13.6, 13.7 |
+
+## 14. A loom is its definition (nine items)
+
+Decision 0003. The measure: a new loom is one definition and no edit to the
+engine. Item 14.8 has the test that proves it.
+
+| # | item | size | state | blocks |
+|---|---|---|---|---|
+| 14.1 | **decided:** a loom is its definition. [Decision 0003](../design/decisions/0003-a-loom-is-its-definition.md) | L | done | — |
+| [14.2](../design/work/14.2-trigger-on-each-transition.md) | every transition carries a **trigger**: every pass, a condition, or a record type arriving. Both tables get theirs. Nothing reads it yet | XS | — | — |
+| [14.3](../design/work/14.3-spec-loop-reads-triggers.md) | the spec: `LOOM-loop` reads triggers and calls no `decide()`; a `LOOM-trigger` requirement; the pin moves | XS | — | 14.2 |
+| [14.4](../design/work/14.4-loop-reads-triggers.md) | `run_once` reads triggers and takes no `decide_fn`. `decide_dev` and `decide_ci` are deleted; "strategy" leaves the glossary and README | S | — | 14.3, 4.5 |
+| [14.5](../design/work/14.5-loom-builder.md) | the builder: a definition reads as its diagram, one line per transition, and yields the parts `Loom::new` validates. Manifest derived | S | — | 5.2, 14.2 |
+| [14.6](../design/work/14.6-guard-expressions.md) | guards and conditions are expression trees over blocks the engine ships (field, literal, now, compare, subset, prefix, `all`/`any`/`not`). `finish_guard` rewritten | S | — | 14.2 |
+| [14.7](../design/work/14.7-definition-serialises.md) | a definition round-trips through JSON and is validated the same way read or built | S | — | 14.5, 14.6 |
+| [14.8](../design/work/14.8-engine-serves-any-definition.md) | one generic start for any definition; `start_dev_at`, `start_ci_at` and `--table dev\|ci` go. A test serves a third loom with no engine edit | S | — | 12.7, 12.8, 14.5, 6.3 |
+| [14.9](../design/work/14.9-definitions-in-the-store.md) | later: a loom reads its definition from its own store; a change is a new version | S | — | 14.7, 12.9 |
+
+**14.2 can start today.** 14.5 and 14.6 are independent once it lands. 14.9 is
+last by the owner's choice.
+
+## 15. Looms that wait on looms (twelve items)
+
+Decision 0004. Ends when a work item posted to a loom comes back as a candidate
+naming a commit, first from one machine (15.9), then with that machine off
+(15.11).
+
+| # | item | size | state | blocks |
+|---|---|---|---|---|
+| 15.1 | **decided:** what does the work is another loom. [Decision 0004](../design/decisions/0004-what-does-the-work-is-another-loom.md). Settles 13.4 | L | done | — |
+| [15.2](../design/work/15.2-decide-cycles-in-a-weave.md) | **decide:** may a weave have a cycle? The code loom and the ci loom consume each other | L | — | — |
+| [15.3](../design/work/15.3-record-triggers-fire.md) | an arriving envelope fires the transition its type names, on the record its `dependsOn` names | S | — | 14.4 |
+| [15.4](../design/work/15.4-several-upstreams.md) | one cursor per upstream; identity is id plus `producedBy`; one upstream failing does not stop the rest | S | — | 12.4, 14.4 |
+| [15.5](../design/work/15.5-private-upstreams.md) | a type may be private: absent from the manifest and from the public surface | XS | — | 15.4, 14.5 |
+| [15.6](../design/work/15.6-running-times-out.md) | `running --timeout--> lost`: a worker that dies mid-run no longer strands its work item | XXS | — | 14.2 |
+| [15.7](../design/work/15.7-produce-on-entering-a-state.md) | `produces(type).on_entering(state)`; the dev loom produces a `lease` on entering `leased`. `WorkItem` gains repository, base, brief path | XS | — | 12.6, 14.5 |
+| [15.8](../design/work/15.8-code-loom-definition.md) | the code loom: `finish`, `accept` and `reject` fired by `work-result`, `admission`, `rejection` | XS | — | 15.3, 15.6, 15.7 |
+| [15.9](../design/work/15.9-local-runner.md) | the first runner is the queue on one machine: it polls for a `lease` and posts a `work-result` | S | — | 15.8 |
+| [15.10](../design/work/15.10-runner-loom-definition.md) | the runner as a private loom: consumes `lease`, produces `work-result`; effects named, not implemented | XS | — | 14.5, 15.5 |
+| [15.11](../design/work/15.11-runner-on-cloudflare.md) | the runner's effects in a Cloudflare sandbox. Cut again before work | M | — | 15.10, 13.8 |
+| [15.12](../design/work/15.12-ci-checks-from-a-result.md) | the ci loom's `admit` and `reject` are fired by a `check-result` record, not a hardcoded `true` | S | — | 12.8, 15.3 |
+
+**15.6 can start once 14.2 lands.** 15.9 is the first point the owner sees a
+loom do work.
 
 ## Dependency graph
 
@@ -241,9 +287,16 @@ section ends when this repository's required status is a loom's answer, and
                                ↑
 1.3 → 11.1, 11.2              10.4 (anytime)
 
-12.1, 12.2, 12.3 (anytime)    4.2 → 12.4
-4.1 → 12.6 → 12.7, 12.8 → 12.9          12.7 → 13.4
+12.1 (anytime)    4.2 → 12.4
+4.1 → 12.6 → 12.7, 12.8 → 12.9          14.4 → 12.7, 12.8
 13.1 (anytime)    4.5 → 13.2 → 13.5 → 13.6, 13.7 → 13.8
+
+14.2 → 14.3 → 14.4          14.2 → 14.6
+5.2, 14.2 → 14.5 → 14.7 → 14.9      14.5, 12.8, 6.3 → 14.8
+
+14.4 → 15.3 → 15.8 → 15.9           14.2 → 15.6 → 15.8
+12.4 → 15.4 → 15.5 → 15.10 → 15.11  12.6 → 15.7 → 15.8
+12.8, 15.3 → 15.12                  15.2 (a decision, anytime)
 ```
 
 **Parallel lanes.** §2 and §3 share no files: two workers can run them at once.
