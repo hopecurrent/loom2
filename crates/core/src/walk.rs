@@ -1,19 +1,23 @@
-//! The `walk()` interpreter — scans a DFA table for one (record, event) pair.
+//! The table's two readers: `walk()` scans it for one (record, event) pair,
+//! and `step()` tries a record's transitions without being told an event.
 
-use crate::types::{Stateful, Transition, WalkResult};
+use crate::types::{Stateful, Step, Transition, WalkResult};
 
-/// Walk the DFA table for one (record, event, params) triple.
+/// Walk the DFA table for one (record, event, params) triple at the time
+/// `now`, in Unix milliseconds.
 ///
 /// Rows are scanned in array order and the first row whose `from` (or `"*"`)
 /// matches the record's state and whose `event` (or `"*"`)
 /// matches the event wins. That row's guard decides the outcome: no guard or
-/// `None` passes, `Some(reason)` errors. A row with no target state errors.
+/// `None` passes, `Some(reason)` errors. The guard is handed `now`; `walk()`
+/// reads no clock of its own. A row with no target state errors.
 /// If no row matches, the result is an error with a descriptive reason.
 pub fn walk<R: Stateful, P>(
     table: &[Transition<R, P>],
     record: &R,
     event: &str,
     params: &P,
+    now: u64,
 ) -> WalkResult {
     for row in table {
         let from_matches = row.from == "*" || row.from == record.state();
@@ -24,7 +28,7 @@ pub fn walk<R: Stateful, P>(
         }
 
         if let Some(guard) = &row.guard
-            && let Some(reason) = guard(record, params)
+            && let Some(reason) = guard(record, params, now)
         {
             return WalkResult::Error { reason };
         }
@@ -53,6 +57,56 @@ pub fn walk<R: Stateful, P>(
     }
 }
 
+/// **`LOOM-loop`.** What a loop pass does with one record at the time `now`,
+/// in Unix milliseconds.
+///
+/// Every row whose `from` is exactly the record's state is tried; a row with
+/// no guard passes. The position of a row in the table decides nothing:
+///
+/// - exactly one row passes: [`Step::Moved`], carrying that row's `event`,
+///   target state and effects;
+/// - no row passes: [`Step::Stays`]. A guard that errors is not an error
+///   here; the record waits where it is;
+/// - more than one row passes: [`Step::Ambiguous`]. The table does not say
+///   which to take, so none is taken.
+///
+/// The catch-all (`from: "*"`) and any row with no target state are never
+/// tried: they answer a named event in `walk()`, and `step()` is given none.
+/// At most one transition is returned, so a pass that calls this once for
+/// each record always ends.
+pub fn step<R: Stateful, P>(table: &[Transition<R, P>], record: &R, params: &P, now: u64) -> Step {
+    let mut open = table.iter().filter(|row| {
+        row.to.is_some()
+            && row.from == record.state()
+            && row
+                .guard
+                .as_ref()
+                .is_none_or(|guard| guard(record, params, now).is_none())
+    });
+
+    let Some(first) = open.next() else {
+        return Step::Stays;
+    };
+    let rest: Vec<&'static str> = open.map(|row| row.event).collect();
+
+    match (first.to, rest.is_empty()) {
+        (Some(new_state), true) => Step::Moved {
+            event: first.event,
+            new_state: new_state.to_string(),
+            effects: first.effects.iter().map(|e| e.to_string()).collect(),
+        },
+        _ => {
+            let mut events = rest;
+            events.push(first.event);
+            events.sort_unstable();
+            Step::Ambiguous {
+                state: record.state().to_string(),
+                events,
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,11 +131,11 @@ mod tests {
         }
     }
 
-    fn always_pass<R: Stateful>(_r: &R, _p: &()) -> Option<String> {
+    fn always_pass<R: Stateful>(_r: &R, _p: &(), _now: u64) -> Option<String> {
         None
     }
 
-    fn always_error<R: Stateful>(_r: &R, _p: &()) -> Option<String> {
+    fn always_error<R: Stateful>(_r: &R, _p: &(), _now: u64) -> Option<String> {
         Some("nope".to_string())
     }
 
@@ -108,7 +162,6 @@ mod tests {
                 guard: None,
                 to: Some("leased"),
                 effects: &[],
-                trigger: None,
             },
             Transition {
                 from: "queued",
@@ -116,7 +169,6 @@ mod tests {
                 guard: Some(error()),
                 to: Some("lost"),
                 effects: &[],
-                trigger: None,
             },
         ];
 
@@ -125,7 +177,7 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "claim", &());
+        let result = walk(table, &record, "claim", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -146,7 +198,6 @@ mod tests {
                 guard: None,
                 to: Some("leased"),
                 effects: &[],
-                trigger: None,
             },
             Transition {
                 from: "*",
@@ -154,7 +205,6 @@ mod tests {
                 guard: None,
                 to: None, // catch-all error
                 effects: &[],
-                trigger: None,
             },
         ];
 
@@ -163,7 +213,7 @@ mod tests {
             state: "running".into(),
         };
 
-        let result = walk(table, &record, "claim", &());
+        let result = walk(table, &record, "claim", &(), 0);
         assert!(matches!(result, WalkResult::Error { .. }));
     }
 
@@ -176,7 +226,6 @@ mod tests {
             guard: None,
             to: Some("leased"),
             effects: &[],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -184,12 +233,12 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "admit", &());
+        let result = walk(table, &record, "admit", &(), 0);
         assert!(matches!(result, WalkResult::Error { .. }));
     }
 
     // -----------------------------------------------------------------------
-    // **`LOOM-guard`.** A guard is pure fn(&R, &P) -> Option<String>.
+    // **`LOOM-guard`.** A guard is pure fn(&R, &P, u64) -> Option<String>.
     // None passes, Some(reason) errors.
     // -----------------------------------------------------------------------
 
@@ -202,7 +251,6 @@ mod tests {
             guard: Some(pass()),
             to: Some("admitted"),
             effects: &[],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -210,7 +258,7 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "admit", &());
+        let result = walk(table, &record, "admit", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -229,7 +277,6 @@ mod tests {
             guard: Some(error()),
             to: Some("admitted"),
             effects: &[],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -237,7 +284,7 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "admit", &());
+        let result = walk(table, &record, "admit", &(), 0);
         assert_eq!(
             result,
             WalkResult::Error {
@@ -255,7 +302,6 @@ mod tests {
             guard: None,
             to: Some("leased"),
             effects: &[],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -263,7 +309,7 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "claim", &());
+        let result = walk(table, &record, "claim", &(), 0);
         assert!(matches!(result, WalkResult::Allowed { .. }));
     }
 
@@ -281,7 +327,6 @@ mod tests {
             guard: None,
             to: Some("leased"),
             effects: &["stamp_fence", "notify_worker"],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -289,7 +334,7 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "claim", &());
+        let result = walk(table, &record, "claim", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -312,7 +357,6 @@ mod tests {
             guard: None,
             to: Some("lost"),
             effects: &[],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -320,7 +364,7 @@ mod tests {
             state: "running".into(),
         };
 
-        let result = walk(table, &record, "timeout", &());
+        let result = walk(table, &record, "timeout", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {
@@ -339,7 +383,6 @@ mod tests {
             guard: None,
             to: Some("processing"),
             effects: &[],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -347,7 +390,7 @@ mod tests {
             state: "queued".into(),
         };
 
-        let result = walk(table, &record, "anything", &());
+        let result = walk(table, &record, "anything", &(), 0);
         assert_eq!(
             result,
             WalkResult::Allowed {

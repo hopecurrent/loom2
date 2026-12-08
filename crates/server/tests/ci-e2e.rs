@@ -3,8 +3,8 @@
 //! Each test binds the CI loom's router to port 0, waits for its manifest,
 //! posts a candidate envelope with `POST /records`, and then runs the loom's
 //! pass. A pass is `engine::run_once`: it polls the candidate back over HTTP,
-//! builds the view, calls `decide_ci`, walks each move against `CI_TABLE`,
-//! and applies the winning row's effects. When a pass reaches `admitted` or
+//! tries each candidate's rows of `CI_TABLE`, and applies the effects of the
+//! row whose guard passes. When a pass reaches `admitted` or
 //! `rejected`, the harness publishes the outcome into the loom's store — the
 //! effect a real adapter would perform — and the test reads it back with
 //! `GET /records/{admission,rejection}`.
@@ -12,13 +12,12 @@
 //! The server has no tick loop of its own, so the harness supplies the passes,
 //! as the engine contract says a caller does.
 
-use std::cell::RefCell;
 use std::error::Error;
 use std::io;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use loom_core::{Envelope, Event, LoomManifest, WalkResult};
-use loom_server::domains::ci::{Candidate, ci_table, decide_ci};
+use loom_core::{Envelope, LoomManifest, Stateful};
+use loom_server::domains::ci::{Candidate, ci_table};
 use loom_server::engine::{
     EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
 };
@@ -187,47 +186,25 @@ impl CiLoom {
             base: self.base.clone(),
             client: self.client.clone(),
         }];
-        let seen = RefCell::new(Vec::new());
-        let decide = |view: &RecordSet<Candidate>, now: u64| {
-            let candidates: Vec<Candidate> = view
-                .iter()
-                .map(|(_, candidate)| candidate.clone())
-                .collect();
-            let events: Vec<Event<()>> = decide_ci(&candidates, now)
-                .into_iter()
-                .filter_map(|event| {
-                    let (record_id, kind) = event.rsplit_once(':')?;
-                    Some(Event {
-                        record_id: record_id.to_string(),
-                        kind: kind.to_string(),
-                        params: (),
-                    })
-                })
-                .collect();
-            *seen.borrow_mut() = events.clone();
-            events
-        };
-
         let produced_at = now();
         let mut adapter = Recorder;
-        let results = run_once(
+        run_once(
             ci_table(),
             &mut self.view,
             &upstreams,
-            decide,
             &mut adapter,
             &mut DefaultPolicy,
+            &(),
             produced_at,
         )
         .await;
-        let events = seen.into_inner();
 
-        for (event, result) in events.into_iter().zip(results) {
-            if let WalkResult::Allowed { new_state, .. } = result
-                && let Some(record_type) = terminal_record_type(&new_state)
-            {
+        // Publishing is idempotent by ID, so a candidate already in a
+        // terminal state is not published twice.
+        for (candidate_id, candidate) in self.view.iter() {
+            if let Some(record_type) = terminal_record_type(candidate.state()) {
                 let envelope =
-                    outcome_envelope(&event.record_id, record_type, &new_state, produced_at);
+                    outcome_envelope(candidate_id, record_type, candidate.state(), produced_at);
                 store_outcome(&self.records, envelope)?;
             }
         }

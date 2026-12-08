@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
-use loom_core::{Envelope, LoomManifest, Stateful, Transition, WalkResult, walk};
+use loom_core::{Envelope, LoomManifest, Stateful, Step, Transition, WalkResult, step, walk};
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
     task::JoinHandle,
@@ -23,7 +23,7 @@ use crate::{
         dev::{DEV_TABLE, WorkItem},
     },
     failure::StoreError,
-    http::{self, EnvelopeView, Records, SubmitError},
+    http::{self, EnvelopeView, Records, SubmitError, unix_ms},
 };
 
 const WORK_ITEM: &str = "work-item";
@@ -33,6 +33,11 @@ const REJECTION: &str = "rejection";
 
 /// A bounded walk, so a malformed table cannot loop forever in one submit.
 const MAX_STEPS: usize = 8;
+
+/// How long the lease a submit stamps on a claimed work item lasts, in
+/// milliseconds. Nothing else stamps one here: no adapter applies the
+/// table's effects in this file.
+const LEASE_MS: u64 = 60_000;
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 /// The gate a dev loom walks on every submitted envelope.
@@ -47,7 +52,6 @@ const DEV_ENVELOPES: &[Transition<EnvelopeView>] = &[
         guard: None,
         to: Some("accepted"),
         effects: &[],
-        trigger: None,
     },
     Transition {
         from: "*",
@@ -55,7 +59,6 @@ const DEV_ENVELOPES: &[Transition<EnvelopeView>] = &[
         guard: None,
         to: None,
         effects: &[],
-        trigger: None,
     },
 ];
 
@@ -67,7 +70,6 @@ const CI_ENVELOPES: &[Transition<EnvelopeView>] = &[
         guard: None,
         to: Some("accepted"),
         effects: &[],
-        trigger: None,
     },
     Transition {
         from: "*",
@@ -75,7 +77,6 @@ const CI_ENVELOPES: &[Transition<EnvelopeView>] = &[
         guard: None,
         to: None,
         effects: &[],
-        trigger: None,
     },
 ];
 
@@ -233,7 +234,7 @@ impl DevState {
         envelope: Envelope,
     ) -> Result<(), SubmitError> {
         let view = EnvelopeView(envelope);
-        match walk(table, &view, &view.0.envelope_type, &()) {
+        match walk(table, &view, &view.0.envelope_type, &(), unix_ms()) {
             WalkResult::Allowed { .. } => {}
             WalkResult::Error { reason } => {
                 return Err(SubmitError::Gate { message: reason });
@@ -257,7 +258,7 @@ impl DevState {
         }
 
         self.envelopes.push(envelope.clone());
-        drive_dev(&mut item);
+        drive_dev(&mut item, unix_ms());
 
         if item.state() == "candidate" {
             let candidate = Candidate {
@@ -291,20 +292,23 @@ impl DevState {
     }
 }
 
-fn drive_dev(item: &mut WorkItem) {
+/// Take a work item as far as [`DEV_TABLE`] lets it go at `now`, one
+/// transition at a time, standing in for the two parts no loom plays here
+/// yet: a claimed item is given its lease, and a running item is sent back
+/// at once, which places it in `returned`.
+fn drive_dev(item: &mut WorkItem, now: u64) {
     for _ in 0..MAX_STEPS {
-        let event = match item.state() {
-            "queued" => "claim",
-            "leased" => "start",
-            "running" => "finish",
-            "lost" => "reclaim",
-            _ => break,
-        };
-
-        match walk(&DEV_TABLE, item, event, &()) {
-            WalkResult::Allowed { new_state, .. } => item.set_state(new_state),
-            WalkResult::Error { .. } => break,
+        if item.state() == "running" {
+            item.set_state("returned".to_string());
         }
+
+        let Step::Moved { new_state, .. } = step(&DEV_TABLE, item, &(), now) else {
+            break;
+        };
+        if new_state == "leased" {
+            item.fence = now.saturating_add(LEASE_MS);
+        }
+        item.set_state(new_state);
     }
 }
 
@@ -359,7 +363,7 @@ impl CiState {
         envelope: Envelope,
     ) -> Result<(), SubmitError> {
         let view = EnvelopeView(envelope);
-        match walk(table, &view, &view.0.envelope_type, &()) {
+        match walk(table, &view, &view.0.envelope_type, &(), unix_ms()) {
             WalkResult::Allowed { .. } => {}
             WalkResult::Error { reason } => {
                 return Err(SubmitError::Gate { message: reason });
@@ -383,7 +387,7 @@ impl CiState {
         }
 
         self.envelopes.push(envelope.clone());
-        drive_ci(&mut candidate);
+        drive_ci(&mut candidate, unix_ms());
 
         let (record_type, record_id) = match candidate.state() {
             "admitted" => (ADMISSION, format!("{}::{ADMISSION}", envelope.id)),
@@ -417,19 +421,14 @@ impl CiState {
     }
 }
 
-fn drive_ci(candidate: &mut Candidate) {
+/// Take a candidate as far as [`CI_TABLE`] lets it go at `now`, one
+/// transition at a time.
+fn drive_ci(candidate: &mut Candidate, now: u64) {
     for _ in 0..MAX_STEPS {
-        let event = match candidate.state() {
-            "queued" => "test",
-            "testing" if candidate.checks_green() => "admit",
-            "testing" => "reject",
-            _ => break,
+        let Step::Moved { new_state, .. } = step(&CI_TABLE, candidate, &(), now) else {
+            break;
         };
-
-        match walk(&CI_TABLE, candidate, event, &()) {
-            WalkResult::Allowed { new_state, .. } => candidate.set_state(new_state),
-            WalkResult::Error { .. } => break,
-        }
+        candidate.set_state(new_state);
     }
 }
 

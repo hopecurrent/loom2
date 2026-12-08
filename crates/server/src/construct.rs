@@ -118,8 +118,8 @@ impl<R, P> Loom<R, P> {
     }
 }
 
-/// Every fault in `table`, in row order; within a row: empty fields, a
-/// missing trigger, a dead row, then undeclared effects in declaration order.
+/// Every fault in `table`, in row order; within a row: empty fields, a dead
+/// row, then undeclared effects in declaration order.
 fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<ConstructionError> {
     let mut errors = Vec::new();
 
@@ -137,10 +137,6 @@ fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<Cons
             if value == Some("") {
                 errors.push(ConstructionError::EmptyField { row, field });
             }
-        }
-
-        if transition.to.is_some() && transition.trigger.is_none() {
-            errors.push(ConstructionError::MissingTrigger { row });
         }
 
         if let Some(first) = winning_row(table, row) {
@@ -272,13 +268,6 @@ pub enum ConstructionError {
         /// Which field is empty: `"from"`, `"event"` or `"to"`.
         field: &'static str,
     },
-    /// A row goes to a state and says nothing about what fires it.
-    ///
-    /// Only the catch-all row (`to: None`) may have no trigger.
-    MissingTrigger {
-        /// The row's index in the table.
-        row: usize,
-    },
     /// A row that can never match: an earlier row has the same `from` and
     /// `event`, neither is `"*"`, and neither row has a guard. The first match
     /// wins, so this row is dead.
@@ -336,9 +325,6 @@ impl fmt::Display for ConstructionError {
         match self {
             Self::EmptyTable => write!(f, "the table has no rows"),
             Self::EmptyField { row, field } => write!(f, "row {row}: `{field}` is empty"),
-            Self::MissingTrigger { row } => {
-                write!(f, "row {row}: goes to a state but has no trigger")
-            }
             Self::DeadRow { row, first } => write!(
                 f,
                 "row {row}: never matches, row {first} has the same `from` and `event` and no guard"
