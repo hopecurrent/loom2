@@ -132,18 +132,18 @@ part in isolation, not a running loom.
    `WalkResult::Allowed` arm (`engine.rs:161-163`); `effects` is the vector core
    built from the winning row in row order (`crates/core/src/walk.rs:33-44`,
    test `walk::tests::looms_effects_returned_in_declaration_order`). The
-   `Refused` arm only pushes the result (`engine.rs:166`). Tests:
+   `Error` arm only pushes the result (`engine.rs:166`). Tests:
    `engine::tests::looms_loop_applies_effects_in_order` uses
    `["stamp_fence", "notify_worker", "emit_envelope"]` and asserts that exact
    sequence reached the adapter (`engine.rs:310-338`), and
-   `engine::tests::looms_loop_refused_event_applies_no_effect` asserts zero
+   `engine::tests::looms_loop_error_event_applies_no_effect` asserts zero
    calls (`engine.rs:359-375`).
 
 9. **`LOOM-walk` / `LOOM-effects` — state moves only through an allowed walk.**
    `set_state` has exactly one call site, `stored.set_state(new_state.clone())`
-   inside the `Allowed` arm (`engine.rs:158-160`); the refusal arm never writes.
+   inside the `Allowed` arm (`engine.rs:158-160`); the error arm never writes.
    Tests: the allowed test asserts the record is `"leased"` (`engine.rs:283`),
-   and the refused test asserts it keeps the state it arrived with,
+   and the error test asserts it keeps the state it arrived with,
    `"leased"` (`engine.rs:372`), with no effects.
 
 10. **`LOOM-loop` — ingestion is idempotent by id; the first record wins.**
@@ -160,9 +160,9 @@ part in isolation, not a running loom.
     `envelope.id`; `produced_by`, `schema_version`, `depends_on`, and
     `envelope_type` are dropped (`engine.rs:44-47`), and `run_once` never reads
     them. Every event is walked against this loom's table (`engine.rs:156`).
-    Test: `engine::tests::looms_loop_refused_event_applies_no_effect` ingests an
+    Test: `engine::tests::looms_loop_error_event_applies_no_effect` ingests an
     envelope whose `produced_by` is `"inbox"` and whose record state makes the
-    row miss, then asserts `Refused` and zero effects (`engine.rs:359-375`).
+    row miss, then asserts `Error` and zero effects (`engine.rs:359-375`).
     The test does not name a *known* loom; the code cannot tell one apart,
     because the field is not retained.
 
@@ -186,18 +186,18 @@ part in isolation, not a running loom.
     `wiring::tests::looms_weave_valid_graph_needs_no_orchestrator` asserts the
     verdict does not depend on a coordinator (`wiring.rs:130-144`) and
     `wiring::tests::looms_weave_self_loop_detected` asserts the self-loop
-    refusal (`wiring.rs:153-165`).
+    error (`wiring.rs:153-165`).
 
 14. **`LOOM-walk` / `LOOM-guard` / `LOOM-loop` — domains are tables plus pure
     strategies.** `DEV_TABLE` (`domains/dev.rs:116-175`) and `CI_TABLE`
     (`domains/ci.rs:77-115`) are static `Vec<Transition<_>>` values; each ends
     with a `*/*` row whose `to` is `None` (`dev.rs:167-173`, `ci.rs:107-113`),
-    so an unmatched move refuses rather than panics. `decide_dev` and
+    so an unmatched move errors rather than panics. `decide_dev` and
     `decide_ci` are pure `(&[R], u64) -> Vec<String>` (`dev.rs:188-202`,
     `ci.rs:134-148`); `finish_guard` and `ci_gate_guard` return
     `Option<String>` (`dev.rs:85`, `ci.rs:62`). Tests: 4 in `domains/dev`, 7 in
-    `domains/ci`, including the two guard refusals and
-    `domains::ci::tests::looms_walk_unknown_move_is_refused`.
+    `domains/ci`, including the two guard errors and
+    `domains::ci::tests::looms_walk_unknown_move_is_error`.
 
 15. **The dependency boundary holds.** `loom-core`'s declared dependencies are
     only `serde`/`serde_json` (its normal tree contains no `axum`, `tokio`, or
@@ -218,9 +218,9 @@ part in isolation, not a running loom.
 | A missing `since` becoming an error or "all records" | `#[serde(default)]` makes it 0, so only `producedAt > 0` is returned | `http.rs:63-66` |
 | A negative or non-numeric `since` reaching the filter | `since: u64` plus axum's `Query` extractor rejection (400); the handler never runs | `http.rs:66,71-75` |
 | A partially formed envelope in the store via submit | `Json<Envelope>` needs all seven fields at their JSON types; core has no defaults | `http.rs:95-98`, `crates/core/src/types.rs:41-61` |
-| `apply()` before `walk()`, or for a refusal, or with an extra name | the only call site is after `match walk` and loops over the returned `effects` | `engine.rs:156-163` |
+| `apply()` before `walk()`, or for an error, or with an extra name | the only call site is after `match walk` and loops over the returned `effects` | `engine.rs:156-163` |
 | A state written outside `Allowed::new_state` | the only `set_state` call site is inside the `Allowed` arm | `engine.rs:158-160` |
-| A missing record becoming a panic | `get()` returns `Option`; the `let Some(..) else` branch pushes a `Refused` and continues | `engine.rs:149-154` |
+| A missing record becoming a panic | `get()` returns `Option`; the `let Some(..) else` branch pushes an `Error` and continues | `engine.rs:149-154` |
 | A duplicate upstream id overwriting a moved record | `entry(id).or_insert(record)` keeps the first record | `engine.rs:46`; test `looms_loop_second_pass_polls_from_the_cursor` |
 | A cursor moving backwards | `self.cursor = self.cursor.max(envelope.produced_at)` | `engine.rs:45` |
 | A poisoned store lock becoming a panic | `lock()` maps poison to 500 with `map_err`; there is no `unwrap` | `http.rs:109-113` |
@@ -272,9 +272,9 @@ What these mechanisms do **not** prevent (all are legal values today):
 | Wrong method on a known path | axum's default 405 (no adapter code) | none (gap) | `http.rs:44-48` |
 | `since` in the future, or no stored record above it | 200 with `[]`, not an error | none (gap); the filter implies it | `http.rs:71-86` |
 | Store lock poisoned | 500, no panic | none (gap) | `http.rs:109-113` |
-| Refused transition (guard `Some`, no matching row, or `to: None`) | `WalkResult::Refused { reason }` in the pass results; no effect, no state write | tests `looms_loop_refused_event_applies_no_effect`, `looms_walk_unknown_move_is_refused`; core `looms_walk_no_row_matches_refused`, `looms_guard_refuses_on_some`, `looms_walk_catch_all_refuses_when_no_concrete_match` | `engine.rs:166`, `domains/ci.rs:230-238`, `walk.rs:26-53` |
-| `decide` names a record the loom does not hold | one `Refused` with `no record "<id>" to act on`; no effect; the remaining events run | none in the merged suite (the code path exists) | `engine.rs:149-154` |
-| Two events for one record in a pass | processed in order against the state left by the previous event; the second may refuse | none (gap) | `engine.rs:142-168` |
+| The gate's negative answer (guard `Some`, no matching row, or `to: None`) | `WalkResult::Error { reason }` in the pass results; no effect, no state write | tests `looms_loop_error_event_applies_no_effect`, `looms_walk_unknown_move_is_error`; core `looms_walk_no_row_matches_error`, `looms_guard_errors_on_some`, `looms_walk_catch_all_errors_when_no_concrete_match` | `engine.rs:166`, `domains/ci.rs:230-238`, `walk.rs:26-53` |
+| `decide` names a record the loom does not hold | one `Error` with `no record "<id>" to act on`; no effect; the remaining events run | none in the merged suite (the code path exists) | `engine.rs:149-154` |
+| Two events for one record in a pass | processed in order against the state left by the previous event; the second may error | none (gap) | `engine.rs:142-168` |
 | Upstream poll fails or times out | cannot be reported: `poll` returns a batch, so the adapter must answer with an empty `Vec`; the pass proceeds and retries from the cursor next time | no error channel; gap | `engine.rs:86-90,130-135` |
 | Effect application fails | cannot be reported: `apply` returns `()`, so a failed effect is invisible to the pass and later effects still run | no error channel; gap | `engine.rs:93-103,161-163` |
 | Cross-upstream cursor shadowing | a later upstream's envelope at or below the shared, advanced cursor is never ingested | no test; gap | `engine.rs:132` |
@@ -355,7 +355,7 @@ with the expected result unless marked *gap*.
 | C4 | duplicate id is idempotent | `cargo test -p loom-server --lib http::tests::loom_http_submit_returns_201_and_duplicate_id_is_idempotent` | 1 passed |
 | C5 | one-pass order and end-to-end move | `cargo test -p loom-server --lib engine::tests::looms_loop` | 6 passed |
 | C6 | effects in declaration order | `cargo test -p loom-server --lib engine::tests::looms_loop_applies_effects_in_order` | 1 passed |
-| C7 | refusal applies no effect, changes no state | `cargo test -p loom-server --lib engine::tests::looms_loop_refused_event_applies_no_effect` | 1 passed |
+| C7 | an error applies no effect, changes no state | `cargo test -p loom-server --lib engine::tests::looms_loop_error_event_applies_no_effect` | 1 passed |
 | C8 | view built before decide | `cargo test -p loom-server --lib engine::tests::looms_loop_builds_the_view_before_deciding` | 1 passed |
 | C9 | manifest-graph checks | `cargo test -p loom-server --lib wiring::tests::looms_weave` | 6 passed |
 | C10 | dev and ci tables/guards/strategies | `cargo test -p loom-server --lib domains::` | 11 passed (4 dev + 7 ci) |

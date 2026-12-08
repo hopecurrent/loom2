@@ -7,8 +7,8 @@ use crate::types::{Stateful, Transition, WalkResult};
 /// Rows are scanned in array order and the first row whose `from` (or `"*"`)
 /// matches the record's state and whose `event` (or `"*"`)
 /// matches the event wins. That row's guard decides the outcome: no guard or
-/// `None` passes, `Some(reason)` refuses. A row with no target state refuses.
-/// If no row matches, the result is a refusal with a descriptive reason.
+/// `None` passes, `Some(reason)` errors. A row with no target state errors.
+/// If no row matches, the result is an error with a descriptive reason.
 pub fn walk<R: Stateful, P>(
     table: &[Transition<R, P>],
     record: &R,
@@ -26,7 +26,7 @@ pub fn walk<R: Stateful, P>(
         if let Some(guard) = &row.guard
             && let Some(reason) = guard(record, params)
         {
-            return WalkResult::Refused { reason };
+            return WalkResult::Error { reason };
         }
 
         return match row.to {
@@ -34,7 +34,7 @@ pub fn walk<R: Stateful, P>(
                 new_state: new_state.to_string(),
                 effects: row.effects.iter().map(|e| e.to_string()).collect(),
             },
-            None => WalkResult::Refused {
+            None => WalkResult::Error {
                 reason: format!(
                     "no transition from {:?} on event {:?}",
                     record.state(),
@@ -44,7 +44,7 @@ pub fn walk<R: Stateful, P>(
         };
     }
 
-    WalkResult::Refused {
+    WalkResult::Error {
         reason: format!(
             "no transition from {:?} on event {:?}",
             record.state(),
@@ -81,7 +81,7 @@ mod tests {
         None
     }
 
-    fn always_refuse<R: Stateful>(_r: &R, _p: &()) -> Option<String> {
+    fn always_error<R: Stateful>(_r: &R, _p: &()) -> Option<String> {
         Some("nope".to_string())
     }
 
@@ -89,8 +89,8 @@ mod tests {
         Box::new(always_pass)
     }
 
-    fn refuse<R: Stateful + 'static>() -> Guard<R> {
-        Box::new(always_refuse)
+    fn error<R: Stateful + 'static>() -> Guard<R> {
+        Box::new(always_error)
     }
 
     // -----------------------------------------------------------------------
@@ -112,7 +112,7 @@ mod tests {
             Transition {
                 from: "queued",
                 event: "claim",
-                guard: Some(refuse()),
+                guard: Some(error()),
                 to: Some("lost"),
                 effects: &[],
             },
@@ -133,10 +133,10 @@ mod tests {
         );
     }
 
-    /// **`LOOM-walk`.** Catch-all row (`"*"`, `"*"`) refuses when no concrete
+    /// **`LOOM-walk`.** Catch-all row (`"*"`, `"*"`) errors when no concrete
     /// row matches.
     #[test]
-    fn looms_walk_catch_all_refuses_when_no_concrete_match() {
+    fn looms_walk_catch_all_errors_when_no_concrete_match() {
         let table: &[Transition<TestRecord>] = &[
             Transition {
                 from: "queued",
@@ -149,7 +149,7 @@ mod tests {
                 from: "*",
                 event: "*",
                 guard: None,
-                to: None, // catch-all refuse
+                to: None, // catch-all error
                 effects: &[],
             },
         ];
@@ -160,12 +160,12 @@ mod tests {
         };
 
         let result = walk(table, &record, "claim", &());
-        assert!(matches!(result, WalkResult::Refused { .. }));
+        assert!(matches!(result, WalkResult::Error { .. }));
     }
 
-    /// **`LOOM-walk`.** No row matches at all → refused.
+    /// **`LOOM-walk`.** No row matches at all → error.
     #[test]
-    fn looms_walk_no_row_matches_refused() {
+    fn looms_walk_no_row_matches_error() {
         let table: &[Transition<TestRecord>] = &[
             Transition {
                 from: "queued",
@@ -182,12 +182,12 @@ mod tests {
         };
 
         let result = walk(table, &record, "admit", &());
-        assert!(matches!(result, WalkResult::Refused { .. }));
+        assert!(matches!(result, WalkResult::Error { .. }));
     }
 
     // -----------------------------------------------------------------------
     // **`LOOM-guard`.** A guard is pure fn(&R, &P) -> Option<String>.
-    // None passes, Some(reason) refuses.
+    // None passes, Some(reason) errors.
     // -----------------------------------------------------------------------
 
     /// **`LOOM-guard`.** Guard returning None passes the transition.
@@ -218,14 +218,14 @@ mod tests {
         );
     }
 
-    /// **`LOOM-guard`.** Guard returning Some(reason) refuses the transition.
+    /// **`LOOM-guard`.** Guard returning Some(reason) errors the transition.
     #[test]
-    fn looms_guard_refuses_on_some() {
+    fn looms_guard_errors_on_some() {
         let table: &[Transition<TestRecord>] = &[
             Transition {
                 from: "queued",
                 event: "admit",
-                guard: Some(refuse()),
+                guard: Some(error()),
                 to: Some("admitted"),
                 effects: &[],
             },
@@ -239,7 +239,7 @@ mod tests {
         let result = walk(table, &record, "admit", &());
         assert_eq!(
             result,
-            WalkResult::Refused {
+            WalkResult::Error {
                 reason: "nope".into()
             }
         );

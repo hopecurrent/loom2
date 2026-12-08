@@ -18,7 +18,7 @@ head the test groups in `crates/core/src/types.rs`, `walk.rs`, and `guard.rs`.
    from index 0 and the first row whose `from` (exact or `"*"`) and `event`
    (exact or `"*"`) both match determines the result; no later row is
    consulted. Test: `walk::tests::looms_walk_first_match_wins` (a first row to
-   `leased` and a second, refusing row to `lost` both match `queued/claim`;
+   `leased` and a second, failing row to `lost` both match `queued/claim`;
    the result is `Allowed { new_state: "leased", effects: [] }`, the first
    row's target. The test observes the result, not the call count; the body
    returns the first matching row at `walk.rs:32-44`, before reaching the
@@ -30,59 +30,59 @@ head the test groups in `crates/core/src/types.rs`, `walk.rs`, and `guard.rs`.
    `walk::tests::wildcard_from_matches_any_state` and
    `walk::tests::wildcard_event_matches_any_event` (2 tests).
 
-3. **`LOOM-walk` — an unmatched event refuses, never allows.** When no row
-   matches, `walk` returns `WalkResult::Refused`; it cannot return
-   `WalkResult::Allowed`. Test: `walk::tests::looms_walk_no_row_matches_refused`
+3. **`LOOM-walk` — an unmatched event errors, never allows.** When no row
+   matches, `walk` returns `WalkResult::Error`; it cannot return
+   `WalkResult::Allowed`. Test: `walk::tests::looms_walk_no_row_matches_error`
    (table has only `queued/claim`; record is `queued`; event is `admit`; the
-   result is asserted to be `Refused`). Reason string:
+   result is asserted to be `Error`). Reason string:
    `no transition from "queued" on event "admit"` (`walk.rs:47-53`).
 
-4. **`LOOM-walk` — a matching row with no target refuses.** A row that matches
-   but has `to: None` returns `WalkResult::Refused` even when its guard passes.
-   Test: `walk::tests::looms_walk_catch_all_refuses_when_no_concrete_match`
+4. **`LOOM-walk` — a matching row with no target errors.** A row that matches
+   but has `to: None` returns `WalkResult::Error` even when its guard passes.
+   Test: `walk::tests::looms_walk_catch_all_errors_when_no_concrete_match`
    (record `running`, event `claim`, matching `*/*` row with `to: None`; the
-   result is asserted to be `Refused`).
+   result is asserted to be `Error`).
 
-5. **`LOOM-guard` — `None` passes and `Some(reason)` refuses with that reason.**
+5. **`LOOM-guard` — `None` passes and `Some(reason)` errors with that reason.**
    A guard returning `None` produces `Allowed` to the row's `to`; a guard
    returning `Some("nope")` produces exactly
-   `Refused { reason: "nope" }` and suppresses the target. Tests:
+   `Error { reason: "nope" }` and suppresses the target. Tests:
    `walk::tests::looms_guard_passes_when_none` and
-   `walk::tests::looms_guard_refuses_on_some`.
+   `walk::tests::looms_guard_errors_on_some`.
 
 6. **`LOOM-guard` — no guard always passes.** A row with `guard: None`
    produces `Allowed` without any predicate being called. Test:
    `walk::tests::looms_no_guard_always_passes` (asserts
    `matches!(result, WalkResult::Allowed { .. })`).
 
-7. **`LOOM-guard-all` — `all` short-circuits on the first refusal.** `all`
+7. **`LOOM-guard-all` — `all` short-circuits on the first error.** `all`
    returns the first `Some(reason)`; the loop returns immediately at the first
-   refusal (`guard.rs:11-16`), so later guards are not called. It returns
+   error (`guard.rs:11-16`), so later guards are not called. It returns
    `None` when every guard returns `None`; an empty list returns `None`. Tests:
-   `guard::tests::looms_guard_all_refuses_on_first_failure` (`[refuse_a,
-   refuse_b]` returns `Some("a")`; the test asserts which reason wins, not the
+   `guard::tests::looms_guard_all_errors_on_first_failure` (`[error_a,
+   error_b]` returns `Some("a")`; the test asserts which reason wins, not the
    call count),
    `guard::tests::looms_guard_all_passes_when_all_pass`,
-   `guard::tests::looms_guard_all_refuses_when_one_fails`, and
+   `guard::tests::looms_guard_all_errors_when_one_fails`, and
    `guard::tests::looms_guard_all_empty_passes` (4 tests; body at
    `guard.rs:9-18`).
 
 8. **`LOOM-guard-any` — `any` passes on the first pass.** `any` returns `None`
    as soon as one guard returns `None` (`guard.rs:28-29`); if every guard
-   refuses, it returns the last refusal reason; an empty list returns
+   errors, it returns the last error reason; an empty list returns
    `Some("no guard passed")` (`guard.rs:33`). Tests:
    `guard::tests::looms_guard_any_passes_when_one_passes`,
    `guard::tests::looms_guard_any_short_circuits_on_first_pass`,
-   `guard::tests::looms_guard_any_refuses_when_all_refuse`, and
-   `guard::tests::looms_guard_any_empty_refuses` (4 tests; the empty-list test
+   `guard::tests::looms_guard_any_errors_when_all_error`, and
+   `guard::tests::looms_guard_any_empty_errors` (4 tests; the empty-list test
    asserts only `is_some()`, not the message; body at `guard.rs:24-35`).
 
 9. **`LOOM-guard-not` — `not` inverts both outcomes.** `not(pass)` returns
    `Some("guard passed (negated)")` (message at `guard.rs:43`; the test asserts
-   only `is_some()`); `not(refuse)` returns `None`; `not(not(pass))` returns
+   only `is_some()`); `not(error)` returns `None`; `not(not(pass))` returns
    `None`, because the inner negation yields `Some` and the outer maps `Some` to
-   `None`. Tests: `guard::tests::looms_guard_not_inverts_pass_to_refuse`,
-   `guard::tests::looms_guard_not_inverts_refuse_to_pass`, and
+   `None`. Tests: `guard::tests::looms_guard_not_inverts_pass_to_error`,
+   `guard::tests::looms_guard_not_inverts_error_to_pass`, and
    `guard::tests::looms_guard_not_not_passes_when_original_passes` (3 tests;
    body at `guard.rs:40-47`).
 
@@ -126,7 +126,7 @@ definitions. They are compile-time facts, not runtime checks.
 
 | Illegal state | How the type system prevents it | Evidence |
 |---|---|---|
-| A `WalkResult` that is both allowed and refused, or an `Allowed` with no target/effects | `WalkResult` is an enum with two exclusive variants; `Allowed` has required `new_state: String` and `effects: Vec<String>` fields, `Refused` has a required `reason: String` | `crates/core/src/types.rs:24-37` |
+| A `WalkResult` that is both allowed and errored, or an `Allowed` with no target/effects | `WalkResult` is an enum with two exclusive variants; `Allowed` has required `new_state: String` and `effects: Vec<String>` fields, `Error` has a required `reason: String` | `crates/core/src/types.rs:24-37` |
 | An `Allowed` carrying a `&'static str` where a `String` is required (or vice versa) | The fields are concrete `String`/`Vec<String>`, not generic over `AsRef<str>` | `crates/core/src/types.rs:26-31` |
 | A `walk` call that calls `Stateful::set_state` or takes `&mut R` | `walk` takes `record: &R`; `Stateful::set_state` requires `&mut self`, so `walk` cannot call it | `crates/core/src/walk.rs:12-17`, `crates/core/src/types.rs:92-97` |
 | A `Transition` row missing `guard`, `to`, or `effects` | `Transition` has no `Default` and no `Option<Option<..>>` trick; all five fields are required in a struct literal, and `guard`/`to` are the only optional fields | `crates/core/src/types.rs:9-20` |
@@ -150,7 +150,7 @@ classes for detection):
 - `from`, `event`, or `to` typos, duplicate matching rows, an empty table, a
   table with dead rows, and a table with no path out of a state.
 - An `effects` name that no adapter handles, or an effect declared on a row
-  whose `to` is `None` (ignored, because the refusal arm never reads
+  whose `to` is `None` (ignored, because the error arm never reads
   `row.effects`).
 - A `Stateful::state()` value that does not appear in any `from`.
 - An `Event<P>` whose `kind` or `params` does not correspond to any row: `walk`
@@ -166,11 +166,11 @@ classes for detection):
 
 | Class | Symptom | Where/how it is detected | Evidence |
 |---|---|---|---|
-| Guard refusal | `WalkResult::Refused { reason }` carrying the guard's own string | Caller matches `Refused`; check C5 asserts `"nope"` is preserved verbatim | `crates/core/src/walk.rs:26-30` |
-| No matching row | `WalkResult::Refused` with `reason` `no transition from "<state>" on event "<event>"` (both values debug-quoted) | Caller matches `Refused`; check C3 asserts the variant | `crates/core/src/walk.rs:47-53` |
-| Event-name typo | Same no-matching-row refusal as above; the `"*"`-event row, if any, still matches | Caller reads the reason string; check C3 covers the no-row path | `crates/core/src/walk.rs:20,47-53` |
-| Matching row with `to: None` | `WalkResult::Refused` with the same `no transition from ...` reason; the row's `effects` are not returned | Caller matches `Refused`; check C4 asserts the variant; the refusal arm never reads `row.effects` | `crates/core/src/walk.rs:32-44` |
-| State typo / dead end | One `walk` may return `Allowed` to a state no row leaves; the next `walk` returns the no-matching-row refusal | Detected only on the next `walk`, as C3's refusal; core has no graph validator | `crates/core/src/types.rs:11-17`, `crates/core/src/walk.rs:18-53` |
+| Guard error | `WalkResult::Error { reason }` carrying the guard's own string | Caller matches `Error`; check C5 asserts `"nope"` is preserved verbatim | `crates/core/src/walk.rs:26-30` |
+| No matching row | `WalkResult::Error` with `reason` `no transition from "<state>" on event "<event>"` (both values debug-quoted) | Caller matches `Error`; check C3 asserts the variant | `crates/core/src/walk.rs:47-53` |
+| Event-name typo | Same no-matching-row error as above; the `"*"`-event row, if any, still matches | Caller reads the reason string; check C3 covers the no-row path | `crates/core/src/walk.rs:20,47-53` |
+| Matching row with `to: None` | `WalkResult::Error` with the same `no transition from ...` reason; the row's `effects` are not returned | Caller matches `Error`; check C4 asserts the variant; the error arm never reads `row.effects` | `crates/core/src/walk.rs:32-44` |
+| State typo / dead end | One `walk` may return `Allowed` to a state no row leaves; the next `walk` returns the no-matching-row error | Detected only on the next `walk`, as C3's error; core has no graph validator | `crates/core/src/types.rs:11-17`, `crates/core/src/walk.rs:18-53` |
 | Row shadowing | An earlier broad row (`*/*` or `*` in one column) wins and a later specific row is unreachable; the result looks like a valid transition | Detected only by asserting the intended target; C1 proves first-match behavior, not that the row order is correct | `crates/core/src/walk.rs:18-32` |
 | Forgotten state write | `Allowed` is returned but the caller never calls `set_state`; the same event can be allowed again and effects can be requested again | Caller's responsibility; `walk` never calls `set_state` (it only has `&R`) | `crates/core/src/walk.rs:12-17`, `crates/core/src/types.rs:92-97` |
 | Unknown effect | `Allowed::effects` contains a name the adapter cannot apply | Adapter responsibility; core only copies the names (`row.effects.iter().map(|e| e.to_string())`) | `crates/core/src/walk.rs:33-36` |
@@ -228,9 +228,9 @@ core unit tests; `crates/core` has no integration tests, and
 |---|---|---|---|
 | C1 | `LOOM-walk` first match wins | `cargo test -p loom-core --lib walk::tests::looms_walk_first_match_wins` | 1 passed |
 | C2 | `LOOM-walk` wildcards | `cargo test -p loom-core --lib walk::tests::wildcard` | 2 passed |
-| C3 | `LOOM-walk` unmatched event refuses | `cargo test -p loom-core --lib walk::tests::looms_walk_no_row_matches_refused` | 1 passed |
-| C4 | `LOOM-walk` matching row with `to: None` refuses | `cargo test -p loom-core --lib walk::tests::looms_walk_catch_all_refuses_when_no_concrete_match` | 1 passed |
-| C5 | `LOOM-guard` `None` passes, `Some` refuses | `cargo test -p loom-core --lib walk::tests::looms_guard_` | 2 passed |
+| C3 | `LOOM-walk` unmatched event errors | `cargo test -p loom-core --lib walk::tests::looms_walk_no_row_matches_error` | 1 passed |
+| C4 | `LOOM-walk` matching row with `to: None` errors | `cargo test -p loom-core --lib walk::tests::looms_walk_catch_all_errors_when_no_concrete_match` | 1 passed |
+| C5 | `LOOM-guard` `None` passes, `Some` errors | `cargo test -p loom-core --lib walk::tests::looms_guard_` | 2 passed |
 | C6 | `LOOM-guard` no guard passes | `cargo test -p loom-core --lib walk::tests::looms_no_guard_always_passes` | 1 passed |
 | C7 | `LOOM-guard-all` short-circuits | `cargo test -p loom-core --lib guard::tests::looms_guard_all` | 4 passed |
 | C8 | `LOOM-guard-any` passes on first pass | `cargo test -p loom-core --lib guard::tests::looms_guard_any` | 4 passed |

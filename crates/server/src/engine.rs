@@ -111,7 +111,7 @@ pub trait EffectAdapter<P> {
 /// the record's state and apply the row's effects in declaration order.
 ///
 /// Every event yields exactly one [`WalkResult`], in event order. An event
-/// naming a record this loom does not hold yields a `Refused`, since
+/// naming a record this loom does not hold yields an `Error`, since
 /// [`WalkResult`] has no other channel for that.
 pub async fn run_once<R, P, D, U, A>(
     table: &[Transition<R, P>],
@@ -147,7 +147,7 @@ where
         } = event;
 
         let Some(record) = records.get(&record_id) else {
-            results.push(WalkResult::Refused {
+            results.push(WalkResult::Error {
                 reason: format!("no record {record_id:?} to act on"),
             });
             continue;
@@ -163,7 +163,7 @@ where
                 }
                 results.push(WalkResult::Allowed { new_state, effects });
             }
-            refused => results.push(refused),
+            error => results.push(error),
         }
     }
 
@@ -354,9 +354,9 @@ mod tests {
         assert_eq!(records.get("w1").map(Stateful::state), Some("queued"));
     }
 
-    /// **`LOOM-loop`.** A refused walk changes nothing and applies no effect.
+    /// **`LOOM-loop`.** A walk that errors changes nothing and applies no effect.
     #[tokio::test]
-    async fn looms_loop_refused_event_applies_no_effect() {
+    async fn looms_loop_error_event_applies_no_effect() {
         let table = claim_table();
         let mut records = RecordSet::new();
         let upstreams = vec![FakeUpstream {
@@ -367,7 +367,7 @@ mod tests {
 
         let results = run_once(&table, &mut records, &upstreams, decide, &mut adapter, 100).await;
 
-        assert!(matches!(results.as_slice(), [WalkResult::Refused { .. }]));
+        assert!(matches!(results.as_slice(), [WalkResult::Error { .. }]));
         assert!(adapter.applied.is_empty());
         assert_eq!(records.get("w1").map(Stateful::state), Some("leased"));
     }

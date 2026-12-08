@@ -214,7 +214,7 @@ fn drive_dev(item: &mut WorkItem) {
 
         match walk(&DEV_TABLE, item, event, &()) {
             WalkResult::Allowed { new_state, .. } => item.set_state(new_state),
-            WalkResult::Refused { .. } => break,
+            WalkResult::Error { .. } => break,
         }
     }
 }
@@ -323,7 +323,7 @@ fn drive_ci(candidate: &mut Candidate) {
 
         match walk(&CI_TABLE, candidate, event, &()) {
             WalkResult::Allowed { new_state, .. } => candidate.set_state(new_state),
-            WalkResult::Refused { .. } => break,
+            WalkResult::Error { .. } => break,
         }
     }
 }

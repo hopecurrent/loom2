@@ -17,7 +17,7 @@ Epic: loom2 construction and failure. Item 1 of 5.
 Parked here as design material. It covers nine ways construction must fail, a new type, a
 moved function, a flag, and a test file: that is two sessions pretending to be one.
 When item 1 is taken up, it is cut into (a) `Loom`, `LoomParts` and the table
-refusals, (b) the manifest and upstream checks with `register_upstreams` moved
+errors, (b) the manifest and upstream checks with `register_upstreams` moved
 in, (c) `--table` and the exit path. The text below is the agreement; the cut is
 the queue's business.
 

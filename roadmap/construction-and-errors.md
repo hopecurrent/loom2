@@ -44,11 +44,11 @@ that silently passes, which is the one thing this product cannot do.
 ## 3. Item 1 — a loom that cannot be constructed is not a loom
 
 The manifest stays an input, hand-written as now. Construction **checks** it
-against the table and the adapters, collects every inconsistency, and refuses.
+against the table and the adapters, collects every inconsistency, and fails.
 
     Loom::new(parts) -> Result<Loom, Vec<ConstructionError>>
 
-Refused: empty table; a row with an empty `from`/`event`/`to`; two rows
+Errors: empty table; a row with an empty `from`/`event`/`to`; two rows
 matching the same `(from, event)` with no wildcard and no guard (the later is
 dead — `walk()` returns the first match); a row naming an effect no adapter
 declares; empty or non-`[a-z0-9-]` name; an endpoint that is not http(s) or
@@ -56,7 +56,7 @@ ends in `/`; the same upstream twice; `consumes` non-empty with no upstream, or
 empty with one.
 
 Mechanism: **tier 2** — every `Loom` field private, one fallible constructor, so
-an agent cannot reach an unchecked loom. **Tier 6** — one test per refusal,
+an agent cannot reach an unchecked loom. **Tier 6** — one test per error,
 asserting the variant, plus a fixture whose three faults are all reported.
 
 Done when: `crates/server/tests/construction.rs` fails on the base tree (no
@@ -80,8 +80,8 @@ weak. They are separate:
 | `StoreError`, `EffectError` | the pass, locally | local |
 
 The gate's own negative answer is `WalkResult::Error { reason }` — the same
-`Error` the rest of the field means. `Refused` was a second word for it and is
-retired (item 2a).
+`Error` the rest of the field means. The earlier variant name was a second word
+for it and is retired (item 2a).
 
 Each type answers `kind() -> FailureKind`, so policy is written once against
 four values while the signatures stay honest about where the failure came from.
@@ -114,7 +114,7 @@ the workspace returns `()` — the compiler is most of the check.
 | `Upstream::poll` | `Vec<Envelope>` | `Result<Vec<_>, UpstreamError>` |
 | `EffectAdapter::apply` | `()` | `Result<(), EffectError>` |
 | `Records::poll` / `::submit` | `Vec<_>` / `()` | `Result<_, StoreError>` |
-| `walk()` | `WalkResult` | unchanged — a refusal is the gate working, not an error |
+| `walk()` | `WalkResult` | unchanged — the gate's negative answer is the gate working, not a failure |
 
 And the ordering bug goes with it: apply the row's effects, and commit
 `new_state` only when all of them succeed.
@@ -129,9 +129,9 @@ empty result.
 
 ## 5a. Item 2a — the word
 
-`WalkResult::Refused` becomes `WalkResult::Error`, and "refusal" leaves the
-vocabulary (`design/glossary.md`). It runs before item 3, so no new code is
-written in a retired word.
+The gate's negative `WalkResult` variant becomes `WalkResult::Error`, and the
+retired noun leaves the vocabulary (`design/glossary.md`). It runs before item
+3, so no new code is written in a retired word.
 
 Scope when measured: 137 lines across `crates/core`, `crates/server` and the
 docs, plus the seam contracts in `design/seams/` and four sentences in
@@ -139,10 +139,10 @@ docs, plus the seam contracts in `design/seams/` and four sentences in
 
 Different commit from item 3: one kind per commit, and this one is a rename that
 touches nearly every file, including `design/seams/server.md`, and the four
-sentences in `../spec/loom.md` that say "refusal".
+sentences in `../spec/loom.md` that use the retired noun.
 
-Done when `grep -ri refus` is empty across the repo and the spec's `loom.md`,
-and `cargo test --workspace` is unchanged.
+Done when a case-insensitive search for the retired word is empty across the
+repo and the spec's `loom.md`, and `cargo test --workspace` is unchanged.
 
 ## 6. Item 4 — what a loom should handle
 
@@ -200,7 +200,7 @@ is ticked is a claim someone can check with `git log`.
 | order | item | done | where |
 |---|---|---|---|
 | 0 | **the gate** — `./check`: fmt, clippy, tests, coverage floor | - [ ] | `check`, `AGENTS.md` |
-| 1 | **2a** — `Refused` becomes `Error` | - [ ] | `design/work/loom-word-error.md` |
+| 1 | **2a** — the negative variant becomes `Error` | - [ ] | landed on `work/0001-word-error` |
 | 2 | **2** — the four kinds, `DefaultPolicy` | - [ ] | not written |
 | 3 | **1** — construction validation | - [ ] | `design/work/loom-construction-validation.md`, parked, to be re-cut into three |
 | 4 | **3** — the wires out, effect ordering | - [ ] | blocked by 2 |
@@ -219,7 +219,7 @@ survives.
 | D2 | four failure classes, not three | upstream and local need opposite responses |
 | D3 | looms become crates in this workspace **for now**; they move to their own repositories once the seams stop moving | staging, not a position. A `Cargo.toml` edge is enforceable today and costs nothing to dissolve later; a directory is not enforceable at all |
 | D5 | the project chooses the failure policy and ships `DefaultPolicy` | a loom *should* handle what it gets, not *must*: a rule with no enforcement is a wish, and a default answer is a mechanism |
-| D6 | `WalkResult::Refused` becomes `WalkResult::Error`; "refusal" is retired | one word for one idea, and the field already has `Error`. A second word for it cost a spec sentence, a variant, and a paragraph in this plan |
+| D6 | the gate's negative `WalkResult` variant becomes `WalkResult::Error`; the retired noun is gone | one word for one idea, and the field already has `Error`. A second word for it cost a spec sentence, a variant, and a paragraph in this plan |
 | D7 | 400 for a request that cannot be read, 422 for one the gate errors on | the caller's fix differs: send a better request, or send a different one |
 | D4 | `LOOM-construct` is a requirement id in `../spec/loom.md` | without an id, no run can tell whether item 1 is done |
 

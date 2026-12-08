@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A guard is a pure predicate. Returns `None` to pass; `Some(reason)` to refuse.
+/// A guard is a pure predicate. Returns `None` to pass; `Some(reason)` to error.
 pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P) -> Option<String> + Send + Sync>;
 
 /// One row in a DFA table. Scanned in array order; first match wins.
@@ -13,7 +13,7 @@ pub struct Transition<R, P = ()> {
     pub event: &'static str,
     /// Optional guard function. `None` means always pass.
     pub guard: Option<Guard<R, P>>,
-    /// Target state. `None` means refuse (catch-all row).
+    /// Target state. `None` means an error (catch-all row).
     pub to: Option<&'static str>,
     /// Effect names the adapter must handle after a successful transition.
     pub effects: &'static [&'static str],
@@ -29,9 +29,9 @@ pub enum WalkResult {
         /// Effect names to apply, in declaration order.
         effects: Vec<String>,
     },
-    /// Transition refused.
-    Refused {
-        /// Guard's refusal message, or a descriptive reason if no row matched.
+    /// Transition errored.
+    Error {
+        /// Guard's error message, or a descriptive reason if no row matched.
         reason: String,
     },
 }
@@ -203,11 +203,11 @@ mod tests {
     }
 
     #[test]
-    fn walk_result_refused_equality() {
-        let a = WalkResult::Refused {
+    fn walk_result_error_equality() {
+        let a = WalkResult::Error {
             reason: "nope".into(),
         };
-        let b = WalkResult::Refused {
+        let b = WalkResult::Error {
             reason: "nope".into(),
         };
         assert_eq!(a, b);

@@ -80,8 +80,8 @@ impl WorkItem {
 }
 
 /// **`LOOM-guard`.** The finish gate: every red test is green and every
-/// changed file lies under an allowed path. Returns `None` to pass and a
-/// reason to refuse.
+/// changed file lies under an allowed path. Returns `None` to pass and an
+/// error message otherwise.
 pub fn finish_guard(item: &WorkItem, _params: &()) -> Option<String> {
     let still_red: Vec<&str> = item
         .red_tests
@@ -112,7 +112,7 @@ pub fn finish_guard(item: &WorkItem, _params: &()) -> Option<String> {
 }
 
 /// **`LOOM-walk`.** The dev loom's DFA table. Concrete rows come first and
-/// the catch-all row is last, so an unknown move is refused.
+/// the catch-all row is last, so an unknown move is an error.
 pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
     vec![
         Transition {
@@ -252,17 +252,17 @@ mod tests {
         );
     }
 
-    /// **`LOOM-guard`.** The finish guard refuses when a red test is still red.
+    /// **`LOOM-guard`.** The finish guard errors when a red test is still red.
     #[test]
-    fn looms_guard_finish_refuses_when_tests_still_red() {
+    fn looms_guard_finish_errors_when_tests_still_red() {
         let mut item = running_item("work-3", &["login", "signup"], &["login"]);
         item.changed_files = vec!["src/login.rs".to_string()];
 
         let result = walk(&DEV_TABLE, &item, "finish", &());
 
         let reason = match result {
-            WalkResult::Refused { reason } => reason,
-            allowed => format!("expected refusal, got {allowed:?}"),
+            WalkResult::Error { reason } => reason,
+            allowed => format!("expected error, got {allowed:?}"),
         };
         assert!(reason.contains("signup"));
     }
@@ -328,18 +328,18 @@ mod tests {
         );
     }
 
-    /// **`LOOM-guard`.** The finish guard refuses when a changed file lies
+    /// **`LOOM-guard`.** The finish guard errors when a changed file lies
     /// outside the allowed paths.
     #[test]
-    fn looms_guard_finish_refuses_when_files_outside_allowed_paths() {
+    fn looms_guard_finish_errors_when_files_outside_allowed_paths() {
         let mut item = running_item("work-7", &["login"], &["login"]);
         item.changed_files = vec!["src/login.rs".to_string(), "docs/README.md".to_string()];
 
         let result = walk(&DEV_TABLE, &item, "finish", &());
 
         let reason = match result {
-            WalkResult::Refused { reason } => reason,
-            allowed => format!("expected refusal, got {allowed:?}"),
+            WalkResult::Error { reason } => reason,
+            allowed => format!("expected error, got {allowed:?}"),
         };
         assert!(reason.contains("outside allowed paths"));
         assert!(reason.contains("docs/README.md"));

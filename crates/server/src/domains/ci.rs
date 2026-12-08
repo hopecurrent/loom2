@@ -58,7 +58,7 @@ impl Candidate {
 }
 
 /// **`LOOM-guard`.** The admission gate: the merge, type, and lint checks
-/// must all be green. Returns `None` to pass and a reason to refuse.
+/// must all be green. Returns `None` to pass and an error message otherwise.
 pub fn ci_gate_guard(candidate: &Candidate, _params: &()) -> Option<String> {
     if !candidate.merge_ok {
         return Some("merge check failed".to_string());
@@ -73,7 +73,7 @@ pub fn ci_gate_guard(candidate: &Candidate, _params: &()) -> Option<String> {
 }
 
 /// **`LOOM-walk`.** The CI loom's DFA table. Concrete rows come first and the
-/// catch-all row is last, so an unknown move is refused.
+/// catch-all row is last, so an unknown move is an error.
 pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
     vec![
         Transition {
@@ -194,16 +194,16 @@ mod tests {
         );
     }
 
-    /// **`LOOM-guard`.** Admission refuses when the lint check fails.
+    /// **`LOOM-guard`.** Admission errors when the lint check fails.
     #[test]
-    fn looms_guard_admit_refuses_when_lint_fails() {
+    fn looms_guard_admit_errors_when_lint_fails() {
         let candidate = testing_candidate("cand-3", true, true, false);
 
         let result = walk(&CI_TABLE, &candidate, "admit", &());
 
         let reason = match result {
-            WalkResult::Refused { reason } => reason,
-            allowed => format!("expected refusal, got {allowed:?}"),
+            WalkResult::Error { reason } => reason,
+            allowed => format!("expected error, got {allowed:?}"),
         };
         assert!(reason.contains("lint"));
     }
@@ -225,14 +225,14 @@ mod tests {
         );
     }
 
-    /// **`LOOM-walk`.** The catch-all row refuses a move with no concrete row.
+    /// **`LOOM-walk`.** The catch-all row errors a move with no concrete row.
     #[test]
-    fn looms_walk_unknown_move_is_refused() {
+    fn looms_walk_unknown_move_is_error() {
         let candidate = Candidate::new("cand-5");
 
         let result = walk(&CI_TABLE, &candidate, "admit", &());
 
-        assert!(matches!(result, WalkResult::Refused { .. }));
+        assert!(matches!(result, WalkResult::Error { .. }));
     }
 
     /// **`LOOM-walk`.** `decide_ci` starts a queued candidate with `test`.

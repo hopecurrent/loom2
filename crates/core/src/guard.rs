@@ -3,7 +3,7 @@
 use crate::types::Guard;
 
 /// **`LOOM-guard-all`.** Passes only when every guard passes.
-/// Short-circuits on the first refusal.
+/// Short-circuits on the first error.
 ///
 /// Stub — panics. A worker will implement this.
 pub fn all<R: 'static, P: 'static>(guards: Vec<Guard<R, P>>) -> Guard<R, P> {
@@ -31,7 +31,7 @@ pub fn any<R: 'static, P: 'static>(guards: Vec<Guard<R, P>>) -> Guard<R, P> {
     })
 }
 
-/// **`LOOM-guard-not`.** Inverts a guard: pass becomes refuse, refuse becomes pass.
+/// **`LOOM-guard-not`.** Inverts a guard: pass becomes error, error becomes pass.
 ///
 /// Stub — panics. A worker will implement this.
 pub fn not<R: 'static, P: 'static>(guard: Guard<R, P>) -> Guard<R, P> {
@@ -51,15 +51,15 @@ mod tests {
         None
     }
 
-    fn refuse<R, P>(_r: &R, _p: &P) -> Option<String> {
-        Some("refused".to_string())
+    fn error<R, P>(_r: &R, _p: &P) -> Option<String> {
+        Some("error".to_string())
     }
 
-    fn refuse_a<R, P>(_r: &R, _p: &P) -> Option<String> {
+    fn error_a<R, P>(_r: &R, _p: &P) -> Option<String> {
         Some("a".to_string())
     }
 
-    fn refuse_b<R, P>(_r: &R, _p: &P) -> Option<String> {
+    fn error_b<R, P>(_r: &R, _p: &P) -> Option<String> {
         Some("b".to_string())
     }
 
@@ -67,16 +67,16 @@ mod tests {
         Box::new(pass)
     }
 
-    fn g_refuse<R: 'static, P: 'static>() -> Guard<R, P> {
-        Box::new(refuse)
+    fn g_error<R: 'static, P: 'static>() -> Guard<R, P> {
+        Box::new(error)
     }
 
-    fn g_refuse_a<R: 'static, P: 'static>() -> Guard<R, P> {
-        Box::new(refuse_a)
+    fn g_error_a<R: 'static, P: 'static>() -> Guard<R, P> {
+        Box::new(error_a)
     }
 
-    fn g_refuse_b<R: 'static, P: 'static>() -> Guard<R, P> {
-        Box::new(refuse_b)
+    fn g_error_b<R: 'static, P: 'static>() -> Guard<R, P> {
+        Box::new(error_b)
     }
 
     // A simple record for test parameter types.
@@ -99,17 +99,17 @@ mod tests {
     }
 
     #[test]
-    fn looms_guard_all_refuses_on_first_failure() {
-        let g = all(vec![g_refuse_a(), g_refuse_b()]);
+    fn looms_guard_all_errors_on_first_failure() {
+        let g = all(vec![g_error_a(), g_error_b()]);
         let r = TestRecord { state: "x".into() };
         assert_eq!(g(&r, &()), Some("a".to_string()));
     }
 
     #[test]
-    fn looms_guard_all_refuses_when_one_fails() {
-        let g = all(vec![g_pass(), g_refuse(), g_pass()]);
+    fn looms_guard_all_errors_when_one_fails() {
+        let g = all(vec![g_pass(), g_error(), g_pass()]);
         let r = TestRecord { state: "x".into() };
-        assert_eq!(g(&r, &()), Some("refused".to_string()));
+        assert_eq!(g(&r, &()), Some("error".to_string()));
     }
 
     #[test]
@@ -126,27 +126,27 @@ mod tests {
 
     #[test]
     fn looms_guard_any_passes_when_one_passes() {
-        let g = any(vec![g_refuse(), g_pass(), g_refuse()]);
+        let g = any(vec![g_error(), g_pass(), g_error()]);
         let r = TestRecord { state: "x".into() };
         assert_eq!(g(&r, &()), None);
     }
 
     #[test]
     fn looms_guard_any_short_circuits_on_first_pass() {
-        let g = any(vec![g_pass(), g_refuse_a()]);
+        let g = any(vec![g_pass(), g_error_a()]);
         let r = TestRecord { state: "x".into() };
         assert_eq!(g(&r, &()), None);
     }
 
     #[test]
-    fn looms_guard_any_refuses_when_all_refuse() {
-        let g = any(vec![g_refuse_a(), g_refuse_b()]);
+    fn looms_guard_any_errors_when_all_error() {
+        let g = any(vec![g_error_a(), g_error_b()]);
         let r = TestRecord { state: "x".into() };
         assert!(g(&r, &()).is_some());
     }
 
     #[test]
-    fn looms_guard_any_empty_refuses() {
+    fn looms_guard_any_empty_errors() {
         let g: Vec<Guard<TestRecord>> = vec![];
         let g = any(g);
         let r = TestRecord { state: "x".into() };
@@ -158,15 +158,15 @@ mod tests {
     // -----------------------------------------------------------------------
 
     #[test]
-    fn looms_guard_not_inverts_pass_to_refuse() {
+    fn looms_guard_not_inverts_pass_to_error() {
         let g = not(g_pass());
         let r = TestRecord { state: "x".into() };
         assert!(g(&r, &()).is_some());
     }
 
     #[test]
-    fn looms_guard_not_inverts_refuse_to_pass() {
-        let g = not(g_refuse());
+    fn looms_guard_not_inverts_error_to_pass() {
+        let g = not(g_error());
         let r = TestRecord { state: "x".into() };
         assert_eq!(g(&r, &()), None);
     }
