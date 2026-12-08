@@ -47,7 +47,6 @@ const DEV_ENVELOPES: &[Transition<EnvelopeView>] = &[
         guard: None,
         to: Some("accepted"),
         effects: &[],
-        trigger: None,
     },
     Transition {
         from: "*",
@@ -55,7 +54,6 @@ const DEV_ENVELOPES: &[Transition<EnvelopeView>] = &[
         guard: None,
         to: None,
         effects: &[],
-        trigger: None,
     },
 ];
 
@@ -67,7 +65,6 @@ const CI_ENVELOPES: &[Transition<EnvelopeView>] = &[
         guard: None,
         to: Some("accepted"),
         effects: &[],
-        trigger: None,
     },
     Transition {
         from: "*",
@@ -75,7 +72,6 @@ const CI_ENVELOPES: &[Transition<EnvelopeView>] = &[
         guard: None,
         to: None,
         effects: &[],
-        trigger: None,
     },
 ];
 

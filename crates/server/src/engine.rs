@@ -478,7 +478,6 @@ mod tests {
             guard: None,
             to: Some("leased"),
             effects: &["stamp_fence", "notify_worker", "emit_envelope"],
-            trigger: None,
         }]
     }
 
@@ -511,7 +510,6 @@ mod tests {
             guard: Some(Box::new(always_pass)),
             to: Some("leased"),
             effects: &["stamp_fence"],
-            trigger: None,
         }]
     }
 
@@ -597,7 +595,6 @@ mod tests {
             guard: None,
             to: Some("leased"),
             effects: &["stamp_fence", "notify_worker", "emit_envelope"],
-            trigger: None,
         }];
         let mut records = RecordSet::new();
         let upstreams = vec![FakeUpstream::holding(vec![envelope("w1", 10, "queued")])];
@@ -964,7 +961,6 @@ mod tests {
                 guard: None,
                 to: Some("leased"),
                 effects: &["notify_worker"],
-                trigger: None,
             },
             Transition {
                 from: "leased",
@@ -972,7 +968,6 @@ mod tests {
                 guard: None,
                 to: Some("running"),
                 effects: &["stamp_fence"],
-                trigger: None,
             },
         ];
         let mut records = RecordSet::new();

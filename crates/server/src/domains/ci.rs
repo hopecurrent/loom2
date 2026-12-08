@@ -11,7 +11,7 @@
 
 use std::sync::LazyLock;
 
-use loom_core::{Stateful, Transition, Trigger};
+use loom_core::{Stateful, Transition};
 use serde::{Deserialize, Serialize};
 
 /// A dev-loom candidate offered to CI for admission.
@@ -72,16 +72,6 @@ pub fn ci_gate_guard(candidate: &Candidate, _params: &(), _now: u64) -> Option<S
     None
 }
 
-/// Every check on the candidate passed.
-pub fn checks_green(candidate: &Candidate, _now: u64) -> bool {
-    candidate.checks_green()
-}
-
-/// At least one check on the candidate did not pass.
-pub fn checks_red(candidate: &Candidate, now: u64) -> bool {
-    !checks_green(candidate, now)
-}
-
 /// **`LOOM-walk`.** The CI loom's DFA table. Concrete rows come first and the
 /// catch-all row is last, so an unknown move is an error.
 pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
@@ -92,7 +82,6 @@ pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
             guard: None,
             to: Some("testing"),
             effects: &["write_candidate"],
-            trigger: Some(Trigger::Pass),
         },
         Transition {
             from: "testing",
@@ -100,7 +89,6 @@ pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
             guard: Some(Box::new(ci_gate_guard)),
             to: Some("admitted"),
             effects: &["write_candidate"],
-            trigger: Some(Trigger::When(checks_green)),
         },
         Transition {
             from: "testing",
@@ -108,7 +96,6 @@ pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
             guard: None,
             to: Some("rejected"),
             effects: &["write_candidate"],
-            trigger: Some(Trigger::When(checks_red)),
         },
         Transition {
             from: "rejected",
@@ -116,7 +103,6 @@ pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
             guard: None,
             to: Some("queued"),
             effects: &["write_candidate"],
-            trigger: Some(Trigger::Pass),
         },
         Transition {
             from: "*",
@@ -124,7 +110,6 @@ pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
             guard: None,
             to: None,
             effects: &[],
-            trigger: None,
         },
     ]
 });
@@ -269,47 +254,5 @@ mod tests {
         let events = decide_ci(std::slice::from_ref(&candidate), 0);
 
         assert_eq!(events, vec!["cand-7:reject".to_string()]);
-    }
-
-    fn fired(candidate: &Candidate, now: u64) -> Vec<String> {
-        CI_TABLE
-            .iter()
-            .filter(|row| row.from == candidate.state)
-            .filter(|row| {
-                row.trigger
-                    .as_ref()
-                    .is_some_and(|trigger| trigger.holds(candidate, now))
-            })
-            .map(|row| format!("{}:{}", candidate.id, row.event))
-            .collect()
-    }
-
-    /// **`LOOM-loop`.** In every state, with the checks green and not, the
-    /// rows whose trigger holds are the moves the strategy names.
-    #[test]
-    fn looms_loop_ci_triggers_name_the_moves_the_strategy_names() {
-        for state in ["queued", "testing", "admitted", "rejected"] {
-            for green in [true, false] {
-                let mut candidate = Candidate::new("cand-t");
-                candidate.state = state.to_string();
-                candidate.merge_ok = green;
-                candidate.type_ok = true;
-                candidate.lint_ok = true;
-
-                assert_eq!(
-                    fired(&candidate, 0),
-                    decide_ci(std::slice::from_ref(&candidate), 0),
-                    "state {state}, green {green}"
-                );
-            }
-        }
-    }
-
-    /// **`LOOM-loop`.** Every row but the catch-all says what fires it.
-    #[test]
-    fn looms_loop_ci_rows_say_what_fires_them() {
-        for row in CI_TABLE.iter() {
-            assert_eq!(row.trigger.is_some(), row.to.is_some(), "row {}", row.event);
-        }
     }
 }

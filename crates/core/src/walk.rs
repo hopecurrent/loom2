@@ -111,7 +111,6 @@ mod tests {
                 guard: None,
                 to: Some("leased"),
                 effects: &[],
-                trigger: None,
             },
             Transition {
                 from: "queued",
@@ -119,7 +118,6 @@ mod tests {
                 guard: Some(error()),
                 to: Some("lost"),
                 effects: &[],
-                trigger: None,
             },
         ];
 
@@ -149,7 +147,6 @@ mod tests {
                 guard: None,
                 to: Some("leased"),
                 effects: &[],
-                trigger: None,
             },
             Transition {
                 from: "*",
@@ -157,7 +154,6 @@ mod tests {
                 guard: None,
                 to: None, // catch-all error
                 effects: &[],
-                trigger: None,
             },
         ];
 
@@ -179,7 +175,6 @@ mod tests {
             guard: None,
             to: Some("leased"),
             effects: &[],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -205,7 +200,6 @@ mod tests {
             guard: Some(pass()),
             to: Some("admitted"),
             effects: &[],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -232,7 +226,6 @@ mod tests {
             guard: Some(error()),
             to: Some("admitted"),
             effects: &[],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -258,7 +251,6 @@ mod tests {
             guard: None,
             to: Some("leased"),
             effects: &[],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -284,7 +276,6 @@ mod tests {
             guard: None,
             to: Some("leased"),
             effects: &["stamp_fence", "notify_worker"],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -315,7 +306,6 @@ mod tests {
             guard: None,
             to: Some("lost"),
             effects: &[],
-            trigger: None,
         }];
 
         let record = TestRecord {
@@ -342,7 +332,6 @@ mod tests {
             guard: None,
             to: Some("processing"),
             effects: &[],
-            trigger: None,
         }];
 
         let record = TestRecord {

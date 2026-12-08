@@ -13,7 +13,7 @@
 
 use std::sync::LazyLock;
 
-use loom_core::{Expr, Op, Stateful, Transition, Trigger};
+use loom_core::{Expr, Guard, Op, Stateful, Transition};
 use serde::{Deserialize, Serialize};
 
 /// A task with red tests that the dev loom moves toward a candidate.
@@ -135,29 +135,11 @@ pub fn lease_expired_expr() -> Expr {
     Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"))
 }
 
-/// The lease still stands, as an expression: `now` has not passed the
-/// `fence`.
-pub fn lease_live_expr() -> Expr {
-    Expr::negate(lease_expired_expr())
-}
-
-static LEASE_EXPIRED: LazyLock<Expr> = LazyLock::new(lease_expired_expr);
-static LEASE_LIVE: LazyLock<Expr> = LazyLock::new(lease_live_expr);
-
-/// The lease has run out: `now` is past the work item's fence.
-///
-/// A condition is a plain function, so this one evaluates
-/// [`lease_expired_expr`].
-pub fn lease_expired(item: &WorkItem, now: u64) -> bool {
-    LEASE_EXPIRED.holds(item, now)
-}
-
-/// The lease still stands: `now` has not passed the work item's fence.
-///
-/// A condition is a plain function, so this one evaluates
-/// [`lease_live_expr`].
-pub fn lease_live(item: &WorkItem, now: u64) -> bool {
-    LEASE_LIVE.holds(item, now)
+/// **`LOOM-guard`.** The lease has run out, as a guard: it passes when the
+/// time it is handed is past the work item's fence, and errors while the
+/// lease still stands. It is [`lease_expired_expr`], nothing more.
+pub fn lease_expired() -> Guard<WorkItem> {
+    lease_expired_expr().into_guard()
 }
 
 /// **`LOOM-walk`.** The dev loom's DFA table. Concrete rows come first and
@@ -170,7 +152,6 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("leased"),
             effects: &["write_item"],
-            trigger: Some(Trigger::Pass),
         },
         Transition {
             from: "leased",
@@ -178,7 +159,6 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("running"),
             effects: &["write_item"],
-            trigger: Some(Trigger::When(lease_live)),
         },
         Transition {
             from: "running",
@@ -186,7 +166,6 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: Some(finish_expr().into_guard()),
             to: Some("candidate"),
             effects: &["write_item"],
-            trigger: Some(Trigger::Record("work-result")),
         },
         Transition {
             from: "candidate",
@@ -194,7 +173,6 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("done"),
             effects: &["write_item"],
-            trigger: Some(Trigger::Record("admission")),
         },
         Transition {
             from: "candidate",
@@ -202,7 +180,6 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("queued"),
             effects: &["write_item"],
-            trigger: Some(Trigger::Record("rejection")),
         },
         Transition {
             from: "leased",
@@ -210,7 +187,6 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("lost"),
             effects: &["write_item"],
-            trigger: Some(Trigger::When(lease_expired)),
         },
         Transition {
             from: "running",
@@ -218,7 +194,6 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("lost"),
             effects: &["write_item"],
-            trigger: Some(Trigger::When(lease_expired)),
         },
         Transition {
             from: "lost",
@@ -226,7 +201,6 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("queued"),
             effects: &["write_item"],
-            trigger: Some(Trigger::Pass),
         },
         Transition {
             from: "*",
@@ -234,7 +208,6 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: None,
             effects: &[],
-            trigger: None,
         },
     ]
 });
@@ -532,75 +505,23 @@ mod tests {
         );
     }
 
-    /// **`LOOM-loop`.** The lease conditions, written as expressions, hold
-    /// exactly when `now` has and has not passed the fence.
+    /// **`LOOM-guard`.** The lease guard passes exactly when the time it is
+    /// handed is past the fence.
     #[test]
-    fn looms_loop_lease_conditions_follow_the_fence() {
+    fn looms_guard_lease_expired_follows_the_fence() {
+        let guard = lease_expired();
+
         for fence in [0, 100, u64::MAX] {
             for now in [0, 99, 100, 101, u64::MAX] {
                 let mut item = WorkItem::new("work-l", "fix", vec![], vec![]);
                 item.fence = fence;
 
-                assert_eq!(lease_expired(&item, now), now > fence, "{now} > {fence}");
-                assert_eq!(lease_live(&item, now), now <= fence, "{now} <= {fence}");
-            }
-        }
-    }
-
-    fn fired(item: &WorkItem, now: u64) -> Vec<String> {
-        DEV_TABLE
-            .iter()
-            .filter(|row| row.from == item.state)
-            .filter(|row| {
-                row.trigger
-                    .as_ref()
-                    .is_some_and(|trigger| trigger.holds(item, now))
-            })
-            .map(|row| format!("{}:{}", item.id, row.event))
-            .collect()
-    }
-
-    /// **`LOOM-loop`.** In every state, before and after the lease runs out,
-    /// the rows whose trigger holds are the moves the strategy names.
-    #[test]
-    fn looms_loop_dev_triggers_name_the_moves_the_strategy_names() {
-        for state in ["queued", "leased", "running", "candidate", "done", "lost"] {
-            for now in [50, 100, 101] {
-                let mut item = WorkItem::new("work-t", "fix", vec![], vec![]);
-                item.state = state.to_string();
-                item.fence = 100;
-
                 assert_eq!(
-                    fired(&item, now),
-                    decide_dev(std::slice::from_ref(&item), now),
-                    "state {state} at {now}"
+                    guard(&item, &(), now).is_none(),
+                    now > fence,
+                    "{now} > {fence}"
                 );
             }
-        }
-    }
-
-    /// **`LOOM-loop`.** `finish`, `accept` and `reject` are fired by a record
-    /// arriving, and every row but the catch-all says what fires it.
-    #[test]
-    fn looms_loop_dev_rows_say_what_fires_them() {
-        let by_record: Vec<(&str, &str)> = DEV_TABLE
-            .iter()
-            .filter_map(|row| {
-                let record_type = row.trigger.as_ref()?.record_type()?;
-                Some((row.event, record_type))
-            })
-            .collect();
-
-        assert_eq!(
-            by_record,
-            vec![
-                ("finish", "work-result"),
-                ("accept", "admission"),
-                ("reject", "rejection"),
-            ]
-        );
-        for row in DEV_TABLE.iter() {
-            assert_eq!(row.trigger.is_some(), row.to.is_some(), "row {}", row.event);
         }
     }
 
@@ -611,8 +532,9 @@ mod tests {
         let mut item = running_item("work-late", &[], &[]);
         item.fence = 100;
 
-        assert_eq!(fired(&item, 100), Vec::<String>::new());
-        assert_eq!(fired(&item, 101), vec!["work-late:timeout".to_string()]);
+        let moves = |item: &WorkItem, now| decide_dev(std::slice::from_ref(item), now);
+        assert_eq!(moves(&item, 100), Vec::<String>::new());
+        assert_eq!(moves(&item, 101), vec!["work-late:timeout".to_string()]);
 
         let lost = walk(&DEV_TABLE, &item, "timeout", &(), 0);
         assert_eq!(
@@ -624,6 +546,6 @@ mod tests {
         );
 
         item.state = "lost".to_string();
-        assert_eq!(fired(&item, 101), vec!["work-late:reclaim".to_string()]);
+        assert_eq!(moves(&item, 101), vec!["work-late:reclaim".to_string()]);
     }
 }

@@ -53,7 +53,6 @@ fn gate_table() -> &'static [Transition<EnvelopeView, ()>] {
             })),
             to: Some("stored"),
             effects: &[],
-            trigger: None,
         }]
         .into_boxed_slice(),
     )
