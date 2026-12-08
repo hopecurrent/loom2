@@ -7,8 +7,10 @@
 
 pub mod construct;
 pub mod domains;
+pub mod effects;
 pub mod engine;
 pub mod failure;
 pub mod http;
+pub mod upstream;
 pub mod weave;
 pub mod wiring;
