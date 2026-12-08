@@ -272,7 +272,7 @@ sits on 16.6.
 | [16.6](../design/work/16.6-step.md) | the engine is one call, `step(arrivals, now)`, answering what was produced and the next wake time; no input or output inside, and a pure function for one record underneath ([decision 0013](../design/decisions/0013-a-host-calls-step.md)) | S | done | 16.3, 13.2 |
 | [16.7](../design/work/16.7-binary-host.md) | the binary calls `step` on a POST, on an upstream poll and on a timer set from `step`'s answer; the fixed tick and `--tick-ms` go | S | done | 16.6 |
 
-## 17. An arrival is a record (three items)
+## 17. An arrival is a record (four items)
 
 [Decision 0014](../design/decisions/0014-an-arrival-is-a-record.md). Ends when
 no record is ever copied onto another and a reply is an input.
@@ -282,6 +282,7 @@ no record is ever copied onto another and a reply is an input.
 | 17.1 | **decided:** an arrival is a record, and may be the input to the one it names. [Decision 0014](../design/decisions/0014-an-arrival-is-a-record.md) | L | done | — |
 | [17.2](../design/work/17.2-input.md) | an arrival is held as its own record and steps the one it names with itself as the input; a condition can ask what arrived; merging and the list of arrivals go; dev, ci and runner are rewritten | M | — | 16.6 |
 | [17.3](../design/work/17.3-host-binds-entry-states.md) | the definition names its entry states and the host document binds each source and type to one; no default; an unbound record is refused | S | — | 17.2 |
+| [17.4](../design/work/17.4-poke.md) | a host tells each listed downstream that it has something new, and the downstream polls then; the regular poll becomes a slow fallback. A lost poke repairs itself | S | — | 17.3 |
 
 ## Dependency graph
 
