@@ -1,7 +1,8 @@
 //! **`LOOM-guard`.** Expressions: the blocks a guard or a condition is built
-//! from, evaluated against a record read as JSON and the time now.
+//! from, evaluated against a record read as JSON, the time now and the time
+//! the record entered its state.
 
-use loom_core::{Expr, Guard, Op};
+use loom_core::{Expr, Guard, Op, Times};
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 
@@ -316,12 +317,15 @@ fn looms_guard_expr_becomes_a_guard() {
         Expr::subset(Expr::field("red"), Expr::field("green"), "still red").into_guard();
 
     assert_eq!(
-        guard(&record(), &(), 0),
+        guard(&record(), &(), Times::at(0)),
         Some("still red: signup".to_string())
     );
-    assert_eq!(guard(&json!({"red": [], "green": []}), &(), 0), None);
     assert_eq!(
-        guard(&json!({}), &(), 0),
+        guard(&json!({"red": [], "green": []}), &(), Times::at(0)),
+        None
+    );
+    assert_eq!(
+        guard(&json!({}), &(), Times::at(0)),
         Some("the record has no field `green`".to_string())
     );
 }
@@ -335,10 +339,10 @@ fn looms_guard_expr_guard_is_handed_the_time() {
     let leased = json!({"fence": 100});
 
     assert_eq!(
-        expired(&leased, &(), 100),
+        expired(&leased, &(), Times::at(100)),
         Some("expected now > `fence`, got 100 and 100".to_string())
     );
-    assert_eq!(expired(&leased, &(), 101), None);
+    assert_eq!(expired(&leased, &(), Times::at(101)), None);
 }
 
 /// **`LOOM-guard`.** A record that has no JSON form is an error.
@@ -346,7 +350,7 @@ fn looms_guard_expr_guard_is_handed_the_time() {
 fn looms_guard_expr_guard_needs_json() {
     let unreadable: Guard<Unreadable> = Expr::literal(true).into_guard();
     assert_eq!(
-        unreadable(&Unreadable, &(), 0),
+        unreadable(&Unreadable, &(), Times::at(0)),
         Some("the record cannot be read as JSON: no JSON form".to_string())
     );
 }
@@ -374,10 +378,66 @@ fn looms_guard_expr_round_trips_through_json() -> Result<(), serde_json::Error> 
             Expr::negate(Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"))),
             Expr::literal(false),
         ]),
+        waited(60_000),
     ]);
 
     let parsed: Expr = serde_json::from_str(&serde_json::to_string(&expr)?)?;
 
     assert_eq!(parsed, expr);
     Ok(())
+}
+
+/// How long a record has been in its state, compared to `limit`.
+fn waited(limit: u64) -> Expr {
+    Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(limit))
+}
+
+/// **`LOOM-guard`.** The time since a record entered its state is the time
+/// now less the time of entry it is handed: a condition on it does not hold
+/// before the duration has passed and holds from then on. It is counted
+/// from the entry handed in, whatever the record itself says.
+#[test]
+fn looms_guard_expr_since_entered_before_and_after_a_duration() {
+    let entered_at = 5_000;
+    let at = |now: u64| Times::at(now).entered(entered_at);
+
+    assert_eq!(
+        waited(60).check(&record(), at(5_059)),
+        Some("expected the time in this state >= 60, got 59 and 60".to_string())
+    );
+    assert_eq!(waited(60).check(&record(), at(5_060)), None);
+    assert_eq!(waited(60).check(&record(), at(u64::MAX)), None);
+
+    assert!(!waited(60).holds(&json!({}), at(5_059)));
+    assert!(waited(60).holds(&json!({}), at(5_060)));
+    assert!(waited(60).holds(&json!({"entered_at": 0}), at(5_060)));
+    assert!(!waited(60).holds(&json!({"entered_at": 0}), at(5_059)));
+}
+
+/// **`LOOM-guard`.** A bare time is a record that has only just entered its
+/// state, and so is one said to have entered after now: no time has passed
+/// for either.
+#[test]
+fn looms_guard_expr_since_entered_is_nothing_for_a_record_just_entered() {
+    assert_eq!(waited(0).check(&record(), 7_000), None);
+    assert!(!waited(1).holds(&record(), 7_000));
+    assert!(!waited(1).holds(&record(), Times::at(7_000).entered(9_000)));
+    assert_eq!(Times::from(7_000), Times::at(7_000));
+    assert_eq!(Times::at(7_000).entered(6_000).in_state(), 1_000);
+}
+
+/// **`LOOM-guard`.** The time in a state is a value, not a condition: used
+/// as one it is an error that names it. A guard built from it is handed the
+/// times a guard is handed.
+#[test]
+fn looms_guard_expr_since_entered_is_a_value_inside_a_guard() {
+    assert_eq!(
+        Expr::SinceEntered.check(&record(), Times::at(30).entered(10)),
+        Some("the time in this state is 20, not true or false".to_string())
+    );
+
+    let timed_out: Guard<Value> = waited(60).into_guard();
+    let at = Times::at(1_000);
+    assert!(timed_out(&json!({}), &(), at.entered(941)).is_some());
+    assert_eq!(timed_out(&json!({}), &(), at.entered(940)), None);
 }

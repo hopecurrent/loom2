@@ -10,7 +10,7 @@
 
 use std::error::Error;
 
-use loom_core::{Envelope, LoomManifest, Transition};
+use loom_core::{Envelope, LoomManifest, Times, Transition};
 use loom_server::{
     domains::dev::WorkItem,
     http::{self, EnvelopeView, RECORDS_PATH},
@@ -48,9 +48,9 @@ fn gate_table() -> &'static [Transition<EnvelopeView, ()>] {
         vec![Transition {
             from: "*".to_string(),
             event: "*".to_string(),
-            guard: Some(Box::new(|_view: &EnvelopeView, _params: &(), _now: u64| {
-                Some(GATE_MESSAGE.to_string())
-            })),
+            guard: Some(Box::new(
+                |_view: &EnvelopeView, _params: &(), _at: Times| Some(GATE_MESSAGE.to_string()),
+            )),
             to: Some("stored".to_string()),
             effects: Vec::new(),
         }]

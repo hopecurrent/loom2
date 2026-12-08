@@ -2,14 +2,15 @@
 //!
 //! Decision 0003: a guard is a tree of blocks the engine ships, so a loom's
 //! definition is data. An expression reads the record as JSON, so it needs no
-//! Rust type for the record, and it reads no clock but the `now` it is handed.
+//! Rust type for the record, and it reads no clock: the time now and the time
+//! the record entered its state are handed to it, as [`Times`].
 
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 
 use serde_json::{Number, Value};
 
-use crate::types::Guard;
+use crate::types::{Guard, Times};
 
 /// How a [`Expr::Compare`] compares its two sides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,10 +42,12 @@ impl Op {
     }
 }
 
-/// **`LOOM-guard`.** An expression over a record and the time now.
+/// **`LOOM-guard`.** An expression over a record, the time now and the time
+/// the record entered its state.
 ///
-/// Three blocks give a value: [`Expr::Field`], [`Expr::Literal`] and
-/// [`Expr::Now`]. The rest answer pass or an error message, as a guard does.
+/// Four blocks give a value: [`Expr::Field`], [`Expr::Literal`],
+/// [`Expr::Now`] and [`Expr::SinceEntered`]. The rest answer pass or an error
+/// message, as a guard does.
 /// Evaluation is pure and never panics: a missing field or a value of the
 /// wrong type is an error message.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -55,6 +58,10 @@ pub enum Expr {
     Literal(Value),
     /// The time now, in Unix milliseconds.
     Now,
+    /// How long the record has been in the state it is in, in milliseconds:
+    /// the time now less the time it entered. The time of entry is not a
+    /// field of the record; whoever holds the record hands it in.
+    SinceEntered,
     /// Passes when `left` compares to `right` as `op` says. `Eq` and `Ne`
     /// take any two values; the ordering operators take two numbers or two
     /// strings.
@@ -147,43 +154,49 @@ impl Expr {
         Self::Not(Box::new(inner))
     }
 
-    /// **`LOOM-guard`.** Evaluate against a record read as JSON and the time
-    /// `now`. `None` is pass; `Some(message)` is the error.
-    pub fn check(&self, record: &Value, now: u64) -> Option<String> {
-        flatten(self.verdict(record, now))
+    /// **`LOOM-guard`.** Evaluate against a record read as JSON and the times
+    /// `at`: the time now and the time the record entered its state. A bare
+    /// time in Unix milliseconds is a record that has only just entered.
+    /// `None` is pass; `Some(message)` is the error.
+    pub fn check(&self, record: &Value, at: impl Into<Times>) -> Option<String> {
+        flatten(self.verdict(record, at.into()))
     }
 
-    /// Whether the expression passes for `record` at `now`: the answer a
-    /// condition gives. An expression that cannot be evaluated does not hold.
-    pub fn holds<R: Serialize>(&self, record: &R, now: u64) -> bool {
+    /// Whether the expression passes for `record` at the times `at`: the
+    /// answer a condition gives. An expression that cannot be evaluated does
+    /// not hold.
+    pub fn holds<R: Serialize>(&self, record: &R, at: impl Into<Times>) -> bool {
         match serde_json::to_value(record) {
-            Ok(json) => matches!(self.verdict(&json, now), Ok(None)),
+            Ok(json) => matches!(self.verdict(&json, at.into()), Ok(None)),
             Err(_) => false,
         }
     }
 
     /// **`LOOM-guard`.** This expression as the guard of a transition whose
-    /// record is `R`. The guard is handed the time now, so [`Expr::Now`]
-    /// inside one is that time.
+    /// record is `R`. The guard is handed the times, so [`Expr::Now`] inside
+    /// one is that time now and [`Expr::SinceEntered`] is counted from that
+    /// time of entry.
     pub fn into_guard<R: Serialize + 'static, P: 'static>(self) -> Guard<R, P> {
         Box::new(
-            move |record: &R, _params: &P, now: u64| match serde_json::to_value(record) {
-                Ok(json) => self.check(&json, now),
+            move |record: &R, _params: &P, at: Times| match serde_json::to_value(record) {
+                Ok(json) => self.check(&json, at),
                 Err(error) => Some(format!("the record cannot be read as JSON: {error}")),
             },
         )
     }
 
-    fn verdict(&self, record: &Value, now: u64) -> Verdict {
+    fn verdict(&self, record: &Value, at: Times) -> Verdict {
         match self {
-            Self::Field(_) | Self::Literal(_) | Self::Now => match self.value(record, now)? {
-                Value::Bool(true) => Ok(None),
-                Value::Bool(false) => Ok(Some(format!("{} is false", self.describe()))),
-                other => Err(format!("{} is {other}, not true or false", self.describe())),
-            },
+            Self::Field(_) | Self::Literal(_) | Self::Now | Self::SinceEntered => {
+                match self.value(record, at)? {
+                    Value::Bool(true) => Ok(None),
+                    Value::Bool(false) => Ok(Some(format!("{} is false", self.describe()))),
+                    other => Err(format!("{} is {other}, not true or false", self.describe())),
+                }
+            }
             Self::Compare { op, left, right } => {
-                let left_value = left.value(record, now)?;
-                let right_value = right.value(record, now)?;
+                let left_value = left.value(record, at)?;
+                let right_value = right.value(record, at)?;
                 if compare(*op, &left_value, &right_value)? {
                     return Ok(None);
                 }
@@ -199,9 +212,9 @@ impl Expr {
                 of,
                 message,
             } => {
-                let of_value = of.value(record, now)?;
+                let of_value = of.value(record, at)?;
                 let allowed = list(of, &of_value)?;
-                let members_value = members.value(record, now)?;
+                let members_value = members.value(record, at)?;
                 let missing: Vec<String> = list(members, &members_value)?
                     .iter()
                     .filter(|member| !allowed.contains(member))
@@ -214,9 +227,9 @@ impl Expr {
                 prefixes,
                 message,
             } => {
-                let prefixes_value = prefixes.value(record, now)?;
+                let prefixes_value = prefixes.value(record, at)?;
                 let allowed = strings(prefixes, &prefixes_value)?;
-                let members_value = members.value(record, now)?;
+                let members_value = members.value(record, at)?;
                 let outside: Vec<String> = strings(members, &members_value)?
                     .into_iter()
                     .filter(|member| !allowed.iter().any(|prefix| member.starts_with(prefix)))
@@ -226,7 +239,7 @@ impl Expr {
             }
             Self::All(parts) => {
                 for part in parts {
-                    if let Some(message) = part.verdict(record, now)? {
+                    if let Some(message) = part.verdict(record, at)? {
                         return Ok(Some(message));
                     }
                 }
@@ -235,28 +248,29 @@ impl Expr {
             Self::Any(parts) => {
                 let mut last = "no expression passed".to_string();
                 for part in parts {
-                    match part.verdict(record, now)? {
+                    match part.verdict(record, at)? {
                         None => return Ok(None),
                         Some(message) => last = message,
                     }
                 }
                 Ok(Some(last))
             }
-            Self::Not(inner) => match inner.verdict(record, now)? {
+            Self::Not(inner) => match inner.verdict(record, at)? {
                 None => Ok(Some("a condition holds that must not".to_string())),
                 Some(_) => Ok(None),
             },
         }
     }
 
-    fn value(&self, record: &Value, now: u64) -> Result<Value, String> {
+    fn value(&self, record: &Value, at: Times) -> Result<Value, String> {
         match self {
             Self::Field(name) => record
                 .get(name)
                 .cloned()
                 .ok_or_else(|| format!("the record has no field `{name}`")),
             Self::Literal(value) => Ok(value.clone()),
-            Self::Now => Ok(Value::from(now)),
+            Self::Now => Ok(Value::from(at.now)),
+            Self::SinceEntered => Ok(Value::from(at.in_state())),
             _ => Err("a condition was used where a value is needed".to_string()),
         }
     }
@@ -265,6 +279,7 @@ impl Expr {
         match self {
             Self::Field(name) => format!("`{name}`"),
             Self::Literal(value) => value.to_string(),
+            Self::SinceEntered => "the time in this state".to_string(),
             // Only a block that gave a value is ever described, so the
             // remaining arm is the time now.
             _ => "now".to_string(),

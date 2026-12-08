@@ -12,29 +12,29 @@ use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use loom_core::{Envelope, LoomManifest};
-use loom_server::domains::dev::WorkItem;
+use loom_server::domains::dev::{LEASE, WorkItem};
 use loom_server::http::{self, MANIFEST_PATH, RECORDS_PATH};
-use loom_server::weave::{LoomConfig, RunningLoom, start_dev_at};
+use loom_server::weave::{ENTERED_AT, LoomConfig, RunningLoom, start_dev_at};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
 
-/// How long the leases in this file last, in milliseconds.
-const LEASE_MS: u64 = 60_000;
-
-/// A pass every few milliseconds, and a lease no test outlives.
+/// A pass every few milliseconds. No test outlives the dev loom's lease.
 const FAST: LoomConfig = LoomConfig {
     tick: Duration::from_millis(5),
-    lease: Duration::from_millis(LEASE_MS),
 };
 
 /// No pass within the life of a test: the first is an hour after the start.
 const STILL: LoomConfig = LoomConfig {
     tick: Duration::from_secs(3_600),
-    lease: Duration::from_millis(LEASE_MS),
 };
+
+/// How long the dev loom's lease lasts, in milliseconds.
+fn lease_ms() -> Result<u64, Failure> {
+    Ok(u64::try_from(LEASE.as_millis())?)
+}
 
 /// How many times a wait asks before it gives up, [`PAUSE`] apart.
 const TRIES: usize = 1_000;
@@ -103,7 +103,7 @@ fn unix_ms() -> Result<u64, Failure> {
 /// **`LOOM-http-submit`** / **`LOOM-loop`.** `POST /records` on the dev loom
 /// gates, stores and answers while the work item is still `queued`: the
 /// request does not walk it through the table. With no pass yet run, a poll
-/// returns the item as it was posted, unleased, and no candidate.
+/// returns the item as it was posted, no lease, and no candidate.
 #[tokio::test]
 async fn looms_http_submit_answers_while_the_work_item_is_still_queued() -> TestResult {
     let loom = dev(&[], STILL).await?;
@@ -113,7 +113,8 @@ async fn looms_http_submit_answers_while_the_work_item_is_still_queued() -> Test
 
     assert_eq!(answer.status().as_u16(), 201);
     let item = the_work_item(&client, loom.base_url()).await?;
-    assert_eq!((item.state.as_str(), item.fence), ("queued", 0));
+    assert_eq!(item.state, "queued");
+    assert!(poll(&client, loom.base_url(), "lease").await?.is_empty());
     assert!(
         poll(&client, loom.base_url(), "candidate")
             .await?
@@ -126,7 +127,8 @@ async fn looms_http_submit_answers_while_the_work_item_is_still_queued() -> Test
 /// **`LOOM-loop`** / **`LOOM-effects`.** After the dev loom's passes have
 /// run, a posted work item has moved by the one row open from each state it
 /// was in, and by nothing else: `queued`, `leased`, `running`, never out of
-/// that order, with the lease the claim stamped.
+/// that order, with a lease written that ends a lease length after the
+/// claim.
 ///
 /// The item stops at `running`, and that is expected: until a runner sends
 /// a `work-result` about it, no pass takes it further while its lease
@@ -158,10 +160,13 @@ async fn looms_loop_dev_passes_take_a_posted_work_item_to_running_and_no_further
     assert_eq!(ORDER[reached], "running");
 
     let item = the_work_item(&client, loom.base_url()).await?;
+    let leases = poll(&client, loom.base_url(), "lease").await?;
+    assert_eq!(leases.len(), 1, "{leases:?}");
+    let expiry = leases[0].record.get("lease_expiry").and_then(Value::as_u64);
+    let expiry = expiry.ok_or("the lease has no expiry")?;
     assert!(
-        (before + LEASE_MS..=after + LEASE_MS).contains(&item.fence),
-        "fence {} not a lease after a claim between {before} and {after}",
-        item.fence
+        (before + lease_ms()?..=after + lease_ms()?).contains(&expiry),
+        "expiry {expiry} not a lease after a claim between {before} and {after}"
     );
 
     // Several more passes leave it where it is.
@@ -276,12 +281,13 @@ async fn looms_weave_cycle_dev_loom_moves_records_while_its_upstream_is_down() -
 
 /// **`LOOM-effects`** / **`LOOM-http-poll`.** A work item the dev loom has
 /// claimed is leased out over HTTP: a poll for `lease` returns one envelope,
-/// whose `dependsOn` names the work item and whose expiry is the item's
-/// `fence`.
+/// whose `dependsOn` names the work item and whose expiry is a lease length
+/// after the claim.
 #[tokio::test]
 async fn looms_effects_claimed_work_item_is_polled_as_one_lease() -> TestResult {
     let loom = dev(&[], FAST).await?;
     let client = reqwest::Client::new();
+    let before = unix_ms()?;
     let answer = post(&client, loom.base_url(), &work_item("wi-leased", "queued")?).await?;
     assert_eq!(answer.status().as_u16(), 201);
 
@@ -298,7 +304,13 @@ async fn looms_effects_claimed_work_item_is_polled_as_one_lease() -> TestResult 
     assert_eq!(leases[0].id, "wi-leased::lease");
     assert_eq!(leases[0].depends_on, ["wi-leased"]);
     assert_eq!(leases[0].produced_by, loom.manifest().id);
-    let item = the_work_item(&client, loom.base_url()).await?;
+    let after = unix_ms()?;
+    let expiry = leases[0].record.get("lease_expiry").and_then(Value::as_u64);
+    let expiry = expiry.ok_or("the lease has no expiry")?;
+    assert!(
+        (before + lease_ms()?..=after + lease_ms()?).contains(&expiry),
+        "expiry {expiry} not a lease after a claim between {before} and {after}"
+    );
     assert_eq!(
         leases[0].record,
         json!({
@@ -308,7 +320,7 @@ async fn looms_effects_claimed_work_item_is_polled_as_one_lease() -> TestResult 
             "brief_path": null,
             "allowed_paths": ["src/"],
             "red_tests": [],
-            "lease_expiry": item.fence,
+            "lease_expiry": expiry,
         })
     );
 
@@ -453,5 +465,65 @@ async fn looms_loop_shutdown_stops_the_tick_and_the_server() -> TestResult {
     drop(loom);
     assert!(stops_answering(&client, &base).await);
 
+    Ok(())
+}
+
+/// When the one work item the loom at `base` holds entered its state, as
+/// the loom serves it.
+async fn served_entry(client: &reqwest::Client, base: &str) -> Result<(String, u64), Failure> {
+    let held = poll(client, base, "work-item").await?;
+    assert_eq!(held.len(), 1, "{held:?}");
+    let state = held[0].record.get("state").and_then(Value::as_str);
+    let entered_at = held[0].record.get(ENTERED_AT).and_then(Value::as_u64);
+    Ok((
+        state.ok_or("the served record has no state")?.to_string(),
+        entered_at.ok_or("the served record does not say when it entered its state")?,
+    ))
+}
+
+/// **`LOOM-loop`** / **`LOOM-http-poll`.** A held record is served with the
+/// time it entered the state it is in, so a person can see how long it has
+/// waited. A record no pass has touched entered when it was posted, and
+/// polling it again does not change that; once passes have moved it, the
+/// time is that of the pass that last did, and then it stands.
+#[tokio::test]
+async fn looms_loop_served_record_says_when_it_entered_its_state() -> TestResult {
+    let client = reqwest::Client::new();
+
+    let still = dev(&[], STILL).await?;
+    let before = unix_ms()?;
+    post(&client, still.base_url(), &work_item("wi-seen", "queued")?).await?;
+    let after = unix_ms()?;
+    let (state, posted_at) = served_entry(&client, still.base_url()).await?;
+    assert_eq!(state, "queued");
+    assert!((before..=after).contains(&posted_at), "{posted_at}");
+    assert_eq!(
+        served_entry(&client, still.base_url()).await?,
+        (state, posted_at)
+    );
+
+    let moving = dev(&[], FAST).await?;
+    post(&client, moving.base_url(), &work_item("wi-seen", "queued")?).await?;
+    let mut entry = served_entry(&client, moving.base_url()).await?;
+    let queued_at = entry.1;
+    for _ in 0..TRIES {
+        if entry.0 == "running" {
+            break;
+        }
+        tokio::time::sleep(PAUSE).await;
+        entry = served_entry(&client, moving.base_url()).await?;
+    }
+    let (state, running_since) = entry;
+    assert_eq!(state, "running");
+    assert!(running_since >= queued_at, "{running_since} < {queued_at}");
+
+    // More passes, in which it stays: the time of entry does too.
+    for _ in 0..5 {
+        tokio::time::sleep(PAUSE).await;
+        assert_eq!(
+            served_entry(&client, moving.base_url()).await?,
+            ("running".to_string(), running_since)
+        );
+    }
     Ok(())
 }

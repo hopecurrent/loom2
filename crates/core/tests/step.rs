@@ -2,7 +2,7 @@
 //! without anything naming an event. The rows out of one state are a ladder,
 //! and the order in which states are written decides nothing.
 
-use loom_core::{Guard, Stateful, Step, Transition, not, step};
+use loom_core::{Guard, Stateful, Step, Times, Transition, not, step};
 
 /// A record with a state and one number a guard can read.
 struct Lease {
@@ -29,8 +29,8 @@ fn lease(state: &str, fence: u64) -> Lease {
 
 /// Passes when the time handed in is past the fence.
 fn expired() -> Guard<Lease> {
-    Box::new(|lease: &Lease, _params: &(), now: u64| {
-        (now <= lease.fence).then(|| "the lease still stands".to_string())
+    Box::new(|lease: &Lease, _params: &(), at: Times| {
+        (at.now <= lease.fence).then(|| "the lease still stands".to_string())
     })
 }
 
@@ -194,4 +194,26 @@ fn looms_loop_step_passes_over_a_row_with_no_target() {
         step(&table, &lease("queued", 0), &(), 0),
         moved("claim", "leased")
     );
+}
+
+/// **`LOOM-loop`** / **`LOOM-guard`.** `step()` hands a guard the time the
+/// record entered its state beside the time now: a way out that waits a
+/// hundred milliseconds is shut at ninety-nine and open at a hundred, counted
+/// from the entry it is told and not from any field of the record. A bare
+/// time is a record that has only just entered, so nothing has elapsed.
+#[test]
+fn looms_loop_step_hands_the_guard_the_time_of_entry() {
+    let waited: Guard<Lease> = Box::new(|_lease: &Lease, _params: &(), at: Times| {
+        (at.in_state() < 100).then(|| "not yet".to_string())
+    });
+    let table = vec![row("parked", "timeout", Some(waited), Some("lost"))];
+    let parked = lease("parked", 0);
+    let entered = |now: u64| Times::at(now).entered(1_000);
+
+    assert_eq!(step(&table, &parked, &(), entered(1_099)), Step::Stays);
+    assert!(matches!(
+        step(&table, &parked, &(), entered(1_100)),
+        Step::Moved { new_state, .. } if new_state == "lost"
+    ));
+    assert_eq!(step(&table, &parked, &(), 5_000), Step::Stays);
 }
