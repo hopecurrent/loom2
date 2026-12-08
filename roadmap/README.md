@@ -1,10 +1,9 @@
 # Loom roadmap
 
-Three plans, each with boxes. A box is ticked only when the commit is on `main`
-and `./check` has run. **The plan wins** over any brief written from it.
+One plan: **`loom.md`**. The other three (`a-working-loom.md`,
+`construction-and-errors.md`, `coverage.md`) are retired — their boxes are here
+now, cut to XS and ordered. The design briefs in `design/work/` are the detail a
+worker reads; the plan is what says which one runs next.
 
-| file | what it is |
-|---|---|
-| `a-working-loom.md` | the product path: gates nothing → gates what it is given, and remembers. Start here |
-| `construction-and-errors.md` | the error work: construction validation, four kinds of failure, the wires, looms as crates |
-| `coverage.md` | every file tested, and the gate that keeps it true per commit |
+A box is ticked only when the commit is on `main` and `./check` has run. **The
+plan wins** over any brief written from it.
