@@ -146,6 +146,86 @@ impl FailurePolicy for DefaultPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::{EffectError, UpstreamError};
+
+    /// **`LOOM-failure-kinds`.** A malformed envelope is input: the caller can
+    /// send something else.
+    #[test]
+    fn input_error_shape_is_input() {
+        let error = InputError::Shape {
+            field: "id".to_string(),
+        };
+        assert_eq!(error.kind(), FailureKind::Input);
+    }
+
+    /// **`LOOM-failure-kinds`.** A gate's refusal is input: the caller can send
+    /// something else.
+    #[test]
+    fn input_error_gate_is_input() {
+        let error = InputError::Gate {
+            message: "not ready".to_string(),
+        };
+        assert_eq!(error.kind(), FailureKind::Input);
+    }
+
+    /// **`LOOM-failure-kinds`.** An unreachable or slow upstream is upstream:
+    /// the cursor has not moved, so the next pass tries again.
+    #[test]
+    fn upstream_error_is_upstream() {
+        let unreachable = UpstreamError::Unreachable {
+            endpoint: "http://upstream.test".to_string(),
+            cause: "connection refused".to_string(),
+        };
+        let timeout = UpstreamError::Timeout {
+            endpoint: "http://upstream.test".to_string(),
+        };
+        assert_eq!(unreachable.kind(), FailureKind::Upstream);
+        assert_eq!(timeout.kind(), FailureKind::Upstream);
+    }
+
+    /// **`LOOM-failure-kinds`.** A poisoned store is local: the pass aborts and
+    /// the transition is not committed.
+    #[test]
+    fn store_error_is_local() {
+        assert_eq!(StoreError::Poisoned.kind(), FailureKind::Local);
+    }
+
+    /// **`LOOM-failure-kinds`.** A failed effect is local: it did not happen,
+    /// so the record must not be committed as though it had.
+    #[test]
+    fn effect_error_is_local() {
+        let error = EffectError::Failed {
+            effect: "comment".to_string(),
+            record: "r-1".to_string(),
+            cause: "adapter refused".to_string(),
+        };
+        assert_eq!(error.kind(), FailureKind::Local);
+    }
+
+    /// **`LOOM-failure-kinds`.** Every kind reaches exactly one arm. The match
+    /// has no wildcard, so a fifth kind fails to compile until it is given an
+    /// arm; a duplicated arm is an unreachable pattern.
+    #[test]
+    fn every_failure_kind_reaches_exactly_one_arm() {
+        fn arm(kind: FailureKind) -> &'static str {
+            match kind {
+                FailureKind::Input => "input",
+                FailureKind::Upstream => "upstream",
+                FailureKind::Local => "local",
+                FailureKind::Construction => "construction",
+            }
+        }
+
+        let mut arms = vec![
+            arm(FailureKind::Input),
+            arm(FailureKind::Upstream),
+            arm(FailureKind::Local),
+            arm(FailureKind::Construction),
+        ];
+        arms.sort_unstable();
+        arms.dedup();
+        assert_eq!(arms.len(), 4, "each kind reaches one arm: {arms:?}");
+    }
 
     /// **`LOOM-failure-kinds`.** A failed gate is the caller's to answer.
     #[test]

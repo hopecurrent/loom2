@@ -59,10 +59,23 @@ Looms find each other by declaring what they consume and what they produce.
 The graph emerges from those declarations. No orchestrator. No pipeline
 config.
 
+## When a loom fails
+
+Four things can fail, and each is answered differently. **Input** goes back
+to the caller: the record is not accepted, and the response carries the
+gate's own message. An **upstream** is retried: the cursor stays where it
+was, so nothing is skipped and nothing is invented. A **local** failure
+(the store, an effect) aborts the pass, and the transition is not
+committed. A **construction** failure stops the process: a loom either
+starts valid, or does not start.
+
+Nothing fails quietly. There is no fifth answer that means "nothing
+happened".
+
 ## Quick start
 
 ```bash
-cargo test --workspace       # 62 tests, all passing
+cargo test --workspace       # 91 tests, all passing
 cargo clippy --workspace --all-targets -- -D warnings
 cargo run --bin loom -- --port 3000   # /.well-known/loom.json
 ```
