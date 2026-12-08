@@ -10,3 +10,4 @@ Append-only. A decision that changes gets a new file that supersedes the old one
 | [0004](0004-what-does-the-work-is-another-loom.md) | What does the work is another loom: record triggers, private upstreams, the runner as an inner loom | 2026-12-08 |
 | [0005](0005-a-weave-may-have-a-cycle.md) | A weave may have a cycle: looms may consume each other's records | 2026-12-08 |
 | [0006](0006-guards-move-records.md) | Guards move records and an arriving record is placed in a state: no trigger. Supersedes parts of 0003 and 0004 | 2026-12-08 |
+| [0007](0007-order-does-not-decide.md) | The order of rows does not decide which edge is taken; a condition reads as `when`, `unless` or `otherwise` | 2026-12-08 |
