@@ -36,6 +36,16 @@ pub struct Candidate {
     pub type_ok: bool,
     /// Whether the lint check passed.
     pub lint_ok: bool,
+    /// The repository the candidate's commit is in, when its sender says.
+    #[serde(default)]
+    pub repository: Option<String>,
+    /// The branch the candidate's commit is at the head of, when its sender
+    /// says.
+    #[serde(default)]
+    pub branch: Option<String>,
+    /// The commit offered, when its sender says.
+    #[serde(default)]
+    pub head: Option<String>,
 }
 
 impl Stateful for Candidate {
@@ -57,6 +67,9 @@ impl Candidate {
             merge_ok: false,
             type_ok: false,
             lint_ok: false,
+            repository: None,
+            branch: None,
+            head: None,
         }
     }
 

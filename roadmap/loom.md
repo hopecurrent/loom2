@@ -137,8 +137,8 @@ crates).
 | # | item | size | state | blocks |
 |---|---|---|---|---|
 | [8.1](../design/work/8.1-file-store.md) | `FileStore` — a `Records` impl that appends one envelope per line, replays on open. Behind `crates/server/src/store.rs` | XS | done | 4.3 |
-| [8.2](../design/work/8.2-data-dir-flag.md) | `--data-dir` flag in `main.rs`. `FileStore` opens there; default is an in-memory store so the quick start still works with no flag | XS | — | 8.1, 1.2 |
-| [8.3](../design/work/8.3-test-restart.md) | integration test: start, post three, kill, start, poll → the three are there | XS | — | 8.2 |
+| [8.2](../design/work/8.2-data-dir-flag.md) | `--data-dir` flag in `main.rs`. `FileStore` opens there; default is an in-memory store so the quick start still works with no flag | XS | done | 8.1, 1.2 |
+| [8.3](../design/work/8.3-test-restart.md) | integration test: start, post three, kill, start, poll → the three are there | XS | done | 8.2 |
 
 ## 9. Re-verify (W4, three items)
 
@@ -187,7 +187,7 @@ The seam doc names these gaps; the plan had no boxes for them. Until 12.7 and
 | [12.6](../design/work/12.6-envelope-effects.md) | an `EffectAdapter` that writes envelopes: `write_item` and `write_candidate` are named by the tables and implemented by nothing | S | done | 4.1 |
 | [12.7](../design/work/12.7-dev-loom-runs-passes.md) | the dev loom moves records in loop passes. `POST /records` gates and stores; a tick runs `run_once`; `drive_dev` goes | S | done | 14.10, 12.6 |
 | [12.8](../design/work/12.8-ci-loom-runs-passes.md) | the ci loom likewise, polling through `HttpUpstream`; `drive_ci` and `poll_upstream` go | S | done | 14.4, 12.4, 12.6 |
-| [12.9](../design/work/12.9-records-behind-the-store.md) | a loom keeps its records in the store it is given, so `FileStore` makes a running loom durable | S | — | 8.1, 12.7, 12.8 |
+| [12.9](../design/work/12.9-records-behind-the-store.md) | a loom keeps its records in the store it is given, so `FileStore` makes a running loom durable | S | done | 8.1, 12.7, 12.8 |
 
 **12.1 and 12.4 are independent** of each other and of §5. 12.6 needs only 4.1.
 12.7 and 12.8 touch the same file and must not race.
@@ -248,8 +248,8 @@ naming a commit, first from one machine (15.9), then with that machine off
 | [15.6](../design/work/15.6-running-times-out.md) | `running --timeout--> lost`: a worker that dies mid-run no longer strands its work item | XXS | done | 14.2 |
 | [15.7](../design/work/15.7-produce-on-entering-a-state.md) | `produces(type).on_entering(state)`; the dev loom produces a `lease` on entering `leased`. `WorkItem` gains repository, base, brief path | XS | done | 12.6, 14.5 |
 | [15.8](../design/work/15.8-code-loom-definition.md) | the code loom: entry states `returned` for the runner, `admitted` and `rejected` for the ci loom | XS | — | 15.3, 15.7 |
-| [15.9](../design/work/15.9-local-runner.md) | the first runner is the queue on one machine: it polls for a `lease` and posts a `work-result` | S | — | 15.8 |
-| [15.10](../design/work/15.10-runner-loom-definition.md) | the runner as a private loom: consumes `lease`, produces `work-result`; effects named, not implemented | XS | — | 14.5, 15.5 |
+| [15.9](../design/work/15.9-local-runner.md) | the first runner is the queue on one machine: it polls for a `lease` and posts a `work-result` | S | done | 15.8 |
+| [15.10](../design/work/15.10-runner-loom-definition.md) | the runner as a private loom: consumes `lease`, produces `work-result`; effects named, not implemented | XS | done | 14.5, 15.5 |
 | [15.11](../design/work/15.11-runner-on-cloudflare.md) | the runner's effects in a Cloudflare sandbox. Cut again before work | M | — | 15.10, 13.8 |
 | [15.12](../design/work/15.12-ci-checks-from-a-result.md) | the ci loom's checks arrive as a `check-result` that places the candidate in `checked`; no hardcoded `true` | S | — | 12.8, 15.3 |
 

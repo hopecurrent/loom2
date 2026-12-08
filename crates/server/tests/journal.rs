@@ -105,6 +105,12 @@ fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult 
     let mut before = dev(file.path())?;
     let arrived = before.step(&[Arrival::handed(work_item("wi-1"))], T)?;
     assert_eq!(arrived.answers, [Answer::Accepted]);
+    assert_eq!(stands(&before, "wi-1"), Some(("leased".to_string(), T)));
+    drop(before);
+
+    // Stopped with the item leased: it is leased when the loom is back.
+    let mut before = dev(file.path())?;
+    assert_eq!(stands(&before, "wi-1"), Some(("leased".to_string(), T)));
     let started = before.step(&[], T + 1)?;
     assert_eq!(
         stands(&before, "wi-1"),

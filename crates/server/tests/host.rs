@@ -14,6 +14,7 @@ use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use loom_core::{Envelope, LoomManifest};
+use loom_server::command::Commands;
 use loom_server::domains::dev::{LEASE, WorkItem};
 use loom_server::domains::start_at;
 use loom_server::http::{self, MANIFEST_PATH, RECORDS_PATH};
@@ -28,12 +29,14 @@ type TestResult = Result<(), Failure>;
 /// loom's lease.
 const FAST: HostConfig = HostConfig {
     poll: Duration::from_millis(5),
+    commands: Commands::none(),
 };
 
 /// No poll within the life of a test: the first is an hour after the start.
 /// Nothing else waits for it.
 const STILL: HostConfig = HostConfig {
     poll: Duration::from_secs(3_600),
+    commands: Commands::none(),
 };
 
 /// How long the dev loom's lease lasts, in milliseconds.
