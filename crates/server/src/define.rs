@@ -6,20 +6,18 @@
 //! taken. The order in which the states are written means nothing.
 //!
 //! ```
-//! use loom_core::{Expr, Op};
 //! use loom_server::construct::Loom;
-//!
-//! let lease_has_run_out = || Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"));
+//! use loom_server::define::minutes;
 //!
 //! let definition = Loom::define("code")
 //!     .enters_at("queued")
 //!     .state("queued")
 //!         .go("leased")
 //!     .state("leased")
-//!         .when(lease_has_run_out()).go("lost")
+//!         .after(minutes(1)).go("lost")
 //!         .otherwise().go("running")
 //!     .state("running")
-//!         .when(lease_has_run_out()).go("lost").named("timeout")
+//!         .after(minutes(1)).go("lost").named("timeout")
 //!     .enters("runner", "returned")
 //!     .state("returned")
 //!         .go("candidate")
@@ -34,10 +32,18 @@
 //! way out written after an unconditioned one could never be taken, so it is
 //! a [`ConstructionError`].
 //!
+//! Decision 0011: a timeout is one more way out. `after(d)` is the condition
+//! that the record has been in the state for `d`, counted from the time of
+//! entry the engine keeps for it. It is a rung like any other, tried where
+//! it is written, and no state has to have one: a record in a state with no
+//! timeout waits there until something else moves it.
+//!
 //! [`Definition::parts`] yields what [`Loom::new`] validates, or every reason
 //! the definition cannot be a loom (**`LOOM-construct`**).
 
-use loom_core::{Expr, LoomManifest, Transition};
+use std::time::Duration;
+
+use loom_core::{Expr, LoomManifest, Op, Transition};
 use serde::Serialize;
 
 use crate::construct::{ConstructionError, EntryState, Loom, LoomParts, Produced};
@@ -45,6 +51,18 @@ use crate::engine::RecordSet;
 
 /// The row field that matches every state or every event.
 const ANY: &str = "*";
+
+/// `n` minutes, for [`State::after`]: `.after(minutes(1)).go("lost")`.
+#[must_use]
+pub const fn minutes(n: u64) -> Duration {
+    Duration::from_secs(n.saturating_mul(60))
+}
+
+/// `n` days, for [`State::after`]: `.after(days(7)).go("counting")`.
+#[must_use]
+pub const fn days(n: u64) -> Duration {
+    Duration::from_secs(n.saturating_mul(86_400))
+}
 
 /// The condition of one way out, as it was written.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +73,8 @@ enum Condition {
     When(Expr),
     /// `unless(e)`: open when `e` does not hold.
     Unless(Expr),
+    /// `after(d)`: open once the record has been in the state for `d`.
+    After(Duration),
 }
 
 impl Condition {
@@ -65,6 +85,13 @@ impl Condition {
             Self::Always => None,
             Self::When(expr) => Some(expr.clone()),
             Self::Unless(expr) => Some(Expr::negate(expr.clone())),
+            // A duration too long to count in milliseconds is the longest
+            // one that can be.
+            Self::After(duration) => Some(Expr::compare(
+                Op::Ge,
+                Expr::SinceEntered,
+                Expr::literal(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)),
+            )),
         }
     }
 }
@@ -193,8 +220,9 @@ impl Definition {
     /// The table has one row for each way out, in the order written, then the
     /// catch-all row that answers a named event no row allows. Every
     /// condition is a plain expression by now (**`LOOM-guard`**): `unless` a
-    /// negation, and a way out with no condition, `otherwise` included, a
-    /// row with no guard. An unnamed way out is named `from->to`.
+    /// negation, `after` the time in the state compared to the duration in
+    /// milliseconds, and a way out with no condition, `otherwise` included,
+    /// a row with no guard. An unnamed way out is named `from->to`.
     ///
     /// The manifest is derived: its `name` and `id` are the definition's
     /// name, its `consumes` and `produces` what the definition says. Its
@@ -329,6 +357,19 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.conditioned(Condition::Unless(condition))
     }
 
+    /// **`LOOM-loop`.** The next way out is a timeout: open once the record
+    /// has been in this state for `duration`, and not before.
+    ///
+    /// The time is counted from when the record entered the state, which the
+    /// engine keeps: being placed here or moved here starts it again, and
+    /// staying does not. It is a rung on the ladder like any other, so a way
+    /// out written above it is tried first, and one written below it is
+    /// taken while the time has not yet passed. Whole milliseconds count.
+    #[must_use]
+    pub fn after(self, duration: Duration) -> Conditioned {
+        self.conditioned(Condition::After(duration))
+    }
+
     /// The next way out has no condition: it is the last rung, taken when
     /// no way out written before it in this state is open. It reads as the
     /// `else` of the ladder and is the same as writing no condition at all,
@@ -445,7 +486,7 @@ impl<const WRITTEN: bool> From<State<WRITTEN>> for Definition {
     }
 }
 
-/// A condition waiting for the way out it opens: `when`, `unless` or
+/// A condition waiting for the way out it opens: `when`, `unless`, `after` or
 /// `otherwise` has been written, and [`go`](Conditioned::go) says where to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conditioned {

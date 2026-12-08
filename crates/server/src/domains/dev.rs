@@ -4,6 +4,11 @@
 //! `queued -> leased -> running`, with a recovery path for a dead lease,
 //! before or after the work starts (`-> lost -> queued`).
 //!
+//! The lease is a timeout, and nothing more (decision 0011): a work item
+//! that has been `leased` or `running` for the lease length is `lost`. The
+//! length is this loom's, a parameter of [`definition`]; the engine knows
+//! only when each record entered its state.
+//!
 //! The loom is written once, by state, in [`definition`]: each state, then
 //! each way out of it with its condition. [`DEV_TABLE`] is that definition's
 //! table.
@@ -11,8 +16,8 @@
 //! Nothing names a move: a way out is known by where it leaves and where it
 //! goes, `queued->leased`. Each pass the loop tries the rows of [`DEV_TABLE`]
 //! from a work item's state, in the order written, and takes the first whose
-//! guard passes, so the table alone says what happens: a leased item times
-//! out when its lease has run out and starts otherwise.
+//! guard passes, so the table alone says what happens: a leased item is lost
+//! once it has been leased for the lease length, and starts otherwise.
 //!
 //! Three states are entered from outside, not by a row (`LOOM-entry`): a
 //! work item is placed in `returned` when the runner sends a `work-result`
@@ -26,12 +31,17 @@
 //! and `allowed_paths` the runner does not send stay the loom's.
 
 use std::sync::LazyLock;
+use std::time::Duration;
 
-use loom_core::{Expr, Op, Stateful, Transition};
+use loom_core::{Expr, Stateful, Transition};
 use serde::{Deserialize, Serialize};
 
 use crate::construct::{Loom, LoomParts};
-use crate::define::Definition;
+use crate::define::{Definition, minutes};
+
+/// How long a lease on a work item lasts, unless [`definition`] is told
+/// otherwise.
+pub const LEASE: Duration = minutes(1);
 
 /// A task with red tests that the dev loom moves toward a candidate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,9 +57,6 @@ pub struct WorkItem {
     pub red_tests: Vec<String>,
     /// Path prefixes the work may modify, e.g. `src/`.
     pub allowed_paths: Vec<String>,
-    /// Lease expiry timestamp in Unix milliseconds. Zero when not leased.
-    #[serde(default)]
-    pub fence: u64,
     /// Git branch holding the work, once a worker starts.
     pub branch: Option<String>,
     /// Commit SHA at the head of the work branch.
@@ -87,7 +94,7 @@ impl Stateful for WorkItem {
 }
 
 impl WorkItem {
-    /// Create a queued work item with no lease and no run results yet.
+    /// Create a queued work item with no run results yet.
     pub fn new(
         id: impl Into<String>,
         kind: impl Into<String>,
@@ -100,7 +107,6 @@ impl WorkItem {
             kind: kind.into(),
             red_tests,
             allowed_paths,
-            fence: 0,
             branch: None,
             head: None,
             tested_on: None,
@@ -164,38 +170,34 @@ pub fn finish_expr() -> Expr {
     ])
 }
 
-/// The lease has run out: `now` is past the `fence`.
-pub fn lease_has_run_out() -> Expr {
-    Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"))
-}
-
 /// **`LOOM-construct`.** The dev loom's definition, written by state as its
 /// diagram is drawn.
 ///
-/// A `leased` item is lost when its lease has run out and starts otherwise.
-/// `running` waits: its only way out is the lease running out, until the
-/// runner sends the item back and it is placed in `returned`. `candidate`
-/// and `done` have no way out.
+/// `lease` is how long a lease lasts ([`LEASE`], unless a test wants a short
+/// one). A `leased` item is lost once it has been leased that long and
+/// starts otherwise. `running` waits: its only way out is having run that
+/// long, until the runner sends the item back and it is placed in
+/// `returned`. `candidate` and `done` have no way out and no timeout: an
+/// item is parked there.
 ///
-/// The one effect named is the one that does something to the record:
-/// leaving `queued` stamps the lease. What the loom writes is said by
-/// `produces`, not by a row.
+/// No way out names an effect. What the loom writes is said by `produces`,
+/// not by a row.
 ///
 /// It consumes the work items it is given, the runner's `work-result` about
 /// one, and the ci loom's `admission` or `rejection` of one's candidate. It
 /// produces a `lease` each time a work item is claimed, and a `candidate`
 /// when one passes the finish gate.
 #[rustfmt::skip]
-pub fn definition() -> Definition {
+pub fn definition(lease: Duration) -> Definition {
     Loom::define("dev")
         .enters_at("queued")
         .state("queued")
-            .go("leased").effects(["stamp_lease"])
+            .go("leased")
         .state("leased")
-            .when(lease_has_run_out()).go("lost")
+            .after(lease).go("lost")
             .otherwise().go("running")
         .state("running")
-            .when(lease_has_run_out()).go("lost")
+            .after(lease).go("lost")
         .state("lost")
             .go("queued")
         .state("returned")
@@ -215,14 +217,14 @@ pub fn definition() -> Definition {
         .produces("candidate").on_entering("candidate")
 }
 
-/// **`LOOM-walk`.** The dev loom's DFA table: the rows of [`definition`], in
-/// the order it writes them, then the catch-all row, so a move named to
-/// `walk()` that no row allows is an error.
+/// **`LOOM-walk`.** The dev loom's DFA table: the rows of [`definition`]
+/// with leases of [`LEASE`], in the order it writes them, then the catch-all
+/// row, so a move named to `walk()` that no row allows is an error.
 ///
 /// A definition that could not be built would give no rows; a test builds
 /// this one.
 pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
-    definition()
+    definition(LEASE)
         .parts()
         .map(|parts: LoomParts<WorkItem>| parts.table)
         .unwrap_or_default()
@@ -246,12 +248,22 @@ mod tests {
         item
     }
 
-    /// A work item in `state` whose lease runs out after 1000.
+    /// A work item in `state`.
     fn item_in(id: &str, state: &str) -> WorkItem {
         let mut item = WorkItem::new(id, "fix", vec![], vec!["src/".to_string()]);
         item.state = state.to_string();
-        item.fence = 1_000;
         item
+    }
+
+    /// [`LEASE`] in milliseconds.
+    fn lease_ms() -> u64 {
+        u64::try_from(LEASE.as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// The times for an item that entered its state at 1000 and has been
+    /// there `waited` milliseconds.
+    fn after(waited: u64) -> Times {
+        Times::at(1_000 + waited).entered(1_000)
     }
 
     /// A move by the way out from `from` to `to`, which names no effect.
@@ -274,7 +286,7 @@ mod tests {
             result,
             WalkResult::Allowed {
                 new_state: "leased".to_string(),
-                effects: vec!["stamp_lease".to_string()],
+                effects: Vec::new(),
             }
         );
     }
@@ -346,42 +358,72 @@ mod tests {
     fn looms_loop_dev_queued_is_claimed() {
         assert_eq!(
             step(&DEV_TABLE, &item_in("work-q", "queued"), &(), 0),
-            Step::Moved {
-                event: "queued->leased".to_string(),
-                new_state: "leased".to_string(),
-                effects: vec!["stamp_lease".to_string()],
-            }
+            moved("queued", "leased")
         );
     }
 
     /// **`LOOM-loop`.** A leased item starts while its lease stands, and is
-    /// lost once it has run out: the first open way out is taken.
+    /// lost once it has been leased for the lease length and not a
+    /// millisecond before: the first open way out is taken.
     #[test]
-    fn looms_loop_dev_leased_starts_or_times_out_by_its_lease() {
+    fn looms_loop_dev_leased_starts_or_is_lost_by_how_long_it_has_been_leased() {
         let item = item_in("work-4", "leased");
 
-        assert_eq!(
-            step(&DEV_TABLE, &item, &(), 1_000),
-            moved("leased", "running")
-        );
-        assert_eq!(step(&DEV_TABLE, &item, &(), 1_001), moved("leased", "lost"));
+        for waited in [0, 1, lease_ms() - 1] {
+            assert_eq!(
+                step(&DEV_TABLE, &item, &(), after(waited)),
+                moved("leased", "running"),
+                "after {waited}"
+            );
+        }
+        for waited in [lease_ms(), lease_ms() + 1, u64::MAX - 1_000] {
+            assert_eq!(
+                step(&DEV_TABLE, &item, &(), after(waited)),
+                moved("leased", "lost"),
+                "after {waited}"
+            );
+        }
     }
 
     /// **`LOOM-loop`.** A running item waits while its lease stands and is
-    /// lost once it has run out; a lost item is reclaimed into the queue. A
-    /// worker that dies mid-run strands nothing.
+    /// lost once it has run for the lease length; a lost item is reclaimed
+    /// into the queue. A worker that dies mid-run strands nothing.
     #[test]
-    fn looms_loop_dev_running_past_its_lease_is_lost_then_queued() {
+    fn looms_loop_dev_running_for_the_lease_length_is_lost_then_queued() {
         let mut item = item_in("work-late", "running");
 
-        assert_eq!(step(&DEV_TABLE, &item, &(), 1_000), Step::Stays);
+        assert_eq!(step(&DEV_TABLE, &item, &(), after(0)), Step::Stays);
         assert_eq!(
-            step(&DEV_TABLE, &item, &(), 1_001),
+            step(&DEV_TABLE, &item, &(), after(lease_ms() - 1)),
+            Step::Stays
+        );
+        assert_eq!(
+            step(&DEV_TABLE, &item, &(), after(lease_ms())),
             moved("running", "lost")
         );
 
         item.state = "lost".to_string();
-        assert_eq!(step(&DEV_TABLE, &item, &(), 1_001), moved("lost", "queued"));
+        assert_eq!(
+            step(&DEV_TABLE, &item, &(), after(0)),
+            moved("lost", "queued")
+        );
+    }
+
+    /// **`LOOM-loop`.** The lease is as long as the definition is told: with
+    /// a lease of 20 milliseconds, a running item is lost after 20.
+    #[test]
+    fn looms_loop_dev_lease_is_as_long_as_the_definition_says() {
+        let table = definition(Duration::from_millis(20))
+            .parts()
+            .map(|parts: LoomParts<WorkItem>| parts.table)
+            .unwrap_or_default();
+        let item = item_in("work-short", "running");
+
+        assert_eq!(step(&table, &item, &(), after(19)), Step::Stays);
+        assert_eq!(
+            step(&table, &item, &(), after(20)),
+            moved("running", "lost")
+        );
     }
 
     /// **`LOOM-loop`.** The states a work item is placed in from outside
@@ -399,14 +441,19 @@ mod tests {
         );
     }
 
-    /// **`LOOM-loop`.** `candidate` and `done` have no way out, before or
-    /// after the lease has run out.
+    /// **`LOOM-loop`.** `candidate` and `done` have no way out and no
+    /// timeout: an item is parked there however long it has been.
     #[test]
     fn looms_loop_dev_candidate_and_done_have_no_way_out() {
         for state in ["candidate", "done"] {
-            for now in [0, u64::MAX] {
+            for now in [0, lease_ms(), u64::MAX] {
                 assert_eq!(
-                    step(&DEV_TABLE, &item_in("work-end", state), &(), now),
+                    step(
+                        &DEV_TABLE,
+                        &item_in("work-end", state),
+                        &(),
+                        Times::at(now).entered(0)
+                    ),
                     Step::Stays,
                     "state {state} at {now}"
                 );
@@ -500,23 +547,5 @@ mod tests {
                 Some("changed files outside allowed paths: src/login.rs".to_string()),
             ]
         );
-    }
-
-    /// **`LOOM-guard`.** The lease condition follows the fence: it holds
-    /// exactly when the time it is handed is past it.
-    #[test]
-    fn looms_guard_lease_has_run_out_follows_the_fence() {
-        for fence in [0, 100, u64::MAX] {
-            for now in [0, 99, 100, 101, u64::MAX] {
-                let mut item = WorkItem::new("work-l", "fix", vec![], vec![]);
-                item.fence = fence;
-
-                assert_eq!(
-                    lease_has_run_out().holds(&item, now),
-                    now > fence,
-                    "{now} > {fence}"
-                );
-            }
-        }
     }
 }

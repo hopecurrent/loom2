@@ -14,15 +14,17 @@ use loom_core::{Envelope, Stateful, WalkResult};
 use loom_server::construct::{EntryState, LoomParts};
 use loom_server::domains::ci::Candidate;
 use loom_server::domains::dev::{self, WorkItem};
-use loom_server::effects::DevEffects;
+use loom_server::effects::EnvelopeWriter;
 use loom_server::engine::{Defined, Placement, RecordSet, Upstream, UpstreamError, run_once};
 use loom_server::failure::{DefaultPolicy, FailureKind};
 use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// How long the leases in this file last, in milliseconds.
-const LEASE_MS: u64 = 60_000;
+/// The dev loom's writer. Every time in this file is well inside a lease.
+fn dev_writer() -> EnvelopeWriter<WorkItem> {
+    EnvelopeWriter::dev("dev::entry-test", dev::LEASE)
+}
 
 /// An upstream that hands over a fixed batch, under a name or under none.
 struct Sends {
@@ -66,7 +68,7 @@ fn envelope(
 
 /// The dev definition's parts.
 fn dev_parts() -> Result<LoomParts<WorkItem>, String> {
-    dev::definition()
+    dev::definition(dev::LEASE)
         .parts()
         .map_err(|errors| format!("{errors:?}"))
 }
@@ -81,7 +83,6 @@ fn holding(state: &str) -> RecordSet<WorkItem> {
         vec!["src/".to_string()],
     );
     item.state = state.to_string();
-    item.fence = u64::MAX;
     let mut records = RecordSet::new();
     records.insert("wi-1".to_string(), item, 0);
     records
@@ -125,7 +126,7 @@ async fn pass(
     parts: &LoomParts<WorkItem>,
     records: &mut RecordSet<WorkItem>,
     upstreams: &[Sends],
-    effects: &mut DevEffects,
+    effects: &mut EnvelopeWriter<WorkItem>,
     now: u64,
 ) -> Vec<WalkResult> {
     run_once(
@@ -185,7 +186,7 @@ async fn looms_entry_one_more_pass_makes_the_returned_work_item_a_candidate() ->
     let result = work_result(2_000);
     let placement = records.placement(&parts.defined(), None, &result)?;
     records.place(&result, placement, 0);
-    let mut effects = DevEffects::new("dev::entry-test", LEASE_MS);
+    let mut effects = dev_writer();
 
     let results = pass(&parts, &mut records, &[], &mut effects, 3_000).await;
 
@@ -210,7 +211,7 @@ async fn looms_entry_one_more_pass_makes_the_returned_work_item_a_candidate() ->
 async fn looms_entry_same_envelope_twice_places_once_and_moves_once() -> TestResult {
     let parts = dev_parts()?;
     let mut records = holding("running");
-    let mut effects = DevEffects::new("dev::entry-test", LEASE_MS);
+    let mut effects = dev_writer();
     let runner = [Sends {
         name: Some("runner"),
         envelopes: vec![work_result(2_000), work_result(2_000)],
@@ -282,7 +283,7 @@ fn looms_entry_record_sent_with_no_state_is_placed() -> TestResult {
     let placement = records.placement(&parts.defined(), None, &arriving)?;
 
     assert!(
-        matches!(&placement, Placement::New(item) if item.state == "queued" && item.fence == 0),
+        matches!(&placement, Placement::New(item) if item.state == "queued"),
         "{placement:?}"
     );
     Ok(())
@@ -350,7 +351,7 @@ async fn looms_entry_admission_about_a_candidate_places_the_work_item_in_admitte
     if let Some(item) = records.get_mut("wi-1") {
         item.green_tests = vec!["login".to_string()];
     }
-    let mut effects = DevEffects::new("dev::entry-test", LEASE_MS);
+    let mut effects = dev_writer();
     // The pass that writes `wi-1::candidate`.
     pass(&parts, &mut records, &[], &mut effects, 3_000).await;
     assert_eq!(state_of(&records), Some("candidate"));
@@ -396,7 +397,7 @@ async fn looms_entry_rejection_about_a_candidate_sends_the_work_item_back_to_the
     if let Some(item) = records.get_mut("wi-1") {
         item.green_tests = vec!["login".to_string()];
     }
-    let mut effects = DevEffects::new("dev::entry-test", LEASE_MS);
+    let mut effects = dev_writer();
     pass(&parts, &mut records, &[], &mut effects, 3_000).await;
 
     let rejection = ci_answer("rejection", 4_000)?;
@@ -483,7 +484,7 @@ async fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
         name: None,
         envelopes: vec![not_an_object, not_a_work_item, spoils_the_held, good],
     }];
-    let mut effects = DevEffects::new("dev::entry-test", LEASE_MS);
+    let mut effects = dev_writer();
     pass(&parts, &mut records, &inbox, &mut effects, 2_000).await;
 
     assert_eq!(records.len(), 2);

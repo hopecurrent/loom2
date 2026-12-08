@@ -52,7 +52,7 @@ use crate::{
         ci::{self, Candidate},
         dev::{self, WorkItem},
     },
-    effects::{DevEffects, EnvelopeWriter},
+    effects::EnvelopeWriter,
     engine::{EffectAdapter, Placement, RecordSet, Upstream, UpstreamError, run_once},
     failure::{DefaultPolicy, StoreError},
     http::{self, EnvelopeView, Records, SubmitError, unix_ms},
@@ -62,27 +62,18 @@ use crate::{
 /// How often a loom runs a pass unless it is told otherwise.
 pub const DEFAULT_TICK: Duration = Duration::from_secs(1);
 
-/// How long a dev loom's lease lasts unless it is told otherwise.
-pub const DEFAULT_LEASE: Duration = Duration::from_secs(60);
-
 /// What a running loom is told when it starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoomConfig {
     /// How long the loom waits between two passes of the loop. The first
     /// pass runs one tick after the loom starts.
     pub tick: Duration,
-    /// How long the lease stamped on a claimed work item lasts. Only the dev
-    /// loom leases.
-    pub lease: Duration,
 }
 
 impl Default for LoomConfig {
-    /// A pass every [`DEFAULT_TICK`], and leases of [`DEFAULT_LEASE`].
+    /// A pass every [`DEFAULT_TICK`].
     fn default() -> Self {
-        Self {
-            tick: DEFAULT_TICK,
-            lease: DEFAULT_LEASE,
-        }
+        Self { tick: DEFAULT_TICK }
     }
 }
 
@@ -126,7 +117,7 @@ fn gate_of<R: Serialize + 'static>(definition: Definition) -> Vec<Transition<Env
 
 /// The gate a dev loom walks on every submitted envelope.
 static DEV_ENVELOPES: LazyLock<Vec<Transition<EnvelopeView>>> =
-    LazyLock::new(|| gate_of::<WorkItem>(dev::definition()));
+    LazyLock::new(|| gate_of::<WorkItem>(dev::definition(dev::LEASE)));
 
 /// The gate a ci loom walks on every submitted envelope.
 static CI_ENVELOPES: LazyLock<Vec<Transition<EnvelopeView>>> =
@@ -171,7 +162,8 @@ impl RunningLoom {
 /// It consumes `work-item` envelopes, and produces a `lease` envelope for
 /// each claim and a `candidate` envelope for work that passes its gate. A
 /// submitted work item is placed in `queued` and moved through the table of
-/// [`dev::definition`] by the loom's passes.
+/// [`dev::definition`] by the loom's passes. A lease lasts [`dev::LEASE`]:
+/// how long is the definition's to say, not the host's.
 pub async fn start_dev() -> Result<RunningLoom, std::io::Error> {
     start_dev_at(("127.0.0.1", 0), &[], LoomConfig::default()).await
 }
@@ -208,12 +200,11 @@ pub fn start_dev_on(
     config: LoomConfig,
 ) -> Result<RunningLoom, std::io::Error> {
     let loom = built(
-        dev::definition(),
+        dev::definition(dev::LEASE),
         &listener,
         "tests green, allowed paths only",
     )?;
-    let lease_ms = u64::try_from(config.lease.as_millis()).unwrap_or(u64::MAX);
-    let effects = DevEffects::new(loom.manifest.id.clone(), lease_ms);
+    let effects = EnvelopeWriter::dev(loom.manifest.id.clone(), dev::LEASE);
 
     Ok(start(
         listener,
@@ -330,13 +321,7 @@ trait Writes<R>: EffectAdapter<R, ()> {
     fn take_written(&mut self) -> Vec<Envelope>;
 }
 
-impl Writes<WorkItem> for DevEffects {
-    fn take_written(&mut self) -> Vec<Envelope> {
-        self.take()
-    }
-}
-
-impl Writes<Candidate> for EnvelopeWriter<Candidate> {
+impl<R: Send + Sync> Writes<R> for EnvelopeWriter<R> {
     fn take_written(&mut self) -> Vec<Envelope> {
         self.take()
     }

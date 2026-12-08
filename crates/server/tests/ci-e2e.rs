@@ -29,16 +29,14 @@ const CANDIDATE: &str = "candidate";
 const ADMISSION: &str = "admission";
 const REJECTION: &str = "rejection";
 
-/// A pass every few milliseconds, and a lease no test outlives.
+/// A pass every few milliseconds.
 const FAST: LoomConfig = LoomConfig {
     tick: Duration::from_millis(5),
-    lease: Duration::from_secs(60),
 };
 
 /// No pass within the life of a test: the first is an hour after the start.
 const STILL: LoomConfig = LoomConfig {
     tick: Duration::from_secs(3_600),
-    lease: Duration::from_secs(60),
 };
 
 /// How many times a wait asks before it gives up, [`PAUSE`] apart.

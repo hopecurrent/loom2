@@ -1,19 +1,20 @@
-//! What a loom writes on entering a state, and the one effect a table
-//! names: the lease stamped.
+//! What a loom writes on entering a state.
 //!
 //! **`LOOM-effects`.** The `EnvelopeWriter` tests do what one loop pass does
 //! to an adapter: ask it for the envelope a record produces in the state it
-//! has entered, and take what was written. The `DevEffects` tests run real
-//! passes of `engine::run_once` over the dev definition. The last test
-//! serves a produced envelope from a loom and polls it back over real HTTP.
+//! has entered, and take what was written. The tests of the dev loom run
+//! real passes of `engine::run_once` over the dev definition with the dev
+//! writer, at times the test chooses. The last test serves a produced
+//! envelope from a loom and polls it back over real HTTP.
 
 use std::error::Error;
+use std::time::Duration;
 
 use loom_core::{Envelope, Stateful, Transition, WalkResult};
 use loom_server::construct::LoomParts;
 use loom_server::domains::ci::Candidate;
 use loom_server::domains::dev::{self, WorkItem};
-use loom_server::effects::{DevEffects, EnvelopeWriter, Lease, STAMP_LEASE};
+use loom_server::effects::{EnvelopeWriter, Lease};
 use loom_server::engine::{
     Defined, EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
 };
@@ -30,6 +31,12 @@ const CI: &str = "ci-loom::effects-test";
 
 /// How long the leases in this file last, in milliseconds.
 const LEASE_MS: u64 = 60_000;
+const LEASE: Duration = Duration::from_millis(LEASE_MS);
+
+/// The dev loom's writer, with leases of [`LEASE`].
+fn dev_writer() -> EnvelopeWriter<WorkItem> {
+    EnvelopeWriter::dev(DEV, LEASE)
+}
 
 fn work_item(id: &str) -> WorkItem {
     WorkItem::new(format!("item-{id}"), "fix", Vec::new(), Vec::new())
@@ -57,14 +64,14 @@ where
     adapter.produce(record_type, id, record, &(), now).await
 }
 
-/// The dev definition's parts.
+/// The parts of the dev definition with leases of [`LEASE`].
 fn dev_parts() -> Result<LoomParts<WorkItem>, String> {
-    dev::definition()
+    dev::definition(LEASE)
         .parts()
         .map_err(|errors| format!("{errors:?}"))
 }
 
-fn failing_payload(_item: &WorkItem) -> Result<Value, serde_json::Error> {
+fn failing_payload(_item: &WorkItem, _entered_at: u64) -> Result<Value, serde_json::Error> {
     serde_json::from_str("not json")
 }
 
@@ -77,18 +84,18 @@ impl Upstream<Value> for NoUpstream {
     }
 }
 
-/// A set holding one queued work item with no lease, under the ID `wi-1`.
+/// A set holding one queued work item, under the ID `wi-1`.
 fn one_queued() -> RecordSet<WorkItem> {
     let mut records = RecordSet::new();
     records.insert("wi-1".to_string(), work_item("wi-1"), 0);
     records
 }
 
-/// One real pass over `loom` at `now`, with the dev loom's effects.
-async fn pass(
+/// One real pass over `loom` at `now`, with `effects` as its adapter.
+async fn pass<A: EffectAdapter<WorkItem, ()>>(
     loom: &Defined<'_, WorkItem>,
     records: &mut RecordSet<WorkItem>,
-    effects: &mut DevEffects,
+    effects: &mut A,
     now: u64,
 ) -> Vec<WalkResult> {
     let upstreams: [NoUpstream; 0] = [];
@@ -111,7 +118,7 @@ async fn pass(
 #[tokio::test]
 async fn looms_effects_dev_writer_writes_one_candidate_depending_on_the_work_item() -> TestResult {
     let item = item_in("wi-1", "candidate");
-    let mut writer = EnvelopeWriter::dev(DEV);
+    let mut writer = dev_writer();
 
     let id = write(&mut writer, "candidate", "wi-1", &item, 1_000).await?;
     let produced = writer.take();
@@ -143,7 +150,7 @@ async fn looms_effects_dev_writer_writes_one_candidate_depending_on_the_work_ite
 #[tokio::test]
 async fn looms_effects_what_the_writer_does_not_know_is_an_effect_error() -> TestResult {
     let mut item = work_item("wi-1");
-    let mut writer = EnvelopeWriter::dev(DEV);
+    let mut writer = dev_writer();
 
     let applied = EffectAdapter::<WorkItem, ()>::apply(
         &mut writer,
@@ -190,7 +197,7 @@ async fn looms_effects_what_the_writer_does_not_know_is_an_effect_error() -> Tes
 async fn looms_effects_a_pass_writes_what_the_definition_produces_on_entering() -> TestResult {
     let parts = dev_parts()?;
     let mut records = one_queued();
-    let mut effects = DevEffects::new(DEV, LEASE_MS);
+    let mut effects = dev_writer();
 
     for now in [1_000, 1_001] {
         pass(&parts.defined(), &mut records, &mut effects, now).await;
@@ -267,7 +274,7 @@ async fn looms_effects_ci_writer_writes_an_admission_or_a_rejection() -> TestRes
 /// clock handed in goes back.
 #[tokio::test]
 async fn looms_envelope_produced_at_only_goes_up() -> TestResult {
-    let mut writer = EnvelopeWriter::dev(DEV);
+    let mut writer = dev_writer();
 
     for (id, now) in [("a", 5_000), ("b", 5_000), ("c", 1_000)] {
         write(&mut writer, "candidate", id, &work_item(id), now).await?;
@@ -303,16 +310,15 @@ async fn looms_effects_payload_that_cannot_be_built_is_an_effect_error() -> Test
     Ok(())
 }
 
-/// **`LOOM-effects`.** A work item claimed at time T has its `fence` at T
-/// plus the lease length: `stamp_lease`, the one effect the dev definition
-/// names, sets it on the way out of `queued`, and the length is what the
-/// loom's effects were built with.
+/// **`LOOM-effects`** / **`LOOM-construct`.** Claiming a work item names no
+/// effect and changes nothing in it but its state: the lease is not a field
+/// of the work item. The time it was claimed is the time it entered
+/// `leased`, which the record set keeps.
 #[tokio::test]
-async fn looms_effects_claim_at_t_stamps_the_fence_at_t_plus_the_lease() -> TestResult {
+async fn looms_effects_claim_names_no_effect_and_stamps_nothing_on_the_work_item() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let mut records = one_queued();
-    let mut effects = DevEffects::new(DEV, LEASE_MS);
-
+    let mut effects = dev_writer();
     let parts = dev_parts()?;
 
     let results = pass(&parts.defined(), &mut records, &mut effects, T).await;
@@ -321,12 +327,11 @@ async fn looms_effects_claim_at_t_stamps_the_fence_at_t_plus_the_lease() -> Test
         results,
         [WalkResult::Allowed {
             new_state: "leased".to_string(),
-            effects: vec![STAMP_LEASE.to_string()],
+            effects: Vec::new(),
         }]
     );
-    let item = records.get("wi-1").ok_or("the work item is gone")?;
-    assert_eq!(item.state(), "leased");
-    assert_eq!(item.fence, T + LEASE_MS);
+    assert_eq!(records.get("wi-1"), Some(&item_in("wi-1", "leased")));
+    assert_eq!(records.entered_at("wi-1"), Some(T));
 
     Ok(())
 }
@@ -334,8 +339,8 @@ async fn looms_effects_claim_at_t_stamps_the_fence_at_t_plus_the_lease() -> Test
 /// **`LOOM-effects`.** Claiming a work item writes one `lease` envelope
 /// whose `dependsOn` names the work item. It carries what a runner needs:
 /// the item's ID, repository, base commit, brief path, allowed paths and
-/// red tests, and when the lease runs out, which is the `fence` the claim
-/// stamped.
+/// red tests, and when the lease runs out, which is the time the item
+/// entered `leased` plus the lease length.
 #[tokio::test]
 async fn looms_effects_claim_writes_one_lease_that_depends_on_the_work_item() -> TestResult {
     const T: u64 = 1_700_000_000_000;
@@ -351,7 +356,7 @@ async fn looms_effects_claim_writes_one_lease_that_depends_on_the_work_item() ->
     item.brief_path = Some("design/work/15.7.md".to_string());
     let mut records = RecordSet::new();
     records.insert("wi-1".to_string(), item, 0);
-    let mut effects = DevEffects::new(DEV, LEASE_MS);
+    let mut effects = dev_writer();
 
     pass(&parts.defined(), &mut records, &mut effects, T).await;
 
@@ -380,23 +385,25 @@ async fn looms_effects_claim_writes_one_lease_that_depends_on_the_work_item() ->
     Ok(())
 }
 
-/// **`LOOM-effects`.** A work item whose lease ran out is reclaimed and
-/// claimed again, and the second claim writes a second `lease`: the same
-/// envelope ID, produced later, with a later expiry.
+/// **`LOOM-effects`** / **`LOOM-loop`.** A work item leased for the lease
+/// length is lost, reclaimed and claimed again, and the second claim writes
+/// a second `lease`: the same envelope ID, produced later, with an expiry
+/// counted from the second claim.
 #[tokio::test]
 async fn looms_effects_reclaim_and_claim_again_writes_a_second_lease_that_ends_later() -> TestResult
 {
     const T: u64 = 1_700_000_000_000;
     let parts = dev_parts()?;
     let mut records = one_queued();
-    let mut effects = DevEffects::new(DEV, LEASE_MS);
+    let mut effects = dev_writer();
 
     pass(&parts.defined(), &mut records, &mut effects, T).await;
     let first = effects.take();
     assert_eq!(first.len(), 1);
 
-    // The lease runs out: lost, back in the queue, claimed again.
-    let later = T + LEASE_MS + 1;
+    // No pass runs until the lease has run out: lost, back in the queue,
+    // claimed again.
+    let later = T + LEASE_MS;
     let mut states = Vec::new();
     for now in [later, later + 1, later + 2] {
         pass(&parts.defined(), &mut records, &mut effects, now).await;
@@ -421,9 +428,46 @@ async fn looms_effects_reclaim_and_claim_again_writes_a_second_lease_that_ends_l
     Ok(())
 }
 
+/// An adapter whose `mark` effect writes on the record, and which refuses
+/// every other effect.
+struct Marks;
+
+impl EffectAdapter<WorkItem, ()> for Marks {
+    async fn apply(
+        &mut self,
+        effect: &str,
+        record_id: &str,
+        record: &mut WorkItem,
+        _entering: &str,
+        _params: &(),
+        _now: u64,
+    ) -> Result<(), EffectError> {
+        if effect == "mark" {
+            record.branch = Some("marked".to_string());
+            return Ok(());
+        }
+        Err(EffectError::Failed {
+            effect: effect.to_string(),
+            record: record_id.to_string(),
+            cause: "the adapter refused".to_string(),
+        })
+    }
+
+    async fn produce(
+        &mut self,
+        record_type: &str,
+        record_id: &str,
+        _record: &WorkItem,
+        _params: &(),
+        _now: u64,
+    ) -> Result<String, EffectError> {
+        Ok(format!("{record_id}::{record_type}"))
+    }
+}
+
 /// **`LOOM-effects`.** When the second of a row's two effects fails, the
-/// record is as it was: still `queued`, and with no lease, though the first
-/// effect had stamped one on the copy the pass was working on.
+/// record is as it was: still `queued`, entered when it was, and unmarked,
+/// though the first effect had marked the copy the pass was working on.
 #[tokio::test]
 async fn looms_effects_failed_second_effect_leaves_what_the_first_set_unset() -> TestResult {
     let table = [Transition::<WorkItem> {
@@ -431,16 +475,15 @@ async fn looms_effects_failed_second_effect_leaves_what_the_first_set_unset() ->
         event: "claim".to_string(),
         guard: None,
         to: Some("leased".to_string()),
-        effects: vec![STAMP_LEASE.to_string(), "page_owner".to_string()],
+        effects: vec!["mark".to_string(), "page_owner".to_string()],
     }];
     let mut records = one_queued();
     let before = records.get("wi-1").cloned();
-    let mut effects = DevEffects::new(DEV, LEASE_MS);
 
     let results = pass(
         &Defined::new(&table, "queued"),
         &mut records,
-        &mut effects,
+        &mut Marks,
         5_000,
     )
     .await;
@@ -451,7 +494,29 @@ async fn looms_effects_failed_second_effect_leaves_what_the_first_set_unset() ->
     );
     assert_eq!(records.get("wi-1").cloned(), before);
     let item = records.get("wi-1").ok_or("the work item is gone")?;
-    assert_eq!((item.state(), item.fence), ("queued", 0));
+    assert_eq!((item.state(), item.branch.as_deref()), ("queued", None));
+    assert_eq!(records.entered_at("wi-1"), Some(0));
+
+    // With only the effect that marks, the move is kept and so is the mark.
+    let marking = [Transition::<WorkItem> {
+        from: "queued".to_string(),
+        event: "claim".to_string(),
+        guard: None,
+        to: Some("leased".to_string()),
+        effects: vec!["mark".to_string()],
+    }];
+    pass(
+        &Defined::new(&marking, "queued"),
+        &mut records,
+        &mut Marks,
+        6_000,
+    )
+    .await;
+    let item = records.get("wi-1").ok_or("the work item is gone")?;
+    assert_eq!(
+        (item.state(), item.branch.as_deref()),
+        ("leased", Some("marked"))
+    );
 
     Ok(())
 }
@@ -462,7 +527,7 @@ async fn looms_effects_failed_second_effect_leaves_what_the_first_set_unset() ->
 #[tokio::test]
 async fn looms_envelope_written_candidate_is_polled_over_http() -> TestResult {
     let item = item_in("wi-1", "candidate");
-    let mut writer = EnvelopeWriter::dev(DEV);
+    let mut writer = dev_writer();
     write(&mut writer, "candidate", "wi-1", &item, 1_000).await?;
     let produced = writer.take();
 

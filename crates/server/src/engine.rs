@@ -557,9 +557,9 @@ pub trait EffectAdapter<R, P> {
     /// The loop calls this once per effect, in the order the winning row
     /// declares them (`LOOM-effects`). `record` still carries the state it is
     /// leaving; the loop sets the new one once every effect of the row has
-    /// answered `Ok`. An effect may change the record — stamp a lease on it,
-    /// say — and what it changes is kept only if the transition is. An effect
-    /// that did not happen answers with an [`EffectError`].
+    /// answered `Ok`. An effect may change the record, and what it changes is
+    /// kept only if the transition is. An effect that did not happen answers
+    /// with an [`EffectError`].
     fn apply(
         &mut self,
         effect: &str,
@@ -571,8 +571,9 @@ pub trait EffectAdapter<R, P> {
     ) -> impl Future<Output = Result<(), EffectError>> + Send;
 
     /// Write the envelope of type `record_type` that `record`, held under
-    /// `record_id`, produces at the time `now`, and answer with the ID of
-    /// the envelope written.
+    /// `record_id`, produces at the time `now`, which is when it entered the
+    /// state that produces one, and answer with the ID of the envelope
+    /// written.
     ///
     /// The loop calls this once for each record type the definition produces
     /// on entering the state the record has just entered, after every effect

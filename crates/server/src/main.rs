@@ -41,11 +41,6 @@ struct Cli {
     /// Milliseconds between two passes of the loop.
     #[arg(long = "tick-ms", value_name = "MS", default_value_t = 1000)]
     tick_ms: u64,
-
-    /// Milliseconds a lease on a claimed work item lasts. Only the dev table
-    /// leases.
-    #[arg(long = "lease-ms", value_name = "MS", default_value_t = 60_000)]
-    lease_ms: u64,
 }
 
 /// Parse the CLI, then run the server. Nothing else lives here, so [`run`] is
@@ -91,7 +86,6 @@ async fn run<F: Future>(
     let address = ("0.0.0.0", cli.port);
     let config = LoomConfig {
         tick: Duration::from_millis(cli.tick_ms),
-        lease: Duration::from_millis(cli.lease_ms),
     };
     let loom = match table {
         "dev" => weave::start_dev_at(address, &upstreams, config).await?,
@@ -133,15 +127,13 @@ mod tests {
             name: "test".to_string(),
             table: table.map(str::to_string),
             tick_ms: 5,
-            lease_ms: 60_000,
         }
     }
 
     /// A pass every few milliseconds, so a test does not wait a second for
-    /// one, and a lease no test outlives: what [`cli`] asks for, too.
+    /// one: what [`cli`] asks for, too.
     const FAST: LoomConfig = LoomConfig {
         tick: Duration::from_millis(5),
-        lease: Duration::from_secs(60),
     };
 
     /// An envelope from `produced_by`, about the envelopes in `depends_on`.
