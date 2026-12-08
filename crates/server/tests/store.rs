@@ -21,13 +21,15 @@ use loom_server::{
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// A table that allows every envelope.
-const ALLOW_ALL: &[Transition<EnvelopeView>] = &[Transition {
-    from: "*",
-    event: "*",
-    guard: None,
-    to: Some("stored"),
-    effects: &[],
-}];
+fn allow_all() -> [Transition<EnvelopeView>; 1] {
+    [Transition {
+        from: "*".to_string(),
+        event: "*".to_string(),
+        guard: None,
+        to: Some("stored".to_string()),
+        effects: Vec::new(),
+    }]
+}
 
 /// No IDs: what a poll with nothing to answer comes back as.
 const NONE: [&str; 0] = [];
@@ -102,7 +104,7 @@ fn looms_store_three_submitted_are_polled_after_reopen() -> TestResult {
     {
         let store = FileStore::open(file.path())?;
         for (id, at) in [("wi-1", 1_000), ("wi-2", 2_000), ("wi-3", 3_000)] {
-            store.submit(ALLOW_ALL, envelope(id, "work-item", at))?;
+            store.submit(&allow_all(), envelope(id, "work-item", at))?;
         }
     }
 
@@ -136,12 +138,12 @@ fn looms_store_duplicate_id_after_reopen_is_not_stored_twice() -> TestResult {
     let file = StoreFile::new("duplicate");
     {
         let store = FileStore::open(file.path())?;
-        store.submit(ALLOW_ALL, envelope("wi-1", "work-item", 1_000))?;
-        store.submit(ALLOW_ALL, envelope("wi-1", "work-item", 1_500))?;
+        store.submit(&allow_all(), envelope("wi-1", "work-item", 1_000))?;
+        store.submit(&allow_all(), envelope("wi-1", "work-item", 1_500))?;
     }
 
     let store = FileStore::open(file.path())?;
-    store.submit(ALLOW_ALL, envelope("wi-1", "work-item", 9_000))?;
+    store.submit(&allow_all(), envelope("wi-1", "work-item", 9_000))?;
 
     assert_eq!(polled(&store, "work-item", 0)?, ["wi-1"]);
     assert_eq!(polled(&store, "work-item", 1_000)?, NONE);
@@ -185,15 +187,15 @@ fn looms_store_torn_last_line_is_skipped_not_fatal() -> TestResult {
     let file = StoreFile::new("torn");
     {
         let store = FileStore::open(file.path())?;
-        store.submit(ALLOW_ALL, envelope("wi-1", "work-item", 1_000))?;
-        store.submit(ALLOW_ALL, envelope("wi-2", "work-item", 2_000))?;
+        store.submit(&allow_all(), envelope("wi-1", "work-item", 1_000))?;
+        store.submit(&allow_all(), envelope("wi-2", "work-item", 2_000))?;
     }
     file.append(br#"{"id":"wi-3","type":"work-item","schemaVers"#)?;
 
     {
         let store = FileStore::open(file.path())?;
         assert_eq!(polled(&store, "work-item", 0)?, ["wi-1", "wi-2"]);
-        store.submit(ALLOW_ALL, envelope("wi-3", "work-item", 3_000))?;
+        store.submit(&allow_all(), envelope("wi-3", "work-item", 3_000))?;
     }
 
     let store = FileStore::open(file.path())?;
@@ -227,7 +229,7 @@ fn looms_store_damaged_whole_line_refuses_to_open() -> TestResult {
     let file = StoreFile::new("damaged");
     {
         let store = FileStore::open(file.path())?;
-        store.submit(ALLOW_ALL, envelope("wi-1", "work-item", 1_000))?;
+        store.submit(&allow_all(), envelope("wi-1", "work-item", 1_000))?;
     }
     file.append(b"not an envelope\n")?;
 
@@ -254,13 +256,13 @@ fn looms_store_open_on_a_directory_is_an_error() {
 #[test]
 fn looms_store_gate_error_writes_nothing() -> TestResult {
     let gate = [Transition {
-        from: "*",
-        event: "*",
+        from: "*".to_string(),
+        event: "*".to_string(),
         guard: Some(Box::new(|_view: &EnvelopeView, _params: &(), _now: u64| {
             Some("tests still red".to_string())
         })),
-        to: Some("stored"),
-        effects: &[],
+        to: Some("stored".to_string()),
+        effects: Vec::new(),
     }];
     let file = StoreFile::new("gate");
     let store = FileStore::open(file.path())?;
@@ -287,9 +289,9 @@ fn looms_store_poll_after_reopen_filters_by_type_and_since() -> TestResult {
     let file = StoreFile::new("filter");
     {
         let store = FileStore::open(file.path())?;
-        store.submit(ALLOW_ALL, envelope("wi-1", "work-item", 1_000))?;
-        store.submit(ALLOW_ALL, envelope("c-1", "candidate", 1_500))?;
-        store.submit(ALLOW_ALL, envelope("wi-2", "work-item", 2_000))?;
+        store.submit(&allow_all(), envelope("wi-1", "work-item", 1_000))?;
+        store.submit(&allow_all(), envelope("c-1", "candidate", 1_500))?;
+        store.submit(&allow_all(), envelope("wi-2", "work-item", 2_000))?;
     }
 
     let store = FileStore::open(file.path())?;
