@@ -81,9 +81,10 @@ cargo run --bin loom -- --port 3000   # /.well-known/loom.json
 ```
 
 The engine is a table-driven state machine. Write a table of legal
-transitions, write a strategy for what to try next, and connect an adapter
-for storage and communication. All three are swappable. The engine is 43
-lines and doesn't grow.
+transitions, each behind the rule that opens it, and connect an adapter
+for storage and communication. Both are swappable. Each pass the engine
+tries every record against its table and takes the one transition whose
+rule passes; nothing else has to say what to try next.
 
 That is the whole specification: the tables in `crates/server/src/domains/`
 say what each loom allows, `crates/core/src/walk.rs` enforces it, and

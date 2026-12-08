@@ -3,15 +3,17 @@
 //! The CI loom watches candidates produced by the dev loom. It runs the
 //! candidate through the DFA: `queued -> testing -> admitted` when the merge,
 //! type, and lint checks are green, or `testing -> rejected` when they are
-//! not. A rejected candidate can return to the queue with `retry`.
+//! not. Both ends are final: a candidate that was rejected comes back as a
+//! new record, not by a row of this table.
 //!
-//! `decide_ci()` is the pure strategy: it names the moves to try. The engine
-//! calls `walk()` with [`CI_TABLE`] to check each move, so the transition
-//! rules stay in the table and the strategy stays in the function.
+//! Nothing names a move. Each pass the loop tries every row of [`CI_TABLE`]
+//! from a candidate's state and takes the one whose guard passes. The order
+//! of the rows decides nothing: `admit` is behind the admission gate and
+//! `reject` behind its negation, two guards that cannot both pass.
 
 use std::sync::LazyLock;
 
-use loom_core::{Stateful, Transition};
+use loom_core::{Guard, Stateful, Transition, not};
 use serde::{Deserialize, Serialize};
 
 /// A dev-loom candidate offered to CI for admission.
@@ -72,8 +74,19 @@ pub fn ci_gate_guard(candidate: &Candidate, _params: &(), _now: u64) -> Option<S
     None
 }
 
-/// **`LOOM-walk`.** The CI loom's DFA table. Concrete rows come first and the
-/// catch-all row is last, so an unknown move is an error.
+/// **`LOOM-guard`.** At least one check is not green: the negation of
+/// [`ci_gate_guard`], so the two never both pass.
+pub fn checks_red() -> Guard<Candidate> {
+    not(Box::new(ci_gate_guard))
+}
+
+/// **`LOOM-walk`.** The CI loom's DFA table.
+///
+/// Every row is tried on every pass for a candidate in its `from` state, and
+/// the guards of rows that share a state never both pass: `admit` is behind
+/// the gate and `reject` behind its negation. `admitted` and `rejected` have no way out. The
+/// catch-all row is last, so a move named to `walk()` that no row allows is
+/// an error.
 pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
     vec![
         Transition {
@@ -93,15 +106,8 @@ pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
         Transition {
             from: "testing",
             event: "reject",
-            guard: None,
+            guard: Some(checks_red()),
             to: Some("rejected"),
-            effects: &["write_candidate"],
-        },
-        Transition {
-            from: "rejected",
-            event: "retry",
-            guard: None,
-            to: Some("queued"),
             effects: &["write_candidate"],
         },
         Transition {
@@ -119,38 +125,10 @@ pub fn ci_table() -> &'static [Transition<Candidate>] {
     &CI_TABLE
 }
 
-fn event(candidate: &Candidate, kind: &str) -> String {
-    format!("{}:{kind}", candidate.id)
-}
-
-/// Choose the moves the CI loom should try on the next pass.
-///
-/// Each returned string names a record and an event as `record_id:kind`.
-/// The engine walks each event against [`CI_TABLE`] separately. A queued
-/// candidate is tested; a testing candidate is admitted when all checks are
-/// green and rejected otherwise; a rejected candidate is retried. `now` is
-/// part of the pure strategy signature and is unused until a retry delay is
-/// added to the domain.
-pub fn decide_ci(candidates: &[Candidate], _now: u64) -> Vec<String> {
-    let mut events = Vec::new();
-
-    for candidate in candidates {
-        match candidate.state.as_str() {
-            "queued" => events.push(event(candidate, "test")),
-            "testing" if candidate.checks_green() => events.push(event(candidate, "admit")),
-            "testing" => events.push(event(candidate, "reject")),
-            "rejected" => events.push(event(candidate, "retry")),
-            _ => {}
-        }
-    }
-
-    events
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{WalkResult, walk};
+    use loom_core::{Step, WalkResult, step, walk};
 
     fn testing_candidate(id: &str, merge_ok: bool, type_ok: bool, lint_ok: bool) -> Candidate {
         let mut candidate = Candidate::new(id);
@@ -235,24 +213,68 @@ mod tests {
         assert!(matches!(result, WalkResult::Error { .. }));
     }
 
-    /// **`LOOM-walk`.** `decide_ci` starts a queued candidate with `test`.
-    #[test]
-    fn looms_walk_decide_ci_tests_queued_candidates() {
-        let candidate = Candidate::new("cand-6");
-
-        let events = decide_ci(std::slice::from_ref(&candidate), 0);
-
-        assert_eq!(events, vec!["cand-6:test".to_string()]);
+    fn moved(event: &'static str, new_state: &str) -> Step {
+        Step::Moved {
+            event,
+            new_state: new_state.to_string(),
+            effects: vec!["write_candidate".to_string()],
+        }
     }
 
-    /// **`LOOM-walk`.** `decide_ci` rejects a testing candidate whose checks
-    /// are not all green.
+    /// **`LOOM-loop`.** A queued candidate is tested, with nothing naming
+    /// the move.
     #[test]
-    fn looms_walk_decide_ci_rejects_failed_checks() {
-        let candidate = testing_candidate("cand-7", true, true, false);
+    fn looms_loop_ci_queued_is_tested() {
+        assert_eq!(
+            step(&CI_TABLE, &Candidate::new("cand-6"), &(), 0),
+            moved("test", "testing")
+        );
+    }
 
-        let events = decide_ci(std::slice::from_ref(&candidate), 0);
+    /// **`LOOM-loop`.** A testing candidate is admitted when every check is
+    /// green, and rejected when any one is not: the two guards never both
+    /// pass, so the table is ambiguous for no candidate.
+    #[test]
+    fn looms_loop_ci_testing_is_admitted_or_rejected_by_the_gate() {
+        assert_eq!(
+            step(
+                &CI_TABLE,
+                &testing_candidate("cand-g", true, true, true),
+                &(),
+                0
+            ),
+            moved("admit", "admitted")
+        );
+        for (merge_ok, type_ok, lint_ok) in [
+            (false, true, true),
+            (true, false, true),
+            (true, true, false),
+        ] {
+            assert_eq!(
+                step(
+                    &CI_TABLE,
+                    &testing_candidate("cand-7", merge_ok, type_ok, lint_ok),
+                    &(),
+                    0
+                ),
+                moved("reject", "rejected")
+            );
+        }
+    }
 
-        assert_eq!(events, vec!["cand-7:reject".to_string()]);
+    /// **`LOOM-loop`.** `admitted` and `rejected` have no way out: a rejected
+    /// candidate is not put back in the queue by this table.
+    #[test]
+    fn looms_loop_ci_admitted_and_rejected_have_no_way_out() {
+        for state in ["admitted", "rejected"] {
+            let mut candidate = testing_candidate("cand-end", true, true, true);
+            candidate.state = state.to_string();
+
+            assert_eq!(
+                step(&CI_TABLE, &candidate, &(), 0),
+                Step::Stays,
+                "state {state}"
+            );
+        }
     }
 }

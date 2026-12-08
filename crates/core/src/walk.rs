@@ -1,6 +1,7 @@
-//! The `walk()` interpreter — scans a DFA table for one (record, event) pair.
+//! The table's two readers: `walk()` scans it for one (record, event) pair,
+//! and `step()` tries a record's transitions without being told an event.
 
-use crate::types::{Stateful, Transition, WalkResult};
+use crate::types::{Stateful, Step, Transition, WalkResult};
 
 /// Walk the DFA table for one (record, event, params) triple at the time
 /// `now`, in Unix milliseconds.
@@ -53,6 +54,56 @@ pub fn walk<R: Stateful, P>(
             record.state(),
             event
         ),
+    }
+}
+
+/// **`LOOM-loop`.** What a loop pass does with one record at the time `now`,
+/// in Unix milliseconds.
+///
+/// Every row whose `from` is exactly the record's state is tried; a row with
+/// no guard passes. The position of a row in the table decides nothing:
+///
+/// - exactly one row passes: [`Step::Moved`], carrying that row's `event`,
+///   target state and effects;
+/// - no row passes: [`Step::Stays`]. A guard that errors is not an error
+///   here; the record waits where it is;
+/// - more than one row passes: [`Step::Ambiguous`]. The table does not say
+///   which to take, so none is taken.
+///
+/// The catch-all (`from: "*"`) and any row with no target state are never
+/// tried: they answer a named event in `walk()`, and `step()` is given none.
+/// At most one transition is returned, so a pass that calls this once for
+/// each record always ends.
+pub fn step<R: Stateful, P>(table: &[Transition<R, P>], record: &R, params: &P, now: u64) -> Step {
+    let mut open = table.iter().filter(|row| {
+        row.to.is_some()
+            && row.from == record.state()
+            && row
+                .guard
+                .as_ref()
+                .is_none_or(|guard| guard(record, params, now).is_none())
+    });
+
+    let Some(first) = open.next() else {
+        return Step::Stays;
+    };
+    let rest: Vec<&'static str> = open.map(|row| row.event).collect();
+
+    match (first.to, rest.is_empty()) {
+        (Some(new_state), true) => Step::Moved {
+            event: first.event,
+            new_state: new_state.to_string(),
+            effects: first.effects.iter().map(|e| e.to_string()).collect(),
+        },
+        _ => {
+            let mut events = rest;
+            events.push(first.event);
+            events.sort_unstable();
+            Step::Ambiguous {
+                state: record.state().to_string(),
+                events,
+            }
+        }
     }
 }
 

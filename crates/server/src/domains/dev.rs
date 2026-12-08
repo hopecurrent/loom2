@@ -1,15 +1,20 @@
 //! The dev loom domain: work items become candidates.
 //!
 //! A work item is a task with red tests. The loom moves it through
-//! `queued -> leased -> running -> candidate`, with recovery paths for a
-//! dead lease, before or after the work starts
-//! (`timeout -> lost -> reclaim -> queued`), and a rejected
-//! candidate (`reject -> queued`).
+//! `queued -> leased -> running`, with a recovery path for a dead lease,
+//! before or after the work starts (`timeout -> lost -> reclaim -> queued`).
 //!
-//! `decide_dev()` is the pure strategy: it names the moves to try. The
-//! engine calls `walk()` with [`DEV_TABLE`] to check each move, so the
-//! transition rules stay in the table and the strategy stays in the
-//! function.
+//! Nothing names a move. Each pass the loop tries every row of
+//! [`DEV_TABLE`] from a work item's state and takes the one whose guard
+//! passes, so the table alone says what happens. The order of the rows
+//! decides nothing: a leased item times out when its lease has run out and
+//! starts while it stands, two guards that cannot both pass.
+//!
+//! Three states are entered from outside, not by a row: a work item is
+//! placed in `returned` when the runner sends it back, and in `admitted` or
+//! `rejected` when the ci loom has answered. From there the table carries
+//! on: `returned -> candidate` through the finish gate, `admitted -> done`,
+//! `rejected -> queued`.
 
 use std::sync::LazyLock;
 
@@ -21,7 +26,8 @@ use serde::{Deserialize, Serialize};
 pub struct WorkItem {
     /// Unique work-item ID.
     pub id: String,
-    /// Current DFA state: queued, leased, running, candidate, done, or lost.
+    /// Current DFA state: queued, leased, running, lost, returned,
+    /// candidate, admitted, rejected, or done.
     pub state: String,
     /// Work kind, e.g. `fix`, `refactor`, or `test`.
     pub kind: String,
@@ -135,6 +141,20 @@ pub fn lease_expired_expr() -> Expr {
     Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"))
 }
 
+/// The lease still stands, as an expression: `now` has not passed the
+/// `fence`. It is the negation of [`lease_expired_expr`], so the two never
+/// both pass.
+pub fn lease_live_expr() -> Expr {
+    Expr::negate(lease_expired_expr())
+}
+
+/// **`LOOM-guard`.** The lease still stands, as a guard: it passes while
+/// the time it is handed has not passed the work item's fence. It is
+/// [`lease_live_expr`], nothing more.
+pub fn lease_live() -> Guard<WorkItem> {
+    lease_live_expr().into_guard()
+}
+
 /// **`LOOM-guard`.** The lease has run out, as a guard: it passes when the
 /// time it is handed is past the work item's fence, and errors while the
 /// lease still stands. It is [`lease_expired_expr`], nothing more.
@@ -142,8 +162,15 @@ pub fn lease_expired() -> Guard<WorkItem> {
     lease_expired_expr().into_guard()
 }
 
-/// **`LOOM-walk`.** The dev loom's DFA table. Concrete rows come first and
-/// the catch-all row is last, so an unknown move is an error.
+/// **`LOOM-walk`.** The dev loom's DFA table.
+///
+/// Every row is tried on every pass for a work item in its `from` state, and
+/// the guards of rows that share a state never both pass: a `leased` item
+/// is lost when its lease has run out and starts while it stands. `running`
+/// waits: its only way out is the
+/// lease running out, until the runner sends the item back and it is placed
+/// in `returned`. `candidate` and `done` have no way out. The catch-all row
+/// is last, so a move named to `walk()` that no row allows is an error.
 pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
     vec![
         Transition {
@@ -155,49 +182,49 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
         },
         Transition {
             from: "leased",
+            event: "timeout",
+            guard: Some(lease_expired()),
+            to: Some("lost"),
+            effects: &["write_item"],
+        },
+        Transition {
+            from: "leased",
             event: "start",
-            guard: None,
+            guard: Some(lease_live()),
             to: Some("running"),
             effects: &["write_item"],
         },
         Transition {
             from: "running",
-            event: "finish",
-            guard: Some(finish_expr().into_guard()),
-            to: Some("candidate"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "candidate",
-            event: "accept",
-            guard: None,
-            to: Some("done"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "candidate",
-            event: "reject",
-            guard: None,
-            to: Some("queued"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "leased",
             event: "timeout",
-            guard: None,
-            to: Some("lost"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "running",
-            event: "timeout",
-            guard: None,
+            guard: Some(lease_expired()),
             to: Some("lost"),
             effects: &["write_item"],
         },
         Transition {
             from: "lost",
             event: "reclaim",
+            guard: None,
+            to: Some("queued"),
+            effects: &["write_item"],
+        },
+        Transition {
+            from: "returned",
+            event: "finish",
+            guard: Some(finish_expr().into_guard()),
+            to: Some("candidate"),
+            effects: &["write_item"],
+        },
+        Transition {
+            from: "admitted",
+            event: "accept",
+            guard: None,
+            to: Some("done"),
+            effects: &["write_item"],
+        },
+        Transition {
+            from: "rejected",
+            event: "reject",
             guard: None,
             to: Some("queued"),
             effects: &["write_item"],
@@ -212,49 +239,38 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
     ]
 });
 
-fn event(item: &WorkItem, kind: &str) -> String {
-    format!("{}:{kind}", item.id)
-}
-
-/// Choose the moves the dev loom should try on the next pass.
-///
-/// Each returned string names a record and an event as `record_id:kind`.
-/// The engine walks each event against [`DEV_TABLE`] separately. `finish`,
-/// `accept`, and `reject` are external reports, so this function never
-/// emits them. A leased or running item whose fence has passed times out; a lost item
-/// is reclaimed; a queued item is claimed.
-pub fn decide_dev(items: &[WorkItem], now: u64) -> Vec<String> {
-    let mut events = Vec::new();
-
-    for item in items {
-        match item.state.as_str() {
-            "queued" => events.push(event(item, "claim")),
-            "leased" if now > item.fence => events.push(event(item, "timeout")),
-            "leased" => events.push(event(item, "start")),
-            "running" if now > item.fence => events.push(event(item, "timeout")),
-            "lost" => events.push(event(item, "reclaim")),
-            _ => {}
-        }
-    }
-
-    events
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{WalkResult, walk};
+    use loom_core::{Step, WalkResult, step, walk};
 
-    fn running_item(id: &str, red: &[&str], green: &[&str]) -> WorkItem {
+    /// A work item the runner has sent back, with what its run reported.
+    fn returned_item(id: &str, red: &[&str], green: &[&str]) -> WorkItem {
         let mut item = WorkItem::new(
             id,
             "fix",
             red.iter().map(|test| (*test).to_string()).collect(),
             vec!["src/".to_string()],
         );
-        item.state = "running".to_string();
+        item.state = "returned".to_string();
         item.green_tests = green.iter().map(|test| (*test).to_string()).collect();
         item
+    }
+
+    /// A work item in `state` whose lease runs out after 1000.
+    fn item_in(id: &str, state: &str) -> WorkItem {
+        let mut item = WorkItem::new(id, "fix", vec![], vec!["src/".to_string()]);
+        item.state = state.to_string();
+        item.fence = 1_000;
+        item
+    }
+
+    fn moved(event: &'static str, new_state: &str) -> Step {
+        Step::Moved {
+            event,
+            new_state: new_state.to_string(),
+            effects: vec!["write_item".to_string()],
+        }
     }
 
     /// **`LOOM-walk`.** A queued work item is claimed into the leased state.
@@ -277,7 +293,7 @@ mod tests {
     /// and every changed file is under an allowed path.
     #[test]
     fn looms_guard_finish_passes_when_tests_green_and_paths_allowed() {
-        let mut item = running_item("work-2", &["login", "signup"], &["login", "signup"]);
+        let mut item = returned_item("work-2", &["login", "signup"], &["login", "signup"]);
         item.changed_files = vec!["src/login.rs".to_string(), "src/signup.rs".to_string()];
 
         let result = walk(&DEV_TABLE, &item, "finish", &(), 0);
@@ -294,7 +310,7 @@ mod tests {
     /// **`LOOM-guard`.** The finish guard errors when a red test is still red.
     #[test]
     fn looms_guard_finish_errors_when_tests_still_red() {
-        let mut item = running_item("work-3", &["login", "signup"], &["login"]);
+        let mut item = returned_item("work-3", &["login", "signup"], &["login"]);
         item.changed_files = vec!["src/login.rs".to_string()];
 
         let result = walk(&DEV_TABLE, &item, "finish", &(), 0);
@@ -306,72 +322,11 @@ mod tests {
         assert!(reason.contains("signup"));
     }
 
-    /// **`LOOM-walk`.** A leased item whose fence has passed times out and
-    /// moves to lost.
-    #[test]
-    fn looms_walk_timeout_moves_leased_to_lost_when_fence_expired() {
-        let mut item = WorkItem::new("work-4", "fix", vec![], vec!["src/".to_string()]);
-        item.state = "leased".to_string();
-        item.fence = 1_000;
-
-        let events = decide_dev(std::slice::from_ref(&item), 1_001);
-        assert_eq!(events, vec!["work-4:timeout".to_string()]);
-
-        let result = walk(&DEV_TABLE, &item, "timeout", &(), 0);
-        assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "lost".to_string(),
-                effects: vec!["write_item".to_string()],
-            }
-        );
-    }
-
-    /// **`LOOM-walk`.** A lost item is reclaimed into the queued state.
-    #[test]
-    fn looms_walk_reclaim_moves_lost_to_queued() {
-        let mut item = WorkItem::new("work-5", "fix", vec![], vec!["src/".to_string()]);
-        item.state = "lost".to_string();
-
-        let events = decide_dev(std::slice::from_ref(&item), 0);
-        assert_eq!(events, vec!["work-5:reclaim".to_string()]);
-
-        let result = walk(&DEV_TABLE, &item, "reclaim", &(), 0);
-        assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "queued".to_string(),
-                effects: vec!["write_item".to_string()],
-            }
-        );
-    }
-
-    /// **`LOOM-walk`.** A leased item whose fence has not passed starts into
-    /// the running state.
-    #[test]
-    fn looms_walk_start_moves_leased_to_running() {
-        let mut item = WorkItem::new("work-6", "fix", vec![], vec!["src/".to_string()]);
-        item.state = "leased".to_string();
-        item.fence = 1_000;
-
-        let events = decide_dev(std::slice::from_ref(&item), 999);
-        assert_eq!(events, vec!["work-6:start".to_string()]);
-
-        let result = walk(&DEV_TABLE, &item, "start", &(), 0);
-        assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "running".to_string(),
-                effects: vec!["write_item".to_string()],
-            }
-        );
-    }
-
     /// **`LOOM-guard`.** The finish guard errors when a changed file lies
     /// outside the allowed paths.
     #[test]
     fn looms_guard_finish_errors_when_files_outside_allowed_paths() {
-        let mut item = running_item("work-7", &["login"], &["login"]);
+        let mut item = returned_item("work-7", &["login"], &["login"]);
         item.changed_files = vec!["src/login.rs".to_string(), "docs/README.md".to_string()];
 
         let result = walk(&DEV_TABLE, &item, "finish", &(), 0);
@@ -384,74 +339,153 @@ mod tests {
         assert!(reason.contains("docs/README.md"));
     }
 
-    /// **`LOOM-walk`.** An external accept moves a candidate into the done
-    /// state.
+    /// **`LOOM-walk`.** The work is finished from `returned`, not from
+    /// `running`: a running item named `finish` has no row.
     #[test]
-    fn looms_walk_accept_moves_candidate_to_done() {
-        let mut item = WorkItem::new("work-8", "fix", vec![], vec!["src/".to_string()]);
-        item.state = "candidate".to_string();
+    fn looms_walk_finish_is_not_a_move_from_running() {
+        let item = item_in("work-r", "running");
 
-        // `accept` is an external report, so the strategy never emits it.
-        assert!(decide_dev(std::slice::from_ref(&item), 0).is_empty());
+        let result = walk(&DEV_TABLE, &item, "finish", &(), 0);
 
-        let result = walk(&DEV_TABLE, &item, "accept", &(), 0);
+        assert!(matches!(result, WalkResult::Error { .. }), "{result:?}");
+    }
+
+    /// **`LOOM-loop`.** A queued work item is claimed, with nothing naming
+    /// the move.
+    #[test]
+    fn looms_loop_dev_queued_is_claimed() {
         assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "done".to_string(),
-                effects: vec!["write_item".to_string()],
-            }
+            step(&DEV_TABLE, &item_in("work-q", "queued"), &(), 0),
+            moved("claim", "leased")
         );
     }
 
-    /// **`LOOM-walk`.** An external reject moves a candidate back into the
-    /// queued state.
+    /// **`LOOM-loop`.** A leased item starts while its lease stands, and is
+    /// lost once it has run out: the two guards never both pass.
     #[test]
-    fn looms_walk_reject_moves_candidate_to_queued() {
-        let mut item = WorkItem::new("work-9", "fix", vec![], vec!["src/".to_string()]);
-        item.state = "candidate".to_string();
-        item.failure_reason = Some("review rejected".to_string());
+    fn looms_loop_dev_leased_starts_or_times_out_by_its_lease() {
+        let item = item_in("work-4", "leased");
 
-        // `reject` is an external report, so the strategy never emits it.
-        assert!(decide_dev(std::slice::from_ref(&item), 0).is_empty());
-
-        let result = walk(&DEV_TABLE, &item, "reject", &(), 0);
         assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "queued".to_string(),
-                effects: vec!["write_item".to_string()],
-            }
+            step(&DEV_TABLE, &item, &(), 1_000),
+            moved("start", "running")
         );
+        assert_eq!(
+            step(&DEV_TABLE, &item, &(), 1_001),
+            moved("timeout", "lost")
+        );
+    }
+
+    /// **`LOOM-loop`.** A running item waits while its lease stands and is
+    /// lost once it has run out; a lost item is reclaimed into the queue. A
+    /// worker that dies mid-run strands nothing.
+    #[test]
+    fn looms_loop_dev_running_past_its_lease_is_lost_then_queued() {
+        let mut item = item_in("work-late", "running");
+
+        assert_eq!(step(&DEV_TABLE, &item, &(), 1_000), Step::Stays);
+        assert_eq!(
+            step(&DEV_TABLE, &item, &(), 1_001),
+            moved("timeout", "lost")
+        );
+
+        item.state = "lost".to_string();
+        assert_eq!(
+            step(&DEV_TABLE, &item, &(), 1_001),
+            moved("reclaim", "queued")
+        );
+    }
+
+    /// **`LOOM-loop`.** The states a work item is placed in from outside
+    /// carry on by the table: admitted is accepted into done, rejected goes
+    /// back to the queue.
+    #[test]
+    fn looms_loop_dev_admitted_is_done_and_rejected_is_queued() {
+        assert_eq!(
+            step(&DEV_TABLE, &item_in("work-8", "admitted"), &(), 0),
+            moved("accept", "done")
+        );
+        assert_eq!(
+            step(&DEV_TABLE, &item_in("work-9", "rejected"), &(), 0),
+            moved("reject", "queued")
+        );
+    }
+
+    /// **`LOOM-loop`.** `candidate` and `done` have no way out, before or
+    /// after the lease has run out.
+    #[test]
+    fn looms_loop_dev_candidate_and_done_have_no_way_out() {
+        for state in ["candidate", "done"] {
+            for now in [0, u64::MAX] {
+                assert_eq!(
+                    step(&DEV_TABLE, &item_in("work-end", state), &(), now),
+                    Step::Stays,
+                    "state {state} at {now}"
+                );
+            }
+        }
+    }
+
+    /// **`LOOM-loop`.** The table is ambiguous for no work item: in every
+    /// state, before and after the lease runs out, with the finish gate
+    /// passing and not, at most one row is open.
+    #[test]
+    fn looms_loop_dev_table_is_never_ambiguous() {
+        let states = [
+            "queued",
+            "leased",
+            "running",
+            "lost",
+            "returned",
+            "candidate",
+            "admitted",
+            "rejected",
+            "done",
+        ];
+        for state in states {
+            for now in [0, 1_000, 1_001, u64::MAX] {
+                for green in [&["login"][..], &[]] {
+                    let mut item = returned_item("work-any", &["login"], green);
+                    item.state = state.to_string();
+                    item.fence = 1_000;
+
+                    assert_eq!(
+                        step(&DEV_TABLE, &item, &(), now).ambiguity(),
+                        None,
+                        "state {state} at {now}"
+                    );
+                }
+            }
+        }
     }
 
     /// The work items of every finish-guard test in this file, then the
     /// cases between them: nothing to check, several offenders, both faults.
     fn finish_cases() -> Vec<WorkItem> {
         let mut green_and_allowed =
-            running_item("work-2", &["login", "signup"], &["login", "signup"]);
+            returned_item("work-2", &["login", "signup"], &["login", "signup"]);
         green_and_allowed.changed_files =
             vec!["src/login.rs".to_string(), "src/signup.rs".to_string()];
 
-        let mut still_red = running_item("work-3", &["login", "signup"], &["login"]);
+        let mut still_red = returned_item("work-3", &["login", "signup"], &["login"]);
         still_red.changed_files = vec!["src/login.rs".to_string()];
 
-        let mut outside = running_item("work-7", &["login"], &["login"]);
+        let mut outside = returned_item("work-7", &["login"], &["login"]);
         outside.changed_files = vec!["src/login.rs".to_string(), "docs/README.md".to_string()];
 
-        let nothing = running_item("work-a", &[], &[]);
+        let nothing = returned_item("work-a", &[], &[]);
 
-        let mut all_red = running_item("work-b", &["login", "signup"], &["other"]);
+        let mut all_red = returned_item("work-b", &["login", "signup"], &["other"]);
         all_red.changed_files = vec!["docs/README.md".to_string()];
 
-        let mut several_outside = running_item("work-c", &[], &["login"]);
+        let mut several_outside = returned_item("work-c", &[], &["login"]);
         several_outside.changed_files = vec![
             "docs/README.md".to_string(),
             "src/lib.rs".to_string(),
             "Cargo.toml".to_string(),
         ];
 
-        let mut no_paths = running_item("work-d", &["login"], &["login"]);
+        let mut no_paths = returned_item("work-d", &["login"], &["login"]);
         no_paths.allowed_paths = Vec::new();
         no_paths.changed_files = vec!["src/login.rs".to_string()];
 
@@ -505,11 +539,13 @@ mod tests {
         );
     }
 
-    /// **`LOOM-guard`.** The lease guard passes exactly when the time it is
-    /// handed is past the fence.
+    /// **`LOOM-guard`.** The lease guards follow the fence: one passes
+    /// exactly when the time it is handed is past it, the other exactly when
+    /// it is not, so the two never both pass.
     #[test]
-    fn looms_guard_lease_expired_follows_the_fence() {
+    fn looms_guard_lease_guards_follow_the_fence() {
         let guard = lease_expired();
+        let live = lease_live();
 
         for fence in [0, 100, u64::MAX] {
             for now in [0, 99, 100, 101, u64::MAX] {
@@ -521,31 +557,12 @@ mod tests {
                     now > fence,
                     "{now} > {fence}"
                 );
+                assert_eq!(
+                    live(&item, &(), now).is_none(),
+                    now <= fence,
+                    "{now} <= {fence}"
+                );
             }
         }
-    }
-
-    /// **`LOOM-walk`.** A running work item whose lease has run out goes to
-    /// `lost` and back to `queued`: a worker that dies mid-run strands nothing.
-    #[test]
-    fn looms_walk_running_past_its_lease_is_lost_then_queued() {
-        let mut item = running_item("work-late", &[], &[]);
-        item.fence = 100;
-
-        let moves = |item: &WorkItem, now| decide_dev(std::slice::from_ref(item), now);
-        assert_eq!(moves(&item, 100), Vec::<String>::new());
-        assert_eq!(moves(&item, 101), vec!["work-late:timeout".to_string()]);
-
-        let lost = walk(&DEV_TABLE, &item, "timeout", &(), 0);
-        assert_eq!(
-            lost,
-            WalkResult::Allowed {
-                new_state: "lost".to_string(),
-                effects: vec!["write_item".to_string()],
-            }
-        );
-
-        item.state = "lost".to_string();
-        assert_eq!(moves(&item, 101), vec!["work-late:reclaim".to_string()]);
     }
 }
