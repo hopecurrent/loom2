@@ -6,6 +6,7 @@
 //! policy branches on.
 
 pub mod domains;
+pub mod effects;
 pub mod engine;
 pub mod failure;
 pub mod http;
