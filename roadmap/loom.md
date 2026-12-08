@@ -211,22 +211,22 @@ section ends when this repository's required status is a loom's answer, and
 
 ## 14. A loom is its definition (nine items)
 
-Decision 0003. The measure: a new loom is one definition and no edit to the
+Decisions 0003 and 0006. The measure: a new loom is one definition and no edit to the
 engine. Item 14.8 has the test that proves it.
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
 | 14.1 | **decided:** a loom is its definition. [Decision 0003](../design/decisions/0003-a-loom-is-its-definition.md) | L | done | — |
-| [14.2](../design/work/14.2-trigger-on-each-transition.md) | every transition carries a **trigger**: every pass, a condition, or a record type arriving. Both tables get theirs. Nothing reads it yet | XS | done | — |
-| [14.3](../design/work/14.3-spec-loop-reads-triggers.md) | the spec: `LOOM-loop` reads triggers and calls no `decide()`; a `LOOM-trigger` requirement; a weave may have a cycle; the pin moves | XS | done | 14.2 |
-| [14.4](../design/work/14.4-loop-reads-triggers.md) | `run_once` reads triggers and takes no `decide_fn`. `decide_dev` and `decide_ci` are deleted; "strategy" leaves the glossary and README | S | — | 14.3, 4.5 |
-| [14.5](../design/work/14.5-loom-builder.md) | the builder: a definition reads as its diagram, one line per transition, and yields the parts `Loom::new` validates. Manifest derived | S | — | 5.2, 14.2 |
+| 14.2 | retired by [decision 0006](../design/decisions/0006-guards-move-records.md): the trigger was added, then removed by 14.4 | XS | retired | — |
+| 14.3 | the spec: the loop tries edges and calls no `decide()`; `LOOM-entry`; a weave may have a cycle; the pin moves | XS | done | — |
+| [14.4](../design/work/14.4-loop-tries-edges.md) | guards are handed the time; the trigger is removed; `run_once` tries each record's transitions in table order and takes the first whose guard passes. `decide` is deleted and both tables reshaped | S | — | — |
+| [14.5](../design/work/14.5-loom-builder.md) | the builder: a definition reads as its diagram, one line per transition, and yields the parts `Loom::new` validates. Manifest derived | S | — | 14.4 |
 | [14.6](../design/work/14.6-guard-expressions.md) | guards and conditions are expression trees over blocks the engine ships (field, literal, now, compare, subset, prefix, `all`/`any`/`not`). `finish_guard` rewritten | S | done | 14.2 |
 | [14.7](../design/work/14.7-definition-serialises.md) | a definition round-trips through JSON and is validated the same way read or built | S | — | 14.5, 14.6 |
 | [14.8](../design/work/14.8-engine-serves-any-definition.md) | one generic start for any definition; `start_dev_at`, `start_ci_at` and `--table dev\|ci` go. A test serves a third loom with no engine edit | S | — | 12.7, 12.8, 14.5, 6.3 |
 | [14.9](../design/work/14.9-definitions-in-the-store.md) | later: a loom reads its definition, one JSON document, from its own store; a change is a new version | S | — | 14.7, 12.9 |
 
-**14.2 can start today.** 14.5 and 14.6 are independent once it lands. 14.9 is
+**14.4 is the next step.** 14.5 follows it. 14.9 is
 last by the owner's choice.
 
 ## 15. Looms that wait on looms (twelve items)
@@ -239,18 +239,18 @@ naming a commit, first from one machine (15.9), then with that machine off
 |---|---|---|---|---|
 | 15.1 | **decided:** what does the work is another loom. [Decision 0004](../design/decisions/0004-what-does-the-work-is-another-loom.md). Settles 13.4 | L | done | — |
 | 15.2 | **decided:** a weave may have a cycle. [Decision 0005](../design/decisions/0005-a-weave-may-have-a-cycle.md) | L | done | — |
-| [15.3](../design/work/15.3-record-triggers-fire.md) | an arriving envelope fires the transition its type names, on the record its `dependsOn` names | S | — | 14.4 |
+| [15.3](../design/work/15.3-entry-states.md) | an arriving record is placed in its entry state, chosen by upstream and type, and replaces the record held under the same identity | S | — | 14.4 |
 | [15.4](../design/work/15.4-several-upstreams.md) | one cursor per upstream; identity is id plus `producedBy`; one upstream failing does not stop the rest | S | — | 12.4, 14.4 |
 | [15.5](../design/work/15.5-private-upstreams.md) | a type may be private: absent from the manifest and from the public surface | XS | — | 15.4, 14.5 |
 | [15.6](../design/work/15.6-running-times-out.md) | `running --timeout--> lost`: a worker that dies mid-run no longer strands its work item | XXS | done | 14.2 |
 | [15.7](../design/work/15.7-produce-on-entering-a-state.md) | `produces(type).on_entering(state)`; the dev loom produces a `lease` on entering `leased`. `WorkItem` gains repository, base, brief path | XS | — | 12.6, 14.5 |
-| [15.8](../design/work/15.8-code-loom-definition.md) | the code loom: `finish`, `accept` and `reject` fired by `work-result`, `admission`, `rejection` | XS | — | 15.3, 15.6, 15.7 |
+| [15.8](../design/work/15.8-code-loom-definition.md) | the code loom: entry states `returned` for the runner, `admitted` and `rejected` for the ci loom | XS | — | 15.3, 15.7 |
 | [15.9](../design/work/15.9-local-runner.md) | the first runner is the queue on one machine: it polls for a `lease` and posts a `work-result` | S | — | 15.8 |
 | [15.10](../design/work/15.10-runner-loom-definition.md) | the runner as a private loom: consumes `lease`, produces `work-result`; effects named, not implemented | XS | — | 14.5, 15.5 |
 | [15.11](../design/work/15.11-runner-on-cloudflare.md) | the runner's effects in a Cloudflare sandbox. Cut again before work | M | — | 15.10, 13.8 |
-| [15.12](../design/work/15.12-ci-checks-from-a-result.md) | the ci loom's `admit` and `reject` are fired by a `check-result` record, not a hardcoded `true` | S | — | 12.8, 15.3 |
+| [15.12](../design/work/15.12-ci-checks-from-a-result.md) | the ci loom's checks arrive as a `check-result` that places the candidate in `checked`; no hardcoded `true` | S | — | 12.8, 15.3 |
 
-**15.6 can start once 14.2 lands.** 15.9 is the first point the owner sees a
+15.9 is the first point the owner sees a
 loom do work.
 
 ## Dependency graph
@@ -291,10 +291,9 @@ loom do work.
 4.1 → 12.6 → 12.7, 12.8 → 12.9          14.4 → 12.7, 12.8
 13.1 (anytime)    4.5 → 13.2 → 13.5 → 13.6, 13.7 → 13.8
 
-14.2 → 14.3 → 14.4          14.2 → 14.6
-5.2, 14.2 → 14.5 → 14.7 → 14.9      14.5, 12.8, 6.3 → 14.8
+14.4 → 14.5 → 14.7 → 14.9      14.5, 12.8, 6.3 → 14.8
 
-14.4 → 15.3 → 15.8 → 15.9           14.2 → 15.6 → 15.8
+14.4 → 15.3 → 15.8 → 15.9           15.6 → 15.8
 12.4 → 15.4 → 15.5 → 15.10 → 15.11  12.6 → 15.7 → 15.8
 12.8, 15.3 → 15.12
 ```

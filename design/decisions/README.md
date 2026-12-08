@@ -9,3 +9,4 @@ Append-only. A decision that changes gets a new file that supersedes the old one
 | [0003](0003-a-loom-is-its-definition.md) | A loom is its definition: triggers on rows, no strategy, guards as expressions, definitions as data outside the engine | 2026-12-08 |
 | [0004](0004-what-does-the-work-is-another-loom.md) | What does the work is another loom: record triggers, private upstreams, the runner as an inner loom | 2026-12-08 |
 | [0005](0005-a-weave-may-have-a-cycle.md) | A weave may have a cycle: looms may consume each other's records | 2026-12-08 |
+| [0006](0006-guards-move-records.md) | Guards move records and an arriving record is placed in a state: no trigger. Supersedes parts of 0003 and 0004 | 2026-12-08 |

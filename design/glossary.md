@@ -11,7 +11,7 @@ something the field has no word for — and then it goes in this table, first.
 | word | one meaning | retired |
 |---|---|---|
 | **the project** | this repository: the engine, input validation, deployment, the built-in adapters | "the engine" for the whole thing; "core" for anything but the crate |
-| **loom** | one running gate: a table, a strategy, the adapters it uses, and a manifest. `dev` and `ci` are looms | "instance", "domain", "agent", "worker" |
+| **loom** | one running gate: a table, its entry states, the adapters it uses, and a manifest. `dev` and `ci` are looms | "instance", "domain", "agent", "worker" |
 | **builtin** | something the project hands a loom: the HTTP surface, the loop, the record store kinds, discovery, the error types | "plugin", "framework", "library" for the same idea |
 | **record** | the thing a loom gates, in whatever shape its table expects | "item", "task", "document" in code |
 
@@ -24,9 +24,9 @@ recorded here rather than resolved, and the org table wants one line at its next
 pass.
 | **envelope** | the wire form of a record, what travels between looms | "message", "payload", "event" |
 | **table** | the transitions a loom allows, in order; first match wins | "rules", "policy", "config", "state machine" |
-| **transition** | one row: from, event, guard, to, effects | "step", "edge", "rule" |
+| **transition** | one row: from, event, guard, to, effects. The event is the row's name; a guard that passes is what moves a record | "step", "edge", "rule" |
 | **definition** | everything that makes one loom that loom: its table, what it consumes and produces, its start state. Data, not code (decision 0003) | "config", "spec", "schema" for the same idea |
-| **trigger** | what fires a transition: every pass, a condition, or a record arriving | "strategy", "decide", "scheduler" |
+| **entry state** | the state an arriving record is placed in, chosen by the upstream that sent it and its type; one is the default (decision 0006) | "trigger", "initial event", "inbox" |
 | **guard** | a pure predicate: pass, or an error message. Standard term: a guard condition, a predicate | "validator", "checker"; not "predicate", which is what a guard is |
 | **effect** | a named side effect a transition declares, applied after it is allowed | "action", "hook", "callback", "side effect" |
 | **error** | the gate's negative answer: a message saying why it did not pass. The verb "refuse" is ordinary English for a machine declining; the *noun* is retired | "refusal", "rejection", "denial", "violation" |
