@@ -7,6 +7,7 @@
 use std::error::Error;
 
 use loom_core::{LoomManifest, Transition};
+use loom_engine::Payloads;
 use loom_server::{
     construct::{ConstructionError, EntryState, Loom, LoomParts, register_upstreams},
     define::Definition,
@@ -14,7 +15,6 @@ use loom_server::{
         ci::{self, CI_TABLE, Candidate},
         dev::{self, DEV_TABLE, WorkItem},
     },
-    engine::RecordSet,
     failure::FailureKind,
 };
 
@@ -63,12 +63,13 @@ fn parts<R>(table: Vec<Transition<R>>, effects: &[&str]) -> LoomParts<R> {
     LoomParts {
         manifest: manifest("test-loom"),
         table,
-        records: RecordSet::new(),
         upstreams: Vec::new(),
         effects: effects.iter().map(|effect| (*effect).to_string()).collect(),
         default_entry_state: "queued".to_string(),
         entry_states: Vec::new(),
         produces_on_entering: Vec::new(),
+        timeouts: Vec::new(),
+        payloads: Payloads::new(),
     }
 }
 
@@ -101,7 +102,7 @@ fn looms_construct_dev_table_constructs() -> TestResult {
 
     assert_eq!(loom.table().len(), DEV_TABLE.len());
     assert_eq!(loom.manifest().name, "test-loom");
-    assert!(loom.records().is_empty());
+    assert!(loom.timeouts().is_empty());
     assert!(loom.upstreams().is_empty());
     assert!(loom.effects().is_empty());
     Ok(())

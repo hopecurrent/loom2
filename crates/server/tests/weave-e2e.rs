@@ -3,14 +3,14 @@
 //!
 //! Each test binds both looms to a random localhost port and points them at
 //! each other. It posts a work item to the dev loom, and then what a runner
-//! would send back about it. Everything after that is the looms' own passes:
+//! would send back about it. Everything after that is the looms' own steps:
 //! no test here writes a state, and the state a sender writes is not read
 //! (`LOOM-entry`).
 //!
-//! **`LOOM-loop`.** A loom moves a record in passes on a tick, not inside the
-//! request that delivers it, so a test posts and then polls until the record
-//! has moved: a bounded wait, a few milliseconds a try. The looms tick every
-//! few milliseconds here.
+//! **`LOOM-host`.** A loom's host calls `step` when something arrives and
+//! when a record is due, so a test posts and then polls until the record has
+//! moved: a bounded wait, a few milliseconds a try. The looms poll each
+//! other every few milliseconds here.
 
 use std::{error::Error, time::Duration};
 
@@ -26,7 +26,7 @@ use tokio::net::TcpListener;
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
 
-/// A pass every few milliseconds. No test outlives the dev loom's lease.
+/// A poll every few milliseconds. No test outlives the dev loom's lease.
 const FAST: LoomConfig = LoomConfig {
     tick: Duration::from_millis(5),
 };
@@ -181,7 +181,7 @@ async fn wait_for_state(
     Err(format!("the work item never reached {state:?}: it went {seen:?}").into())
 }
 
-/// **`LOOM-weave-cycle`** / **`LOOM-entry`** / **`LOOM-loop`.** The whole
+/// **`LOOM-weave-cycle`** / **`LOOM-entry`** / **`LOOM-step`.** The whole
 /// cycle, with both looms each other's upstream and no state written by the
 /// test. A work item posted to the dev loom is claimed and runs. A
 /// `work-result` from the runner about it, with its red test green, places
@@ -299,7 +299,7 @@ async fn looms_weave_cycle_rejected_work_item_goes_back_to_the_queue() -> TestRe
     let item = the_work_item(&client, dev.base_url()).await?;
     assert_eq!(item.id, "wi-reject");
     assert_eq!(item.red_tests, ["weave-login"]);
-    // The lease served is the second claim's: written later, and it ends no
+    // The lease served is the second claim's: produced later, and it ends no
     // sooner than the first.
     let leases = poll(&client, dev.base_url(), "lease").await?;
     assert_eq!(leases.len(), 1, "{leases:?}");

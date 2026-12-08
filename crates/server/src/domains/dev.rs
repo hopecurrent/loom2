@@ -14,7 +14,7 @@
 //! table.
 //!
 //! Nothing names a move: a way out is known by where it leaves and where it
-//! goes, `queued->leased`. Each pass the loop tries the rows of [`DEV_TABLE`]
+//! goes, `queued->leased`. Each step tries the rows of [`DEV_TABLE`]
 //! from a work item's state, in the order written, and takes the first whose
 //! guard passes, so the table alone says what happens: a leased item is lost
 //! once it has been leased for the lease length, and starts otherwise.
@@ -233,7 +233,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Step, Times, WalkResult, step, walk};
+    use loom_core::{Times, WalkResult, WayOut, walk, way_out};
 
     /// A work item the runner has sent back, with what its run reported.
     fn returned_item(id: &str, red: &[&str], green: &[&str]) -> WorkItem {
@@ -267,8 +267,8 @@ mod tests {
     }
 
     /// A move by the way out from `from` to `to`, which names no effect.
-    fn moved(from: &str, to: &str) -> Step {
-        Step::Moved {
+    fn moved(from: &str, to: &str) -> WayOut {
+        WayOut::Open {
             event: format!("{from}->{to}"),
             new_state: to.to_string(),
             effects: Vec::new(),
@@ -352,109 +352,109 @@ mod tests {
         assert!(matches!(result, WalkResult::Error { .. }), "{result:?}");
     }
 
-    /// **`LOOM-loop`.** A queued work item is claimed, with nothing naming
+    /// **`LOOM-ladder`.** A queued work item is claimed, with nothing naming
     /// the move.
     #[test]
-    fn looms_loop_dev_queued_is_claimed() {
+    fn looms_ladder_dev_queued_is_claimed() {
         assert_eq!(
-            step(&DEV_TABLE, &item_in("work-q", "queued"), &(), 0),
+            way_out(&DEV_TABLE, &item_in("work-q", "queued"), &(), 0),
             moved("queued", "leased")
         );
     }
 
-    /// **`LOOM-loop`.** A leased item starts while its lease stands, and is
+    /// **`LOOM-ladder`.** A leased item starts while its lease stands, and is
     /// lost once it has been leased for the lease length and not a
     /// millisecond before: the first open way out is taken.
     #[test]
-    fn looms_loop_dev_leased_starts_or_is_lost_by_how_long_it_has_been_leased() {
+    fn looms_ladder_dev_leased_starts_or_is_lost_by_how_long_it_has_been_leased() {
         let item = item_in("work-4", "leased");
 
         for waited in [0, 1, lease_ms() - 1] {
             assert_eq!(
-                step(&DEV_TABLE, &item, &(), after(waited)),
+                way_out(&DEV_TABLE, &item, &(), after(waited)),
                 moved("leased", "running"),
                 "after {waited}"
             );
         }
         for waited in [lease_ms(), lease_ms() + 1, u64::MAX - 1_000] {
             assert_eq!(
-                step(&DEV_TABLE, &item, &(), after(waited)),
+                way_out(&DEV_TABLE, &item, &(), after(waited)),
                 moved("leased", "lost"),
                 "after {waited}"
             );
         }
     }
 
-    /// **`LOOM-loop`.** A running item waits while its lease stands and is
+    /// **`LOOM-ladder`.** A running item waits while its lease stands and is
     /// lost once it has run for the lease length; a lost item is reclaimed
     /// into the queue. A worker that dies mid-run strands nothing.
     #[test]
-    fn looms_loop_dev_running_for_the_lease_length_is_lost_then_queued() {
+    fn looms_ladder_dev_running_for_the_lease_length_is_lost_then_queued() {
         let mut item = item_in("work-late", "running");
 
-        assert_eq!(step(&DEV_TABLE, &item, &(), after(0)), Step::Stays);
+        assert_eq!(way_out(&DEV_TABLE, &item, &(), after(0)), WayOut::Stays);
         assert_eq!(
-            step(&DEV_TABLE, &item, &(), after(lease_ms() - 1)),
-            Step::Stays
+            way_out(&DEV_TABLE, &item, &(), after(lease_ms() - 1)),
+            WayOut::Stays
         );
         assert_eq!(
-            step(&DEV_TABLE, &item, &(), after(lease_ms())),
+            way_out(&DEV_TABLE, &item, &(), after(lease_ms())),
             moved("running", "lost")
         );
 
         item.state = "lost".to_string();
         assert_eq!(
-            step(&DEV_TABLE, &item, &(), after(0)),
+            way_out(&DEV_TABLE, &item, &(), after(0)),
             moved("lost", "queued")
         );
     }
 
-    /// **`LOOM-loop`.** The lease is as long as the definition is told: with
+    /// **`LOOM-ladder`.** The lease is as long as the definition is told: with
     /// a lease of 20 milliseconds, a running item is lost after 20.
     #[test]
-    fn looms_loop_dev_lease_is_as_long_as_the_definition_says() {
+    fn looms_ladder_dev_lease_is_as_long_as_the_definition_says() {
         let table = definition(Duration::from_millis(20))
             .parts()
             .map(|parts: LoomParts<WorkItem>| parts.table)
             .unwrap_or_default();
         let item = item_in("work-short", "running");
 
-        assert_eq!(step(&table, &item, &(), after(19)), Step::Stays);
+        assert_eq!(way_out(&table, &item, &(), after(19)), WayOut::Stays);
         assert_eq!(
-            step(&table, &item, &(), after(20)),
+            way_out(&table, &item, &(), after(20)),
             moved("running", "lost")
         );
     }
 
-    /// **`LOOM-loop`.** The states a work item is placed in from outside
+    /// **`LOOM-ladder`.** The states a work item is placed in from outside
     /// carry on by the table: admitted is accepted into done, rejected goes
     /// back to the queue.
     #[test]
-    fn looms_loop_dev_admitted_is_done_and_rejected_is_queued() {
+    fn looms_ladder_dev_admitted_is_done_and_rejected_is_queued() {
         assert_eq!(
-            step(&DEV_TABLE, &item_in("work-8", "admitted"), &(), 0),
+            way_out(&DEV_TABLE, &item_in("work-8", "admitted"), &(), 0),
             moved("admitted", "done")
         );
         assert_eq!(
-            step(&DEV_TABLE, &item_in("work-9", "rejected"), &(), 0),
+            way_out(&DEV_TABLE, &item_in("work-9", "rejected"), &(), 0),
             moved("rejected", "queued")
         );
     }
 
-    /// **`LOOM-loop`.** `candidate` and `done` have no way out and no
+    /// **`LOOM-ladder`.** `candidate` and `done` have no way out and no
     /// timeout: an item is parked there however long it has been.
     #[test]
-    fn looms_loop_dev_candidate_and_done_have_no_way_out() {
+    fn looms_ladder_dev_candidate_and_done_have_no_way_out() {
         for state in ["candidate", "done"] {
             for now in [0, lease_ms(), u64::MAX] {
                 assert_eq!(
-                    step(
+                    way_out(
                         &DEV_TABLE,
                         &item_in("work-end", state),
                         &(),
                         Times::at(now).entered(0)
                     ),
-                    Step::Stays,
+                    WayOut::Stays,
                     "state {state} at {now}"
                 );
             }

@@ -1,18 +1,20 @@
-//! loom-server — main loop, HTTP adapter, and domain definitions.
+//! loom-server — a host, the HTTP adapter, and domain definitions.
 //!
-//! Depends on `loom-core` for types and `walk()`. Adds the IO layer:
-//! the poll-tick-apply loop, the axum HTTP adapter (manifest, poll, submit),
-//! loom domain definitions (dev, ci, etc.), and the failure vocabulary
-//! policy branches on.
+//! Depends on `loom-core` for types and `walk()`, and on `loom-engine` for
+//! a loom built from a definition and its one call, `step`. Adds the IO
+//! layer: the host that keeps a loom's store, polls its upstreams and calls
+//! `step` (`LOOM-host`), the axum HTTP adapter (manifest, poll, submit), and
+//! the loom domain definitions (dev, ci).
+//!
+//! `construct`, `define` and `failure` are the engine's, named here as they
+//! were before the engine was its own crate.
 
-pub mod construct;
-pub mod define;
 pub mod domains;
 pub mod effects;
-pub mod engine;
-pub mod failure;
 pub mod http;
 pub mod store;
 pub mod upstream;
 pub mod weave;
 pub mod wiring;
+
+pub use loom_engine::{construct, define, failure};

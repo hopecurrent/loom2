@@ -201,7 +201,7 @@ section ends when this repository's required status is a loom's answer, and
 | # | item | size | state | blocks |
 |---|---|---|---|---|
 | [13.1](../design/work/13.1-core-builds-for-wasm.md) | `loom-core` builds for `wasm32-unknown-unknown` (it does today), and `./check` proves it on every commit | XS | done | — |
-| [13.2](../design/work/13.2-engine-builds-for-wasm.md) | the engine builds for WebAssembly: `run_once`, `RecordSet`, the two traits, the error types and `FailurePolicy` move to a crate with no tokio, axum, clap or reqwest. `loom-server` re-exports them | S | — | 4.5 |
+| [13.2](../design/work/13.2-engine-builds-for-wasm.md) | the engine builds for WebAssembly: `run_once`, `RecordSet`, the two traits, the error types and `FailurePolicy` move to a crate with no tokio, axum, clap or reqwest. `loom-server` re-exports them | S | done | 4.5 |
 | 13.3 | **decided:** a loom on a Worker is one Durable Object. [Decision 0002](../design/decisions/0002-a-loom-on-a-worker-is-one-durable-object.md) | L | done | — |
 | 13.4 | **decided:** what does the work is another loom. [Decision 0004](../design/decisions/0004-what-does-the-work-is-another-loom.md) | L | done | — |
 | [13.5](../design/work/13.5-worker-host.md) | `crates/worker`: a loom's HTTP surface in a Durable Object, built with `workers-rs` | S | — | 13.2 |
@@ -269,7 +269,7 @@ sits on 16.6.
 | [16.3](../design/work/16.3-after.md) | `.after(duration).go(state)` in the builder; the dev loom's lease is written with it and `stamp_lease` and `fence` go | S | done | 16.2 |
 | [16.4](../design/work/16.4-waiting-advice.md) | building a loom lists, as advice, each waiting state with no time limit and each timeout nobody consumes | XS | — | 16.3, 14.11 |
 | 16.5 | **decided:** a host calls two things. [Decision 0012](../design/decisions/0012-a-host-calls-two-things.md) | L | done | — |
-| [16.6](../design/work/16.6-step.md) | the engine is one call, `step(arrivals, now)`, answering what was produced and the next wake time; no input or output inside, and a pure function for one record underneath ([decision 0013](../design/decisions/0013-a-host-calls-step.md)) | S | — | 16.3, 13.2 |
+| [16.6](../design/work/16.6-step.md) | the engine is one call, `step(arrivals, now)`, answering what was produced and the next wake time; no input or output inside, and a pure function for one record underneath ([decision 0013](../design/decisions/0013-a-host-calls-step.md)) | S | done | 16.3, 13.2 |
 | [16.7](../design/work/16.7-binary-host.md) | the binary calls `step` on a POST, on an upstream poll and on a timer set from `step`'s answer; the fixed tick and `--tick-ms` go | S | — | 16.6 |
 
 ## Dependency graph

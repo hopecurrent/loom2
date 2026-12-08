@@ -10,7 +10,7 @@
 //! that definition's table.
 //!
 //! Nothing names a move: a way out is known by where it leaves and where it
-//! goes, `testing->admitted`. Each pass the loop tries the rows of
+//! goes, `testing->admitted`. Each step tries the rows of
 //! [`CI_TABLE`] from a candidate's state, in the order written, and takes the
 //! first whose guard passes: admission is behind its gate and rejection is
 //! taken otherwise.
@@ -118,7 +118,7 @@ pub fn ci_table() -> &'static [Transition<Candidate>] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Step, WalkResult, step, walk};
+    use loom_core::{WalkResult, WayOut, walk, way_out};
 
     fn testing_candidate(id: &str, merge_ok: bool, type_ok: bool, lint_ok: bool) -> Candidate {
         let mut candidate = Candidate::new(id);
@@ -204,30 +204,30 @@ mod tests {
     }
 
     /// A move by the way out from `from` to `to`, which names no effect.
-    fn moved(from: &str, to: &str) -> Step {
-        Step::Moved {
+    fn moved(from: &str, to: &str) -> WayOut {
+        WayOut::Open {
             event: format!("{from}->{to}"),
             new_state: to.to_string(),
             effects: Vec::new(),
         }
     }
 
-    /// **`LOOM-loop`.** A queued candidate is tested, with nothing naming
+    /// **`LOOM-ladder`.** A queued candidate is tested, with nothing naming
     /// the move.
     #[test]
-    fn looms_loop_ci_queued_is_tested() {
+    fn looms_ladder_ci_queued_is_tested() {
         assert_eq!(
-            step(&CI_TABLE, &Candidate::new("cand-6"), &(), 0),
+            way_out(&CI_TABLE, &Candidate::new("cand-6"), &(), 0),
             moved("queued", "testing")
         );
     }
 
-    /// **`LOOM-loop`.** A testing candidate is admitted when every check is
+    /// **`LOOM-ladder`.** A testing candidate is admitted when every check is
     /// green, and rejected when any one is not.
     #[test]
-    fn looms_loop_ci_testing_is_admitted_or_rejected_by_the_gate() {
+    fn looms_ladder_ci_testing_is_admitted_or_rejected_by_the_gate() {
         assert_eq!(
-            step(
+            way_out(
                 &CI_TABLE,
                 &testing_candidate("cand-g", true, true, true),
                 &(),
@@ -241,7 +241,7 @@ mod tests {
             (true, true, false),
         ] {
             assert_eq!(
-                step(
+                way_out(
                     &CI_TABLE,
                     &testing_candidate("cand-7", merge_ok, type_ok, lint_ok),
                     &(),
@@ -252,17 +252,17 @@ mod tests {
         }
     }
 
-    /// **`LOOM-loop`.** `admitted` and `rejected` have no way out: a rejected
+    /// **`LOOM-ladder`.** `admitted` and `rejected` have no way out: a rejected
     /// candidate is not put back in the queue by this table.
     #[test]
-    fn looms_loop_ci_admitted_and_rejected_have_no_way_out() {
+    fn looms_ladder_ci_admitted_and_rejected_have_no_way_out() {
         for state in ["admitted", "rejected"] {
             let mut candidate = testing_candidate("cand-end", true, true, true);
             candidate.state = state.to_string();
 
             assert_eq!(
-                step(&CI_TABLE, &candidate, &(), 0),
-                Step::Stays,
+                way_out(&CI_TABLE, &candidate, &(), 0),
+                WayOut::Stays,
                 "state {state}"
             );
         }

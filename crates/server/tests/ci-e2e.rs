@@ -4,12 +4,12 @@
 //! `POST /records` or points the loom at a dev loom to poll, and reads the
 //! outcome back with `GET /records/{admission,rejection}`.
 //!
-//! **`LOOM-loop`.** The loom moves a candidate in its own passes, on a tick:
-//! the submit answers while the candidate is still `queued`, and the test
+//! **`LOOM-host`.** The loom moves a candidate in its own steps: the submit
+//! is one call to `step`, later steps move the candidate on, and the test
 //! polls until an outcome is served — a bounded wait, a few milliseconds a
-//! try. A pass is `engine::run_once` with the loom's upstreams polled through
-//! `HttpUpstream` and its effects applied by its `EnvelopeWriter`; no test
-//! here runs a pass or writes an outcome by hand.
+//! try. The loom's upstreams are polled through `HttpUpstream` and what
+//! comes back is handed to `step`; no test here steps a loom or writes an
+//! outcome by hand.
 
 use std::error::Error;
 use std::time::Duration;
@@ -29,12 +29,12 @@ const CANDIDATE: &str = "candidate";
 const ADMISSION: &str = "admission";
 const REJECTION: &str = "rejection";
 
-/// A pass every few milliseconds.
+/// A step every few milliseconds.
 const FAST: LoomConfig = LoomConfig {
     tick: Duration::from_millis(5),
 };
 
-/// No pass within the life of a test: the first is an hour after the start.
+/// No tick within the life of a test: the first is an hour after the start.
 const STILL: LoomConfig = LoomConfig {
     tick: Duration::from_secs(3_600),
 };
@@ -97,7 +97,7 @@ async fn poll(
         .await
 }
 
-/// Poll until the loom's passes have produced an envelope of `record_type`.
+/// Poll until the loom's steps have produced an envelope of `record_type`.
 async fn await_outcome(
     client: &reqwest::Client,
     base: &str,
@@ -114,9 +114,9 @@ async fn await_outcome(
     Err(format!("the ci loom produced no {record_type} envelope").into())
 }
 
-/// **`LOOM-loop`** / **`LOOM-http-submit`** / **`LOOM-http-poll`.** A
+/// **`LOOM-ladder`** / **`LOOM-http-submit`** / **`LOOM-http-poll`.** A
 /// candidate whose merge, type, and lint checks all pass is admitted by the
-/// loom's passes, and the admission is served over real HTTP.
+/// loom's steps, and the admission is served over real HTTP.
 #[tokio::test]
 async fn ci_loom_admits_candidate_when_all_checks_are_green() -> TestResult {
     let loom = ci(&[], FAST).await?;
@@ -177,12 +177,13 @@ async fn ci_loom_rejects_candidate_when_lint_fails() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-http-submit`** / **`LOOM-loop`.** `POST /records` on the ci loom
-/// gates, stores and answers while the candidate is still `queued`: with no
-/// pass yet run, a poll returns the candidate as it was posted and no
-/// outcome.
+/// **`LOOM-http-submit`** / **`LOOM-host`.** `POST /records` on the ci loom
+/// is one call to `step`, and a step takes a record through one transition:
+/// by the time it answers, the candidate has been placed in `queued` and
+/// has taken the one way out open there, with no tick run. A poll returns
+/// the candidate, with every check as it was posted, and no outcome yet.
 #[tokio::test]
-async fn looms_http_submit_answers_while_the_candidate_is_still_queued() -> TestResult {
+async fn looms_http_submit_steps_the_candidate_once_before_it_answers() -> TestResult {
     let loom = ci(&[], STILL).await?;
     let client = reqwest::Client::new();
     let posted = envelope(
@@ -195,8 +196,15 @@ async fn looms_http_submit_answers_while_the_candidate_is_still_queued() -> Test
 
     let held = poll(&client, loom.base_url(), CANDIDATE).await?;
     assert_eq!(held.len(), 1);
-    assert_eq!(held[0].record, posted.record);
-    assert_eq!(held[0].record.state, "queued");
+    let mut as_posted = held[0].record.clone();
+    as_posted.state = posted.record.state.clone();
+    assert_eq!(as_posted, posted.record);
+    assert_ne!(held[0].record.state, "queued");
+    assert!(
+        !["admitted", "rejected"].contains(&held[0].record.state.as_str()),
+        "{}",
+        held[0].record.state
+    );
     assert!(poll(&client, loom.base_url(), ADMISSION).await?.is_empty());
     assert!(poll(&client, loom.base_url(), REJECTION).await?.is_empty());
 
@@ -204,8 +212,8 @@ async fn looms_http_submit_answers_while_the_candidate_is_still_queued() -> Test
 }
 
 /// **`LOOM-envelope-poll`** / **`LOOM-weave-no-orchestrator`** /
-/// **`LOOM-loop`.** The ci loom polls the dev loom it is pointed at over
-/// HTTP, in its pass, and moves what it finds: a work item posted to the dev
+/// **`LOOM-host`.** The ci loom polls the dev loom it is pointed at over
+/// HTTP, and moves what it finds: a work item posted to the dev
 /// loom alone comes out of the ci loom as an admission that depends on the
 /// dev loom's candidate. Nothing hands the ci loom a candidate.
 ///
@@ -246,7 +254,7 @@ async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds
 }
 
 /// **`LOOM-weave-cycle`.** A ci loom whose upstream cannot be reached starts,
-/// and keeps moving the records it is handed: the failed poll costs the pass
+/// and keeps moving the records it is handed: the failed poll costs the loom
 /// nothing but the poll.
 #[tokio::test]
 async fn looms_weave_cycle_ci_loom_moves_records_while_its_upstream_is_down() -> TestResult {

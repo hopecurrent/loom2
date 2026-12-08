@@ -7,5 +7,5 @@ mod walk;
 
 pub use expr::{Expr, Op};
 pub use guard::{all, any, not};
-pub use types::{Envelope, Guard, LoomManifest, Stateful, Step, Times, Transition, WalkResult};
-pub use walk::{step, walk};
+pub use types::{Envelope, Guard, LoomManifest, Stateful, Times, Transition, WalkResult, WayOut};
+pub use walk::{walk, way_out};

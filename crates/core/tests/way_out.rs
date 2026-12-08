@@ -1,8 +1,8 @@
-//! **`LOOM-loop`.** `step()`: what a loop pass does with one record, found
+//! **`LOOM-ladder`.** `way_out()`: what a step does with one record, found
 //! without anything naming an event. The rows out of one state are a ladder,
 //! and the order in which states are written decides nothing.
 
-use loom_core::{Guard, Stateful, Step, Times, Transition, not, step};
+use loom_core::{Guard, Stateful, Times, Transition, WayOut, not, way_out};
 
 /// A record with a state and one number a guard can read.
 struct Lease {
@@ -80,129 +80,132 @@ fn states_shuffled() -> Vec<Transition<Lease>> {
     ]
 }
 
-fn moved(event: &str, new_state: &str) -> Step {
-    Step::Moved {
+fn moved(event: &str, new_state: &str) -> WayOut {
+    WayOut::Open {
         event: event.to_string(),
         new_state: new_state.to_string(),
         effects: vec!["write".to_string()],
     }
 }
 
-/// **`LOOM-loop`.** Moved: the one open row from the record's state is
+/// **`LOOM-ladder`.** Moved: the one open row from the record's state is
 /// taken, with nothing naming its event. A row with no guard is open.
 #[test]
-fn looms_loop_step_moves_by_the_one_open_row() {
+fn looms_ladder_way_out_moves_by_the_one_open_row() {
     assert_eq!(
-        step(&table(), &lease("queued", 0), &(), 0),
+        way_out(&table(), &lease("queued", 0), &(), 0),
         moved("claim", "leased")
     );
 }
 
-/// **`LOOM-loop`.** Of two rows from one state the guards choose, and the
+/// **`LOOM-ladder`.** Of two rows from one state the guards choose, and the
 /// time handed in is what they read: the lease that stands starts, the lease
 /// that has run out times out.
 #[test]
-fn looms_loop_step_guards_choose_between_rows_of_one_state() {
+fn looms_ladder_way_out_guards_choose_between_rows_of_one_state() {
     assert_eq!(
-        step(&table(), &lease("leased", 100), &(), 100),
+        way_out(&table(), &lease("leased", 100), &(), 100),
         moved("start", "running")
     );
     assert_eq!(
-        step(&table(), &lease("leased", 100), &(), 101),
+        way_out(&table(), &lease("leased", 100), &(), 101),
         moved("timeout", "lost")
     );
 }
 
-/// **`LOOM-loop`.** Stays: when no row from the record's state is open there
+/// **`LOOM-ladder`.** Stays: when no row from the record's state is open there
 /// is nothing to take, and that is not an error.
 #[test]
-fn looms_loop_step_stays_when_no_row_is_open() {
+fn looms_ladder_way_out_stays_when_no_row_is_open() {
     assert_eq!(
-        step(&table(), &lease("running", 100), &(), 100),
-        Step::Stays
+        way_out(&table(), &lease("running", 100), &(), 100),
+        WayOut::Stays
     );
 }
 
-/// **`LOOM-loop`.** A ladder: when two rows from the record's state are open
+/// **`LOOM-ladder`.** A ladder: when two rows from the record's state are open
 /// the first written is taken, and that is a move, not an error.
 #[test]
-fn looms_loop_step_takes_the_first_of_two_open_rows() {
+fn looms_ladder_way_out_takes_the_first_of_two_open_rows() {
     assert_eq!(
-        step(&table(), &lease("torn", 0), &(), 0),
+        way_out(&table(), &lease("torn", 0), &(), 0),
         moved("start", "running")
     );
 }
 
-/// **`LOOM-loop`.** The order of the rows out of one state decides: the
+/// **`LOOM-ladder`.** The order of the rows out of one state decides: the
 /// same two overlapping rows, swapped, give the other one.
 #[test]
-fn looms_loop_step_swapping_two_open_rows_of_one_state_takes_the_other() {
+fn looms_ladder_way_out_swapping_two_open_rows_of_one_state_takes_the_other() {
     let swapped = vec![
         row("torn", "abandon", None, Some("lost")),
         row("torn", "start", None, Some("running")),
     ];
 
     assert_eq!(
-        step(&swapped, &lease("torn", 0), &(), 0),
+        way_out(&swapped, &lease("torn", 0), &(), 0),
         moved("abandon", "lost")
     );
 }
 
-/// **`LOOM-loop`.** The order in which states are written decides nothing:
+/// **`LOOM-ladder`.** The order in which states are written decides nothing:
 /// with the states shuffled and their rows interleaved, every state gives
 /// the same answer, before and after the lease runs out.
 #[test]
-fn looms_loop_step_does_not_depend_on_the_order_of_states() {
+fn looms_ladder_way_out_does_not_depend_on_the_order_of_states() {
     for state in ["queued", "leased", "running", "torn", "lost"] {
         for now in [100, 101] {
             let record = lease(state, 100);
 
             assert_eq!(
-                step(&table(), &record, &(), now),
-                step(&states_shuffled(), &record, &(), now),
+                way_out(&table(), &record, &(), now),
+                way_out(&states_shuffled(), &record, &(), now),
                 "state {state} at {now}"
             );
         }
     }
 }
 
-/// **`LOOM-loop`.** The catch-all row is never taken: a record in a state no
+/// **`LOOM-ladder`.** The catch-all row is never taken: a record in a state no
 /// concrete row leaves stays, though the catch-all matches it. Nor is any
 /// other row whose `from` is `"*"`.
 #[test]
-fn looms_loop_step_never_takes_the_catch_all() {
+fn looms_ladder_way_out_never_takes_the_catch_all() {
     assert_eq!(
-        step(&table(), &lease("lost", 0), &(), u64::MAX),
-        Step::Stays
+        way_out(&table(), &lease("lost", 0), &(), u64::MAX),
+        WayOut::Stays
     );
 
     let any_state = vec![row("*", "sweep", None, Some("swept"))];
-    assert_eq!(step(&any_state, &lease("lost", 0), &(), 0), Step::Stays);
+    assert_eq!(
+        way_out(&any_state, &lease("lost", 0), &(), 0),
+        WayOut::Stays
+    );
 }
 
-/// **`LOOM-loop`.** A row from the record's state that goes nowhere is not a
+/// **`LOOM-ladder`.** A row from the record's state that goes nowhere is not a
 /// transition: it does not move the record, and written first it does not
 /// stand in the way of the row that does.
 #[test]
-fn looms_loop_step_passes_over_a_row_with_no_target() {
+fn looms_ladder_way_out_passes_over_a_row_with_no_target() {
     let table = vec![
         row("queued", "refuse", None, None),
         row("queued", "claim", None, Some("leased")),
     ];
 
     assert_eq!(
-        step(&table, &lease("queued", 0), &(), 0),
+        way_out(&table, &lease("queued", 0), &(), 0),
         moved("claim", "leased")
     );
 }
 
-/// **`LOOM-loop`** / **`LOOM-guard`.** `step()` hands a guard the time the
+/// **`LOOM-ladder`** / **`LOOM-guard`.** `way_out()` hands a guard the time the
 /// record entered its state beside the time now: a way out that waits a
 /// hundred milliseconds is shut at ninety-nine and open at a hundred, counted
 /// from the entry it is told and not from any field of the record. A bare
 /// time is a record that has only just entered, so nothing has elapsed.
 #[test]
-fn looms_loop_step_hands_the_guard_the_time_of_entry() {
+fn looms_ladder_way_out_hands_the_guard_the_time_of_entry() {
     let waited: Guard<Lease> = Box::new(|_lease: &Lease, _params: &(), at: Times| {
         (at.in_state() < 100).then(|| "not yet".to_string())
     });
@@ -210,10 +213,10 @@ fn looms_loop_step_hands_the_guard_the_time_of_entry() {
     let parked = lease("parked", 0);
     let entered = |now: u64| Times::at(now).entered(1_000);
 
-    assert_eq!(step(&table, &parked, &(), entered(1_099)), Step::Stays);
+    assert_eq!(way_out(&table, &parked, &(), entered(1_099)), WayOut::Stays);
     assert!(matches!(
-        step(&table, &parked, &(), entered(1_100)),
-        Step::Moved { new_state, .. } if new_state == "lost"
+        way_out(&table, &parked, &(), entered(1_100)),
+        WayOut::Open { new_state, .. } if new_state == "lost"
     ));
-    assert_eq!(step(&table, &parked, &(), 5_000), Step::Stays);
+    assert_eq!(way_out(&table, &parked, &(), 5_000), WayOut::Stays);
 }
