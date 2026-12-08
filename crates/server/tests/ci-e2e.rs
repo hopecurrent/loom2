@@ -250,12 +250,15 @@ impl Upstream<Candidate> for HttpUpstream {
 /// pass publishes a terminal outcome.
 struct Recorder;
 
-impl EffectAdapter<()> for Recorder {
+impl EffectAdapter<Candidate, ()> for Recorder {
     async fn apply(
         &mut self,
         _effect: &str,
         _record_id: &str,
+        _record: &mut Candidate,
+        _entering: &str,
         _params: &(),
+        _now: u64,
     ) -> Result<(), EffectError> {
         Ok(())
     }

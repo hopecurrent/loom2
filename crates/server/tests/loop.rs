@@ -2,13 +2,15 @@
 //! their tables alone: nothing names a move.
 //!
 //! A pass is `engine::run_once` over `DEV_TABLE` or `CI_TABLE`, with no
-//! upstream and an adapter that accepts every effect. A record is put in the
+//! upstream and an adapter that accepts every effect — or, where the lease
+//! matters, the dev loom's own effects. A record is put in the
 //! set in the state the test wants, as a later item will place a record that
 //! is sent back; the passes do the rest.
 
 use loom_core::{Envelope, Stateful, Transition, WalkResult};
 use loom_server::domains::ci::{CI_TABLE, Candidate};
 use loom_server::domains::dev::{DEV_TABLE, WorkItem};
+use loom_server::effects::DevEffects;
 use loom_server::engine::{
     EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
 };
@@ -32,12 +34,15 @@ struct Accepts {
     applied: usize,
 }
 
-impl EffectAdapter<()> for Accepts {
+impl<R: Send> EffectAdapter<R, ()> for Accepts {
     async fn apply(
         &mut self,
         _effect: &str,
         _record_id: &str,
+        _record: &mut R,
+        _entering: &str,
         _params: &(),
+        _now: u64,
     ) -> Result<(), EffectError> {
         self.applied += 1;
         Ok(())
@@ -61,7 +66,7 @@ fn holding<R>(record: R) -> RecordSet<R> {
 
 /// Run one pass at `now` and return the state the record is left in, with
 /// how many results the pass gave.
-async fn pass<R: Stateful + Send>(
+async fn pass<R: Stateful + Clone + Send>(
     table: &[Transition<R>],
     records: &mut RecordSet<R>,
     now: u64,
@@ -82,8 +87,8 @@ async fn pass<R: Stateful + Send>(
 }
 
 /// A work item in `state`, with a lease that runs out after [`FENCE`]. The
-/// lease is set here because stamping it is the `write_item` effect's part,
-/// and no adapter in this file plays it.
+/// lease is set here because stamping it is the `stamp_lease` effect's part,
+/// and [`Accepts`] does not play it.
 fn work_item(state: &str, red: &[&str], green: &[&str]) -> WorkItem {
     let mut item = WorkItem::new(
         "work-1",
@@ -108,19 +113,38 @@ fn testing_candidate(lint_ok: bool) -> Candidate {
     candidate
 }
 
-/// **`LOOM-loop`.** Two passes take a queued work item to `running`, one
-/// transition a pass, with nothing supplied but the table and the time.
+/// **`LOOM-loop`** / **`LOOM-effects`.** Passes take a queued work item to
+/// `running`, one transition a pass, with nothing supplied but the table,
+/// the dev loom's effects and the time. No fence is set by hand: the claim
+/// stamps the lease, so the item starts on the next pass instead of being
+/// lost, and there it waits while the lease stands.
 #[tokio::test]
 async fn looms_loop_passes_take_a_queued_work_item_to_running() {
-    let mut records = holding(work_item("queued", &[], &[]));
+    const LEASE_MS: u64 = 60_000;
+    let mut records = holding(WorkItem::new("work-1", "fix", Vec::new(), Vec::new()));
+    let mut effects = DevEffects::new("dev-loom::loop-test", LEASE_MS);
+    let upstreams: [NoUpstream; 0] = [];
 
-    let (first, results) = pass(&DEV_TABLE, &mut records, 100).await;
-    assert_eq!(first.as_deref(), Some("leased"));
-    assert_eq!(results.len(), 1, "{results:?}");
+    let mut states = Vec::new();
+    for now in [1_000_000, 1_000_001, 1_000_002, 1_000_003] {
+        run_once(
+            &DEV_TABLE,
+            &mut records,
+            &upstreams,
+            &mut effects,
+            &mut DefaultPolicy,
+            &(),
+            now,
+        )
+        .await;
+        states.extend(records.get("r1").map(|item| item.state.clone()));
+    }
 
-    let (second, results) = pass(&DEV_TABLE, &mut records, 200).await;
-    assert_eq!(second.as_deref(), Some("running"));
-    assert_eq!(results.len(), 1, "{results:?}");
+    assert_eq!(states, ["leased", "running", "running", "running"]);
+    assert_eq!(
+        records.get("r1").map(|item| item.fence),
+        Some(1_000_000 + LEASE_MS)
+    );
 }
 
 /// **`LOOM-loop`.** A leased work item past its lease goes to `lost`, and on
