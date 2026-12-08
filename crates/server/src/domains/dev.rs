@@ -12,7 +12,7 @@
 
 use std::sync::LazyLock;
 
-use loom_core::{Stateful, Transition};
+use loom_core::{Stateful, Transition, Trigger};
 use serde::{Deserialize, Serialize};
 
 /// A task with red tests that the dev loom moves toward a candidate.
@@ -111,6 +111,16 @@ pub fn finish_guard(item: &WorkItem, _params: &()) -> Option<String> {
     None
 }
 
+/// The lease has run out: `now` is past the work item's fence.
+pub fn lease_expired(item: &WorkItem, now: u64) -> bool {
+    now > item.fence
+}
+
+/// The lease still stands: `now` has not passed the work item's fence.
+pub fn lease_live(item: &WorkItem, now: u64) -> bool {
+    !lease_expired(item, now)
+}
+
 /// **`LOOM-walk`.** The dev loom's DFA table. Concrete rows come first and
 /// the catch-all row is last, so an unknown move is an error.
 pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
@@ -121,6 +131,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("leased"),
             effects: &["write_item"],
+            trigger: Some(Trigger::Pass),
         },
         Transition {
             from: "leased",
@@ -128,6 +139,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("running"),
             effects: &["write_item"],
+            trigger: Some(Trigger::When(lease_live)),
         },
         Transition {
             from: "running",
@@ -135,6 +147,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: Some(Box::new(finish_guard)),
             to: Some("candidate"),
             effects: &["write_item"],
+            trigger: Some(Trigger::Record("work-result")),
         },
         Transition {
             from: "candidate",
@@ -142,6 +155,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("done"),
             effects: &["write_item"],
+            trigger: Some(Trigger::Record("admission")),
         },
         Transition {
             from: "candidate",
@@ -149,6 +163,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("queued"),
             effects: &["write_item"],
+            trigger: Some(Trigger::Record("rejection")),
         },
         Transition {
             from: "leased",
@@ -156,6 +171,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("lost"),
             effects: &["write_item"],
+            trigger: Some(Trigger::When(lease_expired)),
         },
         Transition {
             from: "lost",
@@ -163,6 +179,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: Some("queued"),
             effects: &["write_item"],
+            trigger: Some(Trigger::Pass),
         },
         Transition {
             from: "*",
@@ -170,6 +187,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
             guard: None,
             to: None,
             effects: &[],
+            trigger: None,
         },
     ]
 });
@@ -384,5 +402,62 @@ mod tests {
                 effects: vec!["write_item".to_string()],
             }
         );
+    }
+
+    fn fired(item: &WorkItem, now: u64) -> Vec<String> {
+        DEV_TABLE
+            .iter()
+            .filter(|row| row.from == item.state)
+            .filter(|row| {
+                row.trigger
+                    .as_ref()
+                    .is_some_and(|trigger| trigger.holds(item, now))
+            })
+            .map(|row| format!("{}:{}", item.id, row.event))
+            .collect()
+    }
+
+    /// **`LOOM-loop`.** In every state, before and after the lease runs out,
+    /// the rows whose trigger holds are the moves the strategy names.
+    #[test]
+    fn looms_loop_dev_triggers_name_the_moves_the_strategy_names() {
+        for state in ["queued", "leased", "running", "candidate", "done", "lost"] {
+            for now in [50, 100, 101] {
+                let mut item = WorkItem::new("work-t", "fix", vec![], vec![]);
+                item.state = state.to_string();
+                item.fence = 100;
+
+                assert_eq!(
+                    fired(&item, now),
+                    decide_dev(std::slice::from_ref(&item), now),
+                    "state {state} at {now}"
+                );
+            }
+        }
+    }
+
+    /// **`LOOM-loop`.** `finish`, `accept` and `reject` are fired by a record
+    /// arriving, and every row but the catch-all says what fires it.
+    #[test]
+    fn looms_loop_dev_rows_say_what_fires_them() {
+        let by_record: Vec<(&str, &str)> = DEV_TABLE
+            .iter()
+            .filter_map(|row| {
+                let record_type = row.trigger.as_ref()?.record_type()?;
+                Some((row.event, record_type))
+            })
+            .collect();
+
+        assert_eq!(
+            by_record,
+            vec![
+                ("finish", "work-result"),
+                ("accept", "admission"),
+                ("reject", "rejection"),
+            ]
+        );
+        for row in DEV_TABLE.iter() {
+            assert_eq!(row.trigger.is_some(), row.to.is_some(), "row {}", row.event);
+        }
     }
 }

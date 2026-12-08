@@ -298,6 +298,7 @@ mod tests {
             guard: Some(Box::new(always_pass)),
             to: Some("leased"),
             effects: &["stamp_fence"],
+            trigger: None,
         }]
     }
 
@@ -369,6 +370,7 @@ mod tests {
             guard: None,
             to: Some("leased"),
             effects: &["stamp_fence", "notify_worker", "emit_envelope"],
+            trigger: None,
         }];
         let mut records = RecordSet::new();
         let upstreams = vec![FakeUpstream {

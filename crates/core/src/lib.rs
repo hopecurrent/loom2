@@ -5,5 +5,7 @@ mod types;
 mod walk;
 
 pub use guard::{all, any, not};
-pub use types::{Envelope, Event, Guard, LoomManifest, Stateful, Transition, WalkResult};
+pub use types::{
+    Condition, Envelope, Event, Guard, LoomManifest, Stateful, Transition, Trigger, WalkResult,
+};
 pub use walk::walk;
