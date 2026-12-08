@@ -6,7 +6,7 @@
 
 use std::{
     fmt::{self, Display},
-    sync::{Arc, Mutex},
+    sync::{Arc, LockResult, Mutex, MutexGuard},
 };
 
 use axum::{
@@ -16,7 +16,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use loom_core::{Envelope, LoomManifest};
+use loom_core::{Envelope, LoomManifest, Stateful, Transition, WalkResult, walk};
 use serde::{Deserialize, Serialize};
 
 /// Where a loom serves its manifest (`LOOM-http-manifest`).
@@ -30,12 +30,72 @@ pub const RECORDS_PATH: &str = "/records";
 pub const RECORDS_BY_TYPE_PATH: &str = "/records/{type}";
 
 /// The records this process holds, in production order.
-pub type Store = Arc<Mutex<Vec<Envelope>>>;
+///
+/// Every envelope offered to a store is walked against the table it was built
+/// over before it is stored, so the table's guard decides what is accepted.
+/// [`store`] builds one over a table that allows every envelope; a loom with a
+/// table of its own uses [`store_with`].
+#[derive(Clone)]
+pub struct Store {
+    table: &'static [Transition<EnvelopeView, ()>],
+    records: Arc<Mutex<Vec<Envelope>>>,
+}
 
-/// An empty in-memory record store.
+impl Store {
+    /// The stored envelopes, locked.
+    ///
+    /// The lock is public because a caller may seed or read the vector
+    /// directly; an envelope that arrives over the wire goes through
+    /// [`Records::submit`], and so through the table.
+    pub fn lock(&self) -> LockResult<MutexGuard<'_, Vec<Envelope>>> {
+        self.records.lock()
+    }
+}
+
+/// An envelope as `walk()` sees it.
+///
+/// An envelope carries no state of its own and `walk()` matches rows on state.
+/// An envelope's type is the axis a table names, so this view reports the type
+/// as its state, and [`Store::submit`] passes the same type as the event. A
+/// row can name the type in `from`, in `event`, or in both; `"*"` on either
+/// side matches every type.
+pub struct EnvelopeView(pub Envelope);
+
+impl Stateful for EnvelopeView {
+    fn state(&self) -> &str {
+        &self.0.envelope_type
+    }
+
+    fn set_state(&mut self, new_state: String) {
+        self.0.envelope_type = new_state;
+    }
+}
+
+/// The table a plain [`store`] uses: one catch-all row with no guard.
+///
+/// A store built this way gates nothing, which is what a caller holding no
+/// loom table needs; a loom passes its own table to [`store_with`].
+const ALLOW_ALL: &[Transition<EnvelopeView>] = &[Transition {
+    from: "*",
+    event: "*",
+    guard: None,
+    to: Some("stored"),
+    effects: &[],
+}];
+
+/// An empty in-memory record store that gates nothing.
 #[must_use]
 pub fn store() -> Store {
-    Arc::new(Mutex::new(Vec::new()))
+    store_with(ALLOW_ALL)
+}
+
+/// An empty in-memory record store whose `table` decides what it accepts.
+#[must_use]
+pub fn store_with(table: &'static [Transition<EnvelopeView, ()>]) -> Store {
+    Store {
+        table,
+        records: Arc::new(Mutex::new(Vec::new())),
+    }
 }
 
 /// The reason a submit was refused (`LOOM-http-submit`).
@@ -87,7 +147,11 @@ pub trait Records: Send + Sync {
     /// Envelopes of `record_type` produced strictly after `since`.
     fn poll(&self, record_type: &str, since: u64) -> Vec<Envelope>;
 
-    /// Ingest one envelope. A duplicate ID is idempotent.
+    /// Ingest one envelope.
+    ///
+    /// The table walks it first: an error stores nothing and returns
+    /// [`SubmitError::Gate`] carrying the guard's message. A duplicate ID is
+    /// idempotent.
     fn submit(&self, envelope: Envelope) -> Result<(), SubmitError>;
 }
 
@@ -107,12 +171,19 @@ impl Records for Store {
     }
 
     fn submit(&self, envelope: Envelope) -> Result<(), SubmitError> {
+        let view = EnvelopeView(envelope);
+
+        match walk(self.table, &view, &view.0.envelope_type, &()) {
+            WalkResult::Allowed { .. } => {}
+            WalkResult::Error { reason } => return Err(SubmitError::Gate { message: reason }),
+        }
+
         let Ok(mut records) = self.lock() else {
             return Ok(());
         };
 
-        if !records.iter().any(|existing| existing.id == envelope.id) {
-            records.push(envelope);
+        if !records.iter().any(|existing| existing.id == view.0.id) {
+            records.push(view.0);
         }
 
         Ok(())
@@ -192,6 +263,7 @@ async fn submit(State(state): State<AppState>, Json(envelope): Json<Envelope>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use loom_core::Guard;
     use std::error::Error;
     use std::io;
 
@@ -218,6 +290,44 @@ mod tests {
             depends_on: Vec::new(),
             record: serde_json::json!({"id": id}),
         }
+    }
+
+    /// A table that admits every envelope.
+    fn pass(_view: &EnvelopeView, _params: &()) -> Option<String> {
+        None
+    }
+
+    /// A table that errors on every envelope.
+    fn error(_view: &EnvelopeView, _params: &()) -> Option<String> {
+        Some("tests are red".to_string())
+    }
+
+    /// A one-row, catch-all table whose guard is `guard`.
+    fn sample_table(guard: Guard<EnvelopeView>) -> &'static [Transition<EnvelopeView, ()>] {
+        Box::leak(
+            vec![Transition {
+                from: "*",
+                event: "*",
+                guard: Some(guard),
+                to: Some("stored"),
+                effects: &[],
+            }]
+            .into_boxed_slice(),
+        )
+    }
+
+    /// A table whose only row names a state and event no envelope has.
+    fn no_matching_row() -> &'static [Transition<EnvelopeView, ()>] {
+        Box::leak(
+            vec![Transition {
+                from: "queued",
+                event: "claim",
+                guard: None,
+                to: Some("leased"),
+                effects: &[],
+            }]
+            .into_boxed_slice(),
+        )
     }
 
     fn push(records: &Store, envelope: Envelope) -> io::Result<()> {
@@ -402,6 +512,74 @@ mod tests {
 
         assert_eq!(error.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(error.to_string(), "tests are red");
+    }
+
+    // -----------------------------------------------------------------------
+    // **`LOOM-walk`** / **`LOOM-guard`.** The store's table decides what it
+    // accepts: a guard that passes stores the envelope, a guard that errors
+    // stores nothing and answers with the guard's message.
+    // -----------------------------------------------------------------------
+
+    /// **`LOOM-guard`.** A guard returning `None` stores the envelope, and a
+    /// poll returns it.
+    #[test]
+    fn looms_guard_passed_envelope_is_stored() {
+        let records = store_with(sample_table(Box::new(pass)));
+
+        assert!(
+            records
+                .submit(sample_envelope("ev-pass", "candidate", 100))
+                .is_ok()
+        );
+
+        let stored = records.poll("candidate", 0);
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].id, "ev-pass");
+    }
+
+    /// **`LOOM-guard`.** A guard returning `Some(reason)` stores nothing and
+    /// the submit error carries that reason.
+    #[test]
+    fn looms_guard_erroring_envelope_is_not_stored() {
+        let records = store_with(sample_table(Box::new(error)));
+
+        let error = records
+            .submit(sample_envelope("ev-fail", "candidate", 100))
+            .err();
+
+        assert!(matches!(
+            error,
+            Some(SubmitError::Gate { ref message }) if message == "tests are red"
+        ));
+        assert!(records.poll("candidate", 0).is_empty());
+    }
+
+    /// **`LOOM-walk`.** An envelope no row matches is not stored, and the
+    /// error says which state and event were looked for.
+    #[test]
+    fn looms_walk_unmatched_envelope_is_not_stored() {
+        let records = store_with(no_matching_row());
+
+        let reason = records
+            .submit(sample_envelope("ev-none", "work-item", 100))
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+
+        assert!(reason.contains("no transition"), "{reason}");
+        assert!(reason.contains("work-item"), "{reason}");
+        assert!(records.poll("work-item", 0).is_empty());
+    }
+
+    /// **`LOOM-walk`.** An envelope view reports the envelope's type as its
+    /// state, which is the axis a table row matches.
+    #[test]
+    fn looms_walk_envelope_view_reports_its_type() {
+        let mut view = EnvelopeView(sample_envelope("ev-view", "candidate", 100));
+
+        assert_eq!(view.state(), "candidate");
+        view.set_state("admission".to_string());
+        assert_eq!(view.state(), "admission");
     }
 
     // -----------------------------------------------------------------------
