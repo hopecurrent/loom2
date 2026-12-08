@@ -9,7 +9,7 @@ use std::future::Future;
 use std::process::ExitCode;
 
 use clap::Parser;
-use loom_server::weave;
+use loom_server::{construct::register_upstreams, weave};
 
 /// The command line.
 #[derive(Debug, Parser)]
@@ -95,25 +95,6 @@ async fn run(
 
     shutdown.await;
     Ok(())
-}
-
-/// Register the endpoints this loom polls.
-///
-/// An upstream is an http(s) endpoint; its manifest is read from
-/// `<endpoint>/.well-known/loom.json`, so discovery needs no central list
-/// (`LOOM-weave-no-orchestrator`). Returns the endpoints in argument order,
-/// without a trailing slash.
-fn register_upstreams(urls: &[String]) -> Result<Vec<String>, String> {
-    let mut endpoints = Vec::with_capacity(urls.len());
-
-    for url in urls {
-        if !(url.starts_with("http://") || url.starts_with("https://")) {
-            return Err(format!("upstream {url:?} is not an http or https URL"));
-        }
-        endpoints.push(url.trim_end_matches('/').to_string());
-    }
-
-    Ok(endpoints)
 }
 
 #[cfg(test)]
