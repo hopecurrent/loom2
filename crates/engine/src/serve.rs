@@ -1,0 +1,311 @@
+//! What a host answers: a loom's HTTP surface, decided with no HTTP in it.
+//!
+//! **`LOOM-http-manifest`**, **`LOOM-http-poll`**, **`LOOM-http-submit`.** A
+//! host has the socket; what goes back over it is decided here, once, so a
+//! loom answers the same request the same way whatever hosts it: a process,
+//! a Durable Object, a test. Nothing here reads a request or writes a
+//! response. A [`Reply`] is a status and a JSON body, and the host sends it.
+//!
+//! - [`Reply::manifest`]: the manifest, as it is served.
+//! - [`submit`]: one posted envelope, checked for shape, handed to `step`,
+//!   and answered. A host that calls `step` somewhere else uses the parts:
+//!   [`shape`], [`answered`] and [`Reply::submitted`].
+//! - [`polled`] and [`Reply::polled`]: the records of one type produced
+//!   after a time. It reads the store through [`Served`], which asks for
+//!   those records and no others.
+
+use std::fmt::{self, Display};
+
+use loom_core::{Envelope, LoomManifest, Stateful};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use crate::record::{Arrival, Held};
+use crate::step::{Answer, Engine, Stepped};
+use crate::store::{MemoryStore, Store};
+
+/// Where a loom serves its manifest (`LOOM-http-manifest`).
+pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
+
+/// Where a loom serves and accepts records (`LOOM-http-poll`,
+/// `LOOM-http-submit`).
+pub const RECORDS_PATH: &str = "/records";
+
+/// The name a served record's time of entry goes by.
+pub const ENTERED_AT: &str = "entered_at";
+
+/// The reason a submit was refused (`LOOM-http-submit`).
+///
+/// `Gate` is the loom's answer about the record's substance; `Shape` is its
+/// answer about the envelope's form. The two are exhaustive so that a new
+/// variant breaks [`SubmitError::status`] at compile time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubmitError {
+    /// The loom's gate refused the envelope.
+    Gate {
+        /// Why the gate refused it.
+        message: String,
+    },
+    /// The envelope is malformed.
+    Shape {
+        /// The malformed field.
+        field: String,
+    },
+}
+
+impl SubmitError {
+    /// The HTTP status this refusal is answered with: 400 for a shape
+    /// error, 422 for a gate error.
+    #[must_use]
+    pub fn status(&self) -> u16 {
+        match self {
+            Self::Shape { .. } => 400,
+            Self::Gate { .. } => 422,
+        }
+    }
+}
+
+impl Display for SubmitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shape { field } => write!(f, "invalid {field}"),
+            Self::Gate { message } => write!(f, "{message}"),
+        }
+    }
+}
+
+impl std::error::Error for SubmitError {}
+
+/// A store a host can serve a loom's records from.
+///
+/// The engine's [`Store`] answers what a step asks. A host also answers
+/// `GET /records/{type}?since=`, which asks for the records of one type
+/// produced after a time: the ones the loom holds, and the ones it produced.
+/// A store answers each from wherever it keeps them, so a store kept in a
+/// database reads the rows asked for and no others.
+pub trait Served<R>: Store<R> {
+    /// Each record held that arrived as `record_type` in an envelope
+    /// produced after `since`, in the order each was first saved.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    fn held_of(&self, record_type: &str, since: u64) -> Result<Vec<Held<R>>, Self::Error>;
+
+    /// What was produced of `record_type` after `since`, the latest
+    /// envelope of each ID, in the order each ID was first appended.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    fn produced_of(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, Self::Error>;
+}
+
+impl<R: Clone> Served<R> for MemoryStore<R> {
+    fn held_of(&self, record_type: &str, since: u64) -> Result<Vec<Held<R>>, Self::Error> {
+        Ok(self
+            .iter()
+            .filter(|held| {
+                held.envelope.envelope_type == record_type && held.envelope.produced_at > since
+            })
+            .cloned()
+            .collect())
+    }
+
+    fn produced_of(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, Self::Error> {
+        Ok(self
+            .produced()
+            .iter()
+            .filter(|envelope| {
+                envelope.envelope_type == record_type && envelope.produced_at > since
+            })
+            .cloned()
+            .collect())
+    }
+}
+
+/// What a host sends back: a status and a JSON body.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reply {
+    /// The HTTP status.
+    pub status: u16,
+    /// The body, sent as `application/json`.
+    pub body: Value,
+}
+
+impl Reply {
+    /// `GET /.well-known/loom.json`: the manifest, 200.
+    #[must_use]
+    pub fn manifest(manifest: &LoomManifest) -> Self {
+        Self {
+            status: 200,
+            body: serde_json::to_value(manifest).unwrap_or_default(),
+        }
+    }
+
+    /// `POST /records`, answered: 201 and the envelope's `id` when it was
+    /// taken, the same for the same envelope again; else the status the
+    /// [`SubmitError`] names and a body carrying its message.
+    #[must_use]
+    pub fn submitted(id: &str, result: &Result<(), SubmitError>) -> Self {
+        match result {
+            Ok(()) => Self {
+                status: 201,
+                body: json!({ "id": id }),
+            },
+            Err(error) => Self {
+                status: error.status(),
+                body: json!({ "error": error.to_string() }),
+            },
+        }
+    }
+
+    /// `GET /records/{type}?since=`, answered: 200 and the envelopes. A
+    /// store that could not be read is a 500 with the same JSON error body a
+    /// refused submit gets: the failure is this loom's, not the caller's.
+    #[must_use]
+    pub fn polled<E: Display>(result: Result<Vec<Envelope>, E>) -> Self {
+        match result {
+            Ok(envelopes) => Self {
+                status: 200,
+                body: serde_json::to_value(envelopes).unwrap_or_default(),
+            },
+            Err(error) => Self {
+                status: 500,
+                body: json!({ "error": error.to_string() }),
+            },
+        }
+    }
+}
+
+/// Whether `envelope` has the form of one: an envelope with no `id`, no
+/// `type`, or a `producedAt` of 0 never reaches the loom.
+///
+/// # Errors
+///
+/// [`SubmitError::Shape`] naming the first field that is wrong.
+pub fn shape(envelope: &Envelope) -> Result<(), SubmitError> {
+    let field = if envelope.id.is_empty() {
+        "id"
+    } else if envelope.envelope_type.is_empty() {
+        "type"
+    } else if envelope.produced_at == 0 {
+        "producedAt"
+    } else {
+        return Ok(());
+    };
+    Err(SubmitError::Shape {
+        field: field.to_string(),
+    })
+}
+
+/// What a sender is told of the step that took its envelope: `stepped` is
+/// the step's answer to that one arrival, or the store's error.
+///
+/// # Errors
+///
+/// A record this loom cannot read is a shape error, and nothing is held for
+/// it. The gate's error is a gate error. `SubmitError` has no variant for a
+/// store that could not write, so that is a [`SubmitError::Gate`] whose
+/// message starts `record store:`: a sender is never told a record is held
+/// when it is not.
+pub fn answered<E: Display>(stepped: Result<Option<Answer>, E>) -> Result<(), SubmitError> {
+    match stepped {
+        Err(error) => Err(SubmitError::Gate {
+            message: format!("record store: {error}"),
+        }),
+        Ok(Some(Answer::Refused { reason })) => Err(SubmitError::Gate { message: reason }),
+        Ok(Some(Answer::Unreadable(_))) => Err(SubmitError::Shape {
+            field: "record".to_string(),
+        }),
+        Ok(Some(Answer::Accepted) | None) => Ok(()),
+    }
+}
+
+/// `POST /records`: check the envelope's shape, call `step` with it at
+/// `now`, and answer as the step answered (`LOOM-host`).
+///
+/// The envelope is handed in with no upstream named, so its entry state is
+/// chosen by the name in its `producedBy`. An envelope of the wrong shape is
+/// not stepped. The step is given back with the reply when there was one and
+/// the store kept it, for what the host does next: what was produced, and
+/// when to wake.
+pub fn submit<R, S>(
+    engine: &mut Engine<R, S>,
+    envelope: Envelope,
+    now: u64,
+) -> (Reply, Option<Stepped>)
+where
+    R: Stateful + Serialize + DeserializeOwned,
+    S: Store<R>,
+{
+    let id = envelope.id.clone();
+    if let Err(error) = shape(&envelope) {
+        return (Reply::submitted(&id, &Err(error)), None);
+    }
+    let (answer, stepped) = match engine.step(&[Arrival::handed(envelope)], now) {
+        Ok(mut stepped) => (Ok(stepped.answers.pop()), Some(stepped)),
+        Err(error) => (Err(error), None),
+    };
+    (Reply::submitted(&id, &answered(answer)), stepped)
+}
+
+/// The envelope a record arrived in, carrying the record as it stands now
+/// (`LOOM-envelope-poll`: computed from the domain record).
+///
+/// The served record also says when it entered the state it is in, as
+/// [`ENTERED_AT`] in Unix milliseconds, so a person reading it can see how
+/// long it has waited. That is the store's to know, not a field of the
+/// record: it is added here, where the record is shown, and a record sent
+/// back with it is read without it.
+pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Envelope {
+    let arrived = &held.envelope;
+    // A record that was read from JSON is written as JSON.
+    let mut record = serde_json::to_value(&arrived.record).unwrap_or_default();
+    if let Some(fields) = record.as_object_mut() {
+        fields.insert(ENTERED_AT.to_string(), Value::from(held.entered_at));
+    }
+    Envelope {
+        id: arrived.id.clone(),
+        envelope_type: arrived.envelope_type.clone(),
+        schema_version: arrived.schema_version,
+        produced_by: arrived.produced_by.clone(),
+        produced_at: arrived.produced_at,
+        depends_on: arrived.depends_on.clone(),
+        record,
+    }
+}
+
+/// `GET /records/{type}?since=`: the envelopes of `record_type` produced
+/// strictly after `since`.
+///
+/// A record the loom holds is served under the type it arrived as, as it
+/// stands now ([`as_it_stands`]); what the loom produced is served under the
+/// type produced. An envelope whose type is one of the loom's effects is an
+/// instruction to its host, not a record for a loom downstream: it is kept
+/// in the store, where an answer to it finds its record, and is not served.
+///
+/// # Errors
+///
+/// The store's error, when it could not be read.
+pub fn polled<R, S>(
+    engine: &Engine<R, S>,
+    record_type: &str,
+    since: u64,
+) -> Result<Vec<Envelope>, S::Error>
+where
+    R: Stateful + Serialize + DeserializeOwned,
+    S: Served<R>,
+{
+    let store = engine.store();
+    let mut envelopes: Vec<Envelope> = store
+        .held_of(record_type, since)?
+        .iter()
+        .map(as_it_stands)
+        .collect();
+    if !engine.loom().effects().iter().any(|e| e == record_type) {
+        envelopes.extend(store.produced_of(record_type, since)?);
+    }
+    Ok(envelopes)
+}

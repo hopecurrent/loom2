@@ -1,0 +1,36 @@
+// One Worker is one loom: one Durable Object, with SQLite storage.
+//
+// Nothing here names an account. `wrangler deploy` asks who is logged in.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "loom-dev",
+  "main": "build/index.js",
+  "compatibility_date": "2026-12-01",
+
+  // Builds this crate for WebAssembly and writes `build/`.
+  "build": {
+    "command": "cargo install -q \"worker-build@^0.9\" && worker-build --release"
+  },
+
+  // What the host is told. All of it is data.
+  "vars": {
+    // The definition: dev, ci or runner (examples/definitions).
+    "LOOM": "dev",
+    // The address this Worker is reached at, with no trailing slash. It is
+    // the manifest's `endpoint`, and part of the `producedBy` of everything
+    // the loom produces. Set it to the Worker's own address before deploying.
+    "ENDPOINT": "https://loom-dev.example.workers.dev",
+    // The address of each loom to poll, with spaces or commas between.
+    "UPSTREAMS": "",
+    // How long between two polls of each upstream. The object's alarm fires
+    // this often for as long as the loom has an upstream.
+    "POLL": "10s"
+  },
+
+  "durable_objects": {
+    "bindings": [{ "name": "LOOM_OBJECT", "class_name": "LoomObject" }]
+  },
+
+  // The class keeps its records in the object's SQLite storage.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LoomObject"] }]
+}

@@ -55,7 +55,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use loom_core::{Envelope, LoomManifest, Stateful, Transition};
-use loom_engine::{Answer, Arrival, Engine, Held, MemoryStore, Store};
+use loom_engine::serve;
+use loom_engine::{Answer, Arrival, Engine, Store};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -105,28 +106,7 @@ impl Default for HostConfig {
     }
 }
 
-/// A store a host can serve a loom's records from.
-///
-/// The engine's [`Store`] answers what a step asks. A host also answers
-/// `GET /records/{type}`, which reads every record held and everything
-/// produced.
-pub trait Served<R>: Store<R> {
-    /// Every record held, in the order each was first saved.
-    fn held(&self) -> Vec<&Held<R>>;
-
-    /// What was produced, the latest envelope of each ID.
-    fn produced(&self) -> &[Envelope];
-}
-
-impl<R: Clone> Served<R> for MemoryStore<R> {
-    fn held(&self) -> Vec<&Held<R>> {
-        self.iter().collect()
-    }
-
-    fn produced(&self) -> &[Envelope] {
-        MemoryStore::produced(self)
-    }
-}
+pub use loom_engine::serve::{ENTERED_AT, Served};
 
 /// A loom serving its manifest and records, with a host calling its `step`.
 ///
@@ -189,35 +169,6 @@ fn base_url(listener: &TcpListener) -> Result<String, std::io::Error> {
         address
     };
     Ok(format!("http://{address}"))
-}
-
-/// The name a served record's time of entry goes by.
-pub const ENTERED_AT: &str = "entered_at";
-
-/// The envelope a record arrived in, carrying the record as it stands now
-/// (`LOOM-envelope-poll`: computed from the domain record).
-///
-/// The served record also says when it entered the state it is in, as
-/// [`ENTERED_AT`] in Unix milliseconds, so a person reading it can see how
-/// long it has waited. That is the store's to know, not a field of the
-/// record: it is added here, where the record is shown, and a record sent
-/// back with it is read without it.
-fn as_it_stands<R: Serialize>(held: &Held<R>) -> Envelope {
-    let arrived = &held.envelope;
-    // A record that was read from JSON is written as JSON.
-    let mut record = serde_json::to_value(&arrived.record).unwrap_or_default();
-    if let Some(fields) = record.as_object_mut() {
-        fields.insert(ENTERED_AT.to_string(), Value::from(held.entered_at));
-    }
-    Envelope {
-        id: arrived.id.clone(),
-        envelope_type: arrived.envelope_type.clone(),
-        schema_version: arrived.schema_version,
-        produced_by: arrived.produced_by.clone(),
-        produced_at: arrived.produced_at,
-        depends_on: arrived.depends_on.clone(),
-        record,
-    }
 }
 
 /// A loom's engine with its host's side of it: the lock, the wake time the
@@ -322,27 +273,9 @@ where
 {
     fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError> {
         let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        let store = engine.store();
-        // An effect is an instruction to this host, not a record served.
-        let effects = engine.loom().effects();
-
-        let consumed = store
-            .held()
-            .into_iter()
-            .filter(|held| {
-                held.envelope.envelope_type == record_type && held.envelope.produced_at > since
-            })
-            .map(as_it_stands);
-        let produced = store
-            .produced()
-            .iter()
-            .filter(|envelope| {
-                envelope.envelope_type == record_type
-                    && envelope.produced_at > since
-                    && !effects.contains(&envelope.envelope_type)
-            })
-            .cloned();
-        Ok(consumed.chain(produced).collect())
+        serve::polled(&engine, record_type, since).map_err(|error| StoreError::Unreadable {
+            cause: error.to_string(),
+        })
     }
 
     /// Call `step` with the envelope, at the time now, and answer with the
@@ -358,18 +291,10 @@ where
         _table: &[Transition<EnvelopeView, ()>],
         envelope: Envelope,
     ) -> Result<(), SubmitError> {
-        let answers =
-            self.step(&[Arrival::handed(envelope)])
-                .map_err(|error| SubmitError::Gate {
-                    message: format!("record store: {error}"),
-                })?;
-        match answers.into_iter().next() {
-            Some(Answer::Refused { reason }) => Err(SubmitError::Gate { message: reason }),
-            Some(Answer::Unreadable(_)) => Err(SubmitError::Shape {
-                field: "record".to_string(),
-            }),
-            Some(Answer::Accepted) | None => Ok(()),
-        }
+        let answer = self
+            .step(&[Arrival::handed(envelope)])
+            .map(|answers| answers.into_iter().next());
+        serve::answered(answer)
     }
 }
 

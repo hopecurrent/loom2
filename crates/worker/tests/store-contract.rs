@@ -1,0 +1,309 @@
+//! What the engine asks of a store, asked of every store there is.
+//!
+//! **`LOOM-step-record`** / **`LOOM-host`.** The engine's `Store` says what
+//! each call answers, and `Served` what a poll reads. The store in memory,
+//! the journal in a file and the store in SQLite are held to the same words
+//! here, call by call, so a loom is the same loom whichever keeps it.
+
+mod support;
+
+use std::error::Error;
+use std::path::PathBuf;
+
+use loom_core::Envelope;
+use loom_engine::{Delivery, Held, MemoryStore, Served};
+use loom_server::journal::Journal;
+use loom_worker::store::SqlStore;
+use serde_json::{Value, json};
+
+use support::{Sqlite, envelope};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// A record held under `id`, which arrived as `record_type` at
+/// `produced_at`, in `state`.
+fn held(id: &str, record_type: &str, produced_at: u64, state: &str) -> Held<Value> {
+    let mut arrived = envelope(id, record_type, produced_at, &[]);
+    arrived.record = json!({ "id": id, "state": state });
+    Held {
+        placed: vec![Delivery::of(&arrived)],
+        envelope: arrived,
+        entered_at: produced_at,
+    }
+}
+
+fn ids(held: &[Held<Value>]) -> Vec<&str> {
+    held.iter().map(Held::id).collect()
+}
+
+fn state(held: Option<Held<Value>>) -> Option<String> {
+    held.and_then(|held| held.record().get("state")?.as_str().map(str::to_string))
+}
+
+/// An empty store holds nothing, is due nothing and wakes for nothing.
+fn empty_store_answers_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error> {
+    assert!(store.about(&envelope("a", "parcel", 1, &["b"]))?.is_none());
+    assert!(store.due(u64::MAX)?.is_empty());
+    assert_eq!(store.next_wake()?, None);
+    assert!(store.held_of("parcel", 0)?.is_empty());
+    assert!(store.produced_of("note", 0)?.is_empty());
+    Ok(())
+}
+
+/// A record saved is the record an arrival with its ID is about, whole;
+/// saved again it takes the place of the one held, and keeps its place in
+/// the order records are served.
+fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
+    let first = held("a", "parcel", 10, "shelved");
+    store.save(first.clone(), None)?;
+    store.save(held("b", "parcel", 20, "shelved"), None)?;
+
+    assert_eq!(store.about(&envelope("a", "parcel", 99, &[]))?, Some(first));
+
+    let mut moved = held("a", "parcel", 10, "sent");
+    moved.entered_at = 500;
+    store.save(moved.clone(), Some(700))?;
+
+    assert_eq!(store.about(&envelope("a", "parcel", 99, &[]))?, Some(moved));
+    assert_eq!(ids(&store.held_of("parcel", 0)?), ["a", "b"]);
+    Ok(())
+}
+
+/// The records due are those whose wake time has come, earliest first; a
+/// record with no wake time is never due; the next wake is the earliest;
+/// saving a record again changes when it is due.
+fn due_is_by_wake_time<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
+    store.save(held("late", "parcel", 1, "shelved"), Some(300))?;
+    store.save(held("parked", "parcel", 2, "shelved"), None)?;
+    store.save(held("early", "parcel", 3, "shelved"), Some(100))?;
+    store.save(held("also-early", "parcel", 4, "shelved"), Some(100))?;
+
+    assert_eq!(store.next_wake()?, Some(100));
+    assert!(store.due(99)?.is_empty());
+    assert_eq!(ids(&store.due(100)?), ["also-early", "early"]);
+    assert_eq!(ids(&store.due(300)?), ["also-early", "early", "late"]);
+    assert_eq!(ids(&store.due(u64::MAX)?), ["also-early", "early", "late"]);
+
+    store.save(held("early", "parcel", 3, "sent"), None)?;
+    store.save(held("also-early", "parcel", 4, "sent"), Some(900))?;
+    store.save(held("parked", "parcel", 2, "sent"), Some(0))?;
+
+    assert_eq!(store.next_wake()?, Some(0));
+    assert_eq!(ids(&store.due(300)?), ["parked", "late"]);
+    assert_eq!(ids(&store.due(900)?), ["parked", "late", "also-early"]);
+    Ok(())
+}
+
+/// An arrival is about the record held under its own ID, else the first of
+/// its `dependsOn` that is a held record, an envelope placed on one, or an
+/// envelope one produced.
+fn about_follows_what_was_placed_and_produced<S: Served<Value>>(
+    store: &mut S,
+) -> Result<(), S::Error> {
+    let mut item = held("item", "work-item", 10, "leased");
+    item.placed.push(Delivery::of(&envelope(
+        "item::result",
+        "work-result",
+        30,
+        &["item"],
+    )));
+    store.save(item, None)?;
+    store.save(held("other", "work-item", 11, "queued"), None)?;
+    store.append(vec![envelope(
+        "item::candidate",
+        "candidate",
+        40,
+        &["item"],
+    )])?;
+    // What was produced from what was produced is still about the record.
+    store.append(vec![envelope(
+        "item::candidate::note",
+        "note",
+        50,
+        &["item::candidate"],
+    )])?;
+
+    let about = |store: &S, depends_on: &[&str]| {
+        store
+            .about(&envelope("arriving", "admission", 60, depends_on))
+            .map(|held| held.map(|held| held.id().to_string()))
+    };
+    assert_eq!(about(store, &["item"])?.as_deref(), Some("item"));
+    assert_eq!(about(store, &["item::result"])?.as_deref(), Some("item"));
+    assert_eq!(about(store, &["item::candidate"])?.as_deref(), Some("item"));
+    assert_eq!(
+        about(store, &["item::candidate::note"])?.as_deref(),
+        Some("item")
+    );
+    assert_eq!(
+        about(store, &["nobody", "other"])?.as_deref(),
+        Some("other")
+    );
+    assert_eq!(about(store, &["nobody"])?, None);
+    assert_eq!(about(store, &[])?, None);
+    // Its own ID comes before anything it depends on.
+    let own = store.about(&envelope("other", "work-item", 60, &["item"]))?;
+    assert_eq!(own.as_ref().map(Held::id), Some("other"));
+    Ok(())
+}
+
+/// What a record produces is appended before the record is saved: once it
+/// is, an arrival that depends on what it produced is about it.
+fn produced_before_its_record_is_saved<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
+    store.append(vec![envelope("new::lease", "lease", 10, &["new"])])?;
+    let answer = envelope("new::done", "work-done", 20, &["new::lease"]);
+
+    assert!(store.about(&answer)?.is_none());
+
+    store.save(held("new", "work-item", 5, "leased"), None)?;
+
+    assert_eq!(state(store.about(&answer)?).as_deref(), Some("leased"));
+    Ok(())
+}
+
+/// `producedAt` only goes up across everything appended; an envelope with
+/// the ID of one appended before takes its place; the answer is the
+/// envelopes as they were appended.
+fn append_stamps_and_replaces<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
+    let stamps = |envelopes: &[Envelope]| -> Vec<(String, u64)> {
+        envelopes
+            .iter()
+            .map(|envelope| (envelope.id.clone(), envelope.produced_at))
+            .collect()
+    };
+    let stamped = |id: &str, at: u64| (id.to_string(), at);
+
+    let first = store.append(vec![
+        envelope("a", "note", 1_000, &[]),
+        envelope("b", "note", 1_000, &[]),
+        envelope("c", "note", 500, &[]),
+    ])?;
+    assert_eq!(
+        stamps(&first),
+        [
+            stamped("a", 1_000),
+            stamped("b", 1_001),
+            stamped("c", 1_002)
+        ]
+    );
+
+    let second = store.append(vec![
+        envelope("d", "note", 5_000, &[]),
+        carrying_state(envelope("b", "note", 10, &[]), "again"),
+    ])?;
+    assert_eq!(stamps(&second), [stamped("d", 5_000), stamped("b", 5_001)]);
+
+    let kept = store.produced_of("note", 0)?;
+    assert_eq!(
+        stamps(&kept),
+        [
+            stamped("a", 1_000),
+            stamped("b", 5_001),
+            stamped("c", 1_002),
+            stamped("d", 5_000)
+        ]
+    );
+    let again = kept.iter().find(|envelope| envelope.id == "b");
+    assert_eq!(
+        again.and_then(|envelope| envelope.record.get("state")),
+        Some(&json!("again"))
+    );
+    assert!(store.append(Vec::new())?.is_empty());
+    Ok(())
+}
+
+fn carrying_state(envelope: Envelope, state: &str) -> Envelope {
+    support::carrying(envelope, json!({ "state": state }))
+}
+
+/// A poll reads the records of one type produced strictly after a time:
+/// held records by the type and time they arrived with, and what was
+/// produced by its own.
+fn served_by_type_and_since<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
+    store.save(held("p1", "parcel", 100, "shelved"), None)?;
+    store.save(held("l1", "letter", 150, "shelved"), None)?;
+    store.save(held("p2", "parcel", 200, "shelved"), Some(1))?;
+    store.append(vec![
+        envelope("n1", "note", 100, &["p1"]),
+        envelope("r1", "receipt", 150, &["p1"]),
+        envelope("n2", "note", 200, &["p2"]),
+    ])?;
+
+    assert_eq!(ids(&store.held_of("parcel", 0)?), ["p1", "p2"]);
+    assert_eq!(ids(&store.held_of("parcel", 100)?), ["p2"]);
+    assert!(store.held_of("parcel", 200)?.is_empty());
+    assert_eq!(ids(&store.held_of("letter", 0)?), ["l1"]);
+    assert!(store.held_of("note", 0)?.is_empty());
+
+    let produced = |store: &S, record_type: &str, since: u64| {
+        store.produced_of(record_type, since).map(|envelopes| {
+            envelopes
+                .into_iter()
+                .map(|envelope| envelope.id)
+                .collect::<Vec<String>>()
+        })
+    };
+    assert_eq!(produced(store, "note", 0)?, ["n1", "n2"]);
+    assert_eq!(produced(store, "note", 100)?, ["n2"]);
+    assert!(produced(store, "note", 200)?.is_empty());
+    assert_eq!(produced(store, "receipt", 0)?, ["r1"]);
+    assert!(produced(store, "parcel", 0)?.is_empty());
+    Ok(())
+}
+
+/// Every part of the contract, each on a store of its own from `open`.
+fn contract<S>(mut open: impl FnMut() -> Result<S, Box<dyn Error>>) -> TestResult
+where
+    S: Served<Value>,
+    S::Error: 'static,
+{
+    empty_store_answers_nothing(&open()?)?;
+    saved_record_is_held_and_replaced(&mut open()?)?;
+    due_is_by_wake_time(&mut open()?)?;
+    about_follows_what_was_placed_and_produced(&mut open()?)?;
+    produced_before_its_record_is_saved(&mut open()?)?;
+    append_stamps_and_replaces(&mut open()?)?;
+    served_by_type_and_since(&mut open()?)?;
+    Ok(())
+}
+
+#[test]
+fn looms_step_record_store_in_memory_keeps_the_contract() -> TestResult {
+    contract(|| Ok(MemoryStore::<Value>::new()))
+}
+
+/// Journal files in the system's temporary directory, removed when dropped.
+struct Files(Vec<PathBuf>);
+
+impl Files {
+    fn next(&mut self) -> PathBuf {
+        let name = format!(
+            "loom-store-contract-{}-{}.jsonl",
+            std::process::id(),
+            self.0.len()
+        );
+        let path = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_file(&path);
+        self.0.push(path.clone());
+        path
+    }
+}
+
+impl Drop for Files {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+#[test]
+fn looms_step_record_journal_keeps_the_contract() -> TestResult {
+    let mut files = Files(Vec::new());
+    contract(|| Ok(Journal::<Value>::open(files.next())?))
+}
+
+#[test]
+fn looms_step_record_store_in_sqlite_keeps_the_contract() -> TestResult {
+    contract(|| Ok(SqlStore::<Sqlite, Value>::open(Sqlite::new()?)?))
+}
