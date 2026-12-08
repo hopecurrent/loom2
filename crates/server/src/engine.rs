@@ -10,6 +10,8 @@ use std::future::Future;
 
 use loom_core::{Envelope, Event, Stateful, Transition, WalkResult, walk};
 
+use crate::failure::FailureKind;
+
 /// The view `decide()` reads: every record this loom holds, plus the cursor
 /// saying how far upstream has been polled.
 ///
@@ -79,6 +81,34 @@ impl<R> RecordSet<R> {
     }
 }
 
+/// The reason an upstream could not be polled.
+///
+/// Both variants are `FailureKind::Upstream`: the cursor has not moved, so the
+/// next pass asks again from the same point.
+#[derive(Debug)]
+pub enum UpstreamError {
+    /// The upstream could not be reached.
+    Unreachable {
+        /// The upstream's endpoint, as the manifest names it.
+        endpoint: String,
+        /// Why the connection did not answer.
+        cause: String,
+    },
+    /// The upstream did not answer in time.
+    Timeout {
+        /// The upstream's endpoint, as the manifest names it.
+        endpoint: String,
+    },
+}
+
+impl UpstreamError {
+    /// The kind this failure reaches.
+    #[must_use]
+    pub fn kind(&self) -> FailureKind {
+        FailureKind::Upstream
+    }
+}
+
 /// An upstream loom this loom polls for envelopes.
 ///
 /// Discovery is by manifest (`LOOM-weave-no-orchestrator`); this trait is only
@@ -87,6 +117,31 @@ pub trait Upstream<R> {
     /// Envelopes produced strictly after `since`, and of a type this loom
     /// consumes (`LOOM-envelope-poll`).
     fn poll(&self, since: u64) -> impl Future<Output = Vec<Envelope<R>>> + Send;
+}
+
+/// The reason an effect could not be applied.
+///
+/// `FailureKind::Local`: the effect did not happen, so the record must not be
+/// committed as though it had.
+#[derive(Debug)]
+pub enum EffectError {
+    /// The adapter refused or failed the effect.
+    Failed {
+        /// The effect's name, as the transition row declares it.
+        effect: String,
+        /// The record the effect was to be applied to.
+        record: String,
+        /// Why it failed.
+        cause: String,
+    },
+}
+
+impl EffectError {
+    /// The kind this failure reaches.
+    #[must_use]
+    pub fn kind(&self) -> FailureKind {
+        FailureKind::Local
+    }
 }
 
 /// The IO boundary: applies one named effect from a transition row.

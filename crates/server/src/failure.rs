@@ -1,4 +1,5 @@
-//! The kinds of failure a loom can meet — the only thing policy branches on.
+//! The kinds of failure a loom can meet — the only thing policy branches on,
+//! and the error types that answer with one.
 //!
 //! **`LOOM-failure-kinds`.** A loom MUST NOT report a failure of one kind as
 //! another. A gate's error is input; an unreachable upstream is upstream; a
@@ -9,6 +10,8 @@
 //! Four values, closed. `#[non_exhaustive]` is deliberate: a fifth kind is a
 //! minor version bump for code outside this workspace, while every `match` in
 //! it stays exhaustive and fails to compile until it is taught the new kind.
+
+use std::fmt;
 
 /// What went wrong, in the only dimension a policy is allowed to see.
 ///
@@ -29,6 +32,62 @@ pub enum FailureKind {
     /// The loom could not be built. There is no loom to carry on with, so the
     /// process stops.
     Construction,
+}
+
+/// The reason input was refused at the loom's edge.
+///
+/// `Shape` is the loom's answer about an envelope's form; `Gate` is its answer
+/// about the record's substance. Both are `FailureKind::Input`, because the
+/// caller can fix either by sending something else.
+#[derive(Debug)]
+pub enum InputError {
+    /// The envelope is malformed.
+    Shape {
+        /// The malformed field.
+        field: String,
+    },
+    /// The loom's gate refused the record.
+    Gate {
+        /// Why the gate refused it.
+        message: String,
+    },
+}
+
+impl InputError {
+    /// The kind this failure reaches.
+    #[must_use]
+    pub fn kind(&self) -> FailureKind {
+        FailureKind::Input
+    }
+}
+
+impl fmt::Display for InputError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shape { field } => write!(f, "invalid {field}"),
+            Self::Gate { message } => write!(f, "{message}"),
+        }
+    }
+}
+
+impl std::error::Error for InputError {}
+
+/// The reason the store could not be reached.
+///
+/// A poisoned lock means a thread panicked while holding it; the store's state
+/// is no longer trustworthy, so nothing is written and the pass aborts.
+#[derive(Debug)]
+pub enum StoreError {
+    /// A lock on the store was poisoned.
+    Poisoned,
+}
+
+impl StoreError {
+    /// The kind this failure reaches.
+    #[must_use]
+    pub fn kind(&self) -> FailureKind {
+        FailureKind::Local
+    }
 }
 
 /// What policy answers with. Four values, closed, and none of them a number.
