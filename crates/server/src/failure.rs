@@ -4,7 +4,7 @@
 //! another. A gate's error is input; an unreachable upstream is upstream; a
 //! failed store or effect is local; a loom that cannot start is construction.
 //! A failure MUST reach exactly one kind, and that kind MUST determine the
-//! answer.
+//! answer. That answer is `Action`.
 //!
 //! Four values, closed. `#[non_exhaustive]` is deliberate: a fifth kind is a
 //! minor version bump for code outside this workspace, while every `match` in
@@ -29,4 +29,25 @@ pub enum FailureKind {
     /// The loom could not be built. There is no loom to carry on with, so the
     /// process stops.
     Construction,
+}
+
+/// What policy answers with. Four values, closed, and none of them a number.
+///
+/// A status code is a wire fact and stays in `http.rs`; a policy decides what
+/// happens next, not what the caller is told. `#[non_exhaustive]` for the same
+/// reason as `FailureKind`: a fifth action is a minor version bump for code
+/// outside this workspace, while every `match` in it stays exhaustive in-tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Action {
+    /// Take the pass again from the same cursor. Nothing is committed, nothing
+    /// is dropped.
+    Retry,
+    /// Stop this pass and leave the record where it was. The next pass starts
+    /// from the same point.
+    AbortPass,
+    /// Stop the process. There is nothing left to carry on with.
+    Exit,
+    /// Answer the caller. `http.rs` chooses the status code.
+    Answer,
 }
