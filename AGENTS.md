@@ -58,6 +58,9 @@ Three documents, three jobs, and they do not overlap:
 
 - A worker runs detached, on its own branch, in its own worktree. Never wait for
   one, never poll one (`tools/start-worker.sh`, `tools/worker-status.sh`).
+- **A worker touches only source.** The brief names the files in `touches`. Do
+  not edit design docs, the roadmap, other briefs, or any file outside that
+  list. A design change is a separate task with its own brief.
 - A change lands when its box in the plan is ticked, and the box is ticked only
   when the commit is on `main` and `./check` has run.
 - A red check is the next step, not a reason to stop.
