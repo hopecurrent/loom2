@@ -189,12 +189,18 @@ loom, and `cargo run --bin dev-loom -- --port 3000` serves a real manifest whose
 
 | # | item | fits a session | brief | dated | state |
 |---|---|---|---|---|---|
-| 1 | construction validation | no — as written it is two sessions | `design/work/loom-construction-validation.md` | 2026-12-07 | parked, to be re-cut |
-| 2 | the four kinds | yes | — | — | not written |
-| 2a | `Refused` becomes `Error` | yes | — | — | not written; runs before 3 |
-| 3 | wires out, effect ordering | yes | — | — | not written |
-| 4 | a loom handles all four | yes | — | — | blocked by 2, 3 |
-| 5 | looms to crates + boundary test | yes | — | — | blocked by 1–4 |
+The order below is by dependency, not by the numbering above: `ConstructionError`
+is one of the four kinds, so the kinds come first and construction is written
+against them. Item 1's brief is already parked and gets re-cut when it is next.
+
+| order | item | fits a session | brief | state |
+|---|---|---|---|---|
+| 1 | **2a** — `Refused` becomes `Error` | yes | `design/work/loom-word-error.md` | written, 2026-12-07 |
+| 2 | **2** — the four kinds, `DefaultPolicy` | yes | — | next, not written |
+| 3 | **1** — construction validation | three sessions | `design/work/loom-construction-validation.md` | parked, to be re-cut |
+| 4 | **3** — wires out, effect ordering | yes | — | blocked by 2 |
+| 5 | **4** — a loom handles all four | yes | — | blocked by 2, 3 |
+| 6 | **5** — looms to crates + boundary test | yes | — | blocked by 1–4 |
 
 Each brief names its item here and this file's date. When a brief lands, its
 row gains the commit, and the brief itself is deleted — this table is what
@@ -211,6 +217,25 @@ survives.
 | D6 | `WalkResult::Refused` becomes `WalkResult::Error`; "refusal" is retired | one word for one idea, and the field already has `Error`. A second word for it cost a spec sentence, a variant, and a paragraph in this plan |
 | D7 | 400 for a request that cannot be read, 422 for one the gate errors on | the caller's fix differs: send a better request, or send a different one |
 | D4 | `LOOM-construct` is a requirement id in `../spec/loom.md` | without an id, no run can tell whether item 1 is done |
+
+## 9b. Where work is written
+
+Two habits put uncommitted work in trees tonight, and they have separate fixes.
+
+**Agent work goes in a worktree per task.** `tools/work-next.sh` cuts one, runs
+one worker, and on zero commits fails the task and *keeps* the worktree — right
+behaviour. `tools/spawn-worker.sh` also cuts one, then `nohup`s a worker and
+never looks at the branch again, so its trees accumulate every attempt that
+wrote files and reported instead of committing. Nine tally trees came from it.
+The fix is to retire `spawn-worker.sh` or give it `work-next.sh`'s zero-commit
+check; until then, every brief that runs under it needs a human to look.
+
+**Documents do not get worktrees at all.** `spec/loom.md` sat untracked in the
+spec repository root for a night while four repositories cited its ids. No
+harness would ever have caught it, because no worker owned it.
+
+So: a file written into a repo is committed in the same session, or it does not
+exist. A worktree is removed only after its branch has the commit.
 
 ## 9a. One tree — settled 2026-12-07
 

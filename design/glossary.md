@@ -25,7 +25,7 @@ pass.
 | **envelope** | the wire form of a record, what travels between looms | "message", "payload", "event" |
 | **table** | the transitions a loom allows, in order; first match wins | "rules", "policy", "config", "state machine" |
 | **transition** | one row: from, event, guard, to, effects | "step", "edge", "rule" |
-| **guard** | a pure predicate: pass, or an error message | "check", "validator", "predicate" |
+| **guard** | a pure predicate: pass, or an error message. Standard term: a guard condition, a predicate | "validator", "checker"; not "predicate", which is what a guard is |
 | **effect** | a named side effect a transition declares, applied after it is allowed | "action", "hook", "callback", "side effect" |
 | **error** | the gate's negative answer: a message saying why it did not pass. The verb "refuse" is ordinary English for a machine declining; the *noun* is retired | "refusal", "rejection", "denial", "violation" |
 | **failure kind** | which of the four answers a failure gets: input, upstream, local, construction | "class", "category", "severity", "level" |
@@ -33,12 +33,14 @@ pass.
 | **weave** | two or more looms chained by what they produce and consume | "pipeline", "graph", "dag", "flow" |
 | **manifest** | what a loom declares about itself at `/.well-known/loom.json` | "descriptor", "metadata", "config" |
 
-## One collision still open with the org glossary
+## check, and why it is not retired
 
-- **check.** The org glossary reserves "check" for a program that enforces a
-  rule, and `loom.md` uses it in prose for a gate's verification. In loom2, use
-  **guard** for the predicate and **check** only for a program. This is a wording
-  fix in `loom.md`, not a rename.
+A predicate is a small program that enforces a rule, so **check** is a fair word
+for a guard in prose, and this table does not retire it. The org glossary gives
+"check" to a program that enforces a rule; a guard is the predicate a loom
+carries, and a check may run many guards. Two sizes, one word — that is a
+legitimate reading, so `loom.md` keeps its prose. In code the name is `guard`,
+because that is the field's word for a predicate in a transition table.
 
 ## Words this table does not cover
 
