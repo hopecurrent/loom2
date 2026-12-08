@@ -218,7 +218,7 @@ engine. Item 14.8 has the test that proves it.
 |---|---|---|---|---|
 | 14.1 | **decided:** a loom is its definition. [Decision 0003](../design/decisions/0003-a-loom-is-its-definition.md) | L | done | — |
 | [14.2](../design/work/14.2-trigger-on-each-transition.md) | every transition carries a **trigger**: every pass, a condition, or a record type arriving. Both tables get theirs. Nothing reads it yet | XS | done | — |
-| [14.3](../design/work/14.3-spec-loop-reads-triggers.md) | the spec: `LOOM-loop` reads triggers and calls no `decide()`; a `LOOM-trigger` requirement; a weave may have a cycle; the pin moves | XS | — | 14.2 |
+| [14.3](../design/work/14.3-spec-loop-reads-triggers.md) | the spec: `LOOM-loop` reads triggers and calls no `decide()`; a `LOOM-trigger` requirement; a weave may have a cycle; the pin moves | XS | done | 14.2 |
 | [14.4](../design/work/14.4-loop-reads-triggers.md) | `run_once` reads triggers and takes no `decide_fn`. `decide_dev` and `decide_ci` are deleted; "strategy" leaves the glossary and README | S | — | 14.3, 4.5 |
 | [14.5](../design/work/14.5-loom-builder.md) | the builder: a definition reads as its diagram, one line per transition, and yields the parts `Loom::new` validates. Manifest derived | S | — | 5.2, 14.2 |
 | [14.6](../design/work/14.6-guard-expressions.md) | guards and conditions are expression trees over blocks the engine ships (field, literal, now, compare, subset, prefix, `all`/`any`/`not`). `finish_guard` rewritten | S | — | 14.2 |
