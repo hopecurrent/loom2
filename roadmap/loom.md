@@ -221,7 +221,7 @@ engine. Item 14.8 has the test that proves it.
 | [14.3](../design/work/14.3-spec-loop-reads-triggers.md) | the spec: `LOOM-loop` reads triggers and calls no `decide()`; a `LOOM-trigger` requirement; a weave may have a cycle; the pin moves | XS | done | 14.2 |
 | [14.4](../design/work/14.4-loop-reads-triggers.md) | `run_once` reads triggers and takes no `decide_fn`. `decide_dev` and `decide_ci` are deleted; "strategy" leaves the glossary and README | S | — | 14.3, 4.5 |
 | [14.5](../design/work/14.5-loom-builder.md) | the builder: a definition reads as its diagram, one line per transition, and yields the parts `Loom::new` validates. Manifest derived | S | — | 5.2, 14.2 |
-| [14.6](../design/work/14.6-guard-expressions.md) | guards and conditions are expression trees over blocks the engine ships (field, literal, now, compare, subset, prefix, `all`/`any`/`not`). `finish_guard` rewritten | S | — | 14.2 |
+| [14.6](../design/work/14.6-guard-expressions.md) | guards and conditions are expression trees over blocks the engine ships (field, literal, now, compare, subset, prefix, `all`/`any`/`not`). `finish_guard` rewritten | S | done | 14.2 |
 | [14.7](../design/work/14.7-definition-serialises.md) | a definition round-trips through JSON and is validated the same way read or built | S | — | 14.5, 14.6 |
 | [14.8](../design/work/14.8-engine-serves-any-definition.md) | one generic start for any definition; `start_dev_at`, `start_ci_at` and `--table dev\|ci` go. A test serves a third loom with no engine edit | S | — | 12.7, 12.8, 14.5, 6.3 |
 | [14.9](../design/work/14.9-definitions-in-the-store.md) | later: a loom reads its definition, one JSON document, from its own store; a change is a new version | S | — | 14.7, 12.9 |

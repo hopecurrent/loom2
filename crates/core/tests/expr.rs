@@ -1,0 +1,372 @@
+//! **`LOOM-guard`.** Expressions: the blocks a guard or a condition is built
+//! from, evaluated against a record read as JSON and the time now.
+
+use loom_core::{Expr, Guard, Op};
+use serde::{Serialize, Serializer};
+use serde_json::{Value, json};
+
+fn record() -> Value {
+    json!({
+        "state": "running",
+        "fence": 100,
+        "ratio": 1.5,
+        "ready": true,
+        "stale": false,
+        "red": ["login", "signup"],
+        "green": ["login"],
+        "files": ["src/a.rs", "docs/b.md"],
+        "paths": ["src/"],
+        "mixed": ["src/a.rs", 7],
+        "numbers": [1, 2],
+    })
+}
+
+fn compare(op: Op, left: Expr, right: Expr) -> Option<String> {
+    Expr::compare(op, left, right).check(&record(), 0)
+}
+
+/// A record that cannot be read as JSON.
+struct Unreadable;
+
+impl Serialize for Unreadable {
+    fn serialize<S: Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("no JSON form"))
+    }
+}
+
+/// **`LOOM-guard`.** An expression naming a field the record does not have is
+/// an error message, not a panic.
+#[test]
+fn looms_guard_expr_missing_field_is_an_error() {
+    let expr = Expr::compare(Op::Eq, Expr::field("absent"), Expr::literal(1));
+
+    assert_eq!(
+        expr.check(&record(), 0),
+        Some("the record has no field `absent`".to_string())
+    );
+    assert_eq!(
+        expr.check(&json!("not an object"), 0),
+        Some("the record has no field `absent`".to_string())
+    );
+}
+
+/// **`LOOM-guard`.** A value of the wrong type is an error message.
+#[test]
+fn looms_guard_expr_wrong_type_is_an_error() {
+    let ordered = compare(Op::Lt, Expr::field("state"), Expr::field("fence"));
+    assert_eq!(
+        ordered,
+        Some("\"running\" and 100 cannot be ordered".to_string())
+    );
+
+    let not_a_list = Expr::subset(Expr::field("fence"), Expr::field("green"), "missing");
+    assert_eq!(
+        not_a_list.check(&record(), 0),
+        Some("`fence` is 100, not a list".to_string())
+    );
+    let not_a_list = Expr::subset(Expr::field("red"), Expr::field("state"), "missing");
+    assert_eq!(
+        not_a_list.check(&record(), 0),
+        Some("`state` is \"running\", not a list".to_string())
+    );
+
+    let not_strings = Expr::prefixed(Expr::field("mixed"), Expr::field("paths"), "outside");
+    assert_eq!(
+        not_strings.check(&record(), 0),
+        Some("`mixed` holds 7, not a string".to_string())
+    );
+    let not_strings = Expr::prefixed(Expr::field("files"), Expr::field("numbers"), "outside");
+    assert_eq!(
+        not_strings.check(&record(), 0),
+        Some("`numbers` holds 1, not a string".to_string())
+    );
+
+    assert_eq!(
+        Expr::field("fence").check(&record(), 0),
+        Some("`fence` is 100, not true or false".to_string())
+    );
+}
+
+/// **`LOOM-guard`.** A field or a literal that is true passes; one that is
+/// false is an error.
+#[test]
+fn looms_guard_expr_true_passes_and_false_errors() {
+    assert_eq!(Expr::field("ready").check(&record(), 0), None);
+    assert_eq!(Expr::literal(true).check(&record(), 0), None);
+    assert_eq!(
+        Expr::field("stale").check(&record(), 0),
+        Some("`stale` is false".to_string())
+    );
+    assert_eq!(
+        Expr::literal(false).check(&record(), 0),
+        Some("false is false".to_string())
+    );
+}
+
+/// **`LOOM-guard`.** Equality takes any two values.
+#[test]
+fn looms_guard_expr_compares_for_equality() {
+    assert_eq!(
+        compare(Op::Eq, Expr::field("state"), Expr::literal("running")),
+        None
+    );
+    assert_eq!(
+        compare(Op::Ne, Expr::field("state"), Expr::literal("queued")),
+        None
+    );
+    assert_eq!(
+        compare(Op::Eq, Expr::field("paths"), Expr::literal(json!(["src/"]))),
+        None
+    );
+    assert_eq!(
+        compare(Op::Eq, Expr::field("fence"), Expr::literal(100.0)),
+        None
+    );
+    assert_eq!(
+        compare(Op::Ne, Expr::field("fence"), Expr::literal(100.5)),
+        None
+    );
+    assert_eq!(
+        compare(Op::Eq, Expr::field("state"), Expr::literal(3)),
+        Some("expected `state` == 3, got \"running\" and 3".to_string())
+    );
+    assert_eq!(
+        compare(Op::Ne, Expr::field("fence"), Expr::literal(100)),
+        Some("expected `fence` != 100, got 100 and 100".to_string())
+    );
+}
+
+/// **`LOOM-guard`.** The ordering operators take two numbers or two strings.
+#[test]
+fn looms_guard_expr_compares_for_order() {
+    let fence = || Expr::field("fence");
+
+    assert_eq!(compare(Op::Lt, fence(), Expr::literal(101)), None);
+    assert_eq!(compare(Op::Le, fence(), Expr::literal(100)), None);
+    assert_eq!(compare(Op::Gt, fence(), Expr::literal(99)), None);
+    assert_eq!(compare(Op::Ge, fence(), Expr::literal(100)), None);
+    assert_eq!(compare(Op::Gt, fence(), Expr::literal(-1)), None);
+    assert_eq!(compare(Op::Lt, Expr::field("ratio"), fence()), None);
+    assert_eq!(
+        compare(Op::Lt, Expr::literal("abc"), Expr::literal("abd")),
+        None
+    );
+
+    assert_eq!(
+        compare(Op::Lt, fence(), Expr::literal(100)),
+        Some("expected `fence` < 100, got 100 and 100".to_string())
+    );
+    assert_eq!(
+        compare(Op::Le, fence(), Expr::literal(99)),
+        Some("expected `fence` <= 99, got 100 and 99".to_string())
+    );
+    assert_eq!(
+        compare(Op::Gt, fence(), Expr::literal(100)),
+        Some("expected `fence` > 100, got 100 and 100".to_string())
+    );
+    assert_eq!(
+        compare(Op::Ge, fence(), Expr::literal(100.5)),
+        Some("expected `fence` >= 100.5, got 100 and 100.5".to_string())
+    );
+}
+
+/// **`LOOM-guard`.** Evaluation reads no clock but the `now` it is handed:
+/// the same record gives a different answer only when `now` differs.
+#[test]
+fn looms_guard_expr_reads_only_the_now_it_is_handed() {
+    let expired = Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"));
+
+    assert_eq!(
+        expired.check(&record(), 100),
+        Some("expected now > `fence`, got 100 and 100".to_string())
+    );
+    assert_eq!(expired.check(&record(), 100), expired.check(&record(), 100));
+    assert_eq!(expired.check(&record(), 101), None);
+}
+
+/// **`LOOM-guard`.** Every member of one list is in another; the error names
+/// the members that are not.
+#[test]
+fn looms_guard_expr_subset_names_the_missing_members() {
+    let green = Expr::subset(Expr::field("green"), Expr::field("red"), "not red");
+    assert_eq!(green.check(&record(), 0), None);
+
+    let red = Expr::subset(Expr::field("red"), Expr::field("green"), "still red");
+    assert_eq!(
+        red.check(&record(), 0),
+        Some("still red: signup".to_string())
+    );
+
+    let numbers = Expr::subset(
+        Expr::literal(json!([1, 3, "x"])),
+        Expr::field("numbers"),
+        "unknown",
+    );
+    assert_eq!(
+        numbers.check(&record(), 0),
+        Some("unknown: 3, x".to_string())
+    );
+}
+
+/// **`LOOM-guard`.** Every member of one list starts with some member of
+/// another; the error names the members that start with none.
+#[test]
+fn looms_guard_expr_prefixed_names_the_members_outside() {
+    let inside = Expr::prefixed(
+        Expr::literal(json!(["src/a.rs", "src/b/c.rs"])),
+        Expr::field("paths"),
+        "outside",
+    );
+    assert_eq!(inside.check(&record(), 0), None);
+
+    let outside = Expr::prefixed(Expr::field("files"), Expr::field("paths"), "outside");
+    assert_eq!(
+        outside.check(&record(), 0),
+        Some("outside: docs/b.md".to_string())
+    );
+}
+
+/// **`LOOM-guard-all`.** `All` passes only when every expression passes, and
+/// its error is the first one's.
+#[test]
+fn looms_guard_all_expr_errors_on_the_first_failure() {
+    let pass = || Expr::literal(true);
+
+    assert_eq!(Expr::All(vec![]).check(&record(), 0), None);
+    assert_eq!(Expr::All(vec![pass(), pass()]).check(&record(), 0), None);
+    assert_eq!(
+        Expr::All(vec![pass(), Expr::field("stale"), Expr::literal(false)]).check(&record(), 0),
+        Some("`stale` is false".to_string())
+    );
+}
+
+/// **`LOOM-guard-any`.** `Any` passes when at least one expression passes.
+#[test]
+fn looms_guard_any_expr_passes_when_one_passes() {
+    let any = Expr::Any(vec![Expr::field("stale"), Expr::field("ready")]);
+    assert_eq!(any.check(&record(), 0), None);
+
+    let none = Expr::Any(vec![Expr::field("stale"), Expr::literal(false)]);
+    assert_eq!(none.check(&record(), 0), Some("false is false".to_string()));
+
+    assert_eq!(
+        Expr::Any(vec![]).check(&record(), 0),
+        Some("no expression passed".to_string())
+    );
+}
+
+/// **`LOOM-guard-not`.** `Not` turns pass into an error and an error into
+/// pass.
+#[test]
+fn looms_guard_not_expr_inverts() {
+    assert_eq!(
+        Expr::negate(Expr::field("ready")).check(&record(), 0),
+        Some("a condition holds that must not".to_string())
+    );
+    assert_eq!(Expr::negate(Expr::field("stale")).check(&record(), 0), None);
+}
+
+/// **`LOOM-guard-not`.** An expression that cannot be evaluated stays an
+/// error under `Not` and under `Any`: a missing field never passes.
+#[test]
+fn looms_guard_not_expr_keeps_an_evaluation_error() {
+    let missing = "the record has no field `absent`".to_string();
+
+    assert_eq!(
+        Expr::negate(Expr::field("absent")).check(&record(), 0),
+        Some(missing.clone())
+    );
+    assert_eq!(
+        Expr::Any(vec![Expr::field("absent"), Expr::field("ready")]).check(&record(), 0),
+        Some(missing)
+    );
+}
+
+/// **`LOOM-guard`.** A condition used where a value is needed is an error.
+#[test]
+fn looms_guard_expr_condition_is_not_a_value() {
+    let nested = Expr::compare(Op::Eq, Expr::All(vec![]), Expr::literal(true));
+
+    assert_eq!(
+        nested.check(&record(), 0),
+        Some("a condition was used where a value is needed".to_string())
+    );
+
+    let ordered = Expr::subset(Expr::All(vec![]), Expr::field("red"), "missing");
+    let reason = ordered.check(&json!({"red": 1}), 0);
+    assert_eq!(reason, Some("`red` is 1, not a list".to_string()));
+
+    let strange = Expr::subset(Expr::literal(1), Expr::field("red"), "missing");
+    assert_eq!(
+        strange.check(&record(), 0),
+        Some("1 is 1, not a list".to_string())
+    );
+    let strange = Expr::subset(Expr::Now, Expr::field("red"), "missing");
+    assert_eq!(
+        strange.check(&record(), 5),
+        Some("now is 5, not a list".to_string())
+    );
+}
+
+/// **`LOOM-guard`.** An expression becomes the guard of a transition for any
+/// record that serialises, and answers as `check` does.
+#[test]
+fn looms_guard_expr_becomes_a_guard() {
+    let guard: Guard<Value> =
+        Expr::subset(Expr::field("red"), Expr::field("green"), "still red").into_guard();
+
+    assert_eq!(guard(&record(), &()), Some("still red: signup".to_string()));
+    assert_eq!(guard(&json!({"red": [], "green": []}), &()), None);
+    assert_eq!(
+        guard(&json!({}), &()),
+        Some("the record has no field `green`".to_string())
+    );
+}
+
+/// **`LOOM-guard`.** A guard is handed no time, so one that asks for the time
+/// now is an error; so is a record that has no JSON form.
+#[test]
+fn looms_guard_expr_guard_has_no_clock_and_needs_json() {
+    let timed: Guard<Value> = Expr::compare(Op::Gt, Expr::Now, Expr::field("fence")).into_guard();
+    assert_eq!(
+        timed(&record(), &()),
+        Some("a guard is not handed the time now".to_string())
+    );
+
+    let unreadable: Guard<Unreadable> = Expr::literal(true).into_guard();
+    assert_eq!(
+        unreadable(&Unreadable, &()),
+        Some("the record cannot be read as JSON: no JSON form".to_string())
+    );
+}
+
+/// **`LOOM-guard`.** As a condition an expression holds or does not; one that
+/// cannot be evaluated does not hold.
+#[test]
+fn looms_guard_expr_holds_as_a_condition() {
+    let expired = Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"));
+
+    assert!(!expired.holds(&record(), 100));
+    assert!(expired.holds(&record(), 101));
+    assert!(!expired.holds(&json!({}), 101));
+    assert!(!Expr::literal(true).holds(&Unreadable, 0));
+}
+
+/// **`LOOM-guard`.** An expression is data: it survives a trip through JSON
+/// unchanged.
+#[test]
+fn looms_guard_expr_round_trips_through_json() -> Result<(), serde_json::Error> {
+    let expr = Expr::All(vec![
+        Expr::subset(Expr::field("red"), Expr::field("green"), "still red"),
+        Expr::prefixed(Expr::field("files"), Expr::field("paths"), "outside"),
+        Expr::Any(vec![
+            Expr::negate(Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"))),
+            Expr::literal(false),
+        ]),
+    ]);
+
+    let parsed: Expr = serde_json::from_str(&serde_json::to_string(&expr)?)?;
+
+    assert_eq!(parsed, expr);
+    Ok(())
+}
