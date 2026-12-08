@@ -233,7 +233,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Step, Times, WalkResult, step, walk};
+    use loom_core::{Times, WalkResult, WayOut, walk, way_out};
 
     /// A work item the runner has sent back, with what its run reported.
     fn returned_item(id: &str, red: &[&str], green: &[&str]) -> WorkItem {
@@ -267,8 +267,8 @@ mod tests {
     }
 
     /// A move by the way out from `from` to `to`, which names no effect.
-    fn moved(from: &str, to: &str) -> Step {
-        Step::Moved {
+    fn moved(from: &str, to: &str) -> WayOut {
+        WayOut::Open {
             event: format!("{from}->{to}"),
             new_state: to.to_string(),
             effects: Vec::new(),
@@ -357,7 +357,7 @@ mod tests {
     #[test]
     fn looms_loop_dev_queued_is_claimed() {
         assert_eq!(
-            step(&DEV_TABLE, &item_in("work-q", "queued"), &(), 0),
+            way_out(&DEV_TABLE, &item_in("work-q", "queued"), &(), 0),
             moved("queued", "leased")
         );
     }
@@ -371,14 +371,14 @@ mod tests {
 
         for waited in [0, 1, lease_ms() - 1] {
             assert_eq!(
-                step(&DEV_TABLE, &item, &(), after(waited)),
+                way_out(&DEV_TABLE, &item, &(), after(waited)),
                 moved("leased", "running"),
                 "after {waited}"
             );
         }
         for waited in [lease_ms(), lease_ms() + 1, u64::MAX - 1_000] {
             assert_eq!(
-                step(&DEV_TABLE, &item, &(), after(waited)),
+                way_out(&DEV_TABLE, &item, &(), after(waited)),
                 moved("leased", "lost"),
                 "after {waited}"
             );
@@ -392,19 +392,19 @@ mod tests {
     fn looms_loop_dev_running_for_the_lease_length_is_lost_then_queued() {
         let mut item = item_in("work-late", "running");
 
-        assert_eq!(step(&DEV_TABLE, &item, &(), after(0)), Step::Stays);
+        assert_eq!(way_out(&DEV_TABLE, &item, &(), after(0)), WayOut::Stays);
         assert_eq!(
-            step(&DEV_TABLE, &item, &(), after(lease_ms() - 1)),
-            Step::Stays
+            way_out(&DEV_TABLE, &item, &(), after(lease_ms() - 1)),
+            WayOut::Stays
         );
         assert_eq!(
-            step(&DEV_TABLE, &item, &(), after(lease_ms())),
+            way_out(&DEV_TABLE, &item, &(), after(lease_ms())),
             moved("running", "lost")
         );
 
         item.state = "lost".to_string();
         assert_eq!(
-            step(&DEV_TABLE, &item, &(), after(0)),
+            way_out(&DEV_TABLE, &item, &(), after(0)),
             moved("lost", "queued")
         );
     }
@@ -419,9 +419,9 @@ mod tests {
             .unwrap_or_default();
         let item = item_in("work-short", "running");
 
-        assert_eq!(step(&table, &item, &(), after(19)), Step::Stays);
+        assert_eq!(way_out(&table, &item, &(), after(19)), WayOut::Stays);
         assert_eq!(
-            step(&table, &item, &(), after(20)),
+            way_out(&table, &item, &(), after(20)),
             moved("running", "lost")
         );
     }
@@ -432,11 +432,11 @@ mod tests {
     #[test]
     fn looms_loop_dev_admitted_is_done_and_rejected_is_queued() {
         assert_eq!(
-            step(&DEV_TABLE, &item_in("work-8", "admitted"), &(), 0),
+            way_out(&DEV_TABLE, &item_in("work-8", "admitted"), &(), 0),
             moved("admitted", "done")
         );
         assert_eq!(
-            step(&DEV_TABLE, &item_in("work-9", "rejected"), &(), 0),
+            way_out(&DEV_TABLE, &item_in("work-9", "rejected"), &(), 0),
             moved("rejected", "queued")
         );
     }
@@ -448,13 +448,13 @@ mod tests {
         for state in ["candidate", "done"] {
             for now in [0, lease_ms(), u64::MAX] {
                 assert_eq!(
-                    step(
+                    way_out(
                         &DEV_TABLE,
                         &item_in("work-end", state),
                         &(),
                         Times::at(now).entered(0)
                     ),
-                    Step::Stays,
+                    WayOut::Stays,
                     "state {state} at {now}"
                 );
             }

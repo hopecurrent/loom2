@@ -11,7 +11,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Expr, Op, Stateful, Step, Times, Transition, step, walk};
+use loom_core::{Expr, Op, Stateful, Times, Transition, WayOut, walk, way_out};
 use loom_server::{
     construct::{ConstructionError, EntryState, Loom, LoomParts, Produced},
     define::{Definition, days, minutes},
@@ -205,16 +205,16 @@ fn looms_loop_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
 
     for item in dev_items() {
         for now in times() {
-            let expected = step(&by_hand, &item, &(), now);
-            moved += usize::from(matches!(expected, Step::Moved { .. }));
+            let expected = way_out(&by_hand, &item, &(), now);
+            moved += usize::from(matches!(expected, WayOut::Open { .. }));
 
             assert_eq!(
-                step(&built, &item, &(), now),
+                way_out(&built, &item, &(), now),
                 expected,
                 "{item:?} at {now:?}"
             );
             assert_eq!(
-                step(&DEV_TABLE, &item, &(), now),
+                way_out(&DEV_TABLE, &item, &(), now),
                 expected,
                 "{item:?} at {now:?}"
             );
@@ -303,8 +303,8 @@ fn looms_loop_states_in_any_order_behave_the_same() -> TestResult {
         for item in &items {
             for now in times() {
                 assert_eq!(
-                    step(&table, item, &(), now),
-                    step(&DEV_TABLE, item, &(), now),
+                    way_out(&table, item, &(), now),
+                    way_out(&DEV_TABLE, item, &(), now),
                     "seed {seed}: {item:?} at {now:?}"
                 );
             }
@@ -316,13 +316,13 @@ fn looms_loop_states_in_any_order_behave_the_same() -> TestResult {
 }
 
 /// What a pass does with a ticket in `s` whose `a` and `b` both hold.
-fn taken(definition: impl Into<Definition>) -> Result<Step, String> {
+fn taken(definition: impl Into<Definition>) -> Result<WayOut, String> {
     let table = parts::<Ticket>(definition)?.table;
-    Ok(step(&table, &ticket("s", true, true), &(), 0))
+    Ok(way_out(&table, &ticket("s", true, true), &(), 0))
 }
 
-fn moved(event: &str, new_state: &str) -> Step {
-    Step::Moved {
+fn moved(event: &str, new_state: &str) -> WayOut {
+    WayOut::Open {
         event: event.to_string(),
         new_state: new_state.to_string(),
         effects: Vec::new(),
@@ -400,7 +400,7 @@ fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
             (false, false) => moved("unless", "y"),
             (false, true) => moved("otherwise", "z"),
         };
-        assert_eq!(step(&table, &record, &(), 0), expected, "at {a} {b}");
+        assert_eq!(way_out(&table, &record, &(), 0), expected, "at {a} {b}");
     }
     Ok(())
 }
@@ -429,12 +429,12 @@ fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult
 
     for (a, b) in [(false, false), (true, true)] {
         assert_eq!(
-            step(&table, &ticket("alone", a, b), &(), 0),
+            way_out(&table, &ticket("alone", a, b), &(), 0),
             moved("alone", "x")
         );
         let unreadable = ticket("unreadable", a, b);
         assert!(!open(&table, "unsure", &unreadable)?);
-        assert_eq!(step(&table, &unreadable, &(), 0), moved("else", "y"));
+        assert_eq!(way_out(&table, &unreadable, &(), 0), moved("else", "y"));
     }
     Ok(())
 }
@@ -821,9 +821,9 @@ fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
 
 /// What a pass does with a ticket in `waiting`, with `a` as given, that has
 /// been there for `waited` milliseconds.
-fn after_waiting(table: &[Transition<Ticket>], a: bool, waited: u64) -> Step {
+fn after_waiting(table: &[Transition<Ticket>], a: bool, waited: u64) -> WayOut {
     let entered_at = 1_700_000_000_000;
-    step(
+    way_out(
         table,
         &ticket("waiting", a, false),
         &(),
@@ -862,8 +862,8 @@ fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Tes
         assert_eq!(built(&waiting, &(), at), by_hand(&waiting, &(), at));
     }
 
-    assert_eq!(after_waiting(&table, false, 0), Step::Stays);
-    assert_eq!(after_waiting(&table, false, 59_999), Step::Stays);
+    assert_eq!(after_waiting(&table, false, 0), WayOut::Stays);
+    assert_eq!(after_waiting(&table, false, 59_999), WayOut::Stays);
     assert_eq!(
         after_waiting(&table, false, 60_000),
         moved("waiting->lost", "lost")
@@ -954,7 +954,7 @@ fn looms_construct_durations_read_as_they_are_written() -> TestResult {
             .go("lost"),
     )?
     .table;
-    assert_eq!(after_waiting(&table, false, u64::MAX / 2), Step::Stays);
+    assert_eq!(after_waiting(&table, false, u64::MAX / 2), WayOut::Stays);
     Ok(())
 }
 

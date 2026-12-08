@@ -1,7 +1,7 @@
 //! The table's two readers: `walk()` scans it for one (record, event) pair,
-//! and `step()` tries a record's transitions without being told an event.
+//! and `way_out()` tries a record's transitions without being told an event.
 
-use crate::types::{Stateful, Step, Times, Transition, WalkResult};
+use crate::types::{Stateful, Times, Transition, WalkResult, WayOut};
 
 /// Walk the DFA table for one (record, event, params) triple at the times
 /// `at`: the time now and the time the record entered its state. A bare time
@@ -59,7 +59,7 @@ pub fn walk<R: Stateful, P>(
     }
 }
 
-/// **`LOOM-loop`.** What a loop pass does with one record at the times `at`:
+/// **`LOOM-ladder`.** The way out a step takes for one record at the times `at`:
 /// the time now and the time the record entered its state, both in Unix
 /// milliseconds. A bare time is a record that has only just entered.
 ///
@@ -67,25 +67,25 @@ pub fn walk<R: Stateful, P>(
 /// are tried in the order the table writes them, and the first that is open
 /// is taken. A row with no guard is open.
 ///
-/// - a row is open: [`Step::Moved`], carrying the first such row's `event`,
+/// - a row is open: [`WayOut::Open`], carrying the first such row's `event`,
 ///   target state and effects. Two rows open for one record is not an error;
 ///   the one written first is taken;
-/// - no row is open: [`Step::Stays`]. A guard that errors is not an error
+/// - no row is open: [`WayOut::Stays`]. A guard that errors is not an error
 ///   here; the record waits where it is.
 ///
 /// Only the order of the rows out of one state matters: where the rows of
 /// one state stand among the rows of another decides nothing.
 ///
 /// The catch-all (`from: "*"`) and any row with no target state are never
-/// tried: they answer a named event in `walk()`, and `step()` is given none.
-/// At most one transition is returned, so a pass that calls this once for
+/// tried: they answer a named event in `walk()`, and `way_out()` is given none.
+/// At most one transition is returned, so a step that calls this once for
 /// each record always ends.
-pub fn step<R: Stateful, P>(
+pub fn way_out<R: Stateful, P>(
     table: &[Transition<R, P>],
     record: &R,
     params: &P,
     at: impl Into<Times>,
-) -> Step {
+) -> WayOut {
     let at = at.into();
     for row in table {
         let Some(new_state) = &row.to else {
@@ -99,14 +99,14 @@ pub fn step<R: Stateful, P>(
             .as_ref()
             .is_none_or(|guard| guard(record, params, at).is_none());
         if open {
-            return Step::Moved {
+            return WayOut::Open {
                 event: row.event.clone(),
                 new_state: new_state.clone(),
                 effects: row.effects.clone(),
             };
         }
     }
-    Step::Stays
+    WayOut::Stays
 }
 
 #[cfg(test)]

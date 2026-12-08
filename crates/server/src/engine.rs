@@ -28,7 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 
-use loom_core::{Envelope, Stateful, Step, Times, Transition, WalkResult, step};
+use loom_core::{Envelope, Stateful, Times, Transition, WalkResult, WayOut, way_out};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -608,7 +608,7 @@ const fn carries_on(action: Action) -> bool {
 /// envelope that arrives in its entry state (`LOOM-entry`,
 /// [`RecordSet::placement`]), placing nothing from an upstream whose poll
 /// fails; then, for
-/// each record in ID order, ask [`step`] for the first transition out of the
+/// each record in ID order, ask [`way_out`] for the first transition out of the
 /// record's state whose guard passes at `now`, handing the guards the time
 /// the record entered its state beside it ([`RecordSet::entered_at`]); apply
 /// that row's effects in declaration order to a copy of the record, set the
@@ -702,9 +702,9 @@ where
 
         // The first row out of the record's state whose guard passes. A
         // record with none stays where it is.
-        let Step::Moved {
+        let WayOut::Open {
             new_state, effects, ..
-        } = step(
+        } = way_out(
             loom.table,
             record,
             params,

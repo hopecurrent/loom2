@@ -63,7 +63,7 @@ impl From<u64> for Times {
 pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P, Times) -> Option<String> + Send + Sync>;
 
 /// One row in a DFA table. `walk()` scans the rows in array order and the
-/// first to match a named event wins; `step()` tries the rows from a record's
+/// first to match a named event wins; `way_out()` tries the rows from a record's
 /// state in the order they are written and takes the first that is open.
 ///
 /// A row owns its names, so a table may be built as well as written: the
@@ -71,7 +71,7 @@ pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P, Times) -> Option<String> + Send +
 pub struct Transition<R, P = ()> {
     /// State name this row matches, or `"*"` for catch-all.
     pub from: String,
-    /// The row's name, or `"*"` for catch-all. A loop pass takes a row
+    /// The row's name, or `"*"` for catch-all. A step takes a row
     /// without being told its event; `walk()` matches on it.
     pub event: String,
     /// Optional guard function. `None` means always pass.
@@ -99,12 +99,12 @@ pub enum WalkResult {
     },
 }
 
-/// Result of `step()` for one record: what a loop pass does with it.
+/// Result of `way_out()` for one record: what a step does with it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Step {
+pub enum WayOut {
     /// A transition from the record's state is open: take it. When several
     /// are open, this is the first of them as the table writes them.
-    Moved {
+    Open {
         /// The transition's name.
         event: String,
         /// Target state.
