@@ -274,6 +274,47 @@ async fn looms_weave_cycle_dev_loom_moves_records_while_its_upstream_is_down() -
     Ok(())
 }
 
+/// **`LOOM-effects`** / **`LOOM-http-poll`.** A work item the dev loom has
+/// claimed is leased out over HTTP: a poll for `lease` returns one envelope,
+/// whose `dependsOn` names the work item and whose expiry is the item's
+/// `fence`.
+#[tokio::test]
+async fn looms_effects_claimed_work_item_is_polled_as_one_lease() -> TestResult {
+    let loom = dev(&[], FAST).await?;
+    let client = reqwest::Client::new();
+    let answer = post(&client, loom.base_url(), &work_item("wi-leased", "queued")?).await?;
+    assert_eq!(answer.status().as_u16(), 201);
+
+    let mut leases = Vec::new();
+    for _ in 0..TRIES {
+        leases = poll(&client, loom.base_url(), "lease").await?;
+        if !leases.is_empty() {
+            break;
+        }
+        tokio::time::sleep(PAUSE).await;
+    }
+
+    assert_eq!(leases.len(), 1, "{leases:?}");
+    assert_eq!(leases[0].id, "wi-leased::lease");
+    assert_eq!(leases[0].depends_on, ["wi-leased"]);
+    assert_eq!(leases[0].produced_by, loom.manifest().id);
+    let item = the_work_item(&client, loom.base_url()).await?;
+    assert_eq!(
+        leases[0].record,
+        json!({
+            "id": "wi-leased",
+            "repository": null,
+            "base": null,
+            "brief_path": null,
+            "allowed_paths": ["src/"],
+            "red_tests": [],
+            "lease_expiry": item.fence,
+        })
+    );
+
+    Ok(())
+}
+
 /// **`LOOM-http-submit`.** A work-item envelope whose record the dev loom
 /// cannot read as a work item is a shape error: 400, naming `record`, and
 /// nothing is held for it.

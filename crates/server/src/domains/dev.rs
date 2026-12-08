@@ -64,6 +64,16 @@ pub struct WorkItem {
     pub changed_files: Vec<String>,
     /// Why a candidate was rejected, if it was.
     pub failure_reason: Option<String>,
+    /// The repository the work is done in, when the item says.
+    #[serde(default)]
+    pub repository: Option<String>,
+    /// The commit the work starts from, when the item says.
+    #[serde(default)]
+    pub base: Option<String>,
+    /// Where in the repository the brief for the work is, when the item
+    /// says.
+    #[serde(default)]
+    pub brief_path: Option<String>,
 }
 
 impl Stateful for WorkItem {
@@ -97,6 +107,9 @@ impl WorkItem {
             green_tests: Vec::new(),
             changed_files: Vec::new(),
             failure_reason: None,
+            repository: None,
+            base: None,
+            brief_path: None,
         }
     }
 }
@@ -169,7 +182,9 @@ pub fn lease_has_run_out() -> Expr {
 /// `produces`, not by a row.
 ///
 /// It consumes the work items it is given, the runner's `work-result` about
-/// one, and the ci loom's `admission` or `rejection` of one's candidate.
+/// one, and the ci loom's `admission` or `rejection` of one's candidate. It
+/// produces a `lease` each time a work item is claimed, and a `candidate`
+/// when one passes the finish gate.
 #[rustfmt::skip]
 pub fn definition() -> Definition {
     Loom::define("dev")
@@ -196,6 +211,7 @@ pub fn definition() -> Definition {
         .consumes("work-result")
         .consumes("admission")
         .consumes("rejection")
+        .produces("lease").on_entering("leased")
         .produces("candidate").on_entering("candidate")
 }
 

@@ -168,7 +168,8 @@ impl RunningLoom {
 /// Start a dev loom on a random localhost port, with the default
 /// [`LoomConfig`] and no upstream.
 ///
-/// It consumes `work-item` envelopes and produces `candidate` envelopes. A
+/// It consumes `work-item` envelopes, and produces a `lease` envelope for
+/// each claim and a `candidate` envelope for work that passes its gate. A
 /// submitted work item is placed in `queued` and moved through the table of
 /// [`dev::definition`] by the loom's passes.
 pub async fn start_dev() -> Result<RunningLoom, std::io::Error> {

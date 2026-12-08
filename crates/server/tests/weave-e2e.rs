@@ -200,7 +200,7 @@ async fn looms_weave_cycle_work_item_reaches_done_through_both_looms() -> TestRe
         dev_manifest.consumes,
         ["work-item", "work-result", "admission", "rejection"]
     );
-    assert_eq!(dev_manifest.produces, ["candidate"]);
+    assert_eq!(dev_manifest.produces, ["lease", "candidate"]);
     assert_eq!(dev_manifest.endpoint, dev.base_url());
     let ci_manifest = get_manifest(&client, ci.base_url()).await?;
     assert_eq!(ci_manifest.consumes, ["candidate"]);
@@ -300,6 +300,14 @@ async fn looms_weave_cycle_rejected_work_item_goes_back_to_the_queue() -> TestRe
         first_claim.fence
     );
     assert_eq!(item.red_tests, ["weave-login"]);
+    // The lease served is the second claim's.
+    let leases = poll(&client, dev.base_url(), "lease").await?;
+    assert_eq!(leases.len(), 1, "{leases:?}");
+    assert_eq!(leases[0].depends_on, ["wi-reject"]);
+    assert_eq!(
+        leases[0].record.get("lease_expiry"),
+        Some(&json!(item.fence))
+    );
 
     Ok(())
 }

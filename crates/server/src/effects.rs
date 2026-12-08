@@ -22,6 +22,7 @@
 //! ```
 
 use loom_core::Envelope;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::domains::ci::Candidate;
@@ -34,6 +35,43 @@ pub const STAMP_LEASE: &str = "stamp_lease";
 
 /// The `schemaVersion` of every envelope written here.
 const SCHEMA_VERSION: u32 = 1;
+
+/// The record of a `lease` envelope: the work a claim hands out, and until
+/// when it is handed out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lease {
+    /// The ID of the work item leased.
+    pub id: String,
+    /// The repository the work is done in, when the work item says.
+    pub repository: Option<String>,
+    /// The commit the work starts from, when the work item says.
+    pub base: Option<String>,
+    /// Where in the repository the brief for the work is, when the work
+    /// item says.
+    pub brief_path: Option<String>,
+    /// Path prefixes the work may modify.
+    pub allowed_paths: Vec<String>,
+    /// Tests that must go from red to green.
+    pub red_tests: Vec<String>,
+    /// When the lease runs out, in Unix milliseconds.
+    pub lease_expiry: u64,
+}
+
+impl Lease {
+    /// The lease `item` carries now: its `fence` is when the lease runs out.
+    #[must_use]
+    pub fn of(item: &WorkItem) -> Self {
+        Self {
+            id: item.id.clone(),
+            repository: item.repository.clone(),
+            base: item.base.clone(),
+            brief_path: item.brief_path.clone(),
+            allowed_paths: item.allowed_paths.clone(),
+            red_tests: item.red_tests.clone(),
+            lease_expiry: item.fence,
+        }
+    }
+}
 
 /// Builds the `record` of a produced envelope from the record that moved.
 pub type Payload<R> = fn(&R) -> Result<Value, serde_json::Error>;
@@ -83,20 +121,25 @@ impl<R> EnvelopeWriter<R> {
 }
 
 impl EnvelopeWriter<WorkItem> {
-    /// The dev loom's writer: it writes `candidate` envelopes.
+    /// The dev loom's writer: it writes `lease` and `candidate` envelopes.
     ///
-    /// The envelope's record is a queued [`Candidate`] with the work item's
-    /// ID. The finish gate has passed by then and nothing yet reports the ci
-    /// checks one by one, so all three are set, as the dev loom has always
-    /// sent them; real results are plan item 15.12.
+    /// A `lease` says what a runner needs to do the work and until when the
+    /// work is its to do: see [`Lease`].
+    ///
+    /// A `candidate` envelope's record is a queued [`Candidate`] with the
+    /// work item's ID. The finish gate has passed by then and nothing yet
+    /// reports the ci checks one by one, so all three are set, as the dev
+    /// loom has always sent them; real results are plan item 15.12.
     pub fn dev(loom_id: impl Into<String>) -> Self {
-        Self::new(loom_id).payload("candidate", |item| {
-            let mut candidate = Candidate::new(item.id.clone());
-            candidate.merge_ok = true;
-            candidate.type_ok = true;
-            candidate.lint_ok = true;
-            serde_json::to_value(candidate)
-        })
+        Self::new(loom_id)
+            .payload("lease", |item| serde_json::to_value(Lease::of(item)))
+            .payload("candidate", |item| {
+                let mut candidate = Candidate::new(item.id.clone());
+                candidate.merge_ok = true;
+                candidate.type_ok = true;
+                candidate.lint_ok = true;
+                serde_json::to_value(candidate)
+            })
     }
 }
 

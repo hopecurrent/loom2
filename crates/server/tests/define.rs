@@ -670,8 +670,8 @@ fn looms_construct_definition_faults_are_construction_failures() {
 
 /// **`LOOM-construct`.** The manifest is derived from the definition: the
 /// dev loom consumes work items and what comes back about them, and produces
-/// `candidate`, under the definition's name. A type produced on entering two
-/// states is named once.
+/// `lease` and `candidate`, under the definition's name. A type produced on
+/// entering two states is named once.
 #[test]
 fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
     let manifest = parts::<WorkItem>(dev::definition())?.manifest;
@@ -682,7 +682,7 @@ fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
         manifest.consumes,
         ["work-item", "work-result", "admission", "rejection"]
     );
-    assert_eq!(manifest.produces, ["candidate"]);
+    assert_eq!(manifest.produces, ["lease", "candidate"]);
 
     let twice = Loom::define("twice")
         .enters_at("queued")
@@ -730,10 +730,16 @@ fn looms_construct_parts_carry_entry_states_and_what_is_produced() -> TestResult
     );
     assert_eq!(
         parts.produces_on_entering,
-        vec![Produced {
-            record_type: "candidate".to_string(),
-            on_entering: "candidate".to_string(),
-        }]
+        vec![
+            Produced {
+                record_type: "lease".to_string(),
+                on_entering: "leased".to_string(),
+            },
+            Produced {
+                record_type: "candidate".to_string(),
+                on_entering: "candidate".to_string(),
+            },
+        ]
     );
     assert!(parts.records.is_empty());
     assert!(parts.upstreams.is_empty());
@@ -757,7 +763,7 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     assert_eq!(dev_loom.table().len(), DEV_TABLE.len());
     assert_eq!(dev_loom.default_entry_state(), "queued");
     assert_eq!(dev_loom.entry_states().len(), 3);
-    assert_eq!(dev_loom.produces_on_entering().len(), 1);
+    assert_eq!(dev_loom.produces_on_entering().len(), 2);
 
     let mut ci_parts = parts::<Candidate>(ci::definition())?;
     assert_eq!(ci_parts.manifest.consumes, ["candidate"]);

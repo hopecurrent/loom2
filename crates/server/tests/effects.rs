@@ -13,7 +13,7 @@ use loom_core::{Envelope, Stateful, Transition, WalkResult};
 use loom_server::construct::LoomParts;
 use loom_server::domains::ci::Candidate;
 use loom_server::domains::dev::{self, WorkItem};
-use loom_server::effects::{DevEffects, EnvelopeWriter, STAMP_LEASE};
+use loom_server::effects::{DevEffects, EnvelopeWriter, Lease, STAMP_LEASE};
 use loom_server::engine::{
     Defined, EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
 };
@@ -182,8 +182,9 @@ async fn looms_effects_what_the_writer_does_not_know_is_an_effect_error() -> Tes
 
 /// **`LOOM-effects`.** The dev definition names no effect for what it
 /// writes, and the pass writes it all the same: a work item taken from
-/// `queued` to `running` writes nothing, and one that goes from `returned`
-/// to `candidate` writes one `candidate` envelope, because the definition
+/// `queued` to `running` writes one `lease` envelope, on entering `leased`
+/// and not on entering `running`, and one that goes from `returned` to
+/// `candidate` writes one `candidate` envelope, because the definition
 /// produces a `candidate` on entering `candidate`.
 #[tokio::test]
 async fn looms_effects_a_pass_writes_what_the_definition_produces_on_entering() -> TestResult {
@@ -195,7 +196,12 @@ async fn looms_effects_a_pass_writes_what_the_definition_produces_on_entering() 
         pass(&parts.defined(), &mut records, &mut effects, now).await;
     }
     assert_eq!(records.get("wi-1").map(Stateful::state), Some("running"));
-    assert!(effects.take().is_empty());
+    let leases = effects.take();
+    assert_eq!(leases.len(), 1);
+    assert_eq!(
+        (leases[0].id.as_str(), leases[0].produced_at),
+        ("wi-1::lease", 1_000)
+    );
 
     assert!(records.insert("wi-2".to_string(), item_in("wi-2", "returned")));
     let results = pass(&parts.defined(), &mut records, &mut effects, 1_002).await;
@@ -321,8 +327,96 @@ async fn looms_effects_claim_at_t_stamps_the_fence_at_t_plus_the_lease() -> Test
     let item = records.get("wi-1").ok_or("the work item is gone")?;
     assert_eq!(item.state(), "leased");
     assert_eq!(item.fence, T + LEASE_MS);
-    // Entering `leased` produces nothing.
-    assert!(effects.take().is_empty());
+
+    Ok(())
+}
+
+/// **`LOOM-effects`.** Claiming a work item writes one `lease` envelope
+/// whose `dependsOn` names the work item. It carries what a runner needs:
+/// the item's ID, repository, base commit, brief path, allowed paths and
+/// red tests, and when the lease runs out, which is the `fence` the claim
+/// stamped.
+#[tokio::test]
+async fn looms_effects_claim_writes_one_lease_that_depends_on_the_work_item() -> TestResult {
+    const T: u64 = 1_700_000_000_000;
+    let parts = dev_parts()?;
+    let mut item = WorkItem::new(
+        "wi-1",
+        "fix",
+        vec!["login".to_string()],
+        vec!["src/".to_string()],
+    );
+    item.repository = Some("example/widgets".to_string());
+    item.base = Some("7414ee1".to_string());
+    item.brief_path = Some("design/work/15.7.md".to_string());
+    let mut records = RecordSet::new();
+    records.insert("wi-1".to_string(), item);
+    let mut effects = DevEffects::new(DEV, LEASE_MS);
+
+    pass(&parts.defined(), &mut records, &mut effects, T).await;
+
+    let written = effects.take();
+    assert_eq!(written.len(), 1);
+    let envelope = &written[0];
+    assert_eq!(envelope.id, "wi-1::lease");
+    assert_eq!(envelope.envelope_type, "lease");
+    assert_eq!(envelope.depends_on, ["wi-1"]);
+    assert_eq!(envelope.produced_by, DEV);
+    assert_eq!(envelope.produced_at, T);
+    let lease: Lease = serde_json::from_value(envelope.record.clone())?;
+    assert_eq!(
+        lease,
+        Lease {
+            id: "wi-1".to_string(),
+            repository: Some("example/widgets".to_string()),
+            base: Some("7414ee1".to_string()),
+            brief_path: Some("design/work/15.7.md".to_string()),
+            allowed_paths: vec!["src/".to_string()],
+            red_tests: vec!["login".to_string()],
+            lease_expiry: T + LEASE_MS,
+        }
+    );
+
+    Ok(())
+}
+
+/// **`LOOM-effects`.** A work item whose lease ran out is reclaimed and
+/// claimed again, and the second claim writes a second `lease`: the same
+/// envelope ID, produced later, with a later expiry.
+#[tokio::test]
+async fn looms_effects_reclaim_and_claim_again_writes_a_second_lease_that_ends_later() -> TestResult
+{
+    const T: u64 = 1_700_000_000_000;
+    let parts = dev_parts()?;
+    let mut records = one_queued();
+    let mut effects = DevEffects::new(DEV, LEASE_MS);
+
+    pass(&parts.defined(), &mut records, &mut effects, T).await;
+    let first = effects.take();
+    assert_eq!(first.len(), 1);
+
+    // The lease runs out: lost, back in the queue, claimed again.
+    let later = T + LEASE_MS + 1;
+    let mut states = Vec::new();
+    for now in [later, later + 1, later + 2] {
+        pass(&parts.defined(), &mut records, &mut effects, now).await;
+        states.push(records.get("wi-1").map(|item| item.state.clone()));
+    }
+    assert_eq!(
+        states,
+        ["lost", "queued", "leased"].map(|state| Some(state.to_string()))
+    );
+
+    let second = effects.take();
+    assert_eq!(second.len(), 1, "{second:?}");
+    assert_eq!(second[0].id, first[0].id);
+    assert_eq!(second[0].depends_on, ["wi-1"]);
+    assert!(second[0].produced_at > first[0].produced_at);
+    let expiry = |envelope: &Envelope| -> Result<u64, serde_json::Error> {
+        Ok(serde_json::from_value::<Lease>(envelope.record.clone())?.lease_expiry)
+    };
+    assert_eq!(expiry(&first[0])?, T + LEASE_MS);
+    assert_eq!(expiry(&second[0])?, later + 2 + LEASE_MS);
 
     Ok(())
 }
