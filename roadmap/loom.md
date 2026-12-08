@@ -179,14 +179,14 @@ The seam doc names these gaps; the plan had no boxes for them. Until 12.7 and
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [12.1](../design/work/12.1-upstream-flag-reaches-loom.md) | `--upstream` reaches the loom. `main.rs` parses it, prints it, and passes `None` | XS | — | — |
+| [12.1](../design/work/12.1-upstream-flag-reaches-loom.md) | `--upstream` reaches the loom. `main.rs` parses it, prints it, and passes `None` | XS | done | — |
 | 12.2 | retired by [decision 0003](../design/decisions/0003-a-loom-is-its-definition.md): the strategy goes (14.4) | XS | retired | — |
 | 12.3 | retired with 12.2 | XS | retired | — |
 | [12.4](../design/work/12.4-http-upstream.md) | `HttpUpstream` — an `Upstream` that finds a loom by its manifest and polls it. The logic is in `weave.rs` `poll_upstream` today, behind no trait | S | done | 4.2 |
 | 12.5 | **decided:** records move in loop passes, not inside the request that delivers them. [Decision 0001](../design/decisions/0001-records-move-in-loop-passes.md) | L | done | — |
 | [12.6](../design/work/12.6-envelope-effects.md) | an `EffectAdapter` that writes envelopes: `write_item` and `write_candidate` are named by the tables and implemented by nothing | S | done | 4.1 |
-| [12.7](../design/work/12.7-dev-loom-runs-passes.md) | the dev loom moves records in loop passes. `POST /records` gates and stores; a tick runs `run_once`; `drive_dev` goes | S | — | 14.10, 12.6 |
-| [12.8](../design/work/12.8-ci-loom-runs-passes.md) | the ci loom likewise, polling through `HttpUpstream`; `drive_ci` and `poll_upstream` go | S | — | 14.4, 12.4, 12.6 |
+| [12.7](../design/work/12.7-dev-loom-runs-passes.md) | the dev loom moves records in loop passes. `POST /records` gates and stores; a tick runs `run_once`; `drive_dev` goes | S | done | 14.10, 12.6 |
+| [12.8](../design/work/12.8-ci-loom-runs-passes.md) | the ci loom likewise, polling through `HttpUpstream`; `drive_ci` and `poll_upstream` go | S | done | 14.4, 12.4, 12.6 |
 | [12.9](../design/work/12.9-records-behind-the-store.md) | a loom keeps its records in the store it is given, so `FileStore` makes a running loom durable | S | — | 8.1, 12.7, 12.8 |
 
 **12.1 and 12.4 are independent** of each other and of §5. 12.6 needs only 4.1.
@@ -220,7 +220,7 @@ engine. Item 14.8 has the test that proves it.
 | 14.2 | retired by [decision 0006](../design/decisions/0006-guards-move-records.md): the trigger was added, then removed by 14.4 | XS | retired | — |
 | 14.3 | the spec: the loop tries edges and calls no `decide()`; `LOOM-entry`; a weave may have a cycle; the pin moves | XS | done | — |
 | [14.4](../design/work/14.4-loop-tries-edges.md) | guards are handed the time; the trigger is removed; `run_once` takes the one transition whose guard passes; two open is an error, and row order decides nothing. `decide` is deleted and both tables reshaped | S | done | — |
-| [14.10](../design/work/14.10-effect-is-handed-the-record.md) | an effect is handed the record, the state it is entering and the time, so the lease is stamped on `claim` and an envelope is written inside the pass | S | — | 14.4 |
+| [14.10](../design/work/14.10-effect-is-handed-the-record.md) | an effect is handed the record, the state it is entering and the time, so the lease is stamped on `claim` and an envelope is written inside the pass | S | done | 14.4 |
 | [14.12](../design/work/14.12-ladder.md) | the ways out of a state are a ladder: first open wins, `Ambiguous` goes, a way out after an unconditioned one is refused at build ([decision 0008](../design/decisions/0008-ways-out-of-a-state-are-a-ladder.md)) | S | — | 12.8 |
 | [14.11](../design/work/14.11-overlap-advice.md) | explore: advice at build time when two conditions in one state can both hold | S | — | 14.12 |
 | [14.5](../design/work/14.5-loom-builder.md) | the builder: a definition is written by state, each way out `when`, `unless` or `otherwise` ([decision 0007](../design/decisions/0007-order-does-not-decide.md)), and yields the parts `Loom::new` validates. Manifest derived | S | — | 14.4 |

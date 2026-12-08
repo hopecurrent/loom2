@@ -91,12 +91,13 @@ fn reasons<R>(parts: LoomParts<R>) -> Result<Vec<ConstructionError>, &'static st
     }
 }
 
-/// **`LOOM-construct`.** The dev table, with the effect its rows name
+/// **`LOOM-construct`.** The dev table, with the effects its rows name
 /// declared, makes a loom, and the loom hands back the parts it was built
 /// from.
 #[test]
 fn looms_construct_dev_table_constructs() -> TestResult {
-    let Ok(loom) = Loom::new(parts(owned(&DEV_TABLE), &["write_item"])) else {
+    let declared = &["stamp_lease", "write_item"];
+    let Ok(loom) = Loom::new(parts(owned(&DEV_TABLE), declared)) else {
         return Err("the dev table did not construct".into());
     };
 
@@ -104,7 +105,7 @@ fn looms_construct_dev_table_constructs() -> TestResult {
     assert_eq!(loom.manifest().name, "test-loom");
     assert!(loom.records().is_empty());
     assert!(loom.upstreams().is_empty());
-    assert_eq!(loom.effects(), ["write_item".to_string()]);
+    assert_eq!(loom.effects(), declared);
     Ok(())
 }
 

@@ -1,18 +1,21 @@
-//! `EnvelopeWriter`: the effects the tables name, written as envelopes.
+//! The effects the tables name: envelopes written, and the lease stamped.
 //!
-//! **`LOOM-effects`.** Each test does what one loop pass does to an adapter:
-//! it applies the row's effect, commits the record's new state, and then asks
-//! the writer for what the pass produced. The last test serves a produced
-//! envelope from a loom and polls it back over real HTTP.
+//! **`LOOM-effects`.** The `EnvelopeWriter` tests do what one loop pass does
+//! to an adapter: apply the row's effect to a copy of the record that is
+//! entering a state, keep the copy, and take what was written. The
+//! `DevEffects` tests run real passes of `engine::run_once`. The last test
+//! serves a produced envelope from a loom and polls it back over real HTTP.
 
 use std::error::Error;
 
-use loom_core::{Envelope, Stateful};
+use loom_core::{Envelope, Stateful, Transition, WalkResult};
 use loom_server::domains::ci::Candidate;
-use loom_server::domains::dev::WorkItem;
-use loom_server::effects::{EnvelopeWriter, WRITE_CANDIDATE, WRITE_ITEM};
-use loom_server::engine::{EffectAdapter, EffectError, RecordSet, Upstream};
-use loom_server::failure::FailureKind;
+use loom_server::domains::dev::{DEV_TABLE, WorkItem};
+use loom_server::effects::{DevEffects, EnvelopeWriter, STAMP_LEASE, WRITE_CANDIDATE, WRITE_ITEM};
+use loom_server::engine::{
+    EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
+};
+use loom_server::failure::{DefaultPolicy, FailureKind};
 use loom_server::http;
 use loom_server::upstream::HttpUpstream;
 use serde_json::Value;
@@ -23,49 +26,34 @@ type TestResult = Result<(), Box<dyn Error>>;
 const DEV: &str = "dev-loom::effects-test";
 const CI: &str = "ci-loom::effects-test";
 
-/// The envelope a record arrives in: its ID is the record set's key.
-fn arriving<R>(id: &str, record_type: &str, record: R) -> Envelope<R> {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: record_type.to_string(),
-        schema_version: 1,
-        produced_by: "inbox".to_string(),
-        produced_at: 10,
-        depends_on: Vec::new(),
-        record,
-    }
+/// How long the leases in this file last, in milliseconds.
+const LEASE_MS: u64 = 60_000;
+
+fn work_item(id: &str) -> WorkItem {
+    WorkItem::new(format!("item-{id}"), "fix", Vec::new(), Vec::new())
 }
 
-fn work_items(ids: &[&str]) -> RecordSet<WorkItem> {
-    let mut records = RecordSet::new();
-    for id in ids {
-        let item = WorkItem::new(format!("item-{id}"), "fix", Vec::new(), Vec::new());
-        records.ingest(arriving(id, "work-item", item));
-    }
-    records
-}
-
-fn candidates(ids: &[&str]) -> RecordSet<Candidate> {
-    let mut records = RecordSet::new();
-    for id in ids {
-        records.ingest(arriving(id, "candidate", Candidate::new(format!("c-{id}"))));
-    }
-    records
-}
-
-/// What the loop does to one record on an allowed row: the effect first, and
-/// the new state only once the effect has answered `Ok`.
-async fn pass<R: Stateful>(
-    writer: &mut EnvelopeWriter<R>,
-    records: &mut RecordSet<R>,
+/// What the loop does to one record on an allowed row: the effect on a copy
+/// that still carries the old state, and the copy kept, in its new state,
+/// only once the effect has answered `Ok`.
+async fn enter<R, A>(
+    adapter: &mut A,
     effect: &str,
     id: &str,
+    record: &mut R,
     to: &str,
-) -> Result<(), EffectError> {
-    writer.apply(effect, id, &()).await?;
-    if let Some(record) = records.get_mut(id) {
-        record.set_state(to.to_string());
-    }
+    now: u64,
+) -> Result<(), EffectError>
+where
+    R: Stateful + Clone,
+    A: EffectAdapter<R, ()>,
+{
+    let mut entered = record.clone();
+    adapter
+        .apply(effect, id, &mut entered, to, &(), now)
+        .await?;
+    entered.set_state(to.to_string());
+    *record = entered;
     Ok(())
 }
 
@@ -73,16 +61,68 @@ fn failing_payload(_item: &WorkItem) -> Result<Value, serde_json::Error> {
     serde_json::from_str("not json")
 }
 
+/// No upstream is polled here; this only names the type of an empty list.
+struct NoUpstream;
+
+impl Upstream<WorkItem> for NoUpstream {
+    async fn poll(&self, _since: u64) -> Result<Vec<Envelope<WorkItem>>, UpstreamError> {
+        Ok(Vec::new())
+    }
+}
+
+/// A set holding one queued work item with no lease, under the ID `wi-1`.
+fn one_queued() -> RecordSet<WorkItem> {
+    let mut records = RecordSet::new();
+    records.ingest(Envelope {
+        id: "wi-1".to_string(),
+        envelope_type: "work-item".to_string(),
+        schema_version: 1,
+        produced_by: "inbox".to_string(),
+        produced_at: 10,
+        depends_on: Vec::new(),
+        record: work_item("wi-1"),
+    });
+    records
+}
+
+/// One real pass over `table` at `now`, with the dev loom's effects.
+async fn pass(
+    table: &[Transition<WorkItem>],
+    records: &mut RecordSet<WorkItem>,
+    effects: &mut DevEffects,
+    now: u64,
+) -> Vec<WalkResult> {
+    let upstreams: [NoUpstream; 0] = [];
+    run_once(
+        table,
+        records,
+        &upstreams,
+        effects,
+        &mut DefaultPolicy,
+        &(),
+        now,
+    )
+    .await
+}
+
 /// **`LOOM-effects`** / **`LOOM-envelope-fields`.** `write_item` on a work
-/// item that reached `candidate` writes one `candidate` envelope, produced by
-/// this loom, with the work item's envelope in `dependsOn`.
+/// item entering `candidate` writes one `candidate` envelope inside `apply`,
+/// produced by this loom, with the work item's envelope in `dependsOn`.
 #[tokio::test]
 async fn looms_effects_write_item_writes_one_candidate_depending_on_the_work_item() -> TestResult {
-    let mut records = work_items(&["wi-1"]);
+    let mut item = work_item("wi-1");
     let mut writer = EnvelopeWriter::dev(DEV);
 
-    pass(&mut writer, &mut records, WRITE_ITEM, "wi-1", "candidate").await?;
-    let produced = writer.write(&records, 1_000)?;
+    enter(
+        &mut writer,
+        WRITE_ITEM,
+        "wi-1",
+        &mut item,
+        "candidate",
+        1_000,
+    )
+    .await?;
+    let produced = writer.take();
 
     assert_eq!(produced.len(), 1);
     let envelope = &produced[0];
@@ -97,8 +137,8 @@ async fn looms_effects_write_item_writes_one_candidate_depending_on_the_work_ite
     assert_eq!(candidate.state, "queued");
     assert!(candidate.checks_green());
 
-    // The effect was applied once, so it is written once.
-    assert!(writer.write(&records, 2_000)?.is_empty());
+    // What was written is handed over once.
+    assert!(writer.take().is_empty());
 
     Ok(())
 }
@@ -108,10 +148,10 @@ async fn looms_effects_write_item_writes_one_candidate_depending_on_the_work_ite
 /// nothing is written for it.
 #[tokio::test]
 async fn looms_effects_undeclared_effect_is_an_effect_error() -> TestResult {
-    let mut records = work_items(&["wi-1"]);
+    let mut item = work_item("wi-1");
     let mut writer = EnvelopeWriter::dev(DEV);
 
-    let applied = pass(&mut writer, &mut records, "send_mail", "wi-1", "candidate").await;
+    let applied = enter(&mut writer, "send_mail", "wi-1", &mut item, "candidate", 1).await;
 
     let Err(error) = applied else {
         return Err("an undeclared effect was applied".into());
@@ -122,54 +162,68 @@ async fn looms_effects_undeclared_effect_is_an_effect_error() -> TestResult {
             if effect == "send_mail" && record == "wi-1"),
         "{error}"
     );
+    assert_eq!(item.state(), "queued");
     // The dev writer does not declare the ci loom's effect either.
-    assert!(writer.apply(WRITE_CANDIDATE, "wi-1", &()).await.is_err());
-    assert!(writer.write(&records, 1_000)?.is_empty());
+    let applied = enter(
+        &mut writer,
+        WRITE_CANDIDATE,
+        "wi-1",
+        &mut item,
+        "candidate",
+        1,
+    )
+    .await;
+    assert!(applied.is_err());
+    assert!(writer.take().is_empty());
 
     Ok(())
 }
 
 /// **`LOOM-effects`.** `write_item` is on every row of the dev table, and the
-/// dev loom produces only on entering `candidate`: a work item that moved to
-/// any other state writes nothing.
+/// dev loom produces only on entering `candidate`: a work item entering any
+/// other state writes nothing.
 #[tokio::test]
 async fn looms_effects_write_item_writes_nothing_before_candidate() -> TestResult {
-    let mut records = work_items(&["wi-1"]);
+    let mut item = work_item("wi-1");
     let mut writer = EnvelopeWriter::dev(DEV);
 
     for state in ["leased", "running"] {
-        pass(&mut writer, &mut records, WRITE_ITEM, "wi-1", state).await?;
-        assert!(writer.write(&records, 1_000)?.is_empty(), "{state}");
+        enter(&mut writer, WRITE_ITEM, "wi-1", &mut item, state, 1_000).await?;
+        assert!(writer.take().is_empty(), "{state}");
     }
 
     Ok(())
 }
 
 /// **`LOOM-effects`.** `write_candidate` writes an `admission` for a candidate
-/// that reached `admitted` and a `rejection` for one that reached `rejected`,
-/// each carrying the candidate and depending on its envelope.
+/// entering `admitted` and a `rejection` for one entering `rejected`, each
+/// depending on the candidate's envelope and carrying the candidate as it
+/// stands once it has entered the state.
 #[tokio::test]
 async fn looms_effects_write_candidate_writes_an_admission_or_a_rejection() -> TestResult {
-    let mut records = candidates(&["green", "red"]);
+    let mut green = Candidate::new("c-green");
+    let mut red = Candidate::new("c-red");
     let mut writer = EnvelopeWriter::ci(CI);
 
-    pass(
+    enter(
         &mut writer,
-        &mut records,
         WRITE_CANDIDATE,
         "green",
+        &mut green,
         "admitted",
+        1_000,
     )
     .await?;
-    pass(
+    enter(
         &mut writer,
-        &mut records,
         WRITE_CANDIDATE,
         "red",
+        &mut red,
         "rejected",
+        1_000,
     )
     .await?;
-    let produced = writer.write(&records, 1_000)?;
+    let produced = writer.take();
 
     assert_eq!(produced.len(), 2);
     let (admission, rejection) = (&produced[0], &produced[1]);
@@ -195,81 +249,109 @@ async fn looms_effects_write_candidate_writes_an_admission_or_a_rejection() -> T
 }
 
 /// **`LOOM-envelope-poll`.** `producedAt` is the poll cursor, so it only goes
-/// up: across the envelopes of one write, and across writes even when the
+/// up: across the envelopes of one pass, and across passes even when the
 /// clock handed in goes back.
 #[tokio::test]
 async fn looms_envelope_produced_at_only_goes_up() -> TestResult {
-    let mut records = work_items(&["a", "b", "c"]);
     let mut writer = EnvelopeWriter::dev(DEV);
 
-    pass(&mut writer, &mut records, WRITE_ITEM, "a", "candidate").await?;
-    pass(&mut writer, &mut records, WRITE_ITEM, "b", "candidate").await?;
-    let mut stamps: Vec<u64> = writer
-        .write(&records, 5_000)?
+    for (id, now) in [("a", 5_000), ("b", 5_000), ("c", 1_000)] {
+        let mut item = work_item(id);
+        enter(&mut writer, WRITE_ITEM, id, &mut item, "candidate", now).await?;
+    }
+    let stamps: Vec<u64> = writer
+        .take()
         .iter()
         .map(|envelope| envelope.produced_at)
         .collect();
-    pass(&mut writer, &mut records, WRITE_ITEM, "c", "candidate").await?;
-    stamps.extend(
-        writer
-            .write(&records, 1_000)?
-            .iter()
-            .map(|envelope| envelope.produced_at),
-    );
 
     assert_eq!(stamps, [5_000, 5_001, 5_002]);
 
     Ok(())
 }
 
-/// **`LOOM-effects`.** The same effect applied twice to one record before a
-/// write is one move, and writes one envelope.
-#[tokio::test]
-async fn looms_effects_effect_applied_twice_is_written_once() -> TestResult {
-    let mut records = work_items(&["wi-1"]);
-    let mut writer = EnvelopeWriter::dev(DEV);
-
-    pass(&mut writer, &mut records, WRITE_ITEM, "wi-1", "running").await?;
-    pass(&mut writer, &mut records, WRITE_ITEM, "wi-1", "candidate").await?;
-
-    assert_eq!(writer.write(&records, 1_000)?.len(), 1);
-
-    Ok(())
-}
-
-/// **`LOOM-effects`.** An effect applied to a record the loom does not hold
-/// writes nothing.
-#[tokio::test]
-async fn looms_effects_record_not_held_writes_nothing() -> TestResult {
-    let records = work_items(&[]);
-    let mut writer = EnvelopeWriter::dev(DEV);
-
-    writer.apply(WRITE_ITEM, "gone", &()).await?;
-
-    assert!(writer.write(&records, 1_000)?.is_empty());
-
-    Ok(())
-}
-
-/// **`LOOM-effects`.** A payload that cannot be built is an `EffectError`,
-/// and the write is all or nothing: no envelope is returned, and the effects
-/// stay noted, so the next write meets them again.
+/// **`LOOM-effects`.** A payload that cannot be built is an `EffectError`
+/// from `apply` itself, so the pass does not move the record, and nothing is
+/// written.
 #[tokio::test]
 async fn looms_effects_payload_that_cannot_be_built_is_an_effect_error() -> TestResult {
-    let mut records = work_items(&["wi-1"]);
+    let mut item = work_item("wi-1");
     let mut writer =
         EnvelopeWriter::new(DEV).produce(WRITE_ITEM, "candidate", "candidate", failing_payload);
 
-    pass(&mut writer, &mut records, WRITE_ITEM, "wi-1", "candidate").await?;
+    let applied = enter(
+        &mut writer,
+        WRITE_ITEM,
+        "wi-1",
+        &mut item,
+        "candidate",
+        1_000,
+    )
+    .await;
 
-    for _ in 0..2 {
-        let written = writer.write(&records, 1_000);
-        assert!(
-            matches!(&written, Err(EffectError::Failed { effect, record, .. })
-                if effect == WRITE_ITEM && record == "wi-1"),
-            "{written:?}"
-        );
-    }
+    assert!(
+        matches!(&applied, Err(EffectError::Failed { effect, record, .. })
+            if effect == WRITE_ITEM && record == "wi-1"),
+        "{applied:?}"
+    );
+    assert_eq!(item.state(), "queued");
+    assert!(writer.take().is_empty());
+
+    Ok(())
+}
+
+/// **`LOOM-effects`.** A work item claimed at time T has its `fence` at T
+/// plus the lease length: `stamp_lease` on the dev table's `claim` row sets
+/// it, and the length is what the loom's effects were built with.
+#[tokio::test]
+async fn looms_effects_claim_at_t_stamps_the_fence_at_t_plus_the_lease() -> TestResult {
+    const T: u64 = 1_700_000_000_000;
+    let mut records = one_queued();
+    let mut effects = DevEffects::new(DEV, LEASE_MS);
+
+    let results = pass(&DEV_TABLE, &mut records, &mut effects, T).await;
+
+    assert_eq!(
+        results,
+        [WalkResult::Allowed {
+            new_state: "leased".to_string(),
+            effects: vec![STAMP_LEASE.to_string(), WRITE_ITEM.to_string()],
+        }]
+    );
+    let item = records.get("wi-1").ok_or("the work item is gone")?;
+    assert_eq!(item.state(), "leased");
+    assert_eq!(item.fence, T + LEASE_MS);
+    // Entering `leased` produces nothing.
+    assert!(effects.take().is_empty());
+
+    Ok(())
+}
+
+/// **`LOOM-effects`.** When the second of a row's two effects fails, the
+/// record is as it was: still `queued`, and with no lease, though the first
+/// effect had stamped one on the copy the pass was working on.
+#[tokio::test]
+async fn looms_effects_failed_second_effect_leaves_what_the_first_set_unset() -> TestResult {
+    let table = [Transition::<WorkItem> {
+        from: "queued",
+        event: "claim",
+        guard: None,
+        to: Some("leased"),
+        effects: &[STAMP_LEASE, "page_owner"],
+    }];
+    let mut records = one_queued();
+    let before = records.get("wi-1").cloned();
+    let mut effects = DevEffects::new(DEV, LEASE_MS);
+
+    let results = pass(&table, &mut records, &mut effects, 5_000).await;
+
+    assert!(
+        matches!(results.as_slice(), [WalkResult::Error { reason }] if reason.contains("page_owner")),
+        "{results:?}"
+    );
+    assert_eq!(records.get("wi-1").cloned(), before);
+    let item = records.get("wi-1").ok_or("the work item is gone")?;
+    assert_eq!((item.state(), item.fence), ("queued", 0));
 
     Ok(())
 }
@@ -279,10 +361,18 @@ async fn looms_effects_payload_that_cannot_be_built_is_an_effect_error() -> Test
 /// back over real HTTP, it reads as a candidate envelope with every field.
 #[tokio::test]
 async fn looms_envelope_written_candidate_is_polled_over_http() -> TestResult {
-    let mut records = work_items(&["wi-1"]);
+    let mut item = work_item("wi-1");
     let mut writer = EnvelopeWriter::dev(DEV);
-    pass(&mut writer, &mut records, WRITE_ITEM, "wi-1", "candidate").await?;
-    let produced = writer.write(&records, 1_000)?;
+    enter(
+        &mut writer,
+        WRITE_ITEM,
+        "wi-1",
+        &mut item,
+        "candidate",
+        1_000,
+    )
+    .await?;
+    let produced = writer.take();
 
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let base = format!("http://{}", listener.local_addr()?);

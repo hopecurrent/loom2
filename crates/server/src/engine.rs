@@ -7,6 +7,7 @@
 //! when every effect succeeded.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fmt;
 use std::future::Future;
 
@@ -48,6 +49,34 @@ impl<R> RecordSet<R> {
     pub fn ingest(&mut self, envelope: Envelope<R>) {
         self.cursor = self.cursor.max(envelope.produced_at);
         self.entries.entry(envelope.id).or_insert(envelope.record);
+    }
+
+    /// Hold `record` under `id`, for a record that was handed to this loom
+    /// and not polled from an upstream: the cursor does not move, so a
+    /// submitted record cannot make a poll skip what an upstream produced
+    /// before it.
+    ///
+    /// Duplicate IDs are idempotent, as in [`RecordSet::ingest`]: the first
+    /// record wins. Returns whether the record was taken.
+    pub fn insert(&mut self, id: String, record: R) -> bool {
+        match self.entries.entry(id) {
+            Entry::Vacant(free) => {
+                free.insert(record);
+                true
+            }
+            Entry::Occupied(_) => false,
+        }
+    }
+
+    /// Take in every record of `passed`, a copy of this set that a pass has
+    /// worked on: each record of the copy replaces the one held under its
+    /// ID, and the cursor goes as far as the copy's.
+    ///
+    /// A record this set took while the pass ran is not in the copy, and
+    /// stays as it is.
+    pub fn absorb(&mut self, passed: Self) {
+        self.cursor = self.cursor.max(passed.cursor);
+        self.entries.extend(passed.entries);
     }
 
     /// The highest `producedAt` ingested so far. Poll upstreams from here.
@@ -178,17 +207,25 @@ impl fmt::Display for EffectError {
 impl std::error::Error for EffectError {}
 
 /// The IO boundary: applies one named effect from a transition row.
-pub trait EffectAdapter<P> {
-    /// Apply `effect` to record `record_id`, with the pass's params.
+pub trait EffectAdapter<R, P> {
+    /// Apply `effect` to `record`, which the loop holds under `record_id` and
+    /// which is entering the state `entering` at the time `now`, in Unix
+    /// milliseconds, with the pass's params.
     ///
     /// The loop calls this once per effect, in the order the winning row
-    /// declares them (`LOOM-effects`). An effect that did not happen answers
-    /// with an [`EffectError`].
+    /// declares them (`LOOM-effects`). `record` still carries the state it is
+    /// leaving; the loop sets the new one once every effect of the row has
+    /// answered `Ok`. An effect may change the record — stamp a lease on it,
+    /// say — and what it changes is kept only if the transition is. An effect
+    /// that did not happen answers with an [`EffectError`].
     fn apply(
         &mut self,
         effect: &str,
         record_id: &str,
+        record: &mut R,
+        entering: &str,
         params: &P,
+        now: u64,
     ) -> impl Future<Output = Result<(), EffectError>> + Send;
 }
 
@@ -209,7 +246,8 @@ const fn carries_on(action: Action) -> bool {
 /// arrives, ingesting nothing from an upstream whose poll fails; then, for
 /// each record in ID order, ask [`step`] for the one transition from the
 /// record's state whose guard passes at `now`, apply that row's effects in
-/// declaration order, and then set the record's state.
+/// declaration order to a copy of the record, set the copy's state, and keep
+/// the copy.
 ///
 /// Nothing names an event, and the order of the table's rows decides
 /// nothing: the table says what a record in each state may do, and its
@@ -220,9 +258,10 @@ const fn carries_on(action: Action) -> bool {
 /// competing transitions. Each record takes at most one transition in a
 /// pass, so a pass always ends.
 ///
-/// The state is set only when every effect returned `Ok`. A failed effect
-/// leaves the record where it was and yields an `Error` naming the effect.
-/// Effects of that row already applied stay applied.
+/// The copy is kept only when every effect returned `Ok`. A failed effect
+/// leaves the record as it was — its state, and every field an earlier
+/// effect of the row had set on the copy — and yields an `Error` naming the
+/// effect. What an earlier effect did outside the record stays done.
 ///
 /// **`LOOM-failure-kinds`.** Each failure the pass meets — an upstream that
 /// could not be polled, an effect that did not happen, a table ambiguous for
@@ -252,9 +291,9 @@ pub async fn run_once<R, P, U, A, F>(
     now: u64,
 ) -> Vec<WalkResult>
 where
-    R: Stateful,
+    R: Stateful + Clone,
     U: Upstream<R>,
-    A: EffectAdapter<P>,
+    A: EffectAdapter<R, P>,
     F: FailurePolicy,
 {
     // Poll upstreams. Ingestion is idempotent by ID, so a re-poll is harmless.
@@ -308,18 +347,23 @@ where
             }
         };
 
-        // Effects first. The transition is committed only when every one of
-        // them happened.
+        // Effects first, on a copy of the record. The copy is kept, and so
+        // the transition committed, only when every one of them happened.
+        let mut entered = record.clone();
         let mut failed = None;
         for effect in &effects {
-            if let Err(error) = adapter.apply(effect, &record_id, params).await {
+            let applied = adapter
+                .apply(effect, &record_id, &mut entered, &new_state, params, now)
+                .await;
+            if let Err(error) = applied {
                 failed = Some(error);
                 break;
             }
         }
         let Some(error) = failed else {
+            entered.set_state(new_state.clone());
             if let Some(stored) = records.get_mut(&record_id) {
-                stored.set_state(new_state.clone());
+                *stored = entered;
             }
             results.push(WalkResult::Allowed { new_state, effects });
             continue;
@@ -400,12 +444,15 @@ mod tests {
         applied: Vec<(String, String)>,
     }
 
-    impl EffectAdapter<()> for Recorder {
+    impl EffectAdapter<WorkItem, ()> for Recorder {
         async fn apply(
             &mut self,
             effect: &str,
             record_id: &str,
+            _record: &mut WorkItem,
+            _entering: &str,
             _params: &(),
+            _now: u64,
         ) -> Result<(), EffectError> {
             self.applied
                 .push((effect.to_string(), record_id.to_string()));
@@ -429,12 +476,15 @@ mod tests {
         }
     }
 
-    impl EffectAdapter<()> for FailsOn {
+    impl EffectAdapter<WorkItem, ()> for FailsOn {
         async fn apply(
             &mut self,
             effect: &str,
             record_id: &str,
+            _record: &mut WorkItem,
+            _entering: &str,
             _params: &(),
+            _now: u64,
         ) -> Result<(), EffectError> {
             if effect == self.effect {
                 return Err(EffectError::Failed {

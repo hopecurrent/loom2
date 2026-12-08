@@ -1,41 +1,40 @@
-//! An effect adapter that writes envelopes — what a loom produces.
+//! The effect adapters behind the tables' effect names.
 //!
-//! `LOOM-effects`: the tables name two effects, `write_item` on the dev loom's
-//! rows and `write_candidate` on the ci loom's. An [`EnvelopeWriter`] is the
-//! [`EffectAdapter`] behind both. It is told which envelope type a record
-//! produces on entering which state, and writes that envelope with the
-//! record's own envelope in `dependsOn` and a `producedAt` that only goes up.
+//! `LOOM-effects`: the tables name three effects. `write_item` is on every
+//! row of the dev loom's table and `write_candidate` on every row of the ci
+//! loom's; an [`EnvelopeWriter`] is the [`EffectAdapter`] behind both. It is
+//! told which envelope type a record produces on entering which state, and
+//! writes that envelope with the record's own envelope in `dependsOn` and a
+//! `producedAt` that only goes up. `stamp_lease` is on the dev table's
+//! `claim` row; [`DevEffects`] sets the lease there and hands every other
+//! effect to its writer.
 //!
-//! # Two steps, and why
-//!
-//! [`EffectAdapter::apply`] is given an effect name and a record ID. It is not
-//! given the record, and the loop sets the record's new state only after every
-//! effect of the row has answered `Ok`. So `apply` cannot know which state the
-//! record is entering. It notes the record and answers; the envelope is
-//! written by [`EnvelopeWriter::write`], which the host calls after the pass
-//! with the record set the pass has just moved:
+//! [`EffectAdapter::apply`] is handed the record, the state it is entering
+//! and the time, so an envelope is written inside the pass, by the effect
+//! that produces it. The host takes what was written with
+//! [`EnvelopeWriter::take`] and serves it:
 //!
 //! ```text
 //! run_once(table, &mut records, .., &mut writer, ..).await;
-//! let produced = writer.write(&records, now)?;
+//! let produced = writer.take();
 //! ```
-//!
-//! `write` reads each noted record's state as it stands then. A record that
-//! did not move after all — a later effect of its row failed — is still in the
-//! state it was in, and is read as that.
 
 use loom_core::{Envelope, Stateful};
 use serde_json::Value;
 
 use crate::domains::ci::Candidate;
 use crate::domains::dev::WorkItem;
-use crate::engine::{EffectAdapter, EffectError, RecordSet};
+use crate::engine::{EffectAdapter, EffectError};
 
 /// The effect every row of the dev loom's table names.
 pub const WRITE_ITEM: &str = "write_item";
 
 /// The effect every row of the ci loom's table names.
 pub const WRITE_CANDIDATE: &str = "write_candidate";
+
+/// The effect the dev table's `claim` row names first: the claimed work item
+/// is given its lease.
+pub const STAMP_LEASE: &str = "stamp_lease";
 
 /// The `schemaVersion` of every envelope written here.
 const SCHEMA_VERSION: u32 = 1;
@@ -57,8 +56,8 @@ pub struct EnvelopeWriter<R> {
     /// The producing loom's ID, as its manifest names it: `producedBy`.
     loom_id: String,
     productions: Vec<Production<R>>,
-    /// Effects applied and not yet written: effect name, record ID.
-    noted: Vec<(String, String)>,
+    /// Envelopes written and not yet taken, in the order they were written.
+    written: Vec<Envelope>,
     /// The `producedAt` of the last envelope written.
     produced_at: u64,
 }
@@ -69,7 +68,7 @@ impl<R> EnvelopeWriter<R> {
         Self {
             loom_id: loom_id.into(),
             productions: Vec::new(),
-            noted: Vec::new(),
+            written: Vec::new(),
             produced_at: 0,
         }
     }
@@ -95,64 +94,22 @@ impl<R> EnvelopeWriter<R> {
         self
     }
 
+    /// The envelopes written since the last take, in the order they were
+    /// written. They are handed over once: a second take finds none.
+    ///
+    /// An effect applied again to the same record entering the same state —
+    /// a later effect of its row failed, and the next pass took the row
+    /// again — writes an envelope with the same ID again. Whoever serves the
+    /// envelopes keeps the first of an ID, as every record store here does.
+    pub fn take(&mut self) -> Vec<Envelope> {
+        std::mem::take(&mut self.written)
+    }
+
     /// Whether any production declares `effect`.
     fn declares(&self, effect: &str) -> bool {
         self.productions
             .iter()
             .any(|production| production.effect == effect)
-    }
-}
-
-impl<R: Stateful> EnvelopeWriter<R> {
-    /// Write the envelopes for every effect applied since the last write.
-    ///
-    /// For each noted record, in the order the effects were applied: when the
-    /// state it now holds is one its effect produces on, one envelope is
-    /// written, with ID `<record id>::<type>`, the record's own ID in
-    /// `dependsOn`, and a `producedAt` that is `now` or, when `now` has not
-    /// passed the last envelope written, one past that. A record in any other
-    /// state, or one `records` does not hold, produces nothing.
-    ///
-    /// All or nothing: when one payload cannot be built, no envelope is
-    /// returned and every noted effect stays noted for the next write.
-    pub fn write(
-        &mut self,
-        records: &RecordSet<R>,
-        now: u64,
-    ) -> Result<Vec<Envelope>, EffectError> {
-        let mut produced_at = self.produced_at;
-        let mut envelopes = Vec::new();
-
-        for (effect, record_id) in &self.noted {
-            let Some(record) = records.get(record_id) else {
-                continue;
-            };
-            let Some(production) = self.productions.iter().find(|production| {
-                production.effect == effect && production.state == record.state()
-            }) else {
-                continue;
-            };
-
-            let payload = (production.payload)(record).map_err(|error| EffectError::Failed {
-                effect: effect.clone(),
-                record: record_id.clone(),
-                cause: error.to_string(),
-            })?;
-            produced_at = now.max(produced_at.saturating_add(1));
-            envelopes.push(Envelope {
-                id: format!("{record_id}::{}", production.record_type),
-                envelope_type: production.record_type.to_string(),
-                schema_version: SCHEMA_VERSION,
-                produced_by: self.loom_id.clone(),
-                produced_at,
-                depends_on: vec![record_id.clone()],
-                record: payload,
-            });
-        }
-
-        self.noted.clear();
-        self.produced_at = produced_at;
-        Ok(envelopes)
     }
 }
 
@@ -190,30 +147,114 @@ impl EnvelopeWriter<Candidate> {
     }
 }
 
-impl<R, P: Sync> EffectAdapter<P> for EnvelopeWriter<R> {
-    /// Note that `effect` was applied to `record_id`, for the next
-    /// [`EnvelopeWriter::write`]. The params are not read.
+impl<R, P> EffectAdapter<R, P> for EnvelopeWriter<R>
+where
+    R: Stateful + Clone + Send,
+    P: Sync,
+{
+    /// Write the envelope `effect` produces for `record` entering `entering`,
+    /// when it produces one. The params are not read.
+    ///
+    /// The envelope has the ID `<record id>::<type>`, the record's own ID in
+    /// `dependsOn`, and a `producedAt` that is `now` or, when `now` has not
+    /// passed the last envelope written, one past that. Its `record` is the
+    /// payload of the record as it will stand once it has entered the state.
+    /// An effect that produces nothing on that state writes nothing and
+    /// answers `Ok`.
     ///
     /// An effect this writer does not declare is an [`EffectError`]: a table
     /// naming an effect nothing implements must not look as though it ran.
+    /// So is a payload that cannot be built; nothing is written for it.
     async fn apply(
         &mut self,
         effect: &str,
         record_id: &str,
+        record: &mut R,
+        entering: &str,
         _params: &P,
+        now: u64,
     ) -> Result<(), EffectError> {
-        if !self.declares(effect) {
-            return Err(EffectError::Failed {
-                effect: effect.to_string(),
-                record: record_id.to_string(),
-                cause: "the adapter declares no such effect".to_string(),
-            });
-        }
+        let failed = |cause: String| EffectError::Failed {
+            effect: effect.to_string(),
+            record: record_id.to_string(),
+            cause,
+        };
 
-        let note = (effect.to_string(), record_id.to_string());
-        if !self.noted.contains(&note) {
-            self.noted.push(note);
+        if !self.declares(effect) {
+            return Err(failed("the adapter declares no such effect".to_string()));
         }
+        let Some(production) = self
+            .productions
+            .iter()
+            .find(|production| production.effect == effect && production.state == entering)
+        else {
+            return Ok(());
+        };
+
+        let mut entered = record.clone();
+        entered.set_state(entering.to_string());
+        let payload = (production.payload)(&entered).map_err(|error| failed(error.to_string()))?;
+
+        self.produced_at = now.max(self.produced_at.saturating_add(1));
+        self.written.push(Envelope {
+            id: format!("{record_id}::{}", production.record_type),
+            envelope_type: production.record_type.to_string(),
+            schema_version: SCHEMA_VERSION,
+            produced_by: self.loom_id.clone(),
+            produced_at: self.produced_at,
+            depends_on: vec![record_id.to_string()],
+            record: payload,
+        });
         Ok(())
+    }
+}
+
+/// The dev loom's [`EffectAdapter`]: it stamps the lease on a claimed work
+/// item and writes the envelopes the dev loom produces.
+pub struct DevEffects {
+    /// How long a lease lasts, in milliseconds.
+    lease_ms: u64,
+    writer: EnvelopeWriter<WorkItem>,
+}
+
+impl DevEffects {
+    /// The effects of the dev loom `loom_id`, whose leases last `lease_ms`
+    /// milliseconds.
+    ///
+    /// The lease length is the loom's to choose: the engine knows nothing of
+    /// leases, and the table says only that `claim` stamps one.
+    pub fn new(loom_id: impl Into<String>, lease_ms: u64) -> Self {
+        Self {
+            lease_ms,
+            writer: EnvelopeWriter::dev(loom_id),
+        }
+    }
+
+    /// The envelopes written since the last take; see [`EnvelopeWriter::take`].
+    pub fn take(&mut self) -> Vec<Envelope> {
+        self.writer.take()
+    }
+}
+
+impl<P: Sync> EffectAdapter<WorkItem, P> for DevEffects {
+    /// [`STAMP_LEASE`] sets the work item's `fence` to `now` plus the lease
+    /// length, so the lease runs out that long after the claim. Every other
+    /// effect is the writer's, which refuses a name it does not declare.
+    async fn apply(
+        &mut self,
+        effect: &str,
+        record_id: &str,
+        record: &mut WorkItem,
+        entering: &str,
+        params: &P,
+        now: u64,
+    ) -> Result<(), EffectError> {
+        if effect == STAMP_LEASE {
+            record.fence = now.saturating_add(self.lease_ms);
+            return Ok(());
+        }
+        self.writer
+            .apply(effect, record_id, record, entering, params, now)
+            .await
     }
 }
