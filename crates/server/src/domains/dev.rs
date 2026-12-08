@@ -13,7 +13,7 @@
 
 use std::sync::LazyLock;
 
-use loom_core::{Stateful, Transition, Trigger};
+use loom_core::{Expr, Op, Stateful, Transition, Trigger};
 use serde::{Deserialize, Serialize};
 
 /// A task with red tests that the dev loom moves toward a candidate.
@@ -112,14 +112,52 @@ pub fn finish_guard(item: &WorkItem, _params: &()) -> Option<String> {
     None
 }
 
+/// **`LOOM-guard`.** The finish gate as an expression: every red test is
+/// green and every changed file lies under an allowed path. It gives the same
+/// answer as [`finish_guard`], error message included.
+pub fn finish_expr() -> Expr {
+    Expr::All(vec![
+        Expr::subset(
+            Expr::field("red_tests"),
+            Expr::field("green_tests"),
+            "tests still red",
+        ),
+        Expr::prefixed(
+            Expr::field("changed_files"),
+            Expr::field("allowed_paths"),
+            "changed files outside allowed paths",
+        ),
+    ])
+}
+
+/// The lease has run out, as an expression: `now` is past the `fence`.
+pub fn lease_expired_expr() -> Expr {
+    Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"))
+}
+
+/// The lease still stands, as an expression: `now` has not passed the
+/// `fence`.
+pub fn lease_live_expr() -> Expr {
+    Expr::negate(lease_expired_expr())
+}
+
+static LEASE_EXPIRED: LazyLock<Expr> = LazyLock::new(lease_expired_expr);
+static LEASE_LIVE: LazyLock<Expr> = LazyLock::new(lease_live_expr);
+
 /// The lease has run out: `now` is past the work item's fence.
+///
+/// A condition is a plain function, so this one evaluates
+/// [`lease_expired_expr`].
 pub fn lease_expired(item: &WorkItem, now: u64) -> bool {
-    now > item.fence
+    LEASE_EXPIRED.holds(item, now)
 }
 
 /// The lease still stands: `now` has not passed the work item's fence.
+///
+/// A condition is a plain function, so this one evaluates
+/// [`lease_live_expr`].
 pub fn lease_live(item: &WorkItem, now: u64) -> bool {
-    !lease_expired(item, now)
+    LEASE_LIVE.holds(item, now)
 }
 
 /// **`LOOM-walk`.** The dev loom's DFA table. Concrete rows come first and
@@ -145,7 +183,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
         Transition {
             from: "running",
             event: "finish",
-            guard: Some(Box::new(finish_guard)),
+            guard: Some(finish_expr().into_guard()),
             to: Some("candidate"),
             effects: &["write_item"],
             trigger: Some(Trigger::Record("work-result")),
@@ -412,6 +450,101 @@ mod tests {
                 effects: vec!["write_item".to_string()],
             }
         );
+    }
+
+    /// The work items of every finish-guard test in this file, then the
+    /// cases between them: nothing to check, several offenders, both faults.
+    fn finish_cases() -> Vec<WorkItem> {
+        let mut green_and_allowed =
+            running_item("work-2", &["login", "signup"], &["login", "signup"]);
+        green_and_allowed.changed_files =
+            vec!["src/login.rs".to_string(), "src/signup.rs".to_string()];
+
+        let mut still_red = running_item("work-3", &["login", "signup"], &["login"]);
+        still_red.changed_files = vec!["src/login.rs".to_string()];
+
+        let mut outside = running_item("work-7", &["login"], &["login"]);
+        outside.changed_files = vec!["src/login.rs".to_string(), "docs/README.md".to_string()];
+
+        let nothing = running_item("work-a", &[], &[]);
+
+        let mut all_red = running_item("work-b", &["login", "signup"], &["other"]);
+        all_red.changed_files = vec!["docs/README.md".to_string()];
+
+        let mut several_outside = running_item("work-c", &[], &["login"]);
+        several_outside.changed_files = vec![
+            "docs/README.md".to_string(),
+            "src/lib.rs".to_string(),
+            "Cargo.toml".to_string(),
+        ];
+
+        let mut no_paths = running_item("work-d", &["login"], &["login"]);
+        no_paths.allowed_paths = Vec::new();
+        no_paths.changed_files = vec!["src/login.rs".to_string()];
+
+        vec![
+            green_and_allowed,
+            still_red,
+            outside,
+            nothing,
+            all_red,
+            several_outside,
+            no_paths,
+        ]
+    }
+
+    /// **`LOOM-guard`.** The finish gate as an expression gives the answer the
+    /// function gives on every finish-guard case: the same pass, and the same
+    /// error message naming the red tests and the files outside.
+    #[test]
+    fn looms_guard_finish_expr_answers_as_the_function_does() {
+        let guard: loom_core::Guard<WorkItem> = finish_expr().into_guard();
+        let mut errors = 0;
+
+        for item in finish_cases() {
+            let expected = finish_guard(&item, &());
+            errors += usize::from(expected.is_some());
+
+            assert_eq!(guard(&item, &()), expected, "item {}", item.id);
+        }
+        assert_eq!(errors, 5);
+    }
+
+    /// **`LOOM-guard`.** The finish gate's error names every red test, and
+    /// every file outside the allowed paths.
+    #[test]
+    fn looms_guard_finish_expr_names_what_failed() {
+        let guard: loom_core::Guard<WorkItem> = finish_expr().into_guard();
+        let cases = finish_cases();
+        let reasons: Vec<Option<String>> = cases.iter().map(|item| guard(item, &())).collect();
+
+        assert_eq!(
+            reasons,
+            vec![
+                None,
+                Some("tests still red: signup".to_string()),
+                Some("changed files outside allowed paths: docs/README.md".to_string()),
+                None,
+                Some("tests still red: login, signup".to_string()),
+                Some("changed files outside allowed paths: docs/README.md, Cargo.toml".to_string()),
+                Some("changed files outside allowed paths: src/login.rs".to_string()),
+            ]
+        );
+    }
+
+    /// **`LOOM-loop`.** The lease conditions, written as expressions, hold
+    /// exactly when `now` has and has not passed the fence.
+    #[test]
+    fn looms_loop_lease_conditions_follow_the_fence() {
+        for fence in [0, 100, u64::MAX] {
+            for now in [0, 99, 100, 101, u64::MAX] {
+                let mut item = WorkItem::new("work-l", "fix", vec![], vec![]);
+                item.fence = fence;
+
+                assert_eq!(lease_expired(&item, now), now > fence, "{now} > {fence}");
+                assert_eq!(lease_live(&item, now), now <= fence, "{now} <= {fence}");
+            }
+        }
     }
 
     fn fired(item: &WorkItem, now: u64) -> Vec<String> {
