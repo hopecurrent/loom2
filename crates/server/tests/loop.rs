@@ -12,7 +12,7 @@ use loom_server::domains::ci::{CI_TABLE, Candidate};
 use loom_server::domains::dev::{DEV_TABLE, WorkItem};
 use loom_server::effects::DevEffects;
 use loom_server::engine::{
-    EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
+    Defined, EffectAdapter, EffectError, RecordSet, Upstream, UpstreamError, run_once,
 };
 use loom_server::failure::DefaultPolicy;
 
@@ -34,7 +34,7 @@ struct Accepts {
     applied: usize,
 }
 
-impl<R: Send> EffectAdapter<R, ()> for Accepts {
+impl<R: Send + Sync> EffectAdapter<R, ()> for Accepts {
     async fn apply(
         &mut self,
         _effect: &str,
@@ -46,6 +46,17 @@ impl<R: Send> EffectAdapter<R, ()> for Accepts {
     ) -> Result<(), EffectError> {
         self.applied += 1;
         Ok(())
+    }
+
+    async fn produce(
+        &mut self,
+        record_type: &str,
+        record_id: &str,
+        _record: &R,
+        _params: &(),
+        _now: u64,
+    ) -> Result<String, EffectError> {
+        Ok(format!("{record_id}::{record_type}"))
     }
 }
 
@@ -66,14 +77,14 @@ fn holding<R>(record: R) -> RecordSet<R> {
 
 /// Run one pass at `now` and return the state the record is left in, with
 /// how many results the pass gave.
-async fn pass<R: Stateful + Clone + Send>(
+async fn pass<R: Stateful + Clone + Send + Sync>(
     table: &[Transition<R>],
     records: &mut RecordSet<R>,
     now: u64,
 ) -> (Option<String>, Vec<WalkResult>) {
     let upstreams: [NoUpstream; 0] = [];
     let results = run_once(
-        table,
+        &Defined::table(table),
         records,
         &upstreams,
         &mut Accepts::default(),
@@ -128,7 +139,7 @@ async fn looms_loop_passes_take_a_queued_work_item_to_running() {
     let mut states = Vec::new();
     for now in [1_000_000, 1_000_001, 1_000_002, 1_000_003] {
         run_once(
-            &DEV_TABLE,
+            &Defined::table(&DEV_TABLE),
             &mut records,
             &upstreams,
             &mut effects,

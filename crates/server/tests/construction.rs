@@ -95,7 +95,7 @@ fn reasons<R>(parts: LoomParts<R>) -> Result<Vec<ConstructionError>, &'static st
 /// from.
 #[test]
 fn looms_construct_dev_table_constructs() -> TestResult {
-    let declared = &["stamp_lease", "write_item"];
+    let declared = &["stamp_lease"];
     let Ok(loom) = Loom::new(parts(table_of::<WorkItem>(dev::definition())?, declared)) else {
         return Err("the dev table did not construct".into());
     };
@@ -108,14 +108,14 @@ fn looms_construct_dev_table_constructs() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** The ci table, with the effect its rows name
-/// declared, makes a loom.
+/// **`LOOM-construct`.** The ci table names no effect, and makes a loom with
+/// none declared.
 #[test]
 fn looms_construct_ci_table_constructs() -> TestResult {
     let table = table_of::<Candidate>(ci::definition())?;
 
     assert_eq!(table.len(), CI_TABLE.len());
-    assert!(Loom::new(parts(table, &["write_candidate"])).is_ok());
+    assert!(Loom::new(parts(table, &[])).is_ok());
     Ok(())
 }
 
@@ -453,10 +453,10 @@ fn looms_construct_guarded_and_catch_all_rows_are_not_dead() {
 #[test]
 fn looms_construct_unknown_effect_is_refused() -> TestResult {
     let mut effectful = row("queued", "claim", "leased");
-    effectful.effects = vec!["write_item".to_string(), "page_owner".to_string()];
+    effectful.effects = vec!["stamp_lease".to_string(), "page_owner".to_string()];
 
     assert_eq!(
-        reasons(parts(vec![effectful], &["write_item"]))?,
+        reasons(parts(vec![effectful], &["stamp_lease"]))?,
         vec![ConstructionError::UnknownEffect {
             row: 0,
             effect: "page_owner".to_string()

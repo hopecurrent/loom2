@@ -29,9 +29,11 @@ use tokio::{
 };
 
 use crate::{
+    construct::LoomParts,
+    define::Definition,
     domains::{
-        ci::{CI_TABLE, Candidate},
-        dev::{DEV_TABLE, WorkItem},
+        ci::{self, Candidate},
+        dev::{self, WorkItem},
     },
     effects::{DevEffects, EnvelopeWriter},
     engine::{EffectAdapter, RecordSet, Upstream, UpstreamError, run_once},
@@ -143,7 +145,7 @@ impl RunningLoom {
 ///
 /// It consumes `work-item` envelopes and produces `candidate` envelopes. A
 /// submitted work item is held in the state it arrives in and moved through
-/// [`DEV_TABLE`] by the loom's passes.
+/// the table of [`dev::definition`] by the loom's passes.
 pub async fn start_dev() -> Result<RunningLoom, std::io::Error> {
     start_dev_at(("127.0.0.1", 0), &[], LoomConfig::default()).await
 }
@@ -160,6 +162,7 @@ pub async fn start_dev_at(
     upstreams: &[String],
     config: LoomConfig,
 ) -> Result<RunningLoom, std::io::Error> {
+    let parts = built(dev::definition())?;
     let listener = TcpListener::bind(address).await?;
     let base_url = base_url(&listener)?;
 
@@ -182,7 +185,7 @@ pub async fn start_dev_at(
         listener,
         manifest,
         &DEV_ENVELOPES,
-        &DEV_TABLE,
+        parts,
         upstreams,
         effects,
         config.tick,
@@ -194,7 +197,8 @@ pub async fn start_dev_at(
 ///
 /// It consumes `candidate` envelopes and produces an `admission` envelope for
 /// a green candidate or a `rejection` envelope for a failed one. A candidate
-/// is held as it arrives and moved through [`CI_TABLE`] by the loom's passes.
+/// is held as it arrives and moved through the table of [`ci::definition`]
+/// by the loom's passes.
 /// When `upstream` names a dev loom, each pass polls that loom for
 /// candidates.
 pub async fn start_ci(upstream: Option<&str>) -> Result<RunningLoom, std::io::Error> {
@@ -219,6 +223,7 @@ pub async fn start_ci_at(
     upstreams: &[String],
     config: LoomConfig,
 ) -> Result<RunningLoom, std::io::Error> {
+    let parts = built(ci::definition())?;
     let listener = TcpListener::bind(address).await?;
     let base_url = base_url(&listener)?;
 
@@ -240,11 +245,21 @@ pub async fn start_ci_at(
         listener,
         manifest,
         &CI_ENVELOPES,
-        &CI_TABLE,
+        parts,
         upstreams,
         effects,
         config.tick,
     ))
+}
+
+/// The parts of a built-in definition.
+fn built<R: Serialize + 'static>(definition: Definition) -> Result<LoomParts<R>, std::io::Error> {
+    // The error cannot be reached from a test of a running loom: both
+    // definitions are built by their own tests, and neither has a fault.
+    definition.parts().map_err(|errors| {
+        let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        std::io::Error::other(reasons.join("; "))
+    })
 }
 
 fn base_url(listener: &TcpListener) -> Result<String, std::io::Error> {
@@ -422,7 +437,7 @@ fn keep_first(kept: &mut Vec<Envelope>, new: Vec<Envelope>) {
 /// What the pass moved, ingested and wrote is taken in under the lock when it
 /// ends; a record submitted meanwhile is not in the copy and stays as it is.
 async fn pass<R, A>(
-    table: &[Transition<R>],
+    loom: &LoomParts<R>,
     held: &Mutex<Held<R>>,
     upstreams: &[HttpUpstream],
     effects: &mut A,
@@ -446,7 +461,7 @@ async fn pass<R, A>(
     // A failure has gone to the policy, and what did not move is taken again
     // by the next pass; the results say nothing a loom acts on here.
     let _results = run_once(
-        table,
+        &loom.defined(),
         &mut working,
         &polled,
         effects,
@@ -484,7 +499,7 @@ fn serve(
 /// The first pass runs one period after the loom starts. A pass that takes
 /// longer than a period delays the next one; passes do not pile up.
 fn tick<R, A>(
-    table: &'static [Transition<R>],
+    loom: LoomParts<R>,
     held: Arc<Mutex<Held<R>>>,
     upstreams: Vec<HttpUpstream>,
     mut effects: A,
@@ -506,7 +521,7 @@ where
         loop {
             let next = async {
                 ticker.tick().await;
-                pass(table, &held, &upstreams, &mut effects).await;
+                pass(&loom, &held, &upstreams, &mut effects).await;
             };
             tokio::select! {
                 () = next => {}
@@ -522,7 +537,7 @@ fn start<R, A>(
     listener: TcpListener,
     manifest: LoomManifest,
     gate: &'static [Transition<EnvelopeView>],
-    table: &'static [Transition<R>],
+    loom: LoomParts<R>,
     upstreams: Vec<HttpUpstream>,
     effects: A,
     period: Duration,
@@ -541,7 +556,7 @@ where
     let app = http::router_with(manifest.clone(), LoomRecords(Arc::clone(&held)), gate);
     let tasks = vec![
         serve(listener, app, stop.subscribe()),
-        tick(table, held, upstreams, effects, period, stop.subscribe()),
+        tick(loom, held, upstreams, effects, period, stop.subscribe()),
     ];
 
     RunningLoom {

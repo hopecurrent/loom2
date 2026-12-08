@@ -13,7 +13,7 @@ use std::fmt;
 
 use loom_core::{LoomManifest, Transition};
 
-use crate::engine::RecordSet;
+use crate::engine::{Defined, RecordSet};
 use crate::failure::FailureKind;
 
 /// The row field that matches every state or every event.
@@ -44,6 +44,14 @@ pub struct LoomParts<R, P = ()> {
     /// The record types the loom produces, each with the state a record
     /// enters to produce it.
     pub produces_on_entering: Vec<Produced>,
+}
+
+impl<R, P> LoomParts<R, P> {
+    /// What a pass reads of these parts.
+    #[must_use]
+    pub fn defined(&self) -> Defined<'_, R, P> {
+        Defined::table(&self.table).producing(&self.produces_on_entering)
+    }
 }
 
 /// An entry state that is not the default: where a record arriving from
@@ -180,6 +188,12 @@ impl<R, P> Loom<R, P> {
     #[must_use]
     pub fn produces_on_entering(&self) -> &[Produced] {
         &self.produces_on_entering
+    }
+
+    /// What a pass reads of this loom.
+    #[must_use]
+    pub fn defined(&self) -> Defined<'_, R, P> {
+        Defined::table(&self.table).producing(&self.produces_on_entering)
     }
 }
 

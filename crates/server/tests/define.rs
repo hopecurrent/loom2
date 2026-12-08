@@ -81,68 +81,32 @@ fn open(table: &[Transition<Ticket>], event: &str, record: &Ticket) -> Result<bo
         .is_none_or(|guard| guard(record, &(), 0).is_none()))
 }
 
-/// The dev table as it was written by hand before the definition replaced
-/// it: one literal row for each transition, `start` the rung under `timeout`
-/// with no guard of its own, then the catch-all row.
+/// A row from `from` to `to`, named as an unnamed way out is.
+fn way(from: &str, guard: Option<Expr>, to: &str, effects: &[&str]) -> Transition<WorkItem> {
+    Transition {
+        from: from.to_string(),
+        event: format!("{from}->{to}"),
+        guard: guard.map(Expr::into_guard),
+        to: Some(to.to_string()),
+        effects: effects.iter().map(|effect| (*effect).to_string()).collect(),
+    }
+}
+
+/// The dev table written out by hand, row by row: each way out named
+/// `from->to`, `leased->running` the rung under `leased->lost` with no guard
+/// of its own, the one effect on the way out of `queued`, then the catch-all
+/// row.
 fn dev_table_by_hand() -> Vec<Transition<WorkItem>> {
     let expired = || Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"));
     vec![
-        Transition {
-            from: "queued".to_string(),
-            event: "claim".to_string(),
-            guard: None,
-            to: Some("leased".to_string()),
-            effects: vec!["stamp_lease".to_string(), "write_item".to_string()],
-        },
-        Transition {
-            from: "leased".to_string(),
-            event: "timeout".to_string(),
-            guard: Some(expired().into_guard()),
-            to: Some("lost".to_string()),
-            effects: vec!["write_item".to_string()],
-        },
-        Transition {
-            from: "leased".to_string(),
-            event: "start".to_string(),
-            guard: None,
-            to: Some("running".to_string()),
-            effects: vec!["write_item".to_string()],
-        },
-        Transition {
-            from: "running".to_string(),
-            event: "timeout".to_string(),
-            guard: Some(expired().into_guard()),
-            to: Some("lost".to_string()),
-            effects: vec!["write_item".to_string()],
-        },
-        Transition {
-            from: "lost".to_string(),
-            event: "reclaim".to_string(),
-            guard: None,
-            to: Some("queued".to_string()),
-            effects: vec!["write_item".to_string()],
-        },
-        Transition {
-            from: "returned".to_string(),
-            event: "finish".to_string(),
-            guard: Some(finish_expr().into_guard()),
-            to: Some("candidate".to_string()),
-            effects: vec!["write_item".to_string()],
-        },
-        Transition {
-            from: "admitted".to_string(),
-            event: "accept".to_string(),
-            guard: None,
-            to: Some("done".to_string()),
-            effects: vec!["write_item".to_string()],
-        },
-        Transition {
-            from: "rejected".to_string(),
-            event: "reject".to_string(),
-            guard: None,
-            to: Some("queued".to_string()),
-            effects: vec!["write_item".to_string()],
-        },
+        way("queued", None, "leased", &["stamp_lease"]),
+        way("leased", Some(expired()), "lost", &[]),
+        way("leased", None, "running", &[]),
+        way("running", Some(expired()), "lost", &[]),
+        way("lost", None, "queued", &[]),
+        way("returned", Some(finish_expr()), "candidate", &[]),
+        way("admitted", None, "done", &[]),
+        way("rejected", None, "queued", &[]),
         Transition {
             from: "*".to_string(),
             event: "*".to_string(),
@@ -199,10 +163,10 @@ fn names(row: &Transition<WorkItem>) -> (&str, &str, Option<&str>, &[String]) {
     )
 }
 
-/// **`LOOM-construct`.** The dev definition yields the table it replaces,
-/// row for row: the same states, the same event names, the same effects, in
-/// the same order, the catch-all row last. A row has a guard exactly where
-/// the hand-written row had one.
+/// **`LOOM-construct`.** The dev definition yields the table written out by
+/// hand, row for row: the same states, each way out named `from->to`, the
+/// same effects, in the same order, the catch-all row last. A row has a
+/// guard exactly where the hand-written row has one.
 #[test]
 fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
@@ -264,64 +228,36 @@ type WrittenState = fn(Definition) -> Definition;
 /// in the order the dev definition writes them, so the states can be written
 /// in any order.
 fn dev_states() -> Vec<WrittenState> {
-    const WRITE: [&str; 1] = ["write_item"];
     vec![
         |d| {
             d.state("queued")
                 .go("leased")
-                .named("claim")
-                .effects(["stamp_lease", "write_item"])
+                .effects(["stamp_lease"])
                 .into()
         },
         |d| {
             d.state("leased")
                 .when(lease_has_run_out())
                 .go("lost")
-                .named("timeout")
-                .effects(WRITE)
                 .otherwise()
                 .go("running")
-                .named("start")
-                .effects(WRITE)
                 .into()
         },
         |d| {
             d.state("running")
                 .when(lease_has_run_out())
                 .go("lost")
-                .named("timeout")
-                .effects(WRITE)
                 .into()
         },
-        |d| {
-            d.state("lost")
-                .go("queued")
-                .named("reclaim")
-                .effects(WRITE)
-                .into()
-        },
+        |d| d.state("lost").go("queued").into(),
         |d| {
             d.state("returned")
                 .when(finish_expr())
                 .go("candidate")
-                .named("finish")
-                .effects(WRITE)
                 .into()
         },
-        |d| {
-            d.state("admitted")
-                .go("done")
-                .named("accept")
-                .effects(WRITE)
-                .into()
-        },
-        |d| {
-            d.state("rejected")
-                .go("queued")
-                .named("reject")
-                .effects(WRITE)
-                .into()
-        },
+        |d| d.state("admitted").go("done").into(),
+        |d| d.state("rejected").go("queued").into(),
     ]
 }
 
@@ -802,15 +738,15 @@ fn looms_construct_parts_carry_entry_states_and_what_is_produced() -> TestResult
 }
 
 /// **`LOOM-construct`.** A definition's parts are what `Loom::new`
-/// validates: wired with an address and the effects its rows name, the dev
+/// validates: wired with an address and the effect its rows name, the dev
 /// and ci definitions each make a loom, and the loom hands back what the
-/// definition said. Unwired, they are refused for the address and the
-/// effects alone.
+/// definition said. Unwired, the dev definition is refused for the address
+/// and the effect alone.
 #[test]
 fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     let mut dev_parts = parts::<WorkItem>(dev::definition())?;
     dev_parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
-    dev_parts.effects = vec!["stamp_lease".to_string(), "write_item".to_string()];
+    dev_parts.effects = vec!["stamp_lease".to_string()];
     let Ok(dev_loom) = Loom::new(dev_parts) else {
         return Err("the dev definition did not construct".into());
     };
@@ -823,23 +759,20 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     assert_eq!(ci_parts.manifest.consumes, ["candidate"]);
     assert_eq!(ci_parts.manifest.produces, ["admission", "rejection"]);
     assert_eq!(ci_parts.table.len(), CI_TABLE.len());
+    // The ci definition names no effect, so it needs none declared.
     ci_parts.manifest.endpoint = "http://127.0.0.1:3001".to_string();
-    ci_parts.effects = vec!["write_candidate".to_string()];
     assert!(Loom::new(ci_parts).is_ok());
 
-    let Err(unwired) = Loom::new(parts::<Candidate>(ci::definition())?) else {
+    let Err(unwired) = Loom::new(parts::<WorkItem>(dev::definition())?) else {
         return Err("an unwired definition constructed".into());
-    };
-    let effect = |row| ConstructionError::UnknownEffect {
-        row,
-        effect: "write_candidate".to_string(),
     };
     assert_eq!(
         unwired,
         vec![
-            effect(0),
-            effect(1),
-            effect(2),
+            ConstructionError::UnknownEffect {
+                row: 0,
+                effect: "stamp_lease".to_string(),
+            },
             ConstructionError::InvalidEndpoint {
                 endpoint: String::new(),
             },

@@ -2,13 +2,14 @@
 //!
 //! A work item is a task with red tests. The loom moves it through
 //! `queued -> leased -> running`, with a recovery path for a dead lease,
-//! before or after the work starts (`timeout -> lost -> reclaim -> queued`).
+//! before or after the work starts (`-> lost -> queued`).
 //!
 //! The loom is written once, by state, in [`definition`]: each state, then
 //! each way out of it with its condition. [`DEV_TABLE`] is that definition's
 //! table.
 //!
-//! Nothing names a move. Each pass the loop tries the rows of [`DEV_TABLE`]
+//! Nothing names a move: a way out is known by where it leaves and where it
+//! goes, `queued->leased`. Each pass the loop tries the rows of [`DEV_TABLE`]
 //! from a work item's state, in the order written, and takes the first whose
 //! guard passes, so the table alone says what happens: a leased item times
 //! out when its lease has run out and starts otherwise.
@@ -147,37 +148,41 @@ pub fn lease_has_run_out() -> Expr {
     Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"))
 }
 
-/// **`LOOM-construct`.** The dev loom's definition, one line for each row of
-/// its diagram.
+/// **`LOOM-construct`.** The dev loom's definition, written by state as its
+/// diagram is drawn.
 ///
 /// A `leased` item is lost when its lease has run out and starts otherwise.
 /// `running` waits: its only way out is the lease running out, until the
 /// runner sends the item back and it is placed in `returned`. `candidate`
 /// and `done` have no way out.
+///
+/// The one effect named is the one that does something to the record:
+/// leaving `queued` stamps the lease. What the loom writes is said by
+/// `produces`, not by a row.
 #[rustfmt::skip]
 pub fn definition() -> Definition {
     Loom::define("dev")
-        .consumes("work-item")
-        .produces("candidate").on_entering("candidate")
         .enters_at("queued")
         .state("queued")
-            .go("leased").named("claim").effects(["stamp_lease", "write_item"])
+            .go("leased").effects(["stamp_lease"])
         .state("leased")
-            .when(lease_has_run_out()).go("lost").named("timeout").effects(["write_item"])
-            .otherwise().go("running").named("start").effects(["write_item"])
+            .when(lease_has_run_out()).go("lost")
+            .otherwise().go("running")
         .state("running")
-            .when(lease_has_run_out()).go("lost").named("timeout").effects(["write_item"])
+            .when(lease_has_run_out()).go("lost")
         .state("lost")
-            .go("queued").named("reclaim").effects(["write_item"])
+            .go("queued")
         .state("returned")
-            .when(finish_expr()).go("candidate").named("finish").effects(["write_item"])
+            .when(finish_expr()).go("candidate")
         .state("admitted")
-            .go("done").named("accept").effects(["write_item"])
+            .go("done")
         .state("rejected")
-            .go("queued").named("reject").effects(["write_item"])
+            .go("queued")
         .enters("runner", "returned")
         .enters_as("ci", "admission", "admitted")
         .enters_as("ci", "rejection", "rejected")
+        .consumes("work-item")
+        .produces("candidate").on_entering("candidate")
 }
 
 /// **`LOOM-walk`.** The dev loom's DFA table: the rows of [`definition`], in
@@ -219,11 +224,12 @@ mod tests {
         item
     }
 
-    fn moved(event: &str, new_state: &str) -> Step {
+    /// A move by the way out from `from` to `to`, which names no effect.
+    fn moved(from: &str, to: &str) -> Step {
         Step::Moved {
-            event: event.to_string(),
-            new_state: new_state.to_string(),
-            effects: vec!["write_item".to_string()],
+            event: format!("{from}->{to}"),
+            new_state: to.to_string(),
+            effects: Vec::new(),
         }
     }
 
@@ -232,13 +238,13 @@ mod tests {
     fn looms_walk_claim_moves_queued_to_leased() {
         let item = WorkItem::new("work-1", "fix", vec![], vec!["src/".to_string()]);
 
-        let result = walk(&DEV_TABLE, &item, "claim", &(), 0);
+        let result = walk(&DEV_TABLE, &item, "queued->leased", &(), 0);
 
         assert_eq!(
             result,
             WalkResult::Allowed {
                 new_state: "leased".to_string(),
-                effects: vec!["stamp_lease".to_string(), "write_item".to_string()],
+                effects: vec!["stamp_lease".to_string()],
             }
         );
     }
@@ -250,13 +256,13 @@ mod tests {
         let mut item = returned_item("work-2", &["login", "signup"], &["login", "signup"]);
         item.changed_files = vec!["src/login.rs".to_string(), "src/signup.rs".to_string()];
 
-        let result = walk(&DEV_TABLE, &item, "finish", &(), 0);
+        let result = walk(&DEV_TABLE, &item, "returned->candidate", &(), 0);
 
         assert_eq!(
             result,
             WalkResult::Allowed {
                 new_state: "candidate".to_string(),
-                effects: vec!["write_item".to_string()],
+                effects: Vec::new(),
             }
         );
     }
@@ -267,7 +273,7 @@ mod tests {
         let mut item = returned_item("work-3", &["login", "signup"], &["login"]);
         item.changed_files = vec!["src/login.rs".to_string()];
 
-        let result = walk(&DEV_TABLE, &item, "finish", &(), 0);
+        let result = walk(&DEV_TABLE, &item, "returned->candidate", &(), 0);
 
         let reason = match result {
             WalkResult::Error { reason } => reason,
@@ -283,7 +289,7 @@ mod tests {
         let mut item = returned_item("work-7", &["login"], &["login"]);
         item.changed_files = vec!["src/login.rs".to_string(), "docs/README.md".to_string()];
 
-        let result = walk(&DEV_TABLE, &item, "finish", &(), 0);
+        let result = walk(&DEV_TABLE, &item, "returned->candidate", &(), 0);
 
         let reason = match result {
             WalkResult::Error { reason } => reason,
@@ -294,12 +300,12 @@ mod tests {
     }
 
     /// **`LOOM-walk`.** The work is finished from `returned`, not from
-    /// `running`: a running item named `finish` has no row.
+    /// `running`: a running item named that way out has no row.
     #[test]
     fn looms_walk_finish_is_not_a_move_from_running() {
         let item = item_in("work-r", "running");
 
-        let result = walk(&DEV_TABLE, &item, "finish", &(), 0);
+        let result = walk(&DEV_TABLE, &item, "returned->candidate", &(), 0);
 
         assert!(matches!(result, WalkResult::Error { .. }), "{result:?}");
     }
@@ -311,9 +317,9 @@ mod tests {
         assert_eq!(
             step(&DEV_TABLE, &item_in("work-q", "queued"), &(), 0),
             Step::Moved {
-                event: "claim".to_string(),
+                event: "queued->leased".to_string(),
                 new_state: "leased".to_string(),
-                effects: vec!["stamp_lease".to_string(), "write_item".to_string()],
+                effects: vec!["stamp_lease".to_string()],
             }
         );
     }
@@ -326,12 +332,9 @@ mod tests {
 
         assert_eq!(
             step(&DEV_TABLE, &item, &(), 1_000),
-            moved("start", "running")
+            moved("leased", "running")
         );
-        assert_eq!(
-            step(&DEV_TABLE, &item, &(), 1_001),
-            moved("timeout", "lost")
-        );
+        assert_eq!(step(&DEV_TABLE, &item, &(), 1_001), moved("leased", "lost"));
     }
 
     /// **`LOOM-loop`.** A running item waits while its lease stands and is
@@ -344,14 +347,11 @@ mod tests {
         assert_eq!(step(&DEV_TABLE, &item, &(), 1_000), Step::Stays);
         assert_eq!(
             step(&DEV_TABLE, &item, &(), 1_001),
-            moved("timeout", "lost")
+            moved("running", "lost")
         );
 
         item.state = "lost".to_string();
-        assert_eq!(
-            step(&DEV_TABLE, &item, &(), 1_001),
-            moved("reclaim", "queued")
-        );
+        assert_eq!(step(&DEV_TABLE, &item, &(), 1_001), moved("lost", "queued"));
     }
 
     /// **`LOOM-loop`.** The states a work item is placed in from outside
@@ -361,11 +361,11 @@ mod tests {
     fn looms_loop_dev_admitted_is_done_and_rejected_is_queued() {
         assert_eq!(
             step(&DEV_TABLE, &item_in("work-8", "admitted"), &(), 0),
-            moved("accept", "done")
+            moved("admitted", "done")
         );
         assert_eq!(
             step(&DEV_TABLE, &item_in("work-9", "rejected"), &(), 0),
-            moved("reject", "queued")
+            moved("rejected", "queued")
         );
     }
 
