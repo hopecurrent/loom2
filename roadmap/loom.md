@@ -49,7 +49,7 @@ Two things are already done:
 | [2.5](../design/work/2.5-shape-validation.md) | shape validation: `submit()` rejects an envelope with an empty `id`, empty `envelope_type`, or `produced_at` of 0. Each is a `SubmitError::Shape` naming the field. The check: POST each → 400 with the field name | XS | done | 2.2 |
 | [2.6](../design/work/2.6-test-gate-error.md) | test: POST a record the gate errors on → 422, body carries the message, nothing stored, poll returns empty | XS | done | 2.4 |
 | [2.7](../design/work/2.7-test-submit-poll.md) | test: POST a record that passes gets 201, then poll returns it. The submit/poll loop in one test | XS | queued | 2.4 |
-| [2.8](../design/work/2.8-records-takes-table.md) | `Records::submit` takes the table. Today the trait is table-blind; `Store` gets it at construction so the impl can walk. `router()` already takes a manifest; it now also takes the table | XS | queued | 2.3 |
+| [2.8](../design/work/2.8-records-takes-table.md) | `Records::submit` takes the table. Today the trait is table-blind; `Store` gets it at construction so the impl can walk. `router()` already takes a manifest; it now also takes the table | XS | done | 2.3 |
 
 **Parallel:** 2.5 can run alongside 2.1–2.4 (same file, different function: shape is `submit()` body, gate is `Store::submit`). 2.6 and 2.7 run after 2.4. 2.5 and 2.6/2.7 touch the same test file and must not race.
 
