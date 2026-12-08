@@ -8,3 +8,4 @@ Append-only. A decision that changes gets a new file that supersedes the old one
 | [0002](0002-a-loom-on-a-worker-is-one-durable-object.md) | A loom on a Worker is one Durable Object: fetch is the surface, SQLite the store, the alarm the pass | 2026-12-08 |
 | [0003](0003-a-loom-is-its-definition.md) | A loom is its definition: triggers on rows, no strategy, guards as expressions, definitions as data outside the engine | 2026-12-08 |
 | [0004](0004-what-does-the-work-is-another-loom.md) | What does the work is another loom: record triggers, private upstreams, the runner as an inner loom | 2026-12-08 |
+| [0005](0005-a-weave-may-have-a-cycle.md) | A weave may have a cycle: looms may consume each other's records | 2026-12-08 |

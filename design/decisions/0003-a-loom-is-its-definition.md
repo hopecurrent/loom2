@@ -21,8 +21,8 @@ and no edit to the engine.**
    or an error message, as a guard does today.
 5. **A definition is data.** Because triggers, guards and effects are names
    and expressions, a definition serialises. The builder in Rust and the
-   serialised form are two spellings of one thing. Later, a definition is rows
-   in the loom's own store.
+   serialised form are two spellings of one thing. The serialised form is one
+   JSON document, and that document is what a loom's store holds.
 6. **Definitions live outside the engine's crate.** The engine serves any
    definition; it names none.
 7. **Wiring is addresses.** A loom is given the addresses of its upstreams and

@@ -42,5 +42,5 @@ the gate, so moving from one to the other changes no row.
 - The three options in the 13.4 brief collapse: whoever does the work polls
   for a `lease` and posts a `work-result`. The brief is removed.
 - The ci loom's checks must come from a result, not a hardcoded `true`.
-- Whether the spec allows a cycle in a weave is open: plan item 15.2.
+- A weave with a cycle is allowed: decision 0005.
 - Plan section 15.
