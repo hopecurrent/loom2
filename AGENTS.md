@@ -36,6 +36,10 @@ Three documents, three jobs, and they do not overlap:
 - **A test cites the requirement id it checks**, in its name or its doc comment
   — `LOOM-walk`, `LOOM-construct`, whatever the spec says. An id no test names is
   a claim nothing holds.
+- **A test lives by what it needs.** Behaviour goes in `crates/<crate>/tests/`,
+  where each file is its own crate using the public API; a test that must reach a
+  private item goes inline with its body in a sibling file (`walk/tests.rs`). A
+  source file is the code, not the code plus its tests.
 - **One commit, one kind.** A rename is not a behaviour change; a behaviour
   change is not a rename. Each gets its own commit and its own check.
 - **Documents live in this repository.** The plan, the briefs, the seams, the

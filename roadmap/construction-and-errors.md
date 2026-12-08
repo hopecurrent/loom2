@@ -99,13 +99,39 @@ Upstream and local stay separate on purpose: one is retried elsewhere, the other
 rolled back here. Collapsed, an outage reads as an idle loom.
 
 **The project supplies `DefaultPolicy`; a loom may supply its own.** The default
-is the floor — retry upstream, abort and roll back local, 4xx on input — so a
-loom that writes no policy still drops nothing. Overriding is for choosing a
-different answer, never for turning the channel off.
+is the floor — retry upstream, abort and roll back local — so a loom that writes
+no policy still drops nothing. Overriding is for choosing a different answer,
+never for turning the channel off.
 
-Done when: the four types exist with `kind()`, `DefaultPolicy` is wired into the
-loop, `README.md` states the four in a paragraph, and no boundary function in
-the workspace returns `()` — the compiler is most of the check.
+### Who answers each kind
+
+`DefaultPolicy` is not the only place a failure is answered, and pretending it is
+would put HTTP in the engine. Four kinds, four homes:
+
+| kind | who answers it | because |
+|---|---|---|
+| input | `http.rs`, at the moment of the request | it owns status codes; a shape failure is 400, a gate's error is 422 |
+| upstream | `DefaultPolicy` in the loop | it holds the cursor, so only it can choose to keep it |
+| local | `DefaultPolicy` in the loop | it knows whether the pass committed |
+| construction | the binary, before any loom exists | there is no caller and no loom |
+
+So the policy's `Action` carries no numbers — `Retry`, `AbortPass`, `Exit`,
+`Answer` — and `http.rs` owns the 400/422 split, because a status is a wire fact,
+not an engine one.
+
+### What item 2 is, precisely
+
+Vocabulary and policy, with **no change to behaviour**: `FailureKind`, the four
+`Failure` types with their variants and `kind()`, `Action`, the `FailurePolicy`
+trait, and `DefaultPolicy`. Item 3 attaches them to the boundaries; item 1 uses
+`ConstructionError` once it is re-cut. Splitting it this way means the names and
+the mapping can be argued over in a diff that changes nothing else.
+
+Done when: the types exist with `kind()` and constructors a test can build, one
+test asserts each type's kind, `DefaultPolicy` is asserted per kind, `README.md`
+states the four in a paragraph, and `../spec/loom.md` carries
+`LOOM-failure-kinds` — a loom MUST NOT treat one kind as another — which is what
+the tests cite. `./check` green, with the coverage floor holding.
 
 ## 5. Item 3 — the wires out
 
@@ -201,11 +227,12 @@ is ticked is a claim someone can check with `git log`.
 |---|---|---|---|
 | 0 | **the gate** — `./check`: fmt, clippy, tests, coverage floor | - [x] | `check`, `AGENTS.md`; green at `b6da38c` |
 | 1 | **2a** — the negative variant becomes `Error` | - [x] | `ea39622` |
-| 2 | **2** — the four kinds, `DefaultPolicy` | - [ ] | not written |
+| 2 | **2** — the four kinds, `DefaultPolicy` | - [ ] | `design/work/loom-four-kinds.md` |
 | 3 | **1** — construction validation | - [ ] | `design/work/loom-construction-validation.md`, parked, to be re-cut into three |
 | 4 | **3** — the wires out, effect ordering | - [ ] | blocked by 2 |
 | 5 | **4** — a loom handles all four | - [ ] | blocked by 2, 3 |
 | 6 | **5** — looms as crates, boundary test | - [ ] | blocked by 1–4 |
+| 7 | **tests** — internals to a sibling file, externals to the crate's `tests/` | - [ ] | after 2; five `src` files are majority test |
 
 Each brief names its item here and this file's date. When a brief lands, its
 row gains the commit, and the brief itself is deleted — this table is what
@@ -221,6 +248,8 @@ survives.
 | D5 | the project chooses the failure policy and ships `DefaultPolicy` | a loom *should* handle what it gets, not *must*: a rule with no enforcement is a wish, and a default answer is a mechanism |
 | D6 | the gate's negative `WalkResult` variant becomes `WalkResult::Error`; the retired noun is gone | one word for one idea, and the field already has `Error`. A second word for it cost a spec sentence, a variant, and a paragraph in this plan |
 | D7 | 400 for a request that cannot be read, 422 for one the gate errors on | the caller's fix differs: send a better request, or send a different one |
+| D8 | `DefaultPolicy` answers upstream and local; `http.rs` answers input; the binary answers construction | a policy that chose status codes would put HTTP in the engine, and a policy cannot answer what it never sees |
+| D9 | item 2 adds vocabulary and policy but changes no behaviour | the names can then be argued over in a diff where nothing else moves |
 | D4 | `LOOM-construct` is a requirement id in `../spec/loom.md` | without an id, no run can tell whether item 1 is done |
 
 ## 9b. Where work is written
@@ -241,6 +270,26 @@ harness would ever have caught it, because no worker owned it.
 
 So: a file written into a repo is committed in the same session, or it does not
 exist. A worktree is removed only after its branch has the commit.
+
+## 9c. Where a test lives — the refactor awaiting its box
+
+Five of the eight `src` files are majority test today: `walk.rs` is 55 lines of
+code and 307 of tests, so "362 lines" describes a 43-line function. A source
+file should be readable as the code.
+
+Two homes, by what the test needs:
+
+- **Externals** — everything that checks behaviour — go in
+  `crates/<crate>/tests/*.rs`. Each file there compiles as its own crate linking
+the library, so the test uses the API a loom author uses. That is the seam being
+proven, not an implementation detail.
+- **Internals** — tests that must reach a private item — stay inline, but the
+  body moves to a sibling file: `#[cfg(test)] mod tests;` in `walk.rs`, with the
+  tests in `walk/tests.rs`. Same access, and the source file stays the code.
+
+Mechanical: no assertion changes, no renames, one commit. It waits for item 2,
+which rewrites the types these tests name. Nothing here adds the tests `weave.rs`
+(421 lines) and `main.rs` (99) do not have — that is a different box.
 
 ## 9a. One tree — settled 2026-12-07
 
