@@ -4,7 +4,10 @@
 //! `LOOM-http-poll`, and `LOOM-http-submit`. Records live in this process's
 //! memory; this adapter owns no database.
 
-use std::sync::{Arc, Mutex};
+use std::{
+    fmt::{self, Display},
+    sync::{Arc, Mutex},
+};
 
 use axum::{
     Json, Router,
@@ -35,14 +38,46 @@ pub fn store() -> Store {
     Arc::new(Mutex::new(Vec::new()))
 }
 
-/// Why a submitted envelope was refused.
+/// The reason a submit was refused (`LOOM-http-submit`).
+///
+/// `Gate` is the loom's answer about the record's substance; `Shape` is its
+/// answer about the envelope's form. The two are exhaustive so that a new
+/// variant breaks [`SubmitError::status_code`] at compile time.
+#[derive(Debug)]
 pub enum SubmitError {
-    /// The envelope's gate rejected it.
+    /// The loom's gate refused the envelope.
     Gate {
-        /// The gate's reason, for the client.
+        /// Why the gate refused it.
         message: String,
     },
+    /// The envelope is malformed.
+    Shape {
+        /// The malformed field.
+        field: String,
+    },
 }
+
+impl SubmitError {
+    /// The HTTP status this refusal is answered with.
+    #[must_use]
+    pub fn status_code(&self) -> StatusCode {
+        match self {
+            Self::Shape { .. } => StatusCode::BAD_REQUEST,
+            Self::Gate { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+        }
+    }
+}
+
+impl Display for SubmitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shape { field } => write!(f, "invalid {field}"),
+            Self::Gate { message } => write!(f, "{message}"),
+        }
+    }
+}
+
+impl std::error::Error for SubmitError {}
 
 /// The record surface the HTTP adapter reads and writes.
 ///
@@ -340,6 +375,33 @@ mod tests {
         let envelopes: Vec<Envelope> = serde_json::from_str(&response.text().await?)?;
         assert!(envelopes.is_empty());
         Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+    // **`LOOM-http-submit`.** A shape error answers 400 and names the field.
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn loom_http_submit_shape_error_is_400_and_names_the_field() {
+        let error = SubmitError::Shape { field: "id".into() };
+
+        assert_eq!(error.status_code(), StatusCode::BAD_REQUEST);
+        assert_eq!(error.to_string(), "invalid id");
+    }
+
+    // -----------------------------------------------------------------------
+    // **`LOOM-http-submit`.** A gate error answers 422 and carries the gate's
+    // message.
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn loom_http_submit_gate_error_is_422_and_carries_the_message() {
+        let error = SubmitError::Gate {
+            message: "tests are red".into(),
+        };
+
+        assert_eq!(error.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error.to_string(), "tests are red");
     }
 
     // -----------------------------------------------------------------------
