@@ -191,16 +191,20 @@ loom, and `cargo run --bin dev-loom -- --port 3000` serves a real manifest whose
 |---|---|---|---|---|---|
 The order below is by dependency, not by the numbering above: `ConstructionError`
 is one of the four kinds, so the kinds come first and construction is written
-against them. Item 1's brief is already parked and gets re-cut when it is next.
+against them.
 
-| order | item | fits a session | brief | state |
-|---|---|---|---|---|
-| 1 | **2a** — `Refused` becomes `Error` | yes | `design/work/loom-word-error.md` | written, 2026-12-07 |
-| 2 | **2** — the four kinds, `DefaultPolicy` | yes | — | next, not written |
-| 3 | **1** — construction validation | three sessions | `design/work/loom-construction-validation.md` | parked, to be re-cut |
-| 4 | **3** — wires out, effect ordering | yes | — | blocked by 2 |
-| 5 | **4** — a loom handles all four | yes | — | blocked by 2, 3 |
-| 6 | **5** — looms to crates + boundary test | yes | — | blocked by 1–4 |
+**Tick a box when the commit is on `main` and the check has run.** Nothing else
+in this file records state — no dates of completion, no "in flight". A box that
+is ticked is a claim someone can check with `git log`.
+
+| order | item | done | where |
+|---|---|---|---|
+| 1 | **2a** — `Refused` becomes `Error` | - [ ] | `design/work/loom-word-error.md` |
+| 2 | **2** — the four kinds, `DefaultPolicy` | - [ ] | not written |
+| 3 | **1** — construction validation | - [ ] | `design/work/loom-construction-validation.md`, parked, to be re-cut into three |
+| 4 | **3** — the wires out, effect ordering | - [ ] | blocked by 2 |
+| 5 | **4** — a loom handles all four | - [ ] | blocked by 2, 3 |
+| 6 | **5** — looms as crates, boundary test | - [ ] | blocked by 1–4 |
 
 Each brief names its item here and this file's date. When a brief lands, its
 row gains the commit, and the brief itself is deleted — this table is what
