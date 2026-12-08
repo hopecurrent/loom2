@@ -8,11 +8,10 @@
 //! each way out of it with its condition. [`DEV_TABLE`] is that definition's
 //! table.
 //!
-//! Nothing names a move. Each pass the loop tries every row of
-//! [`DEV_TABLE`] from a work item's state and takes the one whose guard
-//! passes, so the table alone says what happens. The order of the rows
-//! decides nothing: a leased item times out when its lease has run out and
-//! starts otherwise, two guards that cannot both pass.
+//! Nothing names a move. Each pass the loop tries the rows of [`DEV_TABLE`]
+//! from a work item's state, in the order written, and takes the first whose
+//! guard passes, so the table alone says what happens: a leased item times
+//! out when its lease has run out and starts otherwise.
 //!
 //! Three states are entered from outside, not by a row: a work item is
 //! placed in `returned` when the runner sends it back, and in `admitted` or
@@ -26,7 +25,7 @@ use loom_core::{Expr, Op, Stateful, Transition};
 use serde::{Deserialize, Serialize};
 
 use crate::construct::{Loom, LoomParts};
-use crate::define::{Definition, borrowed};
+use crate::define::Definition;
 
 /// A task with red tests that the dev loom moves toward a candidate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,42 +161,37 @@ pub fn definition() -> Definition {
         .produces("candidate").on_entering("candidate")
         .enters_at("queued")
         .state("queued")
-            .go("leased").named("claim").effects(&["stamp_lease", "write_item"])
+            .go("leased").named("claim").effects(["stamp_lease", "write_item"])
         .state("leased")
-            .when(lease_has_run_out()).go("lost").named("timeout").effects(&["write_item"])
-            .otherwise().go("running").named("start").effects(&["write_item"])
+            .when(lease_has_run_out()).go("lost").named("timeout").effects(["write_item"])
+            .otherwise().go("running").named("start").effects(["write_item"])
         .state("running")
-            .when(lease_has_run_out()).go("lost").named("timeout").effects(&["write_item"])
+            .when(lease_has_run_out()).go("lost").named("timeout").effects(["write_item"])
         .state("lost")
-            .go("queued").named("reclaim").effects(&["write_item"])
+            .go("queued").named("reclaim").effects(["write_item"])
         .state("returned")
-            .when(finish_expr()).go("candidate").named("finish").effects(&["write_item"])
+            .when(finish_expr()).go("candidate").named("finish").effects(["write_item"])
         .state("admitted")
-            .go("done").named("accept").effects(&["write_item"])
+            .go("done").named("accept").effects(["write_item"])
         .state("rejected")
-            .go("queued").named("reject").effects(&["write_item"])
+            .go("queued").named("reject").effects(["write_item"])
         .enters("runner", "returned")
         .enters_as("ci", "admission", "admitted")
         .enters_as("ci", "rejection", "rejected")
 }
 
-/// The table [`definition`] yields, held so that [`DEV_TABLE`] can borrow
-/// its names. A definition that could not be built would give no rows; a
-/// test builds this one.
-static DEV_ROWS: LazyLock<Vec<Transition<WorkItem, (), String>>> = LazyLock::new(|| {
+/// **`LOOM-walk`.** The dev loom's DFA table: the rows of [`definition`], in
+/// the order it writes them, then the catch-all row, so a move named to
+/// `walk()` that no row allows is an error.
+///
+/// A definition that could not be built would give no rows; a test builds
+/// this one.
+pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
     definition()
         .parts()
         .map(|parts: LoomParts<WorkItem>| parts.table)
         .unwrap_or_default()
 });
-
-/// **`LOOM-walk`.** The dev loom's DFA table: the rows of [`definition`], in
-/// the order it writes them, then the catch-all row, so a move named to
-/// `walk()` that no row allows is an error.
-///
-/// Every row is tried on every pass for a work item in its `from` state, and
-/// the guards of rows that share a state never both pass.
-pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| borrowed(&DEV_ROWS));
 
 #[cfg(test)]
 mod tests {
@@ -325,7 +319,7 @@ mod tests {
     }
 
     /// **`LOOM-loop`.** A leased item starts while its lease stands, and is
-    /// lost once it has run out: the two guards never both pass.
+    /// lost once it has run out: the first open way out is taken.
     #[test]
     fn looms_loop_dev_leased_starts_or_times_out_by_its_lease() {
         let item = item_in("work-4", "leased");
@@ -386,39 +380,6 @@ mod tests {
                     Step::Stays,
                     "state {state} at {now}"
                 );
-            }
-        }
-    }
-
-    /// **`LOOM-loop`.** The table is ambiguous for no work item: in every
-    /// state, before and after the lease runs out, with the finish gate
-    /// passing and not, at most one row is open.
-    #[test]
-    fn looms_loop_dev_table_is_never_ambiguous() {
-        let states = [
-            "queued",
-            "leased",
-            "running",
-            "lost",
-            "returned",
-            "candidate",
-            "admitted",
-            "rejected",
-            "done",
-        ];
-        for state in states {
-            for now in [0, 1_000, 1_001, u64::MAX] {
-                for green in [&["login"][..], &[]] {
-                    let mut item = returned_item("work-any", &["login"], green);
-                    item.state = state.to_string();
-                    item.fence = 1_000;
-
-                    assert_eq!(
-                        step(&DEV_TABLE, &item, &(), now).ambiguity(),
-                        None,
-                        "state {state} at {now}"
-                    );
-                }
             }
         }
     }

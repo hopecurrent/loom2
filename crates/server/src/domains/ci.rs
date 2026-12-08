@@ -9,10 +9,10 @@
 //! The loom is written once, by state, in [`definition`]; [`CI_TABLE`] is
 //! that definition's table.
 //!
-//! Nothing names a move. Each pass the loop tries every row of [`CI_TABLE`]
-//! from a candidate's state and takes the one whose guard passes. The order
-//! of the rows decides nothing: `admit` is behind the admission gate and
-//! `reject` is taken otherwise, two guards that cannot both pass.
+//! Nothing names a move. Each pass the loop tries the rows of [`CI_TABLE`]
+//! from a candidate's state, in the order written, and takes the first whose
+//! guard passes: `admit` is behind the admission gate and `reject` is taken
+//! otherwise.
 
 use std::sync::LazyLock;
 
@@ -20,7 +20,7 @@ use loom_core::{Expr, Stateful, Transition};
 use serde::{Deserialize, Serialize};
 
 use crate::construct::{Loom, LoomParts};
-use crate::define::{Definition, borrowed};
+use crate::define::Definition;
 
 /// A dev-loom candidate offered to CI for admission.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,30 +89,25 @@ pub fn definition() -> Definition {
         .produces("rejection").on_entering("rejected")
         .enters_at("queued")
         .state("queued")
-            .go("testing").named("test").effects(&["write_candidate"])
+            .go("testing").named("test").effects(["write_candidate"])
         .state("testing")
-            .when(checks_are_green()).go("admitted").named("admit").effects(&["write_candidate"])
-            .otherwise().go("rejected").named("reject").effects(&["write_candidate"])
+            .when(checks_are_green()).go("admitted").named("admit").effects(["write_candidate"])
+            .otherwise().go("rejected").named("reject").effects(["write_candidate"])
         .into()
 }
-
-/// The table [`definition`] yields, held so that [`CI_TABLE`] can borrow its
-/// names. A definition that could not be built would give no rows; a test
-/// builds this one.
-static CI_ROWS: LazyLock<Vec<Transition<Candidate, (), String>>> = LazyLock::new(|| {
-    definition()
-        .parts()
-        .map(|parts: LoomParts<Candidate>| parts.table)
-        .unwrap_or_default()
-});
 
 /// **`LOOM-walk`.** The CI loom's DFA table: the rows of [`definition`], in
 /// the order it writes them, then the catch-all row, so a move named to
 /// `walk()` that no row allows is an error.
 ///
-/// Every row is tried on every pass for a candidate in its `from` state, and
-/// the guards of rows that share a state never both pass.
-pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| borrowed(&CI_ROWS));
+/// A definition that could not be built would give no rows; a test builds
+/// this one.
+pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
+    definition()
+        .parts()
+        .map(|parts: LoomParts<Candidate>| parts.table)
+        .unwrap_or_default()
+});
 
 /// The CI transition table as a slice.
 pub fn ci_table() -> &'static [Transition<Candidate>] {
@@ -226,8 +221,7 @@ mod tests {
     }
 
     /// **`LOOM-loop`.** A testing candidate is admitted when every check is
-    /// green, and rejected when any one is not: the two guards never both
-    /// pass, so the table is ambiguous for no candidate.
+    /// green, and rejected when any one is not.
     #[test]
     fn looms_loop_ci_testing_is_admitted_or_rejected_by_the_gate() {
         assert_eq!(

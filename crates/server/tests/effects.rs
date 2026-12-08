@@ -333,11 +333,11 @@ async fn looms_effects_claim_at_t_stamps_the_fence_at_t_plus_the_lease() -> Test
 #[tokio::test]
 async fn looms_effects_failed_second_effect_leaves_what_the_first_set_unset() -> TestResult {
     let table = [Transition::<WorkItem> {
-        from: "queued",
-        event: "claim",
+        from: "queued".to_string(),
+        event: "claim".to_string(),
         guard: None,
-        to: Some("leased"),
-        effects: &[STAMP_LEASE, "page_owner"],
+        to: Some("leased".to_string()),
+        effects: vec![STAMP_LEASE.to_string(), "page_owner".to_string()],
     }];
     let mut records = one_queued();
     let before = records.get("wi-1").cloned();

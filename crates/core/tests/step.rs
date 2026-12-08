@@ -1,5 +1,6 @@
 //! **`LOOM-loop`.** `step()`: what a loop pass does with one record, found
-//! without anything naming an event and without regard to row order.
+//! without anything naming an event. The rows out of one state are a ladder,
+//! and the order in which states are written decides nothing.
 
 use loom_core::{Guard, Stateful, Step, Transition, not, step};
 
@@ -35,23 +36,23 @@ fn expired() -> Guard<Lease> {
 
 /// A row from `from`, named `event`, to `to`, with one effect.
 fn row(
-    from: &'static str,
-    event: &'static str,
+    from: &str,
+    event: &str,
     guard: Option<Guard<Lease>>,
-    to: Option<&'static str>,
+    to: Option<&str>,
 ) -> Transition<Lease> {
     Transition {
-        from,
-        event,
+        from: from.to_string(),
+        event: event.to_string(),
         guard,
-        to,
-        effects: &["write"],
+        to: to.map(str::to_string),
+        effects: vec!["write".to_string()],
     }
 }
 
 /// `leased` times out when its lease has run out and starts while it
 /// stands: two guards that cannot both pass. `running` only times out.
-/// `torn` has two unguarded rows, which is a table at fault.
+/// `torn` has two unguarded rows: both are open for every record there.
 fn table() -> Vec<Transition<Lease>> {
     vec![
         row("queued", "claim", None, Some("leased")),
@@ -64,14 +65,22 @@ fn table() -> Vec<Transition<Lease>> {
     ]
 }
 
-/// The same rows, last to first.
-fn reversed() -> Vec<Transition<Lease>> {
-    let mut rows = table();
-    rows.reverse();
-    rows
+/// The rows of [`table`] with the states written in another order: the
+/// states last to first, and the rows of two states interleaved, while the
+/// rows out of any one state keep the order they have there.
+fn states_shuffled() -> Vec<Transition<Lease>> {
+    vec![
+        row("*", "*", None, None),
+        row("torn", "start", None, Some("running")),
+        row("leased", "timeout", Some(expired()), Some("lost")),
+        row("running", "timeout", Some(expired()), Some("lost")),
+        row("torn", "abandon", None, Some("lost")),
+        row("leased", "start", Some(not(expired())), Some("running")),
+        row("queued", "claim", None, Some("leased")),
+    ]
 }
 
-fn moved(event: &'static str, new_state: &str) -> Step {
+fn moved(event: &str, new_state: &str) -> Step {
     Step::Moved {
         event: event.to_string(),
         new_state: new_state.to_string(),
@@ -108,45 +117,49 @@ fn looms_loop_step_guards_choose_between_rows_of_one_state() {
 /// is nothing to take, and that is not an error.
 #[test]
 fn looms_loop_step_stays_when_no_row_is_open() {
-    let waiting = step(&table(), &lease("running", 100), &(), 100);
-
-    assert_eq!(waiting, Step::Stays);
-    assert_eq!(waiting.ambiguity(), None);
-    assert_eq!(moved("claim", "leased").ambiguity(), None);
-}
-
-/// **`LOOM-loop`.** Ambiguous: when more than one row from the record's
-/// state is open the table does not say which to take, so none is, and the
-/// answer names the state and the competing transitions.
-#[test]
-fn looms_loop_step_is_ambiguous_when_more_than_one_row_is_open() {
-    let torn = step(&table(), &lease("torn", 0), &(), 0);
-
     assert_eq!(
-        torn,
-        Step::Ambiguous {
-            state: "torn".to_string(),
-            events: vec!["abandon".to_string(), "start".to_string()],
-        }
-    );
-    assert_eq!(
-        torn.ambiguity(),
-        Some("ambiguous: \"torn\" has more than one transition open: abandon, start".to_string())
+        step(&table(), &lease("running", 100), &(), 100),
+        Step::Stays
     );
 }
 
-/// **`LOOM-loop`.** The order of the rows decides nothing: the table read
-/// last to first gives the same answer for every state, before and after
-/// the lease runs out — moved, stays and ambiguous alike.
+/// **`LOOM-loop`.** A ladder: when two rows from the record's state are open
+/// the first written is taken, and that is a move, not an error.
 #[test]
-fn looms_loop_step_does_not_depend_on_row_order() {
+fn looms_loop_step_takes_the_first_of_two_open_rows() {
+    assert_eq!(
+        step(&table(), &lease("torn", 0), &(), 0),
+        moved("start", "running")
+    );
+}
+
+/// **`LOOM-loop`.** The order of the rows out of one state decides: the
+/// same two overlapping rows, swapped, give the other one.
+#[test]
+fn looms_loop_step_swapping_two_open_rows_of_one_state_takes_the_other() {
+    let swapped = vec![
+        row("torn", "abandon", None, Some("lost")),
+        row("torn", "start", None, Some("running")),
+    ];
+
+    assert_eq!(
+        step(&swapped, &lease("torn", 0), &(), 0),
+        moved("abandon", "lost")
+    );
+}
+
+/// **`LOOM-loop`.** The order in which states are written decides nothing:
+/// with the states shuffled and their rows interleaved, every state gives
+/// the same answer, before and after the lease runs out.
+#[test]
+fn looms_loop_step_does_not_depend_on_the_order_of_states() {
     for state in ["queued", "leased", "running", "torn", "lost"] {
         for now in [100, 101] {
             let record = lease(state, 100);
 
             assert_eq!(
                 step(&table(), &record, &(), now),
-                step(&reversed(), &record, &(), now),
+                step(&states_shuffled(), &record, &(), now),
                 "state {state} at {now}"
             );
         }
@@ -168,8 +181,8 @@ fn looms_loop_step_never_takes_the_catch_all() {
 }
 
 /// **`LOOM-loop`.** A row from the record's state that goes nowhere is not a
-/// transition: it neither moves the record nor competes with the row that
-/// does.
+/// transition: it does not move the record, and written first it does not
+/// stand in the way of the row that does.
 #[test]
 fn looms_loop_step_passes_over_a_row_with_no_target() {
     let table = vec![

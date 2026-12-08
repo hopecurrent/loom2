@@ -6,10 +6,14 @@
 
 use std::error::Error;
 
-use loom_core::{Guard, LoomManifest, Transition};
+use loom_core::{LoomManifest, Transition};
 use loom_server::{
     construct::{ConstructionError, Loom, LoomParts, register_upstreams},
-    domains::{ci::CI_TABLE, dev::DEV_TABLE},
+    define::Definition,
+    domains::{
+        ci::{self, CI_TABLE, Candidate},
+        dev::{self, DEV_TABLE, WorkItem},
+    },
     engine::RecordSet,
     failure::FailureKind,
 };
@@ -21,24 +25,24 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 struct Ticket;
 
 /// A row from `from` on `event` to `to`, with no guard and no effects.
-fn row(from: &'static str, event: &'static str, to: &'static str) -> Transition<Ticket> {
+fn row(from: &str, event: &str, to: &str) -> Transition<Ticket> {
     Transition {
-        from,
-        event,
+        from: from.to_string(),
+        event: event.to_string(),
         guard: None,
-        to: Some(to),
-        effects: &[],
+        to: Some(to.to_string()),
+        effects: Vec::new(),
     }
 }
 
 /// The catch-all row: it answers with an error.
 fn catch_all<R>() -> Transition<R> {
     Transition {
-        from: "*",
-        event: "*",
+        from: "*".to_string(),
+        event: "*".to_string(),
         guard: None,
         to: None,
-        effects: &[],
+        effects: Vec::new(),
     }
 }
 
@@ -58,17 +62,7 @@ fn manifest(name: &str) -> LoomManifest {
 fn parts<R>(table: Vec<Transition<R>>, effects: &[&str]) -> LoomParts<R> {
     LoomParts {
         manifest: manifest("test-loom"),
-        // The parts own their rows' names; these rows are written in source.
-        table: table
-            .into_iter()
-            .map(|row| Transition {
-                from: row.from.to_string(),
-                event: row.event.to_string(),
-                guard: row.guard,
-                to: row.to.map(str::to_string),
-                effects: row.effects,
-            })
-            .collect(),
+        table,
         records: RecordSet::new(),
         upstreams: Vec::new(),
         effects: effects.iter().map(|effect| (*effect).to_string()).collect(),
@@ -78,22 +72,14 @@ fn parts<R>(table: Vec<Transition<R>>, effects: &[&str]) -> LoomParts<R> {
     }
 }
 
-/// An owned copy of a table the engine holds in a static: [`LoomParts`] owns
-/// its table, and a row cannot be cloned because its guard is a boxed
-/// closure, so each copied row's guard calls the original's.
-fn owned<R: 'static>(table: &'static [Transition<R>]) -> Vec<Transition<R>> {
-    table
-        .iter()
-        .map(|row| Transition {
-            from: row.from,
-            event: row.event,
-            guard: row.guard.as_ref().map(|guard| -> Guard<R> {
-                Box::new(move |record, params, now| guard(record, params, now))
-            }),
-            to: row.to,
-            effects: row.effects,
-        })
-        .collect()
+/// The table a built-in definition yields, or its faults as one message.
+fn table_of<R: serde::Serialize + 'static>(
+    definition: Definition,
+) -> Result<Vec<Transition<R>>, String> {
+    match definition.parts::<R, ()>() {
+        Ok(parts) => Ok(parts.table),
+        Err(errors) => Err(format!("{errors:?}")),
+    }
 }
 
 /// The reasons `parts` cannot be built, or an error if they can.
@@ -110,7 +96,7 @@ fn reasons<R>(parts: LoomParts<R>) -> Result<Vec<ConstructionError>, &'static st
 #[test]
 fn looms_construct_dev_table_constructs() -> TestResult {
     let declared = &["stamp_lease", "write_item"];
-    let Ok(loom) = Loom::new(parts(owned(&DEV_TABLE), declared)) else {
+    let Ok(loom) = Loom::new(parts(table_of::<WorkItem>(dev::definition())?, declared)) else {
         return Err("the dev table did not construct".into());
     };
 
@@ -125,8 +111,12 @@ fn looms_construct_dev_table_constructs() -> TestResult {
 /// **`LOOM-construct`.** The ci table, with the effect its rows name
 /// declared, makes a loom.
 #[test]
-fn looms_construct_ci_table_constructs() {
-    assert!(Loom::new(parts(owned(&CI_TABLE), &["write_candidate"])).is_ok());
+fn looms_construct_ci_table_constructs() -> TestResult {
+    let table = table_of::<Candidate>(ci::definition())?;
+
+    assert_eq!(table.len(), CI_TABLE.len());
+    assert!(Loom::new(parts(table, &["write_candidate"])).is_ok());
+    Ok(())
 }
 
 /// **`LOOM-construct`.** Every table fault is reported, in row order, not
@@ -134,7 +124,7 @@ fn looms_construct_ci_table_constructs() {
 #[test]
 fn looms_construct_table_faults_are_all_reported_in_row_order() -> TestResult {
     let mut undeclared = row("leased", "start", "running");
-    undeclared.effects = &["page_owner"];
+    undeclared.effects = vec!["page_owner".to_string()];
     let table = vec![
         row("", "claim", "leased"),
         row("queued", "claim", "leased"),
@@ -463,7 +453,7 @@ fn looms_construct_guarded_and_catch_all_rows_are_not_dead() {
 #[test]
 fn looms_construct_unknown_effect_is_refused() -> TestResult {
     let mut effectful = row("queued", "claim", "leased");
-    effectful.effects = &["write_item", "page_owner"];
+    effectful.effects = vec!["write_item".to_string(), "page_owner".to_string()];
 
     assert_eq!(
         reasons(parts(vec![effectful], &["write_item"]))?,
@@ -572,7 +562,7 @@ fn looms_construct_upstream_without_consumes_is_refused() -> TestResult {
 #[test]
 fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
     let mut effectful = row("queued", "claim", "leased");
-    effectful.effects = &["page_owner"];
+    effectful.effects = vec!["page_owner".to_string()];
     let mut parts = parts(vec![effectful, catch_all()], &[]);
     parts.manifest.name = "Dev Loom".to_string();
     parts.upstreams = vec!["ftp://up.example".to_string()];

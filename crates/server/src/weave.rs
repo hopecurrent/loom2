@@ -16,7 +16,7 @@
 //! the type produced.
 
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use loom_core::{Envelope, LoomManifest, Stateful, Transition, WalkResult, walk};
 use serde::Serialize;
@@ -72,45 +72,38 @@ impl Default for LoomConfig {
     }
 }
 
-/// The gate a dev loom walks on every submitted envelope.
+/// The gate a loom walks on every submitted envelope, for a loom that
+/// consumes the one type `consumed`.
 ///
 /// An envelope's type is both its state and its event, so the first row names
 /// the one type this loom consumes and the catch-all row refuses every other
 /// type.
-const DEV_ENVELOPES: &[Transition<EnvelopeView>] = &[
-    Transition {
-        from: WORK_ITEM,
-        event: WORK_ITEM,
-        guard: None,
-        to: Some("accepted"),
-        effects: &[],
-    },
-    Transition {
-        from: "*",
-        event: "*",
-        guard: None,
-        to: None,
-        effects: &[],
-    },
-];
+fn envelopes_of(consumed: &str) -> Vec<Transition<EnvelopeView>> {
+    vec![
+        Transition {
+            from: consumed.to_string(),
+            event: consumed.to_string(),
+            guard: None,
+            to: Some("accepted".to_string()),
+            effects: Vec::new(),
+        },
+        Transition {
+            from: "*".to_string(),
+            event: "*".to_string(),
+            guard: None,
+            to: None,
+            effects: Vec::new(),
+        },
+    ]
+}
 
-/// The gate a ci loom walks on every submitted envelope; see [`DEV_ENVELOPES`].
-const CI_ENVELOPES: &[Transition<EnvelopeView>] = &[
-    Transition {
-        from: CANDIDATE,
-        event: CANDIDATE,
-        guard: None,
-        to: Some("accepted"),
-        effects: &[],
-    },
-    Transition {
-        from: "*",
-        event: "*",
-        guard: None,
-        to: None,
-        effects: &[],
-    },
-];
+/// The gate a dev loom walks on every submitted envelope.
+static DEV_ENVELOPES: LazyLock<Vec<Transition<EnvelopeView>>> =
+    LazyLock::new(|| envelopes_of(WORK_ITEM));
+
+/// The gate a ci loom walks on every submitted envelope.
+static CI_ENVELOPES: LazyLock<Vec<Transition<EnvelopeView>>> =
+    LazyLock::new(|| envelopes_of(CANDIDATE));
 
 /// A loom serving its manifest and records, and moving its records on a tick.
 ///
@@ -188,7 +181,7 @@ pub async fn start_dev_at(
     Ok(start(
         listener,
         manifest,
-        DEV_ENVELOPES,
+        &DEV_ENVELOPES,
         &DEV_TABLE,
         upstreams,
         effects,
@@ -246,7 +239,7 @@ pub async fn start_ci_at(
     Ok(start(
         listener,
         manifest,
-        CI_ENVELOPES,
+        &CI_ENVELOPES,
         &CI_TABLE,
         upstreams,
         effects,

@@ -6,7 +6,7 @@
 
 use std::{
     fmt::{self, Display},
-    sync::{Arc, LockResult, Mutex, MutexGuard},
+    sync::{Arc, LazyLock, LockResult, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -92,18 +92,20 @@ impl Stateful for EnvelopeView {
 /// A store built this way gates nothing, which is what a caller holding no
 /// loom table needs; a loom passes its own table to [`store_with`] or
 /// [`router_with`].
-const ALLOW_ALL: &[Transition<EnvelopeView>] = &[Transition {
-    from: "*",
-    event: "*",
-    guard: None,
-    to: Some("stored"),
-    effects: &[],
-}];
+static ALLOW_ALL: LazyLock<Vec<Transition<EnvelopeView>>> = LazyLock::new(|| {
+    vec![Transition {
+        from: "*".to_string(),
+        event: "*".to_string(),
+        guard: None,
+        to: Some("stored".to_string()),
+        effects: Vec::new(),
+    }]
+});
 
 /// An empty in-memory record store that gates nothing.
 #[must_use]
 pub fn store() -> Store {
-    store_with(ALLOW_ALL)
+    store_with(&ALLOW_ALL)
 }
 
 /// An empty in-memory record store whose `table` decides what it accepts.
@@ -378,11 +380,11 @@ mod tests {
     fn sample_table(guard: Guard<EnvelopeView>) -> &'static [Transition<EnvelopeView, ()>] {
         Box::leak(
             vec![Transition {
-                from: "*",
-                event: "*",
+                from: "*".to_string(),
+                event: "*".to_string(),
                 guard: Some(guard),
-                to: Some("stored"),
-                effects: &[],
+                to: Some("stored".to_string()),
+                effects: Vec::new(),
             }]
             .into_boxed_slice(),
         )
@@ -392,11 +394,11 @@ mod tests {
     fn no_matching_row() -> &'static [Transition<EnvelopeView, ()>] {
         Box::leak(
             vec![Transition {
-                from: "queued",
-                event: "claim",
+                from: "queued".to_string(),
+                event: "claim".to_string(),
                 guard: None,
-                to: Some("leased"),
-                effects: &[],
+                to: Some("leased".to_string()),
+                effects: Vec::new(),
             }]
             .into_boxed_slice(),
         )

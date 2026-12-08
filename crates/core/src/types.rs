@@ -10,24 +10,23 @@ use serde::{Deserialize, Serialize};
 pub type Guard<R, P = ()> = Box<dyn Fn(&R, &P, u64) -> Option<String> + Send + Sync>;
 
 /// One row in a DFA table. `walk()` scans the rows in array order and the
-/// first to match a named event wins; `step()` tries every row from a
-/// record's state, and their order decides nothing.
+/// first to match a named event wins; `step()` tries the rows from a record's
+/// state in the order they are written and takes the first that is open.
 ///
-/// `S` is how the row holds its names. A row written in source borrows them,
-/// which is the default; a row built from a definition owns them (`String`),
-/// because the name of an unnamed way out is computed.
-pub struct Transition<R, P = (), S = &'static str> {
+/// A row owns its names, so a table may be built as well as written: the
+/// name of an unnamed way out is computed.
+pub struct Transition<R, P = ()> {
     /// State name this row matches, or `"*"` for catch-all.
-    pub from: S,
+    pub from: String,
     /// The row's name, or `"*"` for catch-all. A loop pass takes a row
     /// without being told its event; `walk()` matches on it.
-    pub event: S,
+    pub event: String,
     /// Optional guard function. `None` means always pass.
     pub guard: Option<Guard<R, P>>,
     /// Target state. `None` means an error (catch-all row).
-    pub to: Option<S>,
+    pub to: Option<String>,
     /// Effect names the adapter must handle after a successful transition.
-    pub effects: &'static [&'static str],
+    pub effects: Vec<String>,
 }
 
 /// Result of `walk()` for one (record, event) pair.
@@ -50,7 +49,8 @@ pub enum WalkResult {
 /// Result of `step()` for one record: what a loop pass does with it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
-    /// Exactly one transition from the record's state is open: take it.
+    /// A transition from the record's state is open: take it. When several
+    /// are open, this is the first of them as the table writes them.
     Moved {
         /// The transition's name.
         event: String,
@@ -62,29 +62,6 @@ pub enum Step {
     /// No transition from the record's state is open. Not an error: the
     /// record stays where it is.
     Stays,
-    /// More than one transition from the record's state is open, so the
-    /// table does not say which to take. None is taken.
-    Ambiguous {
-        /// The record's state.
-        state: String,
-        /// The names of the open transitions, sorted, so the answer does not
-        /// depend on the order of the table's rows.
-        events: Vec<String>,
-    },
-}
-
-impl Step {
-    /// The error message of an ambiguous step, naming the state and the
-    /// competing transitions; `None` for a step that is not ambiguous.
-    pub fn ambiguity(&self) -> Option<String> {
-        match self {
-            Self::Ambiguous { state, events } => Some(format!(
-                "ambiguous: {state:?} has more than one transition open: {}",
-                events.join(", ")
-            )),
-            Self::Moved { .. } | Self::Stays => None,
-        }
-    }
 }
 
 /// Every record that moves between looms is wrapped in an envelope.
