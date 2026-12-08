@@ -4,11 +4,15 @@
 //! `queued -> leased -> running`, with a recovery path for a dead lease,
 //! before or after the work starts (`timeout -> lost -> reclaim -> queued`).
 //!
+//! The loom is written once, by state, in [`definition`]: each state, then
+//! each way out of it with its condition. [`DEV_TABLE`] is that definition's
+//! table.
+//!
 //! Nothing names a move. Each pass the loop tries every row of
 //! [`DEV_TABLE`] from a work item's state and takes the one whose guard
 //! passes, so the table alone says what happens. The order of the rows
 //! decides nothing: a leased item times out when its lease has run out and
-//! starts while it stands, two guards that cannot both pass.
+//! starts otherwise, two guards that cannot both pass.
 //!
 //! Three states are entered from outside, not by a row: a work item is
 //! placed in `returned` when the runner sends it back, and in `admitted` or
@@ -18,8 +22,11 @@
 
 use std::sync::LazyLock;
 
-use loom_core::{Expr, Guard, Op, Stateful, Transition};
+use loom_core::{Expr, Op, Stateful, Transition};
 use serde::{Deserialize, Serialize};
+
+use crate::construct::{Loom, LoomParts};
+use crate::define::{Definition, borrowed};
 
 /// A task with red tests that the dev loom moves toward a candidate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,108 +143,61 @@ pub fn finish_expr() -> Expr {
     ])
 }
 
-/// The lease has run out, as an expression: `now` is past the `fence`.
-pub fn lease_expired_expr() -> Expr {
+/// The lease has run out: `now` is past the `fence`.
+pub fn lease_has_run_out() -> Expr {
     Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"))
 }
 
-/// The lease still stands, as an expression: `now` has not passed the
-/// `fence`. It is the negation of [`lease_expired_expr`], so the two never
-/// both pass.
-pub fn lease_live_expr() -> Expr {
-    Expr::negate(lease_expired_expr())
+/// **`LOOM-construct`.** The dev loom's definition, one line for each row of
+/// its diagram.
+///
+/// A `leased` item is lost when its lease has run out and starts otherwise.
+/// `running` waits: its only way out is the lease running out, until the
+/// runner sends the item back and it is placed in `returned`. `candidate`
+/// and `done` have no way out.
+#[rustfmt::skip]
+pub fn definition() -> Definition {
+    Loom::define("dev")
+        .consumes("work-item")
+        .produces("candidate").on_entering("candidate")
+        .enters_at("queued")
+        .state("queued")
+            .go("leased").named("claim").effects(&["write_item"])
+        .state("leased")
+            .when(lease_has_run_out()).go("lost").named("timeout").effects(&["write_item"])
+            .otherwise().go("running").named("start").effects(&["write_item"])
+        .state("running")
+            .when(lease_has_run_out()).go("lost").named("timeout").effects(&["write_item"])
+        .state("lost")
+            .go("queued").named("reclaim").effects(&["write_item"])
+        .state("returned")
+            .when(finish_expr()).go("candidate").named("finish").effects(&["write_item"])
+        .state("admitted")
+            .go("done").named("accept").effects(&["write_item"])
+        .state("rejected")
+            .go("queued").named("reject").effects(&["write_item"])
+        .enters("runner", "returned")
+        .enters_as("ci", "admission", "admitted")
+        .enters_as("ci", "rejection", "rejected")
 }
 
-/// **`LOOM-guard`.** The lease still stands, as a guard: it passes while
-/// the time it is handed has not passed the work item's fence. It is
-/// [`lease_live_expr`], nothing more.
-pub fn lease_live() -> Guard<WorkItem> {
-    lease_live_expr().into_guard()
-}
+/// The table [`definition`] yields, held so that [`DEV_TABLE`] can borrow
+/// its names. A definition that could not be built would give no rows; a
+/// test builds this one.
+static DEV_ROWS: LazyLock<Vec<Transition<WorkItem, (), String>>> = LazyLock::new(|| {
+    definition()
+        .parts()
+        .map(|parts: LoomParts<WorkItem>| parts.table)
+        .unwrap_or_default()
+});
 
-/// **`LOOM-guard`.** The lease has run out, as a guard: it passes when the
-/// time it is handed is past the work item's fence, and errors while the
-/// lease still stands. It is [`lease_expired_expr`], nothing more.
-pub fn lease_expired() -> Guard<WorkItem> {
-    lease_expired_expr().into_guard()
-}
-
-/// **`LOOM-walk`.** The dev loom's DFA table.
+/// **`LOOM-walk`.** The dev loom's DFA table: the rows of [`definition`], in
+/// the order it writes them, then the catch-all row, so a move named to
+/// `walk()` that no row allows is an error.
 ///
 /// Every row is tried on every pass for a work item in its `from` state, and
-/// the guards of rows that share a state never both pass: a `leased` item
-/// is lost when its lease has run out and starts while it stands. `running`
-/// waits: its only way out is the
-/// lease running out, until the runner sends the item back and it is placed
-/// in `returned`. `candidate` and `done` have no way out. The catch-all row
-/// is last, so a move named to `walk()` that no row allows is an error.
-pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| {
-    vec![
-        Transition {
-            from: "queued",
-            event: "claim",
-            guard: None,
-            to: Some("leased"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "leased",
-            event: "timeout",
-            guard: Some(lease_expired()),
-            to: Some("lost"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "leased",
-            event: "start",
-            guard: Some(lease_live()),
-            to: Some("running"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "running",
-            event: "timeout",
-            guard: Some(lease_expired()),
-            to: Some("lost"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "lost",
-            event: "reclaim",
-            guard: None,
-            to: Some("queued"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "returned",
-            event: "finish",
-            guard: Some(finish_expr().into_guard()),
-            to: Some("candidate"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "admitted",
-            event: "accept",
-            guard: None,
-            to: Some("done"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "rejected",
-            event: "reject",
-            guard: None,
-            to: Some("queued"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "*",
-            event: "*",
-            guard: None,
-            to: None,
-            effects: &[],
-        },
-    ]
-});
+/// the guards of rows that share a state never both pass.
+pub static DEV_TABLE: LazyLock<Vec<Transition<WorkItem>>> = LazyLock::new(|| borrowed(&DEV_ROWS));
 
 #[cfg(test)]
 mod tests {
@@ -265,9 +225,9 @@ mod tests {
         item
     }
 
-    fn moved(event: &'static str, new_state: &str) -> Step {
+    fn moved(event: &str, new_state: &str) -> Step {
         Step::Moved {
-            event,
+            event: event.to_string(),
             new_state: new_state.to_string(),
             effects: vec!["write_item".to_string()],
         }
@@ -539,28 +499,19 @@ mod tests {
         );
     }
 
-    /// **`LOOM-guard`.** The lease guards follow the fence: one passes
-    /// exactly when the time it is handed is past it, the other exactly when
-    /// it is not, so the two never both pass.
+    /// **`LOOM-guard`.** The lease condition follows the fence: it holds
+    /// exactly when the time it is handed is past it.
     #[test]
-    fn looms_guard_lease_guards_follow_the_fence() {
-        let guard = lease_expired();
-        let live = lease_live();
-
+    fn looms_guard_lease_has_run_out_follows_the_fence() {
         for fence in [0, 100, u64::MAX] {
             for now in [0, 99, 100, 101, u64::MAX] {
                 let mut item = WorkItem::new("work-l", "fix", vec![], vec![]);
                 item.fence = fence;
 
                 assert_eq!(
-                    guard(&item, &(), now).is_none(),
+                    lease_has_run_out().holds(&item, now),
                     now > fence,
                     "{now} > {fence}"
-                );
-                assert_eq!(
-                    live(&item, &(), now).is_none(),
-                    now <= fence,
-                    "{now} <= {fence}"
                 );
             }
         }

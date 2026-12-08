@@ -6,15 +6,21 @@
 //! not. Both ends are final: a candidate that was rejected comes back as a
 //! new record, not by a row of this table.
 //!
+//! The loom is written once, by state, in [`definition`]; [`CI_TABLE`] is
+//! that definition's table.
+//!
 //! Nothing names a move. Each pass the loop tries every row of [`CI_TABLE`]
 //! from a candidate's state and takes the one whose guard passes. The order
 //! of the rows decides nothing: `admit` is behind the admission gate and
-//! `reject` behind its negation, two guards that cannot both pass.
+//! `reject` is taken otherwise, two guards that cannot both pass.
 
 use std::sync::LazyLock;
 
-use loom_core::{Guard, Stateful, Transition, not};
+use loom_core::{Expr, Stateful, Transition};
 use serde::{Deserialize, Serialize};
+
+use crate::construct::{Loom, LoomParts};
+use crate::define::{Definition, borrowed};
 
 /// A dev-loom candidate offered to CI for admission.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,65 +66,53 @@ impl Candidate {
 }
 
 /// **`LOOM-guard`.** The admission gate: the merge, type, and lint checks
-/// must all be green. Returns `None` to pass and an error message otherwise.
-pub fn ci_gate_guard(candidate: &Candidate, _params: &(), _now: u64) -> Option<String> {
-    if !candidate.merge_ok {
-        return Some("merge check failed".to_string());
-    }
-    if !candidate.type_ok {
-        return Some("type check failed".to_string());
-    }
-    if !candidate.lint_ok {
-        return Some("lint check failed".to_string());
-    }
-    None
+/// are all green. The error names the first check that is not.
+pub fn checks_are_green() -> Expr {
+    Expr::All(vec![
+        Expr::field("merge_ok"),
+        Expr::field("type_ok"),
+        Expr::field("lint_ok"),
+    ])
 }
 
-/// **`LOOM-guard`.** At least one check is not green: the negation of
-/// [`ci_gate_guard`], so the two never both pass.
-pub fn checks_red() -> Guard<Candidate> {
-    not(Box::new(ci_gate_guard))
+/// **`LOOM-construct`.** The ci loom's definition, one line for each row of
+/// its diagram.
+///
+/// A `testing` candidate is admitted when its checks are green and rejected
+/// otherwise. `admitted` and `rejected` have no way out: a candidate that
+/// was rejected comes back as a new record.
+#[rustfmt::skip]
+pub fn definition() -> Definition {
+    Loom::define("ci")
+        .consumes("candidate")
+        .produces("admission").on_entering("admitted")
+        .produces("rejection").on_entering("rejected")
+        .enters_at("queued")
+        .state("queued")
+            .go("testing").named("test").effects(&["write_candidate"])
+        .state("testing")
+            .when(checks_are_green()).go("admitted").named("admit").effects(&["write_candidate"])
+            .otherwise().go("rejected").named("reject").effects(&["write_candidate"])
+        .into()
 }
 
-/// **`LOOM-walk`.** The CI loom's DFA table.
+/// The table [`definition`] yields, held so that [`CI_TABLE`] can borrow its
+/// names. A definition that could not be built would give no rows; a test
+/// builds this one.
+static CI_ROWS: LazyLock<Vec<Transition<Candidate, (), String>>> = LazyLock::new(|| {
+    definition()
+        .parts()
+        .map(|parts: LoomParts<Candidate>| parts.table)
+        .unwrap_or_default()
+});
+
+/// **`LOOM-walk`.** The CI loom's DFA table: the rows of [`definition`], in
+/// the order it writes them, then the catch-all row, so a move named to
+/// `walk()` that no row allows is an error.
 ///
 /// Every row is tried on every pass for a candidate in its `from` state, and
-/// the guards of rows that share a state never both pass: `admit` is behind
-/// the gate and `reject` behind its negation. `admitted` and `rejected` have no way out. The
-/// catch-all row is last, so a move named to `walk()` that no row allows is
-/// an error.
-pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
-    vec![
-        Transition {
-            from: "queued",
-            event: "test",
-            guard: None,
-            to: Some("testing"),
-            effects: &["write_candidate"],
-        },
-        Transition {
-            from: "testing",
-            event: "admit",
-            guard: Some(Box::new(ci_gate_guard)),
-            to: Some("admitted"),
-            effects: &["write_candidate"],
-        },
-        Transition {
-            from: "testing",
-            event: "reject",
-            guard: Some(checks_red()),
-            to: Some("rejected"),
-            effects: &["write_candidate"],
-        },
-        Transition {
-            from: "*",
-            event: "*",
-            guard: None,
-            to: None,
-            effects: &[],
-        },
-    ]
-});
+/// the guards of rows that share a state never both pass.
+pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| borrowed(&CI_ROWS));
 
 /// The CI transition table as a slice.
 pub fn ci_table() -> &'static [Transition<Candidate>] {
@@ -213,9 +207,9 @@ mod tests {
         assert!(matches!(result, WalkResult::Error { .. }));
     }
 
-    fn moved(event: &'static str, new_state: &str) -> Step {
+    fn moved(event: &str, new_state: &str) -> Step {
         Step::Moved {
-            event,
+            event: event.to_string(),
             new_state: new_state.to_string(),
             effects: vec!["write_candidate".to_string()],
         }

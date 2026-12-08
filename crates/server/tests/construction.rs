@@ -58,10 +58,23 @@ fn manifest(name: &str) -> LoomManifest {
 fn parts<R>(table: Vec<Transition<R>>, effects: &[&str]) -> LoomParts<R> {
     LoomParts {
         manifest: manifest("test-loom"),
-        table,
+        // The parts own their rows' names; these rows are written in source.
+        table: table
+            .into_iter()
+            .map(|row| Transition {
+                from: row.from.to_string(),
+                event: row.event.to_string(),
+                guard: row.guard,
+                to: row.to.map(str::to_string),
+                effects: row.effects,
+            })
+            .collect(),
         records: RecordSet::new(),
         upstreams: Vec::new(),
         effects: effects.iter().map(|effect| (*effect).to_string()).collect(),
+        default_entry_state: "queued".to_string(),
+        entry_states: Vec::new(),
+        produces_on_entering: Vec::new(),
     }
 }
 
