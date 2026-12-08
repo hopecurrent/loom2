@@ -13,7 +13,7 @@ use std::fmt;
 
 use loom_core::{LoomManifest, Transition};
 
-use crate::engine::RecordSet;
+use crate::engine::{Defined, RecordSet};
 use crate::failure::FailureKind;
 
 /// The row field that matches every state or every event.
@@ -27,9 +27,8 @@ pub struct LoomParts<R, P = ()> {
     /// The loom's public declaration. It is an input, checked against the
     /// rest; construction does not derive it.
     pub manifest: LoomManifest,
-    /// The transitions the loom allows, in order; first match wins. Each row
-    /// owns its names, so a table may be built as well as written.
-    pub table: Vec<Transition<R, P, String>>,
+    /// The transitions the loom allows, in order; first match wins.
+    pub table: Vec<Transition<R, P>>,
     /// The records the loom starts with.
     pub records: RecordSet<R>,
     /// The address of each upstream the loom polls.
@@ -45,6 +44,16 @@ pub struct LoomParts<R, P = ()> {
     /// The record types the loom produces, each with the state a record
     /// enters to produce it.
     pub produces_on_entering: Vec<Produced>,
+}
+
+impl<R, P> LoomParts<R, P> {
+    /// What a pass reads of these parts.
+    #[must_use]
+    pub fn defined(&self) -> Defined<'_, R, P> {
+        Defined::new(&self.table, &self.default_entry_state)
+            .entering(&self.entry_states)
+            .producing(&self.produces_on_entering)
+    }
 }
 
 /// An entry state that is not the default: where a record arriving from
@@ -76,7 +85,7 @@ pub struct Produced {
 /// a `Loom` that exists has passed every check.
 pub struct Loom<R, P = ()> {
     manifest: LoomManifest,
-    table: Vec<Transition<R, P, String>>,
+    table: Vec<Transition<R, P>>,
     records: RecordSet<R>,
     upstreams: Vec<String>,
     effects: Vec<String>,
@@ -89,16 +98,17 @@ impl<R, P> Loom<R, P> {
     /// Build a loom from its parts, or say every reason it cannot be built.
     ///
     /// **`LOOM-construct`.** Every fault is reported, not only the first:
-    /// table faults in row order, then the manifest's name and endpoint, then
+    /// table faults in row order, then each entry state the table does not
+    /// know, the default first, then the manifest's name and endpoint, then
     /// the upstreams in the order given. Construction does no IO: no clock, no
     /// socket, no fetch. An upstream's own manifest is not read here.
     ///
     /// The loom keeps each upstream without its trailing slash.
     ///
-    /// The entry states and what is produced on entering a state are kept as
-    /// given: a definition's own faults there are reported by
-    /// [`Definition::parts`](crate::define::Definition::parts), before there
-    /// are parts to hand over.
+    /// **`LOOM-entry`.** An entry state must be a state the table has a row
+    /// from, or a state some row leads to: a record placed anywhere else is
+    /// in a state the loom does not have. What is produced on entering a
+    /// state is kept as given.
     ///
     /// # Errors
     ///
@@ -116,6 +126,7 @@ impl<R, P> Loom<R, P> {
         } = parts;
 
         let mut errors = check_table(&table, &effects);
+        check_entry_states(&table, &default_entry_state, &entry_states, &mut errors);
         check_manifest(&manifest, &mut errors);
         let upstreams = check_upstreams(&upstreams, &manifest, &mut errors);
         if !errors.is_empty() {
@@ -142,7 +153,7 @@ impl<R, P> Loom<R, P> {
 
     /// The transitions the loom allows, in order.
     #[must_use]
-    pub fn table(&self) -> &[Transition<R, P, String>] {
+    pub fn table(&self) -> &[Transition<R, P>] {
         &self.table
     }
 
@@ -182,14 +193,19 @@ impl<R, P> Loom<R, P> {
     pub fn produces_on_entering(&self) -> &[Produced] {
         &self.produces_on_entering
     }
+
+    /// What a pass reads of this loom.
+    #[must_use]
+    pub fn defined(&self) -> Defined<'_, R, P> {
+        Defined::new(&self.table, &self.default_entry_state)
+            .entering(&self.entry_states)
+            .producing(&self.produces_on_entering)
+    }
 }
 
 /// Every fault in `table`, in row order; within a row: empty fields, a dead
 /// row, then undeclared effects in declaration order.
-fn check_table<R, P>(
-    table: &[Transition<R, P, String>],
-    effects: &[String],
-) -> Vec<ConstructionError> {
+fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<ConstructionError> {
     let mut errors = Vec::new();
 
     if table.is_empty() {
@@ -212,11 +228,11 @@ fn check_table<R, P>(
             errors.push(ConstructionError::DeadRow { row, first });
         }
 
-        for effect in transition.effects {
-            if !effects.iter().any(|declared| declared == effect) {
+        for effect in &transition.effects {
+            if !effects.contains(effect) {
                 errors.push(ConstructionError::UnknownEffect {
                     row,
-                    effect: (*effect).to_string(),
+                    effect: effect.clone(),
                 });
             }
         }
@@ -225,9 +241,37 @@ fn check_table<R, P>(
     errors
 }
 
+/// Add to `errors` each entry state that is neither the `from` nor the `to`
+/// of a row of `table`, the default first, then the others as given. A table
+/// with no rows has no states at all, which is one fault and is said once.
+fn check_entry_states<R, P>(
+    table: &[Transition<R, P>],
+    default_entry_state: &str,
+    entry_states: &[EntryState],
+    errors: &mut Vec<ConstructionError>,
+) {
+    if table.is_empty() {
+        return;
+    }
+    let known = |state: &str| {
+        table
+            .iter()
+            .any(|row| row.from == state || row.to.as_deref() == Some(state))
+    };
+    let entries = std::iter::once(default_entry_state)
+        .chain(entry_states.iter().map(|entry| entry.state.as_str()));
+    for state in entries {
+        if !known(state) {
+            errors.push(ConstructionError::UnknownEntryState {
+                state: state.to_string(),
+            });
+        }
+    }
+}
+
 /// The earliest row that always wins over row `row`, if there is one: the same
 /// `from` and `event`, neither `"*"`, and no guard on either row.
-fn winning_row<R, P>(table: &[Transition<R, P, String>], row: usize) -> Option<usize> {
+fn winning_row<R, P>(table: &[Transition<R, P>], row: usize) -> Option<usize> {
     let dead = table.get(row)?;
     if dead.guard.is_some() || dead.from == ANY || dead.event == ANY {
         return None;
@@ -382,20 +426,17 @@ pub enum ConstructionError {
     /// The definition names no default entry state, so an arriving record
     /// has nowhere to be placed.
     NoDefaultEntryState,
-    /// A state has more than one way out with no condition. Each is always
-    /// open, so the table is ambiguous for every record in that state.
-    TwoUnconditioned {
-        /// The state the ways out leave.
+    /// A way out is written after a way out of the same state that has no
+    /// condition. The ways out of a state are a ladder and the unconditioned
+    /// one is always open, so this one can never be taken (decision 0008).
+    DeadWayOut {
+        /// The state the way out leaves.
         state: String,
+        /// The state the way out goes to.
+        to: String,
     },
-    /// A state has more than one way out written `otherwise`. Each is open
-    /// when no other is, which cannot be said of two.
-    TwoOtherwise {
-        /// The state the ways out leave.
-        state: String,
-    },
-    /// An entry state is one the definition never mentions: no state is
-    /// opened under that name and no way out goes to it.
+    /// An entry state is one the loom does not have: the definition never
+    /// mentions it, or no row of the table leaves it or leads to it.
     UnknownEntryState {
         /// The entry state, as the definition gives it.
         state: String,
@@ -438,17 +479,13 @@ impl fmt::Display for ConstructionError {
                 "upstream {upstream:?} is registered but the manifest consumes nothing"
             ),
             Self::NoDefaultEntryState => write!(f, "the definition has no default entry state"),
-            Self::TwoUnconditioned { state } => write!(
+            Self::DeadWayOut { state, to } => write!(
                 f,
-                "state {state:?} has more than one way out with no condition"
+                "state {state:?}: the way out to {to:?} can never be taken, it is written after a way out with no condition"
             ),
-            Self::TwoOtherwise { state } => {
-                write!(f, "state {state:?} has more than one `otherwise`")
+            Self::UnknownEntryState { state } => {
+                write!(f, "entry state {state:?} is not a state the loom has")
             }
-            Self::UnknownEntryState { state } => write!(
-                f,
-                "entry state {state:?} is not a state the definition mentions"
-            ),
         }
     }
 }

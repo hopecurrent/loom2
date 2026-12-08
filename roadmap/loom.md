@@ -221,7 +221,7 @@ engine. Item 14.8 has the test that proves it.
 | 14.3 | the spec: the loop tries edges and calls no `decide()`; `LOOM-entry`; a weave may have a cycle; the pin moves | XS | done | — |
 | [14.4](../design/work/14.4-loop-tries-edges.md) | guards are handed the time; the trigger is removed; `run_once` takes the one transition whose guard passes; two open is an error, and row order decides nothing. `decide` is deleted and both tables reshaped | S | done | — |
 | [14.10](../design/work/14.10-effect-is-handed-the-record.md) | an effect is handed the record, the state it is entering and the time, so the lease is stamped on `claim` and an envelope is written inside the pass | S | done | 14.4 |
-| [14.12](../design/work/14.12-ladder.md) | the ways out of a state are a ladder: first open wins, `Ambiguous` goes, a way out after an unconditioned one is refused at build ([decision 0008](../design/decisions/0008-ways-out-of-a-state-are-a-ladder.md)) | S | — | 12.8 |
+| [14.12](../design/work/14.12-ladder.md) | the ways out of a state are a ladder: first open wins, `Ambiguous` goes, a way out after an unconditioned one is refused at build ([decision 0008](../design/decisions/0008-ways-out-of-a-state-are-a-ladder.md)) | S | done | 12.8 |
 | [14.11](../design/work/14.11-overlap-advice.md) | explore: advice at build time when two conditions in one state can both hold | S | — | 14.12 |
 | [14.5](../design/work/14.5-loom-builder.md) | the builder: a definition is written by state, each way out `when`, `unless` or `otherwise` ([decision 0007](../design/decisions/0007-order-does-not-decide.md)), and yields the parts `Loom::new` validates. Manifest derived | S | done | 14.4 |
 | [14.6](../design/work/14.6-guard-expressions.md) | guards and conditions are expression trees over blocks the engine ships (field, literal, now, compare, subset, prefix, `all`/`any`/`not`). `finish_guard` rewritten | S | done | 14.2 |
@@ -242,11 +242,11 @@ naming a commit, first from one machine (15.9), then with that machine off
 |---|---|---|---|---|
 | 15.1 | **decided:** what does the work is another loom. [Decision 0004](../design/decisions/0004-what-does-the-work-is-another-loom.md). Settles 13.4 | L | done | — |
 | 15.2 | **decided:** a weave may have a cycle. [Decision 0005](../design/decisions/0005-a-weave-may-have-a-cycle.md) | L | done | — |
-| [15.3](../design/work/15.3-entry-states.md) | an arriving record is placed in its entry state, chosen by upstream and type, and replaces the record held under the same identity | S | — | 14.4 |
+| [15.3](../design/work/15.3-entry-states.md) | an arriving record is placed in its entry state, chosen by upstream and type, and replaces the record held under the same identity | S | done | 14.4 |
 | [15.4](../design/work/15.4-several-upstreams.md) | one cursor per upstream; identity is id plus `producedBy`; one upstream failing does not stop the rest | S | — | 15.3 |
 | [15.5](../design/work/15.5-private-upstreams.md) | a type may be private: absent from the manifest and from the public surface | XS | — | 15.4, 14.5 |
 | [15.6](../design/work/15.6-running-times-out.md) | `running --timeout--> lost`: a worker that dies mid-run no longer strands its work item | XXS | done | 14.2 |
-| [15.7](../design/work/15.7-produce-on-entering-a-state.md) | `produces(type).on_entering(state)`; the dev loom produces a `lease` on entering `leased`. `WorkItem` gains repository, base, brief path | XS | — | 12.6, 14.5 |
+| [15.7](../design/work/15.7-produce-on-entering-a-state.md) | `produces(type).on_entering(state)`; the dev loom produces a `lease` on entering `leased`. `WorkItem` gains repository, base, brief path | XS | done | 12.6, 14.5 |
 | [15.8](../design/work/15.8-code-loom-definition.md) | the code loom: entry states `returned` for the runner, `admitted` and `rejected` for the ci loom | XS | — | 15.3, 15.7 |
 | [15.9](../design/work/15.9-local-runner.md) | the first runner is the queue on one machine: it polls for a `lease` and posts a `work-result` | S | — | 15.8 |
 | [15.10](../design/work/15.10-runner-loom-definition.md) | the runner as a private loom: consumes `lease`, produces `work-result`; effects named, not implemented | XS | — | 14.5, 15.5 |

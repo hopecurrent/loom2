@@ -12,16 +12,16 @@ use crate::types::{Stateful, Step, Transition, WalkResult};
 /// `None` passes, `Some(reason)` errors. The guard is handed `now`; `walk()`
 /// reads no clock of its own. A row with no target state errors.
 /// If no row matches, the result is an error with a descriptive reason.
-pub fn walk<R: Stateful, P, S: AsRef<str>>(
-    table: &[Transition<R, P, S>],
+pub fn walk<R: Stateful, P>(
+    table: &[Transition<R, P>],
     record: &R,
     event: &str,
     params: &P,
     now: u64,
 ) -> WalkResult {
     for row in table {
-        let from_matches = row.from.as_ref() == "*" || row.from.as_ref() == record.state();
-        let event_matches = row.event.as_ref() == "*" || row.event.as_ref() == event;
+        let from_matches = row.from == "*" || row.from == record.state();
+        let event_matches = row.event == "*" || row.event == event;
 
         if !from_matches || !event_matches {
             continue;
@@ -35,8 +35,8 @@ pub fn walk<R: Stateful, P, S: AsRef<str>>(
 
         return match &row.to {
             Some(new_state) => WalkResult::Allowed {
-                new_state: new_state.as_ref().to_string(),
-                effects: row.effects.iter().map(|e| e.to_string()).collect(),
+                new_state: new_state.clone(),
+                effects: row.effects.clone(),
             },
             None => WalkResult::Error {
                 reason: format!(
@@ -60,56 +60,44 @@ pub fn walk<R: Stateful, P, S: AsRef<str>>(
 /// **`LOOM-loop`.** What a loop pass does with one record at the time `now`,
 /// in Unix milliseconds.
 ///
-/// Every row whose `from` is exactly the record's state is tried; a row with
-/// no guard passes. The position of a row in the table decides nothing:
+/// The rows whose `from` is exactly the record's state are a ladder: they
+/// are tried in the order the table writes them, and the first that is open
+/// is taken. A row with no guard is open.
 ///
-/// - exactly one row passes: [`Step::Moved`], carrying that row's `event`,
-///   target state and effects;
-/// - no row passes: [`Step::Stays`]. A guard that errors is not an error
-///   here; the record waits where it is;
-/// - more than one row passes: [`Step::Ambiguous`]. The table does not say
-///   which to take, so none is taken.
+/// - a row is open: [`Step::Moved`], carrying the first such row's `event`,
+///   target state and effects. Two rows open for one record is not an error;
+///   the one written first is taken;
+/// - no row is open: [`Step::Stays`]. A guard that errors is not an error
+///   here; the record waits where it is.
+///
+/// Only the order of the rows out of one state matters: where the rows of
+/// one state stand among the rows of another decides nothing.
 ///
 /// The catch-all (`from: "*"`) and any row with no target state are never
 /// tried: they answer a named event in `walk()`, and `step()` is given none.
 /// At most one transition is returned, so a pass that calls this once for
 /// each record always ends.
-pub fn step<R: Stateful, P, S: AsRef<str>>(
-    table: &[Transition<R, P, S>],
-    record: &R,
-    params: &P,
-    now: u64,
-) -> Step {
-    let mut open = table.iter().filter(|row| {
-        row.to.is_some()
-            && row.from.as_ref() == record.state()
-            && row
-                .guard
-                .as_ref()
-                .is_none_or(|guard| guard(record, params, now).is_none())
-    });
-
-    let Some(first) = open.next() else {
-        return Step::Stays;
-    };
-    let rest: Vec<String> = open.map(|row| row.event.as_ref().to_string()).collect();
-
-    match (&first.to, rest.is_empty()) {
-        (Some(new_state), true) => Step::Moved {
-            event: first.event.as_ref().to_string(),
-            new_state: new_state.as_ref().to_string(),
-            effects: first.effects.iter().map(|e| e.to_string()).collect(),
-        },
-        _ => {
-            let mut events = rest;
-            events.push(first.event.as_ref().to_string());
-            events.sort_unstable();
-            Step::Ambiguous {
-                state: record.state().to_string(),
-                events,
-            }
+pub fn step<R: Stateful, P>(table: &[Transition<R, P>], record: &R, params: &P, now: u64) -> Step {
+    for row in table {
+        let Some(new_state) = &row.to else {
+            continue;
+        };
+        if row.from != record.state() {
+            continue;
+        }
+        let open = row
+            .guard
+            .as_ref()
+            .is_none_or(|guard| guard(record, params, now).is_none());
+        if open {
+            return Step::Moved {
+                event: row.event.clone(),
+                new_state: new_state.clone(),
+                effects: row.effects.clone(),
+            };
         }
     }
+    Step::Stays
 }
 
 #[cfg(test)]
@@ -162,18 +150,18 @@ mod tests {
     fn looms_walk_first_match_wins() {
         let table: &[Transition<TestRecord>] = &[
             Transition {
-                from: "queued",
-                event: "claim",
+                from: "queued".to_string(),
+                event: "claim".to_string(),
                 guard: None,
-                to: Some("leased"),
-                effects: &[],
+                to: Some("leased".to_string()),
+                effects: Vec::new(),
             },
             Transition {
-                from: "queued",
-                event: "claim",
+                from: "queued".to_string(),
+                event: "claim".to_string(),
                 guard: Some(error()),
-                to: Some("lost"),
-                effects: &[],
+                to: Some("lost".to_string()),
+                effects: Vec::new(),
             },
         ];
 
@@ -198,18 +186,18 @@ mod tests {
     fn looms_walk_catch_all_errors_when_no_concrete_match() {
         let table: &[Transition<TestRecord>] = &[
             Transition {
-                from: "queued",
-                event: "claim",
+                from: "queued".to_string(),
+                event: "claim".to_string(),
                 guard: None,
-                to: Some("leased"),
-                effects: &[],
+                to: Some("leased".to_string()),
+                effects: Vec::new(),
             },
             Transition {
-                from: "*",
-                event: "*",
+                from: "*".to_string(),
+                event: "*".to_string(),
                 guard: None,
                 to: None, // catch-all error
-                effects: &[],
+                effects: Vec::new(),
             },
         ];
 
@@ -226,11 +214,11 @@ mod tests {
     #[test]
     fn looms_walk_no_row_matches_error() {
         let table: &[Transition<TestRecord>] = &[Transition {
-            from: "queued",
-            event: "claim",
+            from: "queued".to_string(),
+            event: "claim".to_string(),
             guard: None,
-            to: Some("leased"),
-            effects: &[],
+            to: Some("leased".to_string()),
+            effects: Vec::new(),
         }];
 
         let record = TestRecord {
@@ -251,11 +239,11 @@ mod tests {
     #[test]
     fn looms_guard_passes_when_none() {
         let table: &[Transition<TestRecord>] = &[Transition {
-            from: "queued",
-            event: "admit",
+            from: "queued".to_string(),
+            event: "admit".to_string(),
             guard: Some(pass()),
-            to: Some("admitted"),
-            effects: &[],
+            to: Some("admitted".to_string()),
+            effects: Vec::new(),
         }];
 
         let record = TestRecord {
@@ -277,11 +265,11 @@ mod tests {
     #[test]
     fn looms_guard_errors_on_some() {
         let table: &[Transition<TestRecord>] = &[Transition {
-            from: "queued",
-            event: "admit",
+            from: "queued".to_string(),
+            event: "admit".to_string(),
             guard: Some(error()),
-            to: Some("admitted"),
-            effects: &[],
+            to: Some("admitted".to_string()),
+            effects: Vec::new(),
         }];
 
         let record = TestRecord {
@@ -302,11 +290,11 @@ mod tests {
     #[test]
     fn looms_no_guard_always_passes() {
         let table: &[Transition<TestRecord>] = &[Transition {
-            from: "queued",
-            event: "claim",
+            from: "queued".to_string(),
+            event: "claim".to_string(),
             guard: None,
-            to: Some("leased"),
-            effects: &[],
+            to: Some("leased".to_string()),
+            effects: Vec::new(),
         }];
 
         let record = TestRecord {
@@ -327,11 +315,11 @@ mod tests {
     #[test]
     fn looms_effects_returned_in_declaration_order() {
         let table: &[Transition<TestRecord>] = &[Transition {
-            from: "queued",
-            event: "claim",
+            from: "queued".to_string(),
+            event: "claim".to_string(),
             guard: None,
-            to: Some("leased"),
-            effects: &["stamp_fence", "notify_worker"],
+            to: Some("leased".to_string()),
+            effects: vec!["stamp_fence".to_string(), "notify_worker".to_string()],
         }];
 
         let record = TestRecord {
@@ -357,11 +345,11 @@ mod tests {
     #[test]
     fn wildcard_from_matches_any_state() {
         let table: &[Transition<TestRecord>] = &[Transition {
-            from: "*",
-            event: "timeout",
+            from: "*".to_string(),
+            event: "timeout".to_string(),
             guard: None,
-            to: Some("lost"),
-            effects: &[],
+            to: Some("lost".to_string()),
+            effects: Vec::new(),
         }];
 
         let record = TestRecord {
@@ -383,11 +371,11 @@ mod tests {
     #[test]
     fn wildcard_event_matches_any_event() {
         let table: &[Transition<TestRecord>] = &[Transition {
-            from: "queued",
-            event: "*",
+            from: "queued".to_string(),
+            event: "*".to_string(),
             guard: None,
-            to: Some("processing"),
-            effects: &[],
+            to: Some("processing".to_string()),
+            effects: Vec::new(),
         }];
 
         let record = TestRecord {

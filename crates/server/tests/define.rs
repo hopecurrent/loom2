@@ -1,9 +1,10 @@
-//! A loom written by state, as its diagram is drawn (decision 0007).
+//! A loom written by state, as its diagram is drawn (decisions 0007, 0008).
 //!
 //! **`LOOM-construct`.** A definition that cannot be a loom is not built, and
-//! every reason is reported. **`LOOM-loop`.** The order a definition is
-//! written in decides nothing. **`LOOM-guard`.** `when`, `unless` and
-//! `otherwise` are plain expressions by the time a table holds them.
+//! every reason is reported. **`LOOM-loop`.** The ways out of one state are a
+//! ladder; the order the states are written in decides nothing.
+//! **`LOOM-guard`.** `when` and `unless` are plain expressions by the time a
+//! table holds them, and `otherwise` is a way out with no condition.
 
 use std::error::Error;
 
@@ -69,11 +70,7 @@ fn faults(definition: impl Into<Definition>) -> Result<Vec<ConstructionError>, &
 }
 
 /// Whether the row named `event` is open for `record`.
-fn open(
-    table: &[Transition<Ticket, (), String>],
-    event: &str,
-    record: &Ticket,
-) -> Result<bool, String> {
+fn open(table: &[Transition<Ticket>], event: &str, record: &Ticket) -> Result<bool, String> {
     let row = table
         .iter()
         .find(|row| row.event == event)
@@ -84,74 +81,38 @@ fn open(
         .is_none_or(|guard| guard(record, &(), 0).is_none()))
 }
 
-/// The dev table as it was written by hand before the definition replaced
-/// it: one literal row for each transition, the lease pair behind a guard
-/// and its negation, then the catch-all row.
+/// A row from `from` to `to`, named as an unnamed way out is.
+fn way(from: &str, guard: Option<Expr>, to: &str, effects: &[&str]) -> Transition<WorkItem> {
+    Transition {
+        from: from.to_string(),
+        event: format!("{from}->{to}"),
+        guard: guard.map(Expr::into_guard),
+        to: Some(to.to_string()),
+        effects: effects.iter().map(|effect| (*effect).to_string()).collect(),
+    }
+}
+
+/// The dev table written out by hand, row by row: each way out named
+/// `from->to`, `leased->running` the rung under `leased->lost` with no guard
+/// of its own, the one effect on the way out of `queued`, then the catch-all
+/// row.
 fn dev_table_by_hand() -> Vec<Transition<WorkItem>> {
     let expired = || Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"));
     vec![
+        way("queued", None, "leased", &["stamp_lease"]),
+        way("leased", Some(expired()), "lost", &[]),
+        way("leased", None, "running", &[]),
+        way("running", Some(expired()), "lost", &[]),
+        way("lost", None, "queued", &[]),
+        way("returned", Some(finish_expr()), "candidate", &[]),
+        way("admitted", None, "done", &[]),
+        way("rejected", None, "queued", &[]),
         Transition {
-            from: "queued",
-            event: "claim",
-            guard: None,
-            to: Some("leased"),
-            effects: &["stamp_lease", "write_item"],
-        },
-        Transition {
-            from: "leased",
-            event: "timeout",
-            guard: Some(expired().into_guard()),
-            to: Some("lost"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "leased",
-            event: "start",
-            guard: Some(Expr::negate(expired()).into_guard()),
-            to: Some("running"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "running",
-            event: "timeout",
-            guard: Some(expired().into_guard()),
-            to: Some("lost"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "lost",
-            event: "reclaim",
-            guard: None,
-            to: Some("queued"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "returned",
-            event: "finish",
-            guard: Some(finish_expr().into_guard()),
-            to: Some("candidate"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "admitted",
-            event: "accept",
-            guard: None,
-            to: Some("done"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "rejected",
-            event: "reject",
-            guard: None,
-            to: Some("queued"),
-            effects: &["write_item"],
-        },
-        Transition {
-            from: "*",
-            event: "*",
+            from: "*".to_string(),
+            event: "*".to_string(),
             guard: None,
             to: None,
-            effects: &[],
+            effects: Vec::new(),
         },
     ]
 }
@@ -192,20 +153,20 @@ fn dev_items() -> Vec<WorkItem> {
 /// Times before the lease runs out, as it does, and after.
 const TIMES: [u64; 4] = [0, 1_000, 1_001, u64::MAX];
 
-/// The names of a row, whatever holds them.
-fn names<S: AsRef<str>>(row: &Transition<WorkItem, (), S>) -> (&str, &str, Option<&str>, &[&str]) {
+/// The names of a row.
+fn names(row: &Transition<WorkItem>) -> (&str, &str, Option<&str>, &[String]) {
     (
-        row.from.as_ref(),
-        row.event.as_ref(),
-        row.to.as_ref().map(AsRef::as_ref),
-        row.effects,
+        row.from.as_str(),
+        row.event.as_str(),
+        row.to.as_deref(),
+        row.effects.as_slice(),
     )
 }
 
-/// **`LOOM-construct`.** The dev definition yields the table it replaces,
-/// row for row: the same states, the same event names, the same effects, in
-/// the same order, the catch-all row last. A row has a guard exactly where
-/// the hand-written row had one.
+/// **`LOOM-construct`.** The dev definition yields the table written out by
+/// hand, row for row: the same states, each way out named `from->to`, the
+/// same effects, in the same order, the catch-all row last. A row has a
+/// guard exactly where the hand-written row has one.
 #[test]
 fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
@@ -245,8 +206,8 @@ fn looms_loop_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
             );
             for row in &by_hand {
                 assert_eq!(
-                    walk(&DEV_TABLE, &item, row.event, &(), now),
-                    walk(&by_hand, &item, row.event, &(), now),
+                    walk(&DEV_TABLE, &item, &row.event, &(), now),
+                    walk(&by_hand, &item, &row.event, &(), now),
                     "{item:?} on {} at {now}",
                     row.event
                 );
@@ -260,74 +221,43 @@ fn looms_loop_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
     Ok(())
 }
 
-/// One way out of the dev loom, written onto a definition.
-type Way = fn(Definition) -> Definition;
+/// One state of the dev loom, written onto a definition with its ways out.
+type WrittenState = fn(Definition) -> Definition;
 
-/// Every way out of the dev loom, each reopening its state, so they can be
-/// written in any order.
-fn dev_ways() -> Vec<Way> {
-    const WRITE: &[&str] = &["write_item"];
+/// Every state of the dev loom that has a way out, each with its ways out
+/// in the order the dev definition writes them, so the states can be written
+/// in any order.
+fn dev_states() -> Vec<WrittenState> {
     vec![
         |d| {
             d.state("queued")
                 .go("leased")
-                .named("claim")
-                .effects(&["stamp_lease", "write_item"])
+                .effects(["stamp_lease"])
                 .into()
         },
         |d| {
             d.state("leased")
                 .when(lease_has_run_out())
                 .go("lost")
-                .named("timeout")
-                .effects(WRITE)
-                .into()
-        },
-        |d| {
-            d.state("leased")
                 .otherwise()
                 .go("running")
-                .named("start")
-                .effects(WRITE)
                 .into()
         },
         |d| {
             d.state("running")
                 .when(lease_has_run_out())
                 .go("lost")
-                .named("timeout")
-                .effects(WRITE)
                 .into()
         },
-        |d| {
-            d.state("lost")
-                .go("queued")
-                .named("reclaim")
-                .effects(WRITE)
-                .into()
-        },
+        |d| d.state("lost").go("queued").into(),
         |d| {
             d.state("returned")
                 .when(finish_expr())
                 .go("candidate")
-                .named("finish")
-                .effects(WRITE)
                 .into()
         },
-        |d| {
-            d.state("admitted")
-                .go("done")
-                .named("accept")
-                .effects(WRITE)
-                .into()
-        },
-        |d| {
-            d.state("rejected")
-                .go("queued")
-                .named("reject")
-                .effects(WRITE)
-                .into()
-        },
+        |d| d.state("admitted").go("done").into(),
+        |d| d.state("rejected").go("queued").into(),
     ]
 }
 
@@ -345,25 +275,25 @@ fn shuffled<T>(mut items: Vec<T>, seed: u64) -> Vec<T> {
     items
 }
 
-/// **`LOOM-loop`.** The order of rows MUST NOT decide. The dev loom's ways
-/// out written in two hundred orders, states and the ways out of one state
-/// alike, give looms that all do what the dev table does, for every state
-/// and time.
+/// **`LOOM-loop`.** The order in which states are written MUST NOT matter.
+/// The dev loom's states written in two hundred orders, each with its ways
+/// out in the order the definition gives them, make looms that all do what
+/// the dev table does, for every state and time.
 #[test]
-fn looms_loop_shuffled_definition_behaves_the_same() -> TestResult {
+fn looms_loop_states_in_any_order_behave_the_same() -> TestResult {
     let items = dev_items();
     let mut orders = Vec::new();
 
     for seed in 0..200 {
-        let ways = shuffled(dev_ways(), seed);
-        let order: Vec<usize> = shuffled((0..ways.len()).collect(), seed);
+        let states = shuffled(dev_states(), seed);
+        let order: Vec<usize> = shuffled((0..states.len()).collect(), seed);
         if !orders.contains(&order) {
             orders.push(order);
         }
 
-        let definition = ways
+        let definition = states
             .into_iter()
-            .fold(Loom::define("dev").enters_at("queued"), |d, way| way(d));
+            .fold(Loom::define("dev").enters_at("queued"), |d, state| state(d));
         let table = parts::<WorkItem>(definition)?.table;
 
         for item in &items {
@@ -381,71 +311,101 @@ fn looms_loop_shuffled_definition_behaves_the_same() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-guard`.** `otherwise` is open exactly when no sibling is, beside
-/// a `when` and an `unless`, wherever among them it is written; `unless` is
-/// open exactly when its condition does not hold.
-#[test]
-fn looms_guard_otherwise_is_open_exactly_when_no_sibling_is() -> TestResult {
-    let first = Loom::define("pair")
-        .enters_at("s")
-        .state("s")
-        .otherwise()
-        .go("z")
-        .named("otherwise")
-        .when(Expr::field("a"))
-        .go("x")
-        .named("when")
-        .unless(Expr::field("b"))
-        .go("y")
-        .named("unless");
-    let last = Loom::define("pair")
-        .enters_at("s")
-        .state("s")
-        .when(Expr::field("a"))
-        .go("x")
-        .named("when")
-        .unless(Expr::field("b"))
-        .go("y")
-        .named("unless")
-        .otherwise()
-        .go("z")
-        .named("otherwise");
-    let mut taken = 0;
+/// What a pass does with a ticket in `s` whose `a` and `b` both hold.
+fn taken(definition: impl Into<Definition>) -> Result<Step, String> {
+    let table = parts::<Ticket>(definition)?.table;
+    Ok(step(&table, &ticket("s", true, true), &(), 0))
+}
 
-    for definition in [first, last] {
-        let table = parts::<Ticket>(definition)?.table;
-        for (a, b) in [(false, false), (false, true), (true, false), (true, true)] {
-            let record = ticket("s", a, b);
-            let when = open(&table, "when", &record)?;
-            let unless = open(&table, "unless", &record)?;
-            let otherwise = open(&table, "otherwise", &record)?;
-
-            assert_eq!(when, a, "when at {a} {b}");
-            assert_eq!(unless, !b, "unless at {a} {b}");
-            assert_eq!(otherwise, !(when || unless), "otherwise at {a} {b}");
-
-            if otherwise {
-                taken += 1;
-                assert_eq!(
-                    step(&table, &record, &(), 0),
-                    Step::Moved {
-                        event: "otherwise".to_string(),
-                        new_state: "z".to_string(),
-                        effects: Vec::new(),
-                    }
-                );
-            }
-        }
+fn moved(event: &str, new_state: &str) -> Step {
+    Step::Moved {
+        event: event.to_string(),
+        new_state: new_state.to_string(),
+        effects: Vec::new(),
     }
-    assert_eq!(taken, 2);
+}
+
+/// **`LOOM-loop`.** A pass MUST NOT fail because two guards pass for the
+/// same record: of two open ways out of one state the first written is
+/// taken, and the definition is built without complaint.
+#[test]
+fn looms_loop_two_open_ways_out_take_the_first_written() -> TestResult {
+    let overlapping = Loom::define("pair")
+        .enters_at("s")
+        .state("s")
+        .when(Expr::field("a"))
+        .go("x")
+        .when(Expr::field("b"))
+        .go("y");
+
+    assert_eq!(taken(overlapping)?, moved("s->x", "x"));
     Ok(())
 }
 
-/// **`LOOM-guard`.** An `otherwise` with no sibling is always open; beside a
-/// way out with no condition it never is. A sibling that cannot be evaluated
-/// is not shut, so `otherwise` does not open on it.
+/// **`LOOM-loop`.** Only the order of the transitions out of one state
+/// matters: the same two overlapping ways out, swapped, take the other.
 #[test]
-fn looms_guard_otherwise_alone_and_beside_an_unconditioned_way_out() -> TestResult {
+fn looms_loop_swapping_two_overlapping_ways_out_takes_the_other() -> TestResult {
+    let swapped = Loom::define("pair")
+        .enters_at("s")
+        .state("s")
+        .when(Expr::field("b"))
+        .go("y")
+        .when(Expr::field("a"))
+        .go("x");
+
+    assert_eq!(taken(swapped)?, moved("s->y", "y"));
+    Ok(())
+}
+
+/// **`LOOM-guard`.** `otherwise` is the last rung: a way out with no guard,
+/// taken exactly when no way out written before it is open. `unless` is open
+/// exactly when its condition does not hold.
+#[test]
+fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
+    let table = parts::<Ticket>(
+        Loom::define("ladder")
+            .enters_at("s")
+            .state("s")
+            .when(Expr::field("a"))
+            .go("x")
+            .named("when")
+            .unless(Expr::field("b"))
+            .go("y")
+            .named("unless")
+            .otherwise()
+            .go("z")
+            .named("otherwise"),
+    )?
+    .table;
+
+    assert!(
+        table
+            .iter()
+            .any(|row| row.event == "otherwise" && row.guard.is_none())
+    );
+    for (a, b) in [(false, false), (false, true), (true, false), (true, true)] {
+        let record = ticket("s", a, b);
+
+        assert_eq!(open(&table, "when", &record)?, a, "when at {a} {b}");
+        assert_eq!(open(&table, "unless", &record)?, !b, "unless at {a} {b}");
+        assert!(open(&table, "otherwise", &record)?);
+
+        let expected = match (a, b) {
+            (true, _) => moved("when", "x"),
+            (false, false) => moved("unless", "y"),
+            (false, true) => moved("otherwise", "z"),
+        };
+        assert_eq!(step(&table, &record, &(), 0), expected, "at {a} {b}");
+    }
+    Ok(())
+}
+
+/// **`LOOM-guard`.** An `otherwise` with no way out before it is always
+/// taken. A way out whose condition cannot be evaluated is not open, so the
+/// ladder goes on to the `otherwise` under it.
+#[test]
+fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult {
     let table = parts::<Ticket>(
         Loom::define("edges")
             .enters_at("alone")
@@ -453,32 +413,25 @@ fn looms_guard_otherwise_alone_and_beside_an_unconditioned_way_out() -> TestResu
             .otherwise()
             .go("x")
             .named("alone")
-            .state("beside")
-            .go("x")
-            .named("always")
-            .otherwise()
-            .go("y")
-            .named("never")
             .state("unreadable")
             .when(Expr::field("missing"))
             .go("x")
+            .named("unsure")
             .otherwise()
             .go("y")
-            .named("unsure"),
+            .named("else"),
     )?
     .table;
 
     for (a, b) in [(false, false), (true, true)] {
-        let record = ticket("any", a, b);
-        assert!(open(&table, "alone", &record)?);
-        assert!(open(&table, "always", &record)?);
-        assert!(!open(&table, "never", &record)?);
-        assert!(!open(&table, "unsure", &record)?);
+        assert_eq!(
+            step(&table, &ticket("alone", a, b), &(), 0),
+            moved("alone", "x")
+        );
+        let unreadable = ticket("unreadable", a, b);
+        assert!(!open(&table, "unsure", &unreadable)?);
+        assert_eq!(step(&table, &unreadable, &(), 0), moved("else", "y"));
     }
-    assert_eq!(
-        step(&table, &ticket("unreadable", true, true), &(), 0),
-        Step::Stays
-    );
     Ok(())
 }
 
@@ -492,7 +445,7 @@ fn looms_construct_definition_rows_are_named_and_end_in_the_catch_all() -> TestR
             .enters_at("queued")
             .state("queued")
             .go("leased")
-            .effects(&["stamp", "notify"])
+            .effects(["stamp", "notify"])
             .state("leased")
             .when(Expr::field("a"))
             .go("lost"),
@@ -507,11 +460,11 @@ fn looms_construct_definition_rows_are_named_and_end_in_the_catch_all() -> TestR
                 row.event.as_str(),
                 row.guard.is_some(),
                 row.to.as_deref(),
-                row.effects,
+                row.effects.clone(),
             )
         })
         .collect();
-    let none: &[&str] = &[];
+    let none: Vec<String> = Vec::new();
     assert_eq!(
         rows,
         vec![
@@ -520,9 +473,9 @@ fn looms_construct_definition_rows_are_named_and_end_in_the_catch_all() -> TestR
                 "queued->leased",
                 false,
                 Some("leased"),
-                &["stamp", "notify"][..]
+                vec!["stamp".to_string(), "notify".to_string()]
             ),
-            ("leased", "leased->lost", true, Some("lost"), none),
+            ("leased", "leased->lost", true, Some("lost"), none.clone()),
             ("*", "*", false, None, none),
         ]
     );
@@ -542,16 +495,32 @@ fn looms_construct_no_default_entry_state_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** Two ways out of one state with no condition are
-/// refused, naming the state, even when the state is opened twice. One
-/// unconditioned way out beside conditioned ones is not a fault construction
-/// can see.
+/// A way out of `state` to `to` that can never be taken.
+fn dead(state: &str, to: &str) -> ConstructionError {
+    ConstructionError::DeadWayOut {
+        state: state.to_string(),
+        to: to.to_string(),
+    }
+}
+
+/// **`LOOM-construct`.** A way out written after an unconditioned one of its
+/// state can never be taken, and is refused when the definition is built,
+/// naming the state and where the dead way out goes: with a condition or
+/// without, and even when the state is opened twice. An unconditioned way
+/// out written last, under conditioned ones, is the ladder's last rung and
+/// no fault.
 #[test]
-fn looms_construct_two_unconditioned_ways_out_are_refused() -> TestResult {
+fn looms_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResult {
     let together = Loom::define("torn")
         .enters_at("queued")
         .state("queued")
         .go("leased")
+        .go("lost");
+    let conditioned = Loom::define("torn")
+        .enters_at("queued")
+        .state("queued")
+        .go("leased")
+        .when(Expr::field("a"))
         .go("lost");
     let apart = Loom::define("torn")
         .enters_at("queued")
@@ -563,20 +532,27 @@ fn looms_construct_two_unconditioned_ways_out_are_refused() -> TestResult {
         .go("running")
         .state("queued")
         .go("lost");
-    let expected = vec![ConstructionError::TwoUnconditioned {
-        state: "queued".to_string(),
-    }];
+    let expected = vec![dead("queued", "lost")];
 
     assert_eq!(faults(together)?, expected);
+    assert_eq!(faults(conditioned)?, expected);
     assert_eq!(faults(apart)?, expected);
     Ok(())
 }
 
-/// **`LOOM-construct`.** Two `otherwise` out of one state are refused,
-/// naming the state.
+/// **`LOOM-construct`.** `otherwise` must be the last way out of its state:
+/// whatever is written after it there is refused, another `otherwise`
+/// included.
 #[test]
-fn looms_construct_two_otherwise_are_refused() -> TestResult {
-    let definition = Loom::define("torn")
+fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
+    let first = Loom::define("torn")
+        .enters_at("leased")
+        .state("leased")
+        .otherwise()
+        .go("running")
+        .when(Expr::field("a"))
+        .go("lost");
+    let twice = Loom::define("torn")
         .enters_at("leased")
         .state("leased")
         .when(Expr::field("a"))
@@ -586,12 +562,8 @@ fn looms_construct_two_otherwise_are_refused() -> TestResult {
         .otherwise()
         .go("queued");
 
-    assert_eq!(
-        faults(definition)?,
-        vec![ConstructionError::TwoOtherwise {
-            state: "leased".to_string(),
-        }]
-    );
+    assert_eq!(faults(first)?, vec![dead("leased", "lost")]);
+    assert_eq!(faults(twice)?, vec![dead("leased", "queued")]);
     Ok(())
 }
 
@@ -636,8 +608,8 @@ fn looms_construct_unknown_entry_state_is_refused() -> TestResult {
 }
 
 /// **`LOOM-construct`.** Every fault is reported, not only the first: the
-/// missing default entry state, then each state's in the order the states
-/// were first written, then the entry states.
+/// missing default entry state, then each dead way out in the order written,
+/// then the entry states.
 #[test]
 fn looms_construct_definition_faults_are_all_reported() -> TestResult {
     let definition = Loom::define("wrong")
@@ -658,15 +630,10 @@ fn looms_construct_definition_faults_are_all_reported() -> TestResult {
         faults(definition)?,
         vec![
             ConstructionError::NoDefaultEntryState,
-            ConstructionError::TwoUnconditioned {
-                state: "b".to_string(),
-            },
-            ConstructionError::TwoOtherwise {
-                state: "b".to_string(),
-            },
-            ConstructionError::TwoUnconditioned {
-                state: "a".to_string(),
-            },
+            dead("b", "y"),
+            dead("a", "y"),
+            dead("b", "x"),
+            dead("b", "y"),
             ConstructionError::UnknownEntryState {
                 state: "nowhere".to_string(),
             },
@@ -686,16 +653,12 @@ fn looms_construct_definition_faults_are_construction_failures() {
             "the definition has no default entry state",
         ),
         (
-            ConstructionError::TwoUnconditioned { state: state() },
-            "state \"leased\" has more than one way out with no condition",
-        ),
-        (
-            ConstructionError::TwoOtherwise { state: state() },
-            "state \"leased\" has more than one `otherwise`",
+            dead("leased", "lost"),
+            "state \"leased\": the way out to \"lost\" can never be taken, it is written after a way out with no condition",
         ),
         (
             ConstructionError::UnknownEntryState { state: state() },
-            "entry state \"leased\" is not a state the definition mentions",
+            "entry state \"leased\" is not a state the loom has",
         ),
     ];
 
@@ -706,16 +669,20 @@ fn looms_construct_definition_faults_are_construction_failures() {
 }
 
 /// **`LOOM-construct`.** The manifest is derived from the definition: the
-/// dev loom consumes `work-item` and produces `candidate`, under the
-/// definition's name. A type produced on entering two states is named once.
+/// dev loom consumes work items and what comes back about them, and produces
+/// `lease` and `candidate`, under the definition's name. A type produced on
+/// entering two states is named once.
 #[test]
 fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
     let manifest = parts::<WorkItem>(dev::definition())?.manifest;
 
     assert_eq!(manifest.name, "dev");
     assert_eq!(manifest.id, "dev");
-    assert_eq!(manifest.consumes, ["work-item"]);
-    assert_eq!(manifest.produces, ["candidate"]);
+    assert_eq!(
+        manifest.consumes,
+        ["work-item", "work-result", "admission", "rejection"]
+    );
+    assert_eq!(manifest.produces, ["lease", "candidate"]);
 
     let twice = Loom::define("twice")
         .enters_at("queued")
@@ -763,10 +730,16 @@ fn looms_construct_parts_carry_entry_states_and_what_is_produced() -> TestResult
     );
     assert_eq!(
         parts.produces_on_entering,
-        vec![Produced {
-            record_type: "candidate".to_string(),
-            on_entering: "candidate".to_string(),
-        }]
+        vec![
+            Produced {
+                record_type: "lease".to_string(),
+                on_entering: "leased".to_string(),
+            },
+            Produced {
+                record_type: "candidate".to_string(),
+                on_entering: "candidate".to_string(),
+            },
+        ]
     );
     assert!(parts.records.is_empty());
     assert!(parts.upstreams.is_empty());
@@ -775,44 +748,41 @@ fn looms_construct_parts_carry_entry_states_and_what_is_produced() -> TestResult
 }
 
 /// **`LOOM-construct`.** A definition's parts are what `Loom::new`
-/// validates: wired with an address and the effects its rows name, the dev
+/// validates: wired with an address and the effect its rows name, the dev
 /// and ci definitions each make a loom, and the loom hands back what the
-/// definition said. Unwired, they are refused for the address and the
-/// effects alone.
+/// definition said. Unwired, the dev definition is refused for the address
+/// and the effect alone.
 #[test]
 fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     let mut dev_parts = parts::<WorkItem>(dev::definition())?;
     dev_parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
-    dev_parts.effects = vec!["stamp_lease".to_string(), "write_item".to_string()];
+    dev_parts.effects = vec!["stamp_lease".to_string()];
     let Ok(dev_loom) = Loom::new(dev_parts) else {
         return Err("the dev definition did not construct".into());
     };
     assert_eq!(dev_loom.table().len(), DEV_TABLE.len());
     assert_eq!(dev_loom.default_entry_state(), "queued");
     assert_eq!(dev_loom.entry_states().len(), 3);
-    assert_eq!(dev_loom.produces_on_entering().len(), 1);
+    assert_eq!(dev_loom.produces_on_entering().len(), 2);
 
     let mut ci_parts = parts::<Candidate>(ci::definition())?;
     assert_eq!(ci_parts.manifest.consumes, ["candidate"]);
     assert_eq!(ci_parts.manifest.produces, ["admission", "rejection"]);
     assert_eq!(ci_parts.table.len(), CI_TABLE.len());
+    // The ci definition names no effect, so it needs none declared.
     ci_parts.manifest.endpoint = "http://127.0.0.1:3001".to_string();
-    ci_parts.effects = vec!["write_candidate".to_string()];
     assert!(Loom::new(ci_parts).is_ok());
 
-    let Err(unwired) = Loom::new(parts::<Candidate>(ci::definition())?) else {
+    let Err(unwired) = Loom::new(parts::<WorkItem>(dev::definition())?) else {
         return Err("an unwired definition constructed".into());
-    };
-    let effect = |row| ConstructionError::UnknownEffect {
-        row,
-        effect: "write_candidate".to_string(),
     };
     assert_eq!(
         unwired,
         vec![
-            effect(0),
-            effect(1),
-            effect(2),
+            ConstructionError::UnknownEffect {
+                row: 0,
+                effect: "stamp_lease".to_string(),
+            },
             ConstructionError::InvalidEndpoint {
                 endpoint: String::new(),
             },

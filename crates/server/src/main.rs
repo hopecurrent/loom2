@@ -144,35 +144,61 @@ mod tests {
         lease: Duration::from_secs(60),
     };
 
-    /// Post one work item to the dev loom at `dev_url`, then poll the ci loom
-    /// at `ci_url` until it serves an admission: a bounded wait, a few
-    /// milliseconds a try.
+    /// An envelope from `produced_by`, about the envelopes in `depends_on`.
+    fn envelope(
+        id: &str,
+        record_type: &str,
+        produced_by: &str,
+        depends_on: &[&str],
+        record: serde_json::Value,
+    ) -> Envelope {
+        Envelope {
+            id: id.to_string(),
+            envelope_type: record_type.to_string(),
+            schema_version: 1,
+            produced_by: produced_by.to_string(),
+            produced_at: 1_000,
+            depends_on: depends_on.iter().map(|id| (*id).to_string()).collect(),
+            record,
+        }
+    }
+
+    /// Post one work item to the dev loom at `dev_url` and what a runner
+    /// would send back about it, then poll the ci loom at `ci_url` until it
+    /// serves an admission: a bounded wait, a few milliseconds a try.
     ///
-    /// The work item is posted as `returned`, standing in for the work:
-    /// nothing places a record there yet (plan item 15.3), and a queued item
-    /// stops at `running`.
+    /// **`LOOM-entry`.** The `work-result` stands in for the work: the dev
+    /// loom places the work item it is about in `returned`.
     async fn admissions_after_a_work_item(
         dev_url: String,
         ci_url: String,
     ) -> Result<Vec<Envelope>, Failure> {
         let client = reqwest::Client::new();
-        let mut item = WorkItem::new("wi-flag", "fix", Vec::new(), Vec::new());
-        item.state = "returned".to_string();
-        let work_item = Envelope {
-            id: "wi-flag".to_string(),
-            envelope_type: "work-item".to_string(),
-            schema_version: 1,
-            produced_by: "inbox".to_string(),
-            produced_at: 1_000,
-            depends_on: Vec::new(),
-            record: serde_json::to_value(item)?,
-        };
-        let posted = client
-            .post(format!("{dev_url}{RECORDS_PATH}"))
-            .json(&work_item)
-            .send()
-            .await?;
-        assert_eq!(posted.status().as_u16(), 201);
+        let item = WorkItem::new("wi-flag", "fix", Vec::new(), Vec::new());
+        let sent = [
+            envelope(
+                "wi-flag",
+                "work-item",
+                "inbox",
+                &[],
+                serde_json::to_value(item)?,
+            ),
+            envelope(
+                "wi-flag::result",
+                "work-result",
+                "runner",
+                &["wi-flag"],
+                serde_json::json!({}),
+            ),
+        ];
+        for envelope in &sent {
+            let posted = client
+                .post(format!("{dev_url}{RECORDS_PATH}"))
+                .json(envelope)
+                .send()
+                .await?;
+            assert_eq!(posted.status().as_u16(), 201);
+        }
 
         for _ in 0..1_000 {
             let admissions: Vec<Envelope> = client

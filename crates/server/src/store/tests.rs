@@ -13,13 +13,15 @@ use super::{FileStore, Inner};
 use crate::http::{EnvelopeView, Records, SubmitError};
 
 /// A table that allows every envelope.
-const ALLOW_ALL: &[Transition<EnvelopeView>] = &[Transition {
-    from: "*",
-    event: "*",
-    guard: None,
-    to: Some("stored"),
-    effects: &[],
-}];
+fn allow_all() -> [Transition<EnvelopeView>; 1] {
+    [Transition {
+        from: "*".to_string(),
+        event: "*".to_string(),
+        guard: None,
+        to: Some("stored".to_string()),
+        effects: Vec::new(),
+    }]
+}
 
 /// **`LOOM-http-submit`.** A submit whose line cannot be written is not
 /// answered `Ok` and stores nothing, so a caller is never told a record is
@@ -43,7 +45,7 @@ fn looms_store_submit_that_cannot_write_is_an_error_and_stores_nothing()
     };
 
     let answer = store.submit(
-        ALLOW_ALL,
+        &allow_all(),
         Envelope {
             id: "wi-1".to_string(),
             envelope_type: "work-item".to_string(),
