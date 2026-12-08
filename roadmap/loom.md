@@ -34,7 +34,7 @@ Two things are already done:
 | [1.1](../design/work/1.1-split-run-from-main.md) | split `run()` from `main()` so the binary is testable — `main` parses then calls `run`, nothing more. A test can call `run(Cli{...})` without a process | XXS | done | — |
 | [1.2](../design/work/1.2-table-flag.md) | add `--table` (dev or ci) to `Cli`. `run()` passes it through. No table is wired yet; the flag exists and is testable | XXS | done | 1.1 |
 | [1.3](../design/work/1.3-wire-table.md) | wire the table. `run()` calls `start_dev()` or `start_ci()` and serves the loom's manifest on the port. The assembly exists; this connects it | XS | done | 1.1, 1.2 |
-| [1.4](../design/work/1.4-test-manifest.md) | test: GET the manifest, assert it names the loom and its gate is not "none wired". One integration test | XS | queued | 1.3 |
+| [1.4](../design/work/1.4-test-manifest.md) | test: GET the manifest, assert it names the loom and its gate is not "none wired". One integration test | XS | done | 1.3 |
 
 **1.1–1.4 are sequential.** 1.1 and 1.2 touch different functions in the same file and could be one commit if the worker is fast; they are separate boxes so a failure does not roll back both.
 
@@ -42,8 +42,8 @@ Two things are already done:
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [2.1](../design/work/2.1-submit-returns-result.md) | `Records::submit` returns `Result<(), SubmitError>`. The trait changes; `Store`'s impl stays idempotent and always `Ok(())`. One caller in `http.rs` adjusts | XXS | queued | 1.3 |
-| [2.2](../design/work/2.2-submit-error.md) | `SubmitError` with two variants: `Gate { message: String }` and `Shape { field: String }`. It answers `status_code() -> StatusCode` (400 / 422) and `Display` | XXS | queued | 2.1 |
+| [2.1](../design/work/2.1-submit-returns-result.md) | `Records::submit` returns `Result<(), SubmitError>`. The trait changes; `Store`'s impl stays idempotent and always `Ok(())`. One caller in `http.rs` adjusts | XXS | done | 1.3 |
+| [2.2](../design/work/2.2-submit-error.md) | `SubmitError` with two variants: `Gate { message: String }` and `Shape { field: String }`. It answers `status_code() -> StatusCode` (400 / 422) and `Display` | XXS | done | 2.1 |
 | [2.3](../design/work/2.3-store-walks-table.md) | `Store::submit` walks the table. Before storing, the first matching row's guard runs; `Error` stores nothing and returns `SubmitError::Gate`. `Allowed` stores and returns `Ok`. If no row matches, a default guard errors with a descriptive message | XS | queued | 2.2 |
 | [2.4](../design/work/2.4-http-answers.md) | the HTTP handler reads `SubmitError` and answers with its status code and body: 400 for Shape, 422 for Gate. The body is JSON carrying the gate's message | XS | queued | 2.3 |
 | [2.5](../design/work/2.5-shape-validation.md) | shape validation: `submit()` rejects an envelope with an empty `id`, empty `envelope_type`, or `produced_at` of 0. Each is a `SubmitError::Shape` naming the field. The check: POST each → 400 with the field name | XS | queued | 2.2 |
@@ -59,7 +59,7 @@ These run in parallel with §2 — different files, no overlap.
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [3.1](../design/work/3.1-failure-kind.md) | `FailureKind` enum — `Input`, `Upstream`, `Local`, `Construction` — in `crates/server/src/failure.rs`. Exported from `lib.rs` | XXS | queued | — |
+| [3.1](../design/work/3.1-failure-kind.md) | `FailureKind` enum — `Input`, `Upstream`, `Local`, `Construction` — in `crates/server/src/failure.rs`. Exported from `lib.rs` | XXS | done | — |
 | [3.2](../design/work/3.2-action-enum.md) | `Action` enum — `Retry`, `AbortPass`, `Exit`, `Answer` — same file | XXS | queued | — |
 | [3.3](../design/work/3.3-default-policy.md) | `FailurePolicy` trait with `fn on(&mut self, kind: FailureKind, message: &str) -> Action`. `DefaultPolicy` implements it | XS | queued | 3.1, 3.2 |
 | [3.4](../design/work/3.4-error-types.md) | four error types, one per boundary: `InputError`, `UpstreamError`, `StoreError`, `EffectError`. Each has the variants the brief names and answers `kind() -> FailureKind` | XS | queued | 3.1 |
