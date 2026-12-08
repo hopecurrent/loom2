@@ -5,7 +5,7 @@ Three documents, three jobs, and they do not overlap:
 | file | what it is |
 |---|---|
 | `README.md` | the product statement. A claim here that the code does not keep is a bug in the code |
-| `roadmap/construction-and-errors.md` | the plan: the five items, their order, and the boxes. **It wins over any brief** |
+| `roadmap/loom.md` | the plan: the items, their order, and their state. **It wins over any brief** |
 | `design/glossary.md` | the words, one meaning each, and what is retired |
 
 `spec/loom.md` is a submodule holding the requirement ids every test cites.
@@ -15,7 +15,7 @@ Three documents, three jobs, and they do not overlap:
 
 - `crates/core` — types, `walk()`, guards. No IO, no clock.
 - `crates/server` — the engine loop, the axum surface, wiring, the domain tables.
-- planned: `crates/looms/{dev,ci}` and `crates/loom-bin`, per plan item 5.
+- planned: `crates/looms/{dev,ci}` and `crates/loom-bin`, per plan section 6.
 
 ## Build and check
 
