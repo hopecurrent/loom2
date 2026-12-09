@@ -1,0 +1,53 @@
+#!/bin/sh
+# loom-command — run one leaf's command in a container.
+#
+# A host on a Worker has no shell, so it runs each leaf's command in a
+# container that exists only while the command runs. This is what that
+# container runs, and all an image needs of loom: put it on the PATH. If the
+# image has an ENTRYPOINT, that must run the arguments it is given.
+#
+# The contract with the command is the native host's, unchanged: it is run
+# as `sh -c <command>`, in the image's working directory, with the effect
+# envelope on its stdin. It prints one JSON object on stdout; a status other
+# than 0, or anything else printed, is a failure, and the end of stderr says
+# why.
+#
+# The command line and the envelope are asked of the host, and the
+# command's status, stdout and the end of its stderr are sent back to it.
+# The host is reached at an address that exists only inside this container.
+#
+# env     LOOM_COMMAND_AT  The address the host is reached at.
+#
+# exit    0 when the host was told how the command ended, whatever its own
+#         status was. 1 when the host could not be asked or told.
+#
+# needs   sh, curl
+set -u
+
+at=${LOOM_COMMAND_AT:-}
+[ -n "$at" ] || { echo "LOOM_COMMAND_AT is not set: there is no host to ask" >&2; exit 1; }
+
+# What leaves the container over HTTPS is answered by a certificate
+# authority made for this container, put here when the container starts.
+# The command's tools are pointed at it.
+ca=/etc/cloudflare/certs/cloudflare-containers-ca.crt
+if [ -f "$ca" ]; then
+    export SSL_CERT_FILE="$ca" CURL_CA_BUNDLE="$ca" GIT_SSL_CAINFO="$ca" \
+        NODE_EXTRA_CA_CERTS="$ca" REQUESTS_CA_BUNDLE="$ca"
+fi
+
+kept=$(mktemp -d "${TMPDIR:-/tmp}/loom-command.XXXXXX") || exit 1
+ask() { curl --fail --silent --show-error --max-time 60 --retry 3 "$at$1" --output "$kept/$1"; }
+ask command || exit 1
+ask effect || exit 1
+
+status=0
+sh -c "$(cat "$kept/command")" <"$kept/effect" >"$kept/stdout" 2>"$kept/stderr" || status=$?
+
+# The whole of stderr is for whoever reads the container's log; the host is
+# sent its end.
+cat "$kept/stderr" >&2
+tail -c 2000 "$kept/stderr" >"$kept/tail"
+curl --fail --silent --show-error --max-time 60 --retry 3 \
+    --form "status=$status" --form "stdout=<$kept/stdout" --form "stderr=<$kept/tail" \
+    "${at}ended" >&2 || exit 1

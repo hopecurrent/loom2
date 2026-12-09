@@ -1,6 +1,16 @@
-# The image the work is done in: scripts/work runs one container of it for
-# each lease. Build it with scripts/build-agent-image, which copies
-# scripts/work-inside in beside this file.
+# The image the work is done in, on your machine and on Cloudflare alike.
+#
+# On your machine scripts/work runs one container of it for each lease, and
+# the container runs scripts/work-inside. For a runner loom hosted on a
+# Worker (crates/worker/wrangler.runner.jsonc) the whole of the leaf's
+# command, scripts/work, runs in one: all that takes of the image is
+# `loom-command` on the PATH and the command's own files in the working
+# directory.
+#
+# The build context is the repository: the paths below are read from its
+# top. scripts/build-agent-image hands the build only the files named here,
+# and Dockerfile.dockerignore, beside this file, does the same for a build
+# that is handed the whole repository.
 #
 # What is in it: git, jq, curl, a C toolchain, Node, the pi coding agent,
 # and Rust (stable, with clippy and rustfmt). Nothing of yours: no key, no
@@ -48,9 +58,15 @@ ENV HOME=/home/agent \
 
 # pi asks the default model for no more than 16k tokens in one reply: a
 # request for more is refused by an account with little credit.
-COPY models.json /home/agent/.pi/agent/models.json
+COPY containers/agent/models.json /home/agent/.pi/agent/models.json
 
-COPY work-inside entry /usr/local/bin/
+COPY scripts/work-inside containers/agent/entry /usr/local/bin/
+
+# For a host on a Worker: what runs a leaf's command, and the runner's
+# command where its host document says it is, `scripts/work`. On your
+# machine the checkout is mounted over /work, and these are not seen.
+COPY containers/command/loom-command /usr/local/bin/
+COPY scripts/work scripts/work-inside /work/scripts/
 
 # The agent, unless scripts/work is told another: pi, with the brief as its
 # prompt. It reads its model key from the environment.

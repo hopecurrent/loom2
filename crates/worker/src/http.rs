@@ -74,7 +74,7 @@ pub struct Response {
 
 impl Response {
     /// A status with a line of text saying why.
-    fn text(status: u16, body: String) -> Self {
+    pub(crate) fn text(status: u16, body: String) -> Self {
         Self {
             status,
             content_type: Some("text/plain; charset=utf-8"),

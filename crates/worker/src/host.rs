@@ -46,9 +46,14 @@
 //! ([`crate::upstream::notify`]).
 //!
 //! **Effects.** A step returns each effect a way out names as an envelope
-//! produced. This host has no leaf to carry one out, so an effect envelope
-//! is kept in the store, where an answer to it would find its record, and
-//! is not served. See [`Host::carry_out`] for where a leaf will go.
+//! produced. An effect the host was given a leaf for ([`Config::leaves`])
+//! is carried out by running the leaf's command, in a container
+//! ([`crate::leaf`]): the host says which commands to start
+//! ([`Host::starts`]), the Worker tells a container object for each, and
+//! how the command ended comes back to [`Host::answered`], which calls
+//! `step` with it as an arrival from that leaf. An effect with no
+//! leaf is not carried out: its envelope is kept in the store and is not
+//! served, and the definition's timeout is the record's way out.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
@@ -57,11 +62,12 @@ use loom_core::{Envelope, LoomManifest};
 use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
 use loom_engine::define::Definition;
 use loom_engine::serve::{self, NOTIFIED, Poll, Reply};
-use loom_engine::{Arrival, Engine, Store};
+use loom_engine::{Answer, Arrival, Engine, Store};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::http::{Request, Response, Route, route};
+use crate::leaf::{Answered, Leaves, Start};
 use crate::sql::Sql;
 use crate::store::SqlStore;
 use crate::upstream::{Notifications, Polled, Polling};
@@ -104,6 +110,8 @@ pub struct Config {
     /// The address of each downstream to notify when the loom has something
     /// new.
     pub notify: Vec<String>,
+    /// The leaf for each effect the host carries out.
+    pub leaves: Leaves,
 }
 
 /// Where a loom's records come from, as a Worker's `SOURCES` variable
@@ -206,8 +214,90 @@ impl Config {
                 .iter()
                 .map(|address| address.trim().trim_end_matches('/').to_string())
                 .collect(),
+            leaves: Leaves::default(),
         })
     }
+
+    /// What a host document says, for a Worker reached at `endpoint`: the
+    /// same JSON document a native host is started with (`--host`), and
+    /// every key of it.
+    ///
+    /// ```json
+    /// {
+    ///   "loom": "runner",
+    ///   "upstreams": { "https://dev.example": { "lease": "queued" } },
+    ///   "notify": ["https://dev.example"],
+    ///   "poll": "1h",
+    ///   "leaves": {
+    ///     "work": { "command": "scripts/work", "limit": "10m", "done": "reported", "failed": "failed" }
+    ///   }
+    /// }
+    /// ```
+    ///
+    /// `loom` names a definition built in. `port` and `data` are read and
+    /// not used: a Worker is reached at its own address, and keeps its
+    /// records in its object's storage. `poll` left out is
+    /// [`DEFAULT_POLL_MS`]. A leaf's command is run in a container
+    /// ([`crate::leaf`]). A key the document does not know is an error, as
+    /// it is on the native host.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with the document.
+    pub fn document(json: &str, endpoint: &str) -> Result<Self, String> {
+        let document: Document =
+            serde_json::from_str(json).map_err(|error| format!("HOST: {error}"))?;
+        let sources = Sources {
+            posted: document.posted,
+            upstreams: document.upstreams,
+        };
+        let mut config = Self::read(
+            &document.loom,
+            endpoint,
+            "",
+            document.poll.as_deref().unwrap_or_default(),
+            "",
+        )?;
+        config.bindings = sources.bindings();
+        config.notify = document
+            .notify
+            .iter()
+            .map(|address| address.trim().trim_end_matches('/').to_string())
+            .collect();
+        config.leaves = document.leaves;
+        Ok(config)
+    }
+}
+
+/// A host document, as the native host reads one: the same keys, and a key
+/// it does not know is an error.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Document {
+    /// The definition, by its built-in name.
+    loom: String,
+    /// The port a native host serves on. Not used here.
+    #[serde(default, rename = "port")]
+    _port: Option<u16>,
+    /// The entry state of each record type that may be posted.
+    #[serde(default)]
+    posted: BTreeMap<String, String>,
+    /// For each upstream, by its address, the entry state of each record
+    /// type it is asked for.
+    #[serde(default)]
+    upstreams: BTreeMap<String, BTreeMap<String, String>>,
+    /// The address of each downstream to notify.
+    #[serde(default)]
+    notify: Vec<String>,
+    /// The file a native host keeps its records in. Not used here.
+    #[serde(default, rename = "data")]
+    _data: Option<String>,
+    /// How long between two polls of each upstream, or `off`.
+    #[serde(default)]
+    poll: Option<String>,
+    /// The leaf for each effect, by the effect's name.
+    #[serde(default)]
+    leaves: Leaves,
 }
 
 /// What the host wants of the object's alarm after an alarm has fired.
@@ -238,6 +328,11 @@ pub struct Host<Q: Sql> {
     manifests: HashMap<String, LoomManifest>,
     /// The time the alarm was last set to, as far as this host knows.
     armed: Option<u64>,
+    /// The leaf for each effect the host carries out.
+    leaves: Leaves,
+    /// The commands to start that have not been asked for yet: one for
+    /// each effect envelope a step produced that a leaf carries out.
+    starts: Vec<Start>,
 }
 
 impl<Q: Sql> Host<Q> {
@@ -246,7 +341,8 @@ impl<Q: Sql> Host<Q> {
     ///
     /// The manifest's `id` is the loom's name and the address, and its
     /// `endpoint` the address. Every effect the definition names is
-    /// declared: none stops the loom starting, and none is carried out.
+    /// declared: none stops the loom starting, and one with no leaf is not
+    /// carried out. What each leaf answers is bound as the leaf says.
     ///
     /// A database that already holds records is carried on with.
     ///
@@ -264,6 +360,7 @@ impl<Q: Sql> Host<Q> {
         parts.manifest.endpoint.clone_from(&config.endpoint);
         parts.upstreams = bound_upstreams(&config.bindings);
         parts.bindings.clone_from(&config.bindings);
+        parts.bindings.extend(config.leaves.bindings());
         let named: Vec<String> = parts
             .table
             .iter()
@@ -280,6 +377,8 @@ impl<Q: Sql> Host<Q> {
             news: false,
             manifests: HashMap::new(),
             armed: None,
+            leaves: config.leaves.clone(),
+            starts: Vec::new(),
         })
     }
 
@@ -321,6 +420,67 @@ impl<Q: Sql> Host<Q> {
             }
         };
 
+        (response, self.sooner(now))
+    }
+
+    /// A container object says how its command ended: `body` is an
+    /// [`Answered`], as JSON. Call `step` at the time `now` with the leaf's
+    /// answer as an arrival, and answer as [`fetch`](Self::fetch) does: a
+    /// response for the container object, and the time to set the alarm to
+    /// when it needs setting.
+    ///
+    /// The response is 204 when the answer is held, whether it was kept
+    /// now or the same effect envelope was answered before: then the first
+    /// answer stands and this one changes nothing. It is 422, with the
+    /// reason, for a body that is not an [`Answered`], an effect the host
+    /// has no leaf for, and an answer the loom refuses; and 503 when the
+    /// store could not keep it, which is the one case worth saying again.
+    pub fn answered(&mut self, body: &[u8], now: u64) -> (Response, Option<u64>) {
+        match serde_json::from_slice(body) {
+            Ok(answered) => self.ended(answered, now),
+            Err(error) => {
+                let reason = format!("not a leaf's answer: {error}");
+                (Response::text(422, reason), self.sooner(now))
+            }
+        }
+    }
+
+    /// [`answered`](Self::answered), with the answer already read: the
+    /// Worker says it itself for a command it could not have started.
+    pub fn ended(&mut self, answered: Answered, now: u64) -> (Response, Option<u64>) {
+        let response = match self.answer(answered, now) {
+            Ok(()) => Response::empty(NOTIFIED, None),
+            Err((status, reason)) => Response::text(status, reason),
+        };
+        (response, self.sooner(now))
+    }
+
+    /// Hand `step` the leaf's answer. The error is the status to answer
+    /// with, and why.
+    fn answer(&mut self, answered: Answered, now: u64) -> Result<(), (u16, String)> {
+        let Answered { effect, ended } = answered;
+        let name = effect.envelope_type.clone();
+        let leaf = self
+            .leaves
+            .of(&name)
+            .ok_or_else(|| (422, format!("no leaf carries out the effect {name:?}")))?;
+        let answer = serve::leaf_answer(&effect, leaf.outcome(ended));
+        let mut stepped = self
+            .engine
+            .step(&[Arrival::answered(answer, name)], now)
+            .map_err(|error| (503, format!("record store: {error}")))?;
+        let refused = match stepped.answers.pop() {
+            Some(Answer::Refused { reason }) => Some(reason),
+            Some(Answer::Unreadable(reason)) => Some(reason.to_string()),
+            Some(Answer::Accepted) | None => None,
+        };
+        self.produced(&stepped.produced);
+        refused.map_or(Ok(()), |reason| Err((422, reason)))
+    }
+
+    /// The time to set the object's alarm to, when it needs setting: the
+    /// host needs one sooner than the one it last set.
+    fn sooner(&mut self, now: u64) -> Option<u64> {
         // An alarm whose time has come is firing or has fired: it is not
         // one to wait for.
         let armed = self.armed.filter(|at| *at > now);
@@ -330,7 +490,7 @@ impl<Q: Sql> Host<Q> {
         if wanted.is_some() {
             self.armed = wanted;
         }
-        (response, wanted)
+        wanted
     }
 
     /// The upstreams to poll when the alarm fires, each with the record
@@ -421,13 +581,30 @@ impl<Q: Sql> Host<Q> {
         })
     }
 
+    /// The commands to start now: one for each effect envelope a step has
+    /// produced, since this was last asked, that a leaf carries out. The
+    /// Worker tells a container object for each ([`crate::leaf::start`]).
+    pub fn starts(&mut self) -> Vec<Start> {
+        std::mem::take(&mut self.starts)
+    }
+
     /// What a step produced: note whether a downstream could poll any of
-    /// it, and carry out what is an effect.
+    /// it, and each effect envelope that a leaf carries out
+    /// (`LOOM-effects`). An envelope of any other type is left for whoever
+    /// polls, and an effect with no leaf is not carried out.
     fn produced(&mut self, produced: &[Envelope]) {
         if serve::news(&self.engine, produced) {
             self.news = true;
         }
-        Self::carry_out(produced);
+        for envelope in produced {
+            if let Some(leaf) = self.leaves.of(&envelope.envelope_type) {
+                self.starts.push(Start {
+                    command: leaf.command.clone(),
+                    effect: envelope.clone(),
+                    limit: leaf.limit,
+                });
+            }
+        }
     }
 
     /// When the host next needs its alarm, as the store stands: now, when
@@ -455,18 +632,6 @@ impl<Q: Sql> Host<Q> {
             (wake, poll) => wake.or(poll),
         }
     }
-
-    /// **Where a leaf will go.** `produced` is what a step produced. An
-    /// envelope in it whose type is one of the loom's effects is an
-    /// instruction to this host (`LOOM-effects`).
-    ///
-    /// The native host binds an effect to a command. A Worker cannot run
-    /// one; its leaf will be an HTTP request (an `http` leaf), made here
-    /// for each effect envelope that has one, with its answer handed to
-    /// `step` as an arrival. Until then nothing is carried out: the
-    /// envelope stays in the store, is not served, and the definition's
-    /// timeout is the record's way out.
-    fn carry_out(_produced: &[Envelope]) {}
 }
 
 /// Each reason a definition is not a loom, on one line.

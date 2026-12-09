@@ -16,9 +16,20 @@
 //! | `SOURCES` | as JSON, the entry state of each record type that is posted (`posted`) and of each type each upstream is asked for (`upstreams`, by address) | every record is refused and none is polled |
 //! | `POLL` | how long between two polls of each upstream, as `10s` or `1m`, or `off`: one is polled only when it notifies | one second |
 //! | `NOTIFY` | as a JSON array, the address of each downstream to notify when the loom has something new | none is notified |
+//! | `HOST` | a host document, as JSON: the one a native host is started with. It stands in place of `LOOM`, `SOURCES`, `POLL` and `NOTIFY`, and is the only way to say `leaves` | the four variables are read |
 //!
 //! Every request goes to the one object named as `LOOM` is, so the loom has
 //! one writer (decision 0009).
+//!
+//! **A leaf.** For each command the host says to start, the object of the
+//! class bound as [`CONTAINERS`] that is named by the effect envelope's ID
+//! is told to run it, through the Worker's own binding. That object says
+//! how the command ended at [`ANSWERS_PATH`], which is answered here and
+//! nowhere else: the Worker's fetch handler answers that path 404, so a
+//! request from outside never reaches it. The container class and what a
+//! container may reach are not in this crate: workers-rs has no way to
+//! write them, and they are the JavaScript beside the Worker's
+//! configuration.
 //!
 //! The host is borrowed only between two awaits, never across one: while a
 //! fetch to an upstream is awaited the object may be handed another
@@ -27,14 +38,17 @@
 use std::cell::RefCell;
 
 use wasm_bindgen::JsValue;
+use wasm_bindgen::prelude::wasm_bindgen;
 use worker::{
     Context, Date, DurableObject, Env, Fetch, Headers, Method, Request, RequestInit, Response,
     ResponseBuilder, Result, SqlStorage, SqlStorageValue, State, console_log, durable_object,
     event,
 };
 
+use crate::git;
 use crate::host::{Alarm, Config, Host};
 use crate::http;
+use crate::leaf::{self, ANSWERS_PATH, CONTAINERS, Start};
 use crate::sql::{Sql, SqlValue};
 use crate::upstream;
 
@@ -116,10 +130,67 @@ impl upstream::Fetch for WorkerFetch {
     }
 }
 
+/// The Worker's bindings, as the way a container object is told to start.
+struct Bound<'a>(&'a Env);
+
+impl leaf::Containers for Bound<'_> {
+    async fn start(&self, start: &Start) -> std::result::Result<(), String> {
+        let told = async {
+            let object = self
+                .0
+                .durable_object(CONTAINERS)?
+                .get_by_name(start.name())?;
+            let mut init = RequestInit::new();
+            init.with_method(Method::Post)
+                .with_body(Some(JsValue::from_str(&start.body())));
+            // The address is read by nobody: the binding is what reaches
+            // the object.
+            let request = Request::new_with_init("https://container/start", &init)?;
+            object.fetch_with_request(request).await
+        };
+        let status = told.await.map_err(|error| error.to_string())?.status_code();
+        if (200..300).contains(&status) {
+            Ok(())
+        } else {
+            Err(format!("status {status}"))
+        }
+    }
+}
+
+/// The rule of [`crate::git`], for the JavaScript that stands between a
+/// container and its repository's host. It is a class because a class is
+/// what the Worker's build exports by name.
+#[wasm_bindgen]
+pub struct GitRule;
+
+#[wasm_bindgen]
+impl GitRule {
+    /// [`git::refused`]: why the request is refused, or nothing when it is
+    /// allowed.
+    #[must_use]
+    pub fn refused(
+        method: &str,
+        url: &str,
+        repository: &str,
+        encoded: bool,
+        body: &[u8],
+    ) -> Option<String> {
+        git::refused(method, url, repository, encoded, body)
+    }
+}
+
 /// What the Worker's variables say, as the host reads them.
 fn config(env: &Env) -> std::result::Result<Config, String> {
     let said = |name: &str| env.var(name).map(|value| value.to_string());
     let needed = |name: &str| said(name).map_err(|_| format!("{name}: not set"));
+    // Written in the Worker's configuration as JSON, or handed over as the
+    // text of it.
+    let written = env
+        .object_var::<serde_json::Value>("HOST")
+        .map(|document| document.to_string());
+    if let Ok(document) = written.or_else(|_| said("HOST")) {
+        return Config::document(&document, &needed("ENDPOINT")?);
+    }
     Config::read(
         &needed("LOOM")?,
         &needed("ENDPOINT")?,
@@ -148,6 +219,8 @@ fn sent(response: http::Response) -> Result<Response> {
 #[durable_object]
 pub struct LoomObject {
     state: State,
+    /// The Worker's bindings: a container object is reached by one.
+    env: Env,
     /// The host, or why it did not start.
     host: RefCell<std::result::Result<Host<ObjectSql>, String>>,
 }
@@ -174,6 +247,36 @@ impl LoomObject {
             }
         });
     }
+
+    /// Have each command the host says to start run in its container, and
+    /// hand the host an answer for each that could not be. Then notify of whatever
+    /// that produced.
+    async fn carry_out(&self) -> Result<()> {
+        loop {
+            let starts = match &mut *self.host.borrow_mut() {
+                Ok(host) => host.starts(),
+                Err(_) => Vec::new(),
+            };
+            if starts.is_empty() {
+                break;
+            }
+            for lost in leaf::start(&Bound(&self.env), starts).await {
+                let alarm = match &mut *self.host.borrow_mut() {
+                    Ok(host) => host.ended(lost, Date::now().as_millis()).1,
+                    Err(_) => None,
+                };
+                if let Some(at) = alarm {
+                    self.set_alarm(at).await?;
+                }
+            }
+        }
+        let notifications = match &mut *self.host.borrow_mut() {
+            Ok(host) => host.notifications(),
+            Err(_) => None,
+        };
+        self.notify(notifications);
+        Ok(())
+    }
 }
 
 impl DurableObject for LoomObject {
@@ -182,6 +285,7 @@ impl DurableObject for LoomObject {
         let host = config(&env).and_then(|config| Host::start(&config, sql));
         Self {
             state,
+            env,
             host: RefCell::new(host),
         }
     }
@@ -189,7 +293,8 @@ impl DurableObject for LoomObject {
     /// Answer a request as the host says, and set the alarm when the host
     /// needs one sooner. Nothing is awaited between the step and the alarm
     /// being set, so the object keeps both or neither. What the step
-    /// produced is notified about without the answer waiting.
+    /// produced is notified about without the answer waiting, and each
+    /// container it says to start is told before the answer goes.
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         let url = req.url()?;
         let request = http::Request {
@@ -202,7 +307,12 @@ impl DurableObject for LoomObject {
 
         let answered = match &mut *self.host.borrow_mut() {
             Ok(host) => {
-                let (response, alarm) = host.fetch(&request, Date::now().as_millis());
+                let now = Date::now().as_millis();
+                let (response, alarm) = if request.path == ANSWERS_PATH {
+                    host.answered(&request.body, now)
+                } else {
+                    host.fetch(&request, now)
+                };
                 Ok((response, alarm, host.notifications()))
             }
             Err(reason) => Err(reason.clone()),
@@ -213,6 +323,7 @@ impl DurableObject for LoomObject {
                 if let Some(at) = alarm {
                     self.set_alarm(at).await?;
                 }
+                self.carry_out().await?;
                 sent(response)
             }
             Err(reason) => Response::error(format!("this loom did not start: {reason}"), 500),
@@ -243,13 +354,19 @@ impl DurableObject for LoomObject {
             Alarm::At(at) => self.set_alarm(at).await?,
             Alarm::None => self.state.storage().delete_alarm().await?,
         }
+        self.carry_out().await?;
         Response::empty()
     }
 }
 
-/// The Worker's fetch handler: every request goes to the loom's one object.
+/// The Worker's fetch handler: every request goes to the loom's one object,
+/// but one for [`ANSWERS_PATH`], which is for a container object and is not
+/// served.
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    if req.path() == ANSWERS_PATH {
+        return Response::error("Not Found", 404);
+    }
     let name = env
         .var("LOOM")
         .map_or_else(|_| "loom".to_string(), |value| value.to_string());
