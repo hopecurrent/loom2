@@ -6,10 +6,12 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-use loom_core::{Envelope, Stateful};
+use loom_core::{Envelope, Exited, Stateful, Transition};
 use loom_engine::construct::{Binding, Loom, LoomParts};
 use loom_engine::define::{Definition, arrived as a, failed, input};
-use loom_engine::{Arrival, Engine, Held, MemoryStore, Outcome, StepError, Store};
+use loom_engine::{
+    Arrival, Command, Ended, Engine, Held, MemoryStore, Outcome, StepError, Store, Verb,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -75,6 +77,11 @@ const DEPOT: &str = "http://depot.test";
 /// `sorting` and one from the depot in `returned`; a posted signature or
 /// recall is placed in `noted`.
 fn loom() -> Result<Loom<Parcel>, String> {
+    Loom::new(post_parts()?).map_err(|errors| format!("{errors:?}"))
+}
+
+/// The parts of [`loom`], before they are built.
+fn post_parts() -> Result<LoomParts<Parcel>, String> {
     let mut parts: LoomParts<Parcel> = post().parts().map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
     parts.manifest.endpoint = "http://post.test".to_string();
@@ -86,7 +93,7 @@ fn loom() -> Result<Loom<Parcel>, String> {
         Binding::posted("recall", "noted"),
         Binding::upstream(DEPOT, "parcel", "returned"),
     ];
-    Loom::new(parts).map_err(|errors| format!("{errors:?}"))
+    Ok(parts)
 }
 
 fn engine() -> Result<Engine<Parcel, MemoryStore<Parcel>>, String> {
@@ -1287,5 +1294,65 @@ fn looms_input_effect_is_given_the_result_that_opened_its_way_out() -> TestResul
     let question = engine.store().get("q1").ok_or("no question")?;
     assert_eq!(question.record().get("input"), None);
     assert_eq!(question.envelope.input, None);
+    Ok(())
+}
+
+/// **`LOOM-step`** / **`LOOM-exit`.** In one step, beside an arrival, the
+/// host tells of four commands that ended: one for a record not held, one
+/// for a stay its record has left, one that ended a way no way out is
+/// written for, and one that passed. Only the last moves its record, and
+/// the rest change nothing.
+#[test]
+fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
+    let mut parts = post_parts()?;
+    parts.commands.push(Command {
+        state: "shelved".to_string(),
+        verb: Verb::Run,
+        line: "./ring-the-bell".to_string(),
+    });
+    parts.table.push(Transition {
+        from: "shelved".to_string(),
+        event: "answered".to_string(),
+        guard: None,
+        to: "collected".to_string(),
+        effects: Vec::new(),
+        exited: Some(Exited::Passed),
+    });
+    let mut engine = Engine::new(
+        Loom::new(parts).map_err(|e| format!("{e:?}"))?,
+        MemoryStore::new(),
+    );
+    let first = engine.step(&[arrived("p1"), arrived("p2")], &[], 1_000)?;
+    let stays: Vec<&str> = first.started.iter().map(|s| s.stay.as_str()).collect();
+    assert_eq!(stays, ["p1::1000", "p2::1000"]);
+    let ended = |record: &str, stay: &str, exited: Exited| Ended {
+        record: record.to_string(),
+        stay: stay.to_string(),
+        exited,
+        printed: Vec::new(),
+    };
+
+    let second = engine.step(
+        &[arrived("p3")],
+        &[
+            ended("p9", "p9::1000", Exited::Passed),
+            ended("p1", "p1::999", Exited::Passed),
+            ended("p2", "p2::1000", Exited::Failed),
+            ended("p1", "p1::1000", Exited::Passed),
+        ],
+        1_010,
+    )?;
+
+    assert_eq!(
+        stands(engine.store(), "p1"),
+        Some(("collected".to_string(), 1_010))
+    );
+    assert_eq!(
+        stands(engine.store(), "p2"),
+        Some(("shelved".to_string(), 1_000))
+    );
+    assert_eq!(stands(engine.store(), "p9"), None);
+    let stays: Vec<&str> = second.started.iter().map(|s| s.stay.as_str()).collect();
+    assert_eq!(stays, ["p3::1010"]);
     Ok(())
 }
