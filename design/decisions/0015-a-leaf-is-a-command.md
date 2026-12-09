@@ -9,12 +9,12 @@ Date: 2026-12-08. Decided by the owner.
    system.
 2. **A leaf is where a loom touches something that is not a loom.** The
    definition names an effect; the host binds that name to a leaf. A leaf is
-   a command, with a time limit and the entry states its answers arrive in.
+   a command, with a time limit and the entry states its results arrive in.
 3. **A leaf's contract is one record in, one record out.** The effect's
    record is given to the command on standard input. What the command writes
-   on standard output is its answer. Any other ending is a failure with a
-   reason. A leaf may run twice; its answer is a claim (decision 0010).
-4. **The answer comes back as an arrival**, through the same `step` as any
+   on standard output is its result. Any other ending is a failure with a
+   reason. A leaf may run twice; its result is a claim (decision 0010).
+4. **The result comes back as an arrival**, through the same `step` as any
    other record. It is a record of its own (decision 0014), and failure is a
    different record type that arrives in a different entry state.
 5. **Nothing in loom's syntax says where a command runs.** There is no
