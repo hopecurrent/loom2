@@ -1,0 +1,24 @@
+#!/bin/sh
+# scripts/build-command-image — build the base image for a loom hosted on a
+# Worker.
+#
+# The image is `loom-command:local`, from containers/command/Dockerfile:
+# Debian with curl and `loom-command`, the entry that runs a leaf's command
+# in a container. Your own image starts FROM it. Build it once, before
+# `wrangler dev` or `wrangler deploy` builds yours, and again when
+# containers/command/loom-command changes.
+#
+# It is built for linux/amd64, which is what Cloudflare runs and what
+# wrangler builds your image for.
+#
+# env     LOOM_COMMAND_IMAGE  The name to give it (default:
+#                             loom-command:local).
+#
+# needs   docker, with buildx
+set -eu
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+image=${LOOM_COMMAND_IMAGE:-loom-command:local}
+
+docker build --platform linux/amd64 --tag "$image" "$here/containers/command"
+echo "built $image"

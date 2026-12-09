@@ -111,8 +111,8 @@ export class CommandObject extends DurableObject {
     return said(202, "started");
   }
 
-  // The container itself: its ways out, then `loom-command` with the
-  // deployment's variables.
+  // The container itself: its ways out, then the image's entry,
+  // `loom-command`, with the deployment's variables.
   async run(effect, limit_ms) {
     const container = this.ctx.container;
     const out = this.ctx.exports;
@@ -121,7 +121,7 @@ export class CommandObject extends DurableObject {
     await egress(container, out, this.env, effect);
 
     const env = { ...JSON.parse(this.env.CONTAINER_ENV || "{}"), LOOM_COMMAND_AT: AT };
-    container.start({ enableInternet: false, env, entrypoint: ["loom-command"] });
+    container.start({ enableInternet: false, env });
     await container.setInactivityTimeout?.(Math.min(limit_ms + MARGIN_MS, LONGEST_MS));
     this.ctx.waitUntil(
       container.monitor().then(

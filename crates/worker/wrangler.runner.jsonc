@@ -64,7 +64,7 @@
     // start with no model key, so the variable it reads one from holds a
     // placeholder: the key itself is added outside the container.
     // LOOM_AGENT, when it is set here, is the command that does the work in
-    // place of the image's (scripts/work-inside).
+    // place of the image's.
     "CONTAINER_ENV": "{ \"OPENROUTER_API_KEY\": \"added-on-the-way-out\" }",
     // The model API, as the agent reaches it. A request to it leaves with
     // `Authorization: Bearer <MODEL_KEY>`.
@@ -77,15 +77,22 @@
     //                   not the address a lease writes
   },
 
-  // Which image a command runs in is said here and nowhere else: the one
-  // the local runner uses. `standard-2` is 1 vCPU, 6 GiB of memory and
-  // 12 GB of disk; `max_instances` is how many commands may run at once.
+  // Which image a command runs in is said here and nowhere else.
   "containers": [
     {
+      // The class in runner/index.js that owns a container. Leave it.
       "class_name": "CommandObject",
-      "image": "../../containers/agent/Dockerfile",
+      // The image, as a Dockerfile wrangler builds: the runner's example.
+      // It starts FROM loom-command:local, so build that first
+      // (scripts/build-command-image). Name your own Dockerfile here.
+      "image": "../../containers/runner/Dockerfile",
+      // What the Dockerfile's COPY lines are read from: the repository.
       "image_build_context": "../..",
+      // How large each container is: 1 vCPU, 6 GiB of memory, 12 GB of
+      // disk. `basic` (a quarter vCPU, 1 GiB) is enough for work that
+      // builds nothing heavy; `standard-4` is the largest.
       "instance_type": "standard-2",
+      // How many commands may run at once.
       "max_instances": 10
     }
   ],
