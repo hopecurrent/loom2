@@ -41,13 +41,14 @@
 //! step at a time.
 
 use std::collections::HashSet;
+use std::fmt;
 
 use loom_core::{Envelope, Input, Stateful};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::construct::{Loom, Source};
-use crate::record::{Arrival, RecordStep, Unreadable, place, step_record, wake_of};
+use crate::record::{Arrival, RecordStep, Unreadable, Unwritable, place, step_record, wake_of};
 use crate::store::Store;
 
 /// What the engine made of one arrival.
@@ -82,6 +83,28 @@ pub struct Stepped {
     /// needs looking at until something arrives.
     pub wake: Option<u64>,
 }
+
+/// Why a step failed: nothing of it after the failure is kept, and the
+/// next step takes it again.
+#[derive(Debug)]
+pub enum StepError<E> {
+    /// The store could not be read or written.
+    Store(E),
+    /// A record that moved cannot be written as JSON, so what it produces
+    /// cannot be either.
+    Unwritable(Unwritable),
+}
+
+impl<E: fmt::Display> fmt::Display for StepError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Store(error) => write!(f, "record store: {error}"),
+            Self::Unwritable(unwritable) => write!(f, "{unwritable}"),
+        }
+    }
+}
+
+impl<E: std::error::Error> std::error::Error for StepError<E> {}
 
 /// A loom that can be stepped: a validated definition and the store its
 /// records live in.
@@ -186,10 +209,13 @@ where
     ///
     /// # Errors
     ///
-    /// The store's error, when it could not be read or written. What was
-    /// saved before the failure stays saved; the rest is as it was, and the
-    /// next step takes it again.
-    pub fn step(&mut self, arrivals: &[Arrival], now: u64) -> Result<Stepped, S::Error> {
+    /// [`StepError::Store`], the store's error, when it could not be read
+    /// or written. [`StepError::Unwritable`] when a record that moved
+    /// cannot be written as JSON: nothing of that record is saved or
+    /// appended, and an arrival that cannot be written is not held. What
+    /// was saved before the failure stays saved; the rest is as it was, and
+    /// the next step takes it again.
+    pub fn step(&mut self, arrivals: &[Arrival], now: u64) -> Result<Stepped, StepError<S::Error>> {
         let loom = self.loom.defined();
         let consumes = &self.loom.manifest().consumes;
         let mut produced = Vec::new();
@@ -213,7 +239,7 @@ where
                 });
                 continue;
             }
-            if self.store.holds(&envelope.id)? {
+            if self.store.holds(&envelope.id).map_err(StepError::Store)? {
                 outcomes.push(Outcome::Accepted);
                 continue;
             }
@@ -228,7 +254,7 @@ where
                 });
                 continue;
             }
-            let named = self.store.named(envelope)?;
+            let named = self.store.named(envelope).map_err(StepError::Store)?;
             // A leaf's result is the input only within the stay that ran
             // its effect: the stay whose entering produced the effect
             // envelope it names. One that comes after the record has moved,
@@ -253,11 +279,14 @@ where
                 stepped.insert(envelope.id.clone());
                 // Held from here, as it was placed: stopped after this, the
                 // host finds the record in its entry state, entered at `now`.
+                // Stepped before it is saved, so a record that cannot be
+                // written is not held either.
+                let step = step_record(&loom, held, None, now).map_err(StepError::Unwritable)?;
                 let wake = wake_of(&loom, &as_placed, now);
-                self.store.save(as_placed, wake)?;
-                let step = step_record(&loom, held, None, now);
+                self.store.save(as_placed, wake).map_err(StepError::Store)?;
                 if step.moved {
-                    produced.extend(append_and_save(&mut self.store, step)?);
+                    produced
+                        .extend(append_and_save(&mut self.store, step).map_err(StepError::Store)?);
                 }
             }
 
@@ -268,31 +297,36 @@ where
                     Source::Leaf(effect) => Input::from_leaf(envelope, effect),
                     Source::Posted | Source::Upstream(_) => Input::new(envelope),
                 };
-                let step = step_record(&loom, named, Some(input), now);
+                let step =
+                    step_record(&loom, named, Some(input), now).map_err(StepError::Unwritable)?;
                 // A record no input moved is as it was: there is nothing to
                 // save.
                 if step.moved {
                     stepped.insert(step.held.id().to_string());
-                    produced.extend(append_and_save(&mut self.store, step)?);
+                    produced
+                        .extend(append_and_save(&mut self.store, step).map_err(StepError::Store)?);
                 }
             }
             outcomes.push(Outcome::Accepted);
         }
 
-        for held in self.store.due(now)? {
+        for held in self.store.due(now).map_err(StepError::Store)? {
             if stepped.contains(held.id()) {
                 continue;
             }
-            produced.extend(append_and_save(
-                &mut self.store,
-                step_record(&loom, held, None, now),
-            )?);
+            produced.extend(
+                append_and_save(
+                    &mut self.store,
+                    step_record(&loom, held, None, now).map_err(StepError::Unwritable)?,
+                )
+                .map_err(StepError::Store)?,
+            );
         }
 
         Ok(Stepped {
             produced,
             outcomes,
-            wake: self.store.next_wake()?,
+            wake: self.store.next_wake().map_err(StepError::Store)?,
         })
     }
 }

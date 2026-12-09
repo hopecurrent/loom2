@@ -7,7 +7,7 @@
 use std::fmt;
 
 use loom_engine::serve::verdict;
-use loom_engine::{Outcome, Reply, SubmitError};
+use loom_engine::{Outcome, Reply, StepError, SubmitError};
 use serde_json::json;
 
 /// A store's error, as a step returns it.
@@ -24,7 +24,7 @@ impl fmt::Display for Full {
 /// [`SubmitError::Local`], replied with 500 and the store's own words.
 #[test]
 fn looms_http_submit_a_store_that_cannot_write_is_a_local_failure() {
-    let error = verdict::<Full>(Err(Full));
+    let error = verdict::<StepError<Full>>(Err(StepError::Store(Full)));
 
     assert_eq!(
         error,

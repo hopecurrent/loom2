@@ -24,8 +24,8 @@ pub mod serve;
 pub mod step;
 pub mod store;
 
-pub use record::{Arrival, Defined, Held, Payloads, RecordStep, Unreadable};
+pub use record::{Arrival, Defined, Held, Payloads, RecordStep, Unreadable, Unwritable};
 pub use record::{place, step_record};
 pub use serve::{Reply, Served, SubmitError};
-pub use step::{Engine, Outcome, Stepped};
+pub use step::{Engine, Outcome, StepError, Stepped};
 pub use store::{MemoryStore, Store};

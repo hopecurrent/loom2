@@ -194,6 +194,8 @@ fn read_config(env: &Env) -> std::result::Result<Config, String> {
     Config::read(
         &needed("LOOM")?,
         &needed("ENDPOINT")?,
+        // A variable that is not set is empty, and empty is the default
+        // each one documents.
         &said("SOURCES").unwrap_or_default(),
         &said("POLL").unwrap_or_default(),
         &said("NOTIFY").unwrap_or_default(),
