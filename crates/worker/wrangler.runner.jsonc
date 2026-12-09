@@ -39,7 +39,7 @@
     // lost; "off" is no regular poll, and an idle runner then has no alarm
     // and costs nothing. The leaf is a command, as anywhere: here it is run
     // in a container, in the image's working directory. Keep its `limit` no
-    // longer than the dev loom's lease. `answers` places each answer that
+    // longer than the dev loom's lease. `results` places each result that
     // has a way of its own: the runner checks a `worked` in `reported`,
     // and holds a `work-failed` in `failed`.
     "HOST": {
@@ -53,7 +53,7 @@
         "work": {
           "command": "scripts/work",
           "limit": "10m",
-          "answers": { "worked": "reported", "work-failed": "failed" }
+          "results": { "worked": "reported", "work-failed": "failed" }
         }
       }
     },

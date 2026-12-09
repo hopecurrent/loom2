@@ -101,8 +101,8 @@ pub struct SqlStore<Q, R> {
     record: PhantomData<fn() -> R>,
 }
 
-/// What a call to the store answers with.
-type Answer<T, Q> = Result<T, SqlStoreError<<Q as Sql>::Error>>;
+/// What a call to the store replies with.
+type Stored<T, Q> = Result<T, SqlStoreError<<Q as Sql>::Error>>;
 
 impl<Q: Sql, R> SqlStore<Q, R> {
     /// The store kept in `sql`, with its tables made if they are not there.
@@ -110,7 +110,7 @@ impl<Q: Sql, R> SqlStore<Q, R> {
     /// # Errors
     ///
     /// When a table or an index could not be made.
-    pub fn open(sql: Q) -> Answer<Self, Q> {
+    pub fn open(sql: Q) -> Stored<Self, Q> {
         let store = Self {
             sql,
             record: PhantomData,
@@ -121,13 +121,13 @@ impl<Q: Sql, R> SqlStore<Q, R> {
         Ok(store)
     }
 
-    /// Run one statement and answer with its rows.
-    fn run(&self, query: &str, bindings: Vec<SqlValue>) -> Answer<Vec<Vec<SqlValue>>, Q> {
+    /// Run one statement and reply with its rows.
+    fn run(&self, query: &str, bindings: Vec<SqlValue>) -> Stored<Vec<Vec<SqlValue>>, Q> {
         self.sql.exec(query, bindings).map_err(SqlStoreError::Sql)
     }
 
     /// The first column of each row a statement returned.
-    fn column(&self, query: &str, bindings: Vec<SqlValue>) -> Answer<Vec<SqlValue>, Q> {
+    fn column(&self, query: &str, bindings: Vec<SqlValue>) -> Stored<Vec<SqlValue>, Q> {
         let rows = self.run(query, bindings)?;
         Ok(rows
             .into_iter()
@@ -137,13 +137,13 @@ impl<Q: Sql, R> SqlStore<Q, R> {
 
     /// The first column of the first row a statement returned, when it
     /// returned one that is not `NULL`.
-    fn one(&self, query: &str, bindings: Vec<SqlValue>) -> Answer<Option<SqlValue>, Q> {
+    fn one(&self, query: &str, bindings: Vec<SqlValue>) -> Stored<Option<SqlValue>, Q> {
         let value = self.column(query, bindings)?.into_iter().next();
         Ok(value.filter(|value| *value != SqlValue::Null))
     }
 
     /// Each row's first column, read as the JSON this store wrote.
-    fn read<T: DeserializeOwned>(&self, query: &str, bindings: Vec<SqlValue>) -> Answer<Vec<T>, Q> {
+    fn read<T: DeserializeOwned>(&self, query: &str, bindings: Vec<SqlValue>) -> Stored<Vec<T>, Q> {
         self.column(query, bindings)?
             .into_iter()
             .filter_map(SqlValue::into_text)
@@ -153,7 +153,7 @@ impl<Q: Sql, R> SqlStore<Q, R> {
 
     /// The ID of the held record that naming `id` names: the one written
     /// down for it, else the record held under it.
-    fn resolve(&self, id: &str) -> Answer<Option<String>, Q> {
+    fn resolve(&self, id: &str) -> Stored<Option<String>, Q> {
         let resolved = self.one(
             "SELECT COALESCE(
                 (SELECT record FROM about WHERE id = ?),
@@ -165,7 +165,7 @@ impl<Q: Sql, R> SqlStore<Q, R> {
     }
 
     /// Say that naming `id` names the record held under `record`.
-    fn is_about(&self, id: &str, record: &str) -> Answer<(), Q> {
+    fn is_about(&self, id: &str, record: &str) -> Stored<(), Q> {
         self.run(
             "INSERT INTO about (id, record) VALUES (?, ?)
              ON CONFLICT (id) DO UPDATE SET record = excluded.record",
@@ -180,7 +180,7 @@ impl<Q: Sql, R> SqlStore<Q, R> {
     /// # Errors
     ///
     /// When the store cannot be read.
-    pub fn cursor(&self, upstream: &str) -> Answer<u64, Q> {
+    pub fn cursor(&self, upstream: &str) -> Stored<u64, Q> {
         let cursor = self.one(
             "SELECT cursor FROM cursors WHERE upstream = ?",
             vec![upstream.into()],
@@ -193,7 +193,7 @@ impl<Q: Sql, R> SqlStore<Q, R> {
     /// # Errors
     ///
     /// When the cursor could not be kept.
-    pub fn set_cursor(&self, upstream: &str, cursor: u64) -> Answer<(), Q> {
+    pub fn set_cursor(&self, upstream: &str, cursor: u64) -> Stored<(), Q> {
         self.run(
             "INSERT INTO cursors (upstream, cursor) VALUES (?, ?)
              ON CONFLICT (upstream) DO UPDATE SET cursor = excluded.cursor",
@@ -209,7 +209,7 @@ where
     R: DeserializeOwned,
 {
     /// The record held under `id`.
-    fn get(&self, id: &str) -> Answer<Option<Held<R>>, Q> {
+    fn get(&self, id: &str) -> Stored<Option<Held<R>>, Q> {
         let held = self.read("SELECT held FROM records WHERE id = ?", vec![id.into()])?;
         Ok(held.into_iter().next())
     }
@@ -222,12 +222,12 @@ where
 {
     type Error = SqlStoreError<Q::Error>;
 
-    fn holds(&self, id: &str) -> Answer<bool, Q> {
+    fn holds(&self, id: &str) -> Stored<bool, Q> {
         let held = self.one("SELECT 1 FROM records WHERE id = ?", vec![id.into()])?;
         Ok(held.is_some())
     }
 
-    fn named(&self, arrival: &Envelope) -> Answer<Option<Held<R>>, Q> {
+    fn named(&self, arrival: &Envelope) -> Stored<Option<Held<R>>, Q> {
         for id in &arrival.depends_on {
             if let Some(record) = self.resolve(id)? {
                 // An arrival does not name itself.
@@ -240,7 +240,7 @@ where
         Ok(None)
     }
 
-    fn due(&self, now: u64) -> Answer<Vec<Held<R>>, Q> {
+    fn due(&self, now: u64) -> Stored<Vec<Held<R>>, Q> {
         self.read(
             "SELECT held FROM records WHERE wake IS NOT NULL AND wake <= ? ORDER BY wake, id",
             vec![now.into()],
@@ -250,7 +250,7 @@ where
     /// The row that says which record naming this one names is written
     /// first and the record's own row last, so a record whose row could not
     /// be written is held as it was.
-    fn save(&mut self, held: Held<R>, wake: Option<u64>) -> Answer<(), Q> {
+    fn save(&mut self, held: Held<R>, wake: Option<u64>) -> Stored<(), Q> {
         let json = serde_json::to_string(&held)?;
         let id = held.id();
         if let Some(names) = &held.names {
@@ -274,7 +274,7 @@ where
         Ok(())
     }
 
-    fn append(&mut self, produced: Vec<Envelope>) -> Answer<Vec<Envelope>, Q> {
+    fn append(&mut self, produced: Vec<Envelope>) -> Stored<Vec<Envelope>, Q> {
         let last = self.one("SELECT MAX(produced_at) FROM produced", Vec::new())?;
         let mut produced_at = last.as_ref().and_then(SqlValue::as_u64).unwrap_or(0);
 
@@ -315,7 +315,7 @@ where
         Ok(appended)
     }
 
-    fn next_wake(&self) -> Answer<Option<u64>, Q> {
+    fn next_wake(&self) -> Stored<Option<u64>, Q> {
         let wake = self.one("SELECT MIN(wake) FROM records", Vec::new())?;
         Ok(wake.as_ref().and_then(SqlValue::as_u64))
     }
@@ -326,14 +326,14 @@ where
     Q: Sql,
     R: Serialize + DeserializeOwned,
 {
-    fn held_of(&self, record_type: &str, since: u64) -> Answer<Vec<Held<R>>, Q> {
+    fn held_of(&self, record_type: &str, since: u64) -> Stored<Vec<Held<R>>, Q> {
         self.read(
             "SELECT held FROM records WHERE type = ? AND produced_at > ? ORDER BY seq",
             vec![record_type.into(), since.into()],
         )
     }
 
-    fn produced_of(&self, record_type: &str, since: u64) -> Answer<Vec<Envelope>, Q> {
+    fn produced_of(&self, record_type: &str, since: u64) -> Stored<Vec<Envelope>, Q> {
         self.read(
             "SELECT envelope FROM produced WHERE type = ? AND produced_at > ? ORDER BY seq",
             vec![record_type.into(), since.into()],

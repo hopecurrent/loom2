@@ -2,14 +2,14 @@
 //!
 //! The engine's [`Store`] over one append-only file. Every record a step
 //! saves and everything it produces is one line of JSON, written and flushed
-//! to the disk before the step is answered; opening the file again replays
+//! to the disk before the step is replied to; opening the file again replays
 //! it, so the loom holds after a restart what it held before, each record in
 //! its state with the time it entered it and its wake time (`LOOM-host`).
 //!
 //! The store is crash-only: there is no clean shutdown to run, and a process
 //! killed at any moment leaves a file that opens again. A line ends with its
 //! newline, the last byte written, so a file's tail with no newline is a
-//! write that never finished, in a step that was never answered.
+//! write that never finished, in a step that was never replied to.
 //! [`Journal::open`] cuts that tail off and carries on.
 //!
 //! A step appends what a record produced before it saves the record. A
@@ -231,7 +231,7 @@ mod tests {
 
     /// **`LOOM-host`.** A record whose line cannot be written is not kept,
     /// and neither is what a step produced: the step fails, so a sender is
-    /// never answered for a record a restart would lose. The file handle
+    /// never replied to for a record a restart would lose. The file handle
     /// here is read-only, which makes every write fail.
     #[test]
     fn looms_host_journal_that_cannot_write_keeps_nothing() -> Result<(), Box<dyn Error>> {

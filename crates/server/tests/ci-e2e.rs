@@ -205,11 +205,11 @@ async fn ci_loom_rejects_candidate_when_lint_fails() -> TestResult {
 }
 
 /// **`LOOM-http-submit`** / **`LOOM-host`.** `POST /records` on the ci loom
-/// is one call to `step`: by the time it answers, the candidate has been
+/// is one call to `step`: by the time it replies, the candidate has been
 /// placed in `queued` and has taken the one way out open there. A poll
 /// returns the candidate, with every check as it was posted, never `queued`.
 #[tokio::test]
-async fn looms_http_submit_steps_the_candidate_before_it_answers() -> TestResult {
+async fn looms_http_submit_steps_the_candidate_before_it_replies() -> TestResult {
     let loom = ci(&[], FAST).await?;
     let client = reqwest::Client::new();
     let posted = envelope(

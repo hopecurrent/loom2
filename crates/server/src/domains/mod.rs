@@ -70,7 +70,7 @@ pub fn dev_parts_with(lease: Duration) -> io::Result<LoomParts<Value>> {
 /// ([`runner::PATIENCE`] for the built-in loom).
 ///
 /// It consumes the dev loom's `lease` envelopes and produces a `work-result`
-/// for each answer of the work command that finished. Its records are JSON. The parts declare no effect: the host
+/// for each result of the work command that finished. Its records are JSON. The parts declare no effect: the host
 /// that is given a command for [`runner::WORK`] declares it, and a host
 /// that is given none does not start this loom.
 ///

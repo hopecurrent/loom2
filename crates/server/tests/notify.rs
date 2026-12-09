@@ -125,7 +125,7 @@ async fn until<F: Future<Output = Result<bool, Failure>>>(
 }
 
 /// Send the loom at `to` a notification saying it is from `from`, and
-/// answer with the status and the body it answered.
+/// reply with the status and the body it replied.
 async fn notify(client: &reqwest::Client, to: &str, from: &str) -> Result<(u16, String), Failure> {
     let sent = client
         .post(format!("{to}{NOTIFY_PATH}"))
@@ -145,7 +145,7 @@ async fn nowhere() -> Result<String, Failure> {
 /// delay. The dev loom here notifies an address nothing listens at, so the
 /// ci loom is never told; its regular poll, a short one, brings the
 /// candidate all the same. Nothing is sent again, and the dev loom is none
-/// the worse: it answers the next post.
+/// the worse: it replies to the next post.
 #[tokio::test]
 async fn looms_host_lost_notification_only_delays_the_record() -> TestResult {
     let lost = nowhere().await?;
@@ -173,7 +173,7 @@ async fn looms_host_lost_notification_only_delays_the_record() -> TestResult {
 /// upstreams. The ci loom here polls on no timer. A candidate waits at the
 /// dev loom, which notifies nobody, and the ci loom does not ask. A
 /// notification from a stranger, from the ci loom's own address, or with a
-/// body that is none, is answered as any is and polls nothing. One from
+/// body that is none, is replied to as any is and polls nothing. One from
 /// the dev loom's address is one poll, and the candidate is admitted.
 #[tokio::test]
 async fn looms_host_notification_from_a_stranger_polls_nothing() -> TestResult {
@@ -205,12 +205,12 @@ async fn looms_host_notification_from_a_stranger_polls_nothing() -> TestResult {
     .await?;
     assert_eq!(ci.polls(), 1);
 
-    // Every one was answered alike: 204 and no body.
+    // Every one was replied to alike: 204 and no body.
     assert_eq!(upstream, (204, String::new()));
     assert_eq!(stranger, upstream);
     assert_eq!(itself, upstream);
 
-    // A loom with no upstream is notified to no purpose, and answers so.
+    // A loom with no upstream is notified to no purpose, and replies so.
     let alone = notify(&client, dev.base_url(), ci.base_url()).await?;
     assert_eq!(alone, upstream);
     assert_eq!(dev.polls(), 0);
@@ -218,7 +218,7 @@ async fn looms_host_notification_from_a_stranger_polls_nothing() -> TestResult {
 }
 
 /// A stand-in downstream: it keeps the body of every notification it is
-/// sent, and answers 204.
+/// sent, and replies with 204.
 async fn listening() -> Result<(String, Arc<Mutex<Vec<Value>>>), Failure> {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let keep = Arc::clone(&heard);

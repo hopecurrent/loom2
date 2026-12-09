@@ -63,7 +63,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
             "loom": "desk",
             "entries": ["new"],
             "states": {
-                "new": [{ "go": "asked", "run": [{ "effect": "ask", "answers": [] }] }]
+                "new": [{ "go": "asked", "run": [{ "effect": "ask", "results": [] }] }]
             },
             "consumes": ["question"]
         }"#,
@@ -183,7 +183,7 @@ async fn looms_host_binary_refuses_a_document_with_an_unknown_key() -> TestResul
 /// loom that is a definition and a folder of commands, and nothing else:
 /// no host document. What is posted enters the definition's one entry
 /// state. The command for `check` is `leaves/check` beside the definition,
-/// and it prints nothing: its exit status picks the answer, 0 `green` and
+/// and it prints nothing: its exit status picks the result, 0 `green` and
 /// 1 `red`. Run as a user would run it, as a process.
 #[tokio::test]
 async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResult {
@@ -201,7 +201,7 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
             "states": {
                 "asked": [{
                     "go": "checking",
-                    "run": [{ "effect": "check", "answers": ["green", "red"] }]
+                    "run": [{ "effect": "check", "results": ["green", "red"] }]
                 }],
                 "checking": [
                     { "when": { "arrived": "green" }, "go": "green" },

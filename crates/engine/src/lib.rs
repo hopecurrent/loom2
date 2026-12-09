@@ -11,7 +11,7 @@
 //! - [`store`]: what the engine asks of the place records are kept, and the
 //!   store kept in memory.
 //! - [`step`]: the engine, a validated definition and a store.
-//! - [`serve`]: what a host answers over HTTP, decided with no HTTP in it.
+//! - [`serve`]: what a host replies over HTTP, decided with no HTTP in it.
 //! - [`failure`]: the kinds of failure a loom can meet.
 
 pub mod construct;
@@ -25,5 +25,5 @@ pub mod store;
 pub use record::{Arrival, Defined, Held, Payloads, RecordStep, Unreadable};
 pub use record::{place, step_record};
 pub use serve::{Reply, Served, SubmitError};
-pub use step::{Answer, Engine, Stepped};
+pub use step::{Engine, Outcome, Stepped};
 pub use store::{MemoryStore, Store};

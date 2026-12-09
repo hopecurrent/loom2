@@ -6,7 +6,7 @@
 //! upstream is due a poll. The loom itself is the engine's, unchanged: this
 //! crate is a host (decisions 0012 and 0013), and holds no loom logic.
 //!
-//! - [`host`]: the host, as plain Rust: what it is told, what it answers a
+//! - [`host`]: the host, as plain Rust: what it is told, what it replies to a
 //!   request, what it does when the alarm fires, and when it next needs
 //!   the alarm.
 //! - [`http`]: a request read and a response to send.

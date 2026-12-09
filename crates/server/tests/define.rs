@@ -108,12 +108,12 @@ fn lease_ms() -> u64 {
 fn dev_table_by_hand() -> Vec<Transition<Value>> {
     let expired = || Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(lease_ms()));
     vec![
-        way("queued", Some(passing_result()), "answered", &[]),
+        way("queued", Some(passing_result()), "checking", &[]),
         way("queued", None, "leased", &[]),
-        way("leased", Some(passing_result()), "answered", &[]),
+        way("leased", Some(passing_result()), "checking", &[]),
         way("leased", Some(expired()), "queued", &[]),
-        way("answered", Some(arrived("admission")), "done", &[]),
-        way("answered", Some(arrived("rejection")), "queued", &[]),
+        way("checking", Some(arrived("admission")), "done", &[]),
+        way("checking", Some(arrived("rejection")), "queued", &[]),
         way("returned", Some(finish_expr()), "candidate", &[]),
         way("returned", None, "refused", &[]),
         Transition {
@@ -132,7 +132,7 @@ fn dev_items() -> Vec<Value> {
     let states = [
         "queued",
         "leased",
-        "answered",
+        "checking",
         "returned",
         "candidate",
         "refused",
@@ -223,7 +223,7 @@ fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
 /// as the table it replaces: for every state, before and after the lease
 /// runs out, with the finish gate passing and not, with no input and with
 /// each record that may arrive as one, a step does the same thing, and a
-/// named event gets the same answer.
+/// named event gets the same result.
 #[test]
 fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
@@ -260,7 +260,7 @@ fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
     }
     // Not vacuous: queued and returned always move; leased moves on a
     // work-result that passes, and otherwise once it has been leased for
-    // the lease length; answered moves on an admission and on a rejection.
+    // the lease length; checking moves on an admission and on a rejection.
     assert_eq!(moved, 120);
     Ok(())
 }
@@ -276,7 +276,7 @@ fn dev_states() -> Vec<WrittenState> {
         |d| {
             d.state("queued")
                 .when(passing_result())
-                .go("answered")
+                .go("checking")
                 .otherwise()
                 .go("leased")
                 .into()
@@ -284,13 +284,13 @@ fn dev_states() -> Vec<WrittenState> {
         |d| {
             d.state("leased")
                 .when(passing_result())
-                .go("answered")
+                .go("checking")
                 .after(LEASE)
                 .go("queued")
                 .into()
         },
         |d| {
-            d.state("answered")
+            d.state("checking")
                 .when(arrived("admission"))
                 .go("done")
                 .when(arrived("rejection"))
@@ -959,7 +959,7 @@ fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
             .entry("waiting")
             .state("waiting")
             .when(Expr::field("a"))
-            .go("answered")
+            .go("checking")
             .after(minutes(1))
             .go("lost")
             .named("timeout")
@@ -971,7 +971,7 @@ fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
     for waited in [0, 59_999, 60_000, 600_000] {
         assert_eq!(
             after_waiting(&table, true, waited),
-            moved("waiting->answered", "answered"),
+            moved("waiting->checking", "checking"),
             "after {waited}"
         );
     }
@@ -1003,7 +1003,7 @@ fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
     let unreachable = Loom::define("patient")
         .entry("waiting")
         .state("waiting")
-        .go("answered")
+        .go("checking")
         .after(minutes(1))
         .go("lost");
     assert_eq!(faults(unreachable)?, vec![dead("waiting", "lost")]);

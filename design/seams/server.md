@@ -2,7 +2,7 @@
 
 **Question.** What does the IO layer own, and what must always be true of it?
 
-**Answer.** Server depends on core and adds the IO layer in four modules:
+**Reply.** Server depends on core and adds the IO layer in four modules:
 `http` (an axum router serving the manifest, polling records, and accepting
 submissions over an in-memory `Store`), `engine` (`run_once()`: poll upstreams,
 ingest, `decide`, `walk`, apply effects over a `RecordSet`), `wiring` (a pure
@@ -98,7 +98,7 @@ part in isolation, not a running loom.
 5. **`LOOM-http-submit` — submit is keyed by `id`; the first copy wins.**
    `submit` takes the envelope's `id`, and only pushes when no stored envelope
    has that id (`if !records.iter().any(...) { records.push(envelope) }`,
-   `http.rs:100-104`); it answers 201 with `{"id": ...}` on both the first and a
+   `http.rs:100-104`); it replies with 201 and `{"id": ...}` on both the first and a
    duplicate post. Test:
    `http::tests::loom_http_submit_returns_201_and_duplicate_id_is_idempotent`
    posts the same body twice, asserts 201 and the echoed id both times, then
@@ -272,10 +272,10 @@ What these mechanisms do **not** prevent (all are legal values today):
 | Wrong method on a known path | axum's default 405 (no adapter code) | none (gap) | `http.rs:44-48` |
 | `since` in the future, or no stored record above it | 200 with `[]`, not an error | none (gap); the filter implies it | `http.rs:71-86` |
 | Store lock poisoned | 500, no panic | none (gap) | `http.rs:109-113` |
-| The gate's negative answer (guard `Some`, no matching row, or `to: None`) | `WalkResult::Error { reason }` in the pass results; no effect, no state write | tests `looms_loop_error_event_applies_no_effect`, `looms_walk_unknown_move_is_error`; core `looms_walk_no_row_matches_error`, `looms_guard_errors_on_some`, `looms_walk_catch_all_errors_when_no_concrete_match` | `engine.rs:166`, `domains/ci.rs:230-238`, `walk.rs:26-53` |
+| The gate's negative reply (guard `Some`, no matching row, or `to: None`) | `WalkResult::Error { reason }` in the pass outcomes; no effect, no state write | tests `looms_loop_error_event_applies_no_effect`, `looms_walk_unknown_move_is_error`; core `looms_walk_no_row_matches_error`, `looms_guard_errors_on_some`, `looms_walk_catch_all_errors_when_no_concrete_match` | `engine.rs:166`, `domains/ci.rs:230-238`, `walk.rs:26-53` |
 | `decide` names a record the loom does not hold | one `Error` with `no record "<id>" to act on`; no effect; the remaining events run | none in the merged suite (the code path exists) | `engine.rs:149-154` |
 | Two events for one record in a pass | processed in order against the state left by the previous event; the second may error | none (gap) | `engine.rs:142-168` |
-| Upstream poll fails or times out | cannot be reported: `poll` returns a batch, so the adapter must answer with an empty `Vec`; the pass proceeds and retries from the cursor next time | no error channel; gap | `engine.rs:86-90,130-135` |
+| Upstream poll fails or times out | cannot be reported: `poll` returns a batch, so the adapter must reply with an empty `Vec`; the pass proceeds and retries from the cursor next time | no error channel; gap | `engine.rs:86-90,130-135` |
 | Effect application fails | cannot be reported: `apply` returns `()`, so a failed effect is invisible to the pass and later effects still run | no error channel; gap | `engine.rs:93-103,161-163` |
 | Cross-upstream cursor shadowing | a later upstream's envelope at or below the shared, advanced cursor is never ingested | no test; gap | `engine.rs:132` |
 | Unknown effect name | the adapter receives the name from the row; there is no registry and no check | adapter responsibility; no oracle | `engine.rs:161-163`, `crates/core/src/walk.rs:33-44` |

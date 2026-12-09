@@ -15,7 +15,7 @@ use std::{
 };
 
 use loom_core::Envelope;
-use loom_engine::{Answer, Arrival, Engine, Store};
+use loom_engine::{Arrival, Engine, Outcome, Store};
 use loom_server::{
     construct::{Binding, Loom},
     domains,
@@ -108,7 +108,7 @@ fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult 
 
     let mut before = dev(file.path())?;
     let arrived = before.step(&[Arrival::handed(work_item("wi-1"))], T)?;
-    assert_eq!(arrived.answers, [Answer::Accepted]);
+    assert_eq!(arrived.outcomes, [Outcome::Accepted]);
     assert_eq!(stands(&before, "wi-1"), Some(("leased".to_string(), T)));
     let produced = before.store().produced().to_vec();
     assert_eq!(produced.len(), 1);
@@ -124,7 +124,7 @@ fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult 
     // The same work item again is a record held before the restart: one
     // record, still leased, and no second lease.
     let again = after.step(&[Arrival::handed(work_item("wi-1"))], T + 2)?;
-    assert_eq!(again.answers, [Answer::Accepted]);
+    assert_eq!(again.outcomes, [Outcome::Accepted]);
     assert!(again.produced.is_empty());
     assert_eq!(after.store().held().len(), 1);
     assert_eq!(stands(&after, "wi-1"), Some(("leased".to_string(), T)));
@@ -173,9 +173,9 @@ fn looms_host_journal_killed_between_append_and_save_steps_the_record_again() ->
     assert_eq!(stands(&after, "wi-1"), Some(("queued".to_string(), T)));
     assert_eq!(after.store().produced().len(), 1);
 
-    // The sender was never answered, and sends again.
+    // The sender was never replied to, and sends again.
     let again = after.step(&[Arrival::handed(work_item("wi-1"))], T + 5)?;
-    assert_eq!(again.answers, [Answer::Accepted]);
+    assert_eq!(again.outcomes, [Outcome::Accepted]);
     assert_eq!(stands(&after, "wi-1"), Some(("leased".to_string(), T + 5)));
     let leases = after.store().produced();
     assert_eq!(leases.len(), 1);
@@ -185,7 +185,7 @@ fn looms_host_journal_killed_between_append_and_save_steps_the_record_again() ->
 }
 
 /// **`LOOM-host`.** A tail with no newline is a write a kill cut short, in a
-/// step that was never answered: the journal opens without it, cuts it from
+/// step that was never replied to: the journal opens without it, cuts it from
 /// the file, and carries on.
 #[test]
 fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
@@ -272,12 +272,12 @@ async fn leased(client: &reqwest::Client, base: &str) -> Result<Envelope, Failur
 }
 
 /// **`LOOM-host`** / **`LOOM-http-submit`.** A loom started with a journal,
-/// stopped and started again from the same file loses nothing it answered
+/// stopped and started again from the same file loses nothing it replied
 /// 201 for: the work item is served as it stood, with the lease it was
 /// claimed under, and the same post again changes nothing. A loom that
 /// starts with a record already due steps it without being asked.
 #[tokio::test]
-async fn looms_host_restarted_loom_loses_nothing_it_answered_201_for() -> TestResult {
+async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestResult {
     let file = JournalFile::new("restart");
     let client = reqwest::Client::new();
     let posted = [Binding::posted("work-item", "queued")];
@@ -298,7 +298,7 @@ async fn looms_host_restarted_loom_loses_nothing_it_answered_201_for() -> TestRe
         .send()
         .await?;
     assert_eq!(posted.status().as_u16(), 201);
-    // Stopped the moment the post is answered: the work item is claimed.
+    // Stopped the moment the post is replied to: the work item is claimed.
     first.shutdown().await;
 
     let second = start().await?;

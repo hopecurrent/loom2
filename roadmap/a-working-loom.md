@@ -3,7 +3,7 @@
 Draft, 2026-12-07. The product path. Where it says S, one worker session; M, one
 or two; L, three or more. **This file wins** over any brief written from it.
 
-**The goal in one line:** a loom that starts, gates what it is given, answers
+**The goal in one line:** a loom that starts, gates what it is given, replies
 with the gate's own words, and does not lose its records when it restarts.
 
 ## What is broken now
@@ -27,7 +27,7 @@ and the unit tests. That is why the tree is green and the product does nothing.
 | # | item | size | done |
 |---|---|---|---|
 | W1 | `main.rs` serves a real loom: `--table dev\|ci`, a manifest that is true, a real port | S | - [ ] |
-| W2 | `submit` walks the table, and a refusal is an answer — 400 for a shape failure, 422 for a gate's error, the gate's message in the body | M | - [ ] |
+| W2 | `submit` walks the table, and a refusal is a reply — 400 for a shape failure, 422 for a gate's error, the gate's message in the body | M | - [ ] |
 | W3 | a durable `Records` implementation — the store survives a restart | M | - [ ] |
 | W4 | re-verify: a loom re-checks every record it consumes instead of trusting the upstream's verdict | L | - [ ] |
 
@@ -42,9 +42,9 @@ takes and produces — and a test asserts the binary's manifest matches the tabl
 **W2, seam.** Two changes, one commit each if they argue: the router takes the
 table and walks on submit; and `Records::submit` returns its outcome instead of
 `()`. The status mapping lives in `http.rs` (400 shape / 422 gate error), per the
-construction plan's D8. **Check:** posting a record the gate errors on answers
-422 with the gate's message, and nothing is stored; a well-formed one that passes
-answers 201 and is pollable.
+construction plan's D8. **Check:** posting a record the gate errors on is replied to
+with 422 and the gate's message, and nothing is stored; a well-formed one that passes
+is replied to with 201 and is pollable.
 
 **W3, seam.** `Records` gains one implementation backed by a file — one envelope
 per line, appended, replayed on start. No database. **Check:** start a loom, post
@@ -100,6 +100,6 @@ what it is given, and remembers".
 1. **W1** — a loom that serves something true. Half a session.
 2. **C1, C2, C3** — tests, once `main.rs` and `weave.rs` have stopped moving;
    writing them first means rewriting them.
-3. **W2** — the gate answers. This is what makes the README honest.
+3. **W2** — the gate replies. This is what makes the README honest.
 4. **W3** — it survives a restart.
 5. Error work 2 → 3 → 1 → 4 → 5, then W4, then S1–S3.

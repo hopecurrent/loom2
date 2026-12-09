@@ -31,7 +31,7 @@ fn allow_all() -> [Transition<EnvelopeView>; 1] {
     }]
 }
 
-/// No IDs: what a poll with nothing to answer comes back as.
+/// No IDs: what a poll with nothing to return comes back as.
 const NONE: [&str; 0] = [];
 
 /// A store file in the system's temporary directory, removed when dropped.
@@ -132,7 +132,7 @@ fn looms_store_three_submitted_are_polled_after_reopen() -> TestResult {
 }
 
 /// **`LOOM-http-submit`.** A duplicate ID is idempotent across a restart: the
-/// ID submitted again to a reopened store is answered `Ok`, the first copy is
+/// ID submitted again to a reopened store is returned `Ok`, the first copy is
 /// the one kept, and the file gains no line.
 #[test]
 fn looms_store_duplicate_id_after_reopen_is_not_stored_twice() -> TestResult {
@@ -181,7 +181,7 @@ fn looms_store_duplicate_line_in_file_replays_once() -> TestResult {
 
 /// **`LOOM-http-submit`.** A process killed mid-write leaves a last line with
 /// no newline. The store opens anyway, holds every envelope whose submit was
-/// answered, and the next submit lands on a line of its own, so the file
+/// replied, and the next submit lands on a line of its own, so the file
 /// opens a third time too.
 #[test]
 fn looms_store_torn_last_line_is_skipped_not_fatal() -> TestResult {
@@ -252,7 +252,7 @@ fn looms_store_open_on_a_directory_is_an_error() {
 }
 
 /// **`LOOM-http-submit`.** The table is walked before anything is written: an
-/// envelope the gate errors on is answered with the guard's message, is not
+/// envelope the gate errors on is replied to with the guard's message, is not
 /// polled, and is not there after a restart.
 #[test]
 fn looms_store_gate_error_writes_nothing() -> TestResult {
@@ -270,11 +270,11 @@ fn looms_store_gate_error_writes_nothing() -> TestResult {
     let file = StoreFile::new("gate");
     let store = FileStore::open(file.path())?;
 
-    let answer = store.submit(&gate, envelope("wi-1", "work-item", 1_000));
+    let result = store.submit(&gate, envelope("wi-1", "work-item", 1_000));
 
     assert!(
-        matches!(&answer, Err(SubmitError::Gate { message }) if message == "tests still red"),
-        "{answer:?}"
+        matches!(&result, Err(SubmitError::Gate { message }) if message == "tests still red"),
+        "{result:?}"
     );
     assert_eq!(polled(&store, "work-item", 0)?, NONE);
     drop(store);
@@ -286,7 +286,7 @@ fn looms_store_gate_error_writes_nothing() -> TestResult {
 }
 
 /// **`LOOM-envelope-poll`** / **`LOOM-http-poll`.** After a restart a poll
-/// still answers with one type's envelopes produced strictly after `since`.
+/// still replies with one type's envelopes produced strictly after `since`.
 #[test]
 fn looms_store_poll_after_reopen_filters_by_type_and_since() -> TestResult {
     let file = StoreFile::new("filter");

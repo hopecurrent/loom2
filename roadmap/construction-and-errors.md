@@ -79,16 +79,16 @@ weak. They are separate:
 | `UpstreamError` | `Upstream::poll` | upstream |
 | `StoreError`, `EffectError` | the pass, locally | local |
 
-The gate's own negative answer is `WalkResult::Error { reason }` — the same
+The gate's own negative reply is `WalkResult::Error { reason }` — the same
 `Error` the rest of the field means. The earlier variant name was a second word
 for it and is retired (item 2a).
 
-Each type answers `kind() -> FailureKind`, so policy is written once against
+Each type returns `kind() -> FailureKind`, so policy is written once against
 four values while the signatures stay honest about where the failure came from.
 An exact `match` on `FailureKind` means a fifth kind breaks every policy site at
 compile time, which is the check that keeps this from rotting.
 
-| kind | default answer | a loom may |
+| kind | default reply | a loom may |
 |---|---|---|
 | input | decline; 400 for a request that cannot be read, 422 for one the gate errors on; the body carries the message the gate produced | add its own status or body |
 | upstream | keep the cursor, count the failure, retry next pass | retry, park, dead-letter |
@@ -100,15 +100,15 @@ rolled back here. Collapsed, an outage reads as an idle loom.
 
 **The project supplies `DefaultPolicy`; a loom may supply its own.** The default
 is the floor — retry upstream, abort and roll back local — so a loom that writes
-no policy still drops nothing. Overriding is for choosing a different answer,
+no policy still drops nothing. Overriding is for choosing a different reply,
 never for turning the channel off.
 
-### Who answers each kind
+### Who replies to each kind
 
-`DefaultPolicy` is not the only place a failure is answered, and pretending it is
+`DefaultPolicy` is not the only place a failure is replied to, and pretending it is
 would put HTTP in the engine. Four kinds, four homes:
 
-| kind | who answers it | because |
+| kind | who replies to it | because |
 |---|---|---|
 | input | `http.rs`, at the moment of the request | it owns status codes; a shape failure is 400, a gate's error is 422 |
 | upstream | `DefaultPolicy` in the loop | it holds the cursor, so only it can choose to keep it |
@@ -116,7 +116,7 @@ would put HTTP in the engine. Four kinds, four homes:
 | construction | the binary, before any loom exists | there is no caller and no loom |
 
 So the policy's `Action` carries no numbers — `Retry`, `AbortPass`, `Exit`,
-`Answer` — and `http.rs` owns the 400/422 split, because a status is a wire fact,
+`Reply` — and `http.rs` owns the 400/422 split, because a status is a wire fact,
 not an engine one.
 
 ### What item 2 is, precisely
@@ -140,7 +140,7 @@ the tests cite. `./check` green, with the coverage floor holding.
 | `Upstream::poll` | `Vec<Envelope>` | `Result<Vec<_>, UpstreamError>` |
 | `EffectAdapter::apply` | `()` | `Result<(), EffectError>` |
 | `Records::poll` / `::submit` | `Vec<_>` / `()` | `Result<_, StoreError>` |
-| `walk()` | `WalkResult` | unchanged — the gate's negative answer is the gate working, not a failure |
+| `walk()` | `WalkResult` | unchanged — the gate's negative reply is the gate working, not a failure |
 
 And the ordering bug goes with it: apply the row's effects, and commit
 `new_state` only when all of them succeed.
@@ -173,10 +173,10 @@ repo and the spec's `loom.md`, and `cargo test --workspace` is unchanged.
 ## 6. Item 4 — what a loom should handle
 
 The builtins are the project's: HTTP surface, the loop, the record store kinds,
-discovery. Each returns its typed error, and `DefaultPolicy` already answers for
+discovery. Each returns its typed error, and `DefaultPolicy` already has a reply for
 all four kinds. A loom *should* handle what it gets — retry, park the record,
 emit a dead-letter envelope — but the project does not require it, and may change
-the default answer whenever it likes, because the policy is the project's to
+the default reply whenever it likes, because the policy is the project's to
 choose.
 
 What the project keeps is the property that matters: no failure is silently
@@ -245,10 +245,10 @@ survives.
 | D1 | the manifest stays an input; construction validates it, never derives it | derivation was proposed and rejected: it changes the model to fix a check |
 | D2 | four failure classes, not three | upstream and local need opposite responses |
 | D3 | looms become crates in this workspace **for now**; they move to their own repositories once the seams stop moving | staging, not a position. A `Cargo.toml` edge is enforceable today and costs nothing to dissolve later; a directory is not enforceable at all |
-| D5 | the project chooses the failure policy and ships `DefaultPolicy` | a loom *should* handle what it gets, not *must*: a rule with no enforcement is a wish, and a default answer is a mechanism |
+| D5 | the project chooses the failure policy and ships `DefaultPolicy` | a loom *should* handle what it gets, not *must*: a rule with no enforcement is a wish, and a default reply is a mechanism |
 | D6 | the gate's negative `WalkResult` variant becomes `WalkResult::Error`; the retired noun is gone | one word for one idea, and the field already has `Error`. A second word for it cost a spec sentence, a variant, and a paragraph in this plan |
 | D7 | 400 for a request that cannot be read, 422 for one the gate errors on | the caller's fix differs: send a better request, or send a different one |
-| D8 | `DefaultPolicy` answers upstream and local; `http.rs` answers input; the binary answers construction | a policy that chose status codes would put HTTP in the engine, and a policy cannot answer what it never sees |
+| D8 | `DefaultPolicy` replies to upstream and local; `http.rs` replies to input; the binary replies to construction | a policy that chose status codes would put HTTP in the engine, and a policy cannot return what it never sees |
 | D9 | item 2 adds vocabulary and policy but changes no behaviour | the names can then be argued over in a diff where nothing else moves |
 | D4 | `LOOM-construct` is a requirement id in `../spec/loom.md` | without an id, no run can tell whether item 1 is done |
 

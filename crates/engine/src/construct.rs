@@ -46,13 +46,13 @@ pub struct LoomParts<R, P = ()> {
     /// enters to produce it.
     pub produces_on_entering: Vec<Produced>,
     /// Each timeout of the table: a state, and how long a record is in it
-    /// before a way out of it opens. A step answers its next wake time from
+    /// before a way out of it opens. A step returns its next wake time from
     /// these.
     pub timeouts: Vec<Timeout>,
     /// How the `record` of each produced envelope is built. A record type
     /// with no payload carries the record that produced it, as it stands.
     pub payloads: Payloads<R>,
-    /// Each effect a way out runs, with the answers its command may give,
+    /// Each effect a way out runs, with the results its command may give,
     /// in the order the ways out are written (decision 0016).
     pub runs: Vec<Run>,
 }
@@ -78,7 +78,7 @@ pub enum Source {
     /// It was polled from the upstream at this address, with no trailing
     /// slash.
     Upstream(String),
-    /// It is the answer of the leaf the host binds to the effect of this
+    /// It is the result of the leaf the host binds to the effect of this
     /// name.
     Leaf(String),
 }
@@ -142,7 +142,7 @@ impl Binding {
         }
     }
 
-    /// A record of `record_type` answered by the leaf of `effect` is placed
+    /// A record of `record_type` given by the leaf of `effect` is placed
     /// in `state`.
     #[must_use]
     pub fn leaf(
@@ -183,21 +183,21 @@ pub struct Produced {
     pub on_entering: String,
 }
 
-/// An effect a way out runs, and the answers its command may give (decision
-/// 0016). Each answer is a record type that arrives naming the record that
-/// ran the effect. An effect with no answers is not waited for.
+/// An effect a way out runs, and the results its command may give (decision
+/// 0016). Each result is a record type that arrives naming the record that
+/// ran the effect. An effect with no results is not waited for.
 ///
 /// In a definition's JSON document it is written
-/// `{ "effect": "land", "answers": ["landed", "refused"] }`, and a run that
-/// carries its command `{ "effect": "check", "answers": ["green", "red"],
+/// `{ "effect": "land", "results": ["landed", "refused"] }`, and a run that
+/// carries its command `{ "effect": "check", "results": ["green", "red"],
 /// "sh": "./check" }` (decision 0017).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Run {
     /// The effect's name.
     pub effect: String,
-    /// The record types the effect's command may answer with.
-    pub answers: Vec<String>,
+    /// The record types the effect's command may reply with.
+    pub results: Vec<String>,
     /// The command the run carries, a shell command line: the effect's
     /// command when the host document names none (decision 0017).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -354,38 +354,38 @@ impl<R, P> Loom<R, P> {
         &self.timeouts
     }
 
-    /// Each effect a way out runs, with the answers its command may give,
+    /// Each effect a way out runs, with the results its command may give,
     /// in the order the ways out are written.
     #[must_use]
     pub fn runs(&self) -> &[Run] {
         &self.runs
     }
 
-    /// The answers the run of `effect` declares, in the order written: the
+    /// The results the run of `effect` declares, in the order written: the
     /// ones its command may give, and the order its exit status picks them
     /// in. Empty when the run declares none, or no way out runs `effect`.
-    /// Every way out that runs an effect declares the same answers
+    /// Every way out that runs an effect declares the same results
     /// ([`ConstructionError::RunsDisagree`]).
     #[must_use]
-    pub fn answers(&self, effect: &str) -> &[String] {
+    pub fn results(&self, effect: &str) -> &[String] {
         self.runs
             .iter()
             .find(|run| run.effect == effect)
-            .map_or(&[], |run| run.answers.as_slice())
+            .map_or(&[], |run| run.results.as_slice())
     }
 
-    /// **`LOOM-entry`.** Whether a record of `record_type` answered by the
-    /// leaf of `effect` is one the loom receives: an answer the run of
+    /// **`LOOM-entry`.** Whether a record of `record_type` given by the
+    /// leaf of `effect` is one the loom receives: a result the run of
     /// `effect` declares, or the host's record that its command broke. A
-    /// declared answer need not be consumed: the manifest's `consumes` says
+    /// declared result need not be consumed: the manifest's `consumes` says
     /// what other looms may send.
     #[must_use]
-    pub fn answered_by(&self, effect: &str, record_type: &str) -> bool {
+    pub fn declares_result(&self, effect: &str, record_type: &str) -> bool {
         self.runs.iter().any(|run| run.effect == effect)
             && (self
-                .answers(effect)
+                .results(effect)
                 .iter()
-                .any(|answer| answer == record_type)
+                .any(|result| result == record_type)
                 || record_type == failure_type(effect))
     }
 
@@ -569,7 +569,7 @@ pub enum ConstructionError {
     EmptyTable,
     /// A row's `from`, `event` or `to` is the empty string.
     ///
-    /// `to: None` is the catch-all row that answers with an error, and is
+    /// `to: None` is the catch-all row that replies with an error, and is
     /// legal; an empty `to` is `Some("")`.
     EmptyField {
         /// The row's index in the table.
@@ -637,18 +637,18 @@ pub enum ConstructionError {
         /// The entry state, as the definition gives it.
         state: String,
     },
-    /// A way out runs an effect into `state`, declaring `answer` as one of
-    /// its answers, and no way out of `state` waits for that answer to
+    /// A way out runs an effect into `state`, declaring `result` as one of
+    /// its results, and no way out of `state` waits for that result to
     /// arrive (decision 0016). A record there would never hear it.
-    AnswerNotWaitedFor {
+    ResultNotWaitedFor {
         /// The state the way out that runs the effect leads to.
         state: String,
         /// The effect run.
         effect: String,
-        /// The answer no way out of `state` waits for.
-        answer: String,
+        /// The result no way out of `state` waits for.
+        result: String,
     },
-    /// A way out runs an effect into `state`, declaring answers, and no way
+    /// A way out runs an effect into `state`, declaring results, and no way
     /// out of `state` waits for `failed` of the effect (decision 0016). A
     /// record there would not move when the effect's command broke.
     FailureNotHandled {
@@ -658,7 +658,7 @@ pub enum ConstructionError {
         effect: String,
     },
     /// A way out of `state` waits for a record of `record_type` to arrive,
-    /// and nothing can cause one: no run declares it as an answer and the
+    /// and nothing can cause one: no run declares it as a result and the
     /// definition does not consume it.
     NothingCausesArrival {
         /// The state the way out leaves.
@@ -666,16 +666,16 @@ pub enum ConstructionError {
         /// The record type waited for.
         record_type: String,
     },
-    /// Two ways out run the same effect and declare different answers. The
-    /// host reads a command's answer against one list, and its exit status
-    /// picks by position in it, so an effect's answers are said the same
+    /// Two ways out run the same effect and declare different results. The
+    /// host reads a command's result against one list, and its exit status
+    /// picks by position in it, so an effect's results are said the same
     /// wherever it is run.
     RunsDisagree {
         /// The effect run.
         effect: String,
-        /// The answers the first way out that runs it declares.
+        /// The results the first way out that runs it declares.
         first: Vec<String>,
-        /// The answers a later way out declares.
+        /// The results a later way out declares.
         other: Vec<String>,
     },
     /// A way out of `state` waits for `failed` of an effect no way out
@@ -741,13 +741,13 @@ impl fmt::Display for ConstructionError {
             Self::UnknownEntryState { state } => {
                 write!(f, "entry state {state:?} is not a state the loom has")
             }
-            Self::AnswerNotWaitedFor {
+            Self::ResultNotWaitedFor {
                 state,
                 effect,
-                answer,
+                result,
             } => write!(
                 f,
-                "state {state:?}: a way out into it runs {effect:?}, which may answer {answer:?}, and no way out of {state:?} waits for it; add `when(arrived({answer:?}))` there, or take {answer:?} off the answers of {effect:?}"
+                "state {state:?}: a way out into it runs {effect:?}, which may result {result:?}, and no way out of {state:?} waits for it; add `when(arrived({result:?}))` there, or take {result:?} off the results of {effect:?}"
             ),
             Self::FailureNotHandled { state, effect } => write!(
                 f,
@@ -755,7 +755,7 @@ impl fmt::Display for ConstructionError {
             ),
             Self::NothingCausesArrival { state, record_type } => write!(
                 f,
-                "state {state:?}: a way out waits for {record_type:?} to arrive, and nothing can cause one; declare {record_type:?} as an answer of a run, or say the definition consumes it"
+                "state {state:?}: a way out waits for {record_type:?} to arrive, and nothing can cause one; declare {record_type:?} as a result of a run, or say the definition consumes it"
             ),
             Self::RunsDisagree {
                 effect,
@@ -763,7 +763,7 @@ impl fmt::Display for ConstructionError {
                 other,
             } => write!(
                 f,
-                "effect {effect:?} is run declaring {first:?}, and run again declaring {other:?}; an effect's answers are the same wherever it is run"
+                "effect {effect:?} is run declaring {first:?}, and run again declaring {other:?}; an effect's results are the same wherever it is run"
             ),
             Self::NoWayOutRunsEffect { state, effect } => write!(
                 f,

@@ -15,7 +15,7 @@
 use std::error::Error;
 
 use loom_core::Envelope;
-use loom_engine::{Answer, Arrival, Engine, Held, MemoryStore, Store, place, step_record};
+use loom_engine::{Arrival, Engine, Held, MemoryStore, Outcome, Store, place, step_record};
 use loom_server::construct::{Binding, Loom, LoomParts, Source};
 use loom_server::domains::dev::{self, WorkItem};
 use loom_server::failure::FailureKind;
@@ -140,7 +140,7 @@ fn work_result(produced_at: u64) -> Envelope {
 /// What the ci loom sends about the candidate the work-result of `wi-1`
 /// produced: an envelope of `record_type` that depends on the candidate's
 /// envelope, and on nothing else.
-fn ci_answer(record_type: &str, produced_at: u64) -> Envelope {
+fn ci_reply(record_type: &str, produced_at: u64) -> Envelope {
     envelope(
         &format!("{CANDIDATE}::{record_type}::3500"),
         record_type,
@@ -214,9 +214,9 @@ fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult
     let second = dev.step(&twice, 3_001)?;
 
     assert_eq!(dev.store().len(), 2);
-    assert_eq!(first.answers, [Answer::Accepted, Answer::Accepted]);
-    assert_eq!(second.answers, [Answer::Accepted, Answer::Accepted]);
-    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("answered"));
+    assert_eq!(first.outcomes, [Outcome::Accepted, Outcome::Accepted]);
+    assert_eq!(second.outcomes, [Outcome::Accepted, Outcome::Accepted]);
+    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("checking"));
     assert_eq!(state_of(&dev, "wi-1::result").as_deref(), Some("candidate"));
     assert_eq!(first.produced.len(), 1);
     assert!(second.produced.is_empty());
@@ -257,7 +257,7 @@ fn looms_entry_record_is_placed_in_its_entry_state_whatever_its_sender_wrote() -
 /// and of a type the host binds to nothing is refused when it arrives, with
 /// a reason that names both, and nothing is held for it: a `work-result`
 /// that is posted, a `work-item` from the runner, an `admission` from the
-/// runner. None costs the step the record beside it. (A leaf's answer is
+/// runner. None costs the step the record beside it. (A leaf's result is
 /// the one source with somewhere to go when it is bound to nothing: it is
 /// kept, `crates/server/tests/command.rs`.)
 #[test]
@@ -267,24 +267,24 @@ fn looms_entry_record_from_an_unbound_source_and_type_is_refused_with_a_reason()
     let arrivals = [
         Arrival::handed(work_result(2_000)),
         Arrival::polled(item.clone(), RUNNER),
-        Arrival::polled(ci_answer("admission", 2_000), RUNNER),
+        Arrival::polled(ci_reply("admission", 2_000), RUNNER),
         Arrival::polled(work_result(2_000), "http://elsewhere.test"),
         Arrival::handed(item),
     ];
 
     let stepped = dev.step(&arrivals, 3_000)?;
 
-    let refused = |record_type: &str, source: &str| Answer::Refused {
+    let refused = |record_type: &str, source: &str| Outcome::Refused {
         reason: format!("no entry state is bound for {record_type:?} records from {source}"),
     };
     assert_eq!(
-        stepped.answers,
+        stepped.outcomes,
         [
             refused("work-result", "posted"),
             refused("work-item", "upstream \"http://runner.test\""),
             refused("admission", "upstream \"http://runner.test\""),
             refused("work-result", "upstream \"http://elsewhere.test\""),
-            Answer::Accepted,
+            Outcome::Accepted,
         ]
     );
     assert_eq!(dev.store().len(), 2);
@@ -365,14 +365,14 @@ fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
     Ok(())
 }
 
-/// The dev loom holding `wi-1` answered, and the work-result that answered
-/// it as the candidate, with the candidate envelope produced.
+/// The dev loom holding `wi-1` in `checking`, and the work-result that moved
+/// it there as the candidate, with the candidate envelope produced.
 fn with_a_candidate() -> Result<Dev, Box<dyn Error>> {
     let mut dev = leased()?;
     let stepped = dev.step(&[Arrival::polled(work_result(2_000), RUNNER)], 3_000)?;
     assert_eq!(stepped.produced.len(), 1);
     assert_eq!(stepped.produced[0].id, CANDIDATE);
-    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("answered"));
+    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("checking"));
     Ok(dev)
 }
 
@@ -405,9 +405,9 @@ fn looms_input_each_hop_from_a_reply_to_its_work_item_is_one_lookup() -> TestRes
     assert_eq!(stepped.produced[0].id, CANDIDATE);
     assert_eq!(stepped.produced[0].depends_on, ["wi-1::result", "wi-1"]);
 
-    // Hop three: the ci loom's answer depends on the candidate alone, and
+    // Hop three: the ci loom's result depends on the candidate alone, and
     // names the work item, not the result that produced the candidate.
-    let admission = ci_answer("admission", 4_000);
+    let admission = ci_reply("admission", 4_000);
     assert_eq!(admission.depends_on, [CANDIDATE]);
     assert_eq!(names(&dev, &admission)?.as_deref(), Some("wi-1"));
 
@@ -431,10 +431,10 @@ fn looms_input_admission_naming_a_candidate_ends_the_work_item() -> TestResult {
         .record()
         .clone();
 
-    let admission = Arrival::polled(ci_answer("admission", 4_000), CI);
+    let admission = Arrival::polled(ci_reply("admission", 4_000), CI);
     let stepped = dev.step(&[admission], 5_000)?;
 
-    assert_eq!(stepped.answers, [Answer::Accepted]);
+    assert_eq!(stepped.outcomes, [Outcome::Accepted]);
     assert!(stepped.produced.is_empty());
     assert_eq!(dev.store().len(), 3);
     assert_eq!(
@@ -448,7 +448,7 @@ fn looms_input_admission_naming_a_candidate_ends_the_work_item() -> TestResult {
         .ok_or("no work item")?
         .record()
         .clone();
-    after["state"] = json!("answered");
+    after["state"] = json!("checking");
     assert_eq!(after, before);
     Ok(())
 }
@@ -460,17 +460,17 @@ fn looms_input_admission_naming_a_candidate_ends_the_work_item() -> TestResult {
 #[test]
 fn looms_input_late_reply_to_a_done_work_item_leaves_it_done() -> TestResult {
     let mut dev = with_a_candidate()?;
-    dev.step(&[Arrival::polled(ci_answer("admission", 4_000), CI)], 5_000)?;
+    dev.step(&[Arrival::polled(ci_reply("admission", 4_000), CI)], 5_000)?;
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("done"));
     let done = dev.store().get("wi-1").cloned();
 
     let mut late = work_result(6_000);
     late.id = "wi-1::result-again".to_string();
     let stepped = dev.step(&[Arrival::polled(late, RUNNER)], 7_000)?;
-    let later = Arrival::polled(ci_answer("rejection", 8_000), CI);
+    let later = Arrival::polled(ci_reply("rejection", 8_000), CI);
     dev.step(&[later], 9_000)?;
 
-    assert_eq!(stepped.answers, [Answer::Accepted]);
+    assert_eq!(stepped.outcomes, [Outcome::Accepted]);
     assert_eq!(dev.store().get("wi-1").cloned(), done);
     assert_eq!(
         state_of(&dev, "wi-1::result-again").as_deref(),
@@ -490,7 +490,7 @@ fn looms_input_late_reply_to_a_done_work_item_leaves_it_done() -> TestResult {
 fn looms_input_rejection_naming_a_candidate_sends_the_work_item_back_to_the_queue() -> TestResult {
     let mut dev = with_a_candidate()?;
 
-    let rejection = Arrival::polled(ci_answer("rejection", 4_000), CI);
+    let rejection = Arrival::polled(ci_reply("rejection", 4_000), CI);
     let stepped = dev.step(&[rejection], 5_000)?;
 
     assert_eq!(
@@ -510,7 +510,7 @@ fn looms_input_rejection_naming_a_candidate_sends_the_work_item_back_to_the_queu
 
 /// **`LOOM-entry`** / **`LOOM-weave-reverify`.** A record the loom cannot
 /// read is not placed: one that is not an object. It is an input failure
-/// naming the envelope. In a step it is answered as unreadable and left out,
+/// naming the envelope. In a step it is replied to as unreadable and left out,
 /// and does not cost the step the record beside it.
 #[test]
 fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
@@ -542,11 +542,11 @@ fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
 
     assert!(
         matches!(
-            stepped.answers.as_slice(),
-            [Answer::Unreadable(_), Answer::Accepted]
+            stepped.outcomes.as_slice(),
+            [Outcome::Unreadable(_), Outcome::Accepted]
         ),
         "{:?}",
-        stepped.answers
+        stepped.outcomes
     );
     assert_eq!(dev.store().len(), 2);
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));

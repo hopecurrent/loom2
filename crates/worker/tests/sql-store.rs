@@ -1,7 +1,7 @@
 //! What is the SQLite store's alone: what it keeps is in the database, and
 //! a database that fails or holds something else is said, not guessed past.
 //!
-//! **`LOOM-host`.** What every store answers is in `store-contract.rs`.
+//! **`LOOM-host`.** What every store replies is in `store-contract.rs`.
 
 mod support;
 
@@ -40,9 +40,9 @@ fn looms_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
     assert_eq!(after.next_wake()?, Some(700));
     assert_eq!(after.due(700)?, [held("a")]);
     assert_eq!(after.produced_of("note", 0)?, produced);
-    let answer = envelope("a::answer", "answer", 2_000, &["a::note"]);
+    let result = envelope("a::result", "result", 2_000, &["a::note"]);
     assert!(after.holds("a")?);
-    assert_eq!(after.named(&answer)?, Some(held("a")));
+    assert_eq!(after.named(&result)?, Some(held("a")));
     assert_eq!(after.cursor("http://dev.test")?, 50);
     assert_eq!(after.cursor("http://other.test")?, 0);
     // `producedAt` goes on up from what the database holds.

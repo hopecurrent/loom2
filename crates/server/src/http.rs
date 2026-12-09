@@ -104,7 +104,7 @@ static ALLOW_ALL: LazyLock<Vec<Transition<EnvelopeView>>> = LazyLock::new(|| {
 });
 
 /// The table that allows every envelope, for a loom whose gate is not a
-/// table walked here: the engine's `step` answers each arrival itself.
+/// table walked here: the engine's `step` replies to each arrival itself.
 pub(crate) fn ungated() -> &'static [Transition<EnvelopeView, ()>] {
     &ALLOW_ALL
 }
@@ -131,13 +131,13 @@ pub fn store_with(table: &'static [Transition<EnvelopeView, ()>]) -> Store {
 pub trait Records: Send + Sync {
     /// Envelopes of `record_type` produced strictly after `since`.
     ///
-    /// A store that cannot be read answers with a [`StoreError`], so a caller
+    /// A store that cannot be read replies with a [`StoreError`], so a caller
     /// can tell "nothing new" from "could not look".
     fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError>;
 
     /// The records of `record_type` the loom holds, each as it stands now.
     /// A store of envelopes alone holds no record in a state, and that is
-    /// what a plain [`Store`] answers.
+    /// what a plain [`Store`] returns.
     fn held(&self, _record_type: &str) -> Result<Vec<Envelope>, StoreError> {
         Ok(Vec::new())
     }
@@ -253,7 +253,7 @@ struct PollQuery {
 /// `GET /records/:type?since=<ts>` — return envelopes of `record_type`
 /// produced strictly after `since`.
 ///
-/// A store that cannot be read is answered with a 500 and the same JSON error
+/// A store that cannot be read is replied to with a 500 and the same JSON error
 /// body a refused submit gets: the failure is this loom's, not the caller's.
 async fn poll(
     State(state): State<AppState>,
@@ -269,7 +269,7 @@ async fn held(State(state): State<AppState>, Path(record_type): Path<String>) ->
     sent(Reply::polled(state.records.held(&record_type)))
 }
 
-/// `POST /notify` — an upstream says it has something new. The answer is the
+/// `POST /notify` — an upstream says it has something new. The result is the
 /// same whatever the body says and whoever sent it: [`NOTIFIED`], and no body.
 async fn notified(State(state): State<AppState>, body: Bytes) -> StatusCode {
     state.records.notified(&body);
@@ -284,7 +284,7 @@ fn sent(reply: Reply) -> Response {
 
 /// `POST /records` — ingest an envelope. A duplicate ID is idempotent: the
 /// first copy is kept and the same ID is returned. A refused envelope is
-/// answered with the status its [`SubmitError`] names — 400 for a shape error,
+/// replied with the status its [`SubmitError`] names — 400 for a shape error,
 /// 422 for a gate error — and a body carrying the error's message.
 ///
 /// An envelope with no `id`, no `type`, or a `producedAt` of 0 never reaches
@@ -482,7 +482,7 @@ mod tests {
     }
 
     /// **`LOOM-http-poll`** (with **`LOOM-failure-kinds`**). A store whose
-    /// lock is poisoned says so: `poll` answers `StoreError::Poisoned`, not an
+    /// lock is poisoned says so: `poll` returns `StoreError::Poisoned`, not an
     /// empty list that would read as "nothing new".
     #[test]
     fn looms_http_poll_poisoned_store_is_a_store_error() -> TestResult {
@@ -498,10 +498,10 @@ mod tests {
     }
 
     /// **`LOOM-http-poll`** (with **`LOOM-failure-kinds`**). The poll handler
-    /// answers a poisoned store with 500 and the JSON error body a refused
+    /// replies to a poisoned store with 500 and the JSON error body a refused
     /// submit gets.
     #[tokio::test]
-    async fn looms_http_poll_poisoned_store_answers_500() -> TestResult {
+    async fn looms_http_poll_poisoned_store_replies_500() -> TestResult {
         let records = store();
         poison(&records);
 
@@ -522,7 +522,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // **`LOOM-http-submit`.** `POST /records` ingests an envelope, answers
+    // **`LOOM-http-submit`.** `POST /records` ingests an envelope, replies
     // 201 with its ID, and keeps only one copy of a duplicate ID.
     // -----------------------------------------------------------------------
 
@@ -603,7 +603,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // **`LOOM-http-submit`.** A shape error answers 400 and names the field.
+    // **`LOOM-http-submit`.** A shape error replies with 400 and names the field.
     // -----------------------------------------------------------------------
 
     #[test]
@@ -615,7 +615,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // **`LOOM-http-submit`.** A gate error answers 422 and carries the gate's
+    // **`LOOM-http-submit`.** A gate error replies with 422 and carries the gate's
     // message.
     // -----------------------------------------------------------------------
 
@@ -631,12 +631,12 @@ mod tests {
 
     // -----------------------------------------------------------------------
     // **`LOOM-http-submit`.** A well-formed envelope still reaches the gate: a
-    // gate that errors answers 422 with the gate's message, and nothing is
+    // gate that errors replies with 422 and the gate's message, and nothing is
     // stored.
     // -----------------------------------------------------------------------
 
     #[tokio::test]
-    async fn loom_http_submit_gate_error_answers_422_with_its_message() -> TestResult {
+    async fn loom_http_submit_gate_error_replies_422_with_its_message() -> TestResult {
         let records = store_with(sample_table(Box::new(error)));
         let server = start(sample_manifest(), records).await?;
 
@@ -699,7 +699,7 @@ mod tests {
 
     /// **`LOOM-http-submit`.** An empty `id` is refused, and the body names it.
     #[tokio::test]
-    async fn loom_http_submit_empty_id_answers_400_and_names_id() -> TestResult {
+    async fn loom_http_submit_empty_id_replies_400_and_names_id() -> TestResult {
         let mut envelope = sample_envelope("ev-empty-id", "candidate", 100);
         envelope.id = String::new();
 
@@ -709,7 +709,7 @@ mod tests {
     /// **`LOOM-http-submit`.** An empty `type` is refused, and the body names
     /// it.
     #[tokio::test]
-    async fn loom_http_submit_empty_type_answers_400_and_names_type() -> TestResult {
+    async fn loom_http_submit_empty_type_replies_400_and_names_type() -> TestResult {
         let mut envelope = sample_envelope("ev-empty-type", "candidate", 100);
         envelope.envelope_type = String::new();
 
@@ -719,7 +719,7 @@ mod tests {
     /// **`LOOM-http-submit`.** A `producedAt` of 0 is refused, and the body
     /// names it.
     #[tokio::test]
-    async fn loom_http_submit_zero_produced_at_answers_400_and_names_produced_at() -> TestResult {
+    async fn loom_http_submit_zero_produced_at_replies_400_and_names_produced_at() -> TestResult {
         let envelope = sample_envelope("ev-zero-time", "candidate", 0);
 
         assert_shape_refusal(envelope, "producedAt").await
@@ -728,7 +728,7 @@ mod tests {
     // -----------------------------------------------------------------------
     // **`LOOM-walk`** / **`LOOM-guard`.** The store's table decides what it
     // accepts: a guard that passes stores the envelope, a guard that errors
-    // stores nothing and answers with the guard's message.
+    // stores nothing and replies with the guard's message.
     // -----------------------------------------------------------------------
 
     /// **`LOOM-guard`.** A guard returning `None` stores the envelope, and a
@@ -813,7 +813,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // A path the router does not serve answers 404.
+    // A path the router does not serve replies with 404.
     // -----------------------------------------------------------------------
 
     #[tokio::test]

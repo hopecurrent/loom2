@@ -1,12 +1,12 @@
 //! A request read, and a response to send, with no Worker type in either.
 //!
 //! [`route`] reads what a request asks of a loom: its manifest, a record
-//! posted, a poll, the records it holds, or a notification. What the loom answers is the engine's to decide
+//! posted, a poll, the records it holds, or a notification. What the loom replies is the engine's to decide
 //! ([`loom_engine::serve`]); what is decided here is only what the native
 //! host leaves to its HTTP library, so that the same request gets the same
 //! status from both: a path the loom does not serve is 404, a method a path
 //! does not take is 405, a post that is not JSON is 415, JSON that does not
-//! parse is 400, and JSON that is not an envelope is 422. Those answers
+//! parse is 400, and JSON that is not an envelope is 422. Those replies
 //! carry a line of text, not JSON, as the native host's do: the same words
 //! for what is wrong, and after the colon the JSON reader's own words for
 //! where, which are not always the native host's.

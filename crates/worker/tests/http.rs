@@ -1,7 +1,7 @@
 //! What a request asks, read with no Worker type in reach.
 //!
 //! **`LOOM-http-manifest`**, **`LOOM-http-poll`**, **`LOOM-http-submit`.**
-//! The answers to these requests are compared with the native host's in
+//! The replies to these requests are compared with the native host's in
 //! `native.rs`; here are the corners of reading one.
 
 mod support;
@@ -63,7 +63,7 @@ fn looms_http_held_reads_the_type() {
 }
 
 #[test]
-fn looms_http_manifest_and_poll_answer_head_as_get() {
+fn looms_http_manifest_and_poll_take_head_as_get() {
     let head = |path: &str| {
         let mut request = Request::get(path);
         request.method = "HEAD".to_string();

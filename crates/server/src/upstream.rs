@@ -10,7 +10,7 @@
 //! that loom produces (`LOOM-envelope-poll`).
 //!
 //! `LOOM-weave-cycle`: an upstream that cannot be reached is an
-//! [`UpstreamError`], never a panic and never an empty answer. Until the
+//! [`UpstreamError`], never a panic and never an empty result. Until the
 //! manifest has been read, every poll asks for it again, so a loom may start
 //! before its upstream does.
 
@@ -35,10 +35,10 @@ pub enum UpstreamError {
     Unreachable {
         /// The upstream's endpoint, as the manifest names it.
         endpoint: String,
-        /// Why the connection did not answer.
+        /// Why the connection did not reply.
         cause: String,
     },
-    /// The upstream did not answer in time.
+    /// The upstream did not reply in time.
     Timeout {
         /// The upstream's endpoint, as the manifest names it.
         endpoint: String,
@@ -82,7 +82,7 @@ pub struct HttpUpstream {
     /// The longest one request may take.
     timeout: Duration,
     client: reqwest::Client,
-    /// The upstream's manifest, once it has answered with one.
+    /// The upstream's manifest, once it has replied with one.
     manifest: OnceCell<LoomManifest>,
 }
 
@@ -104,7 +104,7 @@ impl HttpUpstream {
         }
     }
 
-    /// The same upstream, giving each request at most `timeout` to answer.
+    /// The same upstream, giving each request at most `timeout` to reply.
     #[must_use]
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
@@ -123,7 +123,7 @@ impl HttpUpstream {
     /// not a success, a body of another shape — is
     /// [`UpstreamError::Unreachable`], with the cause.
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, UpstreamError> {
-        let answer = async {
+        let result = async {
             self.client
                 .get(format!("{}{path}", self.endpoint))
                 .timeout(self.timeout)
@@ -134,7 +134,7 @@ impl HttpUpstream {
                 .await
         };
 
-        answer.await.map_err(|error| {
+        result.await.map_err(|error| {
             if error.is_timeout() {
                 UpstreamError::Timeout {
                     endpoint: self.endpoint.clone(),
@@ -166,7 +166,7 @@ impl HttpUpstream {
     /// upstream's manifest says it produces (`LOOM-envelope-poll`).
     ///
     /// An upstream whose manifest names none of them is asked for nothing and
-    /// answers with nothing. When any request fails the whole poll fails, so
+    /// replies with nothing. When any request fails the whole poll fails, so
     /// the caller's cursor does not pass an envelope it never saw.
     ///
     /// # Errors

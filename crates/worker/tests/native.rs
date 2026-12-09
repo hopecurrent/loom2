@@ -1,5 +1,5 @@
 //! The Worker's host beside the native one: the same requests, the same
-//! answers; and the two woven together.
+//! results; and the two woven together.
 //!
 //! **`LOOM-host`.** A loom is the same loom whatever hosts it. The native
 //! host here is `loom-server`, serving a definition's JSON document over
@@ -81,10 +81,10 @@ const fn post(body: &'static str) -> Asked {
     }
 }
 
-/// An answer, as far as two hosts can be asked to agree on it: the status,
+/// A reply, as far as two hosts can be asked to agree on it: the status,
 /// what kind of body, and the body.
 #[derive(Debug, PartialEq)]
-struct Answered {
+struct Finished {
     status: u16,
     content_type: Option<String>,
     body: Body,
@@ -134,7 +134,7 @@ async fn ask_native(
     client: &reqwest::Client,
     loom: &RunningLoom,
     asked: &Asked,
-) -> Result<Answered, reqwest::Error> {
+) -> Result<Finished, reqwest::Error> {
     let method = reqwest::Method::from_bytes(asked.method.as_bytes()).unwrap_or_default();
     let mut request = client.request(method, format!("{}{}", loom.base_url(), asked.target));
     if let Some(content_type) = asked.content_type {
@@ -146,7 +146,7 @@ async fn ask_native(
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
-    Ok(Answered {
+    Ok(Finished {
         status: response.status().as_u16(),
         content_type: kind(content_type.as_deref()),
         body: read(&response.text().await?, &loom.manifest().id),
@@ -266,7 +266,7 @@ const ASKED: [Asked; 40] = [
 /// Every request gets from the Worker's host the status, the kind of body
 /// and the body the native host gives it.
 #[tokio::test]
-async fn looms_host_worker_answers_as_the_native_host_does() -> TestResult {
+async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
     let native = native("dev").await?;
     let client = reqwest::Client::new();
     let config = Config::read("dev", native.base_url(), POSTED, "", "")?;
@@ -281,14 +281,14 @@ async fn looms_host_worker_answers_as_the_native_host_does() -> TestResult {
             // And the native host is given the moment to.
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        let answered = Answered {
+        let replied = Finished {
             status: response.status,
             content_type: kind(response.content_type),
             body: read(&response.body, &worker.manifest().id),
         };
 
         assert_eq!(
-            answered, said,
+            replied, said,
             "request {number}: {} {}",
             asked.method, asked.target
         );
