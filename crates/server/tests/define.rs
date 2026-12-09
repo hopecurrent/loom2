@@ -16,8 +16,8 @@ use loom_server::{
     construct::{ConstructionError, Loom, LoomParts, Produced, Source, Timeout},
     define::{Definition, arrived, days, minutes},
     domains::{
-        ci::{self, CI_TABLE, Candidate},
-        dev::{self, DEV_TABLE, LEASE, finish_expr, passing_result},
+        ci::{self, Candidate},
+        dev::{self, LEASE, finish_expr, passing_result},
     },
     failure::FailureKind,
 };
@@ -209,12 +209,9 @@ fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
     let built = parts::<Value>(dev::definition(LEASE))?.table;
 
     assert_eq!(built.len(), by_hand.len());
-    assert_eq!(DEV_TABLE.len(), by_hand.len());
-    for ((old, new), held) in by_hand.iter().zip(&built).zip(DEV_TABLE.iter()) {
+    for (old, new) in by_hand.iter().zip(&built) {
         assert_eq!(names(new), names(old));
-        assert_eq!(names(held), names(old));
         assert_eq!(new.guard.is_some(), old.guard.is_some(), "{}", old.event);
-        assert_eq!(held.guard.is_some(), old.guard.is_some(), "{}", old.event);
     }
     Ok(())
 }
@@ -242,15 +239,10 @@ fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
                     expected,
                     "{item:?} at {now:?}"
                 );
-                assert_eq!(
-                    way_out(&DEV_TABLE, &item, input, &(), now),
-                    expected,
-                    "{item:?} at {now:?}"
-                );
             }
             for row in &by_hand {
                 assert_eq!(
-                    walk(&DEV_TABLE, &item, &row.event, &(), now),
+                    walk(&built, &item, &row.event, &(), now),
                     walk(&by_hand, &item, &row.event, &(), now),
                     "{item:?} on {} at {now:?}",
                     row.event
@@ -329,6 +321,7 @@ fn shuffled<T>(mut items: Vec<T>, seed: u64) -> Vec<T> {
 #[test]
 fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
     let items = dev_items();
+    let built = parts::<Value>(dev::definition(LEASE))?.table;
     let mut orders = Vec::new();
 
     for seed in 0..200 {
@@ -352,7 +345,7 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
                 for input in inputs() {
                     assert_eq!(
                         way_out(&table, item, input.as_ref().map(Input::new), &(), now),
-                        way_out(&DEV_TABLE, item, input.as_ref().map(Input::new), &(), now),
+                        way_out(&built, item, input.as_ref().map(Input::new), &(), now),
                         "seed {seed}: {item:?} at {now:?}"
                     );
                 }
@@ -833,7 +826,6 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     let Ok(dev_loom) = Loom::new(dev_parts) else {
         return Err("the dev definition did not construct".into());
     };
-    assert_eq!(dev_loom.table().len(), DEV_TABLE.len());
     assert_eq!(dev_loom.entries().len(), 4);
     assert!(dev_loom.bindings().is_empty());
     assert_eq!(dev_loom.produces_on_entering().len(), 2);
@@ -841,7 +833,6 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     let mut ci_parts = parts::<Candidate>(ci::definition())?;
     assert_eq!(ci_parts.manifest.consumes, ["candidate"]);
     assert_eq!(ci_parts.manifest.produces, ["admission", "rejection"]);
-    assert_eq!(ci_parts.table.len(), CI_TABLE.len());
     ci_parts.manifest.endpoint = "http://127.0.0.1:3001".to_string();
     assert!(Loom::new(ci_parts).is_ok());
 
@@ -1041,7 +1032,7 @@ fn looms_construct_dev_definition_names_no_effect_on_any_way_out() -> TestResult
     let parts = parts::<Value>(dev::definition(short))?;
 
     assert!(parts.effects.is_empty());
-    for row in parts.table.iter().chain(DEV_TABLE.iter()) {
+    for row in &parts.table {
         assert!(
             row.effects.is_empty(),
             "{} names {:?}",

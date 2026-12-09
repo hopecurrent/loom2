@@ -12,8 +12,8 @@ use loom_server::{
     construct::{Binding, ConstructionError, Loom, LoomParts, Source, register_upstreams},
     define::Definition,
     domains::{
-        ci::{self, CI_TABLE, Candidate},
-        dev::{self, DEV_TABLE, WorkItem},
+        ci::{self, Candidate},
+        dev::{self, WorkItem},
     },
     failure::FailureKind,
 };
@@ -97,11 +97,12 @@ fn reasons<R>(parts: LoomParts<R>) -> Result<Vec<ConstructionError>, &'static st
 #[test]
 fn looms_construct_dev_table_constructs() -> TestResult {
     let table = table_of::<WorkItem>(dev::definition(dev::LEASE))?;
+    let rows = table.len();
     let Ok(loom) = Loom::new(parts(table, &[])) else {
         return Err("the dev table did not construct".into());
     };
 
-    assert_eq!(loom.table().len(), DEV_TABLE.len());
+    assert_eq!(loom.table().len(), rows);
     assert_eq!(loom.manifest().name, "test-loom");
     assert!(loom.timeouts().is_empty());
     assert!(loom.upstreams().is_empty());
@@ -115,7 +116,8 @@ fn looms_construct_dev_table_constructs() -> TestResult {
 fn looms_construct_ci_table_constructs() -> TestResult {
     let table = table_of::<Candidate>(ci::definition())?;
 
-    assert_eq!(table.len(), CI_TABLE.len());
+    // Three ways out and the catch-all row.
+    assert_eq!(table.len(), 4);
     assert!(Loom::new(parts(table, &[])).is_ok());
     Ok(())
 }
