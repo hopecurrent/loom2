@@ -42,11 +42,17 @@ A Worker:
 5. A request the command makes goes through the Worker, which lets through
    only the allowed hosts and adds the model key or the repository token.
 6. When the command ends, the entry sends its output and how it ended to the
-   Worker.
-7. The Worker makes that the same `<effect>-done` or `<effect>-failed` record
-   and calls `step` with it. The container is gone.
-8. If the alarm fires first, the object destroys the container and the Worker
-   calls `step` with `<effect>-failed`.
+   container object, at an address that exists only inside the container.
+7. The container object hands that to the loom's object and destroys the
+   container. The loom's object makes it the same `<effect>-done` or
+   `<effect>-failed` record and calls `step` with it. An ending is taken once.
+8. If the alarm fires first, the container object destroys the container and
+   hands over "out of time" the same way, and `step` is called with
+   `<effect>-failed`.
+
+On a Worker the container class and the rules for what may leave the
+container are a small piece of JavaScript, because the Rust library for
+Workers cannot yet declare them. The loom's host is Rust, as everywhere.
 
 ## Choosing
 
