@@ -401,9 +401,8 @@ where
     /// handed in here is not walked.
     ///
     /// A record this loom cannot read is a shape error, and nothing is held
-    /// for it. The same envelope again changes nothing. `SubmitError` has no
-    /// variant for a store that could not write, so that is a
-    /// [`SubmitError::Gate`] whose message starts `record store:`.
+    /// for it. The same envelope again changes nothing. A store that could
+    /// not write is [`SubmitError::Local`], replied with 500.
     fn submit(
         &self,
         _table: &[Transition<EnvelopeView, ()>],

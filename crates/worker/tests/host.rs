@@ -730,7 +730,7 @@ async fn looms_host_upstream_that_cannot_be_asked_is_asked_again() -> TestResult
 // ---------------------------------------------------------------------------
 
 /// **`LOOM-http-submit`** / **`LOOM-http-poll`.** A post the store could
-/// not keep is not replied to with 201, and a poll it could not read is a 500;
+/// not keep is a 500, as a poll it could not read is;
 /// both carry the store's own words, and the alarm is asked for a second
 /// on.
 #[test]
@@ -742,7 +742,7 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
     let (polled, _) = host.fetch(&Request::get("/records/lease"), 2_000);
     let (read, _) = host.fetch(&Request::get("/held/work-item"), 2_000);
 
-    assert_eq!(posted.status, 422);
+    assert_eq!(posted.status, 500);
     assert_eq!(
         body(&posted)?,
         json!({ "error": "record store: sql: the disk is gone" })
