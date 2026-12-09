@@ -46,12 +46,13 @@ hands back) and 0017 (point 3).
        .failed().go("queued")
    ```
 
-10. **A failed command with no `.failed` written sends the record to
-    rejected. Where the definition has no rejected, the record is gone.** It
-    is not held and nothing goes out for it. The owner: "it disappears when
-    it has nowhere to go." Marking a rejected state is strongly recommended.
+10. **For now, a state with a command writes both `.passed` and
+    `.failed`.** Building a loom is refused when either is missing. Nothing
+    is assumed for the one left out. (Decided 2026-12-09 by the owner,
+    replacing a default that sent an unhandled failure to rejected, or
+    dropped the record where there was no rejected.)
 11. **A command run only for its effect needs nothing new.** It is a state
-   with a `run` and one way out that has no condition.
+    with a `run` whose `.passed` and `.failed` go to the same state.
 
 ## Why
 
@@ -92,7 +93,7 @@ record. that's important to know reading it."
 
 ## Not decided here
 
-- Where a record goes when its command passed and no `.passed` is written.
+- How a state is marked as the start, the finish or rejected.
 - Joining several commands in one state with and/or. The owner: "maybe
   extend with and/ors of external stuff, idc at the moment."
 
