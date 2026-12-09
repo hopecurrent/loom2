@@ -41,7 +41,7 @@
 //!   part: when the limit passes it destroys the container and says
 //!   [`Ended::Limit`].
 //!
-//! What the host makes of an [`Ended`] is [`Leaf::outcome`], which is the
+//! What the host makes of an [`Ended`] is [`outcome`], which is the
 //! native leaf's reading of a command, shared with it
 //! ([`loom_engine::serve::command_outcome`]). The arrival is built as the
 //! native leaf builds it ([`loom_engine::serve::leaf_result`]), against the
@@ -66,15 +66,12 @@
 //! has lost that start, as a native host that stops has lost its command:
 //! the definition's timeout is the record's way out.
 
-use std::collections::BTreeMap;
 use std::future::Future;
 use std::time::Duration;
 
 use loom_core::Envelope;
-use loom_engine::construct::{Binding, Run};
-use loom_engine::define::read_duration;
 use loom_engine::serve::{Exit, Said, command_not_started, command_out_of_time, command_outcome};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 /// Where a container object says how its command ended: a path of the
@@ -86,122 +83,31 @@ pub const RESULTS_PATH: &str = "/results";
 /// Which image those containers are is the deployment's to say.
 pub const CONTAINERS: &str = "COMMAND_OBJECT";
 
-/// How long a command may run when its leaf writes no limit: thirty
-/// minutes, as on the native host.
-pub const DEFAULT_LIMIT: Duration = Duration::from_secs(30 * 60);
+pub use loom_engine::host::{DEFAULT_LIMIT, Leaf, Leaves};
 
-/// Read a length of time written as a definition writes one.
-fn deserialize_duration<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Duration, D::Error> {
-    let text = String::deserialize(deserializer)?;
-    read_duration(&text).map_err(serde::de::Error::custom)
-}
-
-/// The limit of a leaf that writes none.
-const fn default_limit() -> Duration {
-    DEFAULT_LIMIT
-}
-
-/// A leaf: the command a host binds to one effect, how long it may run,
-/// and the entry state of each of its results that has a way of its own.
-/// The keys are a native host document's, and a key it does not know is an
-/// error that lists them: a leaf that still says `done` or `failed` is told
-/// `results`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Leaf {
-    /// The command line, run with `sh -c`, when the leaf names one. With
-    /// none, it is the run's `sh` or `leaves/<effect>`.
-    #[serde(default)]
-    pub command: Option<String>,
-    /// How long the command may run before its container is destroyed.
-    #[serde(default = "default_limit", deserialize_with = "deserialize_duration")]
-    pub limit: Duration,
-    /// The entry state of each result bound to one, by its record type. An
-    /// result bound to none is the input, and is not kept.
-    #[serde(default)]
-    pub results: BTreeMap<String, String>,
-}
-
-impl Leaf {
-    /// What `ended` comes to: the record the command printed, or why the
-    /// effect was not carried out, in the native leaf's words.
-    ///
-    /// # Errors
-    ///
-    /// The reason the effect was not carried out.
-    pub fn outcome(&self, ended: Ended) -> Result<Said, String> {
-        match ended {
-            Ended::Ran {
-                status,
-                stdout,
-                stderr,
-            } => command_outcome(Exit::Status(status), stdout.as_bytes(), stderr.as_bytes()),
-            Ended::Limit => Err(command_out_of_time(self.limit)),
-            Ended::Lost(Some(status)) => Err(format!(
-                "the command could not be waited for: its container ended with status {status} and said nothing of it"
-            )),
-            Ended::Lost(None) => Err(
-                "the command could not be waited for: its container ended and said nothing of it"
-                    .to_string(),
-            ),
-            Ended::NotStarted(reason) => Err(command_not_started(&reason)),
-        }
-    }
-}
-
-/// Which leaf carries out which effect: what a host is told, and all it
-/// knows about an effect.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-#[serde(transparent)]
-pub struct Leaves(BTreeMap<String, Leaf>);
-
-impl Leaves {
-    /// The leaf that carries out `effect`, when one was given.
-    #[must_use]
-    pub fn of(&self, effect: &str) -> Option<&Leaf> {
-        self.0.get(effect)
-    }
-
-    /// These leaves, with a command for every effect `runs` run and every
-    /// effect a leaf is given for: the one the leaf here names; else the
-    /// `sh` a run of it carries; else `leaves/<effect>`, run in the working
-    /// directory of the container's image. No rule depends on where the
-    /// definition came from. A leaf found so has [`DEFAULT_LIMIT`] and
-    /// binds no result, unless the host document gave one for the effect
-    /// that names no command.
-    #[must_use]
-    pub fn completed(mut self, runs: &[Run]) -> Self {
-        for run in runs {
-            self.0.entry(run.effect.clone()).or_insert_with(|| Leaf {
-                command: None,
-                limit: DEFAULT_LIMIT,
-                results: BTreeMap::new(),
-            });
-        }
-        for (effect, leaf) in &mut self.0 {
-            if leaf.command.is_none() {
-                let carried = runs
-                    .iter()
-                    .filter(|run| &run.effect == effect)
-                    .find_map(|run| run.sh.clone());
-                leaf.command = Some(carried.unwrap_or_else(|| format!("leaves/{effect}")));
-            }
-        }
-        self
-    }
-
-    /// **`LOOM-entry`.** Where each leaf's results are placed: a binding
-    /// for each result a leaf binds, with the leaf's effect as the source.
-    #[must_use]
-    pub fn bindings(&self) -> Vec<Binding> {
-        self.0
-            .iter()
-            .flat_map(|(effect, leaf)| {
-                leaf.results
-                    .iter()
-                    .map(move |(result, state)| Binding::leaf(effect, result, state))
-            })
-            .collect()
+/// What `ended` comes to, for the effect `leaf` carries out: the record the
+/// command printed, or why the effect was not carried out, in the native
+/// leaf's words.
+///
+/// # Errors
+///
+/// The reason the effect was not carried out.
+pub fn outcome(leaf: &Leaf, ended: Ended) -> Result<Said, String> {
+    match ended {
+        Ended::Ran {
+            status,
+            stdout,
+            stderr,
+        } => command_outcome(Exit::Status(status), stdout.as_bytes(), stderr.as_bytes()),
+        Ended::Limit => Err(command_out_of_time(leaf.limit)),
+        Ended::Lost(Some(status)) => Err(format!(
+            "the command could not be waited for: its container ended with status {status} and said nothing of it"
+        )),
+        Ended::Lost(None) => Err(
+            "the command could not be waited for: its container ended and said nothing of it"
+                .to_string(),
+        ),
+        Ended::NotStarted(reason) => Err(command_not_started(&reason)),
     }
 }
 

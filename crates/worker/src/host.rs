@@ -61,13 +61,14 @@ use std::time::Duration;
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
 use loom_engine::define::Definition;
+use loom_engine::host::WrittenLeaf;
 use loom_engine::serve::{self, NOTIFIED, Poll, Reply};
 use loom_engine::{Arrival, Engine, Outcome, Store};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::http::{Request, Response, Route, route};
-use crate::leaf::{Finished, Leaves, Start};
+use crate::leaf::{self, Finished, Leaves, Start};
 use crate::sql::Sql;
 use crate::store::SqlStore;
 use crate::upstream::{Notifications, Polled, Polling};
@@ -268,7 +269,11 @@ impl Config {
             .iter()
             .map(|address| address.trim().trim_end_matches('/').to_string())
             .collect();
-        config.leaves = document.leaves;
+        config.leaves = document
+            .leaves
+            .into_iter()
+            .map(|(effect, written)| (effect, written.leaf()))
+            .collect();
         Ok(config)
     }
 }
@@ -304,7 +309,7 @@ struct Document {
     poll: Option<String>,
     /// The leaf for each effect, by the effect's name.
     #[serde(default)]
-    leaves: Leaves,
+    leaves: BTreeMap<String, WrittenLeaf>,
 }
 
 /// What the host wants of the object's alarm after an alarm has fired.
@@ -369,7 +374,10 @@ impl<Q: Sql> Host<Q> {
         parts.manifest.endpoint.clone_from(&config.endpoint);
         parts.upstreams = bound_upstreams(&config.bindings);
         parts.bindings.clone_from(&config.bindings);
-        let leaves = config.leaves.clone().completed(&parts.runs);
+        let leaves = config
+            .leaves
+            .clone()
+            .completed(&parts.runs, |effect| Ok(format!("leaves/{effect}")))?;
         parts.bindings.extend(leaves.bindings());
         let named: Vec<String> = parts
             .table
@@ -478,7 +486,7 @@ impl<Q: Sql> Host<Q> {
             .of(&name)
             .ok_or_else(|| (422, format!("no leaf carries out the effect {name:?}")))?;
         let results = self.engine.loom().results(&name);
-        let Some(result) = serve::leaf_result(&effect, results, leaf.outcome(ended)) else {
+        let Some(result) = serve::leaf_result(&effect, results, leaf::outcome(leaf, ended)) else {
             // The effect is not waited for, and its command did not break:
             // nothing arrives.
             return Ok(());

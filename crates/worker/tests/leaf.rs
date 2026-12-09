@@ -19,7 +19,7 @@ use loom_server::host::HostDocument;
 use loom_worker::host::{Config, Host};
 use loom_worker::http::{Request, Response};
 use loom_worker::leaf::{
-    self, CONTAINERS, Containers, DEFAULT_LIMIT, Ended, Finished, RESULTS_PATH, Start,
+    self, CONTAINERS, Containers, DEFAULT_LIMIT, Ended, Finished, Leaf, RESULTS_PATH, Start,
 };
 use serde_json::{Value, json};
 
@@ -714,7 +714,7 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
         envelope("w1::lease::work::5", "work", 1_000, &["w1::lease"]),
         json!({ "id": "w1" }),
     );
-    let ours: leaf::Leaf = serde_json::from_value(json!({ "command": "unused" }))?;
+    let ours = Leaf::command("unused");
     let declared = ["worked".to_string(), "work-declined".to_string()];
     let one = ["worked".to_string()];
     let none: [String; 0] = [];
@@ -787,7 +787,7 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
             stdout: stdout.to_string(),
             stderr: stderr.to_string(),
         };
-        let worker = loom_engine::serve::leaf_result(&effect, results, ours.outcome(ended));
+        let worker = loom_engine::serve::leaf_result(&effect, results, leaf::outcome(&ours, ended));
 
         assert_eq!(worker, native, "{stdout} {status} {results:?}");
         let typed = worker.as_ref().map(|result| result.envelope_type.as_str());
@@ -807,7 +807,7 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
 #[test]
 fn looms_effects_result_that_is_not_one_says_why() -> TestResult {
     let effect = envelope("w1::work", "work", 1_000, &["w1"]);
-    let ours: leaf::Leaf = serde_json::from_value(json!({ "command": "unused" }))?;
+    let ours = Leaf::command("unused");
     let declared = ["worked".to_string(), "work-declined".to_string()];
     let reason = |stdout: &str, status: i32| {
         let ended = Ended::Ran {
@@ -815,7 +815,8 @@ fn looms_effects_result_that_is_not_one_says_why() -> TestResult {
             stdout: stdout.to_string(),
             stderr: String::new(),
         };
-        let failed = loom_engine::serve::leaf_result(&effect, &declared, ours.outcome(ended));
+        let failed =
+            loom_engine::serve::leaf_result(&effect, &declared, leaf::outcome(&ours, ended));
         failed
             .and_then(|failed| failed.record["failure_reason"].as_str().map(str::to_string))
             .unwrap_or_default()
