@@ -17,8 +17,8 @@ engine offers two calls, and a **host** is anything that can make them.
 1. **No fixed tick.** `pass` answers its next wake time: the earliest timeout
    among its records, or the next time an upstream is due a poll. A loom with
    nothing to do asks for nothing.
-2. **A poke may be lost.** "Something arrived" only asks for a pass sooner. A
-   pass looks at how things are, not at what it was told, so a missed poke is
+2. **A notification may be lost.** "Something arrived" only asks for a pass sooner. A
+   pass looks at how things are, not at what it was told, so a missed notification is
    caught by the next pass.
 3. **Crash-only.** Everything a loom knows is in its store. Stopping one at
    any moment is safe, and starting it again is the only recovery.
