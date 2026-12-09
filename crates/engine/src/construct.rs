@@ -266,7 +266,9 @@ impl<R, P> Loom<R, P> {
     /// Build a loom from its parts, or say every reason it cannot be built.
     ///
     /// **`LOOM-construct`.** Every fault is reported, not only the first:
-    /// table faults in row order, then the manifest's name and endpoint,
+    /// table faults in row order, then each state given more than one
+    /// command, then each way out after a command out of a state with none
+    /// (`LOOM-verb`), then the manifest's name and endpoint,
     /// then the upstreams in the order given, then the bindings in the
     /// order given. Construction does no IO: no clock, no socket, no fetch.
     /// An upstream's own manifest is not read here.
@@ -304,6 +306,7 @@ impl<R, P> Loom<R, P> {
         } = parts;
 
         let mut errors = check_table(&table, &effects);
+        check_commands(&commands, &table, &mut errors);
         check_manifest(&manifest, &mut errors);
         let upstreams = check_upstreams(&upstreams, &manifest, &mut errors);
         let bindings = check_bindings(bindings, &entries, &mut errors);
@@ -495,6 +498,44 @@ fn winning_row<R, P>(table: &[Transition<R, P>], row: usize) -> Option<usize> {
     table.iter().take(row).position(|earlier| {
         earlier.guard.is_none() && earlier.from == dead.from && earlier.event == dead.event
     })
+}
+
+/// **`LOOM-verb`.** Add the commands' faults to `errors`: each state given
+/// more than one command, once, in the order first named; then each way out
+/// after a command out of a state that has none, in row order.
+fn check_commands<R, P>(
+    commands: &[Command],
+    table: &[Transition<R, P>],
+    errors: &mut Vec<ConstructionError>,
+) {
+    let mut twice: Vec<&str> = Vec::new();
+    for (index, command) in commands.iter().enumerate() {
+        let state = command.state.as_str();
+        let again = commands
+            .iter()
+            .skip(index + 1)
+            .any(|later| later.state == state);
+        if again && !twice.contains(&state) {
+            twice.push(state);
+        }
+    }
+    errors.extend(
+        twice
+            .into_iter()
+            .map(|state| ConstructionError::TwoCommands {
+                state: state.to_string(),
+            }),
+    );
+
+    for row in table {
+        let commanded = commands.iter().any(|command| command.state == row.from);
+        if row.exited.is_some() && !commanded {
+            errors.push(ConstructionError::NoCommand {
+                state: row.from.clone(),
+                to: row.to.clone(),
+            });
+        }
+    }
 }
 
 /// Add the manifest's own faults to `errors`: its name, then its endpoint.
@@ -728,6 +769,20 @@ pub enum ConstructionError {
         /// The effect named.
         effect: String,
     },
+    /// **`LOOM-verb`.** A state is given more than one command. A state has
+    /// at most one: two commands are two states.
+    TwoCommands {
+        /// The state given more than one command.
+        state: String,
+    },
+    /// **`LOOM-verb`.** A way out after a command leaves a state that has no
+    /// command, so there is nothing for it to be after.
+    NoCommand {
+        /// The state the way out leaves.
+        state: String,
+        /// The state the way out goes to.
+        to: String,
+    },
     /// The host binds a source and record type to a state the definition
     /// does not name as an entry state.
     NotAnEntryState {
@@ -810,6 +865,14 @@ impl fmt::Display for ConstructionError {
             Self::NoWayOutRunsEffect { state, effect } => write!(
                 f,
                 "state {state:?}: a way out waits for `failed({effect:?})`, and no way out runs {effect:?}; run it, or name the effect that is run"
+            ),
+            Self::TwoCommands { state } => write!(
+                f,
+                "state {state:?} has more than one command; a state has at most one, and two commands are two states"
+            ),
+            Self::NoCommand { state, to } => write!(
+                f,
+                "state {state:?}: a way out to {to:?} is after a command, and the state has none"
             ),
             Self::NotAnEntryState {
                 source,
