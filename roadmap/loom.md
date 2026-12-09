@@ -18,27 +18,20 @@ Zero other state is recorded here.
 
 ## Where we are
 
-Sections 1 to 3 are done: the binary serves a table, `POST /records` walks the
-gate before it stores, and the four failure kinds have their types. `./check`
-runs on every pull request, and `main` takes nothing that has not passed it.
+As of 2026-12-08, late. A loom is a definition written as data, and a host
+document says where its records come from. The engine is one call, `step`,
+with no input or output inside it. Three hosts call it: the binary, the same
+binary inside a container, and a Cloudflare Worker
+([`design/hosts.md`](../design/hosts.md)).
 
-Three things the code does not do yet, which §12 and §13 are for. §14 and §15
-come from decisions 0003 and 0004: a loom is its definition, and what does the
-work is another loom.
+On one machine, three looms take a piece of work from posted to `done`: dev
+leases it, the runner has an agent do it in a container, and ci admits it.
+The same runs with the runner on a Worker under `wrangler dev`, each command
+in a container of its own. Nothing is deployed.
 
-- **No running loom calls the loop.** `weave.rs` walks a submitted record through
-  the whole table inside the one request, with the ci results set to `true` by
-  hand. `run_once` is reached only from tests.
-- **`--upstream` is parsed and dropped.** The binary cannot chain two looms.
-- **Only `loom-core` builds for WebAssembly.** The engine could; it sits in
-  `loom-server`, beside tokio and axum.
+What stands between here and a deployed weave doing real work is §18.
 
 Each open item's detail is its brief in `design/work/`, linked from its number.
-
-Done before the sections below:
-
-- [x] `WalkResult::Error` — the gate's negative answer has one name (`ea39622`)
-- [x] `./check` — fmt, clippy, 62 tests, 93.5% line coverage, green (`b6da38c`)
 
 ## 1. A loom that gates (W1, four items)
 
@@ -115,10 +108,10 @@ construct one).
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [6.1](../design/work/6.1-dev-loom-crate.md) | `crates/looms/dev` — `DEV_TABLE`, `WorkItem`, dev adapters. Depends on `loom-core`, `loom-server` | XS | — | 5.5 |
-| [6.2](../design/work/6.2-ci-loom-crate.md) | `crates/looms/ci` — `CI_TABLE`, `Candidate`, ci adapters. Same deps | XS | — | 5.5 |
-| [6.3](../design/work/6.3-loom-bin-crate.md) | `crates/loom-bin` — `main.rs` moves in. Depends on `loom-core`, `loom-server`, `loom-looms` | XS | — | 6.1, 6.2 |
-| [6.4](../design/work/6.4-test-boundary.md) | `tests/boundary.rs` — reads every `Cargo.toml`, fails if `loom-core` or `loom-server` depends on a loom crate, or if one loom depends on another | XS | — | 6.3 |
+| 6.1 | retired: a definition is a data file now (14.7), not a crate | XS | retired | — |
+| 6.2 | retired with 6.1 | XS | retired | — |
+| 6.3 | retired with 6.1 | XS | retired | — |
+| 6.4 | retired with 6.1 | XS | retired | — |
 
 **6.1 and 6.2 parallel.** 6.3 waits for both. 6.4 is the last item in this phase.
 
@@ -129,8 +122,8 @@ crates).
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [7.1](../design/work/7.1-dev-overrides-one-kind.md) | the dev loom overrides one `FailureKind` — e.g. upstream → park with a dead-letter envelope instead of retry. Shows what an override looks like | XS | — | 4.5, 6.1 |
-| [7.2](../design/work/7.2-readme-default-is-the-floor.md) | README says the default is the floor; the dev loom's override is where a reader looks to learn the pattern | XXS | — | 7.1 |
+| 7.1 | retired: a failure is a record that arrives in its own entry state ([decision 0014](../design/decisions/0014-an-arrival-is-a-record.md)); there is nothing to override | XS | retired | — |
+| 7.2 | retired with 7.1 | XXS | retired | — |
 
 ## 8. Durable store (W3, three items)
 
@@ -144,9 +137,9 @@ crates).
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [9.1](../design/work/9.1-reverify-at-ingest.md) | when an upstream sends a candidate of a type this loom also gates, walk the local table before accepting. Not a wiring check — actually enforced at ingest | S | — | 4.2 |
-| [9.2](../design/work/9.2-disagreement-envelope.md) | record a disagreement when the local gate errors and the upstream passed. The disagreement is an envelope so downstream looms can see it | XS | — | 9.1 |
-| [9.3](../design/work/9.3-test-reverify.md) | test: an upstream that passes a candidate the local gate errors on → refused, disagreement recorded, not ingested | XS | — | 9.2 |
+| 9.1 | retired: nothing is copied onto a held record any more ([decision 0014](../design/decisions/0014-an-arrival-is-a-record.md)); every arriving record walks its own way through the gate | S | retired | — |
+| 9.2 | retired with 9.1 | XS | retired | — |
+| 9.3 | retired with 9.1 | XS | retired | — |
 
 ## 10. Tests (C1–C4, six items)
 
@@ -155,8 +148,8 @@ but is last for the same reason: it enforces a bar nothing today reaches.
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [10.1](../design/work/10.1-main-coverage.md) | `main.rs` reaches the coverage floor (84% of lines today). Its tests cover the tables and the upstream URLs; missing: `--port 0` binds and serves, and the printed manifest is the served one | XS | — | 2.7 |
-| [10.2](../design/work/10.2-weave-coverage.md) | `weave.rs` coverage (33 uncovered of 306). Tests for upstream discovery, `start_ci` without an upstream, and refusal paths the e2e does not cover | S | — | 2.7 |
+| 10.1 | retired: written against files that have since been rewritten; the workspace floor holds at 98% | XS | retired | — |
+| 10.2 | retired with 10.1 | S | retired | — |
 | [10.3](../design/work/10.3-tests-live-by-need.md) | refactor where tests live: behaviour to `crates/<crate>/tests/`, private-access internals to sibling files (`walk/tests.rs`). Zero assertion changes | S | — | 3.5 |
 | 10.4 | `cargo xtask check` or a CI workflow — `./check` runs without a human. The lowest-cost form: a single `.github/workflows/check.yml` | XXS | done | — |
 | [10.5](../design/work/10.5-per-file-floor.md) | per-file coverage floor in `./check` — every file ≥ 90% of lines, read from `cargo llvm-cov --json`. A file below it carries a reason in a comment and appears in an exemption list in this file | XS | — | 10.3 |
@@ -168,7 +161,7 @@ but is last for the same reason: it enforces a bar nothing today reaches.
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [11.1](../design/work/11.1-docker-image.md) | `docker build -t loom .` — the image has never been built. One command, verify it starts and answers the manifest | XS | — | 1.3 |
+| [11.1](../design/work/11.1-docker-image.md) | loom inside a container: a Dockerfile that starts `loom --host`, built once and seen to answer its manifest ([`design/hosts.md`](../design/hosts.md)) | XS | — | 1.3 |
 | [11.2](../design/work/11.2-health-and-graceful-stop.md) | health endpoint `GET /health` → 200. The server answers while the socket is open. Graceful shutdown: on SIGTERM, stop accepting, finish in-flight requests, exit | S | — | 1.3 |
 | 11.3 | CI workflow — a push to any branch runs `./check`. The lowest-cost form: `.github/workflows/check.yml` with `cargo llvm-cov` | XXS | done | — |
 
@@ -247,11 +240,11 @@ naming a commit, first from one machine (15.9), then with that machine off
 | [15.5](../design/work/15.5-private-upstreams.md) | a type may be private: absent from the manifest and from the public surface | XS | — | 15.4, 14.5 |
 | [15.6](../design/work/15.6-running-times-out.md) | `running --timeout--> lost`: a worker that dies mid-run no longer strands its work item | XXS | done | 14.2 |
 | [15.7](../design/work/15.7-produce-on-entering-a-state.md) | `produces(type).on_entering(state)`; the dev loom produces a `lease` on entering `leased`. `WorkItem` gains repository, base, brief path | XS | done | 12.6, 14.5 |
-| [15.8](../design/work/15.8-code-loom-definition.md) | the code loom: entry states `returned` for the runner, `admitted` and `rejected` for the ci loom | XS | — | 15.3, 15.7 |
+| 15.8 | retired: the dev definition was rewritten by 17.2 and 17.3 | XS | retired | — |
 | [15.9](../design/work/15.9-local-runner.md) | the first runner is the queue on one machine: it polls for a `lease` and posts a `work-result` | S | done | 15.8 |
 | [15.10](../design/work/15.10-runner-loom-definition.md) | the runner as a private loom: consumes `lease`, produces `work-result`; effects named, not implemented | XS | done | 14.5, 15.5 |
 | [15.11](../design/work/15.11-runner-on-cloudflare.md) | the runner on a Worker: a leaf's command runs in a container that exists only while it runs, with the internet off and the model key and repository token added outside it. Proven under `wrangler dev`; the deploy is the owner's | M | done | 15.10, 13.8 |
-| [15.12](../design/work/15.12-ci-checks-from-a-result.md) | the ci loom's checks arrive as a `check-result` that places the candidate in `checked`; no hardcoded `true` | S | — | 12.8, 15.3 |
+| 15.12 | retired: folded into 18.1 | S | retired | — |
 
 15.9 is the first point the owner sees a
 loom do work.
@@ -283,6 +276,23 @@ no record is ever copied onto another and a reply is an input.
 | [17.2](../design/work/17.2-input.md) | an arrival is held as its own record and steps the one it names with itself as the input; a condition can ask what arrived; merging and the list of arrivals go; dev, ci and runner are rewritten | M | done | 16.6 |
 | [17.3](../design/work/17.3-host-binds-entry-states.md) | the definition names its entry states and the host document binds each source and type to one; no default; an unbound record is refused | S | done | 17.2 |
 | [17.4](../design/work/17.4-notify.md) | a host notifies each listed downstream that it has something new, and the downstream polls then; the regular poll becomes a slow fallback. A lost notification repairs itself | S | done | 17.3 |
+
+## 18. Out in the open (eight items)
+
+Ends when a work item posted to a deployed dev loom comes back as a merged
+commit on a real repository, with the owner's machine off. That is the finish
+line for this plan.
+
+| # | item | size | state | blocks |
+|---|---|---|---|---|
+| 18.1 | the ci loom, designed by the owner: its checks are run, by a leaf's command, on the candidate's commit. Replaces 15.12 | L | — | — |
+| 18.2 | a loom checks who sent a record: a posted record, a polled one, a notification. Needs a decision first | L | — | — |
+| 18.3 | a result that fails is tried again at once, not when the lease runs out | S | — | — |
+| 18.4 | a Worker lets a container reach the hosts a build downloads from, named in the deployment | S | — | — |
+| 18.5 | the Worker's JavaScript has tests, and `./check` runs them | S | — | — |
+| 18.6 | the spec says what decisions 0012 (notification) and 0015 (a leaf is a command) say | XS | — | — |
+| 18.7 | dev, ci and the runner deployed to Cloudflare, with 13.8. The owner's account | S | — | 18.1, 18.2 |
+| 18.8 | a piece of work on a real repository, end to end, the owner's machine off | S | — | 18.7 |
 
 ## Dependency graph
 
@@ -335,8 +345,9 @@ anything but 1.3 and can run anytime after it.
 
 ## Not here
 
-Auth, multi-tenancy, metrics, tracing, retry backoff, a database adapter, a
-plugin ABI. Each is real; none is on the path from "gates nothing" to "gates
+Multi-tenancy, metrics, tracing, retry backoff, a database adapter, a plugin
+ABI. (Checking who sent a record was here; it is 18.2 now, because a deployed
+loom needs it.) Each is real; none is on the path from "gates nothing" to "gates
 what it is given, and remembers, and a commit cannot land untested". Adding one
 means a line here saying which box it unblocks.
 
