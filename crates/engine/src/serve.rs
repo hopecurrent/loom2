@@ -558,18 +558,19 @@ pub fn shape(envelope: &Envelope) -> Result<(), SubmitError> {
 }
 
 /// What a sender is told of the step that took its envelope: `stepped` is
-/// the step's outcome to that one arrival, or the store's error.
+/// the step's outcome to that one arrival, or the step's error.
 ///
 /// # Errors
 ///
 /// A record this loom cannot read is a shape error, and nothing is held for
-/// it. The gate's error is a gate error. A store that could not write is
-/// [`SubmitError::Local`], whose message starts `record store:`: a sender
+/// it. The gate's error is a gate error. A step that failed is
+/// [`SubmitError::Local`] carrying the step's error as it reads: a store
+/// that could not write starts `record store:` ([`StepError`](crate::StepError)). A sender
 /// is never told a record is held when it is not.
 pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<(), SubmitError> {
     match stepped {
         Err(error) => Err(SubmitError::Local {
-            message: format!("record store: {error}"),
+            message: error.to_string(),
         }),
         Ok(Some(Outcome::Refused { reason })) => Err(SubmitError::Gate { message: reason }),
         Ok(Some(Outcome::Unreadable(_))) => Err(SubmitError::Shape {

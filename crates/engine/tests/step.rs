@@ -311,7 +311,7 @@ fn looms_step_store_that_fails_is_the_steps_error() -> TestResult {
     let Err(error) = engine.step(&[arrived("p1")], 1_000) else {
         return Err("a step over a broken store replied".into());
     };
-    assert_eq!(error.to_string(), "the store is broken");
+    assert_eq!(error.to_string(), "record store: the store is broken");
     assert!(engine.step(&[], 1_000).is_err());
     assert!(engine.into_store().inner.is_empty());
     Ok(())

@@ -315,6 +315,38 @@ impl fmt::Display for Unreadable {
 
 impl std::error::Error for Unreadable {}
 
+/// A held record that cannot be written as JSON, so nothing it would
+/// produce can be: its `Serialize` failed, or a payload built from it did.
+///
+/// `FailureKind::Local`: the loom's own failure, not the sender's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unwritable {
+    /// The ID of the held record that could not be written.
+    pub record: String,
+    /// Why it could not be written.
+    pub cause: String,
+}
+
+impl Unwritable {
+    /// The kind this failure reaches.
+    #[must_use]
+    pub const fn kind(&self) -> FailureKind {
+        FailureKind::Local
+    }
+}
+
+impl fmt::Display for Unwritable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "record {:?} cannot be written as JSON: {}",
+            self.record, self.cause
+        )
+    }
+}
+
+impl std::error::Error for Unwritable {}
+
 /// **`LOOM-entry`.** The record `envelope` carries, placed in `state` at the
 /// time `now`: its own record, in its entry state, which it entered at
 /// `now`, held under the ID of the envelope it arrived in.

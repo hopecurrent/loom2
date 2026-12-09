@@ -449,7 +449,7 @@ impl<Q: Sql> Host<Q> {
         let mut stepped = self
             .engine
             .step(&[Arrival::leaf(result, name)], now)
-            .map_err(|error| (503, format!("record store: {error}")))?;
+            .map_err(|error| (503, error.to_string()))?;
         let refused = match stepped.outcomes.pop() {
             Some(Outcome::Refused { reason }) => Some(reason),
             Some(Outcome::Unreadable(reason)) => Some(reason.to_string()),
