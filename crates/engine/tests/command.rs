@@ -2,11 +2,12 @@
 //! its line. No builder word or JSON key writes one yet: these tests build a
 //! loom's parts by hand, and push the command onto them.
 
-use loom_core::{Exited, Transition};
+use loom_core::{Exited, Stateful, Transition};
 use loom_engine::construct::{ConstructionError, Loom, LoomParts};
 use loom_engine::define::Definition;
-use loom_engine::{Command, Verb};
-use serde_json::Value;
+use loom_engine::{Command, Held, Started, Verb, step_record};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 /// A record is queued, and goes at once to `checking`, which has no way out
 /// of its own: the tests give it its command and its ways out by hand.
@@ -175,5 +176,115 @@ fn looms_construct_command_faults_follow_the_table_faults() -> Result<(), String
             },
         ]
     );
+    Ok(())
+}
+
+/// [`checks`], built, with `./check` run in `checking`: when it passes the
+/// record goes to `landing`, and when it fails back to `queued`.
+fn commanded() -> Result<Loom<Value>, String> {
+    let mut parts = parts()?;
+    parts
+        .commands
+        .push(command("checking", Verb::Run, "./check"));
+    parts
+        .table
+        .push(after(Exited::Passed, "checking", "landing"));
+    parts
+        .table
+        .push(after(Exited::Failed, "checking", "queued"));
+    Loom::new(parts).map_err(|errors| format!("{errors:?}"))
+}
+
+/// **`LOOM-verb`** / **`LOOM-effects`.** A record that moves into a state
+/// with a command starts it: the step says which command, with its verb and
+/// line, for the stay the record began at `now`, and hands the record as it
+/// stands there. Nothing is run.
+#[test]
+fn looms_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(), String> {
+    let loom = commanded()?;
+    let queued = Held::starting("w1", json!({ "state": "queued", "sha": "abc" }), 5);
+
+    let step = step_record(&loom.defined(), queued, None, 10).map_err(|error| error.to_string())?;
+
+    assert!(step.moved);
+    assert_eq!(
+        step.started,
+        Some(Started {
+            record: "w1".to_string(),
+            stay: "w1::10".to_string(),
+            verb: Verb::Run,
+            line: "./check".to_string(),
+            held: json!({ "state": "checking", "sha": "abc" }),
+        })
+    );
+    assert!(step.produced.is_empty());
+    Ok(())
+}
+
+/// **`LOOM-verb`.** A record that moves into a state with no command starts
+/// nothing, and a record that does not move, in a state with a command,
+/// starts nothing again.
+#[test]
+fn looms_verb_a_record_moved_into_a_state_with_no_command_starts_nothing() -> Result<(), String> {
+    let plain: Loom<Value> = Loom::new(parts()?).map_err(|errors| format!("{errors:?}"))?;
+    let loom = commanded()?;
+    let queued = Held::starting("w1", json!({ "state": "queued" }), 5);
+    let checking = Held::starting("w2", json!({ "state": "checking" }), 5);
+
+    let moved = step_record(&plain.defined(), queued, None, 10).map_err(|e| e.to_string())?;
+    let waits = step_record(&loom.defined(), checking, None, 10).map_err(|e| e.to_string())?;
+
+    assert!(moved.moved);
+    assert_eq!(moved.started, None);
+    assert!(!waits.moved);
+    assert_eq!(waits.started, None);
+    Ok(())
+}
+
+/// A record that cannot be written as JSON: its `Serialize` always fails.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Unprintable {
+    state: String,
+}
+
+impl Serialize for Unprintable {
+    fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("unwritable"))
+    }
+}
+
+impl Stateful for Unprintable {
+    fn state(&self) -> &str {
+        &self.state
+    }
+
+    fn set_state(&mut self, new_state: String) {
+        self.state = new_state;
+    }
+}
+
+/// **`LOOM-verb`.** A record that enters a state with a command, and cannot
+/// be written as JSON to be handed to it, is an error naming the record:
+/// nothing of the step is returned.
+#[test]
+fn looms_verb_a_record_that_cannot_be_handed_to_its_command_is_an_error() -> Result<(), String> {
+    let mut parts: LoomParts<Unprintable> =
+        checks().parts().map_err(|errors| format!("{errors:?}"))?;
+    parts
+        .commands
+        .push(command("checking", Verb::Run, "./check"));
+    let queued = Held::starting(
+        "w1",
+        Unprintable {
+            state: "queued".to_string(),
+        },
+        5,
+    );
+
+    let Err(error) = step_record(&parts.defined(), queued, None, 10) else {
+        return Err("a record that cannot be written started its command".to_string());
+    };
+
+    assert_eq!(error.record, "w1");
     Ok(())
 }

@@ -29,7 +29,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::construct::{Binding, Command, Produced, Source, Timeout};
+use crate::construct::{Binding, Command, Produced, Source, Timeout, Verb};
 use crate::failure::FailureKind;
 
 /// The `schemaVersion` of every envelope produced here.
@@ -438,6 +438,60 @@ pub struct RecordStep<R> {
     pub wake: Option<u64>,
     /// Whether the record took a way out in this step.
     pub moved: bool,
+    /// **`LOOM-verb`.** The command the record's move started: set when it
+    /// moved into a state that has one. Not a record: nothing of it is
+    /// produced or kept.
+    pub started: Option<Started>,
+}
+
+/// **`LOOM-verb`** / **`LOOM-effects`.** A command for the host to start: a
+/// record entered a state that has one. The engine performs nothing; this
+/// says what the host is to do. It is not a record: it is not appended to
+/// the store, not produced, and not served.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Started {
+    /// The identity of the record that entered the state.
+    pub record: String,
+    /// The stay the command is for: `<record id>::<time it entered the
+    /// state>`. How the command ends counts for this stay only.
+    pub stay: String,
+    /// The verb, as the state's [`Command`] gives it.
+    pub verb: Verb,
+    /// The line, as the state's [`Command`] gives it, kept as written.
+    pub line: String,
+    /// The record as it stands in the state it entered, as JSON, for the
+    /// host to hand the command.
+    pub held: Value,
+}
+
+impl Started {
+    /// The command of `state`, when `loom` gives it one, started for the
+    /// stay `held` began when it entered `state`.
+    ///
+    /// # Errors
+    ///
+    /// [`Unwritable`] when `state` has a command and `held`'s record cannot
+    /// be written as JSON.
+    pub(crate) fn of<R: Serialize, P>(
+        loom: &Defined<'_, R, P>,
+        state: &str,
+        held: &Held<R>,
+    ) -> Result<Option<Self>, Unwritable> {
+        let Some(command) = loom.commands.iter().find(|command| command.state == state) else {
+            return Ok(None);
+        };
+        let record = serde_json::to_value(held.record()).map_err(|error| Unwritable {
+            record: held.id().to_string(),
+            cause: error.to_string(),
+        })?;
+        Ok(Some(Self {
+            record: held.id().to_string(),
+            stay: format!("{}::{}", held.id(), held.entered_at),
+            verb: command.verb,
+            line: command.line.clone(),
+            held: record,
+        }))
+    }
 }
 
 /// The envelope of type `record_type` that `held` produces at `now`, having
@@ -545,8 +599,12 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// what its new stay waits to hear from. A record with no way out open
 /// stays as it is, time of entry and `ran` included, which is not an error.
 ///
-/// The result is the record after, what it produced, and when it next needs
-/// looking at.
+/// **`LOOM-verb`.** A record that moves into a state with a command starts
+/// it: the step says so as [`RecordStep::started`], for the stay begun at
+/// `now`. Nothing is run here.
+///
+/// The result is the record after, what it produced, the command it
+/// started, and when it next needs looking at.
 ///
 /// This function is strictly pure: the same four arguments give the same
 /// result, and nothing else is read or written.
@@ -554,7 +612,8 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// # Errors
 ///
 /// [`Unwritable`] when the record moved and cannot be written as JSON, so
-/// what it produces cannot be either. Nothing of the step is returned.
+/// what it produces, or the record its command is handed, cannot be either.
+/// Nothing of the step is returned.
 pub fn step_record<R>(
     loom: &Defined<'_, R>,
     mut held: Held<R>,
@@ -575,6 +634,7 @@ where
             held,
             produced: Vec::new(),
             moved: false,
+            started: None,
         });
     };
 
@@ -606,10 +666,13 @@ where
             envelope_of(loom, record_type, &held, (since, now), (None, names))
         }))
         .collect::<Result<Vec<_>, _>>()?;
+    // Entering a state with a command starts it, for the stay begun here.
+    let started = Started::of(loom, &new_state, &held)?;
     Ok(RecordStep {
         wake: wake_of(loom, &held, now),
         held,
         produced,
         moved: true,
+        started,
     })
 }

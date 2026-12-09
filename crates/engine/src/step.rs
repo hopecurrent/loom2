@@ -51,6 +51,8 @@ use crate::construct::{Loom, Source};
 use crate::record::{Arrival, RecordStep, Unreadable, Unwritable, place, step_record, wake_of};
 use crate::store::Store;
 
+pub use crate::record::Started;
+
 /// What the engine made of one arrival.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
