@@ -1,0 +1,4 @@
+#!/bin/sh
+# What the owner ruled becomes part of the angle it was about.
+jq -r '.input | "\(.angle)\t\(.word)|\(if .allow then "allow" else "deny" end)|\(.rule)"' |
+while IFS="$(printf '\t')" read -r angle line; do echo "$line" >> "angles/$angle.rulings"; done

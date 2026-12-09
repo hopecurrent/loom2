@@ -1,0 +1,11 @@
+{
+  "loom": "intake.json",
+  "port": 4250,
+  "posted": { "idea": "posted", "ruling": "ruling" },
+  "poll": "off",
+  "data": "intake.journal",
+  "leaves": {
+    "review": { "results": { "conflict": "conflict" } },
+    "revise": { "results": { "revised": "posted" } }
+  }
+}
