@@ -12,7 +12,9 @@
 //!   the host's environment.
 //! - **stdin** is the effect envelope, as JSON: its `record` is the record
 //!   that moved, as it stood, unless the loom gives the effect a payload.
-//! - **stdout** is one JSON object, and nothing else.
+//! - **stdout** is one JSON object, and nothing else. A command that has
+//!   more than one answer says which it gives with a top-level
+//!   `"answer": "<name>"` in it; one that says none gives `<effect>-done`.
 //! - **Exit status 0** says the effect was carried out. Anything else says
 //!   it was not, and the end of **stderr** says why.
 //! - It has a **time limit**, the leaf's `limit`, [`DEFAULT_LIMIT`] when
@@ -31,11 +33,15 @@
 //! | field | value |
 //! |---|---|
 //! | `id` | `<effect envelope id>::result` |
-//! | `type` | `<effect>-done`, or `<effect>-failed` |
+//! | `type` | the answer the command named, `<effect>-done` when it named none; or `<effect>-failed` |
 //! | `producedBy` | [`SENDER`] |
 //! | `producedAt` | the effect envelope's `producedAt` |
 //! | `dependsOn` | the effect envelope's ID |
-//! | `record` | done: the object the command printed. failed: `{"failure_reason": …}` |
+//! | `record` | the object the command printed, less its `answer`. failed: `{"failure_reason": …}` |
+//!
+//! `<effect>-failed` is the host's to make: a command that names it, or any
+//! answer whose name ends in `-failed`, or names its answer with something
+//! that is not a name, has failed, and the reason says so.
 //!
 //! Every field of its identity is the effect envelope's, so the same effect
 //! envelope carried out twice gives the same arrival twice, and the second
@@ -215,9 +221,9 @@ pub fn parse(pair: &str) -> Result<(String, String), String> {
 ///
 /// This never fails: a command that could not be started, that ended with a
 /// status other than 0, that printed something other than one JSON object,
-/// or that was still running when its limit passed and was killed, is an
-/// arrival of type `<effect>-failed` whose record gives the reason as
-/// `failure_reason`.
+/// that named its answer as only the host may, or that was still running
+/// when its limit passed and was killed, is an arrival of type
+/// `<effect>-failed` whose record gives the reason as `failure_reason`.
 pub async fn carry_out(leaf: &Leaf, effect: &Envelope) -> Envelope {
     leaf_answer(effect, run(leaf, effect).await)
 }
@@ -552,6 +558,55 @@ mod tests {
         let done = carry_out(&Leaf::command("echo '{\"reply\": 1}'"), &effect()).await;
         assert_eq!(done.envelope_type, "ask-done");
         assert_eq!(done.record, json!({ "reply": 1 }));
+    }
+
+    /// **`LOOM-effects`.** A command says which answer it gives with a
+    /// top-level `answer`: the arrival has that type, under the same
+    /// identity, and the key is not kept on the record. A command that names
+    /// none gives `<effect>-done`, as before.
+    #[tokio::test]
+    async fn looms_effects_command_names_its_answer() {
+        let declined = r#"echo '{"answer": "ask-declined", "why": "closed"}'"#;
+        let arrival = carry_out(&Leaf::command(declined), &effect()).await;
+
+        assert_eq!(arrival.id, "r1::ask::result");
+        assert_eq!(arrival.envelope_type, "ask-declined");
+        assert_eq!(arrival.depends_on, ["r1::ask"]);
+        assert_eq!(arrival.record, json!({ "why": "closed" }));
+
+        let plain = carry_out(&Leaf::command(r#"echo '{"why": "open"}'"#), &effect()).await;
+        assert_eq!(plain.envelope_type, "ask-done");
+        assert_eq!(plain.record, json!({ "why": "open" }));
+        let named_done = r#"echo '{"answer": "ask-done"}'"#;
+        let named_done = carry_out(&Leaf::command(named_done), &effect()).await;
+        assert_eq!(named_done.envelope_type, "ask-done");
+        assert_eq!(named_done.record, json!({}));
+    }
+
+    /// **`LOOM-effects`.** A command cannot give the failure: one that names
+    /// `<effect>-failed`, or any answer ending in `-failed`, or names its
+    /// answer with what is not a name, has failed. The arrival is the host's
+    /// `<effect>-failed`, its reason says why, and nothing the command
+    /// printed is kept.
+    #[tokio::test]
+    async fn looms_effects_command_cannot_forge_the_failure() {
+        for (printed, says) in [
+            (r#"{"answer": "ask-failed", "x": 1}"#, "\"ask-failed\""),
+            (r#"{"answer": "tell-failed"}"#, "\"tell-failed\""),
+            (r#"{"answer": ""}"#, "no name"),
+            (r#"{"answer": "  "}"#, "no name"),
+            (r#"{"answer": 7}"#, "not a name"),
+            (r#"{"answer": null}"#, "not a name"),
+        ] {
+            let command = format!("echo '{printed}'");
+            let failed = carry_out(&Leaf::command(command), &effect()).await;
+
+            assert_eq!(failed.id, "r1::ask::result", "{printed}");
+            assert_eq!(failed.envelope_type, "ask-failed", "{printed}");
+            let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
+            assert!(reason.contains(says), "{printed}: {reason}");
+            assert_eq!(failed.record.get("x"), None, "{printed}");
+        }
     }
 
     /// Only the end of a long stderr is kept.

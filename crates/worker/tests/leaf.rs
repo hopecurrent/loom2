@@ -584,6 +584,66 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     Ok(())
 }
 
+/// **`LOOM-host`** / **`LOOM-effects`.** One reading of a command's ending,
+/// on both hosts: the same command, run by the native host in its shell
+/// and said by a container object to the Worker's host, is the same
+/// arrival. A command that names its answer arrives with that type, one
+/// that names none as `<effect>-done`, and one that tries to give the
+/// failure, or breaks, as the host's `<effect>-failed`, with the same
+/// reason.
+#[tokio::test]
+async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
+    let effect = carrying(
+        envelope("w1::lease::work::5", "work", 1_000, &["w1::lease"]),
+        json!({ "id": "w1" }),
+    );
+    let ours: leaf::Leaf = serde_json::from_value(json!({ "command": "unused" }))?;
+    let endings = [
+        (r#"{"answer": "work-declined", "why": "busy"}"#, "", 0),
+        (r#"{"why": "done"}"#, "", 0),
+        (r#"{"answer": "work-done"}"#, "", 0),
+        (r#"{"answer": "work-failed", "why": "forged"}"#, "", 0),
+        (r#"{"answer": "dev-failed"}"#, "", 0),
+        (r#"{"answer": ["work-done"]}"#, "", 0),
+        (r#"{"answer": ""}"#, "", 0),
+        ("[1]", "", 0),
+        (r#"{"answer": "work-declined"}"#, "it broke", 3),
+    ];
+    let mut types = Vec::new();
+
+    for (stdout, stderr, status) in endings {
+        let command = format!("printf '%s' '{stdout}'; printf '%s' '{stderr}' >&2; exit {status}");
+        let native =
+            loom_server::command::carry_out(&loom_server::command::Leaf::command(command), &effect)
+                .await;
+        let ended = Ended::Ran {
+            status,
+            stdout: stdout.to_string(),
+            stderr: stderr.to_string(),
+        };
+        let worker = loom_engine::serve::leaf_answer(&effect, ours.outcome(ended));
+
+        assert_eq!(worker, native, "{stdout} {status}");
+        assert_eq!(worker.id, "w1::lease::work::5::result");
+        types.push(worker.envelope_type);
+    }
+    assert_eq!(
+        types,
+        [
+            "work-declined",
+            "work-done",
+            "work-done",
+            "work-failed",
+            "work-failed",
+            "work-failed",
+            "work-failed",
+            "work-failed",
+            "work-failed",
+        ]
+    );
+    Ok(())
+}
+
 /// How a command ended, as its container's object writes it and as the
 /// host reads it: one JSON form for each ending, and the same answer read
 /// back.

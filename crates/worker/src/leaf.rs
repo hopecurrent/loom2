@@ -35,10 +35,13 @@
 //! What the host makes of an [`Ended`] is [`Leaf::outcome`], which is the
 //! native leaf's reading of a command, shared with it
 //! ([`loom_engine::serve::command_outcome`]). The arrival is built as the
-//! native leaf builds it ([`loom_engine::serve::leaf_answer`]): its ID is
-//! `<effect envelope id>::result`, so however many times a container
-//! object says how a command ended, and whatever it says the second time,
-//! the first answer is the one kept (`LOOM-arrival`).
+//! native leaf builds it ([`loom_engine::serve::leaf_answer`]): its type is
+//! the answer the command named with a top-level `"answer"`, or
+//! `<effect>-done` when it named none, and `<effect>-failed`, which only the
+//! host makes, when the command broke or named its answer as only the host
+//! may. Its ID is `<effect envelope id>::result`, so however many times a
+//! container object says how a command ended, and whatever it says the
+//! second time, the first answer is the one kept (`LOOM-arrival`).
 //!
 //! **`LOOM-entry`.** A leaf is a source like any other: its `done` and
 //! `failed` bind what it answers to entry states of the definition

@@ -305,7 +305,7 @@ when no definition names an answer it did not declare.
 | 19.2 | `failed("effect")` as a condition, in the builder and in JSON | XS | done | — |
 | 19.3 | `.run(effect, [answers])` on a way out, in the builder and in JSON; `.effects([...])` goes | S | done | 19.2 |
 | 19.4 | building refuses a loom that does not listen for a run's answers or its failure, or that waits for an arrival nothing can cause | S | done | 19.3 |
-| 19.5 | a command says which answer it gives, and the arrival has that type, on both hosts; with one answer it need not say | S | — | — |
+| 19.5 | a command says which answer it gives, and the arrival has that type, on both hosts; with one answer it need not say | S | done | — |
 | 19.6 | a leaf in a host document binds answers to entry states only where an answer has a way of its own; `done` and `failed` go | S | — | 19.5 |
 | 19.7 | dev and runner written with `run`, and their example files | S | — | 19.4, 19.6 |
 | 19.8 | the spec, README and glossary say it | XS | — | 19.7 |
