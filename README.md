@@ -75,7 +75,7 @@ happened".
 ## Quick start
 
 ```bash
-cargo test --workspace       # 91 tests, all passing
+cargo test --workspace       # every test
 cargo clippy --workspace --all-targets -- -D warnings
 cargo run --bin loom -- --loom dev --port 3000   # /.well-known/loom.json
 ```
