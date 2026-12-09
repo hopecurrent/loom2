@@ -9,7 +9,7 @@
 use std::error::Error;
 use std::path::PathBuf;
 
-use loom_core::{Envelope, Times, WayOut, way_out};
+use loom_core::{Envelope, Input, Times, WayOut, way_out};
 use loom_engine::{Arrival, Engine, MemoryStore};
 use loom_server::construct::{Binding, ConstructionError, Loom, LoomParts};
 use loom_server::define::Definition;
@@ -129,11 +129,12 @@ fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> Test
                         "changed_files": [],
                     });
                     let at = Times::at(5_000 + waited).entered(5_000);
-                    let taken: WayOut = way_out(&read.table, &item, input.as_ref(), &(), at);
+                    let taken: WayOut =
+                        way_out(&read.table, &item, input.as_ref().map(Input::new), &(), at);
                     moved += usize::from(matches!(taken, WayOut::Open { .. }));
                     assert_eq!(
                         taken,
-                        way_out(&built.table, &item, input.as_ref(), &(), at),
+                        way_out(&built.table, &item, input.as_ref().map(Input::new), &(), at),
                         "{state} {green:?} {waited}"
                     );
                 }

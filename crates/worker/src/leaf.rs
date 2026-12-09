@@ -46,11 +46,12 @@
 //! ([`loom_engine::serve::command_outcome`]). The arrival is built as the
 //! native leaf builds it ([`loom_engine::serve::leaf_result`]), against the
 //! results the run of the effect declares: its type is the result the
-//! command named with a top-level `"result"`, the first declared when it
-//! printed an object naming none, or the one its exit status picks when it
-//! printed nothing; and `<effect>-failed`, which only the host makes, when
-//! the command broke, gave a result its run does not declare, or exited
-//! with a status that picks none. The status is passed through the
+//! command named with a top-level `"result"`, the one declared when it
+//! printed an object naming none and its run declares one, or the one its
+//! exit status picks when it printed nothing; and `<effect>-failed`, which
+//! only the host makes, when the command broke, gave a result its run does
+//! not declare, printed a record naming none when its run declares more
+//! than one, or exited with a status that picks none. The status is passed through the
 //! container unchanged. Its ID is `<effect envelope id>::result`, so however many times a
 //! container object says how a command ended, and whatever it says the
 //! second time, the first result is the one kept (`LOOM-arrival`).

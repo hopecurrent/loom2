@@ -1,5 +1,7 @@
 //! Core types shared across every loom. No domain knowledge here.
 
+use std::ops::Deref;
+
 use serde::{Deserialize, Serialize};
 
 /// The times a guard is handed, both in Unix milliseconds: the time now, and
@@ -53,19 +55,74 @@ impl From<u64> for Times {
     }
 }
 
+/// **`LOOM-input`.** The record that arrived for one step, as a guard is
+/// handed it: the envelope it arrived in, and the effect whose leaf gave
+/// it, when a leaf did. It reads as the envelope ([`Deref`]).
+///
+/// **`LOOM-failed`.** Only the host makes a failure. Which leaf gave a
+/// record is the host's to say, from where the record came: nothing the
+/// envelope carries says it. A record posted or polled has no leaf,
+/// whatever its type, so it is never a failure ([`Input::broke`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Input<'a> {
+    /// The envelope the record arrived in.
+    pub envelope: &'a Envelope,
+    /// The effect whose leaf gave the record: a result of that effect, or
+    /// the host's failure of it. `None` for a record posted or polled.
+    pub leaf: Option<&'a str>,
+}
+
+impl<'a> Input<'a> {
+    /// A record posted or polled: no leaf gave it.
+    #[must_use]
+    pub const fn new(envelope: &'a Envelope) -> Self {
+        Self {
+            envelope,
+            leaf: None,
+        }
+    }
+
+    /// A record the leaf of `effect` gave.
+    #[must_use]
+    pub const fn from_leaf(envelope: &'a Envelope, effect: &'a str) -> Self {
+        Self {
+            envelope,
+            leaf: Some(effect),
+        }
+    }
+
+    /// **`LOOM-failed`.** Whether this is the host's record that the
+    /// command of `effect` broke: the leaf of `effect` gave it, as
+    /// [`failure_type`](crate::failure_type) of `effect`. A record of that
+    /// type that was posted or polled is not.
+    #[must_use]
+    pub fn broke(&self, effect: &str) -> bool {
+        self.leaf == Some(effect) && self.envelope.envelope_type == crate::failure_type(effect)
+    }
+}
+
+impl Deref for Input<'_> {
+    type Target = Envelope;
+
+    fn deref(&self) -> &Envelope {
+        self.envelope
+    }
+}
+
 /// A guard is a pure predicate over a record, the input, the params, and
 /// the [`Times`]: the time now and the time the record entered its state.
 /// Returns `None` to pass; `Some(reason)` to error.
 ///
 /// **`LOOM-input`.** The input is the record that arrived for this one
-/// step, as the envelope it arrived in, when one did: a guard may read it
-/// and cannot write it. A record looked at because its time came has none.
+/// step, as the envelope it arrived in and the leaf that gave it
+/// ([`Input`]), when one did: a guard may read it and cannot write it. A
+/// record looked at because its time came has none.
 ///
 /// The times are handed in, never read: a guard that asks whether a record
 /// has waited long enough gives the same result for the same four
 /// arguments.
 pub type Guard<R, P = ()> =
-    Box<dyn Fn(&R, Option<&Envelope>, &P, Times) -> Option<String> + Send + Sync>;
+    Box<dyn Fn(&R, Option<Input<'_>>, &P, Times) -> Option<String> + Send + Sync>;
 
 /// One row in a DFA table. `walk()` scans the rows in array order and the
 /// first to match a named event wins; `way_out()` tries the rows from a record's

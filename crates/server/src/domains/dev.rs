@@ -262,7 +262,7 @@ pub static DEV_TABLE: LazyLock<Vec<Transition<Value>>> = LazyLock::new(|| {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Envelope, Times, WalkResult, WayOut, walk, way_out};
+    use loom_core::{Envelope, Input, Times, WalkResult, WayOut, walk, way_out};
     use serde_json::json;
 
     /// A work-result in `returned`, with what its run reported.
@@ -389,26 +389,38 @@ mod tests {
 
         for state in ["queued", "leased"] {
             assert_eq!(
-                way_out(&DEV_TABLE, &item_in(state), Some(&result), &(), 0),
+                way_out(
+                    &DEV_TABLE,
+                    &item_in(state),
+                    Some(Input::new(&result)),
+                    &(),
+                    0
+                ),
                 moved(state, "checking"),
                 "state {state}"
             );
         }
         assert_eq!(
-            way_out(&DEV_TABLE, &item_in("leased"), Some(&admission), &(), 0),
+            way_out(
+                &DEV_TABLE,
+                &item_in("leased"),
+                Some(Input::new(&admission)),
+                &(),
+                0
+            ),
             WayOut::Stays
         );
 
         let replied = item_in("checking");
         assert_eq!(
-            way_out(&DEV_TABLE, &replied, Some(&admission), &(), 0),
+            way_out(&DEV_TABLE, &replied, Some(Input::new(&admission)), &(), 0),
             moved("checking", "done")
         );
         assert_eq!(
-            way_out(&DEV_TABLE, &replied, Some(&rejection), &(), 0),
+            way_out(&DEV_TABLE, &replied, Some(Input::new(&rejection)), &(), 0),
             moved("checking", "queued")
         );
-        for input in [None, Some(&result)] {
+        for input in [None, Some(Input::new(&result))] {
             let long = Times::at(u64::MAX).entered(0);
             assert_eq!(
                 way_out(&DEV_TABLE, &replied, input, &(), long),
@@ -428,7 +440,7 @@ mod tests {
         let leased = item_in("leased");
         let way = |result: Value| {
             let input = saying("work-result", result);
-            way_out(&DEV_TABLE, &leased, Some(&input), &(), after(1))
+            way_out(&DEV_TABLE, &leased, Some(Input::new(&input)), &(), after(1))
         };
 
         assert_eq!(
@@ -457,7 +469,13 @@ mod tests {
             json!({ "green_tests": [], "changed_files": [] }),
         );
         assert_eq!(
-            way_out(&DEV_TABLE, &item_in("queued"), Some(&red), &(), 0),
+            way_out(
+                &DEV_TABLE,
+                &item_in("queued"),
+                Some(Input::new(&red)),
+                &(),
+                0
+            ),
             moved("queued", "leased")
         );
         // And the lease of an item that heard only a red result runs out.
@@ -474,7 +492,7 @@ mod tests {
     fn looms_guard_passing_result_names_what_failed() {
         let reason = |result: Value| {
             let input = saying("work-result", result);
-            passing_result().check_with(&item_in("leased"), Some(&input), 0)
+            passing_result().check_with(&item_in("leased"), Some(Input::new(&input)), 0)
         };
 
         assert_eq!(
@@ -506,7 +524,7 @@ mod tests {
             arriving("rejection"),
         ];
         for state in ["done", "candidate", "refused", "admitted", "rejected"] {
-            for input in late.iter().map(Some).chain([None]) {
+            for input in late.iter().map(|late| Some(Input::new(late))).chain([None]) {
                 assert_eq!(
                     way_out(
                         &DEV_TABLE,

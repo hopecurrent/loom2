@@ -50,7 +50,8 @@ pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
 /// `LOOM-http-submit`).
 pub const RECORDS_PATH: &str = "/records";
 
-/// Where a loom serves the records it holds, by type: `GET /held/{type}`.
+/// Where a loom serves the records it holds, by type: `GET /held/{type}`
+/// (`LOOM-http-held`).
 pub const HELD_PATH: &str = "/held";
 
 /// Where a loom is notified.
@@ -221,9 +222,11 @@ pub fn leaf_result(
 /// - **It printed an object naming its result** with a top-level
 ///   `"result": "<name>"`: that result, which must be one of `results`. The
 ///   record is the object less the key.
-/// - **It printed an object naming none**: it exited with status 0, and
-///   status 0 picks the first of `results`, so with one result declared it
-///   is that one. The record is the object.
+/// - **It printed an object naming none**: when its run declares one
+///   result, that one, and the record is the object; when it declares
+///   none, nothing arrives. A run that declares more than one needs its
+///   command to say which it gives (decision 0016, point 3), so an object
+///   naming none is the effect's failure.
 /// - **It printed nothing**: its status picks the result, 0 the first of
 ///   `results`, 1 the second, and so on (decision 0017). The record is
 ///   `{}`.
@@ -235,7 +238,8 @@ pub fn leaf_result(
 ///
 /// Why what the command said is not a result, and so the effect failed:
 /// its `result` is not a name, is the failure's, or is not one of
-/// `results`; or its status has no result at its position.
+/// `results`; it names none and `results` has more than one; or its status
+/// has no result at its position.
 pub fn result_of(
     effect: &str,
     results: &[String],
@@ -255,6 +259,12 @@ pub fn result_of(
                 .as_object_mut()
                 .and_then(|fields| fields.remove(RESULT_KEY));
             match named {
+                None if results.len() > 1 => {
+                    return Err(format!(
+                        "the command printed a record that does not name its result, and {} of them, so it must say which with a top-level {RESULT_KEY:?}",
+                        declared()
+                    ));
+                }
                 None => (0, record, String::new()),
                 Some(Value::String(name)) if name.trim().is_empty() => {
                     return Err(format!(
@@ -589,7 +599,7 @@ where
 }
 
 /// The envelope a record arrived in, carrying the record as it stands now
-/// (`LOOM-envelope-poll`: computed from the domain record).
+/// (`LOOM-http-held`: computed from the domain record).
 ///
 /// The served record also says when it entered the state it is in, as
 /// [`ENTERED_AT`] in Unix milliseconds, so a person reading it can see how
@@ -643,7 +653,7 @@ where
     engine.store().produced_of(record_type, since)
 }
 
-/// `GET /held/{type}`: each record the loom holds that arrived as
+/// **`LOOM-http-held`.** `GET /held/{type}`: each record the loom holds that arrived as
 /// `record_type`, as it stands now ([`as_it_stands`]): with its state and
 /// the time it entered that state, in the order each was first saved.
 ///

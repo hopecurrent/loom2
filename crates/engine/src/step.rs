@@ -42,7 +42,7 @@
 
 use std::collections::HashSet;
 
-use loom_core::{Envelope, Stateful};
+use loom_core::{Envelope, Input, Stateful};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -138,14 +138,37 @@ where
     /// as the input (`LOOM-input`). An arrival whose ID is held already
     /// does none of this (`LOOM-arrival`).
     ///
-    /// **A leaf's result is the input once, and only in its own stay.** It
-    /// is shown to the record it names only when that record entered the
-    /// state it is in no later than the result's `producedAt`, which is the
-    /// `producedAt` of the effect envelope it is the result to. A record that has
-    /// moved since, because of this result or anything else, entered its
-    /// state later: a repeat of the result, or a result from an earlier
-    /// run of the effect that turns up after the record left and came back,
-    /// is accepted and shown to nothing. A bound result is held either way.
+    /// **`LOOM-failed`. Only the host makes a failure.** The input is
+    /// handed to the guards with the leaf it came from, when it came from
+    /// one ([`Input`]), and `failed(effect)` holds only for the failure the
+    /// leaf of that effect gave. A record of type `<effect>-failed` that was
+    /// posted or polled is an ordinary record of that type: it is received
+    /// as any other, by what the loom consumes and the host binds, and
+    /// `failed` does not see it.
+    ///
+    /// **`LOOM-result-input`. A leaf's result is the input only in the stay
+    /// that ran its effect.** It is shown to the record it names only while
+    /// that record's present stay was begun by the way out that produced
+    /// the effect envelope the result names: the envelope's ID is one of
+    /// [`Held::ran`](crate::Held::ran). The ID carries the record and the
+    /// stay it left to run the effect, so no time is compared. A record
+    /// that has moved since, because of this result or anything else, is in
+    /// another stay: a result from an earlier run of the effect, also one
+    /// that turns up after the record left and came back within the same
+    /// millisecond, and a repeat of a result that moved it, are accepted
+    /// and shown to nothing. A bound result is held either way. A record
+    /// that leaves a state and runs the same effect out of it again, all
+    /// within the millisecond it entered that state, produces the same
+    /// effect envelope again, under the same ID: that is one effect, not
+    /// two, and its result is the input to the stay it began last.
+    ///
+    /// A result that opens no way out leaves the record where it was, in
+    /// the same stay, and nothing about it is kept (`LOOM-input`). So the
+    /// same result again, unbound and so not held, is shown again: to the
+    /// same record, in the same state, with the same input. That changes
+    /// nothing unless a way out also reads the time, which may have opened
+    /// since. A bound result is held, so its repeat is the same record
+    /// again and is shown to nothing (`LOOM-arrival`).
     ///
     /// Then every record whose wake time has passed, and that has not
     /// arrived or moved in this step, takes its first open way out, with no
@@ -205,12 +228,13 @@ where
             }
             let named = self.store.named(envelope)?;
             // A leaf's result is the input only within the stay that ran
-            // its effect: produced at or after the named record entered its
-            // state. One that comes after the record has moved, a repeat or
-            // a result from an earlier stay, is shown to nothing.
+            // its effect: the stay whose entering produced the effect
+            // envelope it names. One that comes after the record has moved,
+            // a repeat or a result from an earlier stay, is shown to nothing.
             let names = named.as_ref().map(|held| held.id().to_string());
-            let input_to =
-                named.filter(|held| !from_leaf || held.entered_at <= envelope.produced_at);
+            let input_to = named.filter(|held| {
+                !from_leaf || envelope.depends_on.iter().any(|id| held.ran.contains(id))
+            });
 
             if let Some(state) = state {
                 let names = names.as_deref();
@@ -236,7 +260,13 @@ where
             }
 
             if let Some(named) = input_to {
-                let step = step_record(&loom, named, Some(envelope), now);
+                // Which leaf gave it is said by where it came from, and by
+                // nothing it carries: only the host makes a failure.
+                let input = match &arrival.source {
+                    Source::Leaf(effect) => Input::from_leaf(envelope, effect),
+                    Source::Posted | Source::Upstream(_) => Input::new(envelope),
+                };
+                let step = step_record(&loom, named, Some(input), now);
                 // A record no input moved is as it was: there is nothing to
                 // save.
                 if step.moved {

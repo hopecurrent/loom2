@@ -11,7 +11,8 @@
 //!
 //! Decision 0016: an expression may ask whether the input is the host's
 //! record that an effect's command broke, [`Expr::Failed`]. Which record
-//! type that is, is said in one place, [`failure_type`].
+//! type that is, is said in one place, [`failure_type`]; that the host made
+//! it is said by where it came from, the leaf of the effect ([`Input`]).
 
 use std::cmp::Ordering;
 
@@ -20,7 +21,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Number, Value};
 
-use crate::types::{Envelope, Guard, Times};
+use crate::types::{Guard, Input, Times};
 
 /// How a [`Expr::Compare`] compares its two sides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,10 +112,12 @@ pub enum Expr {
     /// **`LOOM-input`.** Passes when a record of this type arrived: the
     /// input is one. With no input it does not pass.
     Arrived(String),
-    /// **`LOOM-input`.** Passes when the input is the host's record that the
-    /// command of the effect of this name broke: it crashed, printed
-    /// something unreadable or ran out of time (decision 0016). With no
-    /// input it does not pass.
+    /// **`LOOM-failed`.** Passes when the input is the host's record that
+    /// the command of the effect of this name broke: it crashed, printed
+    /// something unreadable or ran out of time (decision 0016). The leaf of
+    /// the effect gave it ([`Input::broke`]): a record of the same type
+    /// that was posted or polled is an ordinary record, and does not pass.
+    /// With no input it does not pass.
     Failed(String),
     /// A fixed value.
     Literal(Value),
@@ -260,7 +263,7 @@ impl Expr {
     pub fn check_with(
         &self,
         record: &Value,
-        input: Option<&Envelope>,
+        input: Option<Input<'_>>,
         at: impl Into<Times>,
     ) -> Option<String> {
         let seen = Seen {
@@ -288,7 +291,7 @@ impl Expr {
     /// entry.
     pub fn into_guard<R: Serialize + 'static, P: 'static>(self) -> Guard<R, P> {
         Box::new(
-            move |record: &R, input: Option<&Envelope>, _params: &P, at: Times| {
+            move |record: &R, input: Option<Input<'_>>, _params: &P, at: Times| {
                 match serde_json::to_value(record) {
                     Ok(json) => self.check_with(&json, input, at),
                     Err(error) => Some(format!("the record cannot be read as JSON: {error}")),
@@ -308,7 +311,11 @@ impl Expr {
                 None => Some(format!("no `{record_type}` arrived")),
             }),
             Self::Failed(effect) => Ok(match seen.input {
-                Some(input) if input.envelope_type == failure_type(effect) => None,
+                Some(input) if input.broke(effect) => None,
+                Some(input) if input.envelope_type == failure_type(effect) => Some(format!(
+                    "a `{}` arrived, and it is not the failure of `{effect}`: only the host makes that, and no leaf gave this one",
+                    input.envelope_type
+                )),
                 Some(input) => Some(format!(
                     "a `{}` arrived, not the failure of `{effect}`",
                     input.envelope_type
@@ -429,7 +436,7 @@ impl Expr {
 #[derive(Clone, Copy)]
 struct Seen<'a> {
     record: &'a Value,
-    input: Option<&'a Envelope>,
+    input: Option<Input<'a>>,
     at: Times,
 }
 
@@ -595,9 +602,10 @@ fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
     }
 }
 
-/// **`LOOM-input`.** The record type of the host's record that the command
-/// of `effect` broke: `<effect>-failed`. This is the one place the name is
-/// made; [`Expr::Failed`] asks about it.
+/// **`LOOM-failed`.** The record type of the host's record that the
+/// command of `effect` broke: `<effect>-failed`. This is the one place the
+/// name is made; [`Expr::Failed`] asks about it, beside which leaf gave the
+/// record ([`Input::broke`]).
 #[must_use]
 pub fn failure_type(effect: &str) -> String {
     format!("{effect}-failed")

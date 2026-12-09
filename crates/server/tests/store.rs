@@ -12,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use loom_core::{Envelope, Times, Transition};
+use loom_core::{Envelope, Input, Times, Transition};
 use loom_server::{
     http::{EnvelopeView, Records, SubmitError},
     store::FileStore,
@@ -260,7 +260,7 @@ fn looms_store_gate_error_writes_nothing() -> TestResult {
         from: "*".to_string(),
         event: "*".to_string(),
         guard: Some(Box::new(
-            |_view: &EnvelopeView, _input: Option<&Envelope>, _params: &(), _at: Times| {
+            |_view: &EnvelopeView, _input: Option<Input<'_>>, _params: &(), _at: Times| {
                 Some("tests still red".to_string())
             },
         )),

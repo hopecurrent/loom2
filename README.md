@@ -154,8 +154,9 @@ runner asks the dev loom for `lease` records and places them in `queued`.
 `posted` does the same for what is sent with `POST /records`; the dev
 loom's document says `"posted": { "work-item": "queued" }`. A leaf is a
 source too: its command replies with one of the results its run declares,
-naming it with a top-level `"result": "<name>"` in what it prints, or by
-its exit status when it prints nothing, 0 the first and 1 the second; and
+naming it with a top-level `"result": "<name>"` in what it prints, which
+it may leave out only when its run declares one result, or by its exit
+status when it prints nothing, 0 the first and 1 the second; and
 `<effect>-failed` when it broke, which only the host makes.
 The leaf's `results` bind a result to an entry state where the result has
 a way of its own to go; the runner checks a `worked` in `reported`. An

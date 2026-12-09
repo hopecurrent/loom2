@@ -57,6 +57,11 @@ fn desk() -> Definition {
         .produces("result").on_entering("closed")
 }
 
+/// A command that prints the effect envelope it is handed, as `cat` does,
+/// naming its result `ask-done`: the run of `ask` declares two results, so
+/// what its command prints says which it gives (decision 0016, point 3).
+const ECHO_DONE: &str = r#"sed 's/^{/{"result": "ask-done", /'"#;
+
 /// The leaf for `ask` that runs `command`: what it gives is placed in
 /// `heard` when the command was done and `unheard` when it failed.
 fn asking(command: &str) -> Leaf {
@@ -162,15 +167,15 @@ async fn wait_for_state(
 }
 
 /// **`LOOM-effects`** / **`LOOM-host`** / **`LOOM-input`.** A loom defined
-/// in this file names an effect; its host, told only `ask` is `cat`, runs
-/// `cat` with the effect envelope on stdin and steps the loom with what
-/// `cat` printed. That arrival is held as a record of its own, and the
+/// in this file names an effect; its host, told only the command for
+/// `ask`, runs it with the effect envelope on stdin and steps the loom with
+/// what it printed: the envelope, naming its result. That arrival is held as a record of its own, and the
 /// question it names, which was listening, carries on: it produces its
 /// `result`, and its data is what was posted. Nothing was posted but the
 /// question.
 #[tokio::test]
 async fn looms_effects_host_runs_the_command_and_the_result_arrives() -> TestResult {
-    let loom = serve(Leaves::none().bound("ask", asking("cat"))).await?;
+    let loom = serve(Leaves::none().bound("ask", asking(ECHO_DONE))).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-1", 1_000)).await?;
@@ -178,7 +183,7 @@ async fn looms_effects_host_runs_the_command_and_the_result_arrives() -> TestRes
     assert_eq!(closed.record["text"], "is it open?");
     assert_eq!(closed.record.get("record"), None);
 
-    // `cat` was handed the envelope: its `record` is the question as it
+    // The command was handed the envelope: its `record` is the question as it
     // stood when the effect was produced. What it printed is held under the
     // result's own ID, where the definition places it.
     let heard = the_one(&client, loom.base_url(), "ask-done").await?;
@@ -205,7 +210,7 @@ async fn looms_effects_host_runs_the_command_and_the_result_arrives() -> TestRes
 /// served, and the manifest does not say the loom produces it.
 #[tokio::test]
 async fn looms_effects_effect_envelope_is_not_served() -> TestResult {
-    let loom = serve(Leaves::none().bound("ask", asking("cat"))).await?;
+    let loom = serve(Leaves::none().bound("ask", asking(ECHO_DONE))).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-private", 1_000)).await?;
@@ -269,7 +274,7 @@ async fn looms_host_command_blocks_nothing_and_is_not_started_twice() -> TestRes
     let go = Scratch::new("go");
     let command = format!(
         "cat >/dev/null; echo run >>'{runs}'; while [ ! -e '{go}' ]; do sleep 0.02; done; \
-         echo '{{\"reply\": \"yes\"}}'",
+         echo '{{\"result\": \"ask-done\", \"reply\": \"yes\"}}'",
         runs = runs.0.display(),
         go = go.0.display(),
     );
@@ -356,7 +361,7 @@ async fn looms_effects_command_past_its_limit_arrives_as_a_failure() -> TestResu
 /// unresolved, and no `ask-failed` is served.
 #[tokio::test]
 async fn looms_entry_unbound_result_is_the_input_and_is_not_held() -> TestResult {
-    let loom = serve(Leaves::none().bound("ask", Leaf::command("cat"))).await?;
+    let loom = serve(Leaves::none().bound("ask", Leaf::command(ECHO_DONE))).await?;
     let client = reqwest::Client::new();
 
     post(&client, loom.base_url(), &question("q-6", 1_000)).await?;

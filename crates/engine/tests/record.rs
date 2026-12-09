@@ -8,7 +8,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Envelope, Stateful, Transition};
+use loom_core::{Envelope, Input, Stateful, Transition};
 use loom_engine::construct::{Binding, Loom, LoomParts, Source, Timeout};
 use loom_engine::define::{Definition, arrived};
 use loom_engine::failure::FailureKind;
@@ -232,7 +232,12 @@ fn looms_input_held_record_moves_on_the_input_and_its_data_is_unchanged() -> Tes
         json!({"state": "held", "grams": 900, "note": "signed for", "by": "A"}),
     );
 
-    let step = step_record(&parts.defined(), shelved.clone(), Some(&signed), 120);
+    let step = step_record(
+        &parts.defined(),
+        shelved.clone(),
+        Some(Input::new(&signed)),
+        120,
+    );
 
     assert!(step.moved);
     assert_eq!(step.held.record().state, "collected");
@@ -263,7 +268,7 @@ fn looms_input_only_a_listening_way_out_is_opened_by_an_input() -> TestResult {
     let shelved = Held::starting("p1", parcel("shelved"), 100);
     let parcel_again = envelope("p9", "inbox", &["p1"], json!({}));
 
-    for input in [None, Some(&parcel_again)] {
+    for input in [None, Some(Input::new(&parcel_again))] {
         let step = step_record(&parts.defined(), shelved.clone(), input, 120);
         assert!(!step.moved);
         assert_eq!(step.held, shelved);
@@ -272,7 +277,12 @@ fn looms_input_only_a_listening_way_out_is_opened_by_an_input() -> TestResult {
 
     let held = Held::starting("p1", parcel("held"), 100);
     let signed = signature("s1", &["p1"], json!({}));
-    let step = step_record(&parts.defined(), held.clone(), Some(&signed), 120);
+    let step = step_record(
+        &parts.defined(),
+        held.clone(),
+        Some(Input::new(&signed)),
+        120,
+    );
     assert!(!step.moved);
     assert_eq!(step.held, held);
     assert!(step.produced.is_empty());
@@ -476,9 +486,14 @@ fn looms_step_record_same_arguments_same_step() -> TestResult {
     let shelved = Held::starting("p1", parcel("shelved"), 0);
     let signed = signature("s1", &["p1"], json!({}));
 
-    let first = step_record(&parts.defined(), shelved.clone(), Some(&signed), 30);
+    let first = step_record(
+        &parts.defined(),
+        shelved.clone(),
+        Some(Input::new(&signed)),
+        30,
+    );
     let other = step_record(&parts.defined(), shelved.clone(), None, 30);
-    let second = step_record(&parts.defined(), shelved, Some(&signed), 30);
+    let second = step_record(&parts.defined(), shelved, Some(Input::new(&signed)), 30);
 
     assert_eq!(first, second);
     assert_ne!(first, other);
