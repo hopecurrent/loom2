@@ -492,14 +492,18 @@ impl<Q: Sql> Host<Q> {
         loom.upstreams()
             .iter()
             .filter(|endpoint| every || notified.contains(*endpoint))
-            .map(|endpoint| {
+            .filter_map(|endpoint| {
                 let source = Source::Upstream(endpoint.clone());
-                Polling {
+                // An upstream whose cursor cannot be read is not polled this
+                // time: the alarm asks again, and a poll from 0 would fetch
+                // everything the upstream ever produced.
+                let cursor = self.engine.store().cursor(endpoint).ok()?;
+                Some(Polling {
                     endpoint: endpoint.clone(),
                     types: loom.bound_types(&source).map(str::to_string).collect(),
-                    cursor: self.engine.store().cursor(endpoint).unwrap_or(0),
+                    cursor,
                     manifest: self.manifests.get(endpoint).cloned(),
-                }
+                })
             })
             .collect()
     }
@@ -544,7 +548,7 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// Keep where each upstream's poll ended. `None` when one could not be
-    /// kept.
+    /// kept: a store error here is "not kept", and the alarm retries.
     fn moved(&self, cursors: &[(String, u64)]) -> Option<()> {
         for (endpoint, cursor) in cursors {
             let store = self.engine.store();

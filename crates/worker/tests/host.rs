@@ -794,18 +794,22 @@ async fn looms_host_cursor_that_cannot_be_kept_is_polled_again() -> TestResult {
     Ok(())
 }
 
-/// A cursor that cannot be read is polled from the epoch.
+/// **`LOOM-envelope-poll`.** An upstream whose cursor cannot be read is
+/// not polled this time, rather than polled from the epoch, which would
+/// fetch everything it ever produced. Once the store reads again, it is
+/// polled from where it was.
 #[test]
-fn looms_host_cursor_that_cannot_be_read_is_zero() -> TestResult {
+fn looms_envelope_poll_cursor_that_cannot_be_read_leaves_the_upstream_out() -> TestResult {
     let sql = Sqlite::new()?;
     let mut host = host_over("ci", &[DEV], &sql)?;
     host.store().set_cursor(DEV, 7_000)?;
     assert_eq!(host.polls()[0].cursor, 7_000);
 
     sql.fail_after(0);
+    assert!(host.polls().is_empty());
 
-    assert_eq!(host.polls()[0].cursor, 0);
-    assert!(host.polls()[0].manifest.is_none());
+    sql.mend();
+    assert_eq!(host.polls()[0].cursor, 7_000);
     Ok(())
 }
 
