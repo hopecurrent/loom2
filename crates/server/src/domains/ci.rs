@@ -6,21 +6,18 @@
 //! not. Both ends are final: a candidate that was rejected comes back as a
 //! new record, not by a row of this table.
 //!
-//! The loom is written once, by state, in [`definition`]; [`CI_TABLE`] is
-//! that definition's table.
+//! The loom is written once, by state, in [`definition`].
 //!
 //! Nothing names a move: a way out is known by where it leaves and where it
-//! goes, `testing->admitted`. Each step tries the rows of
-//! [`CI_TABLE`] from a candidate's state, in the order written, and takes the
-//! first whose guard passes: admission is behind its gate and rejection is
-//! taken otherwise.
+//! goes, `testing->admitted`. Each step tries the ways out of
+//! [`definition`] from a candidate's state, in the order written, and takes
+//! the first whose guard passes: admission is behind its gate and rejection
+//! is taken otherwise.
 
-use std::sync::LazyLock;
-
-use loom_core::{Expr, Stateful, Transition};
+use loom_core::{Expr, Stateful};
 use serde::{Deserialize, Serialize};
 
-use crate::construct::{Loom, LoomParts};
+use crate::construct::Loom;
 use crate::define::Definition;
 
 /// A dev-loom candidate offered to CI for admission.
@@ -111,28 +108,11 @@ pub fn definition() -> Definition {
         .produces("rejection").on_entering("rejected")
 }
 
-/// **`LOOM-walk`.** The CI loom's DFA table: the rows of [`definition`], in
-/// the order it writes them, then the catch-all row, so a move named to
-/// `walk()` that no row allows is an error.
-///
-/// A definition that could not be built would give no rows; a test builds
-/// this one.
-pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
-    definition()
-        .parts()
-        .map(|parts: LoomParts<Candidate>| parts.table)
-        .unwrap_or_default()
-});
-
-/// The CI transition table as a slice.
-pub fn ci_table() -> &'static [Transition<Candidate>] {
-    &CI_TABLE
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{WalkResult, WayOut, walk, way_out};
+    use crate::construct::LoomParts;
+    use loom_core::{Transition, WalkResult, WayOut, walk, way_out};
 
     /// The ci loom's table.
     fn table() -> Result<Vec<Transition<Candidate>>, String> {

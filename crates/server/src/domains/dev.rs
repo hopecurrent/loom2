@@ -37,17 +37,14 @@
 //! names, and so the work item.
 //!
 //! The loom is written once, by state, in [`definition`]: each state, then
-//! each way out of it with its condition. [`DEV_TABLE`] is that definition's
-//! table.
+//! each way out of it with its condition.
 
-use std::sync::LazyLock;
 use std::time::Duration;
 
-use loom_core::{Expr, Stateful, Transition};
+use loom_core::{Expr, Stateful};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
-use crate::construct::{Loom, LoomParts};
+use crate::construct::Loom;
 use crate::define::{Carries, Definition, arrived, minutes};
 
 /// How long a lease on a work item lasts, unless [`definition`] is told
@@ -246,24 +243,12 @@ pub fn definition(lease: Duration) -> Definition {
         .produces("candidate").carrying(offered).on_entering("candidate")
 }
 
-/// **`LOOM-walk`.** The dev loom's DFA table: the rows of [`definition`]
-/// with leases of [`LEASE`], in the order it writes them, then the catch-all
-/// row, so a move named to `walk()` that no row allows is an error.
-///
-/// A definition that could not be built would give no rows; a test builds
-/// this one.
-pub static DEV_TABLE: LazyLock<Vec<Transition<Value>>> = LazyLock::new(|| {
-    definition(LEASE)
-        .parts()
-        .map(|parts: LoomParts<Value>| parts.table)
-        .unwrap_or_default()
-});
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Envelope, Input, Times, WalkResult, WayOut, walk, way_out};
-    use serde_json::json;
+    use crate::construct::LoomParts;
+    use loom_core::{Envelope, Input, Times, Transition, WalkResult, WayOut, walk, way_out};
+    use serde_json::{Value, json};
 
     /// The dev loom's table, with leases of [`LEASE`].
     fn table() -> Result<Vec<Transition<Value>>, String> {
