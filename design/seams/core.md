@@ -17,8 +17,8 @@ invariants below.
 
 **Requirement sources.** Invariants below quote `LOOM-*` IDs from
 `specs/loom.md` §2.1–2.3. The same IDs
-head the test groups in `crates/core/src/types.rs` and `guard.rs`, and the
-tests in `crates/core/tests/`.
+head the tests in `crates/core/tests/`: `types.rs` and `guard.rs` hold the
+tests the invariants below name, beside the others.
 
 ## Invariants
 
@@ -38,33 +38,34 @@ tests in `crates/core/tests/`.
 3. **`LOOM-guard-all` — `all` short-circuits on the first error.** `all`
    returns the first `Some(reason)`; the loop returns immediately at the first
    error (`guard.rs`), so later guards are not called. It returns
-   `None` when every guard returns `None`; an empty list returns `None`. Tests:
-   `guard::tests::looms_guard_all_errors_on_first_failure` (`[error_a,
+   `None` when every guard returns `None`; an empty list returns `None`.
+   Tests, in `crates/core/tests/guard.rs`:
+   `looms_guard_all_errors_on_first_failure` (`[error_a,
    error_b]` returns `Some("a")`; the test asserts which reason wins, not the
    call count),
-   `guard::tests::looms_guard_all_passes_when_all_pass`,
-   `guard::tests::looms_guard_all_errors_when_one_fails`, and
-   `guard::tests::looms_guard_all_empty_passes` (4 tests; body at
-   `guard.rs`).
+   `looms_guard_all_passes_when_all_pass`,
+   `looms_guard_all_errors_when_one_fails`, and
+   `looms_guard_all_empty_passes` (4 tests).
 
 4. **`LOOM-guard-any` — `any` passes on the first pass.** `any` returns `None`
    as soon as one guard returns `None` (`guard.rs`); if every guard
    errors, it returns the last error reason; an empty list returns
-   `Some("no guard passed")` (`guard.rs`). Tests:
-   `guard::tests::looms_guard_any_passes_when_one_passes`,
-   `guard::tests::looms_guard_any_short_circuits_on_first_pass`,
-   `guard::tests::looms_guard_any_errors_when_all_error`, and
-   `guard::tests::looms_guard_any_empty_errors` (4 tests; the empty-list test
-   asserts only `is_some()`, not the message; body at `guard.rs`).
+   `Some("no guard passed")` (`guard.rs`). Tests, in
+   `crates/core/tests/guard.rs`:
+   `looms_guard_any_passes_when_one_passes`,
+   `looms_guard_any_short_circuits_on_first_pass`,
+   `looms_guard_any_errors_when_all_error`, and
+   `looms_guard_any_empty_errors` (4 tests; the empty-list test
+   asserts only `is_some()`, not the message).
 
 5. **`LOOM-guard-not` — `not` inverts both outcomes.** `not(pass)` returns
    `Some("guard passed (negated)")` (message at `guard.rs`; the test asserts
    only `is_some()`); `not(error)` returns `None`; `not(not(pass))` returns
    `None`, because the inner negation yields `Some` and the outer maps `Some` to
-   `None`. Tests: `guard::tests::looms_guard_not_inverts_pass_to_error`,
-   `guard::tests::looms_guard_not_inverts_error_to_pass`, and
-   `guard::tests::looms_guard_not_not_passes_when_original_passes` (3 tests;
-   body at `guard.rs`).
+   `None`. Tests, in `crates/core/tests/guard.rs`:
+   `looms_guard_not_inverts_pass_to_error`,
+   `looms_guard_not_inverts_error_to_pass`, and
+   `looms_guard_not_not_passes_when_original_passes` (3 tests).
 
 6. **`LOOM-effects` — effect names keep their order.** For an open row,
    `WayOut::Open::effects` is a copy of the row's `effects`, in the same
@@ -80,11 +81,12 @@ tests in `crates/core/tests/`.
     `schema_version`, `produced_by`, `produced_at`, `depends_on`, and `record`
     as non-`Option` fields, and an eighth, `input`, as an optional one (on an
     effect's envelope, the fields of the record that opened its way out) (`types.rs`).
-    `types::tests::looms_envelope_round_trips_through_json` constructs all seven
+    In `crates/core/tests/types.rs`,
+    `looms_envelope_round_trips_through_json` constructs all seven
     and asserts that `id`, `envelope_type`, `schema_version`, `produced_by`,
     `produced_at`, and `depends_on` are unchanged after serialize/deserialize;
     it does not assert the round-tripped `record`.
-    `types::tests::looms_envelope_uses_wire_field_names` decodes JSON member
+    `looms_envelope_uses_wire_field_names` decodes JSON member
     names `type`, `schemaVersion`, `producedBy`, `producedAt`, and `dependsOn`
     into the renamed Rust fields (`#[serde(rename = ...)]` at `types.rs`)
     and asserts four of them (`envelope_type`, `produced_by`,
@@ -94,7 +96,8 @@ tests in `crates/core/tests/`.
 8. **`LOOM-manifest` — all manifest fields survive JSON.** A
     `LoomManifest` constructed with `name`, `id`, `consumes`, `produces`,
     `gate`, and `endpoint` serializes and deserializes with all six values
-    unchanged. Test: `types::tests::looms_manifest_serializes_all_fields`.
+    unchanged. Test: `looms_manifest_serializes_all_fields` in
+    `crates/core/tests/types.rs`.
 
 ## Illegal states
 
@@ -193,23 +196,24 @@ classes for detection):
 
 ## Checks
 
-Each command is run from the repository root. `--lib` restricts the run to the
-core unit tests; `--test way_out` runs the ladder's tests in
-`crates/core/tests/way_out.rs`.
+Each command is run from the repository root. `--test <name>` runs the tests
+in `crates/core/tests/<name>.rs`: `way_out` the ladder's, `guard` the
+combinators', `types` the envelope's and the manifest's.
 
 | # | Invariant | Exact command | Expected |
 |---|---|---|---|
 | C1 | `LOOM-guard` `None` opens, `Some` closes | `cargo test -p loom-core --test way_out -- looms_ladder_way_out_guards_choose looms_ladder_way_out_stays` | 2 passed |
 | C2 | `LOOM-guard` no guard is open, and `LOOM-effects` | `cargo test -p loom-core --test way_out looms_ladder_way_out_moves_by_the_one_open_row` | 1 passed |
-| C3 | `LOOM-guard-all` short-circuits | `cargo test -p loom-core --lib guard::tests::looms_guard_all` | 4 passed |
-| C4 | `LOOM-guard-any` passes on first pass | `cargo test -p loom-core --lib guard::tests::looms_guard_any` | 4 passed |
-| C5 | `LOOM-guard-not` inverts | `cargo test -p loom-core --lib guard::tests::looms_guard_not` | 3 passed |
-| C6 | `LOOM-envelope-fields` round trip and wire names | `cargo test -p loom-core --lib types::tests::looms_envelope` | 2 passed |
-| C7 | `LOOM-manifest` round trip | `cargo test -p loom-core --lib types::tests::looms_manifest` | 1 passed |
+| C3 | `LOOM-guard-all` short-circuits | `cargo test -p loom-core --test guard looms_guard_all` | 4 passed |
+| C4 | `LOOM-guard-any` passes on first pass | `cargo test -p loom-core --test guard looms_guard_any` | 4 passed |
+| C5 | `LOOM-guard-not` inverts | `cargo test -p loom-core --test guard looms_guard_not` | 3 passed |
+| C6 | `LOOM-envelope-fields` round trip and wire names | `cargo test -p loom-core --test types looms_envelope` | 2 passed |
+| C7 | `LOOM-manifest` round trip | `cargo test -p loom-core --test types looms_manifest` | 1 passed |
 
-The full core unit suite is `cargo test -p loom-core --lib` (14 tests: 3 in
-`types`, 11 in `guard`). Every required section above is complete; no
-placeholder text remains.
+Core has no tests inside its source files: `cargo test -p loom-core --tests`
+runs all of them (`types` 3, `guard` 11, `way_out` 8, `expr` 28,
+`json_record` 2). Every required section above is complete; no placeholder
+text remains.
 
 One stale code comment, not an invariant failure: the doc comments of `all`,
 `any` and `not` in `guard.rs` still say "Stub — panics" above bodies that
