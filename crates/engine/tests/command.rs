@@ -2,10 +2,10 @@
 //! its line. No builder word or JSON key writes one yet: these tests build a
 //! loom's parts by hand, and push the command onto them.
 
-use loom_core::{Exited, Stateful, Transition};
-use loom_engine::construct::{ConstructionError, Loom, LoomParts};
+use loom_core::{Envelope, Exited, Stateful, Transition};
+use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts};
 use loom_engine::define::Definition;
-use loom_engine::{Command, Held, Started, Verb, step_record};
+use loom_engine::{Arrival, Command, Engine, Held, MemoryStore, Started, Verb, step_record};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -286,5 +286,139 @@ fn looms_verb_a_record_that_cannot_be_handed_to_its_command_is_an_error() -> Res
     };
 
     assert_eq!(error.record, "w1");
+    Ok(())
+}
+
+/// An engine for `loom`, its records in memory.
+fn engine(loom: Loom<Value>) -> Engine<Value, MemoryStore<Value>> {
+    Engine::new(loom, MemoryStore::new())
+}
+
+/// `parts`, built, with a posted change placed in `queued`.
+fn bound(mut parts: LoomParts<Value>) -> Result<Loom<Value>, String> {
+    parts.bindings = vec![Binding::posted("change", "queued")];
+    Loom::new(parts).map_err(|errors| format!("{errors:?}"))
+}
+
+/// A change posted as `id`, with one field of its own.
+fn change(id: &str) -> Arrival {
+    Arrival::handed(Envelope {
+        input: None,
+        id: id.to_string(),
+        envelope_type: "change".to_string(),
+        schema_version: 1,
+        produced_by: "sender".to_string(),
+        produced_at: 1,
+        depends_on: Vec::new(),
+        record: json!({ "sha": "abc" }),
+    })
+}
+
+/// **`LOOM-verb`** / **`LOOM-effects`.** `step` returns the command a record
+/// started by moving into a state with one, for the host to start. It is not
+/// a record: nothing of it is in what the step produced, or in the store.
+#[test]
+fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
+    let mut parts = parts()?;
+    parts
+        .commands
+        .push(command("checking", Verb::Take, "./check"));
+    let mut engine = engine(bound(parts)?);
+
+    let stepped = engine
+        .step(&[change("c1")], 10)
+        .map_err(|error| error.to_string())?;
+
+    assert_eq!(
+        stepped.started,
+        [Started {
+            record: "c1".to_string(),
+            stay: "c1::10".to_string(),
+            verb: Verb::Take,
+            line: "./check".to_string(),
+            held: json!({ "state": "checking", "sha": "abc" }),
+        }]
+    );
+    assert!(stepped.produced.is_empty());
+    assert!(engine.store().produced().is_empty());
+    assert_eq!(engine.store().len(), 1);
+    Ok(())
+}
+
+/// **`LOOM-verb`.** A record that moves into a state with no command starts
+/// nothing.
+#[test]
+fn looms_verb_step_starts_nothing_for_a_state_with_no_command() -> Result<(), String> {
+    let mut engine = engine(bound(parts()?)?);
+
+    let stepped = engine
+        .step(&[change("c1")], 10)
+        .map_err(|error| error.to_string())?;
+
+    assert!(stepped.started.is_empty());
+    Ok(())
+}
+
+/// **`LOOM-verb`** / **`LOOM-effects`.** Being placed is entering: a record
+/// placed in an entry state with a command starts it, and when it moves on
+/// at once into another state with a command, starts that too, in the order
+/// it entered them.
+#[test]
+fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Result<(), String> {
+    let mut parts = parts()?;
+    parts.commands.push(command("queued", Verb::Query, "./ask"));
+    parts
+        .commands
+        .push(command("checking", Verb::Run, "./check"));
+    let mut engine = engine(bound(parts)?);
+
+    let stepped = engine
+        .step(&[change("c1")], 10)
+        .map_err(|error| error.to_string())?;
+
+    assert_eq!(
+        stepped.started,
+        [
+            Started {
+                record: "c1".to_string(),
+                stay: "c1::10".to_string(),
+                verb: Verb::Query,
+                line: "./ask".to_string(),
+                held: json!({ "state": "queued", "sha": "abc" }),
+            },
+            Started {
+                record: "c1".to_string(),
+                stay: "c1::10".to_string(),
+                verb: Verb::Run,
+                line: "./check".to_string(),
+                held: json!({ "state": "checking", "sha": "abc" }),
+            },
+        ]
+    );
+    assert!(stepped.produced.is_empty());
+    assert!(engine.store().produced().is_empty());
+    Ok(())
+}
+
+/// **`LOOM-verb`.** A record the timer moves into a state with a command
+/// starts it, as a record moved by its arrival does.
+#[test]
+fn looms_verb_a_record_the_timer_moves_starts_its_command() -> Result<(), String> {
+    let mut parts = parts()?;
+    parts
+        .commands
+        .push(command("checking", Verb::Run, "./check"));
+    let mut store = MemoryStore::new();
+    store.insert("w1", json!({ "state": "queued" }), 5);
+    let mut engine = Engine::new(bound(parts)?, store);
+
+    let stepped = engine.step(&[], 10).map_err(|error| error.to_string())?;
+
+    let stays: Vec<&str> = stepped
+        .started
+        .iter()
+        .map(|started| started.stay.as_str())
+        .collect();
+    assert_eq!(stays, ["w1::10"]);
     Ok(())
 }
