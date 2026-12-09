@@ -1,0 +1,623 @@
+//! The Worker host's leaf, with a stand-in for the container.
+//!
+//! **`LOOM-effects`** / **`LOOM-host`.** A leaf is a command, written as
+//! the native host writes one. The host says which commands to start,
+//! something that has containers is told, and how each command ended comes
+//! back as an arrival. Here the thing that has containers is a test: it
+//! keeps what it was told, and says how the command ended as a container
+//! object would, in the same JSON.
+
+mod support;
+
+use std::cell::RefCell;
+use std::error::Error;
+use std::time::Duration;
+
+use loom_core::Envelope;
+use loom_engine::construct::Binding;
+use loom_server::host::HostDocument;
+use loom_worker::host::{Config, Host};
+use loom_worker::http::{Request, Response};
+use loom_worker::leaf::{
+    self, ANSWERS_PATH, Answered, CONTAINERS, Containers, DEFAULT_LIMIT, Ended, Start,
+};
+use serde_json::{Value, json};
+
+use support::{Sqlite, carrying, envelope};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+const ENDPOINT: &str = "https://runner.test";
+
+/// The host document the native runner is started with, as it is checked
+/// in.
+const RUNNER: &str = include_str!("../../../examples/runner.json");
+
+/// A host document for a runner that takes a posted lease, with `leaves`.
+fn document(leaves: &Value) -> String {
+    json!({
+        "loom": "runner",
+        "posted": { "lease": "queued" },
+        "poll": "off",
+        "leaves": leaves,
+    })
+    .to_string()
+}
+
+/// The runner's leaf, as a host document writes it.
+fn work() -> Value {
+    json!({
+        "work": {
+            "command": "scripts/work",
+            "limit": "10m",
+            "done": "reported",
+            "failed": "failed"
+        }
+    })
+}
+
+/// A runner host over `sql` with `leaves`.
+fn runner_over(sql: &Sqlite, leaves: &Value) -> Result<Host<Sqlite>, String> {
+    Host::start(&Config::document(&document(leaves), ENDPOINT)?, sql.clone())
+}
+
+/// A runner host with the leaf [`work`] writes.
+fn runner() -> Result<(Host<Sqlite>, Sqlite), Box<dyn Error>> {
+    let sql = Sqlite::new()?;
+    Ok((runner_over(&sql, &work())?, sql))
+}
+
+/// A lease for the work item `id`.
+fn lease(id: &str) -> Envelope {
+    carrying(
+        envelope(&format!("{id}::lease"), "lease", 1_000, &[id]),
+        json!({
+            "id": id,
+            "repository": "https://git.test/toy.git",
+            "red_tests": ["a"],
+            "allowed_paths": ["src/"],
+        }),
+    )
+}
+
+/// What a container reports when the work was done and `green` pass.
+fn report(id: &str, green: &[&str]) -> Value {
+    json!({
+        "id": id,
+        "repository": "https://git.test/toy.git",
+        "red_tests": ["a"],
+        "allowed_paths": ["src/"],
+        "branch": format!("work/{id}"),
+        "head": "abc",
+        "tested_on": "def",
+        "changed_files": ["src/a.rs"],
+        "green_tests": green,
+    })
+}
+
+/// Post `lease` to `host` at `now`, and answer the one container it says to
+/// start.
+fn leased(host: &mut Host<Sqlite>, lease: &Envelope, now: u64) -> Result<Start, Box<dyn Error>> {
+    let request = Request::post("/records", serde_json::to_vec(lease)?);
+    let (response, _) = host.fetch(&request, now);
+    assert_eq!(response.status, 201, "{}", response.body);
+    let mut starts = host.starts();
+    assert_eq!(starts.len(), 1);
+    Ok(starts.remove(0))
+}
+
+/// A command that ended with status 0 having printed `record`.
+fn printed(record: &Value) -> Value {
+    json!({ "ran": { "status": 0, "stdout": record.to_string(), "stderr": "" } })
+}
+
+/// What a container object says of `start`'s command, as it sends it.
+fn says(start: &Start, ended: &Value) -> Vec<u8> {
+    json!({ "effect": start.effect, "ended": ended })
+        .to_string()
+        .into_bytes()
+}
+
+/// The records of `record_type` the host serves.
+fn served(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<dyn Error>> {
+    let (response, _) = host.fetch(&Request::get(&format!("/records/{record_type}")), 0);
+    assert_eq!(response.status, 200);
+    Ok(serde_json::from_str(&response.body)?)
+}
+
+/// The state of each record of `record_type` the host serves.
+fn states(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<String>, Box<dyn Error>> {
+    Ok(served(host, record_type)?
+        .iter()
+        .filter_map(|envelope| envelope["record"]["state"].as_str())
+        .map(str::to_string)
+        .collect())
+}
+
+/// A stand-in for what has containers: it keeps what it was told to start,
+/// or refuses every start with the reason it was given.
+#[derive(Default)]
+struct StandIn {
+    told: RefCell<Vec<(String, Value)>>,
+    refuses: Option<&'static str>,
+}
+
+impl Containers for StandIn {
+    async fn start(&self, start: &Start) -> Result<(), String> {
+        if let Some(reason) = self.refuses {
+            return Err(reason.to_string());
+        }
+        let body = serde_json::from_str(&start.body()).map_err(|error| error.to_string())?;
+        self.told
+            .borrow_mut()
+            .push((start.name().to_string(), body));
+        Ok(())
+    }
+}
+
+/// **`LOOM-effects`.** A step that produced an effect a leaf carries out is
+/// one command to start: the leaf's command line, the effect envelope it is
+/// to be handed, whose record is the lease, and the leaf's limit, for the
+/// container object named by the effect envelope's ID. It is said once:
+/// asked again, there is nothing to start.
+#[tokio::test]
+async fn looms_effects_effect_with_a_leaf_is_a_command_to_start() -> TestResult {
+    let (mut host, _) = runner()?;
+
+    let start = leased(&mut host, &lease("w1"), 2_000)?;
+
+    assert_eq!(start.command, "scripts/work");
+    assert_eq!(start.limit, Duration::from_secs(600));
+    assert_eq!(start.effect.envelope_type, "work");
+    assert_eq!(start.name(), start.effect.id);
+    assert!(host.starts().is_empty());
+    assert_eq!(states(&mut host, "lease")?, ["working"]);
+
+    let containers = StandIn::default();
+    let lost = leaf::start(&containers, vec![start.clone()]).await;
+
+    assert!(lost.is_empty());
+    let told = containers.told.borrow();
+    assert_eq!(told.len(), 1);
+    let (name, body) = &told[0];
+    assert_eq!(name, &start.effect.id);
+    assert_eq!(body["command"], "scripts/work");
+    assert_eq!(body["limit_ms"], 600_000);
+    assert_eq!(body["effect"]["type"], "work");
+    assert_eq!(body["effect"]["record"]["id"], "w1");
+    assert_eq!(
+        body["effect"]["record"]["repository"],
+        "https://git.test/toy.git"
+    );
+    assert_eq!(CONTAINERS, "COMMAND_OBJECT");
+    Ok(())
+}
+
+/// **`LOOM-effects`** / **`LOOM-entry`.** What a command that ended with
+/// status 0 printed is the `work-done` arrival, built as the native leaf
+/// builds its own: held under `<effect envelope id>::result`, from the
+/// host, about the effect envelope, carrying the record printed. The
+/// leaf's `done` places it in `reported`, where it passes the runner's gate
+/// and the `work-result` is produced; the lease it names is `answered`.
+/// The host has news for its downstream.
+#[test]
+fn looms_effects_what_the_command_printed_arrives_as_the_leafs_done_answer() -> TestResult {
+    let document = json!({
+        "loom": "runner",
+        "posted": { "lease": "queued" },
+        "notify": ["https://dev.test/"],
+        "poll": "off",
+        "leaves": work(),
+    });
+    let config = Config::document(&document.to_string(), ENDPOINT)?;
+    assert_eq!(config.notify, ["https://dev.test"]);
+    let mut host = Host::start(&config, Sqlite::new()?)?;
+    let start = leased(&mut host, &lease("w1"), 2_000)?;
+    assert_eq!(host.notifications(), None);
+
+    let body = says(&start, &printed(&report("w1", &["a"])));
+    let (response, _) = host.answered(&body, 3_000);
+
+    assert_eq!(response.status, 204, "{}", response.body);
+    assert_eq!(states(&mut host, "lease")?, ["answered"]);
+    let done = served(&mut host, "work-done")?;
+    assert_eq!(done.len(), 1);
+    assert_eq!(done[0]["id"], format!("{}::result", start.effect.id));
+    assert_eq!(done[0]["producedBy"], "host");
+    assert_eq!(done[0]["producedAt"], start.effect.produced_at);
+    assert_eq!(done[0]["dependsOn"], json!([start.effect.id]));
+    assert_eq!(done[0]["record"]["state"], "finished");
+    assert_eq!(done[0]["record"]["head"], "abc");
+    let results = served(&mut host, "work-result")?;
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["record"]["branch"], "work/w1");
+    assert_eq!(results[0]["record"]["green_tests"], json!(["a"]));
+    assert!(host.notifications().is_some());
+    // The work is done: nothing more is started.
+    assert!(host.starts().is_empty());
+    Ok(())
+}
+
+/// **`LOOM-effects`.** A command is read as the native host reads one. One
+/// that ended with a status other than 0 has failed, and the end of its
+/// stderr is the reason: that is the `work-failed` arrival, placed where
+/// the leaf's `failed` says. So has one that printed something other than
+/// one JSON object. One that printed a record whose red tests are not all
+/// green is still `work-done`: the runner's own gate, not the host, says it
+/// is `unfinished`. None produces a `work-result`.
+#[test]
+fn looms_effects_command_that_fails_arrives_as_the_leafs_failed_answer() -> TestResult {
+    let (mut host, _) = runner()?;
+    let failed = leased(&mut host, &lease("w1"), 2_000)?;
+    let red = leased(&mut host, &lease("w2"), 2_000)?;
+
+    let ended = json!({ "ran": {
+        "status": 1,
+        "stdout": "{\"failure_reason\":\"the agent changed nothing\"}",
+        "stderr": "cloning\nthe agent changed nothing\n",
+    } });
+    assert_eq!(host.answered(&says(&failed, &ended), 3_000).0.status, 204);
+    let body = says(&red, &printed(&report("w2", &[])));
+    assert_eq!(host.answered(&body, 3_000).0.status, 204);
+
+    let arrived = served(&mut host, "work-failed")?;
+    assert_eq!(arrived.len(), 1);
+    assert_eq!(arrived[0]["id"], format!("{}::result", failed.effect.id));
+    assert_eq!(arrived[0]["record"]["state"], "failed");
+    let reason = arrived[0]["record"]["failure_reason"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        reason.starts_with("the command ended with exit status: 1"),
+        "{reason}"
+    );
+    assert!(reason.ends_with("the agent changed nothing"), "{reason}");
+    assert_eq!(states(&mut host, "work-done")?, ["unfinished"]);
+    assert_eq!(states(&mut host, "lease")?, ["answered", "answered"]);
+    assert!(served(&mut host, "work-result")?.is_empty());
+
+    for (number, (stdout, says_this)) in [
+        ("done", "no JSON record"),
+        ("[1, 2]", "not an object"),
+        ("", "no JSON record"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let start = leased(&mut host, &lease(&format!("p{number}")), 2_000)?;
+        let ended = json!({ "ran": { "status": 0, "stdout": stdout, "stderr": "" } });
+        assert_eq!(host.answered(&says(&start, &ended), 3_000).0.status, 204);
+        let arrived = served(&mut host, "work-failed")?;
+        let id = format!("{}::result", start.effect.id);
+        let mine = arrived
+            .iter()
+            .find(|envelope| envelope["id"] == id.as_str());
+        let reason = mine
+            .and_then(|envelope| envelope["record"]["failure_reason"].as_str())
+            .unwrap_or_default();
+        assert!(reason.contains(says_this), "{stdout:?}: {reason}");
+    }
+    Ok(())
+}
+
+/// **`LOOM-effects`.** A command still running when its limit passed has
+/// failed, in the native host's words: it ran out of time, and what the
+/// limit was. So has one whose container ended with nothing heard of the
+/// command, with the container's status when that is known.
+#[test]
+fn looms_effects_command_past_its_limit_has_failed() -> TestResult {
+    let (mut host, _) = runner()?;
+    let endings = [
+        (
+            json!("limit"),
+            "ran out of time",
+            "limit of 10m, and was killed",
+        ),
+        (
+            json!({ "lost": 137 }),
+            "could not be waited for",
+            "status 137",
+        ),
+        (
+            json!({ "lost": null }),
+            "could not be waited for",
+            "container ended",
+        ),
+    ];
+
+    for (number, (ended, says_this, and_this)) in endings.iter().enumerate() {
+        let start = leased(&mut host, &lease(&format!("w{number}")), 2_000)?;
+        let (response, _) = host.answered(&says(&start, ended), 3_000);
+        assert_eq!(response.status, 204, "{ended}: {}", response.body);
+
+        let failed = served(&mut host, "work-failed")?;
+        let id = format!("{}::result", start.effect.id);
+        let mine = failed.iter().find(|envelope| envelope["id"] == id.as_str());
+        let reason = mine
+            .and_then(|envelope| envelope["record"]["failure_reason"].as_str())
+            .unwrap_or_default();
+        assert!(reason.contains(says_this), "{ended}: {reason}");
+        assert!(reason.contains(and_this), "{ended}: {reason}");
+    }
+    assert_eq!(states(&mut host, "lease")?, ["answered"; 3]);
+    assert!(served(&mut host, "work-result")?.is_empty());
+    Ok(())
+}
+
+/// **`LOOM-arrival`.** How a command ended is taken once. The identity of
+/// the answer is the effect envelope's, so a second answer for the same
+/// effect envelope, the same or another, is answered as held and changes
+/// nothing: a command heard of after its limit does not undo the failure,
+/// and a second ending does not replace the first. That holds over a host
+/// dropped in between.
+#[test]
+fn looms_arrival_how_the_command_ended_is_taken_once() -> TestResult {
+    let (mut host, sql) = runner()?;
+    let late = leased(&mut host, &lease("w1"), 2_000)?;
+    let twice = leased(&mut host, &lease("w2"), 2_000)?;
+
+    let limit = says(&late, &json!("limit"));
+    assert_eq!(host.answered(&limit, 3_000).0.status, 204);
+    let first = says(&twice, &printed(&report("w2", &["a"])));
+    assert_eq!(host.answered(&first, 3_000).0.status, 204);
+    let before = (
+        served(&mut host, "work-failed")?,
+        served(&mut host, "work-done")?,
+        served(&mut host, "work-result")?,
+    );
+    assert_eq!(before.2.len(), 1);
+    drop(host);
+    let mut host = runner_over(&sql, &work())?;
+
+    let heard_after_limit = says(&late, &printed(&report("w1", &["a"])));
+    assert_eq!(host.answered(&heard_after_limit, 4_000).0.status, 204);
+    let another = says(&twice, &json!({ "lost": 1 }));
+    assert_eq!(host.answered(&another, 4_000).0.status, 204);
+    assert_eq!(host.answered(&first, 5_000).0.status, 204);
+
+    let after = (
+        served(&mut host, "work-failed")?,
+        served(&mut host, "work-done")?,
+        served(&mut host, "work-result")?,
+    );
+    assert_eq!(after, before);
+    assert!(host.starts().is_empty());
+    assert_eq!(host.notifications(), None);
+    Ok(())
+}
+
+/// **`LOOM-effects`.** A command that could not be started is an answer
+/// too, in the native host's words: the host hears why, as the
+/// `work-failed` arrival.
+#[tokio::test]
+async fn looms_effects_command_that_cannot_be_started_has_failed() -> TestResult {
+    let (mut host, _) = runner()?;
+    let start = leased(&mut host, &lease("w1"), 2_000)?;
+    let containers = StandIn {
+        refuses: Some("status 500"),
+        ..StandIn::default()
+    };
+
+    let mut lost = leaf::start(&containers, vec![start.clone()]).await;
+
+    assert_eq!(lost.len(), 1);
+    assert_eq!(lost[0].effect, start.effect);
+    assert_eq!(lost[0].ended, Ended::NotStarted("status 500".to_string()));
+    let (response, _) = host.ended(lost.remove(0), 3_000);
+    assert_eq!(response.status, 204);
+    let failed = served(&mut host, "work-failed")?;
+    let reason = failed[0]["record"]["failure_reason"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(reason.contains("could not be started"), "{reason}");
+    assert!(reason.contains("status 500"), "{reason}");
+    assert_eq!(states(&mut host, "lease")?, ["answered"]);
+    Ok(())
+}
+
+/// **`LOOM-host`.** What is not a leaf's answer is refused with the reason
+/// and holds nothing: a body that is not one, a key it does not know, an
+/// effect the host has no leaf for. An answer the leaf binds to no entry
+/// state is refused by the loom (`LOOM-entry`). A store that cannot keep
+/// the answer is the one failure worth saying again: 503.
+#[test]
+fn looms_host_answer_that_cannot_be_taken_says_why() -> TestResult {
+    let (mut host, sql) = runner()?;
+    let start = leased(&mut host, &lease("w1"), 2_000)?;
+    let refused = |response: &Response, status: u16, says_this: &str| {
+        assert_eq!(response.status, status, "{}", response.body);
+        assert!(response.body.contains(says_this), "{}", response.body);
+    };
+
+    let (response, _) = host.answered(b"{ not json", 3_000);
+    refused(&response, 422, "not a leaf's answer");
+    let extra = json!({ "effect": start.effect, "ended": "limit", "more": 1 }).to_string();
+    let (response, _) = host.answered(extra.as_bytes(), 3_000);
+    refused(&response, 422, "not a leaf's answer");
+    let (response, _) = host.answered(&says(&start, &json!("vanished")), 3_000);
+    refused(&response, 422, "not a leaf's answer");
+    let mut stranger = start.clone();
+    stranger.effect.envelope_type = "shout".to_string();
+    let (response, _) = host.answered(&says(&stranger, &json!("limit")), 3_000);
+    refused(&response, 422, "no leaf carries out the effect \"shout\"");
+    assert!(served(&mut host, "work-failed")?.is_empty());
+
+    sql.fail_after(0);
+    let (response, _) = host.answered(&says(&start, &json!("limit")), 3_000);
+    refused(&response, 503, "record store");
+    sql.mend();
+    assert!(served(&mut host, "work-failed")?.is_empty());
+    assert_eq!(
+        host.answered(&says(&start, &json!("limit")), 3_000)
+            .0
+            .status,
+        204
+    );
+    assert_eq!(served(&mut host, "work-failed")?.len(), 1);
+
+    // A leaf that says no `failed`: that answer has no entry state.
+    let unbound = json!({ "work": { "command": "scripts/work", "done": "reported" } });
+    let mut host = runner_over(&Sqlite::new()?, &unbound)?;
+    let start = leased(&mut host, &lease("w1"), 2_000)?;
+    assert_eq!(start.limit, DEFAULT_LIMIT);
+    let (response, _) = host.answered(&says(&start, &json!("limit")), 3_000);
+    refused(&response, 422, "work-failed");
+    assert_eq!(states(&mut host, "lease")?, ["working"]);
+    Ok(())
+}
+
+/// **`LOOM-step`.** An answer is a step like any other, so the host says
+/// when it needs its alarm afterwards: sooner than the one it had, or not
+/// at all. A lease that is working wakes when its patience ends; once it
+/// is answered nothing is due, and the alarm that is set is left to find
+/// that out.
+#[test]
+fn looms_step_answer_asks_for_no_alarm_it_does_not_need() -> TestResult {
+    let (mut host, _) = runner()?;
+    let request = Request::post("/records", serde_json::to_vec(&lease("w1"))?);
+    let (_, alarm) = host.fetch(&request, 2_000);
+    assert_eq!(alarm, Some(2_000 + 30 * 60 * 1_000));
+    let start = host.starts().remove(0);
+
+    let (response, alarm) = host.answered(&says(&start, &json!("limit")), 3_000);
+
+    assert_eq!(response.status, 204);
+    assert_eq!(alarm, None);
+    Ok(())
+}
+
+/// **`LOOM-host`.** An effect with no leaf is not carried out: there is
+/// nothing to start, and the record waits for its timeout.
+#[test]
+fn looms_host_effect_with_no_leaf_starts_nothing() -> TestResult {
+    let mut host = runner_over(&Sqlite::new()?, &json!({}))?;
+
+    let request = Request::post("/records", serde_json::to_vec(&lease("w1"))?);
+    let (response, _) = host.fetch(&request, 2_000);
+
+    assert_eq!(response.status, 201);
+    assert!(host.starts().is_empty());
+    assert_eq!(states(&mut host, "lease")?, ["working"]);
+    Ok(())
+}
+
+/// **`LOOM-host`.** One host document is read by both hosts. The runner's,
+/// as it is checked in for the native host, starts a Worker host unchanged:
+/// the same loom, the same upstream bound to the same entry state, the same
+/// downstream notified, the same poll, and the same leaf, a command with
+/// its limit and where its answers are placed. `port` and `data` are read
+/// and say nothing to a Worker.
+#[test]
+fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
+    let native = HostDocument::from_json(RUNNER)?.host()?;
+    let config = Config::document(RUNNER, ENDPOINT)?;
+
+    assert_eq!(native.loom, "runner");
+    assert_eq!(config.notify, native.notify);
+    assert_eq!(config.poll, native.poll);
+    assert_eq!(config.bindings, native.bindings);
+    let (theirs, ours) = (native.leaves.of("work"), config.leaves.of("work"));
+    let (theirs, ours) = (theirs.ok_or("no leaf")?, ours.ok_or("no leaf")?);
+    assert_eq!(ours.command, theirs.command);
+    assert_eq!(ours.limit, theirs.limit);
+    assert_eq!(ours.done, theirs.done);
+    assert_eq!(ours.failed, theirs.failed);
+    assert_eq!(config.leaves.bindings(), native.leaves.bindings());
+    assert_eq!(
+        config.leaves.bindings(),
+        [
+            Binding::leaf("work", "work-done", "reported"),
+            Binding::leaf("work", "work-failed", "failed"),
+        ]
+    );
+
+    let host = Host::start(&config, Sqlite::new()?)?;
+    assert_eq!(host.manifest().name, "runner");
+    assert_eq!(host.manifest().endpoint, ENDPOINT);
+    Ok(())
+}
+
+/// **`LOOM-host`** / **`LOOM-entry`.** What is wrong with a host document
+/// is wrong on both hosts: a key the document or a leaf does not know, a
+/// leaf with no command, a length of time that is not one. A Worker's
+/// error names its `HOST` variable. A document that names no loom, or one
+/// not built in, has nothing to serve, and a leaf's answer bound to a state
+/// the definition does not name as an entry state stops the host starting.
+#[test]
+fn looms_host_document_that_is_wrong_says_why() -> TestResult {
+    for (wrong, says_this) in [
+        (
+            json!({ "loom": "runner", "image": "agent" }),
+            "unknown field",
+        ),
+        (
+            json!({ "loom": "runner", "leaves": { "work": { "container": "C" } } }),
+            "unknown field",
+        ),
+        (
+            json!({ "loom": "runner", "leaves": { "work": { "limit": "10m" } } }),
+            "command",
+        ),
+        (
+            json!({ "loom": "runner", "leaves": { "work": { "command": "c", "limit": "soon" } } }),
+            "soon",
+        ),
+    ] {
+        let wrong = wrong.to_string();
+        assert!(HostDocument::from_json(&wrong).is_err(), "{wrong}");
+        let error = Config::document(&wrong, ENDPOINT).err().unwrap_or_default();
+        assert!(error.starts_with("HOST: "), "{wrong}: {error}");
+        assert!(error.contains(says_this), "{wrong}: {error}");
+    }
+    let error = Config::document("{}", ENDPOINT).err().unwrap_or_default();
+    assert!(error.contains("loom"), "{error}");
+    let error = Config::document(r#"{ "loom": "weaver" }"#, ENDPOINT);
+    assert!(error.err().unwrap_or_default().contains("weaver"));
+    let error = Config::document(r#"{ "loom": "runner", "poll": "soon" }"#, ENDPOINT);
+    assert!(error.err().unwrap_or_default().starts_with("POLL: "));
+
+    let nowhere = json!({ "work": { "command": "c", "done": "working" } });
+    let error = runner_over(&Sqlite::new()?, &nowhere)
+        .err()
+        .unwrap_or_default();
+    assert!(error.contains("working"), "{error}");
+    Ok(())
+}
+
+/// How a command ended, as its container's object writes it and as the
+/// host reads it: one JSON form for each ending, and the same answer read
+/// back.
+#[test]
+fn ending_is_written_one_way() -> TestResult {
+    let ran = Ended::Ran {
+        status: 2,
+        stdout: "{}".to_string(),
+        stderr: "why".to_string(),
+    };
+    let written = [
+        (
+            ran,
+            json!({ "ran": { "status": 2, "stdout": "{}", "stderr": "why" } }),
+        ),
+        (Ended::Limit, json!("limit")),
+        (Ended::Lost(Some(3)), json!({ "lost": 3 })),
+        (Ended::Lost(None), json!({ "lost": null })),
+        (
+            Ended::NotStarted("no".to_string()),
+            json!({ "not_started": "no" }),
+        ),
+    ];
+    for (ended, json) in written {
+        assert_eq!(serde_json::to_value(&ended)?, json);
+        assert_eq!(serde_json::from_value::<Ended>(json)?, ended);
+    }
+
+    let answered = Answered {
+        effect: envelope("w1::work", "work", 1_000, &["w1"]),
+        ended: Ended::Limit,
+    };
+    let read: Answered = serde_json::from_str(&serde_json::to_string(&answered)?)?;
+    assert_eq!(read, answered);
+    assert_eq!(ANSWERS_PATH, "/answers");
+    Ok(())
+}

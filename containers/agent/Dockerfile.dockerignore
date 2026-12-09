@@ -1,0 +1,8 @@
+# What a build of this image is handed when its context is the whole
+# repository: the files the Dockerfile copies, and nothing else.
+*
+!containers/agent/entry
+!containers/agent/models.json
+!containers/command/loom-command
+!scripts/work
+!scripts/work-inside

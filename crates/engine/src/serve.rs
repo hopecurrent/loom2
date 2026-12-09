@@ -122,6 +122,90 @@ where
         .any(|envelope| !effects.contains(&envelope.envelope_type))
 }
 
+/// The `producedBy` of what a leaf answered.
+pub const LEAF_SENDER: &str = "host";
+
+/// What a leaf answered for the effect envelope `effect`, as the arrival a
+/// host hands to `step` (`LOOM-effects`): `<effect>-done` carrying the
+/// record the leaf answered with, or `<effect>-failed` carrying the reason
+/// as `failure_reason`.
+///
+/// | field | value |
+/// |---|---|
+/// | `id` | `<effect envelope id>::result` |
+/// | `type` | `<effect>-done`, or `<effect>-failed` |
+/// | `producedBy` | [`LEAF_SENDER`] |
+/// | `producedAt` | the effect envelope's `producedAt` |
+/// | `dependsOn` | the effect envelope's ID |
+/// | `record` | done: the record answered. failed: `{"failure_reason": …}` |
+///
+/// Every field of its identity is the effect envelope's, so whatever kind
+/// of leaf answered, and however many times, the same effect envelope gives
+/// an arrival held under the same ID: the first is kept and one that comes
+/// after changes nothing (`LOOM-arrival`).
+#[must_use]
+pub fn leaf_answer(effect: &Envelope, outcome: Result<Value, String>) -> Envelope {
+    let (outcome, record) = match outcome {
+        Ok(record) => ("done", record),
+        Err(reason) => ("failed", json!({ "failure_reason": reason })),
+    };
+    Envelope {
+        id: format!("{}::result", effect.id),
+        envelope_type: format!("{}-{outcome}", effect.envelope_type),
+        schema_version: effect.schema_version,
+        produced_by: LEAF_SENDER.to_string(),
+        produced_at: effect.produced_at,
+        depends_on: vec![effect.id.clone()],
+        record,
+    }
+}
+
+/// How much of the end of a failed command's stderr is kept as the reason,
+/// in bytes.
+pub const STDERR_TAIL: usize = 2_000;
+
+/// What a command that ran to its end answered (`LOOM-effects`): the one
+/// JSON object it printed on stdout, when it ended with status 0. `ended`
+/// is how it ended when that was any other way, in words, as
+/// `exit status: 3`; `stdout` and `stderr` are what it printed.
+///
+/// A host runs a leaf's command where it can, a process of its own or a
+/// container, and this is what both make of the result.
+///
+/// # Errors
+///
+/// Why the effect was not carried out: the command ended with a status
+/// other than 0, and the end of its stderr says why; or it printed
+/// something other than one JSON object.
+pub fn command_outcome(ended: Option<&str>, stdout: &[u8], stderr: &[u8]) -> Result<Value, String> {
+    if let Some(ended) = ended {
+        let from = stderr.len().saturating_sub(STDERR_TAIL);
+        let tail = String::from_utf8_lossy(stderr.get(from..).unwrap_or_default());
+        return Err(format!("the command ended with {ended}: {}", tail.trim()));
+    }
+    match serde_json::from_slice(stdout) {
+        Ok(record @ Value::Object(_)) => Ok(record),
+        Ok(_) => Err("the command printed JSON that is not an object".to_string()),
+        Err(error) => Err(format!("the command printed no JSON record: {error}")),
+    }
+}
+
+/// Why a command that was still running when its `limit` passed has
+/// failed.
+#[must_use]
+pub fn command_out_of_time(limit: Duration) -> String {
+    format!(
+        "the command ran out of time: it was still running after its limit of {}, and was killed",
+        crate::define::write_duration(limit)
+    )
+}
+
+/// Why a command that could not be started has failed.
+#[must_use]
+pub fn command_not_started(reason: &str) -> String {
+    format!("the command could not be started: {reason}")
+}
+
 /// The name a served record's time of entry goes by.
 pub const ENTERED_AT: &str = "entered_at";
 

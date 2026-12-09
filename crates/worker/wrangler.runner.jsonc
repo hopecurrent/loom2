@@ -1,0 +1,102 @@
+// The runner loom on a Worker. Its leaf's command runs in a container that
+// exists only while the command runs.
+//
+// Two Durable Object classes. `LoomObject` is the loom: the Rust host, one
+// object, as in wrangler.jsonc. `CommandObject` is where the host runs a
+// leaf's command, having no shell of its own: one object for each command,
+// each with a container of its own (runner/index.js).
+//
+// Nothing here names an account, and no secret is here. `wrangler deploy`
+// asks who is logged in, and the two secrets are put with
+// `wrangler secret put`:
+//
+//   MODEL_KEY   the model API key, added to what a container asks of
+//               MODEL_ORIGIN
+//   GIT_TOKEN   a token that may read and write the repositories worked on,
+//               added to what a container is allowed to ask of GIT_ORIGIN
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "loom-runner",
+  "main": "runner/index.js",
+  "compatibility_date": "2026-12-01",
+
+  // Builds this crate for WebAssembly and writes `build/`, which
+  // runner/index.js exports from.
+  "build": {
+    "command": "cargo install -q \"worker-build@^0.9\" && worker-build --release"
+  },
+
+  "vars": {
+    // The address this Worker is reached at, with no trailing slash. Set it
+    // to the Worker's own address before deploying. The dev loom writes the
+    // same address under its `upstreams`.
+    "ENDPOINT": "https://loom-runner.example.workers.dev",
+
+    // The host document: the one a native host is started with, key for
+    // key (examples/runner.json). Set the dev loom's address in it, twice:
+    // the runner asks it for `lease` records and notifies it of each
+    // `work-result`. `poll` is the fallback for a notification that was
+    // lost; "off" is no regular poll, and an idle runner then has no alarm
+    // and costs nothing. The leaf is a command, as anywhere: here it is run
+    // in a container, in the image's working directory. Keep its `limit` no
+    // longer than the dev loom's lease.
+    "HOST": {
+      "loom": "runner",
+      "upstreams": {
+        "https://loom-dev.example.workers.dev": { "lease": "queued" }
+      },
+      "notify": ["https://loom-dev.example.workers.dev"],
+      "poll": "1m",
+      "leaves": {
+        "work": {
+          "command": "scripts/work",
+          "limit": "10m",
+          "done": "reported",
+          "failed": "failed"
+        }
+      }
+    },
+
+    // Everything below is the deployment's, not the loom's: what a
+    // container is given and what it may reach.
+
+    // The variables a command is run with, as JSON. The agent will not
+    // start with no model key, so the variable it reads one from holds a
+    // placeholder: the key itself is added outside the container.
+    // LOOM_AGENT, when it is set here, is the command that does the work in
+    // place of the image's (scripts/work-inside).
+    "CONTAINER_ENV": "{ \"OPENROUTER_API_KEY\": \"added-on-the-way-out\" }",
+    // The model API, as the agent reaches it. A request to it leaves with
+    // `Authorization: Bearer <MODEL_KEY>`.
+    "MODEL_ORIGIN": "https://openrouter.ai",
+    // The git host. A container may fetch the repository its lease names
+    // and push to that repository's work/ branches, there and nowhere else.
+    "GIT_ORIGIN": "https://github.com"
+    // One more, for when it is needed:
+    //   "GIT_UPSTREAM"  where the Worker reaches the git host, when that is
+    //                   not the address a lease writes
+  },
+
+  // Which image a command runs in is said here and nowhere else: the one
+  // the local runner uses. `standard-2` is 1 vCPU, 6 GiB of memory and
+  // 12 GB of disk; `max_instances` is how many commands may run at once.
+  "containers": [
+    {
+      "class_name": "CommandObject",
+      "image": "../../containers/agent/Dockerfile",
+      "image_build_context": "../..",
+      "instance_type": "standard-2",
+      "max_instances": 10
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "LOOM_OBJECT", "class_name": "LoomObject" },
+      { "name": "COMMAND_OBJECT", "class_name": "CommandObject" }
+    ]
+  },
+
+  // Both classes keep what they know in the object's SQLite storage.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LoomObject", "CommandObject"] }]
+}

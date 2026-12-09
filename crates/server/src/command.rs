@@ -26,7 +26,7 @@
 //!   One that ends in time leaves what it started in the background alone.
 //!
 //! What the command answered comes back to the loom as an arrival, built by
-//! [`carry_out`]:
+//! [`carry_out`] as every kind of leaf's is ([`leaf_answer`]):
 //!
 //! | field | value |
 //! |---|---|
@@ -59,19 +59,17 @@ use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_engine::construct::Binding;
-use loom_engine::define::write_duration;
+use loom_engine::serve::{
+    LEAF_SENDER, command_not_started, command_out_of_time, command_outcome, leaf_answer,
+};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 /// The `producedBy` of what a command answered.
-pub const SENDER: &str = "host";
-
-/// How much of the end of a failed command's stderr is kept as the reason,
-/// in bytes.
-const TAIL: usize = 2_000;
+pub const SENDER: &str = LEAF_SENDER;
 
 /// How long a command may run when its leaf writes no limit: thirty minutes.
 ///
@@ -221,19 +219,7 @@ pub fn parse(pair: &str) -> Result<(String, String), String> {
 /// arrival of type `<effect>-failed` whose record gives the reason as
 /// `failure_reason`.
 pub async fn carry_out(leaf: &Leaf, effect: &Envelope) -> Envelope {
-    let (outcome, record) = match run(leaf, effect).await {
-        Ok(record) => ("done", record),
-        Err(reason) => ("failed", json!({ "failure_reason": reason })),
-    };
-    Envelope {
-        id: format!("{}::result", effect.id),
-        envelope_type: format!("{}-{outcome}", effect.envelope_type),
-        schema_version: effect.schema_version,
-        produced_by: SENDER.to_string(),
-        produced_at: effect.produced_at,
-        depends_on: vec![effect.id.clone()],
-        record,
-    }
+    leaf_answer(effect, run(leaf, effect).await)
 }
 
 /// The process group a command was started in, killed when this is dropped
@@ -284,7 +270,7 @@ async fn run(leaf: &Leaf, effect: &Envelope) -> Result<Value, String> {
         .process_group(0)
         .kill_on_drop(true)
         .spawn()
-        .map_err(|error| format!("the command could not be started: {error}"))?;
+        .map_err(|error| command_not_started(&error.to_string()))?;
     let id = child.id();
 
     // Written while the output is read, so neither side waits on a full
@@ -304,38 +290,19 @@ async fn run(leaf: &Leaf, effect: &Envelope) -> Result<Value, String> {
 
     let Ok(output) = tokio::time::timeout(leaf.limit, &mut ended).await else {
         drop(group);
-        return Err(format!(
-            "the command ran out of time: it was still running after its limit of {}, and was killed",
-            write_duration(leaf.limit)
-        ));
+        return Err(command_out_of_time(leaf.limit));
     };
     group.done();
     let output = output.map_err(|error| format!("the command could not be waited for: {error}"))?;
 
-    if !output.status.success() {
-        return Err(format!(
-            "the command ended with {}: {}",
-            output.status,
-            tail(&output.stderr)
-        ));
-    }
-    match serde_json::from_slice(&output.stdout) {
-        Ok(record @ Value::Object(_)) => Ok(record),
-        Ok(_) => Err("the command printed JSON that is not an object".to_string()),
-        Err(error) => Err(format!("the command printed no JSON record: {error}")),
-    }
-}
-
-/// The end of `stderr`, as words: its last [`TAIL`] bytes, trimmed.
-fn tail(stderr: &[u8]) -> String {
-    let from = stderr.len().saturating_sub(TAIL);
-    String::from_utf8_lossy(stderr.get(from..).unwrap_or_default())
-        .trim()
-        .to_string()
+    let ended = (!output.status.success()).then(|| output.status.to_string());
+    command_outcome(ended.as_deref(), &output.stdout, &output.stderr)
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn effect() -> Envelope {
@@ -590,10 +557,13 @@ mod tests {
     /// Only the end of a long stderr is kept.
     #[test]
     fn tail_keeps_the_end() {
-        let long = format!("{}\nthe reason\n", "x".repeat(TAIL * 2));
-        let kept = tail(long.as_bytes());
+        use loom_engine::serve::STDERR_TAIL;
 
-        assert!(kept.ends_with("the reason"));
-        assert!(kept.len() <= TAIL);
+        let long = format!("{}\nthe reason\n", "x".repeat(STDERR_TAIL * 2));
+        let reason = command_outcome(Some("exit status: 1"), b"", long.as_bytes());
+        let reason = reason.err().unwrap_or_default();
+
+        assert!(reason.ends_with("the reason"), "{reason}");
+        assert!(reason.len() <= STDERR_TAIL + 60);
     }
 }
