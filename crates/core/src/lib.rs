@@ -10,4 +10,4 @@ pub use guard::{all, any, not};
 pub use types::{
     Envelope, Exited, Guard, Input, LoomManifest, Stateful, Times, Transition, WayOut,
 };
-pub use walk::way_out;
+pub use walk::{way_out, way_out_after};
