@@ -111,7 +111,7 @@ runner's:
     "work": {
       "command": "scripts/work",
       "limit": "10m",
-      "answers": { "work-done": "reported", "work-failed": "failed" }
+      "answers": { "worked": "reported", "work-failed": "failed" }
     }
   }
 }
@@ -158,7 +158,7 @@ naming it with a top-level `"answer": "<name>"` in what it prints, or by
 its exit status when it prints nothing, 0 the first and 1 the second; and
 `<effect>-failed` when it broke, which only the host makes.
 The leaf's `answers` bind an answer to an entry state where the answer has
-a way of its own to go; the runner checks a `work-done` in `reported`. An
+a way of its own to go; the runner checks a `worked` in `reported`. An
 answer with no entry state bound is the input to the record that ran
 the effect, and is not kept. Posted and polled records have no default: one from a source
 and of a type the document binds to nothing is refused, with the reason.
@@ -198,13 +198,18 @@ is copied onto it. Each loom keeps its records in a `.journal` file
 in this directory, so stopping one loses nothing; delete the three files
 to start again from nothing.
 
-The `work` leaf tells the runner's host which command does the work.
+The runner's definition runs one effect, `work`, on its way out of
+`queued`, and declares the one answer its command gives:
+`.run("work", ["worked"])`. The `work` leaf tells the runner's host which
+command does the work, and binds `worked` to `reported`, where the runner
+checks its red tests, and `work-failed` to `failed`, where it is held.
 [`scripts/work`](scripts/work) clones the repository, starts the
 branch `work/<id>` from `base`, runs `LOOM_AGENT` in the checkout, commits
 what it changed, runs each red test, and pushes the branch. What it prints
-is the whole result: the branch, the commit, the tests that are green, the
-files that changed, and the work item's ID, repository, red tests and
-allowed paths said again. It needs `git` and `jq`, and the repository must
+is the whole result, named `"answer": "worked"`: the branch, the commit,
+the tests that are green, the files that changed, and the work item's ID,
+repository, red tests and allowed paths said again. When the work cannot
+be done it exits 1, and the host answers `work-failed`. It needs `git` and `jq`, and the repository must
 be one you can push to. When docker is running, the agent and the tests
 run in a container, which needs an image built once:
 [the agent runs in a container](#the-agent-runs-in-a-container).
@@ -365,6 +370,17 @@ A host serves a definition file as it serves a built-in one: put its path
 where the name goes, `"loom": "examples/definitions/ci.json"`. Nothing is
 compiled for it, and no Rust type describes its record: the record is the
 JSON that arrived.
+
+A way out that has something done says so with `run`: the effect, and the
+answers its command may give, `{ "effect": "check", "answers": ["green",
+"red"] }`. The way out then waits for one of them, or for the effect's
+failure, `{ "failed": "check" }`; a loom that does not listen for each does
+not start. An answer arrives as a record of its own, naming the record
+that ran the effect. Where the host document binds it to an entry state it
+is held there and moves on its own way, as the runner's `worked` does;
+otherwise it is the input to the record that ran the effect and is not
+kept. The command after an answer is given that answer's fields as
+`.input`, beside the record as `.record`.
 
 A loom of your own may be that file alone: `loom looms/check.json`. With no
 host document, a record posted of a type the definition consumes enters its

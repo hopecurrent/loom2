@@ -18,8 +18,8 @@
 //!   command that never answers does not hold it for ever: it is
 //!   `abandoned` after the loom's patience.
 //! - **What the command answered** arrives from the leaf (`LOOM-entry`),
-//!   and the host places it where the leaf's `answers` say: `work-done` in
-//!   `reported` and `work-failed` in `failed`. A `work-done` in `reported` checks
+//!   and the host places it where the leaf's `answers` say: `worked` in
+//!   `reported` and `work-failed` in `failed`. A `worked` in `reported` checks
 //!   itself, on its own fields: it is `finished`, which produces the
 //!   `work-result`, only when every red test it names is reported green,
 //!   and `unfinished` otherwise. A `work-failed` in `failed` stays there:
@@ -50,7 +50,7 @@ pub const WORK: &str = "work";
 /// [`definition`] is told otherwise.
 pub const PATIENCE: Duration = minutes(30);
 
-/// **`LOOM-guard`.** The runner's gate, which a `work-done` passes on its
+/// **`LOOM-guard`.** The runner's gate, which a `worked` passes on its
 /// own fields: every red test it names is reported green. The error names
 /// the ones that are not.
 pub fn tests_are_green() -> Expr {
@@ -65,7 +65,7 @@ pub fn tests_are_green() -> Expr {
 /// its diagram is drawn.
 ///
 /// A `queued` lease is worked on at once: the way out runs the effect
-/// [`WORK`], whose one answer is `work-done`, and the lease then waits in
+/// [`WORK`], whose one answer is `worked`, and the lease then waits in
 /// `working`. There it listens for that answer and for the failure of
 /// [`WORK`], and is `answered` by either; with neither it is `abandoned` once it has waited
 /// `patience` ([`PATIENCE`], unless a test wants less). `answered` and
@@ -79,8 +79,8 @@ pub fn tests_are_green() -> Expr {
 /// `failed`, and no upstream: its host binds an upstream's `lease` to the
 /// first and the leaf's two answers to the others.
 ///
-/// It consumes the dev loom's `lease` and, from its own host, what the work
-/// command answered. It produces a `work-result` for each answer that
+/// It consumes the dev loom's `lease`, and no other loom's record: what the
+/// work command answers is received as the run declares it. It produces a `work-result` for each answer that
 /// finishes, made of the answer's own fields. The `work` effect carries the
 /// lease as the runner holds it.
 #[rustfmt::skip]
@@ -97,9 +97,9 @@ pub fn definition(patience: Duration) -> Definition {
         .entry("failed")
         // The lease.
         .state("queued")
-            .go("working").run(WORK, ["work-done"])
+            .go("working").run(WORK, ["worked"])
         .state("working")
-            .when(arrived("work-done")).go("answered")
+            .when(arrived("worked")).go("answered")
             .when(failed(WORK)).go("answered")
             .after(patience).go("abandoned")
         // What the command answered, a record of its own.
@@ -108,8 +108,6 @@ pub fn definition(patience: Duration) -> Definition {
             .otherwise().go("unfinished")
         .state("failed")
         .consumes("lease")
-        .consumes("work-done")
-        .consumes("work-failed")
         .produces("work-result").carrying(reported).on_entering("finished")
 }
 
@@ -171,10 +169,7 @@ mod tests {
         with_adapter.effects = vec![WORK.to_string()];
         let loom = Loom::new(with_adapter).map_err(|errors| format!("{errors:?}"))?;
         assert_eq!(loom.manifest().name, "runner");
-        assert_eq!(
-            loom.manifest().consumes,
-            ["lease", "work-done", "work-failed"]
-        );
+        assert_eq!(loom.manifest().consumes, ["lease"]);
         assert_eq!(loom.manifest().produces, ["work-result"]);
 
         let errors = Loom::new(located(parts(PATIENCE)?))
@@ -225,7 +220,7 @@ mod tests {
         let table = table()?;
         let lease = record_in("working", &["a"], &[]);
 
-        for answer in ["work-done", "work-failed"] {
+        for answer in ["worked", "work-failed"] {
             assert_eq!(
                 way_out(&table, &lease, Some(&arriving(answer)), &(), 0),
                 moved("working", "answered", &[]),
@@ -270,7 +265,7 @@ mod tests {
     #[test]
     fn looms_ladder_runner_ends_have_no_way_out() -> Result<(), String> {
         let table = table()?;
-        let late = arriving("work-done");
+        let late = arriving("worked");
         for state in ["answered", "abandoned", "finished", "unfinished", "failed"] {
             for input in [None, Some(&late)] {
                 assert_eq!(

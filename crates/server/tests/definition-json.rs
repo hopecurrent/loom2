@@ -239,7 +239,7 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
     parts.effects = vec![runner::WORK.to_string()];
     parts.bindings = vec![
         Binding::upstream(DEV, "lease", "queued"),
-        Binding::leaf(runner::WORK, "work-done", "reported"),
+        Binding::leaf(runner::WORK, "worked", "reported"),
         Binding::leaf(runner::WORK, "work-failed", "failed"),
     ];
     let mut runner = Engine::new(located(parts)?, MemoryStore::new());
@@ -268,7 +268,7 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
 
     let answer = envelope(
         "wi-1::lease::900::work::1000::result",
-        "work-done",
+        "worked",
         &["wi-1::lease::900::work::1000"],
         json!({
             "id": "wi-1",

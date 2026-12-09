@@ -372,7 +372,7 @@ fn looms_entry_state_is_the_one_bound_for_the_source_and_type_and_there_is_no_de
         Binding::upstream("http://ci.test", "admission", "admitted"),
         Binding::upstream("http://runner.test", "work-result", "returned"),
         Binding::posted("work-item", "queued"),
-        Binding::leaf("work", "work-done", "reported"),
+        Binding::leaf("work", "worked", "reported"),
     ];
     let table: [Transition<Parcel>; 0] = [];
     let loom = Defined::new(&table).bound(&bindings);
@@ -387,7 +387,7 @@ fn looms_entry_state_is_the_one_bound_for_the_source_and_type_and_there_is_no_de
         loom.entry_state(&Source::Posted, "work-item"),
         Some("queued")
     );
-    assert_eq!(loom.entry_state(&leaf, "work-done"), Some("reported"));
+    assert_eq!(loom.entry_state(&leaf, "worked"), Some("reported"));
 
     assert_eq!(loom.entry_state(&runner, "admission"), None);
     assert_eq!(loom.entry_state(&Source::Posted, "admission"), None);
@@ -395,7 +395,7 @@ fn looms_entry_state_is_the_one_bound_for_the_source_and_type_and_there_is_no_de
     // placed, and the step makes it the input and holds nothing.
     assert_eq!(loom.entry_state(&leaf, "work-failed"), None);
     assert_eq!(
-        loom.entry_state(&Source::Leaf("tell".to_string()), "work-done"),
+        loom.entry_state(&Source::Leaf("tell".to_string()), "worked"),
         None
     );
     assert_eq!(

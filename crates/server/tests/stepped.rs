@@ -246,7 +246,7 @@ fn runner_engine() -> Result<Dev, String> {
     parts.effects = vec![runner::WORK.to_string()];
     parts.bindings = vec![
         Binding::upstream(DEV, "lease", "queued"),
-        Binding::leaf(runner::WORK, "work-done", "reported"),
+        Binding::leaf(runner::WORK, "worked", "reported"),
         Binding::leaf(runner::WORK, "work-failed", "failed"),
     ];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;

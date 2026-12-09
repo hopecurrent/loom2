@@ -65,7 +65,7 @@
 //!
 //! **`LOOM-entry`.** A leaf is a source like any other. Its `answers` bind
 //! an answer to an entry state of the definition where the answer has a way
-//! of its own to go: `{"work-done": "reported"}`. An answer bound to no
+//! of its own to go: `{"worked": "reported"}`. An answer bound to no
 //! state, the failure included, is still accepted: it is the input to the
 //! record that ran the effect, and it is not kept. A declared answer is received whether
 //! or not the definition consumes it.
