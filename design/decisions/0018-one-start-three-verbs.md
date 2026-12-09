@@ -1,4 +1,4 @@
-# 0018 — Three roles, three verbs
+# 0018 — One start, three verbs
 
 Date: 2026-12-09. Decided by the owner. Supersedes decision 0016. Supersedes
 part of decisions 0014 (points 3 and 4, for `take` only), 0015 (what a leaf
@@ -6,16 +6,16 @@ hands back) and 0017 (point 3).
 
 ## Decision
 
-1. **A loom is a record in, and a record out one of two ways.** A record
-   comes in. It goes out finished, or it comes back rejected. There is
-   nothing else at the edge of a loom.
-2. **Three roles: start, finish, rejected.** Those are the words, and for
-   now the only ones. The engine acts on the role and knows no other state
-   by name. Only the start is required. A record that reaches the finish
-   goes out as it is. A record that reaches rejected goes out as a record of
-   type `rejected`, holding the record and what the command printed.
-   (Reworded 2026-12-09 by the owner: one word each, and "there's just one
-   required state".)
+1. **A loom is records in and records out.** There is nothing else at the
+   edge of a loom. What goes out is what the definition says is produced on
+   entering a state, as before.
+2. **The engine knows one state apart from the rest: the start.** It is
+   where a record that comes in is placed, and it is the only state a
+   definition must have. The engine knows nothing of a finish or of a
+   rejected state. A definition may name states so and produce records from
+   them; to the engine they are states like any other. (Reworded 2026-12-09
+   by the owner: "throw out finish and rejected as required states. engine
+   knows nothing of them".)
 3. **A command is a leaf, and the loom contains it.** A command is inside
    the loom and is no part of its edge. What a command hands back is never a
    record: it is not stored, not held in a state, and not served. A command
@@ -51,8 +51,8 @@ hands back) and 0017 (point 3).
     neither. When the command ends the way that was not written, the record
     is not held and nothing goes out for it. Nothing is assumed in its
     place. The owner, 2026-12-09: "probably fine to let it disappear. maybe
-    even healthy. let's allow disappearing." Writing `.failed` to a rejected
-    state is strongly recommended.
+    even healthy. let's allow disappearing." Writing `.failed` to a state
+    that puts the record back out is strongly recommended.
 11. **A command run only for its effect needs nothing new.** It is a state
     with a `run` whose `.passed` and `.failed` go to the same state, or
     with neither where the record is wanted no further.
@@ -96,7 +96,7 @@ record. that's important to know reading it."
 
 ## Not decided here
 
-- How a state is marked as the start, the finish or rejected.
+- Whether a loom may still have several entry states (decision 0014), or one start.
 - Joining several commands in one state with and/or. The owner: "maybe
   extend with and/ors of external stuff, idc at the moment."
 
