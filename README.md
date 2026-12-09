@@ -229,8 +229,7 @@ It is `loom-agent:local`, from
 git, jq, curl, a C toolchain, Node, the [pi](https://pi.dev) coding agent
 and Rust (stable, with clippy and rustfmt). Build it again when
 [`scripts/work-inside`](scripts/work-inside) changes: the image holds a
-copy. It also holds `scripts/work` and `loom-command`, which only
-[the runner on Cloudflare](#the-runner-on-cloudflare) uses.
+copy.
 
 The work is in two parts. [`scripts/work`](scripts/work) runs on your
 machine: it clones the repository into a fresh scratch directory, starts
@@ -325,15 +324,27 @@ whose reason is the end of stderr. The answer is the same arrival,
 `work-done` or `work-failed`, with the same ID, so it is taken once.
 
 Which image the command runs in belongs to the deployment and is said in
-the Worker's configuration, not in the host document or the definition. An
-image needs one thing of loom:
-[`containers/command/loom-command`](containers/command/loom-command) on its
-`PATH`. That script asks the host for the command line and the envelope,
-runs `sh -c <command>` in the image's working directory, and sends back the
-status, stdout and the end of stderr. The runner's configuration uses the
-image above, which holds `scripts/work` where the host document says it is.
-In a container `scripts/work` finds no docker and does both parts of the
-work itself: it clones over HTTPS, runs the agent and the tests, and pushes.
+the Worker's configuration, not in the host document or the definition.
+There are two images:
+
+- **The base image**, [`containers/command/Dockerfile`](containers/command/Dockerfile),
+  is loom's. It is Debian with curl and one script,
+  [`loom-command`](containers/command/loom-command), as its entry. The
+  entry asks the Worker for the command line and the envelope, runs
+  `sh -c <command>` in the image's working directory, and sends back the
+  status, stdout and the end of stderr. Build it once:
+
+  ```bash
+  scripts/build-command-image
+  ```
+
+- **Your image** starts `FROM loom-command:local` and adds what your
+  commands need. It holds nothing else of loom's.
+  [`containers/runner/Dockerfile`](containers/runner/Dockerfile) is the
+  runner's, as a worked example: git, jq, a C toolchain, Node, pi and Rust,
+  and `scripts/work` where the host document says it is. In a container
+  `scripts/work` does both parts of the work itself: it clones over HTTPS,
+  runs the agent and the tests, and pushes.
 
 ### What a container can reach
 
@@ -381,11 +392,12 @@ You need the Workers Paid plan ($5 a month): containers are not on the free
 plan. You also need docker running, with buildx, because `wrangler deploy`
 builds the image and pushes it.
 
-1. In [`crates/worker/wrangler.runner.jsonc`](crates/worker/wrangler.runner.jsonc)
+1. Build the base image, if you have not: `scripts/build-command-image`.
+2. In [`crates/worker/wrangler.runner.jsonc`](crates/worker/wrangler.runner.jsonc)
    set `ENDPOINT` to the address the Worker will have, and in `HOST` the
    dev loom's address, twice. Give the dev loom this Worker's address as an
    upstream for `work-result`, and in its `notify`.
-2. Log in, and put the two secrets:
+3. Log in, and put the two secrets:
 
    ```bash
    cd crates/worker
@@ -397,7 +409,7 @@ builds the image and pushes it.
    `MODEL_KEY` is the OpenRouter key. `GIT_TOKEN` is a token that may read
    and write the repositories worked on; for GitHub, a fine-grained token
    with read and write on Contents, for those repositories only.
-3. Deploy:
+4. Deploy:
 
    ```bash
    npx wrangler deploy --config wrangler.runner.jsonc
@@ -429,10 +441,17 @@ Cloudflare's published prices on 2026-12-08.
 
 ### Trying it locally
 
+After `scripts/build-command-image`,
 `npx wrangler dev --config wrangler.runner.jsonc` in `crates/worker` runs
 the Worker and its containers on your machine, with docker and no
-Cloudflare account. The first start builds the image. Secrets for it go in
-a `.dev.vars` file beside the configuration, which git ignores.
+Cloudflare account. The first start builds the runner's image, which takes
+a few minutes. Secrets for it go in a `.dev.vars` file beside the
+configuration, which git ignores:
+
+```
+MODEL_KEY=your OpenRouter key
+GIT_TOKEN=your repository token
+```
 
 ## A loom is data
 

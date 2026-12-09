@@ -3,8 +3,9 @@
 #
 # A host on a Worker has no shell, so it runs each leaf's command in a
 # container that exists only while the command runs. This is what that
-# container runs, and all an image needs of loom: put it on the PATH. If the
-# image has an ENTRYPOINT, that must run the arguments it is given.
+# container runs, and all an image needs of loom. It is the ENTRYPOINT of
+# the base image (containers/command/Dockerfile), which your image starts
+# from.
 #
 # The contract with the command is the native host's, unchanged: it is run
 # as `sh -c <command>`, in the image's working directory, with the effect
