@@ -1,0 +1,24 @@
+#!/bin/sh
+# Every angle looks at the idea, and all they say comes back at once.
+# An angle is a file in angles/. What the owner has ruled for an angle is
+# beside it, in <angle>.rulings, and is read before the angle is asked.
+given=$(cat)
+text=$(echo "$given" | jq -r .record.text)
+comments='[]'; answer=clean
+add() { comments=$(echo "$comments" | jq -c --arg a "$1" --arg c "$2" '. + [{angle: $a, comment: $c}]'); }
+for angle in angles/*.sh; do
+  name=$(basename "$angle" .sh)
+  if [ -f "angles/$name.rulings" ]; then
+    while IFS='|' read -r word allow rule; do
+      echo "$text" | grep -qi "$word" || continue
+      [ "$allow" = allow ] && continue 2
+      echo "$given" | jq -c --arg a "$name" --arg r "$rule" '.record + {answer: "settled", angle: $a, ruling: $r}'
+      exit 0
+    done < "angles/$name.rulings"
+  fi
+  said=$(echo "$text" | sh "$angle"); status=$?
+  [ -n "$said" ] && add "$name" "$said"
+  [ "$status" = 3 ] && answer=conflict
+  [ "$status" = 0 ] && [ -n "$said" ] && [ "$answer" = clean ] && answer=comments
+done
+echo "$given" | jq -c --arg ans "$answer" --argjson c "$comments" '.record + {answer: $ans, comments: $c}'

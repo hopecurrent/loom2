@@ -1,0 +1,43 @@
+{
+  "loom": "intake",
+  "gate": "every angle finds nothing wrong, or the owner has ruled",
+  "entries": ["posted", "ruling", "conflict"],
+  "states": {
+    "posted": [
+      { "go": "checking", "run": [{ "effect": "check", "answers": ["ok", "malformed"] }] }
+    ],
+    "checking": [
+      { "when": { "arrived": "ok" }, "go": "reviewing",
+        "run": [{ "effect": "review", "answers": ["clean", "comments", "conflict", "settled"] }] },
+      { "when": { "arrived": "malformed" }, "go": "returned" },
+      { "when": { "failed": "check" }, "go": "broken" }
+    ],
+    "reviewing": [
+      { "when": { "arrived": "clean" }, "go": "accepted" },
+      { "when": { "arrived": "settled" }, "go": "declined" },
+      { "when": { "arrived": "conflict" }, "go": "asking" },
+      { "when": { "all": [{ "arrived": "comments" }, { "ge": [{ "field": "round" }, { "value": 3 }] }] }, "go": "spent" },
+      { "when": { "arrived": "comments" }, "go": "revising",
+        "run": [{ "effect": "revise", "answers": ["revised", "stuck"] }] },
+      { "when": { "failed": "review" }, "go": "broken" }
+    ],
+    "revising": [
+      { "when": { "arrived": "revised" }, "go": "superseded" },
+      { "when": { "arrived": "stuck" }, "go": "spent" },
+      { "when": { "failed": "revise" }, "go": "broken" }
+    ],
+    "asking": [
+      { "when": { "all": [{ "arrived": "ruling" }, { "input": "allow" }] }, "go": "accepted",
+        "run": [{ "effect": "remember", "answers": [] }] },
+      { "when": { "arrived": "ruling" }, "go": "declined",
+        "run": [{ "effect": "remember", "answers": [] }] }
+    ],
+    "accepted": [], "declined": [], "returned": [], "superseded": [], "spent": [], "broken": [],
+    "ruling": [], "conflict": []
+  },
+  "consumes": ["idea", "ruling"],
+  "produces": [
+    { "record": "work-item", "on_entering": "accepted",
+      "carries": { "fields": ["id", "title", "text", "round", "origin"] } }
+  ]
+}
