@@ -27,7 +27,7 @@ const DEV: &str = "dev-loom::effects-test";
 const CI: &str = "ci-loom::effects-test";
 
 /// How long the leases in this file last, in milliseconds.
-const LEASE_MS: u64 = 60_000;
+const LEASE_MS: u64 = 30 * 60_000;
 const LEASE: Duration = Duration::from_millis(LEASE_MS);
 
 type Dev = Engine<Value, MemoryStore<Value>>;
@@ -96,7 +96,7 @@ fn looms_effects_dev_loom_produces_one_candidate_depending_on_the_work_item() ->
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("candidate"));
     assert_eq!(produced.len(), 1);
     let envelope = &produced[0];
-    assert_eq!(envelope.id, "wi-1::candidate");
+    assert_eq!(envelope.id, "wi-1::candidate::0");
     assert_eq!(envelope.envelope_type, "candidate");
     assert_eq!(envelope.schema_version, 1);
     assert_eq!(envelope.produced_by, DEV);
@@ -135,7 +135,7 @@ fn looms_effects_a_step_produces_what_the_definition_produces_on_entering() -> T
     assert_eq!(leases.len(), 1);
     assert_eq!(
         (leases[0].id.as_str(), leases[0].produced_at),
-        ("wi-1::lease", 1_000)
+        ("wi-1::lease::0", 1_000)
     );
 
     let mut dev = dev_holding(vec![("wi-2", item_in("wi-2", "returned"))])?;
@@ -145,7 +145,7 @@ fn looms_effects_a_step_produces_what_the_definition_produces_on_entering() -> T
     // the definition produces on entering.
     assert_eq!(state_of(&dev, "wi-2").as_deref(), Some("candidate"));
     assert_eq!(produced.len(), 1);
-    assert_eq!(produced[0].id, "wi-2::candidate");
+    assert_eq!(produced[0].id, "wi-2::candidate::0");
     assert_eq!(produced[0].envelope_type, "candidate");
     assert_eq!(produced[0].depends_on, ["wi-2"]);
     assert_eq!(produced[0].produced_at, 1_002);
@@ -181,7 +181,7 @@ fn looms_effects_ci_loom_produces_an_admission_or_a_rejection() -> TestResult {
 
     assert_eq!(produced.len(), 2);
     let (admission, rejection) = (&produced[0], &produced[1]);
-    assert_eq!(admission.id, "green::admission");
+    assert_eq!(admission.id, "green::admission::0");
     assert_eq!(admission.envelope_type, "admission");
     assert_eq!(admission.produced_by, CI);
     assert_eq!(admission.depends_on, ["green"]);
@@ -190,7 +190,7 @@ fn looms_effects_ci_loom_produces_an_admission_or_a_rejection() -> TestResult {
         (admitted.id.as_str(), admitted.state()),
         ("c-green", "admitted")
     );
-    assert_eq!(rejection.id, "red::rejection");
+    assert_eq!(rejection.id, "red::rejection::0");
     assert_eq!(rejection.envelope_type, "rejection");
     assert_eq!(rejection.depends_on, ["red"]);
     let rejected: Candidate = serde_json::from_value(rejection.record.clone())?;
@@ -246,7 +246,7 @@ fn looms_effects_claim_produces_one_lease_that_depends_on_the_work_item() -> Tes
 
     assert_eq!(written.len(), 1);
     let envelope = &written[0];
-    assert_eq!(envelope.id, "wi-1::lease");
+    assert_eq!(envelope.id, "wi-1::lease::0");
     assert_eq!(envelope.envelope_type, "lease");
     assert_eq!(envelope.depends_on, ["wi-1"]);
     assert_eq!(envelope.produced_by, DEV);
@@ -269,9 +269,10 @@ fn looms_effects_claim_produces_one_lease_that_depends_on_the_work_item() -> Tes
 }
 
 /// **`LOOM-effects`** / **`LOOM-timeout`.** A work item leased for the lease
-/// length is queued and claimed again, and the second claim
-/// produces a second `lease`: the same envelope ID, produced later, with an
-/// expiry counted from the second claim.
+/// length is queued and claimed again, and the second claim produces a
+/// second `lease`: a new record, under an ID of its own, with an expiry
+/// counted from the second claim. Its ID carries when the item went back
+/// to the queue, which is the stay it left to be leased again.
 #[test]
 fn looms_effects_reclaim_and_claim_again_produces_a_second_lease_that_ends_later() -> TestResult {
     const T: u64 = 1_700_000_000_000;
@@ -295,7 +296,9 @@ fn looms_effects_reclaim_and_claim_again_produces_a_second_lease_that_ends_later
     );
 
     assert_eq!(second.len(), 1, "{second:?}");
-    assert_eq!(second[0].id, first[0].id);
+    assert_eq!(first[0].id, "wi-1::lease::0");
+    assert_eq!(second[0].id, format!("wi-1::lease::{later}"));
+    assert_eq!(dev.store().produced().len(), 2);
     assert_eq!(second[0].depends_on, ["wi-1"]);
     assert!(second[0].produced_at > first[0].produced_at);
     let expiry = |envelope: &Envelope| -> Result<u64, serde_json::Error> {
@@ -340,7 +343,7 @@ async fn looms_envelope_produced_candidate_is_polled_over_http() -> TestResult {
 
     assert_eq!(polled.len(), 1);
     let envelope = &polled[0];
-    assert_eq!(envelope.id, "wi-1::candidate");
+    assert_eq!(envelope.id, "wi-1::candidate::0");
     assert_eq!(envelope.produced_by, DEV);
     assert_eq!(envelope.produced_at, 1_000);
     assert_eq!(envelope.depends_on, ["wi-1"]);

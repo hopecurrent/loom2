@@ -196,9 +196,15 @@ The agent is whatever command you set `LOOM_AGENT` to. It is run with
 `sh -c` in the checkout, with the brief's text on stdin and its path in
 `$LOOM_BRIEF`; what it leaves changed is the work. Nothing is bundled and
 nothing is assumed about it, so start with something free, a script of
-your own. The dev loom's lease is one minute: work that takes longer is
-not started a second time while it runs, and its result is taken when it
-comes. If your agent hangs, the leaf's `limit` ends it: after ten minutes
+your own. The dev loom's lease is thirty minutes. Work that fails, or comes
+back with a red test still red or a file changed outside the allowed
+paths, does not answer the work item: its lease runs out and it is leased
+again, and the runner starts that second lease as new work. A lease
+shorter than the work takes would start the work a second time beside
+itself, so keep the lease at least as long as the leaf's `limit`; it is
+the `after` on `leased`, and the `lease_expiry`, in
+[`examples/definitions/dev.json`](examples/definitions/dev.json). If your
+agent hangs, the leaf's `limit` ends it: after ten minutes
 the host kills the command and everything it started, and the runner hears
 that the work failed because it ran out of time. A leaf that writes no
 limit has thirty minutes.

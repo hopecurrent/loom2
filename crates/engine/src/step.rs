@@ -48,7 +48,7 @@ use serde::de::DeserializeOwned;
 
 use crate::construct::Loom;
 use crate::record::Held;
-use crate::record::{Arrival, RecordStep, Unreadable, place, step_record};
+use crate::record::{Arrival, RecordStep, Unreadable, place, step_record, wake_of};
 use crate::store::Store;
 
 /// The engine's answer to one arrival.
@@ -137,10 +137,13 @@ where
     /// arrived or moved in this step, takes its first open way out, with no
     /// input.
     ///
-    /// What a record produced is appended to the store before the record is
-    /// saved. A host stopped between the two finds the record where it was
-    /// and steps it again, which produces the same envelopes again: nothing
-    /// produced is lost, and an envelope produced twice has one ID.
+    /// An arrival is saved as it was placed before it is moved, and what a
+    /// record produced is appended to the store before the record is saved
+    /// where it moved to. A host stopped between the two finds the record
+    /// where it was and steps it again, which produces the same envelopes
+    /// again: nothing produced is lost, and an envelope produced twice has
+    /// one ID, which is made of the record's ID and the time it entered the
+    /// state it left, and not of the time now.
     ///
     /// `arrivals` may be empty: that is a timer.
     ///
@@ -182,15 +185,25 @@ where
             };
             let named = self.store.named(envelope)?;
             let names = named.as_ref().map(Held::id);
-            let held = match place(envelope, state, names, now) {
-                Ok(held) => held,
-                Err(unreadable) => {
+            // Placed twice, which is reading it twice: once to be saved
+            // and once to be stepped.
+            let placed = || place(envelope, state, names, now);
+            let (as_placed, held) = match (placed(), placed()) {
+                (Ok(as_placed), Ok(held)) => (as_placed, held),
+                (Err(unreadable), _) | (_, Err(unreadable)) => {
                     answers.push(Answer::Unreadable(unreadable));
                     continue;
                 }
             };
             stepped.insert(envelope.id.clone());
-            produced.extend(kept(&mut self.store, step_record(&loom, held, None, now))?);
+            // Held from here, as it was placed: stopped after this, the
+            // host finds the record in its entry state, entered at `now`.
+            let wake = wake_of(&loom, &as_placed, now);
+            self.store.save(as_placed, wake)?;
+            let step = step_record(&loom, held, None, now);
+            if step.moved {
+                produced.extend(kept(&mut self.store, step)?);
+            }
 
             if let Some(named) = named {
                 let step = step_record(&loom, named, Some(envelope), now);

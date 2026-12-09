@@ -232,21 +232,25 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     assert_eq!(read["votes"], 5);
     // Nothing of the announcement was copied onto the book.
     assert_eq!(read.get("announced_to"), None);
-    let told = wait_for(
-        &client,
-        &base,
-        "announce-done",
-        "b-1::announce::result",
-        "told",
-    )
-    .await?;
+    // The book is reading because the answer arrived: it is held, under
+    // the ID of the effect it answers and `::result`.
+    let answers = poll(&client, &base, "announce-done").await?;
+    assert_eq!(answers.len(), 1);
+    let answer = answers[0].id.clone();
+    assert!(answer.starts_with("b-1::announce::"), "{answer}");
+    assert!(answer.ends_with("::result"), "{answer}");
+    let told = wait_for(&client, &base, "announce-done", &answer, "told").await?;
     assert_eq!(told["announced_to"], 12);
     let entered_at = told["entered_at"].as_u64().ok_or("no time of entry")?;
 
     let picks = poll(&client, &base, "pick").await?;
     assert_eq!(picks.len(), 1);
-    assert_eq!(picks[0].id, "b-1::announce::result::pick");
-    assert_eq!(picks[0].depends_on, ["b-1::announce::result", "b-1"]);
+    assert!(
+        picks[0].id.starts_with(&format!("{answer}::pick::")),
+        "{}",
+        picks[0].id
+    );
+    assert_eq!(picks[0].depends_on, [answer.as_str(), "b-1"]);
     assert_eq!(
         picks[0].record,
         json!({
@@ -370,8 +374,8 @@ fn dev_and_ci() -> Result<(Value, Value), Failure> {
     Ok((dev, ci))
 }
 
-/// Post the work item `wi-1`, and the result of the work on it, to the dev
-/// loom at `base`.
+/// Post the work item `wi-1`, and the result of the work on it, which names
+/// it, to the dev loom at `base`.
 async fn post_work(client: &reqwest::Client, base: &str) -> TestResult {
     let item = json!({
         "id": "wi-1",
@@ -380,7 +384,7 @@ async fn post_work(client: &reqwest::Client, base: &str) -> TestResult {
         "allowed_paths": ["src/"]
     });
     let result = Envelope {
-        depends_on: vec!["wi-1::lease".to_string()],
+        depends_on: vec!["wi-1".to_string()],
         ..envelope(
             "wi-1::result",
             "work-result",
@@ -527,7 +531,12 @@ async fn looms_weave_dev_and_ci_from_definition_files_bring_work_to_done() -> Te
     );
     let admissions = poll(&client, ci.base_url(), "admission").await?;
     assert_eq!(admissions.len(), 1);
-    assert_eq!(admissions[0].depends_on, ["wi-1::result::candidate"]);
+    assert!(
+        candidates[0].id.starts_with("wi-1::result::candidate::"),
+        "{}",
+        candidates[0].id
+    );
+    assert_eq!(admissions[0].depends_on, [candidates[0].id.as_str()]);
     assert_eq!(admissions[0].record["state"], "admitted");
     Ok(())
 }

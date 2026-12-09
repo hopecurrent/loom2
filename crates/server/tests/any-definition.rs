@@ -159,7 +159,11 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     let shelved_at = shelved_at.ok_or("the parcel does not say when it was shelved")?;
     let receipts = poll(&client, loom.base_url(), "receipt").await?;
     assert_eq!(receipts.len(), 1, "{receipts:?}");
-    assert_eq!(receipts[0].id, "p-1::receipt");
+    assert!(
+        receipts[0].id.starts_with("p-1::receipt::"),
+        "{}",
+        receipts[0].id
+    );
     assert_eq!(receipts[0].depends_on, ["p-1"]);
     assert_eq!(receipts[0].produced_by, manifest.id);
 
@@ -182,7 +186,11 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     );
     let notices = poll(&client, loom.base_url(), "notice").await?;
     assert_eq!(notices.len(), 1, "{notices:?}");
-    assert_eq!(notices[0].id, "p-1::notice");
+    assert!(
+        notices[0].id.starts_with("p-1::notice::"),
+        "{}",
+        notices[0].id
+    );
 
     // The post, and the wake at the timeout: the host called `step` twice
     // or, when its sleep ended a moment early, three times. Then nothing is

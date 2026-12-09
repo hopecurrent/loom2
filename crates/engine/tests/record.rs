@@ -156,9 +156,9 @@ fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_return
     assert_eq!(
         produced,
         [
-            ("p1::weigh", "weigh"),
-            ("p1::label", "label"),
-            ("p1::receipt", "receipt"),
+            ("p1::weigh::1000", "weigh"),
+            ("p1::label::1000", "label"),
+            ("p1::receipt::1000", "receipt"),
         ]
     );
     for envelope in &step.produced {
@@ -169,6 +169,37 @@ fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_return
         // With no payload given, the record as it stands.
         assert_eq!(envelope.record, serde_json::to_value(step.held.record())?);
     }
+    Ok(())
+}
+
+/// **`LOOM-effects`.** What a record produces is named by the record, the
+/// type, and the time the record entered the state it left. The same
+/// entering stepped twice, at two times, produces the same records; the
+/// state entered again, from another stay, produces new ones.
+#[test]
+fn looms_effects_produced_identity_is_the_entering_and_not_the_time_of_the_step() -> TestResult {
+    let parts = parts()?;
+    let ids = |held: Held<Parcel>, now: u64| -> Vec<String> {
+        step_record(&parts.defined(), held, None, now)
+            .produced
+            .into_iter()
+            .map(|envelope| envelope.id)
+            .collect()
+    };
+    let sorting = |entered_at: u64| Held::starting("p1", parcel("sorting"), entered_at);
+
+    let first = ids(sorting(1_000), 1_000);
+    assert_eq!(
+        first,
+        ["p1::weigh::1000", "p1::label::1000", "p1::receipt::1000"]
+    );
+    // The same entering, stepped later: the same three records.
+    assert_eq!(ids(sorting(1_000), 1_700), first);
+    // In `sorting` again, since a later time: three new ones.
+    assert_eq!(
+        ids(sorting(2_000), 2_000),
+        ["p1::weigh::2000", "p1::label::2000", "p1::receipt::2000"]
+    );
     Ok(())
 }
 

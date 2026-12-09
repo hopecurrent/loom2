@@ -103,8 +103,9 @@ fn kind(content_type: Option<&str>) -> Option<String> {
 }
 
 /// A body as JSON when it is JSON, else the text up to its first colon.
-/// What only a clock decides is taken out of the JSON: when a record entered its state, when an envelope was produced by
-/// the loom asked, and when a lease runs out.
+/// What only a clock decides is taken out of the JSON: when a record
+/// entered its state, when an envelope was produced by the loom asked and
+/// the time its ID ends with, and when a lease runs out.
 fn read(body: &str, by: &str) -> Body {
     let Ok(mut value) = serde_json::from_str::<Value>(body) else {
         // A line of text says what is wrong, then a colon, then where: the
@@ -115,6 +116,11 @@ fn read(body: &str, by: &str) -> Body {
     for envelope in value.as_array_mut().into_iter().flatten() {
         if envelope["producedBy"] == by {
             envelope["producedAt"] = Value::Null;
+            // What the loom produced is named by when its record entered
+            // the state it left: the ID, less that time.
+            let id = envelope["id"].as_str().unwrap_or_default();
+            let named = id.rsplit_once("::").map_or(id, |(named, _)| named);
+            envelope["id"] = Value::from(named);
         }
         if let Some(record) = envelope["record"].as_object_mut() {
             record.remove("entered_at");
@@ -329,7 +335,8 @@ async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
     let (leases, _) = runner.fetch(&Request::get("/records/lease"), now());
     let leases: Vec<Value> = serde_json::from_str(&leases.body)?;
     assert_eq!(leases.len(), 1);
-    assert_eq!(leases[0]["id"], "w1::lease");
+    let id = leases[0]["id"].as_str().unwrap_or_default();
+    assert!(id.starts_with("w1::lease::"), "{id}");
     assert_eq!(leases[0]["producedBy"], dev.manifest().id);
     assert_eq!(leases[0]["record"]["state"], "working");
     assert_eq!(leases[0]["record"]["red_tests"], json!(["a"]));

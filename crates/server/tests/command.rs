@@ -162,15 +162,21 @@ async fn looms_effects_host_runs_the_command_and_the_answer_arrives() -> TestRes
     // stood when the effect was produced. What it printed is held under the
     // answer's own ID, where the definition places it.
     let heard = the_one(&client, loom.base_url(), "ask-done").await?;
-    assert_eq!(heard.id, "q-1::ask::result");
-    assert_eq!(heard.depends_on, ["q-1::ask"]);
+    assert_eq!(heard.depends_on.len(), 1);
+    let asked = &heard.depends_on[0];
+    assert!(asked.starts_with("q-1::ask::"), "{asked}");
+    assert_eq!(heard.id, format!("{asked}::result"));
     assert_eq!(heard.record["state"], "heard");
     assert_eq!(heard.record["record"]["text"], "is it open?");
     assert_eq!(heard.record["record"]["state"], "asked");
 
     let answers = poll(&client, loom.base_url(), "answer").await?;
     assert_eq!(answers.len(), 1, "{answers:?}");
-    assert_eq!(answers[0].id, "q-1::answer");
+    assert!(
+        answers[0].id.starts_with("q-1::answer::"),
+        "{}",
+        answers[0].id
+    );
     Ok(())
 }
 

@@ -375,18 +375,28 @@ pub struct RecordStep<R> {
     pub moved: bool,
 }
 
-/// The envelope of type `record_type` that `held` produces at `now`.
+/// The envelope of type `record_type` that `held` produces at `now`, having
+/// been since `since` in the state it left.
 ///
-/// Its ID is `<record id>::<type>` and its `producedAt` is `now`. Its
-/// `dependsOn` is the record's own ID, then the ID of the record that one
-/// names, when it names one: whoever receives the envelope finds its own
-/// record by either. Its `record` is the loom's payload for the type, of the
-/// record as it stands and of `now`, or the record itself when the loom
-/// gives none.
+/// **`LOOM-effects`.** Its ID is `<record id>::<type>::<since>`.
+/// A record is in one state at a time, so the state it left and the time it
+/// entered that one say which entering of the new state this is. Entering
+/// the state again is leaving another stay, and what that produces is a new
+/// record: a work item leased a second time produces a second lease. The
+/// time now is not part of the ID, so the same entering stepped twice, as
+/// by a host stopped between appending and saving, produces the same record
+/// twice.
+///
+/// Its `producedAt` is `now`. Its `dependsOn` is the record's own ID, then
+/// the ID of the record that one names, when it names one: whoever receives
+/// the envelope finds its own record by either. Its `record` is the loom's
+/// payload for the type, of the record as it stands and of `now`, or the
+/// record itself when the loom gives none.
 fn envelope_of<R: Serialize, P>(
     loom: &Defined<'_, R, P>,
     record_type: &str,
     held: &Held<R>,
+    since: u64,
     now: u64,
 ) -> Envelope {
     let payload = loom.payloads.and_then(|payloads| payloads.of(record_type));
@@ -396,7 +406,7 @@ fn envelope_of<R: Serialize, P>(
         None => serde_json::to_value(held.record()).unwrap_or_default(),
     };
     Envelope {
-        id: format!("{}::{record_type}", held.id()),
+        id: format!("{}::{record_type}::{since}", held.id()),
         envelope_type: record_type.to_string(),
         schema_version: SCHEMA_VERSION,
         produced_by: loom.loom_id.to_string(),
@@ -476,6 +486,9 @@ where
         };
     };
 
+    // When the record entered the state it is leaving: with its ID and a
+    // type, the identity of what this entering produces.
+    let since = held.entered_at;
     held.envelope.record.set_state(new_state.clone());
     held.entered_at = now;
     let entering = loom
@@ -487,7 +500,7 @@ where
         .iter()
         .map(String::as_str)
         .chain(entering)
-        .map(|record_type| envelope_of(loom, record_type, &held, now))
+        .map(|record_type| envelope_of(loom, record_type, &held, since, now))
         .collect();
     RecordStep {
         wake: wake_of(loom, &held, now),

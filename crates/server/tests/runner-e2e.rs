@@ -312,21 +312,27 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
     // the lease, and by the lease the dev loom finds its work item.
     let leases = poll(&client, looms.runner.base_url(), "lease").await?;
     assert_eq!(leases.len(), 1, "{leases:?}");
-    assert_eq!(leases[0].id, "wi-local::lease");
+    let lease = leases[0].id.as_str();
+    assert!(lease.starts_with("wi-local::lease::"), "{lease}");
     assert_eq!(leases[0].record["state"], "answered");
     assert_eq!(leases[0].record.get("head"), None);
     let answers = poll(&client, looms.runner.base_url(), "work-done").await?;
     assert_eq!(answers.len(), 1, "{answers:?}");
-    assert_eq!(answers[0].id, "wi-local::lease::work::result");
-    assert_eq!(answers[0].depends_on, ["wi-local::lease::work"]);
+    let answer = answers[0].id.as_str();
+    assert!(answer.starts_with(&format!("{lease}::work::")), "{answer}");
+    assert_eq!(answers[0].depends_on.len(), 1);
+    assert_eq!(answer, format!("{}::result", answers[0].depends_on[0]));
     assert_eq!(answers[0].record["state"], "finished");
     let results = poll(&client, looms.runner.base_url(), "work-result").await?;
     assert_eq!(results.len(), 1, "{results:?}");
-    assert_eq!(results[0].id, "wi-local::lease::work::result::work-result");
-    assert_eq!(
-        results[0].depends_on,
-        ["wi-local::lease::work::result", "wi-local::lease"]
+    assert!(
+        results[0]
+            .id
+            .starts_with(&format!("{answer}::work-result::")),
+        "{}",
+        results[0].id
     );
+    assert_eq!(results[0].depends_on, [answer, lease]);
     assert_eq!(results[0].produced_by, looms.runner.manifest().id);
     assert_eq!(looms.runner.manifest().name, "runner");
 
@@ -420,16 +426,18 @@ async fn looms_weave_notified_looms_finish_the_work_long_before_any_poll() -> Te
     Ok(())
 }
 
-/// When the lease on the work item ends, as the lease envelope says.
+/// When the latest lease on the work item ends, as the lease envelope says.
 fn expiry(leases: &[Envelope]) -> Option<u64> {
-    leases.first()?.record["lease_expiry"].as_u64()
+    leases.last()?.record["lease_expiry"].as_u64()
 }
 
 /// **`LOOM-timeout`.** Work that is not done is claimed again. No agent is
 /// configured, so the work command fails and says why; the runner holds
 /// that answer in `failed`, its lease is `answered`, and it produces
 /// nothing; the dev loom hears nothing, its lease runs out, and it leases
-/// the work item again. There is no `work-result` and no `candidate`.
+/// the work item again. The second lease is a new record, so the runner
+/// takes it and runs the command again. There is no `work-result` and no
+/// `candidate`.
 #[tokio::test]
 async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again() -> TestResult {
     let scratch = Scratch::new("again")?;
@@ -457,12 +465,22 @@ async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again()
     })
     .await?;
 
-    // The same work item, leased again: a lease that ends later.
+    // The same work item, leased again: a second lease, that ends later.
     let second = wait_for(&client, looms.dev.base_url(), "lease", |leases| {
         expiry(leases).filter(|expiry| *expiry > first)
     })
     .await?;
     assert!(second >= first + 400, "{first} then {second}");
+    // The runner takes the second lease as a record of its own, and its
+    // host runs the command for it: a second answer.
+    wait_for(&client, looms.runner.base_url(), "lease", |leases| {
+        (leases.len() >= 2).then_some(())
+    })
+    .await?;
+    wait_for(&client, looms.runner.base_url(), "work-failed", |answers| {
+        (answers.len() >= 2).then_some(())
+    })
+    .await?;
 
     let results = poll(&client, looms.runner.base_url(), "work-result").await?;
     assert_eq!(results, []);
@@ -470,6 +488,67 @@ async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again()
     assert_eq!(poll(&client, looms.ci.base_url(), "admission").await?, []);
     let branches = git(&repository, &["branch", "--list", "work/*"])?;
     assert_eq!(branches, "");
+    Ok(())
+}
+
+/// **`LOOM-weave-cycle`** / **`LOOM-timeout`.** A second attempt does the
+/// work. The agent here fails the first time it is run and does the work
+/// the second time. The first lease is answered with a failure and
+/// produces nothing; it runs out, the dev loom leases the work item again,
+/// the runner starts the second lease, and that attempt goes all the way:
+/// the work item ends at `done`, on a candidate made from the second
+/// lease's result.
+#[tokio::test]
+async fn looms_weave_second_lease_is_worked_on_and_brings_the_work_item_to_done() -> TestResult {
+    let scratch = Scratch::new("second")?;
+    let (repository, base) = seeded_repository(&scratch.0)?;
+    let tried = scratch.0.join("tried");
+    let agent = format!(
+        "if [ -e {tried} ]; then mkdir -p src && cat >src/answer.txt; else touch {tried}; exit 1; fi",
+        tried = tried.display()
+    );
+    let lease = Duration::from_secs(2);
+    let looms = start(lease, work_command(&scratch.0, &agent)).await?;
+    let client = reqwest::Client::new();
+
+    post(
+        &client,
+        looms.dev.base_url(),
+        &work_item("wi-second", &repository, &base),
+    )
+    .await?;
+    let failed = wait_for(&client, looms.runner.base_url(), "work-failed", |answers| {
+        in_state(answers, "failed")
+    })
+    .await?;
+    let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("the agent command failed"), "{reason}");
+
+    wait_for(&client, looms.dev.base_url(), "work-item", |items| {
+        in_state(items, "done")
+    })
+    .await?;
+
+    let leases = poll(&client, looms.dev.base_url(), "lease").await?;
+    assert_eq!(leases.len(), 2, "{leases:?}");
+    assert_ne!(leases[0].id, leases[1].id);
+    let held = poll(&client, looms.runner.base_url(), "lease").await?;
+    let held: Vec<&str> = held.iter().map(|lease| lease.id.as_str()).collect();
+    assert_eq!(held, [leases[0].id.as_str(), leases[1].id.as_str()]);
+    // One result, and it is the second lease's.
+    let results = poll(&client, looms.runner.base_url(), "work-result").await?;
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert_eq!(
+        results[0].depends_on.last().map(String::as_str),
+        Some(leases[1].id.as_str())
+    );
+    let candidates = poll(&client, looms.dev.base_url(), "candidate").await?;
+    assert_eq!(candidates.len(), 1, "{candidates:?}");
+    let head = candidates[0].record["head"].as_str().unwrap_or_default();
+    assert_eq!(
+        git(&repository, &["rev-parse", "refs/heads/work/wi-second"])?,
+        head
+    );
     Ok(())
 }
 

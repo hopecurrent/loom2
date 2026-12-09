@@ -32,8 +32,9 @@
 //! (decision 0010).
 //!
 //! A lease that is `abandoned`, and an answer that is `failed` or
-//! `unfinished`, produce nothing. The dev loom hears nothing and its lease
-//! runs out.
+//! `unfinished`, produce nothing. The dev loom hears nothing, its lease
+//! runs out, and it leases the work again: a new lease, which arrives here
+//! as a new record and is worked on like the first.
 
 use std::time::Duration;
 

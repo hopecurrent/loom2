@@ -138,7 +138,11 @@ async fn ci_loom_admits_candidate_when_all_checks_are_green() -> TestResult {
 
     assert_eq!(admissions.len(), 1);
     let admission = &admissions[0];
-    assert_eq!(admission.id, "cand-admit::admission");
+    assert!(
+        admission.id.starts_with("cand-admit::admission::"),
+        "{}",
+        admission.id
+    );
     assert_eq!(admission.envelope_type, ADMISSION);
     assert_eq!(admission.produced_by, loom.manifest().id);
     assert_eq!(admission.depends_on, ["cand-admit"]);
@@ -217,7 +221,7 @@ async fn looms_http_submit_steps_the_candidate_before_it_answers() -> TestResult
 /// dev loom's candidate. Nothing hands the ci loom a candidate.
 ///
 /// **`LOOM-entry`.** The work is stood in for by what a runner would send
-/// back: a `work-result` that names the work item's lease, which the dev
+/// back: a `work-result` that names the work item, which the dev
 /// loom holds in `returned` as a record of its own.
 #[tokio::test]
 async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds() -> TestResult {
@@ -241,7 +245,7 @@ async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds
         }),
     );
     result.produced_by = "runner::e2e".to_string();
-    result.depends_on = vec!["wi-polled::lease".to_string()];
+    result.depends_on = vec!["wi-polled".to_string()];
 
     post(
         &client,
@@ -253,8 +257,23 @@ async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds
     let admissions = await_outcome(&client, loom.base_url(), ADMISSION).await?;
 
     assert_eq!(admissions.len(), 1);
-    assert_eq!(admissions[0].id, "wi-polled::result::candidate::admission");
-    assert_eq!(admissions[0].depends_on, ["wi-polled::result::candidate"]);
+    let candidates = poll(&client, dev.base_url(), CANDIDATE).await?;
+    assert_eq!(candidates.len(), 1);
+    assert!(
+        candidates[0]
+            .id
+            .starts_with("wi-polled::result::candidate::"),
+        "{}",
+        candidates[0].id
+    );
+    assert!(
+        admissions[0]
+            .id
+            .starts_with(&format!("{}::admission::", candidates[0].id)),
+        "{}",
+        admissions[0].id
+    );
+    assert_eq!(admissions[0].depends_on, [candidates[0].id.as_str()]);
     assert_eq!(admissions[0].produced_by, loom.manifest().id);
     assert_eq!(admissions[0].record.state, "admitted");
     // The polled candidate is held by the ci loom, and served as it stands.
