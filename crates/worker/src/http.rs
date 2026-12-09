@@ -1,7 +1,7 @@
 //! A request read, and a response to send, with no Worker type in either.
 //!
 //! [`route`] reads what a request asks of a loom: its manifest, a record
-//! posted, a poll, or a notification. What the loom answers is the engine's to decide
+//! posted, a poll, the records it holds, or a notification. What the loom answers is the engine's to decide
 //! ([`loom_engine::serve`]); what is decided here is only what the native
 //! host leaves to its HTTP library, so that the same request gets the same
 //! status from both: a path the loom does not serve is 404, a method a path
@@ -13,7 +13,7 @@
 
 use loom_core::Envelope;
 use loom_engine::Reply;
-use loom_engine::serve::{MANIFEST_PATH, NOTIFY_PATH, RECORDS_PATH};
+use loom_engine::serve::{HELD_PATH, MANIFEST_PATH, NOTIFY_PATH, RECORDS_PATH};
 
 /// A request, as much of it as a loom reads.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -119,6 +119,8 @@ pub enum Route {
         /// The time the records asked for were produced after.
         since: u64,
     },
+    /// `GET /held/{type}`, with the record type asked for.
+    Held(String),
     /// `POST /notify`, with the body sent, whatever it is.
     Notify(Vec<u8>),
 }
@@ -155,11 +157,14 @@ pub fn route(request: &Request) -> Result<Route, Response> {
             Err(Response::empty(405, Some("POST")))
         };
     }
-    let record_type = path
-        .strip_prefix(RECORDS_PATH)
-        .and_then(|rest| rest.strip_prefix('/'))
-        .filter(|segment| !segment.is_empty() && !segment.contains('/'));
-    match record_type {
+    if let Some(segment) = typed(path, HELD_PATH) {
+        return if reading {
+            Ok(Route::Held(decoded(segment)))
+        } else {
+            Err(Response::empty(405, Some("GET,HEAD")))
+        };
+    }
+    match typed(path, RECORDS_PATH) {
         Some(_) if !reading => Err(Response::empty(405, Some("GET,HEAD"))),
         Some(segment) => Ok(Route::Poll {
             record_type: decoded(segment),
@@ -167,6 +172,14 @@ pub fn route(request: &Request) -> Result<Route, Response> {
         }),
         None => Err(Response::empty(404, None)),
     }
+}
+
+/// The record type segment of `path` under `prefix`, as sent: one segment,
+/// not empty.
+fn typed<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    path.strip_prefix(prefix)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .filter(|segment| !segment.is_empty() && !segment.contains('/'))
 }
 
 /// The envelope a `POST /records` carries.

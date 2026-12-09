@@ -54,10 +54,11 @@
 //! is needed. Nothing checks that a sender is who it says it is:
 //! authenticating senders is not done here.
 //!
-//! A record a loom holds is served under the type it arrived as, as it
-//! stands now, with the state the last step left it in and, as `entered_at`,
-//! when it entered that state; what the loom produced is served under the
-//! type produced. An envelope whose type is one of the loom's effects is an
+//! What the loom produced is served at `GET /records/{type}?since=` under
+//! the type produced, and that is what a downstream polls. A record a loom
+//! holds is served at `GET /held/{type}` under the type it arrived as, as
+//! it stands now, with the state the last step left it in and, as
+//! `entered_at`, when it entered that state. An envelope whose type is one of the loom's effects is an
 //! instruction to its host, not a record for a loom downstream: it is kept
 //! in the store, where an answer to it finds its record, and is not served.
 //!
@@ -376,6 +377,13 @@ where
     fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError> {
         let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
         serve::polled(&engine, record_type, since).map_err(|error| StoreError::Unreadable {
+            cause: error.to_string(),
+        })
+    }
+
+    fn held(&self, record_type: &str) -> Result<Vec<Envelope>, StoreError> {
+        let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        serve::held(&engine, record_type).map_err(|error| StoreError::Unreadable {
             cause: error.to_string(),
         })
     }

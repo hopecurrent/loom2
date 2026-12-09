@@ -35,10 +35,15 @@ pub(crate) fn unix_ms() -> u64 {
         })
 }
 
-pub use loom_engine::serve::{MANIFEST_PATH, NOTIFIED, NOTIFY_PATH, RECORDS_PATH, SubmitError};
+pub use loom_engine::serve::{
+    HELD_PATH, MANIFEST_PATH, NOTIFIED, NOTIFY_PATH, RECORDS_PATH, SubmitError,
+};
 
 /// The path pattern for polling one record type.
 pub const RECORDS_BY_TYPE_PATH: &str = "/records/{type}";
+
+/// The path pattern for the records of one type a loom holds.
+pub const HELD_BY_TYPE_PATH: &str = "/held/{type}";
 
 /// The records this process holds, in production order.
 ///
@@ -130,6 +135,13 @@ pub trait Records: Send + Sync {
     /// can tell "nothing new" from "could not look".
     fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError>;
 
+    /// The records of `record_type` the loom holds, each as it stands now.
+    /// A store of envelopes alone holds no record in a state, and that is
+    /// what a plain [`Store`] answers.
+    fn held(&self, _record_type: &str) -> Result<Vec<Envelope>, StoreError> {
+        Ok(Vec::new())
+    }
+
     /// Ingest one envelope, walking `table` first.
     ///
     /// The table is the loom's gate, passed on every submit so no
@@ -214,6 +226,7 @@ where
         .route(MANIFEST_PATH, get(serve_manifest))
         .route(RECORDS_PATH, post(submit))
         .route(RECORDS_BY_TYPE_PATH, get(poll))
+        .route(HELD_BY_TYPE_PATH, get(held))
         .route(NOTIFY_PATH, post(notified))
         .with_state(state)
 }
@@ -248,6 +261,12 @@ async fn poll(
     Query(query): Query<PollQuery>,
 ) -> Response {
     sent(Reply::polled(state.records.poll(&record_type, query.since)))
+}
+
+/// `GET /held/:type` — return the records of `record_type` this loom holds,
+/// each with its state and the time it entered that state.
+async fn held(State(state): State<AppState>, Path(record_type): Path<String>) -> Response {
+    sent(Reply::polled(state.records.held(&record_type)))
 }
 
 /// `POST /notify` — an upstream says it has something new. The answer is the
@@ -559,6 +578,25 @@ mod tests {
 
         assert_eq!(response.status().as_u16(), 200);
 
+        let envelopes: Vec<Envelope> = serde_json::from_str(&response.text().await?)?;
+        assert!(envelopes.is_empty());
+        Ok(())
+    }
+
+    /// A store of envelopes alone holds no record in a state: what it
+    /// serves at `/records` it does not hold.
+    #[tokio::test]
+    async fn loom_http_plain_store_holds_nothing() -> TestResult {
+        let records = store();
+        push(&records, sample_envelope("known", "candidate", 100))?;
+
+        let server = start(sample_manifest(), records).await?;
+        let response = reqwest::Client::new()
+            .get(format!("{}{HELD_PATH}/candidate", server.base))
+            .send()
+            .await?;
+
+        assert_eq!(response.status().as_u16(), 200);
         let envelopes: Vec<Envelope> = serde_json::from_str(&response.text().await?)?;
         assert!(envelopes.is_empty());
         Ok(())

@@ -49,6 +49,19 @@ fn looms_http_poll_reads_an_escaped_type() {
     assert_eq!(poll("/records/%ff"), polled("%ff", 0));
 }
 
+/// What a loom holds is read by type, escaped as a poll is, and with no
+/// `since`: a query string is not read.
+#[test]
+fn looms_http_held_reads_the_type() {
+    let held = |record_type: &str| Ok(Route::Held(record_type.to_string()));
+    assert_eq!(poll("/held/lease"), held("lease"));
+    assert_eq!(poll("/held/lease?since=42"), held("lease"));
+    assert_eq!(poll("/held/work%2Ditem"), held("work-item"));
+    assert_eq!(status(poll("/held")), Some(404));
+    assert_eq!(status(poll("/held/")), Some(404));
+    assert_eq!(status(poll("/held/lease/w1")), Some(404));
+}
+
 #[test]
 fn looms_http_manifest_and_poll_answer_head_as_get() {
     let head = |path: &str| {
@@ -102,6 +115,7 @@ fn looms_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
     );
     assert_eq!(allowed("GET", "/records"), refused("POST"));
     assert_eq!(allowed("PUT", "/records/lease"), refused("GET,HEAD"));
+    assert_eq!(allowed("POST", "/held/lease"), refused("GET,HEAD"));
     assert_eq!(
         allowed("PUT", "/nowhere"),
         Some((404, None, None, String::new()))
