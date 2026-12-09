@@ -15,9 +15,9 @@ submodule: the org's spec, which says how every repository here is built.
 
 ## The parts
 
-- `crates/core` — types, `walk()`, guards. No IO, no clock.
-- `crates/engine` — a loom built from a definition, and `step`. No IO, no clock.
-- `crates/server` — the host: the axum surface, upstream polling, wiring, the domain tables.
+- `crates/core` — types, `way_out()` (the table's reader), guards, expressions. No IO, no clock.
+- `crates/engine` — a loom built from a definition, and `step`; what both hosts are told (the host document, `Leaf`, `Leaves`). No IO, no clock.
+- `crates/server` — the host: the axum surface, upstream polling, the journal, the commands that carry out effects, the built-in looms' definitions.
 - `crates/worker` — the host on Cloudflare: one Durable Object, its SQLite the store, its alarm the timer.
 
 ## Build and check
@@ -41,11 +41,11 @@ submodule: the org's spec, which says how every repository here is built.
   table. `main.rs` was at 95% of lines on 2026-12-09. A line that cannot be
   covered says why, in a comment beside it.
 - **A test cites the requirement id it checks**, in its name or its doc comment
-  — `LOOM-walk`, `LOOM-construct`, whatever the spec says. An id no test names is
+  — `LOOM-ladder`, `LOOM-construct`, whatever the spec says. An id no test names is
   a claim nothing holds.
 - **A test lives by what it needs.** Behaviour goes in `crates/<crate>/tests/`,
   where each file is its own crate using the public API; a test that must reach a
-  private item goes inline with its body in a sibling file (`walk/tests.rs`). A
+  private item goes inline with its body in a sibling file (`journal/tests.rs`). A
   source file is the code, not the code plus its tests.
 - **One commit, one kind.** A rename is not a behaviour change; a behaviour
   change is not a rename. Each gets its own commit and its own check.
