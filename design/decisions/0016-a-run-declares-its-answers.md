@@ -35,10 +35,12 @@ Date: 2026-12-08. Decided by the owner.
    the three applies to it.
 5. **There is one way to write it.** `.effects([...])` with an answer's name
    made up from the effect's goes.
-6. **An answer is a record like any other** (decision 0014): held under its
-   own identity, and the input to the record that ran the effect. The host
-   document may bind an answer to an entry state, when the answer has a way
-   of its own to go; an answer with no binding is kept and goes nowhere.
+6. **An answer is the input to the record that ran the effect.** Where the
+   host document binds the answer to an entry state, it is also held as a
+   record there and goes its own way (decision 0014). Where nothing binds
+   it, it is the input and is not kept: nothing is stored for it. The engine
+   has no state of its own to put it in, and knows no state by name.
+   (Reworded 2026-12-08 by the owner: "don't keep it".)
 
 ## Why
 
