@@ -125,19 +125,35 @@ where
 /// The `producedBy` of what a leaf answered.
 pub const LEAF_SENDER: &str = "host";
 
+/// The key of the record a command prints that names which of its answers
+/// it gives. It is read and taken out: the record kept is the rest.
+pub const ANSWER_KEY: &str = "answer";
+
+/// How every name for a broken command ends: `<effect>-failed` is the
+/// host's to make, and no command's answer may be called so.
+pub const FAILED_SUFFIX: &str = "-failed";
+
 /// What a leaf answered for the effect envelope `effect`, as the arrival a
-/// host hands to `step` (`LOOM-effects`): `<effect>-done` carrying the
-/// record the leaf answered with, or `<effect>-failed` carrying the reason
-/// as `failure_reason`.
+/// host hands to `step` (`LOOM-effects`): the answer the command named,
+/// carrying the rest of the record it printed; or `<effect>-failed`
+/// carrying the reason as `failure_reason`.
 ///
 /// | field | value |
 /// |---|---|
 /// | `id` | `<effect envelope id>::result` |
-/// | `type` | `<effect>-done`, or `<effect>-failed` |
+/// | `type` | the answer named, `<effect>-done` when none is; or `<effect>-failed` |
 /// | `producedBy` | [`LEAF_SENDER`] |
 /// | `producedAt` | the effect envelope's `producedAt` |
 /// | `dependsOn` | the effect envelope's ID |
-/// | `record` | done: the record answered. failed: `{"failure_reason": …}` |
+/// | `record` | the record answered, less [`ANSWER_KEY`]. failed: `{"failure_reason": …}` |
+///
+/// **Which answer.** A command says which of its answers it gives with a
+/// top-level `"answer": "<name>"` in the one object it prints; the arrival
+/// has that type, and the key is not kept on the record. A command that
+/// names none gives `<effect>-done`, as every command did before answers
+/// had names. A command cannot give the failure: an `answer` that is not a
+/// name, or a name ending in [`FAILED_SUFFIX`], is itself a failure, and
+/// its reason says so. `<effect>-failed` is made by the host only.
 ///
 /// Every field of its identity is the effect envelope's, so whatever kind
 /// of leaf answered, and however many times, the same effect envelope gives
@@ -145,19 +161,61 @@ pub const LEAF_SENDER: &str = "host";
 /// after changes nothing (`LOOM-arrival`).
 #[must_use]
 pub fn leaf_answer(effect: &Envelope, outcome: Result<Value, String>) -> Envelope {
-    let (outcome, record) = match outcome {
-        Ok(record) => ("done", record),
-        Err(reason) => ("failed", json!({ "failure_reason": reason })),
+    let effect_name = &effect.envelope_type;
+    let (answer, record) = match outcome.and_then(|record| answer_of(effect_name, record)) {
+        Ok(answered) => answered,
+        Err(reason) => (
+            format!("{effect_name}{FAILED_SUFFIX}"),
+            json!({ "failure_reason": reason }),
+        ),
     };
     Envelope {
         id: format!("{}::result", effect.id),
-        envelope_type: format!("{}-{outcome}", effect.envelope_type),
+        envelope_type: answer,
         schema_version: effect.schema_version,
         produced_by: LEAF_SENDER.to_string(),
         produced_at: effect.produced_at,
         depends_on: vec![effect.id.clone()],
         record,
     }
+}
+
+/// Which answer the command that carried out `effect` gave, and the record
+/// it gave with it: the record it printed, its [`ANSWER_KEY`] taken out.
+///
+/// # Errors
+///
+/// Why the answer is not one a command may give: its `answer` is not a
+/// name, or is the failure's.
+fn answer_of(effect: &str, mut record: Value) -> Result<(String, Value), String> {
+    let named = record
+        .as_object_mut()
+        .and_then(|fields| fields.remove(ANSWER_KEY));
+    let answer = match named {
+        None => format!("{effect}-done"),
+        Some(Value::String(name)) if name.trim().is_empty() => {
+            return Err(format!(
+                "the command named its answer {name:?}, which is no name"
+            ));
+        }
+        Some(Value::String(name)) if name.ends_with(FAILED_SUFFIX) => {
+            return Err(format!(
+                "the command named its answer {name:?}: a name ending in {FAILED_SUFFIX:?} is the host's, for a command that broke, and no command gives it"
+            ));
+        }
+        Some(Value::String(name)) => name,
+        Some(other) => {
+            return Err(format!(
+                "the command named its answer with {other}, which is not a name"
+            ));
+        }
+    };
+    // The answers a definition declares for a run are not known to the
+    // host yet (decision 0016, point 1). When they are, this is the one
+    // place they are read: an answer the run does not declare is a failure
+    // with that reason, and a run with one answer gives it when the command
+    // names none.
+    Ok((answer, record))
 }
 
 /// How much of the end of a failed command's stderr is kept as the reason,

@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use loom_core::Envelope;
-use loom_engine::MemoryStore;
+use loom_engine::{KEPT, MemoryStore};
 use loom_server::command::{Leaf, Leaves};
 use loom_server::construct::{Binding, Loom, LoomParts};
 use loom_server::define::{Definition, arrived, failed, minutes};
@@ -31,25 +31,31 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// A question is asked at once, by the effect `ask`, and waits, listening.
 /// What the host's command answers is a record of its own, held where the
 /// leaf places it: `heard` when the command was done, `unheard` when it
-/// failed. It
-/// names the question, which is `closed` by the one, producing an `answer`,
-/// and `unanswered` by the other, or by a minute with neither.
+/// failed, `declined` when it said it declines. It names the question,
+/// which is `closed` by the first, producing an `answer`, `turned-away` by
+/// the third, and `unanswered` by the second, or by a minute with none.
+/// A declined answer has a way of its own: it is `filed`.
 #[rustfmt::skip]
 fn desk() -> Definition {
     Loom::define("desk")
         .entry("new")
         .entry("heard")
         .entry("unheard")
+        .entry("declined")
         .state("new")
-            .go("asked").run("ask", ["ask-done"])
+            .go("asked").run("ask", ["ask-done", "ask-declined"])
         .state("asked")
             .when(arrived("ask-done")).go("closed")
+            .when(arrived("ask-declined")).go("turned-away")
             .when(failed("ask")).go("unanswered")
             .after(minutes(1)).go("unanswered")
         .state("heard")
         .state("unheard")
+        .state("declined")
+            .go("filed")
         .consumes("question")
         .consumes("ask-done")
+        .consumes("ask-declined")
         .consumes("ask-failed")
         .produces("answer").on_entering("closed")
 }
@@ -57,7 +63,9 @@ fn desk() -> Definition {
 /// The leaf for `ask` that runs `command`: what it answers is placed in
 /// `heard` when the command was done and `unheard` when it failed.
 fn asking(command: &str) -> Leaf {
-    Leaf::command(command).done("heard").failed("unheard")
+    Leaf::command(command)
+        .answer("ask-done", "heard")
+        .answer("ask-failed", "unheard")
 }
 
 /// The desk loom on a random localhost port, its host given `leaves`. A
@@ -326,5 +334,67 @@ async fn looms_effects_command_past_its_limit_arrives_as_a_failure() -> TestResu
     assert!(reason.contains("ran out of time"), "{reason}");
     assert!(reason.contains("150ms"), "{reason}");
     assert!(poll(&client, loom.base_url(), "answer").await?.is_empty());
+    Ok(())
+}
+
+/// **`LOOM-entry`** / **`LOOM-input`.** A leaf that binds none of its
+/// answers still has them taken. What the command printed is accepted and
+/// held under its own identity, in the state kept for an answer with no way
+/// of its own, and it is the input to the question that ran the effect,
+/// which is closed. It goes nowhere, and is served like any record held. So
+/// is a failure no binding places.
+#[tokio::test]
+async fn looms_entry_unbound_answer_is_kept_and_moves_the_question() -> TestResult {
+    let loom = serve(Leaves::none().bound("ask", Leaf::command("cat"))).await?;
+    let client = reqwest::Client::new();
+
+    post(&client, loom.base_url(), &question("q-6", 1_000)).await?;
+    wait_for_state(&client, loom.base_url(), "closed").await?;
+
+    let kept = the_one(&client, loom.base_url(), "ask-done").await?;
+    assert_eq!(kept.record["state"], KEPT);
+    assert!(kept.id.starts_with("q-6::ask::"), "{}", kept.id);
+    assert_eq!(poll(&client, loom.base_url(), "answer").await?.len(), 1);
+
+    let failing = Leaf::command("exit 1");
+    let loom = serve(Leaves::none().bound("ask", failing)).await?;
+    post(&client, loom.base_url(), &question("q-7", 1_000)).await?;
+    wait_for_state(&client, loom.base_url(), "unanswered").await?;
+    let kept = the_one(&client, loom.base_url(), "ask-failed").await?;
+    assert_eq!(kept.record["state"], KEPT);
+    Ok(())
+}
+
+/// **`LOOM-effects`** / **`LOOM-entry`.** A command names the answer it
+/// gives, and the answer arrives with that type: the question it names
+/// takes the way out that listens for it, and the answer, bound to an entry
+/// state of its own, walks its own way there. One that names the failure
+/// has failed by the host's word.
+#[tokio::test]
+async fn looms_effects_named_answer_walks_its_own_way() -> TestResult {
+    let declines = r#"cat >/dev/null; echo '{"answer": "ask-declined", "why": "closed"}'"#;
+    let leaf = asking(declines).answer("ask-declined", "declined");
+    let loom = serve(Leaves::none().bound("ask", leaf)).await?;
+    let client = reqwest::Client::new();
+
+    post(&client, loom.base_url(), &question("q-8", 1_000)).await?;
+    wait_for_state(&client, loom.base_url(), "turned-away").await?;
+
+    let declined = the_one(&client, loom.base_url(), "ask-declined").await?;
+    assert_eq!(declined.record["state"], "filed");
+    assert_eq!(declined.record["why"], "closed");
+    assert_eq!(declined.record.get("answer"), None);
+    assert!(poll(&client, loom.base_url(), "ask-done").await?.is_empty());
+    assert!(poll(&client, loom.base_url(), "answer").await?.is_empty());
+
+    let forges = r#"cat >/dev/null; echo '{"answer": "ask-failed", "why": "forged"}'"#;
+    let loom = serve(Leaves::none().bound("ask", asking(forges))).await?;
+    post(&client, loom.base_url(), &question("q-9", 1_000)).await?;
+    wait_for_state(&client, loom.base_url(), "unanswered").await?;
+    let failed = the_one(&client, loom.base_url(), "ask-failed").await?;
+    assert_eq!(failed.record["state"], "unheard");
+    assert_eq!(failed.record.get("why"), None);
+    let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("is the host's"), "{reason}");
     Ok(())
 }

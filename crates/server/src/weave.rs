@@ -40,8 +40,9 @@
 //! posted, or polled from the upstream at an address, or answered by the
 //! leaf of an effect. It is told an entry state for each of those and each
 //! record type ([`Binding`]), and tells the engine the source of every
-//! arrival. A record from a source and of a type it was told nothing for is
-//! refused, with the reason. An upstream is polled for the types bound for
+//! arrival. A posted or polled record of a type it was told nothing for is
+//! refused, with the reason; a leaf's answer it was told nothing for is
+//! kept, and goes nowhere ([`loom_engine::KEPT`]). An upstream is polled for the types bound for
 //! it and no other. Nothing checks that a sender is who it says it is:
 //! authenticating senders is not done here.
 //!

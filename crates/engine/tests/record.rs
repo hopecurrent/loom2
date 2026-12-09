@@ -12,7 +12,7 @@ use loom_core::{Envelope, Stateful, Transition};
 use loom_engine::construct::{Binding, Loom, LoomParts, Source, Timeout};
 use loom_engine::define::{Definition, arrived};
 use loom_engine::failure::FailureKind;
-use loom_engine::{Arrival, Defined, Held, Payloads, place, step_record};
+use loom_engine::{Arrival, Defined, Held, KEPT, Payloads, place, step_record};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -360,7 +360,8 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
 
 /// **`LOOM-entry`.** The entry state is the one bound for the source and
 /// the record type, whatever order the bindings are written in. There is no
-/// default: a source and type bound to nothing has no entry state. An
+/// default: a posted or polled source and type bound to nothing has no
+/// entry state, and a leaf's answer bound to nothing is [`KEPT`]. An
 /// upstream is the same one with or without a trailing slash.
 #[test]
 fn looms_entry_state_is_the_one_bound_for_the_source_and_type_and_there_is_no_default() {
@@ -388,10 +389,11 @@ fn looms_entry_state_is_the_one_bound_for_the_source_and_type_and_there_is_no_de
 
     assert_eq!(loom.entry_state(&runner, "admission"), None);
     assert_eq!(loom.entry_state(&Source::Posted, "admission"), None);
-    assert_eq!(loom.entry_state(&leaf, "work-failed"), None);
+    // A leaf's answer bound to nothing is kept, and goes nowhere.
+    assert_eq!(loom.entry_state(&leaf, "work-failed"), Some(KEPT));
     assert_eq!(
         loom.entry_state(&Source::Leaf("tell".to_string()), "work-done"),
-        None
+        Some(KEPT)
     );
     assert_eq!(
         Defined::new(&table).entry_state(&Source::Posted, "work-item"),
@@ -419,7 +421,7 @@ fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
         "returned"
     );
     assert!(placed_in(Arrival::polled(from("depot"), "http://other.test")).is_err());
-    assert!(placed_in(Arrival::answered(from("depot"), "weigh")).is_err());
+    assert_eq!(placed_in(Arrival::answered(from("depot"), "weigh"))?, KEPT);
     Ok(())
 }
 

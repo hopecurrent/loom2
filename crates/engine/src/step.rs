@@ -120,9 +120,12 @@ where
     /// the loom's records; answer what was produced and when to wake next.
     ///
     /// Each arrival is answered, in order. One of a type the loom does not
-    /// consume is [`Answer::Refused`] with the gate's error; so is one from
-    /// a source the host binds, for that type, to no entry state: there is
-    /// no default, and the reason names the source and the type. One whose
+    /// consume is [`Answer::Refused`] with the gate's error; so is one
+    /// posted or polled from a source the host binds, for that type, to no
+    /// entry state: there is no default, and the reason names the source and
+    /// the type. A leaf's answer the host binds to no entry state is kept in
+    /// [`KEPT`](crate::record::KEPT), where it never moves, and is still the
+    /// input to the record it names (decision 0016, point 6). One whose
     /// record cannot be read is [`Answer::Unreadable`]. None costs the step
     /// the arrivals beside it (`LOOM-weave-reverify`).
     ///

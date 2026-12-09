@@ -111,8 +111,7 @@ runner's:
     "work": {
       "command": "scripts/work",
       "limit": "10m",
-      "done": "reported",
-      "failed": "failed"
+      "answers": { "work-done": "reported", "work-failed": "failed" }
     }
   }
 }
@@ -144,11 +143,17 @@ poll, each record type to ask it for and that type's entry state: this
 runner asks the dev loom for `lease` records and places them in `queued`.
 `posted` does the same for what is sent with `POST /records`; the dev
 loom's document says `"posted": { "work-item": "queued" }`. A leaf is a
-source too: `done` and `failed` are the entry states of what its command
-answers. There is no default. A record from a source and of a type the
-document binds to nothing is refused, with the reason, and a binding to a
-state the definition does not name as an entry state stops the host
-starting. So the same definition runs anywhere: move a loom and only the
+source too: its command answers with a record, `<effect>-done` unless it
+names another answer with a top-level `"answer": "<name>"` in what it
+prints, and `<effect>-failed` when it broke, which only the host makes.
+The leaf's `answers` bind an answer to an entry state where the answer has
+a way of its own to go; the runner checks a `work-done` in `reported`. An
+answer bound to nothing is still taken: it is held, in the state
+`loom:kept`, where it never moves, and is the input to the record that ran
+the effect. Posted and polled records have no default: one from a source
+and of a type the document binds to nothing is refused, with the reason.
+A binding to a state the definition does not name as an entry state stops
+the host starting. So the same definition runs anywhere: move a loom and only the
 addresses in the host documents change.
 
 Some flags say one of these things too (`--loom`, `--port`, `--data`,

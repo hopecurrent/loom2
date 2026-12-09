@@ -14,6 +14,7 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::Envelope;
+use loom_engine::KEPT;
 use loom_engine::construct::Binding;
 use loom_server::host::HostDocument;
 use loom_worker::host::{Config, Host};
@@ -50,8 +51,7 @@ fn work() -> Value {
         "work": {
             "command": "scripts/work",
             "limit": "10m",
-            "done": "reported",
-            "failed": "failed"
+            "answers": { "work-done": "reported", "work-failed": "failed" }
         }
     })
 }
@@ -197,7 +197,7 @@ async fn looms_effects_effect_with_a_leaf_is_a_command_to_start() -> TestResult 
 /// status 0 printed is the `work-done` arrival, built as the native leaf
 /// builds its own: held under `<effect envelope id>::result`, from the
 /// host, about the effect envelope, carrying the record printed. The
-/// leaf's `done` places it in `reported`, where it passes the runner's gate
+/// leaf's `answers` place it in `reported`, where it passes the runner's gate
 /// and the `work-result` is produced; the lease it names is `answered`.
 /// The host has news for its downstream.
 #[test]
@@ -241,7 +241,7 @@ fn looms_effects_what_the_command_printed_arrives_as_the_leafs_done_answer() -> 
 /// **`LOOM-effects`.** A command is read as the native host reads one. One
 /// that ended with a status other than 0 has failed, and the end of its
 /// stderr is the reason: that is the `work-failed` arrival, placed where
-/// the leaf's `failed` says. So has one that printed something other than
+/// the leaf's `answers` say. So has one that printed something other than
 /// one JSON object. One that printed a record whose red tests are not all
 /// green is still `work-done`: the runner's own gate, not the host, says it
 /// is `unfinished`. None produces a `work-result`.
@@ -417,9 +417,8 @@ async fn looms_effects_command_that_cannot_be_started_has_failed() -> TestResult
 
 /// **`LOOM-host`.** What is not a leaf's answer is refused with the reason
 /// and holds nothing: a body that is not one, a key it does not know, an
-/// effect the host has no leaf for. An answer the leaf binds to no entry
-/// state is refused by the loom (`LOOM-entry`). A store that cannot keep
-/// the answer is the one failure worth saying again: 503.
+/// effect the host has no leaf for. A store that cannot keep the answer is
+/// the one failure worth saying again: 503.
 #[test]
 fn looms_host_answer_that_cannot_be_taken_says_why() -> TestResult {
     let (mut host, sql) = runner()?;
@@ -454,15 +453,96 @@ fn looms_host_answer_that_cannot_be_taken_says_why() -> TestResult {
         204
     );
     assert_eq!(served(&mut host, "work-failed")?.len(), 1);
+    Ok(())
+}
 
-    // A leaf that says no `failed`: that answer has no entry state.
-    let unbound = json!({ "work": { "command": "scripts/work", "done": "reported" } });
+/// **`LOOM-entry`** / **`LOOM-input`.** On a Worker as on the native host,
+/// an answer the leaf binds to no entry state is accepted and kept: held
+/// under its own identity in [`KEPT`], served like any record, and the
+/// input to the lease that ran the effect, which is `answered`. It goes
+/// nowhere: a `work-done` kept so produces no `work-result`. The failure
+/// with no binding is kept the same way. A leaf that writes no limit has
+/// the default one.
+#[test]
+fn looms_entry_unbound_answer_is_kept_on_a_worker() -> TestResult {
+    let unbound = json!({ "work": { "command": "scripts/work" } });
     let mut host = runner_over(&Sqlite::new()?, &unbound)?;
-    let start = leased(&mut host, &lease("w1"), 2_000)?;
-    assert_eq!(start.limit, DEFAULT_LIMIT);
-    let (response, _) = host.answered(&says(&start, &json!("limit")), 3_000);
-    refused(&response, 422, "work-failed");
-    assert_eq!(states(&mut host, "lease")?, ["working"]);
+    let done = leased(&mut host, &lease("w1"), 2_000)?;
+    let failed = leased(&mut host, &lease("w2"), 2_000)?;
+    assert_eq!(done.limit, DEFAULT_LIMIT);
+
+    let body = says(&done, &printed(&report("w1", &["a"])));
+    assert_eq!(host.answered(&body, 3_000).0.status, 204);
+    assert_eq!(
+        host.answered(&says(&failed, &json!("limit")), 3_000)
+            .0
+            .status,
+        204
+    );
+
+    assert_eq!(states(&mut host, "work-done")?, [KEPT]);
+    assert_eq!(states(&mut host, "work-failed")?, [KEPT]);
+    assert_eq!(states(&mut host, "lease")?, ["answered", "answered"]);
+    assert!(served(&mut host, "work-result")?.is_empty());
+    Ok(())
+}
+
+/// **`LOOM-effects`.** On a Worker, a command that names its answer gives
+/// that answer, and one that names the failure has failed by the host's
+/// word: the runner's `work-done`, named, is `reported` and finishes; a
+/// forged `work-failed` is the host's, with the reason, and the record the
+/// command printed is not kept.
+#[test]
+fn looms_effects_named_answer_arrives_on_a_worker() -> TestResult {
+    let (mut host, _) = runner()?;
+    let named = leased(&mut host, &lease("w1"), 2_000)?;
+    let forged = leased(&mut host, &lease("w2"), 2_000)?;
+
+    let mut naming = report("w1", &["a"]);
+    naming["answer"] = json!("work-done");
+    assert_eq!(
+        host.answered(&says(&named, &printed(&naming)), 3_000)
+            .0
+            .status,
+        204
+    );
+    let mut forging = report("w2", &["a"]);
+    forging["answer"] = json!("work-failed");
+    assert_eq!(
+        host.answered(&says(&forged, &printed(&forging)), 3_000)
+            .0
+            .status,
+        204
+    );
+
+    let done = served(&mut host, "work-done")?;
+    assert_eq!(done.len(), 1);
+    assert_eq!(done[0]["record"]["state"], "finished");
+    assert_eq!(done[0]["record"].get("answer"), None);
+    let failed = served(&mut host, "work-failed")?;
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["id"], format!("{}::result", forged.effect.id));
+    assert_eq!(failed[0]["record"]["state"], "failed");
+    assert_eq!(failed[0]["record"].get("head"), None);
+    let reason = failed[0]["record"]["failure_reason"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(reason.contains("is the host's"), "{reason}");
+    assert_eq!(served(&mut host, "work-result")?.len(), 1);
+
+    // An answer the definition does not consume is the loom's to refuse,
+    // and the container object is told why. Nothing is held for it.
+    let stranger = leased(&mut host, &lease("w3"), 2_000)?;
+    let mut declining = report("w3", &[]);
+    declining["answer"] = json!("work-declined");
+    let (response, _) = host.answered(&says(&stranger, &printed(&declining)), 3_000);
+    assert_eq!(response.status, 422, "{}", response.body);
+    assert!(response.body.contains("work-declined"), "{}", response.body);
+    assert!(served(&mut host, "work-declined")?.is_empty());
+    assert_eq!(
+        states(&mut host, "lease")?,
+        ["answered", "answered", "working"]
+    );
     Ok(())
 }
 
@@ -520,8 +600,7 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
     let (theirs, ours) = (theirs.ok_or("no leaf")?, ours.ok_or("no leaf")?);
     assert_eq!(ours.command, theirs.command);
     assert_eq!(ours.limit, theirs.limit);
-    assert_eq!(ours.done, theirs.done);
-    assert_eq!(ours.failed, theirs.failed);
+    assert_eq!(ours.answers, theirs.answers);
     assert_eq!(config.leaves.bindings(), native.leaves.bindings());
     assert_eq!(
         config.leaves.bindings(),
@@ -539,7 +618,8 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
 
 /// **`LOOM-host`** / **`LOOM-entry`.** What is wrong with a host document
 /// is wrong on both hosts: a key the document or a leaf does not know, a
-/// leaf with no command, a length of time that is not one. A Worker's
+/// leaf's `done` or `failed`, which are gone, a leaf with no command, a
+/// length of time that is not one. A Worker's
 /// error names its `HOST` variable. A document that names no loom, or one
 /// not built in, has nothing to serve, and a leaf's answer bound to a state
 /// the definition does not name as an entry state stops the host starting.
@@ -576,11 +656,84 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     let error = Config::document(r#"{ "loom": "runner", "poll": "soon" }"#, ENDPOINT);
     assert!(error.err().unwrap_or_default().starts_with("POLL: "));
 
-    let nowhere = json!({ "work": { "command": "c", "done": "working" } });
+    for retired in ["done", "failed"] {
+        let wrong = json!({ "loom": "runner", "leaves": { "work": { "command": "c", retired: "reported" } } })
+            .to_string();
+        let error = Config::document(&wrong, ENDPOINT).err().unwrap_or_default();
+        let native = HostDocument::from_json(&wrong)
+            .err()
+            .map(|error| error.to_string());
+        let says_this =
+            format!("unknown field `{retired}`, expected one of `command`, `limit`, `answers`");
+        assert!(error.contains(&says_this), "{error}");
+        assert!(native.unwrap_or_default().contains(&says_this));
+    }
+
+    let nowhere = json!({ "work": { "command": "c", "answers": { "work-done": "working" } } });
     let error = runner_over(&Sqlite::new()?, &nowhere)
         .err()
         .unwrap_or_default();
     assert!(error.contains("working"), "{error}");
+    Ok(())
+}
+
+/// **`LOOM-host`** / **`LOOM-effects`.** One reading of a command's ending,
+/// on both hosts: the same command, run by the native host in its shell
+/// and said by a container object to the Worker's host, is the same
+/// arrival. A command that names its answer arrives with that type, one
+/// that names none as `<effect>-done`, and one that tries to give the
+/// failure, or breaks, as the host's `<effect>-failed`, with the same
+/// reason.
+#[tokio::test]
+async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
+    let effect = carrying(
+        envelope("w1::lease::work::5", "work", 1_000, &["w1::lease"]),
+        json!({ "id": "w1" }),
+    );
+    let ours: leaf::Leaf = serde_json::from_value(json!({ "command": "unused" }))?;
+    let endings = [
+        (r#"{"answer": "work-declined", "why": "busy"}"#, "", 0),
+        (r#"{"why": "done"}"#, "", 0),
+        (r#"{"answer": "work-done"}"#, "", 0),
+        (r#"{"answer": "work-failed", "why": "forged"}"#, "", 0),
+        (r#"{"answer": "dev-failed"}"#, "", 0),
+        (r#"{"answer": ["work-done"]}"#, "", 0),
+        (r#"{"answer": ""}"#, "", 0),
+        ("[1]", "", 0),
+        (r#"{"answer": "work-declined"}"#, "it broke", 3),
+    ];
+    let mut types = Vec::new();
+
+    for (stdout, stderr, status) in endings {
+        let command = format!("printf '%s' '{stdout}'; printf '%s' '{stderr}' >&2; exit {status}");
+        let native =
+            loom_server::command::carry_out(&loom_server::command::Leaf::command(command), &effect)
+                .await;
+        let ended = Ended::Ran {
+            status,
+            stdout: stdout.to_string(),
+            stderr: stderr.to_string(),
+        };
+        let worker = loom_engine::serve::leaf_answer(&effect, ours.outcome(ended));
+
+        assert_eq!(worker, native, "{stdout} {status}");
+        assert_eq!(worker.id, "w1::lease::work::5::result");
+        types.push(worker.envelope_type);
+    }
+    assert_eq!(
+        types,
+        [
+            "work-declined",
+            "work-done",
+            "work-done",
+            "work-failed",
+            "work-failed",
+            "work-failed",
+            "work-failed",
+            "work-failed",
+            "work-failed",
+        ]
+    );
     Ok(())
 }
 

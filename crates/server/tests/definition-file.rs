@@ -188,8 +188,10 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
             "announce": {
                 "command": "cat >/dev/null; echo '{\"title\": \"Middlemarch\", \"announced_to\": 12}'",
                 "limit": "20s",
-                "done": "announced",
-                "failed": "unannounced"
+                "answers": {
+                    "announce-done": "announced",
+                    "announce-failed": "unannounced"
+                }
             }
         }
     });

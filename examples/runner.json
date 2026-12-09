@@ -11,8 +11,7 @@
     "work": {
       "command": "scripts/work",
       "limit": "10m",
-      "done": "reported",
-      "failed": "failed"
+      "answers": { "work-done": "reported", "work-failed": "failed" }
     }
   }
 }

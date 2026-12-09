@@ -18,8 +18,8 @@
 //!   command that never answers does not hold it for ever: it is
 //!   `abandoned` after the loom's patience.
 //! - **What the command answered** arrives from the leaf (`LOOM-entry`),
-//!   and the host places it where the leaf says: its `done` is `reported`
-//!   and its `failed` is `failed`. A `work-done` in `reported` checks
+//!   and the host places it where the leaf's `answers` say: `work-done` in
+//!   `reported` and `work-failed` in `failed`. A `work-done` in `reported` checks
 //!   itself, on its own fields: it is `finished`, which produces the
 //!   `work-result`, only when every red test it names is reported green,
 //!   and `unfinished` otherwise. A `work-failed` in `failed` stays there:
