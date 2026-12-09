@@ -1,6 +1,7 @@
 # 0004 — What does the work is another loom
 
-Date: 2026-12-08. Decided by the owner. Settles plan item 13.4.
+Date: 2026-12-08. Decided by the owner. Settles plan item 13.4. Superseded in
+part by decision 0006.
 
 ## Decision
 
@@ -22,6 +23,8 @@ container, or a whole weave. So:
    the dev table with three rows fired by records: `finish` by `work-result`,
    `accept` by `admission`, `reject` by `rejection`. Entering `leased`
    produces a `lease`. `running` also times out to `lost`.
+   The three rows fired by records are replaced by decision 0006, point 5. The
+   code loom is `dev` (`examples/definitions/dev.json`), rewritten under 0014.
 6. **The runner is a private loom of the code loom.** It consumes `lease` and
    produces `work-result`. The first runner is the queue on the owner's
    machine. The second runs in a Cloudflare sandbox.

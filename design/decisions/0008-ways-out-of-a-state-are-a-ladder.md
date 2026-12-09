@@ -1,6 +1,7 @@
 # 0008 — The ways out of a state are a ladder
 
-Date: 2026-12-08. Decided by the owner. Supersedes point 3 of decision 0007.
+Date: 2026-12-08. Decided by the owner. Supersedes point 3 of decision 0007,
+and with it part of point 3 of decision 0006.
 
 ## Decision
 

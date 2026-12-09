@@ -1,7 +1,9 @@
 # 0013 — A host calls one thing: `step`
 
 Date: 2026-12-08. Decided by the owner. Supersedes the two calls of decision
-0012 (`deliver` and `pass`); the rest of 0012 stands.
+0012 (`deliver` and `pass`); the rest of 0012 stands. Supersedes part of
+decisions 0001, 0002, 0006, 0007 and 0009 (the loop pass, and what a step
+reads).
 
 ## Decision
 
@@ -9,7 +11,7 @@ Date: 2026-12-08. Decided by the owner. Supersedes the two calls of decision
 
    ```
    (what arrived, the time now)
-       →  (what was produced, an answer for each arrival, when to wake next)
+       →  (what was produced, an outcome for each arrival, when to wake next)
    ```
 
    "What arrived" may be empty: that is a timer. A delivery is `step` with

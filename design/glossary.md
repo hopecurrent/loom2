@@ -10,10 +10,10 @@ something the field has no word for — and then it goes in this table, first.
 
 | word | one meaning | retired |
 |---|---|---|
-| **the project** | this repository: the engine, input validation, deployment, the built-in adapters | "the engine" for the whole thing; "core" for anything but the crate |
-| **loom** | one running gate: a table, its entry states, the adapters it uses, and a manifest. `dev` and `ci` are looms | "instance", "domain", "agent", "worker" |
-| **builtin** | something the project hands a loom: the HTTP surface, the loop, the record store kinds, discovery, the error types | "plugin", "framework", "library" for the same idea |
-| **record** | the thing a loom gates, in whatever shape its table expects | "item", "task", "document" in code |
+| **the project** | this repository: the engine, input validation, deployment, the built-in definitions | "the engine" for the whole thing; "core" for anything but the crate |
+| **loom** | one running gate: a table, its entry states, the leaves it uses, and a manifest. `dev`, `ci` and `runner` are looms | "instance", "domain", "agent", "worker" |
+| **builtin** | something the project hands a loom: the HTTP surface, `step`, the record store kinds, discovery, the error types | "plugin", "framework", "library" for the same idea |
+| **record** | the thing a loom gates, in whatever shape its table expects. A loom serves the records it holds, each in its state, at `GET /held/{type}` | "item", "task", "document" in code |
 
 **record, settled 2026-12-07.** The org glossary gives "record" to a test run's
 JUnit XML file. That sense does not occur anywhere in loom2, where the word has
@@ -23,23 +23,23 @@ cost a sweep across code, seams and spec for no behaviour. The collision is
 recorded here rather than resolved, and the org table wants one line at its next
 pass.
 | **envelope** | the wire form of a record, what travels between looms | "message", "payload", "event" |
-| **table** | the transitions a loom allows, in order; first match wins | "rules", "policy", "config", "state machine" |
-| **transition** | one row: from, event, guard, to, effects. The event is the row's name; a guard that passes is what moves a record. In prose and in a diagram, an **edge** | "step", "rule" |
-| **definition** | everything that makes one loom that loom: its table, what it consumes and produces, its start state. Data, not code (decision 0003) | "config", "spec", "schema" for the same idea |
-| **entry state** | a state a record may arrive in. The definition names them; the host binds each source and record type to one (decision 0014) | "trigger", "initial event", "inbox", "default entry state" |
+| **table** | the transitions a loom allows. The ways out of one state are tried in the order written and the first open one is taken; the order of states decides nothing (decision 0008) | "rules", "policy", "config", "state machine" |
+| **transition** | one row: from, event, guard, to, and the effects it runs. The event is the row's name; a guard that passes is what moves a record. In prose and in a diagram, an **edge** | "step", "rule" |
+| **definition** | everything that makes one loom that loom: its table, what it consumes and produces, its entry states, and perhaps the commands its runs carry. Data, not code (decision 0003). A loom with no upstreams starts from its definition alone (decision 0017) | "config", "spec", "schema" for the same idea |
+| **entry state** | a state a record may arrive in. The definition names them; the host binds each source and record type to one (decision 0014). A host given no host document binds a posted record of a consumed type to the definition's entry state when it names exactly one | "trigger", "initial event", "inbox", "default entry state" |
 | **input** | the arriving record, as seen for one step by the record it names. Read, never copied (decision 0014) | "event", "signal", "message", "merge" |
 | **leaf** | where a loom touches something that is not a loom: the command that carries out an effect, named in the host document, carried by the run, or found in the `leaves` folder; the effect's record in, one result out; a leaf in the host document binds its `results` to entry states (decisions 0015, 0017) | "plugin", "adapter", "container" (as a kind of leaf), "tool" |
 | **run** | a way out's word that it has an effect carried out: the effect's name, its `results` (the record types its command may give, in order), and perhaps the command, `sh`. The way out then waits for a result or the effect's failure (decisions 0016, 0017) | "call", "invoke", "job", "task" |
 | **result** | what a leaf gives back: a record of one of the types its run declares, named by the command with `"result": "<name>"` or picked by its exit status, 0 the first; or `<effect>-failed`, which only the host makes. With an entry state bound it is held there; with none it is the input to the record that ran the effect, and is not kept (decisions 0016, 0017) | "return value", "reply", "response" |
-| **names** | a record names at most one existing record: the one it is a reply to or is about | "correlates", "parent" |
-| **guard** | the where on an edge: a pure predicate saying when the edge is open, written `when`, `unless` or `otherwise`. The ways out of one state are a ladder: the first open one is taken. \"Condition\" is the same thing in prose. Pass, or an error message. Standard term: a guard condition, a predicate | "validator", "checker"; not "predicate", which is what a guard is |
-| **effect** | a named side effect a transition declares, applied after it is allowed | "action", "hook", "callback", "side effect" |
+| **names** | a record names at most one existing record: the one it is a reply to or is about, found by its `dependsOn`. A result names the record that ran the effect (decision 0016) | "correlates", "parent" |
+| **guard** | the where on an edge: a pure predicate saying when the edge is open, written `when`, `unless` or `otherwise`. The ways out of one state are a ladder: the first open one is taken. "Condition" is the same thing in prose. Pass, or an error message. Standard term: a guard condition, a predicate | "validator", "checker"; not "predicate", which is what a guard is |
+| **effect** | a named side effect a way out runs: `step` returns it as an envelope produced, and the host has a leaf carry it out (decisions 0013, 0015) | "action", "hook", "callback", "side effect" |
 | **error** | the gate's negative reply: a message saying why it did not pass. The verb "refuse" is ordinary English for a machine declining; the *noun* is retired | "refusal", "rejection", "denial", "violation" |
 | **failure kind** | which of the four replies a failure gets: input, upstream, local, construction | "class", "category", "severity", "level" |
 | **host** | whatever keeps a loom's store, has a clock and a network, and calls `step`: a process with a timer, a Durable Object with an alarm, a test (decisions 0012, 0013) | "runtime", "server", "scheduler" |
 | **step** | the one thing a loom does: take what arrived and the time, place and move its records, and return what was produced and when to wake next (decision 0013) | "pass", "tick", "cycle", "deliver" |
 | **notification** | a host telling a downstream "I have something new", so that it polls now. It carries no record and may be lost; the verb is **notify** (notify, then pull) | |
-| **upstream** | a loom this one polls, found by its manifest | "parent", "source", "dependency" |
+| **upstream** | a loom this one polls at `GET /records/{type}?since=` for what it produced, found by its manifest | "parent", "source", "dependency" |
 | **weave** | two or more looms chained by what they produce and consume | "pipeline", "graph", "dag", "flow" |
 | **manifest** | what a loom declares about itself at `/.well-known/loom.json` | "descriptor", "metadata", "config" |
 

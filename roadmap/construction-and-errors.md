@@ -164,7 +164,7 @@ docs, plus the seam contracts in `design/seams/` and four sentences in
 `../spec/loom.md`.
 
 Different commit from item 3: one kind per commit, and this one is a rename that
-touches nearly every file, including `design/seams/server.md`, and the four
+touches nearly every file, including the server seam (since removed), and the four
 sentences in `../spec/loom.md` that use the retired noun.
 
 Done when a case-insensitive search for the retired word is empty across the
