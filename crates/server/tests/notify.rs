@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use axum::{Json, Router, routing::post};
 use loom_core::Envelope;
+use loom_engine::construct::Binding;
 use loom_server::command::Leaves;
-use loom_server::construct::Binding;
 use loom_server::domains;
 use loom_server::http::{NOTIFY_PATH, RECORDS_PATH};
 use loom_server::weave::{HostConfig, Poll, RunningLoom};

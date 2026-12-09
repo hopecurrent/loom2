@@ -410,9 +410,11 @@ for storage and communication. Both are swappable. Each step the engine
 tries each record that is due against its table and takes the one
 transition whose rule passes; nothing else has to say what to try next.
 
-That is the whole specification: the tables in `crates/server/src/domains/`
-say what each loom allows, `crates/core/src/walk.rs` enforces it,
-`crates/engine/src/step.rs` moves the records, and
-`crates/server/src/weave.rs` is the host that serves any of them and
-calls `step`. The same tables, as data, are the documents in
+That is the whole specification: each built-in loom's definition is
+`definition()` in `crates/server/src/domains/dev.rs`, `ci.rs` and
+`runner.rs`; `way_out()` in `crates/core/src/walk.rs` takes a record's
+first open way out; `crates/engine/src/step.rs` moves the records; and
+the host that serves any definition and calls `step` is
+`crates/server/src/weave.rs`, and on Cloudflare `crates/worker/src/host.rs`.
+The same definitions, as data, are the documents in
 `examples/definitions/`; a test holds the two to the letter.

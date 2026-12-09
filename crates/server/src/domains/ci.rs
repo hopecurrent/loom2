@@ -6,22 +6,19 @@
 //! not. Both ends are final: a candidate that was rejected comes back as a
 //! new record, not by a row of this table.
 //!
-//! The loom is written once, by state, in [`definition`]; [`CI_TABLE`] is
-//! that definition's table.
+//! The loom is written once, by state, in [`definition`].
 //!
 //! Nothing names a move: a way out is known by where it leaves and where it
-//! goes, `testing->admitted`. Each step tries the rows of
-//! [`CI_TABLE`] from a candidate's state, in the order written, and takes the
-//! first whose guard passes: admission is behind its gate and rejection is
-//! taken otherwise.
+//! goes, `testing->admitted`. Each step tries the ways out of
+//! [`definition`] from a candidate's state, in the order written, and takes
+//! the first whose guard passes: admission is behind its gate and rejection
+//! is taken otherwise.
 
-use std::sync::LazyLock;
-
-use loom_core::{Expr, Stateful, Transition};
+use loom_core::{Expr, Stateful};
 use serde::{Deserialize, Serialize};
 
-use crate::construct::{Loom, LoomParts};
-use crate::define::Definition;
+use loom_engine::construct::Loom;
+use loom_engine::define::Definition;
 
 /// A dev-loom candidate offered to CI for admission.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,28 +108,19 @@ pub fn definition() -> Definition {
         .produces("rejection").on_entering("rejected")
 }
 
-/// **`LOOM-walk`.** The CI loom's DFA table: the rows of [`definition`], in
-/// the order it writes them, then the catch-all row, so a move named to
-/// `walk()` that no row allows is an error.
-///
-/// A definition that could not be built would give no rows; a test builds
-/// this one.
-pub static CI_TABLE: LazyLock<Vec<Transition<Candidate>>> = LazyLock::new(|| {
-    definition()
-        .parts()
-        .map(|parts: LoomParts<Candidate>| parts.table)
-        .unwrap_or_default()
-});
-
-/// The CI transition table as a slice.
-pub fn ci_table() -> &'static [Transition<Candidate>] {
-    &CI_TABLE
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{WalkResult, WayOut, walk, way_out};
+    use loom_core::{Transition, WayOut, way_out};
+    use loom_engine::construct::LoomParts;
+
+    /// The ci loom's table.
+    fn table() -> Result<Vec<Transition<Candidate>>, String> {
+        definition()
+            .parts()
+            .map(|parts: LoomParts<Candidate>| parts.table)
+            .map_err(|errors| format!("{errors:?}"))
+    }
 
     fn testing_candidate(id: &str, merge_ok: bool, type_ok: bool, lint_ok: bool) -> Candidate {
         let mut candidate = Candidate::new(id);
@@ -141,80 +129,6 @@ mod tests {
         candidate.type_ok = type_ok;
         candidate.lint_ok = lint_ok;
         candidate
-    }
-
-    /// **`LOOM-walk`.** A queued candidate is tested into the testing state.
-    #[test]
-    fn looms_walk_test_moves_queued_to_testing() {
-        let candidate = Candidate::new("cand-1");
-
-        let result = walk(&CI_TABLE, &candidate, "queued->testing", &(), 0);
-
-        assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "testing".to_string(),
-                effects: Vec::new(),
-            }
-        );
-    }
-
-    /// **`LOOM-guard`.** Admission passes when merge, type, and lint are all
-    /// green.
-    #[test]
-    fn looms_guard_admit_passes_when_all_checks_green() {
-        let candidate = testing_candidate("cand-2", true, true, true);
-
-        let result = walk(&CI_TABLE, &candidate, "testing->admitted", &(), 0);
-
-        assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "admitted".to_string(),
-                effects: Vec::new(),
-            }
-        );
-    }
-
-    /// **`LOOM-guard`.** Admission errors when the lint check fails.
-    #[test]
-    fn looms_guard_admit_errors_when_lint_fails() {
-        let candidate = testing_candidate("cand-3", true, true, false);
-
-        let result = walk(&CI_TABLE, &candidate, "testing->admitted", &(), 0);
-
-        let reason = match result {
-            WalkResult::Error { reason } => reason,
-            allowed => format!("expected error, got {allowed:?}"),
-        };
-        assert!(reason.contains("lint"));
-    }
-
-    /// **`LOOM-walk`.** A testing candidate is rejected into the rejected
-    /// state.
-    #[test]
-    fn looms_walk_reject_moves_testing_to_rejected() {
-        let candidate = testing_candidate("cand-4", false, true, true);
-
-        let result = walk(&CI_TABLE, &candidate, "testing->rejected", &(), 0);
-
-        assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "rejected".to_string(),
-                effects: Vec::new(),
-            }
-        );
-    }
-
-    /// **`LOOM-walk`.** The catch-all row errors a move with no concrete row.
-    #[test]
-    fn looms_walk_unknown_move_is_error() {
-        let candidate = Candidate::new("cand-5");
-
-        let result = walk(&CI_TABLE, &candidate, "testing->admitted", &(), 0);
-
-        assert!(matches!(result, WalkResult::Error { .. }));
     }
 
     /// A move by the way out from `from` to `to`, which names no effect.
@@ -229,20 +143,23 @@ mod tests {
     /// **`LOOM-ladder`.** A queued candidate is tested, with nothing naming
     /// the move.
     #[test]
-    fn looms_ladder_ci_queued_is_tested() {
+    fn looms_ladder_ci_queued_is_tested() -> Result<(), String> {
+        let table = table()?;
         assert_eq!(
-            way_out(&CI_TABLE, &Candidate::new("cand-6"), None, &(), 0),
+            way_out(&table, &Candidate::new("cand-6"), None, &(), 0),
             moved("queued", "testing")
         );
+        Ok(())
     }
 
     /// **`LOOM-ladder`.** A testing candidate is admitted when every check is
     /// green, and rejected when any one is not.
     #[test]
-    fn looms_ladder_ci_testing_is_admitted_or_rejected_by_the_gate() {
+    fn looms_ladder_ci_testing_is_admitted_or_rejected_by_the_gate() -> Result<(), String> {
+        let table = table()?;
         assert_eq!(
             way_out(
-                &CI_TABLE,
+                &table,
                 &testing_candidate("cand-g", true, true, true),
                 None,
                 &(),
@@ -257,7 +174,7 @@ mod tests {
         ] {
             assert_eq!(
                 way_out(
-                    &CI_TABLE,
+                    &table,
                     &testing_candidate("cand-7", merge_ok, type_ok, lint_ok),
                     None,
                     &(),
@@ -266,21 +183,24 @@ mod tests {
                 moved("testing", "rejected")
             );
         }
+        Ok(())
     }
 
     /// **`LOOM-ladder`.** `admitted` and `rejected` have no way out: a rejected
     /// candidate is not put back in the queue by this table.
     #[test]
-    fn looms_ladder_ci_admitted_and_rejected_have_no_way_out() {
+    fn looms_ladder_ci_admitted_and_rejected_have_no_way_out() -> Result<(), String> {
+        let table = table()?;
         for state in ["admitted", "rejected"] {
             let mut candidate = testing_candidate("cand-end", true, true, true);
             candidate.state = state.to_string();
 
             assert_eq!(
-                way_out(&CI_TABLE, &candidate, None, &(), 0),
+                way_out(&table, &candidate, None, &(), 0),
                 WayOut::Stays,
                 "state {state}"
             );
         }
+        Ok(())
     }
 }

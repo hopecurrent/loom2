@@ -7,7 +7,7 @@
 //!
 //! The `record` of a produced envelope is the record that produced it, as it
 //! stands, unless the definition says what it carries
-//! ([`Carries`](crate::define::Carries)): fields of the record, fixed
+//! ([`Carries`](loom_engine::define::Carries)): fields of the record, fixed
 //! values, and times counted from when the record entered the state. That
 //! is data, in the definition, and no function here builds a payload. A
 //! `lease` says when it runs out that way.

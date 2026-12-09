@@ -10,8 +10,8 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use loom_engine::construct::Binding;
 use loom_server::command::{DEFAULT_LIMIT, Leaf};
-use loom_server::construct::Binding;
 use loom_server::domains::BUILT_IN;
 use loom_server::host::{Bound, DEFAULT_LISTEN, DEFAULT_PORT, Host, HostDocument, WrittenLeaf};
 use loom_server::weave::{DEFAULT_POLL, Poll};

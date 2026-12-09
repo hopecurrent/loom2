@@ -22,8 +22,8 @@ use loom_core::{Envelope, LoomManifest};
 use serde::de::DeserializeOwned;
 use tokio::sync::OnceCell;
 
-use crate::failure::FailureKind;
 use crate::http::{MANIFEST_PATH, RECORDS_PATH};
+use loom_engine::failure::FailureKind;
 
 /// The reason an upstream could not be polled.
 ///

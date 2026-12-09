@@ -8,14 +8,14 @@ use std::error::Error;
 
 use loom_core::{LoomManifest, Transition};
 use loom_engine::Payloads;
-use loom_server::{
+use loom_engine::{
     construct::{Binding, ConstructionError, Loom, LoomParts, Source, register_upstreams},
     define::Definition,
-    domains::{
-        ci::{self, CI_TABLE, Candidate},
-        dev::{self, DEV_TABLE, WorkItem},
-    },
     failure::FailureKind,
+};
+use loom_server::domains::{
+    ci::{self, Candidate},
+    dev::{self, WorkItem},
 };
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
@@ -30,18 +30,7 @@ fn row(from: &str, event: &str, to: &str) -> Transition<Ticket> {
         from: from.to_string(),
         event: event.to_string(),
         guard: None,
-        to: Some(to.to_string()),
-        effects: Vec::new(),
-    }
-}
-
-/// The catch-all row: it replies with an error.
-fn catch_all<R>() -> Transition<R> {
-    Transition {
-        from: "*".to_string(),
-        event: "*".to_string(),
-        guard: None,
-        to: None,
+        to: to.to_string(),
         effects: Vec::new(),
     }
 }
@@ -97,11 +86,12 @@ fn reasons<R>(parts: LoomParts<R>) -> Result<Vec<ConstructionError>, &'static st
 #[test]
 fn looms_construct_dev_table_constructs() -> TestResult {
     let table = table_of::<WorkItem>(dev::definition(dev::LEASE))?;
+    let rows = table.len();
     let Ok(loom) = Loom::new(parts(table, &[])) else {
         return Err("the dev table did not construct".into());
     };
 
-    assert_eq!(loom.table().len(), DEV_TABLE.len());
+    assert_eq!(loom.table().len(), rows);
     assert_eq!(loom.manifest().name, "test-loom");
     assert!(loom.timeouts().is_empty());
     assert!(loom.upstreams().is_empty());
@@ -115,7 +105,8 @@ fn looms_construct_dev_table_constructs() -> TestResult {
 fn looms_construct_ci_table_constructs() -> TestResult {
     let table = table_of::<Candidate>(ci::definition())?;
 
-    assert_eq!(table.len(), CI_TABLE.len());
+    // Three ways out.
+    assert_eq!(table.len(), 3);
     assert!(Loom::new(parts(table, &[])).is_ok());
     Ok(())
 }
@@ -131,7 +122,6 @@ fn looms_construct_table_faults_are_all_reported_in_row_order() -> TestResult {
         row("queued", "claim", "leased"),
         row("queued", "claim", "lost"),
         undeclared,
-        catch_all(),
     ];
 
     assert_eq!(
@@ -378,18 +368,17 @@ fn looms_construct_table_reasons_name_what_is_wrong() {
 
 /// Parts whose one-row table and manifest have nothing wrong in them.
 fn sound() -> LoomParts<Ticket> {
-    parts(vec![row("queued", "claim", "leased"), catch_all()], &[])
+    parts(vec![row("queued", "claim", "leased")], &[])
 }
 
 /// **`LOOM-construct`.** An empty `from`, `event` or `to` is refused, naming
-/// the row and the field. `to: None`, the catch-all row, is not an empty `to`.
+/// the row and the field.
 #[test]
 fn looms_construct_empty_field_is_refused() -> TestResult {
     let table = vec![
         row("", "claim", "leased"),
         row("leased", "", "running"),
         row("running", "finish", ""),
-        catch_all(),
     ];
     let parts = parts(table, &[]);
 
@@ -431,21 +420,12 @@ fn looms_construct_dead_row_is_refused() -> TestResult {
 }
 
 /// **`LOOM-construct`.** Rows that share a `from` and `event` are not dead
-/// when a guard chooses between them, or when they are catch-all rows.
+/// when a guard chooses between them.
 #[test]
-fn looms_construct_guarded_and_catch_all_rows_are_not_dead() {
+fn looms_construct_guarded_rows_are_not_dead() {
     let mut guarded = row("queued", "claim", "lost");
     guarded.guard = Some(Box::new(|_ticket, _input, _params, _now| None));
-    let table = vec![
-        row("queued", "claim", "leased"),
-        guarded,
-        row("*", "cancel", "cancelled"),
-        row("*", "cancel", "cancelled"),
-        row("leased", "*", "lost"),
-        row("leased", "*", "lost"),
-        catch_all(),
-        catch_all(),
-    ];
+    let table = vec![row("queued", "claim", "leased"), guarded];
 
     assert!(Loom::new(parts(table, &[])).is_ok());
 }
@@ -565,7 +545,7 @@ fn looms_construct_upstream_without_consumes_is_refused() -> TestResult {
 fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
     let mut effectful = row("queued", "claim", "leased");
     effectful.effects = vec!["page_owner".to_string()];
-    let mut parts = parts(vec![effectful, catch_all()], &[]);
+    let mut parts = parts(vec![effectful], &[]);
     parts.manifest.name = "Dev Loom".to_string();
     parts.upstreams = vec!["ftp://up.example".to_string()];
 

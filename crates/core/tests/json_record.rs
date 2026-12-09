@@ -41,14 +41,14 @@ fn looms_ladder_json_record_takes_its_way_out() {
             from: "proposed".to_string(),
             event: "choose".to_string(),
             guard: Some(enough.into_guard()),
-            to: Some("chosen".to_string()),
+            to: "chosen".to_string(),
             effects: Vec::new(),
         },
         Transition {
             from: "proposed".to_string(),
             event: "drop".to_string(),
             guard: None,
-            to: Some("dropped".to_string()),
+            to: "dropped".to_string(),
             effects: Vec::new(),
         },
     ];

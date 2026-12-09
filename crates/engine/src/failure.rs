@@ -1,22 +1,22 @@
-//! The kinds of failure a loom can meet — the only thing policy branches on,
-//! and the error types that reply with one.
+//! The four kinds of failure a loom can meet, and the error types that reach
+//! one.
 //!
-//! A loom does not report a failure of one kind as another. A gate's error is
-//! input; an unreachable upstream is upstream; a failed store or effect is
-//! local; a loom that cannot start is construction. A failure reaches exactly
-//! one kind, and that kind determines the reply. That reply is `Action`. No
-//! clause of the spec numbers this: it is the project's own rule.
+//! A loom does not report a failure of one kind as another. A record it
+//! cannot read ([`Unreadable`](crate::Unreadable)) and a gate's error are
+//! input; an unreachable upstream is upstream; a store that fails is local; a
+//! loom that cannot be built is construction. A failure reaches exactly one
+//! kind.
 //!
-//! Four values, closed. `#[non_exhaustive]` is deliberate: a fifth kind is a
-//! minor version bump for code outside this workspace, while every `match` in
-//! it stays exhaustive and fails to compile until it is taught the new kind.
+//! `FailureKind` is `#[non_exhaustive]` on purpose: a fifth kind is a minor
+//! version bump for code outside this workspace, while every `match` in it
+//! stays exhaustive and fails to compile until it is taught the new kind.
 
 use std::fmt;
 
-/// What went wrong, in the only dimension a policy is allowed to see.
+/// What went wrong, in one of four kinds.
 ///
-/// The kind carries no data. The message travels beside it, because the kind
-/// decides the reply and the message is for the caller and the log.
+/// The kind carries no data. The message travels beside it, for the caller
+/// and the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FailureKind {
@@ -33,44 +33,6 @@ pub enum FailureKind {
     /// process stops.
     Construction,
 }
-
-/// The reason input was refused at the loom's edge.
-///
-/// `Shape` is the loom's reply about an envelope's form; `Gate` is its reply
-/// about the record's substance. Both are `FailureKind::Input`, because the
-/// caller can fix either by sending something else.
-#[derive(Debug)]
-pub enum InputError {
-    /// The envelope is malformed.
-    Shape {
-        /// The malformed field.
-        field: String,
-    },
-    /// The loom's gate refused the record.
-    Gate {
-        /// Why the gate refused it.
-        message: String,
-    },
-}
-
-impl InputError {
-    /// The kind this failure reaches.
-    #[must_use]
-    pub fn kind(&self) -> FailureKind {
-        FailureKind::Input
-    }
-}
-
-impl fmt::Display for InputError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Shape { field } => write!(f, "invalid {field}"),
-            Self::Gate { message } => write!(f, "{message}"),
-        }
-    }
-}
-
-impl std::error::Error for InputError {}
 
 /// The reason the store could not be reached.
 ///
@@ -106,82 +68,9 @@ impl StoreError {
     }
 }
 
-/// What policy replies with. Four values, closed, and none of them a number.
-///
-/// A status code is a wire fact and stays in `http.rs`; a policy decides what
-/// happens next, not what the caller is told. `#[non_exhaustive]` for the same
-/// reason as `FailureKind`: a fifth action is a minor version bump for code
-/// outside this workspace, while every `match` in it stays exhaustive in-tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Action {
-    /// Take the pass again from the same cursor. Nothing is committed, nothing
-    /// is dropped.
-    Retry,
-    /// Stop this pass and leave the record where it was. The next pass starts
-    /// from the same point.
-    AbortPass,
-    /// Stop the process. There is nothing left to carry on with.
-    Exit,
-    /// Reply to the caller. `http.rs` chooses the status code.
-    Reply,
-}
-
-/// The question a loom asks when something fails: given this kind, what next?
-///
-/// An impl replies to one `Action` per failure. The
-/// kind is the only input policy is allowed to branch on; the message travels
-/// beside it so an override can log or park it without the reply depending on
-/// the words. `&mut self` is deliberate: an override may keep state (a count, a
-/// dead-letter buffer), and the default carries none.
-pub trait FailurePolicy {
-    /// Decide what happens after a failure of `kind`, described by `message`.
-    fn on(&mut self, kind: FailureKind, message: &str) -> Action;
-}
-
-/// The floor: the reply every failure gets before a loom overrides it.
-///
-/// A unit struct, so it carries no state and cannot disagree with itself. The
-/// match is exhaustive over `FailureKind`; a fifth kind fails to compile here
-/// until it is given a reply.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct DefaultPolicy;
-
-impl FailurePolicy for DefaultPolicy {
-    fn on(&mut self, kind: FailureKind, _message: &str) -> Action {
-        // The message is for the caller and the log; the kind decides.
-        match kind {
-            FailureKind::Input => Action::Reply,
-            FailureKind::Upstream => Action::Retry,
-            FailureKind::Local => Action::AbortPass,
-            FailureKind::Construction => Action::Exit,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A malformed envelope is input: the caller can
-    /// send something else.
-    #[test]
-    fn input_error_shape_is_input() {
-        let error = InputError::Shape {
-            field: "id".to_string(),
-        };
-        assert_eq!(error.kind(), FailureKind::Input);
-    }
-
-    /// A gate's refusal is input: the caller can send
-    /// something else.
-    #[test]
-    fn input_error_gate_is_input() {
-        let error = InputError::Gate {
-            message: "not ready".to_string(),
-        };
-        assert_eq!(error.kind(), FailureKind::Input);
-    }
 
     /// A poisoned store is local: the pass aborts and
     /// the transition is not committed.
@@ -219,44 +108,5 @@ mod tests {
         arms.sort_unstable();
         arms.dedup();
         assert_eq!(arms.len(), 4, "each kind reaches one arm: {arms:?}");
-    }
-
-    /// A failed gate is the caller's to reply to.
-    #[test]
-    fn default_policy_results_input() {
-        assert_eq!(
-            DefaultPolicy.on(FailureKind::Input, "gate rejected the record"),
-            Action::Reply
-        );
-    }
-
-    /// **`LOOM-weave-cycle`.** An unreachable upstream leaves the cursor put,
-    /// so the pass is retried.
-    #[test]
-    fn default_policy_retries_upstream() {
-        assert_eq!(
-            DefaultPolicy.on(FailureKind::Upstream, "upstream timed out"),
-            Action::Retry
-        );
-    }
-
-    /// A failed store or effect aborts the pass, and
-    /// nothing is committed.
-    #[test]
-    fn default_policy_aborts_local() {
-        assert_eq!(
-            DefaultPolicy.on(FailureKind::Local, "store is poisoned"),
-            Action::AbortPass
-        );
-    }
-
-    /// **`LOOM-construct`.** A loom that cannot be built has nothing left
-    /// to carry on with, so the process stops.
-    #[test]
-    fn default_policy_exits_on_construction() {
-        assert_eq!(
-            DefaultPolicy.on(FailureKind::Construction, "empty table"),
-            Action::Exit
-        );
     }
 }

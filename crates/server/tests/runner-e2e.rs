@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 
 use loom_core::Envelope;
 use loom_engine::MemoryStore;
+use loom_engine::construct::Binding;
 use loom_server::command::{Leaf, Leaves};
-use loom_server::construct::Binding;
 use loom_server::domains::{self, dev};
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::{self, HostConfig, Poll, RunningLoom};

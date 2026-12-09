@@ -38,17 +38,12 @@ fn expired() -> Guard<Lease> {
 }
 
 /// A row from `from`, named `event`, to `to`, with one effect.
-fn row(
-    from: &str,
-    event: &str,
-    guard: Option<Guard<Lease>>,
-    to: Option<&str>,
-) -> Transition<Lease> {
+fn row(from: &str, event: &str, guard: Option<Guard<Lease>>, to: &str) -> Transition<Lease> {
     Transition {
         from: from.to_string(),
         event: event.to_string(),
         guard,
-        to: to.map(str::to_string),
+        to: to.to_string(),
         effects: vec!["write".to_string()],
     }
 }
@@ -58,13 +53,12 @@ fn row(
 /// `torn` has two unguarded rows: both are open for every record there.
 fn table() -> Vec<Transition<Lease>> {
     vec![
-        row("queued", "claim", None, Some("leased")),
-        row("leased", "timeout", Some(expired()), Some("lost")),
-        row("leased", "start", Some(not(expired())), Some("running")),
-        row("running", "timeout", Some(expired()), Some("lost")),
-        row("torn", "start", None, Some("running")),
-        row("torn", "abandon", None, Some("lost")),
-        row("*", "*", None, None),
+        row("queued", "claim", None, "leased"),
+        row("leased", "timeout", Some(expired()), "lost"),
+        row("leased", "start", Some(not(expired())), "running"),
+        row("running", "timeout", Some(expired()), "lost"),
+        row("torn", "start", None, "running"),
+        row("torn", "abandon", None, "lost"),
     ]
 }
 
@@ -73,13 +67,12 @@ fn table() -> Vec<Transition<Lease>> {
 /// rows out of any one state keep the order they have there.
 fn states_shuffled() -> Vec<Transition<Lease>> {
     vec![
-        row("*", "*", None, None),
-        row("torn", "start", None, Some("running")),
-        row("leased", "timeout", Some(expired()), Some("lost")),
-        row("running", "timeout", Some(expired()), Some("lost")),
-        row("torn", "abandon", None, Some("lost")),
-        row("leased", "start", Some(not(expired())), Some("running")),
-        row("queued", "claim", None, Some("leased")),
+        row("torn", "start", None, "running"),
+        row("leased", "timeout", Some(expired()), "lost"),
+        row("running", "timeout", Some(expired()), "lost"),
+        row("torn", "abandon", None, "lost"),
+        row("leased", "start", Some(not(expired())), "running"),
+        row("queued", "claim", None, "leased"),
     ]
 }
 
@@ -141,8 +134,8 @@ fn looms_ladder_way_out_takes_the_first_of_two_open_rows() {
 #[test]
 fn looms_ladder_way_out_swapping_two_open_rows_of_one_state_takes_the_other() {
     let swapped = vec![
-        row("torn", "abandon", None, Some("lost")),
-        row("torn", "start", None, Some("running")),
+        row("torn", "abandon", None, "lost"),
+        row("torn", "start", None, "running"),
     ];
 
     assert_eq!(
@@ -169,39 +162,6 @@ fn looms_ladder_way_out_does_not_depend_on_the_order_of_states() {
     }
 }
 
-/// **`LOOM-ladder`.** The catch-all row is never taken: a record in a state no
-/// concrete row leaves stays, though the catch-all matches it. Nor is any
-/// other row whose `from` is `"*"`.
-#[test]
-fn looms_ladder_way_out_never_takes_the_catch_all() {
-    assert_eq!(
-        way_out(&table(), &lease("lost", 0), None, &(), u64::MAX),
-        WayOut::Stays
-    );
-
-    let any_state = vec![row("*", "sweep", None, Some("swept"))];
-    assert_eq!(
-        way_out(&any_state, &lease("lost", 0), None, &(), 0),
-        WayOut::Stays
-    );
-}
-
-/// **`LOOM-ladder`.** A row from the record's state that goes nowhere is not a
-/// transition: it does not move the record, and written first it does not
-/// stand in the way of the row that does.
-#[test]
-fn looms_ladder_way_out_passes_over_a_row_with_no_target() {
-    let table = vec![
-        row("queued", "refuse", None, None),
-        row("queued", "claim", None, Some("leased")),
-    ];
-
-    assert_eq!(
-        way_out(&table, &lease("queued", 0), None, &(), 0),
-        moved("claim", "leased")
-    );
-}
-
 /// **`LOOM-ladder`** / **`LOOM-guard`.** `way_out()` hands a guard the time the
 /// record entered its state beside the time now: a way out that waits a
 /// hundred milliseconds is shut at ninety-nine and open at a hundred, counted
@@ -214,7 +174,7 @@ fn looms_ladder_way_out_hands_the_guard_the_time_of_entry() {
             (at.in_state() < 100).then(|| "not yet".to_string())
         },
     );
-    let table = vec![row("parked", "timeout", Some(waited), Some("lost"))];
+    let table = vec![row("parked", "timeout", Some(waited), "lost")];
     let parked = lease("parked", 0);
     let entered = |now: u64| Times::at(now).entered(1_000);
 
@@ -241,7 +201,7 @@ fn looms_input_way_out_hands_the_guard_the_input() {
                 .then(|| "no reply".to_string())
         },
     );
-    let table = vec![row("waiting", "reply", Some(heard), Some("replied"))];
+    let table = vec![row("waiting", "reply", Some(heard), "replied")];
     let waiting = lease("waiting", 0);
     let arriving = |record_type: &str| Envelope {
         input: None,
