@@ -17,7 +17,6 @@ pub mod effects;
 pub mod host;
 pub mod http;
 pub mod journal;
-pub mod store;
 pub mod upstream;
 pub mod weave;
 pub mod wiring;
