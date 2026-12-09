@@ -7,12 +7,14 @@
 //! read what each step produced. The last test serves a produced envelope
 //! from a loom and polls it back over real HTTP.
 
+mod support;
+
 use std::error::Error;
 use std::time::Duration;
 
 use loom_core::{Envelope, Stateful};
+use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::{Engine, MemoryStore, Stepped};
-use loom_server::construct::{Loom, LoomParts};
 use loom_server::domains::ci::{self, Candidate};
 use loom_server::domains::dev::{self, WorkItem};
 use loom_server::effects::Lease;
@@ -328,12 +330,11 @@ async fn looms_envelope_produced_candidate_is_polled_over_http() -> TestResult {
         gate: "tests green, allowed paths only".to_string(),
         endpoint: base.clone(),
     };
-    let store = http::store();
-    store
-        .lock()
-        .map_err(|_| std::io::Error::other("record store poisoned"))?
-        .extend(produced);
-    let app = http::router(manifest, store);
+    let stand_in = support::StandIn::new();
+    for envelope in produced {
+        stand_in.hold(envelope);
+    }
+    let app = http::router(manifest, stand_in.clone());
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });

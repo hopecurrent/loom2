@@ -16,9 +16,9 @@
 use std::{error::Error, time::Duration};
 
 use loom_core::{Envelope, LoomManifest};
+use loom_engine::construct::Binding;
 use loom_server::{
     command::Leaves,
-    construct::Binding,
     domains::{self, ci::Candidate, dev::WorkItem},
     http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH},
     weave::{HostConfig, Poll, RunningLoom},

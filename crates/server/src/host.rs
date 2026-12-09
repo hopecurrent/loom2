@@ -98,9 +98,9 @@ use loom_engine::define::read_duration;
 use serde::{Deserialize, Deserializer};
 
 use crate::command::{DEFAULT_LIMIT, Leaf, Leaves, Results};
-use crate::construct::Binding;
 use crate::domains;
 use crate::weave::{DEFAULT_POLL, HostConfig, Poll, RunningLoom};
+use loom_engine::construct::Binding;
 
 /// The port a host serves on when it is told none.
 pub const DEFAULT_PORT: u16 = 3000;

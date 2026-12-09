@@ -15,9 +15,9 @@
 use std::error::Error;
 
 use loom_core::{Envelope, Stateful};
+use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::define::Definition;
 use loom_engine::{Arrival, Engine, MemoryStore, Outcome, Stepped, Store};
-use loom_server::construct::{Binding, Loom, LoomParts};
-use loom_server::define::Definition;
 use loom_server::domains::ci::{self, Candidate};
 use loom_server::domains::dev::{self, LEASE, WorkItem};
 use loom_server::domains::runner;

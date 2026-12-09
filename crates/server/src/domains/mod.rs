@@ -24,10 +24,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
-use crate::construct::{Binding, LoomParts};
-use crate::define::Definition;
 use crate::journal::Journal;
 use crate::weave::{self, HostConfig, RunningLoom};
+use loom_engine::construct::{Binding, LoomParts};
+use loom_engine::define::Definition;
 
 pub mod ci;
 pub mod dev;

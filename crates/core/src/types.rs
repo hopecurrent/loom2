@@ -124,41 +124,23 @@ impl Deref for Input<'_> {
 pub type Guard<R, P = ()> =
     Box<dyn Fn(&R, Option<Input<'_>>, &P, Times) -> Option<String> + Send + Sync>;
 
-/// One row in a DFA table. `walk()` scans the rows in array order and the
-/// first to match a named event wins; `way_out()` tries the rows from a record's
-/// state in the order they are written and takes the first that is open.
+/// One row in a DFA table: a way out of one state. `way_out()` tries the rows
+/// from a record's state in the order they are written and takes the first
+/// that is open.
 ///
 /// A row owns its names, so a table may be built as well as written: the
 /// name of an unnamed way out is computed.
 pub struct Transition<R, P = ()> {
-    /// State name this row matches, or `"*"` for catch-all.
+    /// The state this row leaves.
     pub from: String,
-    /// The row's name, or `"*"` for catch-all. A step takes a row
-    /// without being told its event; `walk()` matches on it.
+    /// The row's name. A step takes a row without being told its event.
     pub event: String,
     /// Optional guard function. `None` means always pass.
     pub guard: Option<Guard<R, P>>,
-    /// Target state. `None` means an error (catch-all row).
-    pub to: Option<String>,
+    /// The state this row goes to.
+    pub to: String,
     /// Effect names the adapter must handle after a successful transition.
     pub effects: Vec<String>,
-}
-
-/// Result of `walk()` for one (record, event) pair.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WalkResult {
-    /// Transition succeeded.
-    Allowed {
-        /// Target state.
-        new_state: String,
-        /// Effect names to apply, in declaration order.
-        effects: Vec<String>,
-    },
-    /// Transition errored.
-    Error {
-        /// Guard's error message, or a descriptive reason if no row matched.
-        reason: String,
-    },
 }
 
 /// Result of `way_out()` for one record: what a step does with it.
@@ -344,33 +326,5 @@ mod tests {
         assert_eq!(parsed.endpoint, "http://localhost:3001");
 
         Ok(())
-    }
-
-    // -----------------------------------------------------------------------
-    // WalkResult equality
-    // -----------------------------------------------------------------------
-
-    #[test]
-    fn walk_result_allowed_equality() {
-        let a = WalkResult::Allowed {
-            new_state: "leased".into(),
-            effects: vec!["stamp".into()],
-        };
-        let b = WalkResult::Allowed {
-            new_state: "leased".into(),
-            effects: vec!["stamp".into()],
-        };
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn walk_result_error_equality() {
-        let a = WalkResult::Error {
-            reason: "nope".into(),
-        };
-        let b = WalkResult::Error {
-            reason: "nope".into(),
-        };
-        assert_eq!(a, b);
     }
 }

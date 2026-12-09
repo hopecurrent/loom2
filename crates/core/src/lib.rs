@@ -1,4 +1,4 @@
-//! loom-core — the pure engine: types, walk, guard combinators and expressions.
+//! loom-core — the pure engine: types, the way out, guard combinators and expressions.
 
 mod expr;
 mod guard;
@@ -7,7 +7,5 @@ mod walk;
 
 pub use expr::{Expr, Op, failure_type};
 pub use guard::{all, any, not};
-pub use types::{
-    Envelope, Guard, Input, LoomManifest, Stateful, Times, Transition, WalkResult, WayOut,
-};
-pub use walk::{walk, way_out};
+pub use types::{Envelope, Guard, Input, LoomManifest, Stateful, Times, Transition, WayOut};
+pub use walk::way_out;

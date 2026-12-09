@@ -37,18 +37,15 @@
 //! names, and so the work item.
 //!
 //! The loom is written once, by state, in [`definition`]: each state, then
-//! each way out of it with its condition. [`DEV_TABLE`] is that definition's
-//! table.
+//! each way out of it with its condition.
 
-use std::sync::LazyLock;
 use std::time::Duration;
 
-use loom_core::{Expr, Stateful, Transition};
+use loom_core::{Expr, Stateful};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
-use crate::construct::{Loom, LoomParts};
-use crate::define::{Carries, Definition, arrived, minutes};
+use loom_engine::construct::Loom;
+use loom_engine::define::{Carries, Definition, arrived, minutes};
 
 /// How long a lease on a work item lasts, unless [`definition`] is told
 /// otherwise: thirty minutes.
@@ -246,24 +243,20 @@ pub fn definition(lease: Duration) -> Definition {
         .produces("candidate").carrying(offered).on_entering("candidate")
 }
 
-/// **`LOOM-walk`.** The dev loom's DFA table: the rows of [`definition`]
-/// with leases of [`LEASE`], in the order it writes them, then the catch-all
-/// row, so a move named to `walk()` that no row allows is an error.
-///
-/// A definition that could not be built would give no rows; a test builds
-/// this one.
-pub static DEV_TABLE: LazyLock<Vec<Transition<Value>>> = LazyLock::new(|| {
-    definition(LEASE)
-        .parts()
-        .map(|parts: LoomParts<Value>| parts.table)
-        .unwrap_or_default()
-});
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Envelope, Input, Times, WalkResult, WayOut, walk, way_out};
-    use serde_json::json;
+    use loom_core::{Envelope, Input, Times, Transition, WayOut, way_out};
+    use loom_engine::construct::LoomParts;
+    use serde_json::{Value, json};
+
+    /// The dev loom's table, with leases of [`LEASE`].
+    fn table() -> Result<Vec<Transition<Value>>, String> {
+        definition(LEASE)
+            .parts()
+            .map(|parts: LoomParts<Value>| parts.table)
+            .map_err(|errors| format!("{errors:?}"))
+    }
 
     /// A work-result in `returned`, with what its run reported.
     fn returned(red: &[&str], green: &[&str], changed: &[&str]) -> Value {
@@ -331,49 +324,34 @@ mod tests {
         }
     }
 
-    /// **`LOOM-walk`.** A queued work item is claimed into the leased state.
-    #[test]
-    fn looms_walk_claim_moves_queued_to_leased() {
-        let item = WorkItem::new("work-1", "fix", vec![], vec!["src/".to_string()]);
-        let item = serde_json::to_value(item).unwrap_or_default();
-
-        let result = walk(&DEV_TABLE, &item, "queued->leased", &(), 0);
-
-        assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "leased".to_string(),
-                effects: Vec::new(),
-            }
-        );
-    }
-
     /// **`LOOM-ladder`.** A queued work item is claimed, with nothing naming
     /// the move; a leased one waits while its lease stands, and is queued
     /// again once it has been leased for the lease length and not a
     /// millisecond before.
     #[test]
-    fn looms_ladder_dev_work_item_is_claimed_and_its_lease_runs_out() {
+    fn looms_ladder_dev_work_item_is_claimed_and_its_lease_runs_out() -> Result<(), String> {
+        let table = table()?;
         assert_eq!(
-            way_out(&DEV_TABLE, &item_in("queued"), None, &(), 0),
+            way_out(&table, &item_in("queued"), None, &(), 0),
             moved("queued", "leased")
         );
 
         let leased = item_in("leased");
         for waited in [0, 1, lease_ms() - 1] {
             assert_eq!(
-                way_out(&DEV_TABLE, &leased, None, &(), after(waited)),
+                way_out(&table, &leased, None, &(), after(waited)),
                 WayOut::Stays,
                 "after {waited}"
             );
         }
         for waited in [lease_ms(), lease_ms() + 1, u64::MAX - 1_000] {
             assert_eq!(
-                way_out(&DEV_TABLE, &leased, None, &(), after(waited)),
+                way_out(&table, &leased, None, &(), after(waited)),
                 moved("leased", "queued"),
                 "after {waited}"
             );
         }
+        Ok(())
     }
 
     /// **`LOOM-input`.** A work item that is leased, or queued between two
@@ -382,27 +360,22 @@ mod tests {
     /// and queued again on a `rejection`, and is moved by nothing else,
     /// however long it waits.
     #[test]
-    fn looms_input_dev_work_item_listens_for_its_result_and_then_for_ci() {
+    fn looms_input_dev_work_item_listens_for_its_result_and_then_for_ci() -> Result<(), String> {
+        let table = table()?;
         let result = arriving("work-result");
         let admission = arriving("admission");
         let rejection = arriving("rejection");
 
         for state in ["queued", "leased"] {
             assert_eq!(
-                way_out(
-                    &DEV_TABLE,
-                    &item_in(state),
-                    Some(Input::new(&result)),
-                    &(),
-                    0
-                ),
+                way_out(&table, &item_in(state), Some(Input::new(&result)), &(), 0),
                 moved(state, "checking"),
                 "state {state}"
             );
         }
         assert_eq!(
             way_out(
-                &DEV_TABLE,
+                &table,
                 &item_in("leased"),
                 Some(Input::new(&admission)),
                 &(),
@@ -413,20 +386,18 @@ mod tests {
 
         let replied = item_in("checking");
         assert_eq!(
-            way_out(&DEV_TABLE, &replied, Some(Input::new(&admission)), &(), 0),
+            way_out(&table, &replied, Some(Input::new(&admission)), &(), 0),
             moved("checking", "done")
         );
         assert_eq!(
-            way_out(&DEV_TABLE, &replied, Some(Input::new(&rejection)), &(), 0),
+            way_out(&table, &replied, Some(Input::new(&rejection)), &(), 0),
             moved("checking", "queued")
         );
         for input in [None, Some(Input::new(&result))] {
             let long = Times::at(u64::MAX).entered(0);
-            assert_eq!(
-                way_out(&DEV_TABLE, &replied, input, &(), long),
-                WayOut::Stays
-            );
+            assert_eq!(way_out(&table, &replied, input, &(), long), WayOut::Stays);
         }
+        Ok(())
     }
 
     /// **`LOOM-input`.** A work item counts only a reply that passes on the
@@ -436,11 +407,12 @@ mod tests {
     /// runs out as if nothing had arrived. What the result says its own red
     /// tests and allowed paths were is not read.
     #[test]
-    fn looms_input_dev_work_item_moves_only_on_a_result_that_passes() {
+    fn looms_input_dev_work_item_moves_only_on_a_result_that_passes() -> Result<(), String> {
+        let table = table()?;
         let leased = item_in("leased");
         let way = |result: Value| {
             let input = saying("work-result", result);
-            way_out(&DEV_TABLE, &leased, Some(Input::new(&input)), &(), after(1))
+            way_out(&table, &leased, Some(Input::new(&input)), &(), after(1))
         };
 
         assert_eq!(
@@ -469,20 +441,15 @@ mod tests {
             json!({ "green_tests": [], "changed_files": [] }),
         );
         assert_eq!(
-            way_out(
-                &DEV_TABLE,
-                &item_in("queued"),
-                Some(Input::new(&red)),
-                &(),
-                0
-            ),
+            way_out(&table, &item_in("queued"), Some(Input::new(&red)), &(), 0),
             moved("queued", "leased")
         );
         // And the lease of an item that heard only a red result runs out.
         assert_eq!(
-            way_out(&DEV_TABLE, &leased, None, &(), after(lease_ms())),
+            way_out(&table, &leased, None, &(), after(lease_ms())),
             moved("leased", "queued")
         );
+        Ok(())
     }
 
     /// **`LOOM-guard`.** What replies to a work item names what failed: the
@@ -517,7 +484,8 @@ mod tests {
     /// leaves a work item `done`. Neither have the states the other records
     /// end in, or are held in.
     #[test]
-    fn looms_input_dev_done_and_the_ends_listen_for_nothing() {
+    fn looms_input_dev_done_and_the_ends_listen_for_nothing() -> Result<(), String> {
+        let table = table()?;
         let late = [
             arriving("work-result"),
             arriving("admission"),
@@ -527,7 +495,7 @@ mod tests {
             for input in late.iter().map(|late| Some(Input::new(late))).chain([None]) {
                 assert_eq!(
                     way_out(
-                        &DEV_TABLE,
+                        &table,
                         &item_in(state),
                         input,
                         &(),
@@ -538,13 +506,15 @@ mod tests {
                 );
             }
         }
+        Ok(())
     }
 
     /// **`LOOM-guard`.** A returned work-result is the candidate when every
     /// red test it names is green and every file it changed is under an
     /// allowed path, and is refused otherwise.
     #[test]
-    fn looms_guard_dev_work_result_gates_itself_on_its_own_fields() {
+    fn looms_guard_dev_work_result_gates_itself_on_its_own_fields() -> Result<(), String> {
+        let table = table()?;
         let green = returned(
             &["login", "signup"],
             &["login", "signup"],
@@ -553,7 +523,7 @@ mod tests {
         let nothing = returned(&[], &[], &[]);
         for result in [green, nothing] {
             assert_eq!(
-                way_out(&DEV_TABLE, &result, None, &(), 0),
+                way_out(&table, &result, None, &(), 0),
                 moved("returned", "candidate")
             );
         }
@@ -563,10 +533,11 @@ mod tests {
         let says_nothing = json!({ "state": "returned" });
         for result in [still_red, outside, says_nothing] {
             assert_eq!(
-                way_out(&DEV_TABLE, &result, None, &(), 0),
+                way_out(&table, &result, None, &(), 0),
                 moved("returned", "refused")
             );
         }
+        Ok(())
     }
 
     /// **`LOOM-guard`.** The finish gate's error names every red test, and

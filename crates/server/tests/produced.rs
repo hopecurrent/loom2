@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use loom_core::{Envelope, Expr};
 use loom_engine::MemoryStore;
-use loom_server::construct::{Binding, Loom, LoomParts};
-use loom_server::define::Definition;
+use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::define::Definition;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::{self, ENTERED_AT, HostConfig, Poll, RunningLoom};
 use serde_json::{Value, json};

@@ -11,15 +11,15 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Envelope, Expr, Input, Op, Stateful, Times, Transition, WayOut, walk, way_out};
-use loom_server::{
+use loom_core::{Envelope, Expr, Input, Op, Stateful, Times, Transition, WayOut, way_out};
+use loom_engine::{
     construct::{ConstructionError, Loom, LoomParts, Produced, Source, Timeout},
     define::{Definition, arrived, days, minutes},
-    domains::{
-        ci::{self, CI_TABLE, Candidate},
-        dev::{self, DEV_TABLE, LEASE, finish_expr, passing_result},
-    },
     failure::FailureKind,
+};
+use loom_server::domains::{
+    ci::{self, Candidate},
+    dev::{self, LEASE, finish_expr, passing_result},
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -91,7 +91,7 @@ fn way(from: &str, guard: Option<Expr>, to: &str, effects: &[&str]) -> Transitio
         from: from.to_string(),
         event: format!("{from}->{to}"),
         guard: guard.map(Expr::into_guard),
-        to: Some(to.to_string()),
+        to: to.to_string(),
         effects: effects.iter().map(|effect| (*effect).to_string()).collect(),
     }
 }
@@ -103,7 +103,7 @@ fn lease_ms() -> u64 {
 
 /// The dev table written out by hand, row by row: each way out named
 /// `from->to`, the ways out that listen for a record above the ones that do
-/// not, no effect on any of them, then the catch-all row. The lease is the
+/// not, and no effect on any of them. The lease is the
 /// time in the state compared to the lease length.
 fn dev_table_by_hand() -> Vec<Transition<Value>> {
     let expired = || Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(lease_ms()));
@@ -116,13 +116,6 @@ fn dev_table_by_hand() -> Vec<Transition<Value>> {
         way("checking", Some(arrived("rejection")), "queued", &[]),
         way("returned", Some(finish_expr()), "candidate", &[]),
         way("returned", None, "refused", &[]),
-        Transition {
-            from: "*".to_string(),
-            event: "*".to_string(),
-            guard: None,
-            to: None,
-            effects: Vec::new(),
-        },
     ]
 }
 
@@ -190,18 +183,18 @@ fn inputs() -> Vec<Option<Envelope>> {
 }
 
 /// The names of a row.
-fn names(row: &Transition<Value>) -> (&str, &str, Option<&str>, &[String]) {
+fn names(row: &Transition<Value>) -> (&str, &str, &str, &[String]) {
     (
         row.from.as_str(),
         row.event.as_str(),
-        row.to.as_deref(),
+        row.to.as_str(),
         row.effects.as_slice(),
     )
 }
 
 /// **`LOOM-construct`.** The dev definition yields the table written out by
 /// hand, row for row: the same states, each way out named `from->to`, the
-/// same effects, in the same order, the catch-all row last. A row has a
+/// same effects, in the same order. A row has a
 /// guard exactly where the hand-written row has one.
 #[test]
 fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
@@ -209,12 +202,9 @@ fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
     let built = parts::<Value>(dev::definition(LEASE))?.table;
 
     assert_eq!(built.len(), by_hand.len());
-    assert_eq!(DEV_TABLE.len(), by_hand.len());
-    for ((old, new), held) in by_hand.iter().zip(&built).zip(DEV_TABLE.iter()) {
+    for (old, new) in by_hand.iter().zip(&built) {
         assert_eq!(names(new), names(old));
-        assert_eq!(names(held), names(old));
         assert_eq!(new.guard.is_some(), old.guard.is_some(), "{}", old.event);
-        assert_eq!(held.guard.is_some(), old.guard.is_some(), "{}", old.event);
     }
     Ok(())
 }
@@ -222,8 +212,7 @@ fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
 /// **`LOOM-ladder`** / **`LOOM-input`.** The dev definition behaves exactly
 /// as the table it replaces: for every state, before and after the lease
 /// runs out, with the finish gate passing and not, with no input and with
-/// each record that may arrive as one, a step does the same thing, and a
-/// named event gets the same result.
+/// each record that may arrive as one, a step does the same thing.
 #[test]
 fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
@@ -241,19 +230,6 @@ fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
                     way_out(&built, &item, input, &(), now),
                     expected,
                     "{item:?} at {now:?}"
-                );
-                assert_eq!(
-                    way_out(&DEV_TABLE, &item, input, &(), now),
-                    expected,
-                    "{item:?} at {now:?}"
-                );
-            }
-            for row in &by_hand {
-                assert_eq!(
-                    walk(&DEV_TABLE, &item, &row.event, &(), now),
-                    walk(&by_hand, &item, &row.event, &(), now),
-                    "{item:?} on {} at {now:?}",
-                    row.event
                 );
             }
         }
@@ -329,6 +305,7 @@ fn shuffled<T>(mut items: Vec<T>, seed: u64) -> Vec<T> {
 #[test]
 fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
     let items = dev_items();
+    let built = parts::<Value>(dev::definition(LEASE))?.table;
     let mut orders = Vec::new();
 
     for seed in 0..200 {
@@ -352,7 +329,7 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
                 for input in inputs() {
                     assert_eq!(
                         way_out(&table, item, input.as_ref().map(Input::new), &(), now),
-                        way_out(&DEV_TABLE, item, input.as_ref().map(Input::new), &(), now),
+                        way_out(&built, item, input.as_ref().map(Input::new), &(), now),
                         "seed {seed}: {item:?} at {now:?}"
                     );
                 }
@@ -496,10 +473,10 @@ fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult
 }
 
 /// **`LOOM-construct`.** A way out with no condition has no guard, an
-/// unnamed way out is named `from->to`, effects stay in the order written,
-/// and the catch-all row is appended.
+/// unnamed way out is named `from->to`, and effects stay in the order
+/// written.
 #[test]
-fn looms_construct_definition_rows_are_named_and_end_in_the_catch_all() -> TestResult {
+fn looms_construct_definition_rows_are_named() -> TestResult {
     let table = parts::<Ticket>(
         Loom::define("small")
             .entry("queued")
@@ -520,7 +497,7 @@ fn looms_construct_definition_rows_are_named_and_end_in_the_catch_all() -> TestR
                 row.from.as_str(),
                 row.event.as_str(),
                 row.guard.is_some(),
-                row.to.as_deref(),
+                row.to.as_str(),
                 row.effects.clone(),
             )
         })
@@ -533,11 +510,10 @@ fn looms_construct_definition_rows_are_named_and_end_in_the_catch_all() -> TestR
                 "queued",
                 "queued->leased",
                 false,
-                Some("leased"),
+                "leased",
                 vec!["stamp".to_string(), "notify".to_string()]
             ),
-            ("leased", "leased->lost", true, Some("lost"), none.clone()),
-            ("*", "*", false, None, none),
+            ("leased", "leased->lost", true, "lost", none),
         ]
     );
     Ok(())
@@ -833,7 +809,6 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     let Ok(dev_loom) = Loom::new(dev_parts) else {
         return Err("the dev definition did not construct".into());
     };
-    assert_eq!(dev_loom.table().len(), DEV_TABLE.len());
     assert_eq!(dev_loom.entries().len(), 4);
     assert!(dev_loom.bindings().is_empty());
     assert_eq!(dev_loom.produces_on_entering().len(), 2);
@@ -841,7 +816,6 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     let mut ci_parts = parts::<Candidate>(ci::definition())?;
     assert_eq!(ci_parts.manifest.consumes, ["candidate"]);
     assert_eq!(ci_parts.manifest.produces, ["admission", "rejection"]);
-    assert_eq!(ci_parts.table.len(), CI_TABLE.len());
     ci_parts.manifest.endpoint = "http://127.0.0.1:3001".to_string();
     assert!(Loom::new(ci_parts).is_ok());
 
@@ -884,7 +858,7 @@ fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
     assert_eq!(parts.entries, ["queued", "returned", "leased"]);
     assert_eq!(parts.manifest.consumes, ["work-item"]);
     assert_eq!(parts.manifest.produces, ["candidate"]);
-    assert_eq!(parts.table.len(), 4);
+    assert_eq!(parts.table.len(), 3);
     Ok(())
 }
 
@@ -917,10 +891,10 @@ fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Tes
     )?
     .table;
 
-    assert_eq!(table.len(), 2);
+    assert_eq!(table.len(), 1);
     assert_eq!(table[0].from, "waiting");
     assert_eq!(table[0].event, "waiting->lost");
-    assert_eq!(table[0].to.as_deref(), Some("lost"));
+    assert_eq!(table[0].to, "lost");
     assert!(table[0].effects.is_empty());
 
     let by_hand: loom_core::Guard<Ticket> =
@@ -998,7 +972,7 @@ fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
         .go("nudged")
         .after(days(7))
         .go("lost");
-    assert_eq!(parts::<Ticket>(two_timeouts)?.table.len(), 3);
+    assert_eq!(parts::<Ticket>(two_timeouts)?.table.len(), 2);
 
     let unreachable = Loom::define("patient")
         .entry("waiting")
@@ -1041,7 +1015,7 @@ fn looms_construct_dev_definition_names_no_effect_on_any_way_out() -> TestResult
     let parts = parts::<Value>(dev::definition(short))?;
 
     assert!(parts.effects.is_empty());
-    for row in parts.table.iter().chain(DEV_TABLE.iter()) {
+    for row in &parts.table {
         assert!(
             row.effects.is_empty(),
             "{} names {:?}",

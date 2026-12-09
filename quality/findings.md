@@ -26,17 +26,17 @@ The smells named in **kind** are the ones in the org spec's
 
 | # | found | kind | where | what is wrong | how known | goes to | state |
 |---|---|---|---|---|---|---|---|
-| 1 | 2026-12-09, review | survivor | `crates/core/src/walk.rs` `walk()`, `crates/core/src/types.rs` `WalkResult` | The gate from before `step` still compiles; outside tests only the envelope gate in `http.rs` and `FileStore` call it | read | 20.1.m | open |
-| 2 | 2026-12-09, review | survivor | `crates/server/src/http.rs` `EnvelopeView`, `ALLOW_ALL`, `ungated`, `store`, `store_with`, `Store`, `router` | An in-memory store gated by `walk()`; the real host implements `Records` over the engine and passes a table that allows everything | read | 20.1.b, 20.1.f | open |
-| 3 | 2026-12-09, review | survivor | `crates/server/src/store.rs` `FileStore` | Nothing outside its own tests uses it; `journal.rs` is the store that is used | read | 20.1.a | open |
-| 4 | 2026-12-09, review | survivor | `crates/server/src/weave.rs`, `Records::submit` | Takes a `_table` parameter it does not read | read | 20.1.c | open |
-| 5 | 2026-12-09, review | survivor | `crates/engine/src/failure.rs` `FailurePolicy`, `DefaultPolicy`, `Action`, `InputError` | Public and tested, called by nothing else | ran: `grep -rw` for each name over `crates/` | 20.1.g | open |
-| 6 | 2026-12-09, review | survivor | `crates/server/src/wiring.rs` `check_wiring`, `WiringManifest` | Public and tested, called by nothing else | ran: `grep -rw` over `crates/` | 20.1.h | open |
-| 7 | 2026-12-09, review | survivor | `crates/server/src/lib.rs` | Re-exports the engine's `construct`, `define` and `failure` "as they were before the engine was its own crate" | read | 20.1.l | open |
-| 8 | 2026-12-09, review | sentinel | `crates/core/src/types.rs` `Transition` | `"*"` is a wildcard and `to: None` means "this row is an error"; both exist for `walk()` | read | 20.1.n | open |
+| 1 | 2026-12-09, review | survivor | `crates/core/src/walk.rs` `walk()`, `crates/core/src/types.rs` `WalkResult` | The gate from before `step` still compiles; outside tests only the envelope gate in `http.rs` and `FileStore` call it | read | 20.1.m | fixed, #95 |
+| 2 | 2026-12-09, review | survivor | `crates/server/src/http.rs` `EnvelopeView`, `ALLOW_ALL`, `ungated`, `store`, `store_with`, `Store`, `router` | An in-memory store gated by `walk()`; the real host implements `Records` over the engine and passes a table that allows everything | read | 20.1.b, 20.1.f | fixed, #95 |
+| 3 | 2026-12-09, review | survivor | `crates/server/src/store.rs` `FileStore` | Nothing outside its own tests uses it; `journal.rs` is the store that is used | read | 20.1.a | fixed, #95 |
+| 4 | 2026-12-09, review | survivor | `crates/server/src/weave.rs`, `Records::submit` | Takes a `_table` parameter it does not read | read | 20.1.c | fixed, #95 |
+| 5 | 2026-12-09, review | survivor | `crates/engine/src/failure.rs` `FailurePolicy`, `DefaultPolicy`, `Action`, `InputError` | Public and tested, called by nothing else | ran: `grep -rw` for each name over `crates/` | 20.1.g | fixed, #95 |
+| 6 | 2026-12-09, review | survivor | `crates/server/src/wiring.rs` `check_wiring`, `WiringManifest` | Public and tested, called by nothing else | ran: `grep -rw` over `crates/` | 20.1.h | fixed, #95 |
+| 7 | 2026-12-09, review | survivor | `crates/server/src/lib.rs` | Re-exports the engine's `construct`, `define` and `failure` "as they were before the engine was its own crate" | read | 20.1.l | fixed, #95 |
+| 8 | 2026-12-09, review | sentinel | `crates/core/src/types.rs` `Transition` | `"*"` is a wildcard and `to: None` means "this row is an error"; both exist for `walk()` | read | 20.1.n | fixed, #95 |
 | 9 | 2026-12-09, review | twin | `crates/server/src/command.rs` and `crates/worker/src/leaf.rs`: `Leaf`, `Leaves`, `DEFAULT_LIMIT` | Each host defines its own; one keeps a `Vec`, the other a `BTreeMap` | read | 20.2 | open |
 | 10 | 2026-12-09, review | twin | `crates/server/src/host.rs` `HostDocument`, `crates/worker/src/host.rs` `Document` | The host document is parsed twice; the Worker's copy keeps `_port` and `_data` only so the keys parse | read | 20.2.e, 20.2.f | open |
-| 11 | 2026-12-09, review | silent-default | `crates/server/src/domains/dev.rs` `DEV_TABLE` | A definition that does not build gives an empty table | read | 20.3, 20.1.k | open |
+| 11 | 2026-12-09, review | silent-default | `crates/server/src/domains/dev.rs` `DEV_TABLE` | A definition that does not build gives an empty table | read | 20.3, 20.1.k | fixed, #95 |
 | 12 | 2026-12-09, review | silent-default | `crates/engine/src/record.rs` `envelope_of` | A record that cannot be written as JSON is produced as `null` | read | 20.3 | open |
 | 13 | 2026-12-09, review | wrong-message | `crates/engine/src/step.rs` `Engine::step` | A type the loom does not consume is refused with "no transition from X on event X" | read | 20.4.a | fixed, #93 |
 | 14 | 2026-12-09, review | wrong-message | `crates/engine/src/serve.rs` `verdict` | A store that cannot write is returned as `SubmitError::Gate` with a `record store:` prefix; there is no variant for it | read | 20.4.b | fixed, #93 |
@@ -65,9 +65,11 @@ The smells named in **kind** are the ones in the org spec's
 | 37 | 2026-12-09, subagent | design | `crates/engine/src/step.rs`, after 20.3.b | A record that cannot be written stays due and fails every later step; it may want setting aside instead | suspected | — | open |
 | 38 | 2026-12-09, subagent | twin | `crates/worker/src/host.rs` `Document` | It denies unknown fields, so a host document with 20.5's new `listen` key is refused by the Worker | read | 20.5.b | fixed, #92 |
 | 39 | 2026-12-09, subagent | stale-claim | `AGENTS.md`, "The parts" | Says `crates/server` holds "wiring" and "the domain tables"; both go in 20.1 | read | 20.7.a | open |
-| 40 | 2026-12-09, subagent | stale-claim | `design/seams/core.md` | Names tests as `walk::tests::…` and quotes `walk()`'s message | read | 20.1.m, 20.6.c | open |
+| 40 | 2026-12-09, subagent | stale-claim | `design/seams/core.md` | Names tests as `walk::tests::…` and quotes `walk()`'s message | read | 20.1.m, 20.6.c | fixed, #95 |
 | 41 | 2026-12-09, subagent | rename-scar | `design/glossary.md`, **names** and **failure kind** | Uses "reply", a word the same glossary retires for a result | read | — | open |
 | 42 | 2026-12-09, review | stale-claim | `specs/loom.md`, the concept table | A transition is "a row in a DFA table: from, event, guard, to, effects"; after 20.1.n a row always has a target and `"*"` means nothing | read | — | open |
+| 43 | 2026-12-09, 20.1 | stale-claim | `AGENTS.md`, "The parts" | Says `crates/core` holds `walk()`, which 20.1.m deleted; `way_out()` is the table's reader | read | — | open |
+| 44 | 2026-12-09, 20.1 | stale-claim | `crates/core/src/guard.rs` `all`, `any`, `not` | Each doc comment says "Stub — panics. A worker will implement this." above a body that returns a value | read | — | open |
 
 ## Not yet looked at
 

@@ -10,12 +10,14 @@
 //! arrives, when an upstream poll returns records, and when the wake time
 //! the last step returned passes.
 
+mod support;
+
 use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use loom_core::{Envelope, LoomManifest};
+use loom_engine::construct::Binding;
 use loom_server::command::Leaves;
-use loom_server::construct::Binding;
 use loom_server::domains::dev::{LEASE, WorkItem};
 use loom_server::domains::start_at;
 use loom_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
@@ -436,15 +438,10 @@ async fn looms_envelope_poll_dev_loom_takes_work_items_from_its_upstream() -> Te
         gate: "none".to_string(),
         endpoint: inbox.clone(),
     };
-    let store = http::store();
-    store
-        .lock()
-        .map_err(|_| std::io::Error::other("record store poisoned"))?
-        .extend([
-            envelope("wi-odd", "work-item", json!(7)),
-            work_item("wi-polled", "returned")?,
-        ]);
-    let app = http::router(manifest, store);
+    let stand_in = support::StandIn::new();
+    stand_in.hold(envelope("wi-odd", "work-item", json!(7)));
+    stand_in.hold(work_item("wi-polled", "returned")?);
+    let app = http::router(manifest, stand_in.clone());
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
@@ -551,8 +548,8 @@ async fn looms_host_poll_that_returns_nothing_makes_no_step_call() -> TestResult
         gate: "none".to_string(),
         endpoint: inbox.clone(),
     };
-    let store = http::store();
-    let app = http::router(manifest, store.clone());
+    let stand_in = support::StandIn::new();
+    let app = http::router(manifest, stand_in.clone());
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
@@ -563,10 +560,7 @@ async fn looms_host_poll_that_returns_nothing_makes_no_step_call() -> TestResult
     assert_eq!(loom.steps(), 0);
 
     // Once the upstream has a work item, the poll that returns it steps.
-    store
-        .lock()
-        .map_err(|_| std::io::Error::other("record store poisoned"))?
-        .push(work_item("wi-late", "queued")?);
+    stand_in.hold(work_item("wi-late", "queued")?);
     let mut held = Vec::new();
     for _ in 0..TRIES {
         held = holds(&client, loom.base_url(), "work-item").await?;

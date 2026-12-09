@@ -28,9 +28,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
+use loom_engine::construct::{bound_upstreams, register_upstreams};
+use loom_engine::define::write_duration;
 use loom_server::command;
-use loom_server::construct::{bound_upstreams, register_upstreams};
-use loom_server::define::write_duration;
 use loom_server::host::{HostDocument, WrittenLeaf};
 use loom_server::weave::Poll;
 use tokio::signal::unix::{SignalKind, signal};
@@ -229,7 +229,7 @@ async fn run<F: Future>(
 #[cfg(test)]
 mod tests {
     use loom_core::Envelope;
-    use loom_server::construct::Binding;
+    use loom_engine::construct::Binding;
     use loom_server::http::{HELD_PATH, RECORDS_PATH};
     use loom_server::weave::HostConfig;
     use loom_server::{command::Leaves, domains, domains::dev::WorkItem};

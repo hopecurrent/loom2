@@ -40,8 +40,8 @@ use std::time::Duration;
 
 use loom_core::Expr;
 
-use crate::construct::Loom;
-use crate::define::{Carries, Definition, arrived, failed, minutes};
+use loom_engine::construct::Loom;
+use loom_engine::define::{Carries, Definition, arrived, failed, minutes};
 
 /// The effect that does the work. The host is told the command for it.
 pub const WORK: &str = "work";
@@ -117,7 +117,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::construct::{ConstructionError, LoomParts};
+    use loom_engine::construct::{ConstructionError, LoomParts};
 
     fn parts(patience: Duration) -> Result<LoomParts<Value>, String> {
         definition(patience)

@@ -125,9 +125,6 @@ mod document;
 
 pub use document::{read_duration, write_duration};
 
-/// The row field that matches every state or every event.
-const ANY: &str = "*";
-
 /// What a produced record holds, said as data (decision 0003).
 ///
 /// Three things, and no more: fields copied from the record that produced
@@ -410,8 +407,7 @@ impl Definition {
     /// **`LOOM-construct`.** The parts [`Loom::new`] validates, for a loom
     /// whose record is `R`.
     ///
-    /// The table has one row for each way out, in the order written, then the
-    /// catch-all row that replies to a named event no row allows. Every
+    /// The table has one row for each way out, in the order written. Every
     /// condition is a plain expression by now (**`LOOM-guard`**): `unless` a
     /// negation, `after` the time in the state compared to the duration in
     /// milliseconds, and a way out with no condition, `otherwise` included,
@@ -460,24 +456,17 @@ impl Definition {
             return Err(errors);
         }
 
-        let mut table: Vec<Transition<R, P>> = self
+        let table: Vec<Transition<R, P>> = self
             .ways
             .iter()
             .map(|way| Transition {
                 from: way.from.clone(),
                 event: way.event(),
                 guard: way.condition.open_when().map(Expr::into_guard),
-                to: Some(way.to.clone()),
+                to: way.to.clone(),
                 effects: way.runs.iter().map(|run| run.effect.clone()).collect(),
             })
             .collect();
-        table.push(Transition {
-            from: ANY.to_string(),
-            event: ANY.to_string(),
-            guard: None,
-            to: None,
-            effects: Vec::new(),
-        });
 
         // **`LOOM-timeout`.** Each `after` is also said as data, so a step
         // can result when the way out opens without evaluating its guard.

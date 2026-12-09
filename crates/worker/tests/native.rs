@@ -11,7 +11,7 @@ mod support;
 use std::error::Error;
 use std::time::Duration;
 
-use loom_server::construct::Binding;
+use loom_engine::construct::Binding;
 use loom_server::domains;
 use loom_server::host::HostDocument;
 use loom_server::weave::{HostConfig, Poll, RunningLoom};

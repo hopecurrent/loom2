@@ -5,6 +5,8 @@
 //! Each loom here is the project's own router on port 0, or a stub router where
 //! a test must count requests or reply wrongly.
 
+mod support;
+
 use std::error::Error;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -14,9 +16,9 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use axum::{Json, Router, routing::get};
 use loom_core::{Envelope, LoomManifest};
+use loom_engine::failure::FailureKind;
 use loom_server::domains::ci::Candidate;
-use loom_server::failure::FailureKind;
-use loom_server::http::{self, MANIFEST_PATH, RECORDS_BY_TYPE_PATH, Store};
+use loom_server::http::{self, MANIFEST_PATH, RECORDS_BY_TYPE_PATH};
 use loom_server::upstream::{HttpUpstream, UpstreamError};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
@@ -29,7 +31,7 @@ const CANDIDATE: &str = "candidate";
 struct Loom {
     base: String,
     address: SocketAddr,
-    records: Store,
+    records: support::StandIn,
     server: JoinHandle<()>,
 }
 
@@ -49,7 +51,7 @@ impl Loom {
     fn start_at(listener: TcpListener, produces: &[&str]) -> Result<Self, Box<dyn Error>> {
         let address = listener.local_addr()?;
         let base = format!("http://{address}");
-        let records = http::store();
+        let records = support::StandIn::new();
         let app = http::router(manifest(&base, produces), records.clone());
         let server = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
@@ -65,10 +67,7 @@ impl Loom {
 
     /// Put one envelope in the loom's store, as its own effects would.
     fn hold(&self, envelope: Envelope) -> TestResult {
-        self.records
-            .lock()
-            .map_err(|_| std::io::Error::other("record store poisoned"))?
-            .push(envelope);
+        self.records.hold(envelope);
         Ok(())
     }
 }

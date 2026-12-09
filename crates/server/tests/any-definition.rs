@@ -12,9 +12,9 @@ use std::fmt;
 use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest, Stateful};
+use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::define::Definition;
 use loom_engine::{Held, MemoryStore, Store};
-use loom_server::construct::{Binding, Loom, LoomParts};
-use loom_server::define::Definition;
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use loom_server::weave::{self, ENTERED_AT, HostConfig, RunningLoom, Served};
 use serde::{Deserialize, Serialize};
