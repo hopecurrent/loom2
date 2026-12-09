@@ -304,7 +304,7 @@ where
             // through the store, which keeps itself whole.
             let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
             self.steps.fetch_add(1, Ordering::Relaxed);
-            let stepped = engine.step(arrivals, unix_ms());
+            let stepped = engine.step(arrivals, &[], unix_ms());
             let news = stepped
                 .as_ref()
                 .is_ok_and(|stepped| serve::news(&engine, &stepped.produced));

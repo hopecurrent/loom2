@@ -110,7 +110,7 @@ const CANDIDATE: &str = "wi-1::result::candidate::3000";
 fn leased() -> Result<Dev, Box<dyn Error>> {
     let mut dev = Engine::new(dev_loom()?, MemoryStore::new());
     let sent = envelope("wi-1", "work-item", "inbox", 1_000, &[], item("queued")?);
-    let stepped = dev.step(&[Arrival::handed(sent)], 1_000)?;
+    let stepped = dev.step(&[Arrival::handed(sent)], &[], 1_000)?;
     assert_eq!(stepped.produced.len(), 1);
     assert_eq!(stepped.produced[0].id, LEASE);
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
@@ -210,8 +210,8 @@ fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult
         Arrival::polled(work_result(2_000), RUNNER),
     ];
 
-    let first = dev.step(&twice, 3_000)?;
-    let second = dev.step(&twice, 3_001)?;
+    let first = dev.step(&twice, &[], 3_000)?;
+    let second = dev.step(&twice, &[], 3_001)?;
 
     assert_eq!(dev.store().len(), 2);
     assert_eq!(first.outcomes, [Outcome::Accepted, Outcome::Accepted]);
@@ -272,7 +272,7 @@ fn looms_entry_record_from_an_unbound_source_and_type_is_refused_with_a_reason()
         Arrival::handed(item),
     ];
 
-    let stepped = dev.step(&arrivals, 3_000)?;
+    let stepped = dev.step(&arrivals, &[], 3_000)?;
 
     let refused = |record_type: &str, source: &str| Outcome::Refused {
         reason: format!("no entry state is bound for {record_type:?} records from {source}"),
@@ -369,7 +369,7 @@ fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
 /// it there as the candidate, with the candidate envelope produced.
 fn with_a_candidate() -> Result<Dev, Box<dyn Error>> {
     let mut dev = leased()?;
-    let stepped = dev.step(&[Arrival::polled(work_result(2_000), RUNNER)], 3_000)?;
+    let stepped = dev.step(&[Arrival::polled(work_result(2_000), RUNNER)], &[], 3_000)?;
     assert_eq!(stepped.produced.len(), 1);
     assert_eq!(stepped.produced[0].id, CANDIDATE);
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("checking"));
@@ -396,7 +396,7 @@ fn looms_input_each_hop_from_a_reply_to_its_work_item_is_one_lookup() -> TestRes
     assert_eq!(names(&dev, &result)?.as_deref(), Some("wi-1"));
 
     // The result is held as its own record, and keeps the name.
-    let stepped = dev.step(&[Arrival::polled(result, RUNNER)], 3_000)?;
+    let stepped = dev.step(&[Arrival::polled(result, RUNNER)], &[], 3_000)?;
     let held = dev.store().get("wi-1::result").ok_or("no result held")?;
     assert_eq!(held.names.as_deref(), Some("wi-1"));
 
@@ -432,7 +432,7 @@ fn looms_input_admission_naming_a_candidate_ends_the_work_item() -> TestResult {
         .clone();
 
     let admission = Arrival::polled(ci_reply("admission", 4_000), CI);
-    let stepped = dev.step(&[admission], 5_000)?;
+    let stepped = dev.step(&[admission], &[], 5_000)?;
 
     assert_eq!(stepped.outcomes, [Outcome::Accepted]);
     assert!(stepped.produced.is_empty());
@@ -460,15 +460,19 @@ fn looms_input_admission_naming_a_candidate_ends_the_work_item() -> TestResult {
 #[test]
 fn looms_input_late_reply_to_a_done_work_item_leaves_it_done() -> TestResult {
     let mut dev = with_a_candidate()?;
-    dev.step(&[Arrival::polled(ci_reply("admission", 4_000), CI)], 5_000)?;
+    dev.step(
+        &[Arrival::polled(ci_reply("admission", 4_000), CI)],
+        &[],
+        5_000,
+    )?;
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("done"));
     let done = dev.store().get("wi-1").cloned();
 
     let mut late = work_result(6_000);
     late.id = "wi-1::result-again".to_string();
-    let stepped = dev.step(&[Arrival::polled(late, RUNNER)], 7_000)?;
+    let stepped = dev.step(&[Arrival::polled(late, RUNNER)], &[], 7_000)?;
     let later = Arrival::polled(ci_reply("rejection", 8_000), CI);
-    dev.step(&[later], 9_000)?;
+    dev.step(&[later], &[], 9_000)?;
 
     assert_eq!(stepped.outcomes, [Outcome::Accepted]);
     assert_eq!(dev.store().get("wi-1").cloned(), done);
@@ -491,7 +495,7 @@ fn looms_input_rejection_naming_a_candidate_sends_the_work_item_back_to_the_queu
     let mut dev = with_a_candidate()?;
 
     let rejection = Arrival::polled(ci_reply("rejection", 4_000), CI);
-    let stepped = dev.step(&[rejection], 5_000)?;
+    let stepped = dev.step(&[rejection], &[], 5_000)?;
 
     assert_eq!(
         state_of(&dev, &format!("{CANDIDATE}::rejection::3500")).as_deref(),
@@ -500,7 +504,7 @@ fn looms_input_rejection_naming_a_candidate_sends_the_work_item_back_to_the_queu
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("queued"));
     assert_eq!(stepped.wake, Some(5_000));
 
-    let claimed = dev.step(&[], 5_000)?;
+    let claimed = dev.step(&[], &[], 5_000)?;
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
     assert_eq!(claimed.produced.len(), 1);
     // A second lease, and a record of its own.
@@ -538,7 +542,7 @@ fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
         serde_json::to_value(WorkItem::new("wi-good", "fix", Vec::new(), Vec::new()))?,
     );
     let arrivals = [not_an_object, good].map(Arrival::handed);
-    let stepped = dev.step(&arrivals, 2_000)?;
+    let stepped = dev.step(&arrivals, &[], 2_000)?;
 
     assert!(
         matches!(

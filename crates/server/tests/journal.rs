@@ -107,7 +107,7 @@ fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult 
     let file = JournalFile::new("holds");
 
     let mut before = dev(file.path())?;
-    let arrived = before.step(&[Arrival::handed(work_item("wi-1"))], T)?;
+    let arrived = before.step(&[Arrival::handed(work_item("wi-1"))], &[], T)?;
     assert_eq!(arrived.outcomes, [Outcome::Accepted]);
     assert_eq!(stands(&before, "wi-1"), Some(("leased".to_string(), T)));
     let produced = before.store().produced().to_vec();
@@ -123,7 +123,7 @@ fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult 
 
     // The same work item again is a record held before the restart: one
     // record, still leased, and no second lease.
-    let again = after.step(&[Arrival::handed(work_item("wi-1"))], T + 2)?;
+    let again = after.step(&[Arrival::handed(work_item("wi-1"))], &[], T + 2)?;
     assert_eq!(again.outcomes, [Outcome::Accepted]);
     assert!(again.produced.is_empty());
     assert_eq!(after.store().held().len(), 1);
@@ -131,7 +131,7 @@ fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult 
 
     // The lease is counted from the entry the journal kept.
     let lease_ends = arrived.wake.ok_or("a leased item has no wake time")?;
-    after.step(&[], lease_ends)?;
+    after.step(&[], &[], lease_ends)?;
     assert_eq!(
         stands(&after, "wi-1"),
         Some(("queued".to_string(), lease_ends))
@@ -158,7 +158,7 @@ fn looms_host_journal_killed_between_append_and_save_steps_the_record_again() ->
     let file = JournalFile::new("between");
 
     let mut before = dev(file.path())?;
-    before.step(&[Arrival::handed(work_item("wi-1"))], T)?;
+    before.step(&[Arrival::handed(work_item("wi-1"))], &[], T)?;
     drop(before);
     // The file as the kill left it: the work item as it was placed, then
     // the lease's line, and no line for the record the step went on to save.
@@ -174,7 +174,7 @@ fn looms_host_journal_killed_between_append_and_save_steps_the_record_again() ->
     assert_eq!(after.store().produced().len(), 1);
 
     // The sender was never replied to, and sends again.
-    let again = after.step(&[Arrival::handed(work_item("wi-1"))], T + 5)?;
+    let again = after.step(&[Arrival::handed(work_item("wi-1"))], &[], T + 5)?;
     assert_eq!(again.outcomes, [Outcome::Accepted]);
     assert_eq!(stands(&after, "wi-1"), Some(("leased".to_string(), T + 5)));
     let leases = after.store().produced();
@@ -193,7 +193,7 @@ fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
     let file = JournalFile::new("torn");
 
     let mut before = dev(file.path())?;
-    before.step(&[Arrival::handed(work_item("wi-1"))], T)?;
+    before.step(&[Arrival::handed(work_item("wi-1"))], &[], T)?;
     drop(before);
     let whole = fs::read(file.path())?;
     file.append(br#"{"Saved":[{"envelope":{"id":"wi-2","#)?;
@@ -204,7 +204,7 @@ fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
     assert_eq!(fs::read(file.path())?, whole);
 
     // What is written next starts on a line of its own.
-    after.step(&[Arrival::handed(work_item("wi-3"))], T + 1)?;
+    after.step(&[Arrival::handed(work_item("wi-3"))], &[], T + 1)?;
     drop(after);
     let last = dev(file.path())?;
     assert_eq!(stands(&last, "wi-1"), Some(("leased".to_string(), T)));

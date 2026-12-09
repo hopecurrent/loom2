@@ -77,7 +77,7 @@ fn one_queued() -> Result<Dev, String> {
 
 /// One step of `dev` at `now`, with nothing arriving.
 fn step(dev: &mut Dev, now: u64) -> Result<Stepped, Box<dyn Error>> {
-    Ok(dev.step(&[], now)?)
+    Ok(dev.step(&[], &[], now)?)
 }
 
 fn state_of(dev: &Dev, id: &str) -> Option<String> {
@@ -179,7 +179,7 @@ fn looms_effects_ci_loom_produces_an_admission_or_a_rejection() -> TestResult {
     store.insert("red", testing("c-red", false), 0);
     let mut ci = Engine::new(loom, store);
 
-    let produced = ci.step(&[], 1_000)?.produced;
+    let produced = ci.step(&[], &[], 1_000)?.produced;
 
     assert_eq!(produced.len(), 2);
     let (admission, rejection) = (&produced[0], &produced[1]);

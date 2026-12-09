@@ -190,7 +190,7 @@ fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> 
     );
     let mut dev = Engine::new(located(parts)?, store);
 
-    let produced = dev.step(&[], 1_000)?.produced;
+    let produced = dev.step(&[], &[], 1_000)?.produced;
 
     let records: Vec<(&str, &Value)> = produced
         .iter()
@@ -261,6 +261,7 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
             envelope("wi-1::lease::900", "lease", &["wi-1"], lease.clone()),
             DEV,
         )],
+        &[],
         1_000,
     )?;
     assert_eq!(leased.produced.len(), 1);
@@ -282,7 +283,7 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
         }),
     );
     let produced = runner
-        .step(&[Arrival::leaf(result, runner::WORK)], 2_000)?
+        .step(&[Arrival::leaf(result, runner::WORK)], &[], 2_000)?
         .produced;
 
     assert_eq!(produced.len(), 1);

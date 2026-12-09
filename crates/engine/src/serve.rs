@@ -33,7 +33,7 @@
 use std::fmt::{self, Display};
 use std::time::Duration;
 
-use loom_core::{Envelope, LoomManifest, Stateful, failure_type};
+use loom_core::{Envelope, Exited, LoomManifest, Stateful, failure_type};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -353,6 +353,23 @@ pub fn command_outcome(exit: Exit<'_>, stdout: &[u8], stderr: &[u8]) -> Result<S
     }
 }
 
+/// **`LOOM-exit`.** How a state's command ended, as a way out reads it: the
+/// one reading of an exit, for both hosts. `exit` is how it came to its end,
+/// or `None` for a command that could not be started or was still running
+/// at its time limit.
+///
+/// Status 0 is [`Exited::Passed`]. Any other status, a kill, no start and no
+/// end in time are [`Exited::Failed`]: a crash or a timeout is a non-zero
+/// exit like any other, and there is no other idea of a broken command
+/// (decision 0018, point 8).
+#[must_use]
+pub fn exited(exit: Option<Exit<'_>>) -> Exited {
+    match exit {
+        Some(Exit::Status(0)) => Exited::Passed,
+        Some(Exit::Status(_) | Exit::Otherwise(_)) | None => Exited::Failed,
+    }
+}
+
 /// Why a command that ended as `ended` broke, with the end of its `stderr`.
 fn failure_reason(ended: &str, stderr: &[u8]) -> String {
     format!("the command ended with {ended}: {}", stderr_tail(stderr))
@@ -605,7 +622,7 @@ where
     if let Err(error) = shape(&envelope) {
         return (Reply::submitted(&id, &Err(error)), None);
     }
-    let (outcome, stepped) = match engine.step(&[Arrival::handed(envelope)], now) {
+    let (outcome, stepped) = match engine.step(&[Arrival::handed(envelope)], &[], now) {
         Ok(mut stepped) => (Ok(stepped.outcomes.pop()), Some(stepped)),
         Err(error) => (Err(error), None),
     };

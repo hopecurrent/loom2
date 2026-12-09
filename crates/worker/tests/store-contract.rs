@@ -45,6 +45,7 @@ fn state(held: Option<Held<Value>>) -> Option<String> {
 fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error> {
     assert!(!store.holds("a")?);
     assert!(store.named(&envelope("a", "parcel", 1, &["b"]))?.is_none());
+    assert!(store.held("a")?.is_none());
     assert!(store.due(u64::MAX)?.is_empty());
     assert_eq!(store.next_wake()?, None);
     assert!(store.held_of("parcel", 0)?.is_empty());
@@ -55,7 +56,8 @@ fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error
 /// **`LOOM-arrival`.** A record saved is held under its ID, whole, the
 /// effect envelopes that began its stay included (`LOOM-result-input`);
 /// saved again it takes the place of the one held, and keeps its place in
-/// the order records are served.
+/// the order records are served. **`LOOM-exit`.** It is read by its ID as
+/// it was last saved, for the exit of a command it started.
 fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
     let first = held("a", "parcel", 10, "shelved");
     store.save(first.clone(), None)?;
@@ -65,6 +67,8 @@ fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<
     assert!(store.holds("b")?);
     assert!(!store.holds("c")?);
     let naming_a = envelope("reply", "receipt", 99, &["a"]);
+    assert_eq!(store.held("a")?, Some(first.clone()));
+    assert!(store.held("c")?.is_none());
     assert_eq!(store.named(&naming_a)?, Some(first));
 
     // What the stay was begun with is kept with the record, so a result is
@@ -76,6 +80,7 @@ fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<
     store.save(moved.clone(), Some(700))?;
 
     assert!(store.holds("a")?);
+    assert_eq!(store.held("a")?, Some(moved.clone()));
     assert_eq!(store.named(&naming_a)?, Some(moved));
     assert_eq!(ids(&store.held_of("parcel", 0)?), ["a", "b"]);
     Ok(())

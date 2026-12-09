@@ -175,6 +175,11 @@ where
         Ok(named)
     }
 
+    fn held(&self, id: &str) -> io::Result<Option<Held<R>>> {
+        let Ok(held) = self.kept.held(id);
+        Ok(held)
+    }
+
     fn due(&self, now: u64) -> io::Result<Vec<Held<R>>> {
         let Ok(due) = self.kept.due(now);
         Ok(due)

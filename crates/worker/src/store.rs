@@ -245,6 +245,10 @@ where
         Ok(None)
     }
 
+    fn held(&self, id: &str) -> Stored<Option<Held<R>>, Q> {
+        self.get(id)
+    }
+
     fn due(&self, now: u64) -> Stored<Vec<Held<R>>, Q> {
         self.read_json_column(
             "SELECT held FROM records WHERE wake IS NOT NULL AND wake <= ? ORDER BY wake, id",
