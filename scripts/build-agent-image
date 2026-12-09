@@ -16,15 +16,11 @@ image=${LOOM_AGENT_IMAGE:-loom-agent:local}
 
 command -v docker >/dev/null 2>&1 || { echo "docker is not installed" >&2; exit 1; }
 
-# The build is handed only these files, not the whole repository, each
-# where the repository has it.
+# The build is handed only these files, not the whole repository.
 context=$(mktemp -d "${TMPDIR:-/tmp}/agent-image.XXXXXX")
 trap 'rm -rf "$context"' EXIT
-mkdir -p "$context/containers/agent" "$context/containers/command" "$context/scripts"
-cp "$here/containers/agent/entry" "$here/containers/agent/models.json" \
-    "$context/containers/agent/"
-cp "$here/containers/command/loom-command" "$context/containers/command/"
-cp "$here/scripts/work" "$here/scripts/work-inside" "$context/scripts/"
+cp "$here/containers/agent/Dockerfile" "$here/containers/agent/entry" \
+    "$here/containers/agent/models.json" "$here/scripts/work-inside" "$context/"
 
-docker build --tag "$image" --file "$here/containers/agent/Dockerfile" "$context"
+docker build --tag "$image" "$context"
 echo "Built $image. scripts/work runs the work in it."

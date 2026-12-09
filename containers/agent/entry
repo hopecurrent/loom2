@@ -1,9 +1,6 @@
 #!/bin/sh
-# entry — what the agent container runs.
-#
-# Given a command, it runs that: a host on a Worker starts the container
-# with `loom-command`. Given none, scripts/work started it, and this runs
-# scripts/work-inside for as long as that script is still there:
+# entry — what the agent container runs: scripts/work-inside, for as long as
+# whoever started the container is still there.
 #
 # stdin   The lease, as one line of JSON. Then nothing, and it stays open:
 #         scripts/work holds it for as long as it runs. When it closes, the
@@ -11,10 +8,6 @@
 #         up and the container ends.
 # stdout  What work-inside prints: the report.
 set -eu
-
-if [ $# -gt 0 ]; then
-    exec "$@"
-fi
 
 IFS= read -r lease || { echo "no lease arrived on stdin" >&2; exit 1; }
 

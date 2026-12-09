@@ -1,0 +1,6 @@
+# What a build of this image is handed of the repository: the files the
+# Dockerfile copies, and nothing else.
+*
+!containers/agent/models.json
+!scripts/work
+!scripts/work-inside
