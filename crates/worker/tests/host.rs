@@ -190,7 +190,9 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
         results[4],
         (
             422,
-            json!("no transition from \"weather\" on event \"weather\"")
+            json!(
+                "this loom does not consume \"weather\" records: it consumes [\"work-item\", \"work-result\", \"admission\", \"rejection\"]"
+            )
         )
     );
     assert!(held(&mut host, "work-item")?.is_empty());

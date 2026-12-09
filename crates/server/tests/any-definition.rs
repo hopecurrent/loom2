@@ -215,11 +215,16 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(loom.steps(), steps);
 
-    // What the loom does not consume is refused by the gate.
+    // What the loom does not consume is refused, and the refusal says so.
     let mut letter = parcel("l-1", 20);
     letter.envelope_type = "letter".to_string();
     let result = post_to(&client, loom.base_url(), &letter).await?;
     assert_eq!(result.status().as_u16(), 422);
+    let body: Value = result.json().await?;
+    assert_eq!(
+        body.get("error").and_then(Value::as_str),
+        Some("this loom does not consume \"letter\" records: it consumes [\"parcel\"]")
+    );
     Ok(())
 }
 
