@@ -431,7 +431,19 @@ impl Definition {
     /// Every fault in the definition, not only the first: no entry state;
     /// then each way out written after an unconditioned one of its state,
     /// in the order written; then each entry state the definition never
-    /// mentions, in the order named.
+    /// mentions, in the order named; then, for each run that declares
+    /// answers, in the order written, each answer the state it leads to
+    /// does not wait for and a failure of its effect that state does not
+    /// handle (decision 0016); then each arrival a condition waits for that
+    /// nothing can cause, in the order written. A fault said twice is
+    /// reported once.
+    ///
+    /// A way out waits for what a `when` condition holds on: an
+    /// [`arrived`] or a [`failed`] by itself or inside `all` or `any`. One
+    /// under a `not`, or an `unless`, does not wait for it. Something can
+    /// cause an arrival of a record type when a run declares it as an
+    /// answer or the definition consumes it, and a failure of an effect
+    /// when a way out runs the effect.
     pub fn parts<R, P>(self) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
@@ -552,7 +564,99 @@ impl Definition {
             }
         }
 
+        let mut once = |error: ConstructionError| {
+            if !errors.contains(&error) {
+                errors.push(error);
+            }
+        };
+        for way in &self.ways {
+            for run in way.runs.iter().filter(|run| !run.answers.is_empty()) {
+                let waited = self.waited_for(&way.to);
+                for answer in &run.answers {
+                    if !waited.arrivals.contains(&answer.as_str()) {
+                        once(ConstructionError::AnswerNotWaitedFor {
+                            state: way.to.clone(),
+                            effect: run.effect.clone(),
+                            answer: answer.clone(),
+                        });
+                    }
+                }
+                if !waited.failures.contains(&run.effect.as_str()) {
+                    once(ConstructionError::FailureNotHandled {
+                        state: way.to.clone(),
+                        effect: run.effect.clone(),
+                    });
+                }
+            }
+        }
+
+        let runs = || self.ways.iter().flat_map(|way| way.runs.iter());
+        for way in &self.ways {
+            let mut named = Waits::default();
+            match &way.condition {
+                Condition::When(expr) | Condition::Unless(expr) => named.add(expr, false),
+                Condition::Always | Condition::After(_) => {}
+            }
+            for record_type in named.arrivals {
+                let caused = self.consumes.iter().any(|consumed| consumed == record_type)
+                    || runs().any(|run| run.answers.iter().any(|answer| answer == record_type));
+                if !caused {
+                    once(ConstructionError::NothingCausesArrival {
+                        state: way.from.clone(),
+                        record_type: record_type.to_string(),
+                    });
+                }
+            }
+            for effect in named.failures {
+                if !runs().any(|run| run.effect == effect) {
+                    once(ConstructionError::NoWayOutRunsEffect {
+                        state: way.from.clone(),
+                        effect: effect.to_string(),
+                    });
+                }
+            }
+        }
+
         errors
+    }
+
+    /// What the ways out of `state` wait for: what each `when` holds on.
+    fn waited_for(&self, state: &str) -> Waits<'_> {
+        let mut waits = Waits::default();
+        for way in self.ways.iter().filter(|way| way.from == state) {
+            if let Condition::When(expr) = &way.condition {
+                waits.add(expr, true);
+            }
+        }
+        waits
+    }
+}
+
+/// The arrivals a condition names: the record types of its `arrived` and
+/// the effects of its `failed`.
+#[derive(Default)]
+struct Waits<'a> {
+    arrivals: Vec<&'a str>,
+    failures: Vec<&'a str>,
+}
+
+impl<'a> Waits<'a> {
+    /// Add what `expr` names. With `holding`, only what it holds on: by
+    /// itself or inside `all` or `any`, and not under a `not`.
+    fn add(&mut self, expr: &'a Expr, holding: bool) {
+        match expr {
+            Expr::Arrived(record_type) => self.arrivals.push(record_type),
+            Expr::Failed(effect) => self.failures.push(effect),
+            Expr::All(parts) | Expr::Any(parts) => {
+                for part in parts {
+                    self.add(part, holding);
+                }
+            }
+            Expr::Not(inner) if !holding => self.add(inner, holding),
+            // A value, a comparison of values, or a `not` that is not held
+            // on: no arrival is waited for here.
+            _ => {}
+        }
     }
 }
 

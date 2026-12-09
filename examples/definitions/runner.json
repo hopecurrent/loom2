@@ -11,7 +11,7 @@
     ],
     "working": [
       { "when": { "arrived": "work-done" }, "go": "answered" },
-      { "when": { "arrived": "work-failed" }, "go": "answered" },
+      { "when": { "failed": "work" }, "go": "answered" },
       { "after": "30m", "go": "abandoned" }
     ],
     "reported": [

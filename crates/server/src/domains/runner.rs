@@ -41,7 +41,7 @@ use std::time::Duration;
 use loom_core::Expr;
 
 use crate::construct::Loom;
-use crate::define::{Carries, Definition, arrived, minutes};
+use crate::define::{Carries, Definition, arrived, failed, minutes};
 
 /// The effect that does the work. The host is told the command for it.
 pub const WORK: &str = "work";
@@ -64,10 +64,10 @@ pub fn tests_are_green() -> Expr {
 /// **`LOOM-construct`.** The runner loom's definition, written by state as
 /// its diagram is drawn.
 ///
-/// A `queued` lease is worked on at once: the way out names the effect
-/// [`WORK`], and the lease then waits in `working`. There it listens for
-/// what the command answered, `work-done` or `work-failed`, and is
-/// `answered` by either; with neither it is `abandoned` once it has waited
+/// A `queued` lease is worked on at once: the way out runs the effect
+/// [`WORK`], whose one answer is `work-done`, and the lease then waits in
+/// `working`. There it listens for that answer and for the failure of
+/// [`WORK`], and is `answered` by either; with neither it is `abandoned` once it has waited
 /// `patience` ([`PATIENCE`], unless a test wants less). `answered` and
 /// `abandoned` have no way out.
 ///
@@ -100,7 +100,7 @@ pub fn definition(patience: Duration) -> Definition {
             .go("working").run(WORK, ["work-done"])
         .state("working")
             .when(arrived("work-done")).go("answered")
-            .when(arrived("work-failed")).go("answered")
+            .when(failed(WORK)).go("answered")
             .after(patience).go("abandoned")
         // What the command answered, a record of its own.
         .state("reported")

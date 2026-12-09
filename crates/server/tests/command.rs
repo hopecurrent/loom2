@@ -16,7 +16,7 @@ use loom_core::Envelope;
 use loom_engine::MemoryStore;
 use loom_server::command::{Leaf, Leaves};
 use loom_server::construct::{Binding, Loom, LoomParts};
-use loom_server::define::{Definition, arrived, minutes};
+use loom_server::define::{Definition, arrived, failed, minutes};
 use loom_server::http::RECORDS_PATH;
 use loom_server::weave::{self, HostConfig, RunningLoom};
 use serde_json::{Value, json};
@@ -44,7 +44,7 @@ fn desk() -> Definition {
             .go("asked").run("ask", ["ask-done"])
         .state("asked")
             .when(arrived("ask-done")).go("closed")
-            .when(arrived("ask-failed")).go("unanswered")
+            .when(failed("ask")).go("unanswered")
             .after(minutes(1)).go("unanswered")
         .state("heard")
         .state("unheard")

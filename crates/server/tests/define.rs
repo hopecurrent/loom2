@@ -337,9 +337,13 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
             orders.push(order);
         }
 
-        let definition = states
-            .into_iter()
-            .fold(Loom::define("dev").entry("queued"), |d, state| state(d));
+        // What the dev loom consumes, so what its states wait for can arrive.
+        let consuming = Loom::define("dev")
+            .entry("queued")
+            .consumes("work-result")
+            .consumes("admission")
+            .consumes("rejection");
+        let definition = states.into_iter().fold(consuming, |d, state| state(d));
         let table = parts::<Value>(definition)?.table;
 
         for item in &items {
