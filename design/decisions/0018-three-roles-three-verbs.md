@@ -46,13 +46,16 @@ hands back) and 0017 (point 3).
        .failed().go("queued")
    ```
 
-10. **For now, a state with a command writes both `.passed` and
-    `.failed`.** Building a loom is refused when either is missing. Nothing
-    is assumed for the one left out. (Decided 2026-12-09 by the owner,
-    replacing a default that sent an unhandled failure to rejected, or
-    dropped the record where there was no rejected.)
+10. **A way out that is not written is nowhere to go, and the record is
+    gone.** A state with a command may write `.passed`, `.failed`, both or
+    neither. When the command ends the way that was not written, the record
+    is not held and nothing goes out for it. Nothing is assumed in its
+    place. The owner, 2026-12-09: "probably fine to let it disappear. maybe
+    even healthy. let's allow disappearing." Writing `.failed` to a rejected
+    state is strongly recommended.
 11. **A command run only for its effect needs nothing new.** It is a state
-    with a `run` whose `.passed` and `.failed` go to the same state.
+    with a `run` whose `.passed` and `.failed` go to the same state, or
+    with neither where the record is wanted no further.
 
 ## Why
 
