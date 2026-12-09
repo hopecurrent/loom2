@@ -343,7 +343,7 @@ does not hold.
 | 20.3 | a failure is returned, never defaulted: no `unwrap_or_default()` over an error that means something | S | done | — |
 | 20.4 | each cause has its own error: a type not consumed says so, and a store that cannot write is not a gate error | S | done | — |
 | 20.5 | a host listens on loopback unless it is told. Who may send a record is 18.2 | XS | done | — |
-| 20.6 | a source file is the code: the twelve inline test modules move out | M | — | — |
+| 20.6 | a source file is the code: the twelve inline test modules move out | M | done | — |
 | 20.7 | `AGENTS.md`, `README.md`, `roadmap/` and `design/seams/` say what the tree holds | S | done | — |
 | 20.8 | the sentences the rename to "result" broke read again | XS | — | — |
 | 20.9 | a rule is explained in one place, and no doc comment retells the design | S | — | — |
