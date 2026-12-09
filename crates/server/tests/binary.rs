@@ -101,6 +101,12 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
             .any(|line| line.starts_with("effect ask runs, for 5m at most: sleep 60")),
         "{said:?}"
     );
+    // **`LOOM-host`.** Told no address, the binary listens on loopback.
+    assert!(
+        said.iter()
+            .any(|line| line.starts_with("bound to 127.0.0.1:")),
+        "{said:?}"
+    );
 
     let client = reqwest::Client::new();
     let question = Envelope {

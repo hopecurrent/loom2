@@ -428,7 +428,7 @@ impl Drop for Scratch {
     }
 }
 
-/// The host document of the desk on either host: a posted question is
+/// The host document of the desk on either host, `listen` and all: a posted question is
 /// placed in `new`, and a nudge and an `ask-failed` in `notes`; the leaf
 /// of `ask` runs
 /// `command` and places its result in `heard`.
@@ -436,6 +436,7 @@ fn desk_document(loom: &str, command: &str) -> Value {
     json!({
         "loom": loom,
         "port": 0,
+        "listen": "127.0.0.1",
         "poll": "off",
         "posted": { "question": "new", "nudge": "notes", "ask-failed": "notes" },
         "leaves": { "ask": { "command": command, "results": { "ask-done": "heard" } } },
@@ -542,7 +543,7 @@ async fn looms_result_input_is_for_the_stay_that_ran_it_on_both_hosts() -> TestR
     let document = desk_document(&definition.path(), &command);
     let native = HostDocument::from_json(&document.to_string())?
         .host()?
-        .start("127.0.0.1")
+        .start()
         .await?;
     let base = native.base_url().to_string();
     let client = reqwest::Client::new();
@@ -619,7 +620,7 @@ async fn looms_failed_is_made_only_by_the_host_on_both_hosts() -> TestResult {
     let document = desk_document(&definition.path(), command);
     let native = HostDocument::from_json(&document.to_string())?
         .host()?
-        .start("127.0.0.1")
+        .start()
         .await?;
     let base = native.base_url().to_string();
     let client = reqwest::Client::new();
