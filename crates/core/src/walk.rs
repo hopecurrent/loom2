@@ -34,7 +34,7 @@ pub fn way_out<R: Stateful, P>(
 ) -> WayOut {
     let at = at.into();
     for row in table {
-        if row.from != record.state() {
+        if row.from != record.state() || row.exited.is_some() {
             continue;
         }
         let open = row

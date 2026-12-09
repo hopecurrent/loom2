@@ -2,7 +2,9 @@
 //! without anything naming an event. The rows out of one state are a ladder,
 //! and the order in which states are written decides nothing.
 
-use loom_core::{Envelope, Guard, Input, Stateful, Times, Transition, WayOut, not, way_out};
+use loom_core::{
+    Envelope, Exited, Guard, Input, Stateful, Times, Transition, WayOut, not, way_out,
+};
 
 /// A record with a state and one number a guard can read.
 #[derive(Debug, PartialEq)]
@@ -45,6 +47,7 @@ fn row(from: &str, event: &str, guard: Option<Guard<Lease>>, to: &str) -> Transi
         guard,
         to: to.to_string(),
         effects: vec!["write".to_string()],
+        exited: None,
     }
 }
 
@@ -236,4 +239,29 @@ fn looms_input_way_out_hands_the_guard_the_input() {
         moved("reply", "replied")
     );
     assert_eq!(waiting, lease("waiting", 0));
+}
+
+/// [`row`], made a way out after the state's command: open only when the
+/// command ended as `exited`.
+fn after(exited: Exited, row: Transition<Lease>) -> Transition<Lease> {
+    Transition {
+        exited: Some(exited),
+        ..row
+    }
+}
+
+/// **`LOOM-exit`.** `way_out()` never opens a way out after a command, even
+/// one with no guard: no command has ended in a try it makes, so the record
+/// stays.
+#[test]
+fn looms_exit_way_out_never_opens_a_way_out_after_a_command() {
+    let table = vec![after(
+        Exited::Passed,
+        row("checking", "passed", None, "landing"),
+    )];
+
+    assert_eq!(
+        way_out(&table, &lease("checking", 0), None, &(), 0),
+        WayOut::Stays
+    );
 }

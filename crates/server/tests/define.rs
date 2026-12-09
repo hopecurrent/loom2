@@ -93,6 +93,7 @@ fn way(from: &str, guard: Option<Expr>, to: &str, effects: &[&str]) -> Transitio
         guard: guard.map(Expr::into_guard),
         to: to.to_string(),
         effects: effects.iter().map(|effect| (*effect).to_string()).collect(),
+        exited: None,
     }
 }
 
