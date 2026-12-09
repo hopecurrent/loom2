@@ -24,7 +24,7 @@
 
 use std::fmt;
 
-use loom_core::{Envelope, Stateful, Times, Transition, WayOut, way_out};
+use loom_core::{Envelope, Input, Stateful, Times, Transition, WayOut, way_out};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -426,7 +426,7 @@ fn envelope_of<R: Serialize, P>(
     record_type: &str,
     held: &Held<R>,
     (since, now): (u64, u64),
-    (input, names): (Option<&Envelope>, Option<&str>),
+    (input, names): (Option<Input<'_>>, Option<&str>),
 ) -> Envelope {
     let payload = loom.payloads.and_then(|payloads| payloads.of(record_type));
     let record = match payload {
@@ -478,8 +478,9 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// one (`LOOM-ladder`).
 ///
 /// **`LOOM-input`.** `input` is the record that arrived naming this one,
-/// when one did, as the envelope it arrived in. For this one step the
-/// guards may read it. Nothing of it is written to `held` and nothing about
+/// when one did, as the envelope it arrived in and the leaf that gave it
+/// ([`Input`]). For this one step the guards may read it; `failed` holds
+/// only for the host's own failure, which a leaf gave (`LOOM-failed`). Nothing of it is written to `held` and nothing about
 /// it is kept: the record after the step is the record before it, in its
 /// new state. The envelope of each effect the way out runs carries its
 /// fields as `input`, so the command is given the result that opened its
@@ -500,7 +501,7 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 pub fn step_record<R>(
     loom: &Defined<'_, R>,
     mut held: Held<R>,
-    input: Option<&Envelope>,
+    input: Option<Input<'_>>,
     now: u64,
 ) -> RecordStep<R>
 where

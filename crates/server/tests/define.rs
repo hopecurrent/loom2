@@ -11,7 +11,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Envelope, Expr, Op, Stateful, Times, Transition, WayOut, walk, way_out};
+use loom_core::{Envelope, Expr, Input, Op, Stateful, Times, Transition, WayOut, walk, way_out};
 use loom_server::{
     construct::{ConstructionError, Loom, LoomParts, Produced, Source, Timeout},
     define::{Definition, arrived, days, minutes},
@@ -233,7 +233,7 @@ fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
     for item in dev_items() {
         for now in times() {
             for input in inputs() {
-                let input = input.as_ref();
+                let input = input.as_ref().map(Input::new);
                 let expected = way_out(&by_hand, &item, input, &(), now);
                 moved += usize::from(matches!(expected, WayOut::Open { .. }));
 
@@ -351,8 +351,8 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
             for now in times() {
                 for input in inputs() {
                     assert_eq!(
-                        way_out(&table, item, input.as_ref(), &(), now),
-                        way_out(&DEV_TABLE, item, input.as_ref(), &(), now),
+                        way_out(&table, item, input.as_ref().map(Input::new), &(), now),
+                        way_out(&DEV_TABLE, item, input.as_ref().map(Input::new), &(), now),
                         "seed {seed}: {item:?} at {now:?}"
                     );
                 }

@@ -885,7 +885,8 @@ fn looms_entry_bound_result_is_held_and_is_the_input_in_its_own_stay() -> TestRe
 /// names an asked question sends it to `nudged`, from where it is asked
 /// again at once, by a second run of `ask`. A result that is green closes
 /// the question; one that is not opens no way out. A nudge is a record of
-/// its own, placed in `nudges`.
+/// its own, placed in `nudges`; so is an `ask-failed` that another loom
+/// sends, which the desk consumes.
 #[rustfmt::skip]
 fn nudged_desk() -> Definition {
     Loom::define("desk")
@@ -902,7 +903,11 @@ fn nudged_desk() -> Definition {
         .state("nudges")
         .consumes("question")
         .consumes("nudge")
+        .consumes("ask-failed")
 }
+
+/// The address of the counter, an upstream of the desk.
+const COUNTER: &str = "http://counter.test";
 
 /// An engine for [`nudged_desk`], and the `ask` envelope of the question
 /// `q1`, posted at `1_000` and asked at `1_010`.
@@ -912,9 +917,12 @@ fn nudged() -> Result<(Desk, Envelope), Box<dyn Error>> {
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://desk.test".to_string();
     parts.effects = vec!["ask".to_string()];
+    parts.upstreams = vec![COUNTER.to_string()];
     parts.bindings = vec![
         Binding::posted("question", "new"),
         Binding::posted("nudge", "nudges"),
+        Binding::posted("ask-failed", "nudges"),
+        Binding::upstream(COUNTER, "ask-failed", "nudges"),
     ];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let mut engine = Engine::new(loom, MemoryStore::new());
@@ -1006,6 +1014,47 @@ fn looms_result_input_that_opens_no_way_out_changes_nothing_again() -> TestResul
     let broke = replying(&effect, "ask-failed", json!({ "failure_reason": "late" }));
     engine.step(&[Arrival::leaf(broke, "ask")], 1_050)?;
     assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_040)));
+    Ok(())
+}
+
+/// **`LOOM-failed`.** Only the host makes a failure. An `ask-failed`
+/// posted to the desk, or polled from an upstream, naming the asked
+/// question by the `ask` envelope, is an ordinary record of that type: it
+/// is held where the host binds it, and shown to the question as its
+/// input, and `failed("ask")` does not see it, so the question stays
+/// asked. The same record from the leaf of `ask` is the host's failure, and
+/// the question is unresolved.
+#[test]
+fn looms_failed_is_made_only_by_the_host() -> TestResult {
+    let (mut engine, effect) = nudged()?;
+    let forged = |id: &str| {
+        let mut forged = envelope(id, "ask-failed", 20, &[&effect.id]);
+        forged.record = json!({ "failure_reason": "forged" });
+        forged
+    };
+
+    let stepped = engine.step(
+        &[
+            Arrival::handed(forged("f1")),
+            Arrival::polled(forged("f2"), COUNTER),
+        ],
+        1_020,
+    )?;
+    assert_eq!(stepped.outcomes, [Outcome::Accepted, Outcome::Accepted]);
+    assert!(stepped.produced.is_empty());
+    assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_010)));
+    for id in ["f1", "f2"] {
+        let held = engine.store().get(id).ok_or("not held")?;
+        assert_eq!(held.record()["state"], "nudges");
+        assert_eq!(held.names.as_deref(), Some("q1"));
+    }
+
+    let broke = replying(&effect, "ask-failed", json!({ "failure_reason": "exit 3" }));
+    engine.step(&[Arrival::leaf(broke, "ask")], 1_030)?;
+    assert_eq!(
+        question_stands(&engine),
+        Some(("unresolved".to_string(), 1_030))
+    );
     Ok(())
 }
 

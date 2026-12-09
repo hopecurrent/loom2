@@ -42,7 +42,7 @@
 
 use std::collections::HashSet;
 
-use loom_core::{Envelope, Stateful};
+use loom_core::{Envelope, Input, Stateful};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -137,6 +137,14 @@ where
     /// held record, that record's ways out are tried once with the arrival
     /// as the input (`LOOM-input`). An arrival whose ID is held already
     /// does none of this (`LOOM-arrival`).
+    ///
+    /// **`LOOM-failed`. Only the host makes a failure.** The input is
+    /// handed to the guards with the leaf it came from, when it came from
+    /// one ([`Input`]), and `failed(effect)` holds only for the failure the
+    /// leaf of that effect gave. A record of type `<effect>-failed` that was
+    /// posted or polled is an ordinary record of that type: it is received
+    /// as any other, by what the loom consumes and the host binds, and
+    /// `failed` does not see it.
     ///
     /// **`LOOM-result-input`. A leaf's result is the input only in the stay
     /// that ran its effect.** It is shown to the record it names only while
@@ -252,7 +260,13 @@ where
             }
 
             if let Some(named) = input_to {
-                let step = step_record(&loom, named, Some(envelope), now);
+                // Which leaf gave it is said by where it came from, and by
+                // nothing it carries: only the host makes a failure.
+                let input = match &arrival.source {
+                    Source::Leaf(effect) => Input::from_leaf(envelope, effect),
+                    Source::Posted | Source::Upstream(_) => Input::new(envelope),
+                };
+                let step = step_record(&loom, named, Some(input), now);
                 // A record no input moved is as it was: there is nothing to
                 // save.
                 if step.moved {

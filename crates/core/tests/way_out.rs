@@ -2,7 +2,7 @@
 //! without anything naming an event. The rows out of one state are a ladder,
 //! and the order in which states are written decides nothing.
 
-use loom_core::{Envelope, Guard, Stateful, Times, Transition, WayOut, not, way_out};
+use loom_core::{Envelope, Guard, Input, Stateful, Times, Transition, WayOut, not, way_out};
 
 /// A record with a state and one number a guard can read.
 #[derive(Debug, PartialEq)]
@@ -31,7 +31,7 @@ fn lease(state: &str, fence: u64) -> Lease {
 /// Passes when the time handed in is past the fence.
 fn expired() -> Guard<Lease> {
     Box::new(
-        |lease: &Lease, _input: Option<&Envelope>, _params: &(), at: Times| {
+        |lease: &Lease, _input: Option<Input<'_>>, _params: &(), at: Times| {
             (at.now <= lease.fence).then(|| "the lease still stands".to_string())
         },
     )
@@ -210,7 +210,7 @@ fn looms_ladder_way_out_passes_over_a_row_with_no_target() {
 #[test]
 fn looms_ladder_way_out_hands_the_guard_the_time_of_entry() {
     let waited: Guard<Lease> = Box::new(
-        |_lease: &Lease, _input: Option<&Envelope>, _params: &(), at: Times| {
+        |_lease: &Lease, _input: Option<Input<'_>>, _params: &(), at: Times| {
             (at.in_state() < 100).then(|| "not yet".to_string())
         },
     );
@@ -235,7 +235,7 @@ fn looms_ladder_way_out_hands_the_guard_the_time_of_entry() {
 #[test]
 fn looms_input_way_out_hands_the_guard_the_input() {
     let heard: Guard<Lease> = Box::new(
-        |_lease: &Lease, input: Option<&Envelope>, _params: &(), _at: Times| {
+        |_lease: &Lease, input: Option<Input<'_>>, _params: &(), _at: Times| {
             input
                 .is_none_or(|input| input.envelope_type != "reply")
                 .then(|| "no reply".to_string())
@@ -256,11 +256,23 @@ fn looms_input_way_out_hands_the_guard_the_input() {
 
     assert_eq!(way_out(&table, &waiting, None, &(), 0), WayOut::Stays);
     assert_eq!(
-        way_out(&table, &waiting, Some(&arriving("notice")), &(), 0),
+        way_out(
+            &table,
+            &waiting,
+            Some(Input::new(&arriving("notice"))),
+            &(),
+            0
+        ),
         WayOut::Stays
     );
     assert_eq!(
-        way_out(&table, &waiting, Some(&arriving("reply")), &(), 0),
+        way_out(
+            &table,
+            &waiting,
+            Some(Input::new(&arriving("reply"))),
+            &(),
+            0
+        ),
         moved("reply", "replied")
     );
     assert_eq!(waiting, lease("waiting", 0));

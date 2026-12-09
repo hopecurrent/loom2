@@ -298,7 +298,7 @@ async fn submit(State(state): State<AppState>, Json(envelope): Json<Envelope>) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Guard, Times};
+    use loom_core::{Guard, Input, Times};
     use std::error::Error;
     use std::io;
 
@@ -331,7 +331,7 @@ mod tests {
     /// A table that admits every envelope.
     fn pass(
         _view: &EnvelopeView,
-        _input: Option<&Envelope>,
+        _input: Option<Input<'_>>,
         _params: &(),
         _at: Times,
     ) -> Option<String> {
@@ -341,7 +341,7 @@ mod tests {
     /// A table that errors on every envelope.
     fn error(
         _view: &EnvelopeView,
-        _input: Option<&Envelope>,
+        _input: Option<Input<'_>>,
         _params: &(),
         _at: Times,
     ) -> Option<String> {

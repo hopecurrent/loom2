@@ -374,7 +374,7 @@ async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
 /// and is closed by it. A nudge that names an asked question sends it to
 /// `nudged`, from where it is asked again at once, by a second run of
 /// `ask`. What `ask` gives is a record of its own, placed in `heard`; a
-/// nudge is placed in `notes`.
+/// nudge is placed in `notes`, and so is an `ask-failed` someone posts.
 const DESK: &str = r#"{
     "loom": "desk",
     "entries": ["new", "heard", "notes"],
@@ -388,7 +388,7 @@ const DESK: &str = r#"{
         "nudged": [{ "go": "asked", "run": [{ "effect": "ask", "results": ["ask-done"] }] }],
         "heard": [], "notes": [], "closed": [], "unresolved": []
     },
-    "consumes": ["question", "nudge"],
+    "consumes": ["question", "nudge", "ask-failed"],
     "produces": []
 }"#;
 
@@ -399,6 +399,10 @@ const QUESTION: &str = r#"{"id":"q1","type":"question","schemaVersion":1,"produc
 /// The nudge `n1`, which names the question `q1`.
 const NUDGE: &str = r#"{"id":"n1","type":"nudge","schemaVersion":1,"producedBy":"counter",
     "producedAt":1000,"dependsOn":["q1"],"record":{}}"#;
+
+/// An `ask-failed` that someone posts, naming the question `q1`.
+const FORGED: &str = r#"{"id":"f1","type":"ask-failed","schemaVersion":1,"producedBy":"counter",
+    "producedAt":1000,"dependsOn":["q1"],"record":{"failure_reason":"forged"}}"#;
 
 /// A path in the temporary directory, removed when dropped.
 struct Scratch(std::path::PathBuf);
@@ -425,14 +429,15 @@ impl Drop for Scratch {
 }
 
 /// The host document of the desk on either host: a posted question is
-/// placed in `new` and a nudge in `notes`, and the leaf of `ask` runs
+/// placed in `new`, and a nudge and an `ask-failed` in `notes`; the leaf
+/// of `ask` runs
 /// `command` and places its result in `heard`.
 fn desk_document(loom: &str, command: &str) -> Value {
     json!({
         "loom": loom,
         "port": 0,
         "poll": "off",
-        "posted": { "question": "new", "nudge": "notes" },
+        "posted": { "question": "new", "nudge": "notes", "ask-failed": "notes" },
         "leaves": { "ask": { "command": command, "results": { "ask-done": "heard" } } },
     })
 }
@@ -595,6 +600,62 @@ async fn looms_result_input_is_for_the_stay_that_ran_it_on_both_hosts() -> TestR
     assert_eq!(
         worker_state(&mut worker, "question", "q1"),
         Some("closed".to_string())
+    );
+    Ok(())
+}
+
+/// **`LOOM-failed`.** On both hosts only the host makes a failure. An
+/// `ask-failed` posted while the question is asked is an ordinary record
+/// of that type: it is held where the host binds it, and the question,
+/// shown it as its input, stays asked, because `failed("ask")` does not
+/// see it. When the command of `ask` breaks, the host's own `ask-failed`
+/// leaves the question unresolved.
+#[tokio::test]
+async fn looms_failed_is_made_only_by_the_host_on_both_hosts() -> TestResult {
+    // The native host: the command takes a moment, then breaks.
+    let definition = Scratch::new("desk-failed.json");
+    std::fs::write(&definition.0, DESK)?;
+    let command = "cat >/dev/null; sleep 0.5; exit 3";
+    let document = desk_document(&definition.path(), command);
+    let native = HostDocument::from_json(&document.to_string())?
+        .host()?
+        .start("127.0.0.1")
+        .await?;
+    let base = native.base_url().to_string();
+    let client = reqwest::Client::new();
+
+    assert_eq!(native_post(&client, &base, QUESTION).await?, 201);
+    assert_eq!(native_post(&client, &base, FORGED).await?, 201);
+    let forged = native_held(&client, &base, "ask-failed").await?;
+    assert_eq!(state_of(&forged, "f1"), Some("notes".to_string()));
+    let questions = native_held(&client, &base, "question").await?;
+    assert_eq!(state_of(&questions, "q1"), Some("asked".to_string()));
+    native_reaches(&client, &base, ("question", "q1", "unresolved")).await?;
+    native.shutdown().await;
+
+    // The Worker's host: the container object says the command ran out of
+    // time.
+    let document = desk_document("runner", "ask").to_string();
+    let mut config = Config::document(&document, "https://desk.test")?;
+    config.definition = DESK.to_string();
+    let mut worker = Host::start(&config, Sqlite::new()?)?;
+    assert_eq!(worker_post(&mut worker, QUESTION, 2_000), 201);
+    let start = worker.starts().remove(0);
+    assert_eq!(worker_post(&mut worker, FORGED, 2_010), 201);
+    assert_eq!(
+        worker_state(&mut worker, "ask-failed", "f1"),
+        Some("notes".to_string())
+    );
+    assert_eq!(
+        worker_state(&mut worker, "question", "q1"),
+        Some("asked".to_string())
+    );
+    let limit = json!({ "effect": start.effect, "ended": "limit" }).to_string();
+    let (response, _) = worker.finished(limit.as_bytes(), 3_000);
+    assert_eq!(response.status, 204, "{}", response.body);
+    assert_eq!(
+        worker_state(&mut worker, "question", "q1"),
+        Some("unresolved".to_string())
     );
     Ok(())
 }

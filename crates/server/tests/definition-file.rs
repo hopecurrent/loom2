@@ -61,7 +61,7 @@ const CLUB: &str = r#"{
     "announced": [{ "go": "told" }],
     "unannounced": []
   },
-  "consumes": ["book", "announce-done", "announce-failed"],
+  "consumes": ["book", "announce-done"],
   "produces": [
     {
       "record": "pick",
@@ -222,10 +222,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         .await?;
     assert_eq!(manifest.name, "club");
     assert_eq!(manifest.gate, "three votes, in time");
-    assert_eq!(
-        manifest.consumes,
-        ["book", "announce-done", "announce-failed"]
-    );
+    assert_eq!(manifest.consumes, ["book", "announce-done"]);
     assert_eq!(manifest.produces, ["pick"]);
 
     // The state a sender writes is not read: every book is proposed.

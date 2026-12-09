@@ -1,7 +1,7 @@
 //! The table's two readers: `walk()` scans it for one (record, event) pair,
 //! and `way_out()` tries a record's transitions without being told an event.
 
-use crate::types::{Envelope, Stateful, Times, Transition, WalkResult, WayOut};
+use crate::types::{Input, Stateful, Times, Transition, WalkResult, WayOut};
 
 /// Walk the DFA table for one (record, event, params) triple at the times
 /// `at`: the time now and the time the record entered its state. A bare time
@@ -87,7 +87,7 @@ pub fn walk<R: Stateful, P>(
 pub fn way_out<R: Stateful, P>(
     table: &[Transition<R, P>],
     record: &R,
-    input: Option<&Envelope>,
+    input: Option<Input<'_>>,
     params: &P,
     at: impl Into<Times>,
 ) -> WayOut {
@@ -140,7 +140,7 @@ mod tests {
 
     fn always_pass<R: Stateful>(
         _r: &R,
-        _input: Option<&Envelope>,
+        _input: Option<Input<'_>>,
         _p: &(),
         _at: Times,
     ) -> Option<String> {
@@ -149,7 +149,7 @@ mod tests {
 
     fn always_error<R: Stateful>(
         _r: &R,
-        _input: Option<&Envelope>,
+        _input: Option<Input<'_>>,
         _p: &(),
         _at: Times,
     ) -> Option<String> {
