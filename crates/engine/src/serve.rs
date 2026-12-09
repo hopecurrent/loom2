@@ -13,14 +13,30 @@
 //! - [`polled`] and [`Reply::polled`]: the records of one type produced
 //!   after a time. It reads the store through [`Served`], which asks for
 //!   those records and no others.
+//! - [`notification`], [`notified`] and [`news`]: a notification, as it is
+//!   sent, as it is read, and when a step is a reason to send one.
+//!
+//! **A notification.** A host may be told downstreams to notify. When a
+//! step produced something a downstream could poll, the host sends each
+//! `POST /notify` with
+//! the body `{"from": "<its own endpoint>"}`. That says "I have something
+//! new" and nothing more: it carries no record, and the records still
+//! travel by the poll, from an address the notified host chose itself. A notified
+//! host polls the upstream the notification is from now, when that address is one
+//! of its upstreams; otherwise it does nothing. Either way, and whatever
+//! the body, it answers [`NOTIFIED`], so the answer says nothing of what the
+//! host polls. A notification may be lost (decision 0012): the regular poll is the
+//! fallback, and [`Poll`] says how often that is, or that there is none.
 
 use std::fmt::{self, Display};
+use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest, Stateful};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::define::read_duration;
 use crate::record::{Arrival, Held};
 use crate::step::{Answer, Engine, Stepped};
 use crate::store::{MemoryStore, Store};
@@ -31,6 +47,80 @@ pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
 /// Where a loom serves and accepts records (`LOOM-http-poll`,
 /// `LOOM-http-submit`).
 pub const RECORDS_PATH: &str = "/records";
+
+/// Where a loom is notified.
+pub const NOTIFY_PATH: &str = "/notify";
+
+/// The status every notification is answered with, with no body: the same for a
+/// notification from an upstream, from anywhere else, and for one that cannot be
+/// read.
+pub const NOTIFIED: u16 = 204;
+
+/// How a host is told that it polls no upstream on a timer.
+const OFF: &str = "off";
+
+/// How often a host polls its upstreams when nothing notifies it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Poll {
+    /// Each upstream is polled this often.
+    Every(Duration),
+    /// No upstream is polled on a timer: one is polled when it notifies, and
+    /// a notification that is lost is not made up for.
+    Off,
+}
+
+impl Poll {
+    /// Read what a host is told: a length of time as a definition writes
+    /// one (`"10s"`, `"1h"`), or `"off"`.
+    ///
+    /// # Errors
+    ///
+    /// What was expected, when `text` is neither.
+    pub fn read(text: &str) -> Result<Self, String> {
+        if text == OFF {
+            return Ok(Self::Off);
+        }
+        read_duration(text)
+            .map(Self::Every)
+            .map_err(|error| format!("{error}, or {OFF:?}"))
+    }
+}
+
+/// The body of a notification from the loom served at `endpoint`: who is notifying,
+/// and nothing else.
+#[must_use]
+pub fn notification(endpoint: &str) -> Value {
+    json!({ "from": endpoint })
+}
+
+/// Which of the loom's upstreams the notification with `body` is from: the one to
+/// poll now. `None` when the body is not a notification, or names an address that
+/// is not one of the loom's upstreams, and then nothing is to be done.
+pub fn notified<R, S>(engine: &Engine<R, S>, body: &[u8]) -> Option<String>
+where
+    R: Stateful + Serialize + DeserializeOwned,
+    S: Store<R>,
+{
+    let body: Value = serde_json::from_slice(body).ok()?;
+    let from = body.get("from")?.as_str()?.trim().trim_end_matches('/');
+    let upstreams = engine.loom().upstreams();
+    upstreams.iter().find(|upstream| *upstream == from).cloned()
+}
+
+/// Whether `produced`, what a step produced, holds anything a downstream
+/// could poll: that is when a host notifies. An envelope whose type is one of
+/// the loom's effects is an instruction to the host and is not served, so
+/// it is no reason to notify.
+pub fn news<R, S>(engine: &Engine<R, S>, produced: &[Envelope]) -> bool
+where
+    R: Stateful + Serialize + DeserializeOwned,
+    S: Store<R>,
+{
+    let effects = engine.loom().effects();
+    produced
+        .iter()
+        .any(|envelope| !effects.contains(&envelope.envelope_type))
+}
 
 /// The name a served record's time of entry goes by.
 pub const ENTERED_AT: &str = "entered_at";

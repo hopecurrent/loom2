@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use loom_server::construct::Binding;
 use loom_server::domains;
-use loom_server::weave::{HostConfig, RunningLoom};
+use loom_server::weave::{HostConfig, Poll, RunningLoom};
 use loom_worker::host::{Alarm, Config, Host};
 use loom_worker::http::{Request, Response};
 use loom_worker::upstream::{self, Fetch};
@@ -40,7 +40,7 @@ const POSTED: &str = r#"{ "posted": { "work-item": "queued" } }"#;
 /// told what [`POSTED`] says.
 async fn native(name: &str) -> std::io::Result<RunningLoom> {
     let config = HostConfig {
-        poll: Duration::from_millis(20),
+        poll: Poll::Every(Duration::from_millis(20)),
         ..HostConfig::default()
     };
     let posted = [Binding::posted("work-item", "queued")];
@@ -159,7 +159,7 @@ const WORK_ITEM: &str = r#"{"id":"w1","type":"work-item","schemaVersion":1,"prod
     "producedAt":1000,"dependsOn":[],"record":{"id":"w1","repository":"loom2","red_tests":["a"]}}"#;
 
 /// The requests: each route, asked rightly and wrongly.
-const ASKED: [Asked; 27] = [
+const ASKED: [Asked; 31] = [
     get("/.well-known/loom.json"),
     get("/records/work-item"),
     post(WORK_ITEM),
@@ -208,6 +208,26 @@ const ASKED: [Asked; 27] = [
     get("/records/lease"),
     get("/records/weather"),
     get("/records/work-item?since=soon"),
+    // A notification: from nobody's upstream, and one that is not one.
+    Asked {
+        method: "POST",
+        target: "/notify",
+        content_type: Some("application/json"),
+        body: r#"{"from":"http://stranger.test"}"#,
+    },
+    Asked {
+        method: "POST",
+        target: "/notify",
+        content_type: None,
+        body: "{",
+    },
+    get("/notify"),
+    Asked {
+        method: "DELETE",
+        target: "/notify",
+        content_type: None,
+        body: "",
+    },
     // What no loom serves.
     get("/"),
     get("/records"),
@@ -228,7 +248,7 @@ const ASKED: [Asked; 27] = [
 async fn looms_host_worker_answers_as_the_native_host_does() -> TestResult {
     let native = native("dev").await?;
     let client = reqwest::Client::new();
-    let config = Config::read("dev", native.base_url(), POSTED, "")?;
+    let config = Config::read("dev", native.base_url(), POSTED, "", "")?;
     let mut worker = Host::start(&config, Sqlite::new()?)?;
 
     for (number, asked) in ASKED.iter().enumerate() {
@@ -268,6 +288,13 @@ impl Fetch for Client {
             .map_err(|error| error.to_string())?;
         response.text().await.map_err(|error| error.to_string())
     }
+
+    async fn post(&self, url: &str, body: String) -> Result<(), String> {
+        let sent = self.0.post(url).body(body).send().await;
+        sent.and_then(reqwest::Response::error_for_status)
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
 }
 
 /// **`LOOM-weave-no-orchestrator`.** A loom on the Worker's host polls a
@@ -286,7 +313,13 @@ async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
     assert_eq!(posted.status().as_u16(), 201);
 
     let sources = json!({ "upstreams": { dev.base_url(): { "lease": "queued" } } });
-    let config = Config::read("runner", "https://runner.test", &sources.to_string(), "1s")?;
+    let config = Config::read(
+        "runner",
+        "https://runner.test",
+        &sources.to_string(),
+        "1s",
+        "",
+    )?;
     let mut runner = Host::start(&config, Sqlite::new()?)?;
     let fetch = Client(client);
 

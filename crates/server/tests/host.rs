@@ -19,7 +19,7 @@ use loom_server::construct::Binding;
 use loom_server::domains::dev::{LEASE, WorkItem};
 use loom_server::domains::start_at;
 use loom_server::http::{self, MANIFEST_PATH, RECORDS_PATH};
-use loom_server::weave::{ENTERED_AT, HostConfig, RunningLoom};
+use loom_server::weave::{ENTERED_AT, HostConfig, Poll, RunningLoom};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -29,14 +29,16 @@ type TestResult = Result<(), Failure>;
 /// A poll of each upstream every few milliseconds. No test outlives the dev
 /// loom's lease.
 const FAST: HostConfig = HostConfig {
-    poll: Duration::from_millis(5),
+    poll: Poll::Every(Duration::from_millis(5)),
+    notify: Vec::new(),
     leaves: Leaves::none(),
 };
 
 /// No poll within the life of a test: the first is an hour after the start.
 /// Nothing else waits for it.
 const STILL: HostConfig = HostConfig {
-    poll: Duration::from_secs(3_600),
+    poll: Poll::Every(Duration::from_secs(3_600)),
+    notify: Vec::new(),
     leaves: Leaves::none(),
 };
 

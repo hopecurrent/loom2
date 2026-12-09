@@ -104,6 +104,8 @@ runner's:
   "upstreams": {
     "http://127.0.0.1:3000": { "lease": "queued" }
   },
+  "notify": ["http://127.0.0.1:3000"],
+  "poll": "1h",
   "data": "runner.journal",
   "leaves": {
     "work": {
@@ -119,8 +121,20 @@ runner's:
 `loom` is the definition: a built-in name, or the path of a definition
 written as JSON. `data` is the file its records are kept in, and `leaves`
 binds each effect the definition names to the command that carries it out,
-with a time limit. `poll` says how often the upstreams are asked, `"1s"`
-when it is left out. A key the document does not know is an error.
+with a time limit. A key the document does not know is an error.
+
+A loom notifies its downstreams, and a notified host polls that upstream.
+`notify` lists the address of each loom that has this one as an upstream.
+When a step produces records, the host sends each of them `POST /notify`
+with `{"from": "<its own address>"}`: it says "I have something new" and
+carries no record. A host that is notified polls the upstream the
+notification is from, at once, when that address is one of its
+`upstreams`; from any other address it does nothing, and every notification
+is answered 204 either way. The records still travel by the poll. A
+notification may be lost, and is not sent again: `poll`, how often the
+upstreams are asked regardless, is what brings the record then. It is
+`"1s"` when it is left out, an hour here because the looms notify each
+other, and `"off"` is no regular poll at all.
 
 A definition names its entry states, the states a record that arrives may
 be placed in, and names no other loom. The host document says where each
@@ -140,7 +154,8 @@ addresses in the host documents change.
 Some flags say one of these things too (`--loom`, `--port`, `--data`,
 `--poll-ms`, `--run`), and a flag given beside `--host` stands over the
 document: `--port 4002` moves this runner and changes nothing else. No
-flag binds a source to an entry state: that is said in a host document.
+flag binds a source to an entry state, or lists whom to notify: that is
+said in a host document.
 
 Then post a work item to the dev loom:
 

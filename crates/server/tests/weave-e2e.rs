@@ -21,7 +21,7 @@ use loom_server::{
     construct::Binding,
     domains::{self, ci::Candidate, dev::WorkItem},
     http::{MANIFEST_PATH, RECORDS_PATH},
-    weave::{HostConfig, RunningLoom},
+    weave::{HostConfig, Poll, RunningLoom},
 };
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -31,7 +31,8 @@ type TestResult = Result<(), Failure>;
 
 /// A poll every few milliseconds. No test outlives the dev loom's lease.
 const FAST: HostConfig = HostConfig {
-    poll: Duration::from_millis(5),
+    poll: Poll::Every(Duration::from_millis(5)),
+    notify: Vec::new(),
     leaves: Leaves::none(),
 };
 

@@ -11,8 +11,9 @@
 //!   "upstreams": {
 //!     "http://127.0.0.1:3000": { "lease": "queued" }
 //!   },
+//!   "notify": ["http://127.0.0.1:3000"],
 //!   "data": "runner.journal",
-//!   "poll": "1s",
+//!   "poll": "1h",
 //!   "leaves": {
 //!     "work": {
 //!       "command": "scripts/work",
@@ -31,7 +32,8 @@
 //! | `posted` | for each record type that may be posted, its entry state | every posted record is refused |
 //! | `upstreams` | for the address of each loom to poll, each record type to ask it for and that type's entry state | none is polled |
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
-//! | `poll` | how long between two polls of each upstream | [`DEFAULT_POLL`] |
+//! | `notify` | the address of each downstream to notify when the loom has something new | none is notified |
+//! | `poll` | how long between two polls of each upstream, or `"off"`: none is polled on a timer | [`DEFAULT_POLL`] |
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
 //!
 //! **`LOOM-entry`.** A definition names its entry states and no upstream.
@@ -43,6 +45,14 @@
 //! upstream is asked for the types bound for it and no other. So one
 //! definition runs under two documents that differ only in their
 //! addresses.
+//!
+//! **A notification.** `notify` lists downstreams: looms that have this one as an
+//! upstream. When a step produced something to poll, the host tells each
+//! that it has something new, and a host that is told polls this one then
+//! ([`crate::weave`]). The address a notification says it is from is the one this
+//! host serves at, so a downstream writes that same address under its
+//! `upstreams`. A notification may be lost, and `poll` is what brings the record
+//! then: with notifications it may be long, `"1h"`. With `"off"` nothing does.
 //!
 //! A leaf is what the host binds to an effect. Today there is one kind, a
 //! command: `command` is the command line, run as [`crate::command`] says,
@@ -62,7 +72,8 @@
 //! The command line builds this same document from its flags, and a flag
 //! given beside a document stands over what the document says
 //! ([`HostDocument::over`]). No flag binds a source: `posted`, `upstreams`
-//! and a leaf's `done` and `failed` are said in a document only.
+//! and a leaf's `done` and `failed` are said in a document only. So is
+//! `notify`, and a `poll` that is off.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -75,7 +86,7 @@ use serde::{Deserialize, Deserializer};
 use crate::command::{DEFAULT_LIMIT, Leaf, Leaves};
 use crate::construct::Binding;
 use crate::domains;
-use crate::weave::{DEFAULT_POLL, HostConfig, RunningLoom};
+use crate::weave::{DEFAULT_POLL, HostConfig, Poll, RunningLoom};
 
 /// The port a host serves on when it is told none.
 pub const DEFAULT_PORT: u16 = 3000;
@@ -85,6 +96,15 @@ pub const DEFAULT_PORT: u16 = 3000;
 fn span<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Duration>, D::Error> {
     let text = String::deserialize(deserializer)?;
     read_duration(&text)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
+/// Read how often upstreams are polled, when it is there: a length of time,
+/// or `"off"`.
+fn pace<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Poll>, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    Poll::read(&text)
         .map(Some)
         .map_err(serde::de::Error::custom)
 }
@@ -133,12 +153,16 @@ pub struct HostDocument {
     /// type it is asked for.
     #[serde(default)]
     pub upstreams: Option<BTreeMap<String, Bound>>,
+    /// The address of each downstream to notify.
+    #[serde(default)]
+    pub notify: Option<Vec<String>>,
     /// The file the loom's records are kept in.
     #[serde(default)]
     pub data: Option<PathBuf>,
-    /// How long between two polls of each upstream.
-    #[serde(default, deserialize_with = "span")]
-    pub poll: Option<Duration>,
+    /// How long between two polls of each upstream, or that there is no
+    /// regular poll.
+    #[serde(default, deserialize_with = "pace")]
+    pub poll: Option<Poll>,
     /// The leaf for each effect, by the effect's name.
     #[serde(default)]
     pub leaves: BTreeMap<String, WrittenLeaf>,
@@ -173,8 +197,9 @@ impl HostDocument {
     /// This document laid over `under`: what this one says stands, and what
     /// it does not say is `under`'s.
     ///
-    /// What is posted is one thing said, and so are the upstreams: this
-    /// document's, when it has them, are the whole of them. The leaves are
+    /// What is posted is one thing said, and so are the upstreams and the
+    /// downstreams to notify: this document's, when it has them, are the
+    /// whole of them. The leaves are
     /// said effect by effect: a leaf here stands over `under`'s leaf for
     /// the same effect, and keeps that leaf's limit, and the entry states
     /// of its answers, when it says none of its own.
@@ -194,6 +219,7 @@ impl HostDocument {
             port: self.port.or(under.port),
             posted: self.posted.or(under.posted),
             upstreams: self.upstreams.or(under.upstreams),
+            notify: self.notify.or(under.notify),
             data: self.data.or(under.data),
             poll: self.poll.or(under.poll),
             leaves,
@@ -233,8 +259,9 @@ impl HostDocument {
             loom,
             port: self.port.unwrap_or(DEFAULT_PORT),
             bindings,
+            notify: self.notify.unwrap_or_default(),
             data: self.data,
-            poll: self.poll.unwrap_or(DEFAULT_POLL),
+            poll: self.poll.unwrap_or(Poll::Every(DEFAULT_POLL)),
             leaves: leaves.collect(),
         })
     }
@@ -252,10 +279,13 @@ pub struct Host {
     /// posted, then of each type each upstream is asked for. What a leaf
     /// answers is bound by the leaf.
     pub bindings: Vec<Binding>,
+    /// The address of each downstream to notify.
+    pub notify: Vec<String>,
     /// The file the loom's records are kept in; none keeps them in memory.
     pub data: Option<PathBuf>,
-    /// How long between two polls of each upstream.
-    pub poll: Duration,
+    /// How long between two polls of each upstream, or that there is no
+    /// regular poll.
+    pub poll: Poll,
     /// The leaf for each effect the host carries out.
     pub leaves: Leaves,
 }
@@ -275,6 +305,7 @@ impl Host {
     pub async fn start(self, interface: &str) -> io::Result<RunningLoom> {
         let config = HostConfig {
             poll: self.poll,
+            notify: self.notify,
             leaves: self.leaves,
         };
         domains::start_at(
