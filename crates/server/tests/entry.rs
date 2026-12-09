@@ -256,8 +256,9 @@ fn looms_entry_record_is_placed_in_its_entry_state_whatever_its_sender_wrote() -
 /// and of a type the host binds to nothing is refused when it arrives, with
 /// a reason that names both, and nothing is held for it: a `work-result`
 /// that is posted, a `work-item` from the runner, an `admission` from the
-/// runner, and anything a leaf answers. None costs the step the record
-/// beside it.
+/// runner. None costs the step the record beside it. (A leaf's answer is
+/// the one source with somewhere to go when it is bound to nothing: it is
+/// kept, `crates/server/tests/command.rs`.)
 #[test]
 fn looms_entry_record_from_an_unbound_source_and_type_is_refused_with_a_reason() -> TestResult {
     let mut dev = leased()?;
@@ -266,7 +267,6 @@ fn looms_entry_record_from_an_unbound_source_and_type_is_refused_with_a_reason()
         Arrival::handed(work_result(2_000)),
         Arrival::polled(item.clone(), RUNNER),
         Arrival::polled(ci_answer("admission", 2_000), RUNNER),
-        Arrival::answered(work_result(2_000), "work"),
         Arrival::polled(work_result(2_000), "http://elsewhere.test"),
         Arrival::handed(item),
     ];
@@ -282,7 +282,6 @@ fn looms_entry_record_from_an_unbound_source_and_type_is_refused_with_a_reason()
             refused("work-result", "posted"),
             refused("work-item", "upstream \"http://runner.test\""),
             refused("admission", "upstream \"http://runner.test\""),
-            refused("work-result", "leaf \"work\""),
             refused("work-result", "upstream \"http://elsewhere.test\""),
             Answer::Accepted,
         ]

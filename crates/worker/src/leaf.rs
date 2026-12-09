@@ -7,7 +7,8 @@
 //! state of each of its answers.
 //!
 //! ```json
-//! { "work": { "command": "scripts/work", "limit": "10m", "done": "reported", "failed": "failed" } }
+//! { "work": { "command": "scripts/work", "limit": "10m",
+//!             "answers": { "work-done": "reported", "work-failed": "failed" } } }
 //! ```
 //!
 //! The command is handed the effect envelope on stdin and prints one JSON
@@ -43,9 +44,11 @@
 //! container object says how a command ended, and whatever it says the
 //! second time, the first answer is the one kept (`LOOM-arrival`).
 //!
-//! **`LOOM-entry`.** A leaf is a source like any other: its `done` and
-//! `failed` bind what it answers to entry states of the definition
-//! ([`Leaves::bindings`]).
+//! **`LOOM-entry`.** A leaf is a source like any other: its `answers` bind
+//! an answer that has a way of its own to an entry state of the definition
+//! ([`Leaves::bindings`]). An answer bound to nothing, the failure
+//! included, is still accepted and held in [`loom_engine::KEPT`], and goes
+//! nowhere, as on the native host.
 //!
 //! A host that is dropped between a step and telling the container object
 //! has lost that start, as a native host that stops has lost its command:
@@ -87,8 +90,10 @@ const fn default_limit() -> Duration {
 }
 
 /// A leaf: the command a host binds to one effect, how long it may run,
-/// and the entry state of each of its answers. The keys are a native host
-/// document's.
+/// and the entry state of each of its answers that has a way of its own.
+/// The keys are a native host document's, and a key it does not know is an
+/// error that lists them: a leaf that still says `done` or `failed` is told
+/// `answers`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Leaf {
@@ -97,14 +102,10 @@ pub struct Leaf {
     /// How long the command may run before its container is destroyed.
     #[serde(default = "default_limit", deserialize_with = "span")]
     pub limit: Duration,
-    /// The entry state of the answer that says the effect was carried out,
-    /// `<effect>-done`. With none, that answer is refused.
+    /// The entry state of each answer bound to one, by its record type. An
+    /// answer bound to none is kept and goes nowhere.
     #[serde(default)]
-    pub done: Option<String>,
-    /// The entry state of the answer that says it was not,
-    /// `<effect>-failed`. With none, that answer is refused.
-    #[serde(default)]
-    pub failed: Option<String>,
+    pub answers: BTreeMap<String, String>,
 }
 
 impl Leaf {
@@ -151,20 +152,17 @@ impl Leaves {
     }
 
     /// **`LOOM-entry`.** Where each leaf's answers are placed: a binding
-    /// for each `done` and `failed` a leaf says, with the leaf's effect as
-    /// the source.
+    /// for each answer a leaf binds, with the leaf's effect as the source.
     #[must_use]
     pub fn bindings(&self) -> Vec<Binding> {
-        let mut bindings = Vec::new();
-        for (effect, leaf) in &self.0 {
-            let answers = [("done", &leaf.done), ("failed", &leaf.failed)];
-            for (outcome, state) in answers {
-                if let Some(state) = state {
-                    bindings.push(Binding::leaf(effect, format!("{effect}-{outcome}"), state));
-                }
-            }
-        }
-        bindings
+        self.0
+            .iter()
+            .flat_map(|(effect, leaf)| {
+                leaf.answers
+                    .iter()
+                    .map(move |(answer, state)| Binding::leaf(effect, answer, state))
+            })
+            .collect()
     }
 }
 

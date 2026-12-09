@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use loom_core::{Envelope, Stateful};
 use loom_engine::construct::{Binding, Loom, LoomParts};
-use loom_engine::define::{Definition, arrived as a};
-use loom_engine::{Answer, Arrival, Engine, Held, MemoryStore, Store};
+use loom_engine::define::{Definition, arrived as a, failed};
+use loom_engine::{Answer, Arrival, Engine, Held, KEPT, MemoryStore, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -331,12 +331,11 @@ fn looms_step_each_arrival_is_answered_and_a_bad_one_costs_nothing_else() -> Tes
         Arrival::handed(unreadable),
         arrived("p1"),
         Arrival::polled(envelope("s9", "signature", 10, &["p1"]), DEPOT),
-        Arrival::answered(envelope("p9", "parcel", 10, &[]), "weigh"),
     ];
 
     let stepped = engine.step(&arrivals, 1_000)?;
 
-    assert_eq!(stepped.answers.len(), 5);
+    assert_eq!(stepped.answers.len(), 4);
     assert_eq!(
         stepped.answers[3],
         Answer::Refused {
@@ -345,15 +344,7 @@ fn looms_step_each_arrival_is_answered_and_a_bad_one_costs_nothing_else() -> Tes
                     .to_string()
         }
     );
-    assert_eq!(
-        stepped.answers[4],
-        Answer::Refused {
-            reason: "no entry state is bound for \"parcel\" records from leaf \"weigh\""
-                .to_string()
-        }
-    );
     assert!(engine.store().get("s9").is_none());
-    assert!(engine.store().get("p9").is_none());
     assert_eq!(
         stepped.answers[0],
         Answer::Refused {
@@ -724,5 +715,87 @@ fn looms_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> Te
         Some(("held".to_string(), 4_050))
     );
     let _: Value = serde_json::to_value(engine.store())?;
+    Ok(())
+}
+
+/// A question is asked at once, by the effect `ask`, and is closed when the
+/// answer `ask-done` arrives. The definition also writes a way out of a
+/// state called as [`KEPT`] is, which no record may take.
+#[rustfmt::skip]
+fn desk() -> Definition {
+    Loom::define("desk")
+        .entry("new")
+        .state("new")
+            .go("asked").run("ask", ["ask-done"])
+        .state("asked")
+            .when(a("ask-done")).go("closed")
+            .when(failed("ask")).go("unanswered")
+        .state(KEPT)
+            .go("escaped")
+        .consumes("question")
+        .consumes("ask-done")
+        .consumes("ask-failed")
+}
+
+/// **`LOOM-entry`** / **`LOOM-input`.** A leaf's answer the host binds to no
+/// entry state is accepted and kept: held under its own identity in
+/// [`KEPT`], and still the input to the record that ran the effect, which
+/// moves. It goes nowhere: it takes no way out, even one the table writes
+/// from a state of that name, and never wakes. A posted record bound to no
+/// state is still refused.
+#[test]
+fn looms_entry_unbound_answer_is_kept_and_moves_the_record_that_asked() -> TestResult {
+    let mut parts: LoomParts<Parcel> = desk().parts().map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://desk.test".to_string();
+    parts.effects = vec!["ask".to_string()];
+    parts.bindings = vec![Binding::posted("question", "new")];
+    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let mut engine = Engine::new(loom, MemoryStore::new());
+
+    let asked = engine.step(
+        &[Arrival::handed(envelope("q1", "question", 10, &[]))],
+        1_000,
+    )?;
+    assert_eq!(types(&asked.produced), ["ask"]);
+    let effect = &asked.produced[0].id;
+    let result = format!("{effect}::result");
+    let answer = envelope(&result, "ask-done", 10, &[effect]);
+
+    let stepped = engine.step(&[Arrival::answered(answer.clone(), "ask")], 2_000)?;
+
+    assert_eq!(stepped.answers, [Answer::Accepted]);
+    assert_eq!(
+        stands(engine.store(), "q1"),
+        Some(("closed".to_string(), 2_000))
+    );
+    assert_eq!(
+        stands(engine.store(), &result),
+        Some((KEPT.to_string(), 2_000))
+    );
+    assert_eq!(engine.store().wake(&result), None);
+    assert_eq!(stepped.wake, None);
+
+    // Nothing moves it: not the clock, though the table writes a way out
+    // of a state by its name that is always open.
+    let later = engine.step(&[], 900_000)?;
+    assert!(later.produced.is_empty(), "{later:?}");
+    assert_eq!(
+        stands(engine.store(), &result),
+        Some((KEPT.to_string(), 2_000))
+    );
+    // The same answer again is the same record.
+    let again = engine.step(&[Arrival::answered(answer, "ask")], 900_001)?;
+    assert_eq!(again.answers, [Answer::Accepted]);
+    assert!(again.produced.is_empty());
+
+    // A posted record of a type bound to nothing is refused, as before.
+    let unbound = engine.step(
+        &[Arrival::handed(envelope("d1", "ask-done", 10, &[]))],
+        900_002,
+    )?;
+    assert!(
+        matches!(&unbound.answers[0], Answer::Refused { .. }),
+        "{unbound:?}"
+    );
     Ok(())
 }

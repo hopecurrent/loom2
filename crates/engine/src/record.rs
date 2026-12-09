@@ -35,6 +35,16 @@ use crate::failure::FailureKind;
 /// The `schemaVersion` of every envelope produced here.
 const SCHEMA_VERSION: u32 = 1;
 
+/// **`LOOM-entry`.** The state a leaf's answer is kept in when the host
+/// binds it to no entry state: the answer has no way of its own, and is
+/// kept and goes nowhere (decision 0016, point 6).
+///
+/// It is the host's, not the definition's: no definition declares it, and
+/// a record in it never takes a way out and never wakes, whatever the
+/// table says of a state by that name. It is held, and served, like any
+/// other record, and it is still the input to the record it names.
+pub const KEPT: &str = "loom:kept";
+
 /// Something that arrived for a loom: an envelope, and where it arrived
 /// from.
 #[derive(Debug, Clone, PartialEq)]
@@ -253,13 +263,20 @@ impl<'a, R, P> Defined<'a, R, P> {
 
     /// **`LOOM-entry`.** The state a record of `record_type` arriving from
     /// `source` is placed in: the one the host binds that source and type
-    /// to. There is no default: `None` when it binds them to none.
+    /// to. A leaf's answer the host binds to no state is kept in [`KEPT`]
+    /// (decision 0016, point 6). Any other source has no default: `None`
+    /// when the host binds it to none.
     #[must_use]
     pub fn entry_state(&self, source: &Source, record_type: &str) -> Option<&'a str> {
-        self.bindings
+        let bound = self
+            .bindings
             .iter()
             .find(|binding| binding.source == *source && binding.record_type == record_type)
-            .map(|binding| binding.state.as_str())
+            .map(|binding| binding.state.as_str());
+        match source {
+            Source::Leaf(_) => bound.or(Some(KEPT)),
+            Source::Posted | Source::Upstream(_) => bound,
+        }
     }
 }
 
@@ -426,8 +443,12 @@ fn envelope_of<R: Serialize, P>(
 /// timeout of its state opens, which is its time of entry plus the
 /// timeout's length. A record in a state with no timeout, and no way out
 /// open, needs no look until something arrives for it. No input is counted
-/// on: a way out that listens for one is not open here.
+/// on: a way out that listens for one is not open here. A record in
+/// [`KEPT`] never needs a look.
 pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
+    if held.record().state() == KEPT {
+        return None;
+    }
     let at = Times::at(now).entered(held.entered_at);
     if matches!(
         way_out(loom.table, held.record(), None, &(), at),
@@ -457,7 +478,8 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// envelope for each effect the way out names, in declaration order, then
 /// one for each record type the definition produces on entering that state.
 /// A record with no way out open stays as it is, time of entry included,
-/// which is not an error.
+/// which is not an error. A record in [`KEPT`] has no way out, whatever the
+/// table says.
 ///
 /// The answer is the record after, what it produced, and when it next needs
 /// looking at.
@@ -474,9 +496,14 @@ where
     R: Stateful + Serialize,
 {
     let at = Times::at(now).entered(held.entered_at);
+    let way = if held.record().state() == KEPT {
+        WayOut::Stays
+    } else {
+        way_out(loom.table, held.record(), input, &(), at)
+    };
     let WayOut::Open {
         new_state, effects, ..
-    } = way_out(loom.table, held.record(), input, &(), at)
+    } = way
     else {
         return RecordStep {
             wake: wake_of(loom, &held, now),

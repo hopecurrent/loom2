@@ -47,19 +47,21 @@
 //! envelope carried out twice gives the same arrival twice, and the second
 //! changes nothing (`LOOM-arrival`).
 //!
-//! **`LOOM-entry`.** A leaf is a source like any other, and the host binds
-//! what it answers to entry states of the definition: the leaf's `done` is
-//! the entry state of `<effect>-done`, and its `failed` that of
-//! `<effect>-failed`. The definition names those states as entries and
-//! consumes both types. An answer the leaf binds to no state is refused,
-//! and the record that asked waits for its timeout.
+//! **`LOOM-entry`.** A leaf is a source like any other. Its `answers` bind
+//! an answer to an entry state of the definition where the answer has a way
+//! of its own to go: `{"work-done": "reported"}`. An answer bound to no
+//! state, the failure included, is still accepted: it is held under its own
+//! identity in [`loom_engine::KEPT`], where it never moves, and goes
+//! nowhere (decision 0016, point 6). The definition consumes every answer
+//! type.
 //!
-//! **`LOOM-input`.** The arrival is held as a record of its own. It names
-//! the effect envelope, and so the record that produced the effect: that
-//! record hears of it when a way out of its state listens,
+//! **`LOOM-input`.** The arrival is held as a record of its own, bound or
+//! not. It names the effect envelope, and so the record that produced the
+//! effect: that record hears of it when a way out of its state listens,
 //! `.when(arrived("<effect>-done"))`. Nothing the command printed is copied
 //! onto the record that asked.
 
+use std::collections::BTreeMap;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -84,45 +86,42 @@ pub const SENDER: &str = LEAF_SENDER;
 /// definition is still waiting for.
 pub const DEFAULT_LIMIT: Duration = Duration::from_secs(30 * 60);
 
+/// The entry state of each of a leaf's answers that has a way of its own,
+/// by the answer's record type.
+pub type Answers = BTreeMap<String, String>;
+
 /// A leaf: what a host binds to one effect. Today it is a command, how
-/// long the command may run, and the entry state of each of its answers.
+/// long the command may run, and the entry state of each of its answers
+/// that has a way of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Leaf {
     /// The command line, run with `sh -c`.
     pub command: String,
     /// How long the command may run before it is killed.
     pub limit: Duration,
-    /// The entry state of the answer that says the effect was carried out,
-    /// `<effect>-done`. With none, that answer is refused.
-    pub done: Option<String>,
-    /// The entry state of the answer that says it was not,
-    /// `<effect>-failed`. With none, that answer is refused.
-    pub failed: Option<String>,
+    /// **`LOOM-entry`.** The entry state of each answer bound to one, by
+    /// its record type: `<effect>-failed` among them when the failure has a
+    /// way of its own. An answer bound to none is kept and goes nowhere
+    /// ([`loom_engine::KEPT`]).
+    pub answers: Answers,
 }
 
 impl Leaf {
-    /// The leaf that runs `command`, for no longer than [`DEFAULT_LIMIT`].
+    /// The leaf that runs `command`, for no longer than [`DEFAULT_LIMIT`],
+    /// with no answer bound to an entry state.
     #[must_use]
     pub fn command(command: impl Into<String>) -> Self {
         Self {
             command: command.into(),
             limit: DEFAULT_LIMIT,
-            done: None,
-            failed: None,
+            answers: Answers::new(),
         }
     }
 
-    /// The same leaf, its `<effect>-done` answer placed in `state`.
+    /// The same leaf, its answer of record type `answer` placed in `state`.
     #[must_use]
-    pub fn done(mut self, state: impl Into<String>) -> Self {
-        self.done = Some(state.into());
-        self
-    }
-
-    /// The same leaf, its `<effect>-failed` answer placed in `state`.
-    #[must_use]
-    pub fn failed(mut self, state: impl Into<String>) -> Self {
-        self.failed = Some(state.into());
+    pub fn answer(mut self, answer: impl Into<String>, state: impl Into<String>) -> Self {
+        self.answers.insert(answer.into(), state.into());
         self
     }
 
@@ -168,20 +167,17 @@ impl Leaves {
     }
 
     /// **`LOOM-entry`.** Where each leaf's answers are placed: a binding for
-    /// each `done` and `failed` a leaf says, with the leaf's effect as the
-    /// source.
+    /// each answer a leaf binds, with the leaf's effect as the source.
     #[must_use]
     pub fn bindings(&self) -> Vec<Binding> {
-        let mut bindings = Vec::new();
-        for (effect, leaf) in &self.0 {
-            let answers = [("done", &leaf.done), ("failed", &leaf.failed)];
-            for (outcome, state) in answers {
-                if let Some(state) = state {
-                    bindings.push(Binding::leaf(effect, format!("{effect}-{outcome}"), state));
-                }
-            }
-        }
-        bindings
+        self.0
+            .iter()
+            .flat_map(|(effect, leaf)| {
+                leaf.answers
+                    .iter()
+                    .map(move |(answer, state)| Binding::leaf(effect, answer, state))
+            })
+            .collect()
     }
 
     /// The leaf that carries out `effect`, when one was given.

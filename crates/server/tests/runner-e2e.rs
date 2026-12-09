@@ -176,7 +176,9 @@ async fn start_with(
         &to_ci,
         polling(downstream(&[&dev_url])),
     )?;
-    let leaf = Leaf::command(work).done("reported").failed("failed");
+    let leaf = Leaf::command(work)
+        .answer("work-done", "reported")
+        .answer("work-failed", "failed");
     let with_work = HostConfig {
         poll,
         notify: downstream(&[&dev_url]),

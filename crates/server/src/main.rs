@@ -95,8 +95,7 @@ impl Cli {
                     let leaf = WrittenLeaf {
                         command: command.clone(),
                         limit: None,
-                        done: None,
-                        failed: None,
+                        answers: None,
                     };
                     (effect.clone(), leaf)
                 })

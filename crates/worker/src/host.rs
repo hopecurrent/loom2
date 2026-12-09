@@ -229,7 +229,11 @@ impl Config {
     ///   "notify": ["https://dev.example"],
     ///   "poll": "1h",
     ///   "leaves": {
-    ///     "work": { "command": "scripts/work", "limit": "10m", "done": "reported", "failed": "failed" }
+    ///     "work": {
+    ///       "command": "scripts/work",
+    ///       "limit": "10m",
+    ///       "answers": { "work-done": "reported", "work-failed": "failed" }
+    ///     }
     ///   }
     /// }
     /// ```

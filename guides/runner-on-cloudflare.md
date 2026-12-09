@@ -50,7 +50,11 @@ for key, and a leaf is still a command:
 
 ```json
 "leaves": {
-  "work": { "command": "scripts/work", "limit": "10m", "done": "reported", "failed": "failed" }
+  "work": {
+    "command": "scripts/work",
+    "limit": "10m",
+    "answers": { "work-done": "reported", "work-failed": "failed" }
+  }
 }
 ```
 
