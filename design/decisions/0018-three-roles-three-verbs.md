@@ -9,11 +9,13 @@ hands back) and 0017 (point 3).
 1. **A loom is a record in, and a record out one of two ways.** A record
    comes in. It goes out finished, or it comes back rejected. There is
    nothing else at the edge of a loom.
-2. **Three roles.** A definition marks which of its states is the start,
-   which the finish and which the reject. The engine acts on the role and
-   knows no state by name. Each role has one word in the language, and other
-   words that mean the same are accepted: begin, end, return; initial,
-   final, error; start, finish, reject. So are words in other languages.
+2. **Three roles: start, finish, rejected.** Those are the words, and for
+   now the only ones. The engine acts on the role and knows no other state
+   by name. Only the start is required. A record that reaches the finish
+   goes out as it is. A record that reaches rejected goes out as a record of
+   type `rejected`, holding the record and what the command printed.
+   (Reworded 2026-12-09 by the owner: one word each, and "there's just one
+   required state".)
 3. **A command is a leaf, and the loom contains it.** A command is inside
    the loom and is no part of its edge. What a command hands back is never a
    record: it is not stored, not held in a state, and not served. A command
@@ -34,9 +36,21 @@ hands back) and 0017 (point 3).
 7. **What `query` brings back lasts for one decision.** The ways out of that
    state may test it, and then it is gone.
 8. **A crash or a timeout is a non-zero exit like any other.** The engine has
-   no separate idea of a broken command. Where a definition writes no way out
-   for a non-zero exit, the record goes to the reject role.
-9. **A command run only for its effect needs nothing new.** It is a state
+   no separate idea of a broken command.
+9. **The ways out after a command are `.passed` and `.failed`.** Exit status
+   0 is passed; any other is failed. No condition is written for them:
+
+   ```rust
+   .state("checking").run("./check")
+       .passed().go("landing")
+       .failed().go("queued")
+   ```
+
+10. **A failed command with no `.failed` written sends the record to
+    rejected. Where the definition has no rejected, the record is gone.** It
+    is not held and nothing goes out for it. The owner: "it disappears when
+    it has nowhere to go." Marking a rejected state is strongly recommended.
+11. **A command run only for its effect needs nothing new.** It is a state
    with a `run` and one way out that has no condition.
 
 ## Why
@@ -78,9 +92,7 @@ record. that's important to know reading it."
 
 ## Not decided here
 
-- Which one word the language uses for each role.
-- How a way out is written to test an exit status.
-- What goes out with a rejected record.
+- Where a record goes when its command passed and no `.passed` is written.
 - Joining several commands in one state with and/or. The owner: "maybe
   extend with and/ors of external stuff, idc at the moment."
 
