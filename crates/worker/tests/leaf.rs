@@ -667,7 +667,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     let error = Config::document(r#"{ "loom": "weaver" }"#, ENDPOINT);
     assert!(error.err().unwrap_or_default().contains("weaver"));
     let error = Config::document(r#"{ "loom": "runner", "poll": "soon" }"#, ENDPOINT);
-    assert!(error.err().unwrap_or_default().starts_with("POLL: "));
+    assert!(error.err().unwrap_or_default().starts_with("HOST: "));
 
     for retired in ["done", "failed"] {
         let wrong = json!({ "loom": "runner", "leaves": { "work": { "command": "c", retired: "reported" } } })
