@@ -102,10 +102,12 @@ use tokio::{
 
 use crate::{
     command::{self, Leaves},
-    construct::{Binding, ConstructionError, Loom, LoomParts, Source, bound_upstreams},
-    failure::StoreError,
     http::{self, NOTIFY_PATH, Records, SubmitError, unix_ms},
     upstream::HttpUpstream,
+};
+use loom_engine::{
+    construct::{Binding, ConstructionError, Loom, LoomParts, Source, bound_upstreams},
+    failure::StoreError,
 };
 
 /// How often a host polls its loom's upstreams unless it is told otherwise.

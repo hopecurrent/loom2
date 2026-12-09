@@ -17,8 +17,8 @@
 use loom_core::{Expr, Stateful};
 use serde::{Deserialize, Serialize};
 
-use crate::construct::Loom;
-use crate::define::Definition;
+use loom_engine::construct::Loom;
+use loom_engine::define::Definition;
 
 /// A dev-loom candidate offered to CI for admission.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,8 +111,8 @@ pub fn definition() -> Definition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::construct::LoomParts;
     use loom_core::{Transition, WalkResult, WayOut, walk, way_out};
+    use loom_engine::construct::LoomParts;
 
     /// The ci loom's table.
     fn table() -> Result<Vec<Transition<Candidate>>, String> {

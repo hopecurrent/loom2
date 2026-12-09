@@ -44,8 +44,8 @@ use std::time::Duration;
 use loom_core::{Expr, Stateful};
 use serde::{Deserialize, Serialize};
 
-use crate::construct::Loom;
-use crate::define::{Carries, Definition, arrived, minutes};
+use loom_engine::construct::Loom;
+use loom_engine::define::{Carries, Definition, arrived, minutes};
 
 /// How long a lease on a work item lasts, unless [`definition`] is told
 /// otherwise: thirty minutes.
@@ -246,8 +246,8 @@ pub fn definition(lease: Duration) -> Definition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::construct::LoomParts;
     use loom_core::{Envelope, Input, Times, Transition, WalkResult, WayOut, walk, way_out};
+    use loom_engine::construct::LoomParts;
     use serde_json::{Value, json};
 
     /// The dev loom's table, with leases of [`LEASE`].

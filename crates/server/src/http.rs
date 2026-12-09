@@ -22,7 +22,7 @@ use loom_core::{Envelope, LoomManifest};
 use loom_engine::serve::{self, Reply};
 use serde::Deserialize;
 
-use crate::failure::StoreError;
+use loom_engine::failure::StoreError;
 
 /// The time now, in Unix milliseconds.
 ///
