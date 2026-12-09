@@ -865,3 +865,76 @@ fn ending_is_written_one_way() -> TestResult {
     assert_eq!(ANSWERS_PATH, "/answers");
     Ok(())
 }
+
+/// A question is revised at once. What the revision answers is a question
+/// of its own, placed in `fresh`: it is checked, and is `checked` when the
+/// check answers.
+const REVISION: &str = r#"{
+    "loom": "revision",
+    "entries": ["new", "fresh"],
+    "states": {
+        "new": [{ "go": "revising", "run": [{ "effect": "revise", "answers": ["revised"] }] }],
+        "revising": [
+            { "when": { "arrived": "revised" }, "go": "superseded" },
+            { "when": { "failed": "revise" }, "go": "broken" }
+        ],
+        "fresh": [{ "go": "checking", "run": [{ "effect": "check", "answers": ["ok"] }] }],
+        "checking": [
+            { "when": { "arrived": "ok" }, "go": "checked" },
+            { "when": { "failed": "check" }, "go": "broken" }
+        ],
+        "superseded": [], "checked": [], "broken": []
+    },
+    "consumes": ["question"],
+    "produces": []
+}"#;
+
+/// **`LOOM-effects`** / **`LOOM-input`.** On a Worker too, an answer bound
+/// to an entry state is a record of its own, and an effect it runs is its
+/// own: the answer to that effect is the input to it, and not to the record
+/// it names. The revised question is checked; the question it revised is
+/// superseded.
+#[test]
+fn looms_input_answer_held_in_an_entry_state_hears_the_answer_to_its_own_effect_on_a_worker()
+-> TestResult {
+    let document = json!({
+        "loom": "runner",
+        "posted": { "question": "new" },
+        "poll": "off",
+        "leaves": {
+            "revise": { "command": "revise", "answers": { "revised": "fresh" } },
+            "check": { "command": "check" },
+        },
+    });
+    let mut config = Config::document(&document.to_string(), ENDPOINT)?;
+    config.definition = REVISION.to_string();
+    let mut host = Host::start(&config, Sqlite::new()?)?;
+    let question = carrying(
+        envelope("q-1", "question", 1_000, &[]),
+        json!({ "text": "is it open?" }),
+    );
+    let (response, _) = host.fetch(
+        &Request::post("/records", serde_json::to_vec(&question)?),
+        2_000,
+    );
+    assert_eq!(response.status, 201, "{}", response.body);
+
+    let revise = host.starts().remove(0);
+    assert_eq!(revise.effect.envelope_type, "revise");
+    let body = says(&revise, &printed(&json!({ "text": "is it open now?" })));
+    assert_eq!(host.answered(&body, 3_000).0.status, 204);
+    assert_eq!(states(&mut host, "question")?, ["superseded"]);
+    assert_eq!(states(&mut host, "revised")?, ["checking"]);
+
+    let check = host.starts().remove(0);
+    assert_eq!(check.effect.envelope_type, "check");
+    assert_eq!(
+        check.effect.depends_on,
+        [format!("{}::result", revise.effect.id)]
+    );
+    let ended = json!({ "ran": { "status": 0, "stdout": "", "stderr": "" } });
+    assert_eq!(host.answered(&says(&check, &ended), 4_000).0.status, 204);
+    assert_eq!(states(&mut host, "revised")?, ["checked"]);
+    assert_eq!(states(&mut host, "question")?, ["superseded"]);
+    Ok(())
+}
