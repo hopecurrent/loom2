@@ -1,7 +1,7 @@
 # 0016 — A run declares its results
 
 Date: 2026-12-08. Decided by the owner. Supersedes part of decisions 0014 and
-0015.
+0015. Superseded by decision 0018.
 
 ## Decision
 

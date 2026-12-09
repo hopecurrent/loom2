@@ -1,7 +1,7 @@
 # 0017 — Where an effect's command comes from
 
 Date: 2026-12-08. Decided by the owner. Adds to decisions 0015 and 0016.
-Supersedes part of decisions 0012 (point 4) and 0015.
+Supersedes part of decisions 0012 (point 4) and 0015. Point 3 is superseded by decision 0018.
 
 ## Decision
 
