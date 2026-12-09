@@ -10,7 +10,8 @@ Three documents, three jobs, and they do not overlap:
 
 `specs/loom.md` holds the requirement ids every test cites. `spec/` is a
 submodule: the org's spec, which says how every repository here is built.
-`design/seams/` says what each part owns; `design/work/` holds the briefs.
+`design/seams/` says what each part owns: only `core.md` is written so far.
+`design/work/` holds the briefs.
 
 ## The parts
 
@@ -18,7 +19,6 @@ submodule: the org's spec, which says how every repository here is built.
 - `crates/engine` — a loom built from a definition, and `step`. No IO, no clock.
 - `crates/server` — the host: the axum surface, upstream polling, wiring, the domain tables.
 - `crates/worker` — the host on Cloudflare: one Durable Object, its SQLite the store, its alarm the timer.
-- planned: `crates/looms/{dev,ci}` and `crates/loom-bin`, per plan section 6.
 
 ## Build and check
 
@@ -37,8 +37,9 @@ submodule: the org's spec, which says how every repository here is built.
 
 - **Everything checked in has tests, and coverage runs on every commit.** The
   floor is 93% of lines today (`./check`). A file far under it is not done, even
-  when the total holds — `main.rs` sits at 0% today, which a total alone would
-  never show. A line that cannot be covered says why, in a comment beside it.
+  when the total holds: a total alone never shows one, so read the per-file
+  table. `main.rs` was at 95% of lines on 2026-12-09. A line that cannot be
+  covered says why, in a comment beside it.
 - **A test cites the requirement id it checks**, in its name or its doc comment
   — `LOOM-walk`, `LOOM-construct`, whatever the spec says. An id no test names is
   a claim nothing holds.
@@ -55,15 +56,16 @@ submodule: the org's spec, which says how every repository here is built.
   disagree, the plan is right: fix the brief, or change the plan on purpose,
   never both silently.
 - **Decisions are ADRs** — a numbered file in `design/decisions/`, append-only. A
-  decision that changes gets a new file that supersedes the old one. `README.md`
-  there says "None yet"; the first one is the plan's D-table, when it settles.
+  decision that changes gets a new file that supersedes the old one.
+  `design/decisions/README.md` lists every decision, and a new one takes the
+  next number.
 - **The words are the glossary's.** A new name for an old thing is a defect, not
   a nuance (`W-standard-term`, `doc-controlled-vocabulary`).
 
 ## Working
 
 - A worker runs detached, on its own branch, in its own worktree. Never wait for
-  one, never poll one (`tools/start-worker.sh`, `tools/worker-status.sh`).
+  one, never poll one.
 - **A worker touches only source.** The brief names the files in `touches`. Do
   not edit design docs, the roadmap, other briefs, or any file outside that
   list. A design change is a separate task with its own brief.

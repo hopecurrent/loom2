@@ -25,7 +25,9 @@ effect's command is found in the host document, in the run (`sh`), or in
 `leaves/<effect>` beside the definition, and a command that prints nothing
 gives its result by its exit status (decision 0017). A loom with no upstreams
 starts from its definition alone, `loom <definition.json>`; a host document
-says where records come from when there is more to say.
+says where records come from when there is more to say. Decision 0018, of
+2026-12-09, supersedes 0016 and parts of 0014, 0015 and 0017; it is decided
+and not built, and the tree still does what 0016 and 0017 say.
 
 The engine is one call, `step`, with no input or output inside it. Three hosts
 call it: the binary, the same binary inside a container, and a Cloudflare
@@ -342,7 +344,7 @@ does not hold.
 | 20.4 | each cause has its own error: a type not consumed says so, and a store that cannot write is not a gate error | S | — | — |
 | 20.5 | a host listens on loopback unless it is told. Who may send a record is 18.2 | XS | done | — |
 | 20.6 | a source file is the code: the twelve inline test modules move out | M | — | — |
-| 20.7 | `AGENTS.md`, `README.md`, `roadmap/` and `design/seams/` say what the tree holds | S | — | — |
+| 20.7 | `AGENTS.md`, `README.md`, `roadmap/` and `design/seams/` say what the tree holds | S | done | — |
 | 20.8 | the sentences the rename to "result" broke read again | XS | — | — |
 | 20.9 | a rule is explained in one place, and no doc comment retells the design | S | — | — |
 | 20.10 | smaller things in the Rust: a guard returns a `Result`, an arrival is read once, appending does not scan, named arguments, the JSON printer | M | — | — |
