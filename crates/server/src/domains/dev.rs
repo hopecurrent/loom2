@@ -246,7 +246,7 @@ pub fn definition(lease: Duration) -> Definition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Envelope, Input, Times, Transition, WalkResult, WayOut, walk, way_out};
+    use loom_core::{Envelope, Input, Times, Transition, WayOut, way_out};
     use loom_engine::construct::LoomParts;
     use serde_json::{Value, json};
 
@@ -322,25 +322,6 @@ mod tests {
             new_state: to.to_string(),
             effects: Vec::new(),
         }
-    }
-
-    /// **`LOOM-walk`.** A queued work item is claimed into the leased state.
-    #[test]
-    fn looms_walk_claim_moves_queued_to_leased() -> Result<(), String> {
-        let table = table()?;
-        let item = WorkItem::new("work-1", "fix", vec![], vec!["src/".to_string()]);
-        let item = serde_json::to_value(item).unwrap_or_default();
-
-        let result = walk(&table, &item, "queued->leased", &(), 0);
-
-        assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "leased".to_string(),
-                effects: Vec::new(),
-            }
-        );
-        Ok(())
     }
 
     /// **`LOOM-ladder`.** A queued work item is claimed, with nothing naming

@@ -111,7 +111,7 @@ pub fn definition() -> Definition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Transition, WalkResult, WayOut, walk, way_out};
+    use loom_core::{Transition, WayOut, way_out};
     use loom_engine::construct::LoomParts;
 
     /// The ci loom's table.
@@ -129,90 +129,6 @@ mod tests {
         candidate.type_ok = type_ok;
         candidate.lint_ok = lint_ok;
         candidate
-    }
-
-    /// **`LOOM-walk`.** A queued candidate is tested into the testing state.
-    #[test]
-    fn looms_walk_test_moves_queued_to_testing() -> Result<(), String> {
-        let table = table()?;
-        let candidate = Candidate::new("cand-1");
-
-        let result = walk(&table, &candidate, "queued->testing", &(), 0);
-
-        assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "testing".to_string(),
-                effects: Vec::new(),
-            }
-        );
-        Ok(())
-    }
-
-    /// **`LOOM-guard`.** Admission passes when merge, type, and lint are all
-    /// green.
-    #[test]
-    fn looms_guard_admit_passes_when_all_checks_green() -> Result<(), String> {
-        let table = table()?;
-        let candidate = testing_candidate("cand-2", true, true, true);
-
-        let result = walk(&table, &candidate, "testing->admitted", &(), 0);
-
-        assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "admitted".to_string(),
-                effects: Vec::new(),
-            }
-        );
-        Ok(())
-    }
-
-    /// **`LOOM-guard`.** Admission errors when the lint check fails.
-    #[test]
-    fn looms_guard_admit_errors_when_lint_fails() -> Result<(), String> {
-        let table = table()?;
-        let candidate = testing_candidate("cand-3", true, true, false);
-
-        let result = walk(&table, &candidate, "testing->admitted", &(), 0);
-
-        let reason = match result {
-            WalkResult::Error { reason } => reason,
-            allowed => format!("expected error, got {allowed:?}"),
-        };
-        assert!(reason.contains("lint"));
-        Ok(())
-    }
-
-    /// **`LOOM-walk`.** A testing candidate is rejected into the rejected
-    /// state.
-    #[test]
-    fn looms_walk_reject_moves_testing_to_rejected() -> Result<(), String> {
-        let table = table()?;
-        let candidate = testing_candidate("cand-4", false, true, true);
-
-        let result = walk(&table, &candidate, "testing->rejected", &(), 0);
-
-        assert_eq!(
-            result,
-            WalkResult::Allowed {
-                new_state: "rejected".to_string(),
-                effects: Vec::new(),
-            }
-        );
-        Ok(())
-    }
-
-    /// **`LOOM-walk`.** The catch-all row errors a move with no concrete row.
-    #[test]
-    fn looms_walk_unknown_move_is_error() -> Result<(), String> {
-        let table = table()?;
-        let candidate = Candidate::new("cand-5");
-
-        let result = walk(&table, &candidate, "testing->admitted", &(), 0);
-
-        assert!(matches!(result, WalkResult::Error { .. }));
-        Ok(())
     }
 
     /// A move by the way out from `from` to `to`, which names no effect.

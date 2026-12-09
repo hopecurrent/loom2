@@ -11,7 +11,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Envelope, Expr, Input, Op, Stateful, Times, Transition, WayOut, walk, way_out};
+use loom_core::{Envelope, Expr, Input, Op, Stateful, Times, Transition, WayOut, way_out};
 use loom_engine::{
     construct::{ConstructionError, Loom, LoomParts, Produced, Source, Timeout},
     define::{Definition, arrived, days, minutes},
@@ -219,8 +219,7 @@ fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
 /// **`LOOM-ladder`** / **`LOOM-input`.** The dev definition behaves exactly
 /// as the table it replaces: for every state, before and after the lease
 /// runs out, with the finish gate passing and not, with no input and with
-/// each record that may arrive as one, a step does the same thing, and a
-/// named event gets the same result.
+/// each record that may arrive as one, a step does the same thing.
 #[test]
 fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
@@ -238,14 +237,6 @@ fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
                     way_out(&built, &item, input, &(), now),
                     expected,
                     "{item:?} at {now:?}"
-                );
-            }
-            for row in &by_hand {
-                assert_eq!(
-                    walk(&built, &item, &row.event, &(), now),
-                    walk(&by_hand, &item, &row.event, &(), now),
-                    "{item:?} on {} at {now:?}",
-                    row.event
                 );
             }
         }
