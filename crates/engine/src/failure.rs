@@ -13,6 +13,8 @@
 
 use std::fmt;
 
+use crate::record::Unwritable;
+
 /// What went wrong, in one of four kinds.
 ///
 /// The kind carries no data. The message travels beside it, for the caller
@@ -47,6 +49,9 @@ pub enum StoreError {
         /// Why, in the store's own words.
         cause: String,
     },
+    /// A record the store holds cannot be written as JSON, so it cannot be
+    /// served.
+    Unwritable(Unwritable),
 }
 
 impl fmt::Display for StoreError {
@@ -54,6 +59,7 @@ impl fmt::Display for StoreError {
         match self {
             Self::Poisoned => write!(f, "record store poisoned"),
             Self::Unreadable { cause } => write!(f, "record store: {cause}"),
+            Self::Unwritable(unwritable) => write!(f, "{unwritable}"),
         }
     }
 }

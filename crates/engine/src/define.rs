@@ -498,11 +498,9 @@ impl Definition {
         let mut payloads = Payloads::new();
         for (record_type, carries) in self.carries {
             payloads = payloads.with(record_type, move |record: &R, entered_at| {
-                // A record that was read from JSON is written as JSON.
-                carries.of(
-                    &serde_json::to_value(record).unwrap_or_default(),
-                    entered_at,
-                )
+                serde_json::to_value(record)
+                    .map(|value| carries.of(&value, entered_at))
+                    .map_err(|error| error.to_string())
             });
         }
 

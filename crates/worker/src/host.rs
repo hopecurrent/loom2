@@ -62,7 +62,7 @@ use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
 use loom_engine::define::Definition;
 use loom_engine::host::{DEFAULT_POLL, HostDocument, RETRY_MS};
 use loom_engine::serve::{self, NOTIFIED, Poll, Reply};
-use loom_engine::{Arrival, Engine, Outcome, Store};
+use loom_engine::{Arrival, Engine, Outcome, StepError, Store};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -379,7 +379,12 @@ impl<Q: Sql> Host<Q> {
                 Reply::polled(serve::polled(&self.engine, &record_type, since)).into()
             }
             Ok(Route::Held(record_type)) => {
-                Reply::polled(serve::held(&self.engine, &record_type)).into()
+                // In the store's own words, as a poll is.
+                let held = serve::held(&self.engine, &record_type).map_err(|error| match error {
+                    StepError::Store(error) => error.to_string(),
+                    StepError::Unwritable(unwritable) => unwritable.to_string(),
+                });
+                Reply::polled(held).into()
             }
             Ok(Route::Submit(envelope)) => {
                 let (reply, stepped) = serve::submit(&mut self.engine, envelope, now);
@@ -449,7 +454,7 @@ impl<Q: Sql> Host<Q> {
         let mut stepped = self
             .engine
             .step(&[Arrival::leaf(result, name)], now)
-            .map_err(|error| (503, format!("record store: {error}")))?;
+            .map_err(|error| (503, error.to_string()))?;
         let refused = match stepped.outcomes.pop() {
             Some(Outcome::Refused { reason }) => Some(reason),
             Some(Outcome::Unreadable(reason)) => Some(reason.to_string()),
@@ -487,14 +492,18 @@ impl<Q: Sql> Host<Q> {
         loom.upstreams()
             .iter()
             .filter(|endpoint| every || notified.contains(*endpoint))
-            .map(|endpoint| {
+            .filter_map(|endpoint| {
                 let source = Source::Upstream(endpoint.clone());
-                Polling {
+                // An upstream whose cursor cannot be read is not polled this
+                // time: the alarm asks again, and a poll from 0 would fetch
+                // everything the upstream ever produced.
+                let cursor = self.engine.store().cursor(endpoint).ok()?;
+                Some(Polling {
                     endpoint: endpoint.clone(),
                     types: loom.bound_types(&source).map(str::to_string).collect(),
-                    cursor: self.engine.store().cursor(endpoint).unwrap_or(0),
+                    cursor,
                     manifest: self.manifests.get(endpoint).cloned(),
-                }
+                })
             })
             .collect()
     }
@@ -539,7 +548,7 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// Keep where each upstream's poll ended. `None` when one could not be
-    /// kept.
+    /// kept: a store error here is "not kept", and the alarm retries.
     fn moved(&self, cursors: &[(String, u64)]) -> Option<()> {
         for (endpoint, cursor) in cursors {
             let store = self.engine.store();

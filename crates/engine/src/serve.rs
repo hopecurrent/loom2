@@ -39,8 +39,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::define::read_duration;
-use crate::record::{Arrival, Held};
-use crate::step::{Engine, Outcome, Stepped};
+use crate::record::{Arrival, Held, Unwritable};
+use crate::step::{Engine, Outcome, StepError, Stepped};
 use crate::store::{MemoryStore, Store};
 
 /// Where a loom serves its manifest (`LOOM-http-manifest`).
@@ -296,6 +296,8 @@ pub fn result_of(
     if results.is_empty() && status == 0 {
         return Ok(None);
     }
+    // A status below 0 or past the list names no result: that is the
+    // effect's failure, below, and not a default.
     let result = usize::try_from(status)
         .ok()
         .and_then(|position| results.get(position));
@@ -496,6 +498,7 @@ impl Reply {
     pub fn manifest(manifest: &LoomManifest) -> Self {
         Self {
             status: 200,
+            // A manifest is strings and lists of them, which are always written.
             body: serde_json::to_value(manifest).unwrap_or_default(),
         }
     }
@@ -526,6 +529,7 @@ impl Reply {
         match result {
             Ok(envelopes) => Self {
                 status: 200,
+                // Envelopes are strings, numbers and JSON values, which are always written.
                 body: serde_json::to_value(envelopes).unwrap_or_default(),
             },
             Err(error) => Self {
@@ -558,18 +562,19 @@ pub fn shape(envelope: &Envelope) -> Result<(), SubmitError> {
 }
 
 /// What a sender is told of the step that took its envelope: `stepped` is
-/// the step's outcome to that one arrival, or the store's error.
+/// the step's outcome to that one arrival, or the step's error.
 ///
 /// # Errors
 ///
 /// A record this loom cannot read is a shape error, and nothing is held for
-/// it. The gate's error is a gate error. A store that could not write is
-/// [`SubmitError::Local`], whose message starts `record store:`: a sender
+/// it. The gate's error is a gate error. A step that failed is
+/// [`SubmitError::Local`] carrying the step's error as it reads: a store
+/// that could not write starts `record store:` ([`StepError`]). A sender
 /// is never told a record is held when it is not.
 pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<(), SubmitError> {
     match stepped {
         Err(error) => Err(SubmitError::Local {
-            message: format!("record store: {error}"),
+            message: error.to_string(),
         }),
         Ok(Some(Outcome::Refused { reason })) => Err(SubmitError::Gate { message: reason }),
         Ok(Some(Outcome::Unreadable(_))) => Err(SubmitError::Shape {
@@ -615,14 +620,21 @@ where
 /// long it has waited. That is the store's to know, not a field of the
 /// record: it is added here, where the record is shown, and a record sent
 /// back with it is read without it.
-pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Envelope {
+///
+/// # Errors
+///
+/// [`Unwritable`] when the record cannot be written as JSON: it is not
+/// served as `null`.
+pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Result<Envelope, Unwritable> {
     let arrived = &held.envelope;
-    // A record that was read from JSON is written as JSON.
-    let mut record = serde_json::to_value(&arrived.record).unwrap_or_default();
+    let mut record = serde_json::to_value(&arrived.record).map_err(|error| Unwritable {
+        record: held.id().to_string(),
+        cause: error.to_string(),
+    })?;
     if let Some(fields) = record.as_object_mut() {
         fields.insert(ENTERED_AT.to_string(), Value::from(held.entered_at));
     }
-    Envelope {
+    Ok(Envelope {
         input: None,
         id: arrived.id.clone(),
         envelope_type: arrived.envelope_type.clone(),
@@ -631,7 +643,7 @@ pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Envelope {
         produced_at: arrived.produced_at,
         depends_on: arrived.depends_on.clone(),
         record,
-    }
+    })
 }
 
 /// `GET /records/{type}?since=`: the envelopes of `record_type` the loom
@@ -668,12 +680,21 @@ where
 ///
 /// # Errors
 ///
-/// The store's error, when it could not be read.
-pub fn held<R, S>(engine: &Engine<R, S>, record_type: &str) -> Result<Vec<Envelope>, S::Error>
+/// [`StepError::Store`], the store's error, when it could not be read;
+/// [`StepError::Unwritable`] when a record held cannot be written as JSON.
+pub fn held<R, S>(
+    engine: &Engine<R, S>,
+    record_type: &str,
+) -> Result<Vec<Envelope>, StepError<S::Error>>
 where
     R: Stateful + Serialize + DeserializeOwned,
     S: Served<R>,
 {
-    let held = engine.store().held_of(record_type, 0)?;
-    Ok(held.iter().map(as_it_stands).collect())
+    let held = engine
+        .store()
+        .held_of(record_type, 0)
+        .map_err(StepError::Store)?;
+    held.iter()
+        .map(|held| as_it_stands(held).map_err(StepError::Unwritable))
+        .collect()
 }

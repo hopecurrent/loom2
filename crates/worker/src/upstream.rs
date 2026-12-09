@@ -141,6 +141,8 @@ pub async fn poll(fetch: &impl Fetch, upstreams: Vec<Polling>) -> Vec<Polled> {
             cursor,
             manifest,
         } = upstream;
+        // An upstream that fails gives no envelopes, so its cursor stays
+        // where it was and the next poll asks again (`LOOM-envelope-poll`).
         let manifest = match manifest {
             Some(manifest) => Some(manifest),
             None => get(fetch, &endpoint, MANIFEST_PATH).await.ok(),
