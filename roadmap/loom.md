@@ -347,6 +347,21 @@ does not hold.
 | 20.9 | a rule is explained in one place, and no doc comment retells the design | S | — | — |
 | 20.10 | smaller things in the Rust: a guard returns a `Result`, an arrival is read once, appending does not scan, named arguments, the JSON printer | M | — | — |
 
+## 21. What checking the decisions found (seven items)
+
+From checking the decisions and the spec against the code on 2026-12-09.
+Ends when no row is open.
+
+| # | item | size | state | blocks |
+|---|---|---|---|---|
+| 21.1 | naming a record that another record produced names the producer, as decision 0014 point 5 says; today, when the producer itself names a record, it names that one | S | — | — |
+| 21.2 | an effect run twice out of one state in the same millisecond gets one identity; give each stay its own | S | — | — |
+| 21.3 | decide and write down: with no host document, a posted record enters the only entry state (decision 0014 says there is no default) | XS | — | — |
+| 21.4 | decide and write down: `"poll": "off"` leaves a lost notification never made up for | XS | — | — |
+| 21.5 | write down what is built and in no decision: a result is for the stay that ran its effect; a command is given its input; `/held`; two runs of one effect agree | XS | — | — |
+| 21.6 | remove the failure-policy type nothing uses; check 5.5 is already done and mark it | XS | — | — |
+| 21.7 | records saved before 2026-12-09 that wait on a result rely on their timeout; say so where a host is upgraded | XS | — | — |
+
 ## Dependency graph
 
 ```
