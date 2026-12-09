@@ -16,6 +16,11 @@ hands back) and 0017 (point 3).
    them; to the engine they are states like any other. (Reworded 2026-12-09
    by the owner: "throw out finish and rejected as required states. engine
    knows nothing of them".)
+   **A loom may also have side channels.** A side channel is a state marked
+   as accepting input under its own name. A record sent to that name from
+   outside is placed there; a record sent to no name is placed at the start.
+   It is named routing and nothing more: to the engine a side channel is an
+   entry state like the start. (Added 2026-12-09 by the owner.)
 3. **A command is a leaf, and the loom contains it.** A command is inside
    the loom and is no part of its edge. What a command hands back is never a
    record: it is not stored, not held in a state, and not served. A command
@@ -96,7 +101,9 @@ record. that's important to know reading it."
 
 ## Not decided here
 
-- Whether a loom may still have several entry states (decision 0014), or one start.
+- How a sender names a side channel when it sends a record.
+- Whether a host document still binds a record type to an entry state
+  (decision 0014), now that a sender may name the state.
 - Joining several commands in one state with and/or. The owner: "maybe
   extend with and/ors of external stuff, idc at the moment."
 
