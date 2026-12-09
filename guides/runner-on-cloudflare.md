@@ -1,0 +1,214 @@
+# The runner on Cloudflare
+
+This guide takes the runner loom from your machine to a Cloudflare Worker,
+where each piece of work is done in a container that exists only while the
+work runs. Nothing exists, and nothing is billed, between pieces of work.
+
+[`design/hosts.md`](../design/hosts.md) sets this beside the other places a
+loom runs, and says step by step what the Worker does with an effect.
+
+## Where it stands
+
+It has been built and run on one machine, under `wrangler dev`, with local
+containers. **It has not been deployed.** On 2026-12-08 the local run showed:
+
+- a work item went to `done` with the runner on the Worker and its command in
+  a container, and the branch was in the git host;
+- one run with a real agent (pi, with a small DeepSeek model) finished in
+  about 20 seconds;
+- inside the container there was no repository token, and only a placeholder
+  where the model key goes; the git host saw the real token on every request;
+- other hosts could not be reached, and another repository, a push to `main`
+  and a push of a tag were each refused;
+- a command that ran past a 25 second limit was killed and reported failed;
+- the same host document was read unchanged by the Worker and by the binary.
+
+Not yet shown: the deploy itself, how long a container takes to start on
+Cloudflare, and the image being built and pushed to Cloudflare's registry.
+
+**Before you deploy:** a loom does not yet check who sent it a record. A
+runner on the open internet starts a container for anyone who posts a lease to
+it. Hold the deploy until that is in place, or keep the address private.
+
+## What you need
+
+- A Cloudflare account on the Workers Paid plan ($5 a month). Containers are
+  not on the free plan.
+- Docker running, with buildx. `wrangler deploy` builds the image and pushes
+  it.
+- A model API key. The configuration is written for OpenRouter.
+- A repository token that may read and write the repositories worked on. For
+  GitHub, a fine-grained token with read and write on Contents, for those
+  repositories only.
+- A dev loom the runner can reach, and that can reach the runner.
+
+## How it works
+
+Nothing is added to a host document for it. The Worker reads the document
+the native host reads, [`examples/runner.json`](../examples/runner.json) key
+for key, and a leaf is still a command:
+
+```json
+"leaves": {
+  "work": { "command": "scripts/work", "limit": "10m", "done": "reported", "failed": "failed" }
+}
+```
+
+The two hosts differ only in where they run a command. The native host runs
+it in a shell of its own. A Worker has no shell, so it runs it in a
+container: one for each effect envelope, started when the step produces the
+effect and destroyed when the command ends or its `limit` passes. The
+contract is the same one: the effect envelope on stdin, one JSON object on
+stdout, and a status other than 0 or anything else printed is a failure
+whose reason is the end of stderr. The answer is the same arrival,
+`work-done` or `work-failed`, with the same ID, so it is taken once.
+
+Which image the command runs in belongs to the deployment and is said in
+the Worker's configuration, not in the host document or the definition.
+There are two images:
+
+- **The base image**, [`containers/command/Dockerfile`](../containers/command/Dockerfile),
+  is loom's. It is Debian with curl and one script,
+  [`loom-command`](../containers/command/loom-command), as its entry. The
+  entry asks the Worker for the command line and the envelope, runs
+  `sh -c <command>` in the image's working directory, and sends back the
+  status, stdout and the end of stderr. Build it once:
+
+  ```bash
+  scripts/build-command-image
+  ```
+
+- **Your image** starts `FROM loom-command:local` and adds what your
+  commands need. It holds nothing else of loom's.
+  [`containers/runner/Dockerfile`](../containers/runner/Dockerfile) is the
+  runner's, as a worked example: git, jq, a C toolchain, Node, pi and Rust,
+  and `scripts/work` where the host document says it is. In a container
+  `scripts/work` does both parts of the work itself: it clones over HTTPS,
+  runs the agent and the tests, and pushes.
+
+## Try it on your machine first
+
+After `scripts/build-command-image`,
+`npx wrangler dev --config wrangler.runner.jsonc` in `crates/worker` runs
+the Worker and its containers on your machine, with docker and no
+Cloudflare account. The first start builds the runner's image, which takes
+a few minutes. Secrets for it go in a `.dev.vars` file beside the
+configuration, which git ignores:
+
+```
+MODEL_KEY=your OpenRouter key
+GIT_TOKEN=your repository token
+```
+
+## Deploy
+
+1. Build the base image, if you have not: `scripts/build-command-image`.
+2. In [`crates/worker/wrangler.runner.jsonc`](../crates/worker/wrangler.runner.jsonc)
+   set `ENDPOINT` to the address the Worker will have, and in `HOST` the
+   dev loom's address, twice. Give the dev loom this Worker's address as an
+   upstream for `work-result`, and in its `notify`.
+3. Log in, and put the two secrets:
+
+   ```bash
+   cd crates/worker
+   npx wrangler login
+   npx wrangler secret put MODEL_KEY --config wrangler.runner.jsonc
+   npx wrangler secret put GIT_TOKEN --config wrangler.runner.jsonc
+   ```
+
+   `MODEL_KEY` is the OpenRouter key. `GIT_TOKEN` is a token that may read
+   and write the repositories worked on; for GitHub, a fine-grained token
+   with read and write on Contents, for those repositories only.
+4. Deploy:
+
+   ```bash
+   npx wrangler deploy --config wrangler.runner.jsonc
+   ```
+
+   If `secret put` says there is no Worker yet, deploy first and put the
+   secrets after.
+
+The work item's `repository` must be an HTTPS address on `GIT_ORIGIN`, as
+`https://github.com/you/thing.git`.
+
+## Check that it works
+
+1. Ask the Worker for its manifest. It should name `runner`:
+
+   ```bash
+   curl https://your-runner-address/.well-known/loom.json
+   ```
+
+2. Post a work item to the dev loom, as in the README's "Run it yourself",
+   with `repository` set to an HTTPS address on the git host.
+3. Ask the dev loom where the work stands. It should reach `done`, and the
+   repository should have a `work/<id>` branch:
+
+   ```bash
+   curl https://your-dev-address/records/work-item
+   ```
+
+If the work item stays `leased`, ask the runner for `work-failed` records;
+each carries the reason:
+
+```bash
+curl https://your-runner-address/records/work-failed
+```
+
+## What a container can reach
+
+A container is started with the internet off. Three addresses are answered,
+each by the Worker:
+
+- its host, at a name that exists only inside the container, for the
+  command and its ending;
+- the model API (`MODEL_ORIGIN`). The request goes on with the model key
+  added. The key is the Worker's secret and is never in the container: the
+  agent will not start with no key, so the variable it reads holds a
+  placeholder (`CONTAINER_ENV`);
+- the git host (`GIT_ORIGIN`). A fetch of the repository the lease names,
+  or a push to that repository's `work/` branches, goes on with the
+  repository token added. Any other repository, any other branch or a tag,
+  and any other request are refused
+  ([`crates/worker/src/git.rs`](../crates/worker/src/git.rs)).
+
+A request to anything else fails. That includes package registries: work
+whose build downloads something will fail until that host is allowed in
+[`crates/worker/runner/index.js`](../crates/worker/runner/index.js).
+
+Two limits to know. The agent runs in the same container as the command,
+so it can push to a `work/` branch of that repository itself, and it can
+say the command has ended before it has; the dev loom's gate and the ci
+loom check what comes back, and the runner's word is not trusted for more
+than that. And a start that is lost because the Worker was dropped between
+the step and the container is not made again: the lease runs out and the
+work is leased again.
+
+## What a piece of work costs
+
+A container is billed for each 10 ms it runs, and nothing while there is
+none. The configuration asks for `standard-2`: 1 vCPU, 6 GiB of memory,
+12 GB of disk. One minute of it is, at most:
+
+| | used in a minute | price | cost |
+|---|---|---|---|
+| memory | 360 GiB-seconds | $0.0000025 a GiB-second | $0.0009 |
+| CPU, only while it is used | up to 60 vCPU-seconds | $0.000020 a vCPU-second | $0.0012 |
+| disk | 720 GB-seconds | $0.00000007 a GB-second | $0.00005 |
+
+About a fifth of a cent, before the plan's included 25 GiB-hours, 375
+vCPU-minutes and 200 GB-hours a month, which cover roughly 250 such
+minutes. The Worker's requests and its Durable Objects are billed as
+Workers are, and the model is billed by its provider. These are
+Cloudflare's published prices on 2026-12-08.
+
+## Why part of it is JavaScript
+
+The loom and its host are Rust, the same crate as before. The class that
+owns a container, and the three ways out, are about 300 lines of JavaScript
+in [`crates/worker/runner/index.js`](../crates/worker/runner/index.js):
+workers-rs 0.9 can start and destroy a container but cannot intercept what
+it sends out, and cannot export the kind of class an intercept is handed.
+What is decided, which requests are allowed and what an ending comes to, is
+Rust and is tested; the JavaScript calls the platform in order and has no
+tests of its own.
