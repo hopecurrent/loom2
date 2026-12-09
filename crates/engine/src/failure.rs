@@ -1,11 +1,11 @@
 //! The kinds of failure a loom can meet — the only thing policy branches on,
 //! and the error types that reply with one.
 //!
-//! **`LOOM-failure-kinds`.** A loom MUST NOT report a failure of one kind as
-//! another. A gate's error is input; an unreachable upstream is upstream; a
-//! failed store or effect is local; a loom that cannot start is construction.
-//! A failure MUST reach exactly one kind, and that kind MUST determine the
-//! reply. That reply is `Action`.
+//! A loom does not report a failure of one kind as another. A gate's error is
+//! input; an unreachable upstream is upstream; a failed store or effect is
+//! local; a loom that cannot start is construction. A failure reaches exactly
+//! one kind, and that kind determines the reply. That reply is `Action`. No
+//! clause of the spec numbers this: it is the project's own rule.
 //!
 //! Four values, closed. `#[non_exhaustive]` is deliberate: a fifth kind is a
 //! minor version bump for code outside this workspace, while every `match` in
@@ -129,7 +129,7 @@ pub enum Action {
 
 /// The question a loom asks when something fails: given this kind, what next?
 ///
-/// **`LOOM-failure-kinds`.** An impl replies to one `Action` per failure. The
+/// An impl replies to one `Action` per failure. The
 /// kind is the only input policy is allowed to branch on; the message travels
 /// beside it so an override can log or park it without the reply depending on
 /// the words. `&mut self` is deliberate: an override may keep state (a count, a
@@ -163,7 +163,7 @@ impl FailurePolicy for DefaultPolicy {
 mod tests {
     use super::*;
 
-    /// **`LOOM-failure-kinds`.** A malformed envelope is input: the caller can
+    /// A malformed envelope is input: the caller can
     /// send something else.
     #[test]
     fn input_error_shape_is_input() {
@@ -173,7 +173,7 @@ mod tests {
         assert_eq!(error.kind(), FailureKind::Input);
     }
 
-    /// **`LOOM-failure-kinds`.** A gate's refusal is input: the caller can send
+    /// A gate's refusal is input: the caller can send
     /// something else.
     #[test]
     fn input_error_gate_is_input() {
@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(error.kind(), FailureKind::Input);
     }
 
-    /// **`LOOM-failure-kinds`.** A poisoned store is local: the pass aborts and
+    /// A poisoned store is local: the pass aborts and
     /// the transition is not committed.
     #[test]
     fn store_error_is_local() {
@@ -196,7 +196,7 @@ mod tests {
         assert_eq!(unreadable.to_string(), "record store: disk gone");
     }
 
-    /// **`LOOM-failure-kinds`.** Every kind reaches exactly one arm. The match
+    /// Every kind reaches exactly one arm. The match
     /// has no wildcard, so a fifth kind fails to compile until it is given an
     /// arm; a duplicated arm is an unreachable pattern.
     #[test]
@@ -221,7 +221,7 @@ mod tests {
         assert_eq!(arms.len(), 4, "each kind reaches one arm: {arms:?}");
     }
 
-    /// **`LOOM-failure-kinds`.** A failed gate is the caller's to reply to.
+    /// A failed gate is the caller's to reply to.
     #[test]
     fn default_policy_results_input() {
         assert_eq!(
@@ -230,7 +230,7 @@ mod tests {
         );
     }
 
-    /// **`LOOM-failure-kinds`.** An unreachable upstream leaves the cursor put,
+    /// **`LOOM-weave-cycle`.** An unreachable upstream leaves the cursor put,
     /// so the pass is retried.
     #[test]
     fn default_policy_retries_upstream() {
@@ -240,7 +240,7 @@ mod tests {
         );
     }
 
-    /// **`LOOM-failure-kinds`.** A failed store or effect aborts the pass, and
+    /// A failed store or effect aborts the pass, and
     /// nothing is committed.
     #[test]
     fn default_policy_aborts_local() {
@@ -250,7 +250,7 @@ mod tests {
         );
     }
 
-    /// **`LOOM-failure-kinds`.** A loom that cannot be built has nothing left
+    /// **`LOOM-construct`.** A loom that cannot be built has nothing left
     /// to carry on with, so the process stops.
     #[test]
     fn default_policy_exits_on_construction() {

@@ -50,7 +50,8 @@ pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
 /// `LOOM-http-submit`).
 pub const RECORDS_PATH: &str = "/records";
 
-/// Where a loom serves the records it holds, by type: `GET /held/{type}`.
+/// Where a loom serves the records it holds, by type: `GET /held/{type}`
+/// (`LOOM-http-held`).
 pub const HELD_PATH: &str = "/held";
 
 /// Where a loom is notified.
@@ -598,7 +599,7 @@ where
 }
 
 /// The envelope a record arrived in, carrying the record as it stands now
-/// (`LOOM-envelope-poll`: computed from the domain record).
+/// (`LOOM-http-held`: computed from the domain record).
 ///
 /// The served record also says when it entered the state it is in, as
 /// [`ENTERED_AT`] in Unix milliseconds, so a person reading it can see how
@@ -652,7 +653,7 @@ where
     engine.store().produced_of(record_type, since)
 }
 
-/// `GET /held/{type}`: each record the loom holds that arrived as
+/// **`LOOM-http-held`.** `GET /held/{type}`: each record the loom holds that arrived as
 /// `record_type`, as it stands now ([`as_it_stands`]): with its state and
 /// the time it entered that state, in the order each was first saved.
 ///

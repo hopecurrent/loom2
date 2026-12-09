@@ -417,7 +417,8 @@ async fn looms_http_submit_unreadable_record_replies_400_and_names_record() -> T
 }
 
 /// **`LOOM-envelope-poll`** / **`LOOM-weave-no-orchestrator`** /
-/// **`LOOM-weave-reverify`** / **`LOOM-entry`.** A dev loom pointed at an
+/// **`LOOM-weave-reverify`** / **`LOOM-entry`** / **`LOOM-http-held`.** A
+/// dev loom pointed at an
 /// upstream polls it: a work item the upstream serves is placed in
 /// `queued`, whatever state the upstream gave it, is moved by the steps from
 /// there, and is served by the dev loom as it then stands. A
