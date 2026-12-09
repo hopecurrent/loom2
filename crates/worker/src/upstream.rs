@@ -14,15 +14,18 @@
 //! `LOOM-weave-cycle`: an upstream that cannot be asked gives nothing and
 //! keeps its cursor, so the next poll asks again from the same point, and a
 //! loom may start before its upstream does.
+//!
+//! A notification goes the other way: [`notify`] tells each downstream that this loom
+//! has something new, and carries no record ([`loom_engine::serve`]).
 
 use std::future::Future;
 
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::Arrival;
-use loom_engine::serve::{MANIFEST_PATH, RECORDS_PATH};
+use loom_engine::serve::{self, MANIFEST_PATH, NOTIFY_PATH, RECORDS_PATH};
 use serde::de::DeserializeOwned;
 
-/// A way to `GET` a URL.
+/// A way to `GET` a URL, and to `POST` JSON to one.
 pub trait Fetch {
     /// The body the URL answered with, when it answered with a success.
     ///
@@ -30,6 +33,40 @@ pub trait Fetch {
     ///
     /// Why there is no body: no answer, or an answer that is not a success.
     fn get(&self, url: &str) -> impl Future<Output = Result<String, String>>;
+
+    /// `POST` the JSON `body` to the URL.
+    ///
+    /// # Errors
+    ///
+    /// Why it was not taken: no answer, or an answer that is not a
+    /// success.
+    fn post(&self, url: &str, body: String) -> impl Future<Output = Result<(), String>>;
+}
+
+/// The notifications to send after a step produced something a downstream could
+/// poll.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notifications {
+    /// The address notifying: where this loom is reached.
+    pub from: String,
+    /// The address of each downstream to notify.
+    pub to: Vec<String>,
+}
+
+/// Send each downstream of `notifications` one notification, and answer with a line for
+/// each that was lost, for whoever keeps a log. A notification that is lost is not
+/// sent again: the downstream's own poll brings what it missed (decision
+/// 0012).
+pub async fn notify(fetch: &impl Fetch, notifications: &Notifications) -> Vec<String> {
+    let body = serve::notification(&notifications.from).to_string();
+    let mut lost = Vec::new();
+    for downstream in &notifications.to {
+        let url = format!("{downstream}{NOTIFY_PATH}");
+        if let Err(error) = fetch.post(&url, body.clone()).await {
+            lost.push(format!("a notification to {downstream} was lost: {error}"));
+        }
+    }
+    lost
 }
 
 /// An upstream to poll, and what is known of it.

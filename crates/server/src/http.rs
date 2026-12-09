@@ -11,6 +11,7 @@ use std::{
 
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -34,7 +35,7 @@ pub(crate) fn unix_ms() -> u64 {
         })
 }
 
-pub use loom_engine::serve::{MANIFEST_PATH, RECORDS_PATH, SubmitError};
+pub use loom_engine::serve::{MANIFEST_PATH, NOTIFIED, NOTIFY_PATH, RECORDS_PATH, SubmitError};
 
 /// The path pattern for polling one record type.
 pub const RECORDS_BY_TYPE_PATH: &str = "/records/{type}";
@@ -140,6 +141,11 @@ pub trait Records: Send + Sync {
         table: &[Transition<EnvelopeView, ()>],
         envelope: Envelope,
     ) -> Result<(), SubmitError>;
+
+    /// A notification arrived, with `body`: something upstream may be new
+    /// ([`loom_engine::serve`]). What polls no upstream does nothing, and
+    /// that is what a plain [`Store`] does.
+    fn notified(&self, _body: &[u8]) {}
 }
 
 impl Records for Store {
@@ -208,6 +214,7 @@ where
         .route(MANIFEST_PATH, get(serve_manifest))
         .route(RECORDS_PATH, post(submit))
         .route(RECORDS_BY_TYPE_PATH, get(poll))
+        .route(NOTIFY_PATH, post(notified))
         .with_state(state)
 }
 
@@ -241,6 +248,13 @@ async fn poll(
     Query(query): Query<PollQuery>,
 ) -> Response {
     sent(Reply::polled(state.records.poll(&record_type, query.since)))
+}
+
+/// `POST /notify` — an upstream says it has something new. The answer is the
+/// same whatever the body says and whoever sent it: [`NOTIFIED`], and no body.
+async fn notified(State(state): State<AppState>, body: Bytes) -> StatusCode {
+    state.records.notified(&body);
+    StatusCode::from_u16(NOTIFIED).unwrap_or(StatusCode::NO_CONTENT)
 }
 
 /// The reply as axum sends it: its status, and its body as JSON.

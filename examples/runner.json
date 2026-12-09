@@ -4,6 +4,8 @@
   "upstreams": {
     "http://127.0.0.1:3000": { "lease": "queued" }
   },
+  "notify": ["http://127.0.0.1:3000"],
+  "poll": "1h",
   "data": "runner.journal",
   "leaves": {
     "work": {

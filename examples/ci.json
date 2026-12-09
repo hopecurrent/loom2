@@ -4,5 +4,7 @@
   "upstreams": {
     "http://127.0.0.1:3000": { "candidate": "queued" }
   },
+  "notify": ["http://127.0.0.1:3000"],
+  "poll": "1h",
   "data": "ci.journal"
 }

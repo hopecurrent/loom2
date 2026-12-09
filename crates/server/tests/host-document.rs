@@ -14,7 +14,7 @@ use loom_server::command::{DEFAULT_LIMIT, Leaf};
 use loom_server::construct::Binding;
 use loom_server::domains::BUILT_IN;
 use loom_server::host::{Bound, DEFAULT_PORT, Host, HostDocument, WrittenLeaf};
-use loom_server::weave::DEFAULT_POLL;
+use loom_server::weave::{DEFAULT_POLL, Poll};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
@@ -26,6 +26,7 @@ const WHOLE: &str = r#"{
   "upstreams": {
     "http://127.0.0.1:3000/": { "lease": "queued" }
   },
+  "notify": ["http://127.0.0.1:3000/"],
   "data": "runner.journal",
   "poll": "250ms",
   "leaves": {
@@ -61,7 +62,8 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     assert_eq!(host.port, 3002);
     assert_eq!(host.bindings, whole_bindings());
     assert_eq!(host.data, Some(PathBuf::from("runner.journal")));
-    assert_eq!(host.poll, Duration::from_millis(250));
+    assert_eq!(host.poll, Poll::Every(Duration::from_millis(250)));
+    assert_eq!(host.notify, ["http://127.0.0.1:3000/"]);
     let work = Leaf::command("scripts/work")
         .limited(Duration::from_secs(600))
         .done("reported")
@@ -98,8 +100,9 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
             loom: "dev".to_string(),
             port: DEFAULT_PORT,
             bindings: Vec::new(),
+            notify: Vec::new(),
             data: None,
-            poll: DEFAULT_POLL,
+            poll: Poll::Every(DEFAULT_POLL),
             leaves: std::iter::empty().collect(),
         }
     );
@@ -123,7 +126,7 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
     let cases = [
         (
             r#"{ "loom": "dev", "prot": 3000 }"#,
-            "unknown field `prot`, expected one of `loom`, `port`, `posted`, `upstreams`, `data`, `poll`, `leaves`",
+            "unknown field `prot`, expected one of `loom`, `port`, `posted`, `upstreams`, `notify`, `data`, `poll`, `leaves`",
         ),
         (
             r#"{ "loom": "dev", "upstream": {} }"#,
@@ -157,6 +160,8 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
         (r#"{ "port": 70000 }"#, "invalid value"),
         (r#"{ "poll": 1000 }"#, "invalid type"),
         (r#"{ "poll": "often" }"#, "a length of time"),
+        (r#"{ "poll": "often" }"#, "or \"off\""),
+        (r#"{ "notify": "http://127.0.0.1:1" }"#, "invalid type"),
         (
             r#"{ "leaves": { "work": { "command": "cat", "limit": "10" } } }"#,
             "a length of time",
@@ -208,8 +213,9 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         port: Some(0),
         posted: Some(bound(&[("candidate", "queued")])),
         upstreams: Some(elsewhere.clone()),
+        notify: Some(vec!["http://127.0.0.1:4001".to_string()]),
         data: Some(PathBuf::from("other.journal")),
-        poll: Some(Duration::from_millis(5)),
+        poll: Some(Poll::Off),
         leaves: [
             ("work".to_string(), said("cat", None)),
             (
@@ -226,7 +232,8 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     assert_eq!(both.posted, Some(bound(&[("candidate", "queued")])));
     assert_eq!(both.upstreams, Some(elsewhere));
     assert_eq!(both.data, Some(PathBuf::from("other.journal")));
-    assert_eq!(both.poll, Some(Duration::from_millis(5)));
+    assert_eq!(both.poll, Some(Poll::Off));
+    assert_eq!(both.notify, Some(vec!["http://127.0.0.1:4001".to_string()]));
     assert_eq!(
         both.leaves,
         [
@@ -256,6 +263,22 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     assert_eq!(host.port, 4002);
     assert_eq!(host.loom, "runner");
     assert_eq!(host.bindings, whole_bindings());
+    Ok(())
+}
+
+/// **`LOOM-host`.** `"poll": "off"` is a host that polls no upstream on a
+/// timer, and `notify` the downstreams it tells, as they are written.
+#[test]
+fn looms_host_document_poll_may_be_off() -> TestResult {
+    let host = HostDocument::from_json(
+        r#"{ "loom": "ci", "poll": "off", "notify": ["http://127.0.0.1:3000"] }"#,
+    )?
+    .host()?;
+
+    assert_eq!(host.poll, Poll::Off);
+    assert_eq!(host.notify, ["http://127.0.0.1:3000"]);
+    assert_eq!(Poll::read("90s"), Ok(Poll::Every(Duration::from_secs(90))));
+    assert!(Poll::read("Off").is_err());
     Ok(())
 }
 
@@ -294,7 +317,8 @@ fn example(name: &str) -> std::io::Result<HostDocument> {
 /// **`LOOM-host`.** The host documents checked in under `examples/` are the
 /// weave the README runs: one for each built-in loom, on the three ports,
 /// each polling the looms it consumes from, and the runner's with the leaf
-/// that does the work, for ten minutes at most.
+/// that does the work, for ten minutes at most. Each notifies the looms
+/// that poll it, so the regular poll is a fallback, once an hour.
 ///
 /// **`LOOM-entry`.** Each binds every source and record type its loom takes
 /// to an entry state the built-in definition names: the dev loom's posted
@@ -310,6 +334,16 @@ async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
         .limited(Duration::from_secs(600))
         .done("reported")
         .failed("failed");
+    let notified = [
+        vec![ci.clone(), runner.clone()],
+        vec![dev.clone()],
+        vec![dev.clone()],
+    ];
+    for (name, notify) in BUILT_IN.iter().zip(notified) {
+        let host = example(name)?.host()?;
+        assert_eq!(host.notify, notify, "{name}");
+        assert_eq!(host.poll, Poll::Every(Duration::from_secs(3_600)));
+    }
     let expected = [
         (
             "dev",

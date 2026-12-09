@@ -35,6 +35,7 @@ pass.
 | **failure kind** | which of the four answers a failure gets: input, upstream, local, construction | "class", "category", "severity", "level" |
 | **host** | whatever keeps a loom's store, has a clock and a network, and calls `step`: a process with a timer, a Durable Object with an alarm, a test (decisions 0012, 0013) | "runtime", "server", "scheduler" |
 | **step** | the one thing a loom does: take what arrived and the time, place and move its records, and answer what was produced and when to wake next (decision 0013) | "pass", "tick", "cycle", "deliver" |
+| **notification** | a host telling a downstream "I have something new", so that it polls now. It carries no record and may be lost; the verb is **notify** (notify, then pull) | |
 | **upstream** | a loom this one polls, found by its manifest | "parent", "source", "dependency" |
 | **weave** | two or more looms chained by what they produce and consume | "pipeline", "graph", "dag", "flow" |
 | **manifest** | what a loom declares about itself at `/.well-known/loom.json` | "descriptor", "metadata", "config" |

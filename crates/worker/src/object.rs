@@ -3,8 +3,8 @@
 //! Nothing is decided here. A request is read into a
 //! [`Request`](crate::http::Request) and the host's answer written back;
 //! the object's SQLite storage is the host's [`Sql`]; the alarm is set to
-//! the time the host says; an upstream is fetched with the Worker's
-//! `fetch`. This module is built for WebAssembly only, so no native test
+//! the time the host says; an upstream is fetched, and a downstream notified,
+//! with the Worker's `fetch`. This module is built for WebAssembly only, so no native test
 //! reaches it.
 //!
 //! One Worker serves one loom. Its variables say which:
@@ -14,7 +14,8 @@
 //! | `LOOM` | the definition, by name: `dev`, `ci` or `runner` | no request is answered |
 //! | `ENDPOINT` | the address the Worker is reached at | no request is answered |
 //! | `SOURCES` | as JSON, the entry state of each record type that is posted (`posted`) and of each type each upstream is asked for (`upstreams`, by address) | every record is refused and none is polled |
-//! | `POLL` | how long between two polls of each upstream, as `10s` or `1m` | one second |
+//! | `POLL` | how long between two polls of each upstream, as `10s` or `1m`, or `off`: one is polled only when it notifies | one second |
+//! | `NOTIFY` | as a JSON array, the address of each downstream to notify when the loom has something new | none is notified |
 //!
 //! Every request goes to the one object named as `LOOM` is, so the loom has
 //! one writer (decision 0009).
@@ -25,9 +26,11 @@
 
 use std::cell::RefCell;
 
+use wasm_bindgen::JsValue;
 use worker::{
-    Context, Date, DurableObject, Env, Fetch, Method, Request, Response, ResponseBuilder, Result,
-    SqlStorage, SqlStorageValue, State, durable_object, event,
+    Context, Date, DurableObject, Env, Fetch, Headers, Method, Request, RequestInit, Response,
+    ResponseBuilder, Result, SqlStorage, SqlStorageValue, State, console_log, durable_object,
+    event,
 };
 
 use crate::host::{Alarm, Config, Host};
@@ -89,6 +92,28 @@ impl upstream::Fetch for WorkerFetch {
         }
         response.text().await.map_err(|error| error.to_string())
     }
+
+    async fn post(&self, url: &str, body: String) -> std::result::Result<(), String> {
+        let headers = Headers::new();
+        headers
+            .set("content-type", "application/json")
+            .map_err(|error| error.to_string())?;
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post)
+            .with_headers(headers)
+            .with_body(Some(JsValue::from_str(&body)));
+        let request = Request::new_with_init(url, &init).map_err(|error| error.to_string())?;
+        let response = Fetch::Request(request)
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        let status = response.status_code();
+        if (200..300).contains(&status) {
+            Ok(())
+        } else {
+            Err(format!("status {status}"))
+        }
+    }
 }
 
 /// What the Worker's variables say, as the host reads them.
@@ -100,6 +125,7 @@ fn config(env: &Env) -> std::result::Result<Config, String> {
         &needed("ENDPOINT")?,
         &said("SOURCES").unwrap_or_default(),
         &said("POLL").unwrap_or_default(),
+        &said("NOTIFY").unwrap_or_default(),
     )
 }
 
@@ -134,6 +160,20 @@ impl LoomObject {
         let wait = i64::try_from(wait).unwrap_or(i64::MAX);
         self.state.storage().set_alarm(wait).await
     }
+
+    /// Send `notifications`, when there are any, off to one side: the object stays
+    /// up until they are sent, and nothing waits for them. One that is
+    /// lost is logged and not sent again.
+    fn notify(&self, notifications: Option<upstream::Notifications>) {
+        let Some(notifications) = notifications else {
+            return;
+        };
+        self.state.wait_until(async move {
+            for lost in upstream::notify(&WorkerFetch, &notifications).await {
+                console_log!("{lost}");
+            }
+        });
+    }
 }
 
 impl DurableObject for LoomObject {
@@ -148,7 +188,8 @@ impl DurableObject for LoomObject {
 
     /// Answer a request as the host says, and set the alarm when the host
     /// needs one sooner. Nothing is awaited between the step and the alarm
-    /// being set, so the object keeps both or neither.
+    /// being set, so the object keeps both or neither. What the step
+    /// produced is notified about without the answer waiting.
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         let url = req.url()?;
         let request = http::Request {
@@ -160,11 +201,15 @@ impl DurableObject for LoomObject {
         };
 
         let answered = match &mut *self.host.borrow_mut() {
-            Ok(host) => Ok(host.fetch(&request, Date::now().as_millis())),
+            Ok(host) => {
+                let (response, alarm) = host.fetch(&request, Date::now().as_millis());
+                Ok((response, alarm, host.notifications()))
+            }
             Err(reason) => Err(reason.clone()),
         };
         match answered {
-            Ok((response, alarm)) => {
+            Ok((response, alarm, notifications)) => {
+                self.notify(notifications);
                 if let Some(at) = alarm {
                     self.set_alarm(at).await?;
                 }
@@ -177,7 +222,7 @@ impl DurableObject for LoomObject {
     /// Poll each upstream, hand the host what arrived, and set the alarm
     /// to the time it answers, or to none.
     async fn alarm(&self) -> Result<Response> {
-        let asked = match &*self.host.borrow() {
+        let asked = match &mut *self.host.borrow_mut() {
             Ok(host) => Some(host.polls()),
             Err(_) => None,
         };
@@ -186,10 +231,14 @@ impl DurableObject for LoomObject {
         };
         let polled = upstream::poll(&WorkerFetch, upstreams).await;
 
-        let alarm = match &mut *self.host.borrow_mut() {
-            Ok(host) => host.alarm(polled, Date::now().as_millis()),
-            Err(_) => Alarm::None,
+        let (alarm, notifications) = match &mut *self.host.borrow_mut() {
+            Ok(host) => (
+                host.alarm(polled, Date::now().as_millis()),
+                host.notifications(),
+            ),
+            Err(_) => (Alarm::None, None),
         };
+        self.notify(notifications);
         match alarm {
             Alarm::At(at) => self.set_alarm(at).await?,
             Alarm::None => self.state.storage().delete_alarm().await?,

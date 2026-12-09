@@ -6,5 +6,7 @@
     "http://127.0.0.1:3001": { "admission": "admitted", "rejection": "rejected" },
     "http://127.0.0.1:3002": { "work-result": "returned" }
   },
+  "notify": ["http://127.0.0.1:3001", "http://127.0.0.1:3002"],
+  "poll": "1h",
   "data": "dev.journal"
 }
