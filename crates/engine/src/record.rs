@@ -392,8 +392,10 @@ pub struct RecordStep<R> {
 /// twice.
 ///
 /// Its `producedAt` is `now`. Its `dependsOn` is the record's own ID, then
-/// the ID of the record that one names, when it names one: whoever receives
-/// the envelope finds its own record by either. Its `record` is the loom's
+/// `names`: the ID of the record that one names, for an envelope produced
+/// on entering a state, so whoever receives the envelope finds its own
+/// record by either. An effect's envelope is given no `names`: what answers
+/// it is for the record that ran the effect, and for no other. Its `record` is the loom's
 /// payload for the type, of the record as it stands and of `now`, or the
 /// record itself when the loom gives none.
 ///
@@ -407,7 +409,7 @@ fn envelope_of<R: Serialize, P>(
     record_type: &str,
     held: &Held<R>,
     (since, now): (u64, u64),
-    input: Option<&Envelope>,
+    (input, names): (Option<&Envelope>, Option<&str>),
 ) -> Envelope {
     let payload = loom.payloads.and_then(|payloads| payloads.of(record_type));
     let record = match payload {
@@ -423,7 +425,7 @@ fn envelope_of<R: Serialize, P>(
         produced_by: loom.loom_id.to_string(),
         produced_at: now,
         depends_on: std::iter::once(held.id())
-            .chain(held.names.as_deref())
+            .chain(names)
             .map(str::to_string)
             .collect(),
         record,
@@ -514,10 +516,11 @@ where
     // is produced on entering the state is for other looms, and does not.
     let produced = effects
         .iter()
-        .map(|effect| envelope_of(loom, effect, &held, (since, now), input))
-        .chain(
-            entering.map(|record_type| envelope_of(loom, record_type, &held, (since, now), None)),
-        )
+        .map(|effect| envelope_of(loom, effect, &held, (since, now), (input, None)))
+        .chain(entering.map(|record_type| {
+            let names = held.names.as_deref();
+            envelope_of(loom, record_type, &held, (since, now), (None, names))
+        }))
         .collect();
     RecordStep {
         wake: wake_of(loom, &held, now),

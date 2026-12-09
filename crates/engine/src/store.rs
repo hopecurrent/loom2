@@ -45,10 +45,12 @@ pub trait Store<R> {
     /// whichever of the item's leases it was.
     ///
     /// A held record that itself names one is a reply, and naming a reply,
-    /// or something it produced, names the record the reply was to. The
-    /// store writes that down as each record is saved and each envelope
-    /// appended, so finding the record is one read by key and no chain is
-    /// walked.
+    /// or a record it produced on entering a state, names the record the
+    /// reply was to. Naming an effect's envelope names the record that ran
+    /// the effect, a reply too: an answer is for that record. The store
+    /// writes that down as each record is saved and each envelope appended
+    /// ([`append`](Store::append)), so finding the record is one read by key
+    /// and no chain is walked.
     ///
     /// An arrival does not name itself.
     ///
@@ -82,6 +84,13 @@ pub trait Store<R> {
     /// `producedAt` is not past the last one appended is given one past it.
     /// An envelope with the ID of one appended before takes its place: the
     /// latest of an ID is the one kept.
+    ///
+    /// Naming an envelope appended names the record its last `dependsOn`
+    /// is: the record the record that produced it names, when the envelope
+    /// carries that ID too, else the record that produced it. An effect's
+    /// envelope carries only the ID of the record that ran the effect. A
+    /// last `dependsOn` that is not a held record's ID names what naming it
+    /// names.
     ///
     /// # Errors
     ///
@@ -272,17 +281,14 @@ impl<R: Clone> Store<R> for MemoryStore<R> {
             self.produced_at = envelope.produced_at.max(self.produced_at.saturating_add(1));
             envelope.produced_at = self.produced_at;
             // Naming the envelope names the record it came from, or the one
-            // that record names. A record that has just arrived is saved
-            // after what it produced is appended, so it may not be held
-            // yet: then the record it names is found first, and failing
-            // that the envelope's first `dependsOn` is the ID the record
-            // will be held under.
-            let from = envelope
-                .depends_on
-                .iter()
-                .find_map(|id| self.resolve(id))
-                .or(envelope.depends_on.first().map(String::as_str));
-            if let Some(from) = from.map(str::to_string) {
+            // that record names when the envelope carries that ID: its last
+            // `dependsOn`. That is a held record's ID; one that is not is
+            // followed to the record naming it names.
+            if let Some(last) = envelope.depends_on.last() {
+                let from = match self.index.get_key_value(last) {
+                    Some((held, _)) => held.clone(),
+                    None => self.about.get(last).unwrap_or(last).clone(),
+                };
                 self.about.insert(envelope.id.clone(), from);
             }
             match self

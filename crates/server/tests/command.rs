@@ -511,3 +511,64 @@ async fn looms_input_command_is_given_the_answer_that_opened_its_way_out() -> Te
     assert_eq!(loom.manifest().consumes, ["question"]);
     Ok(())
 }
+
+/// A question is revised at once. What the revision answers is a question
+/// of its own, placed where a posted one is not: it is checked, and is
+/// `checked` when the check answers.
+#[rustfmt::skip]
+fn revision() -> Definition {
+    Loom::define("revision")
+        .entry("new")
+        .entry("fresh")
+        .state("new")
+            .go("revising").run("revise", ["revised"])
+        .state("revising")
+            .when(arrived("revised")).go("superseded")
+            .when(failed("revise")).go("broken")
+        .state("superseded")
+        .state("broken")
+        .state("fresh")
+            .go("checking").run("check", ["ok"])
+        .state("checking")
+            .when(arrived("ok")).go("checked")
+            .when(failed("check")).go("broken")
+        .state("checked")
+        .consumes("question")
+}
+
+/// **`LOOM-effects`** / **`LOOM-input`.** An answer bound to an entry state
+/// is a record of its own, and an effect it runs is its own: the answer to
+/// that effect is the input to it, and not to the record it names. The
+/// revised question is checked; the question it revised is superseded.
+#[tokio::test]
+async fn looms_input_answer_held_in_an_entry_state_hears_the_answer_to_its_own_effect() -> TestResult
+{
+    let parts: LoomParts<Value> = revision().parts().map_err(|errors| format!("{errors:?}"))?;
+    let revise = r#"cat >/dev/null; echo '{"text": "is it open now?"}'"#;
+    let leaves = Leaves::none()
+        .bound("revise", Leaf::command(revise).answer("revised", "fresh"))
+        .with("check", "cat >/dev/null");
+    let config = HostConfig {
+        leaves,
+        ..HostConfig::default()
+    };
+    let posted = [Binding::posted("question", "new")];
+    let loom =
+        weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), &posted, config).await?;
+    let client = reqwest::Client::new();
+
+    post(&client, loom.base_url(), &question("q-12", 1_000)).await?;
+    wait_for_state(&client, loom.base_url(), "superseded").await?;
+
+    let mut revised = the_one(&client, loom.base_url(), "revised").await?;
+    for _ in 0..TRIES {
+        if revised.record["state"] == "checked" {
+            break;
+        }
+        tokio::time::sleep(PAUSE).await;
+        revised = the_one(&client, loom.base_url(), "revised").await?;
+    }
+    assert_eq!(revised.record["state"], "checked", "{revised:?}");
+    assert_eq!(revised.record["text"], "is it open now?");
+    Ok(())
+}
