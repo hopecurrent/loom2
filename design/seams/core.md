@@ -15,7 +15,7 @@ decision 0008) and `expr` are covered by the tests in `crates/core/tests/`
 (`way_out.rs`, `expr.rs`, `json_record.rs`), not by the invariants below.
 
 **Requirement sources.** Invariants below quote `LOOM-*` IDs from
-`spec/loom.md` §2.1–2.3, in the `spec` submodule. The same IDs
+`specs/loom.md` §2.1–2.3. The same IDs
 head the test groups in `crates/core/src/types.rs`, `walk.rs`, and `guard.rs`.
 
 ## Invariants
