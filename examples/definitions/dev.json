@@ -20,7 +20,7 @@
             }
           ]
         },
-        "go": "answered"
+        "go": "checking"
       },
       { "otherwise": true, "go": "leased" }
     ],
@@ -41,11 +41,11 @@
             }
           ]
         },
-        "go": "answered"
+        "go": "checking"
       },
       { "after": "30m", "go": "queued" }
     ],
-    "answered": [
+    "checking": [
       { "when": { "arrived": "admission" }, "go": "done" },
       { "when": { "arrived": "rejection" }, "go": "queued" }
     ],

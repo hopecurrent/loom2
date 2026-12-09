@@ -6,7 +6,7 @@
 //! It never asks for every record, so a loom with a great many parked
 //! records costs nothing to step. It saves each record it stepped with the
 //! time the record next needs looking at, appends what was produced, and
-//! asks for the earliest wake time saved, which is what `step` answers.
+//! asks for the earliest wake time saved, which is what `step` returns.
 //!
 //! Everything a loom knows is in its store (decision 0012): a host that
 //! stops at any moment starts again from the store alone.
@@ -47,7 +47,7 @@ pub trait Store<R> {
     /// A held record that itself names one is a reply, and naming a reply,
     /// or a record it produced on entering a state, names the record the
     /// reply was to. Naming an effect's envelope names the record that ran
-    /// the effect, a reply too: an answer is for that record. The store
+    /// the effect, a reply too: a result is for that record. The store
     /// writes that down as each record is saved and each envelope appended
     /// ([`append`](Store::append)), so finding the record is one read by key
     /// and no chain is walked.
@@ -76,7 +76,7 @@ pub trait Store<R> {
     /// not stepped: the store holds it as it was.
     fn save(&mut self, held: Held<R>, wake: Option<u64>) -> Result<(), Self::Error>;
 
-    /// Append what a record produced, in order, and answer with the
+    /// Append what a record produced, in order, and reply with the
     /// envelopes as they were appended.
     ///
     /// `producedAt` is the cursor a consumer polls from, so across

@@ -109,7 +109,7 @@ fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> Test
     for state in [
         "queued",
         "leased",
-        "answered",
+        "ended",
         "returned",
         "candidate",
         "refused",
@@ -227,10 +227,10 @@ fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> 
 }
 
 /// **`LOOM-effects`** / **`LOOM-input`.** The runner definition read from
-/// JSON holds what the work command answered as a record of its own, and
+/// JSON holds what the work command gave as a record of its own, and
 /// its `work-result` is made of that record's fields: what the command
 /// reported, with the work item's ID and the gate's words as the command
-/// said them again. The lease the answer names is `answered`, and its data
+/// said them again. The lease the result names is `ended`, and its data
 /// is as it was.
 #[test]
 fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() -> TestResult {
@@ -266,7 +266,7 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
     assert_eq!(leased.produced[0].id, "wi-1::lease::900::work::1000");
     assert_eq!(leased.produced[0].envelope_type, "work");
 
-    let answer = envelope(
+    let result = envelope(
         "wi-1::lease::900::work::1000::result",
         "worked",
         &["wi-1::lease::900::work::1000"],
@@ -281,7 +281,7 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
         }),
     );
     let produced = runner
-        .step(&[Arrival::answered(answer, runner::WORK)], 2_000)?
+        .step(&[Arrival::leaf(result, runner::WORK)], 2_000)?
         .produced;
 
     assert_eq!(produced.len(), 1);
@@ -290,8 +290,8 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
         produced[0].id,
         "wi-1::lease::900::work::1000::result::work-result::2000"
     );
-    // The result names the answer it is made of, and the lease the answer
-    // names: the dev loom finds its work item by the lease.
+    // The work-result names the result it is made of, and the lease that
+    // result names: the dev loom finds its work item by the lease.
     assert_eq!(
         produced[0].depends_on,
         ["wi-1::lease::900::work::1000::result", "wi-1::lease::900"]
@@ -309,9 +309,9 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
         })
     );
     let held = |id: &str| runner.store().get(id).map(|held| held.record().clone());
-    let mut answered = lease;
-    answered["state"] = json!("answered");
-    assert_eq!(held("wi-1::lease::900"), Some(answered));
+    let mut replied = lease;
+    replied["state"] = json!("ended");
+    assert_eq!(held("wi-1::lease::900"), Some(replied));
     assert_eq!(
         held("wi-1::lease::900::work::1000::result").map(|record| record["state"].clone()),
         Some(json!("finished"))

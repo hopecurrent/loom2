@@ -2,7 +2,7 @@
 //!
 //! No test here has a store, a clock or an engine: each hands
 //! `step_record` a record, the time it entered its state, an input or none,
-//! and a time, and reads the answer. A record that arrives is made one by
+//! and a time, and reads the result. A record that arrives is made one by
 //! `place`, which is as pure.
 
 use std::error::Error;
@@ -328,7 +328,7 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
 /// other, the state its sender wrote is not read, and the ID of the record
 /// it names is kept with it. What it produces on entering a state then
 /// names both: its own ID, then the record it names. An effect's envelope
-/// names only the record that ran the effect, which its answer is for.
+/// names only the record that ran the effect, which its result is for.
 #[test]
 fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name() -> TestResult {
     let parts = parts()?;
@@ -377,12 +377,12 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
 /// **`LOOM-entry`.** The entry state is the one bound for the source and
 /// the record type, whatever order the bindings are written in. There is no
 /// default: a posted or polled source and type bound to nothing has no
-/// entry state, and nor has a leaf's answer bound to nothing. An
+/// entry state, and nor has a leaf's result bound to nothing. An
 /// upstream is the same one with or without a trailing slash.
 #[test]
 fn looms_entry_state_is_the_one_bound_for_the_source_and_type_and_there_is_no_default() {
     let bindings = [
-        Binding::upstream("http://ci.test/", "rejection", "answered"),
+        Binding::upstream("http://ci.test/", "rejection", "checking"),
         Binding::upstream("http://ci.test", "admission", "admitted"),
         Binding::upstream("http://runner.test", "work-result", "returned"),
         Binding::posted("work-item", "queued"),
@@ -395,7 +395,7 @@ fn looms_entry_state_is_the_one_bound_for_the_source_and_type_and_there_is_no_de
     let leaf = Source::Leaf("work".to_string());
 
     assert_eq!(loom.entry_state(&ci, "admission"), Some("admitted"));
-    assert_eq!(loom.entry_state(&ci, "rejection"), Some("answered"));
+    assert_eq!(loom.entry_state(&ci, "rejection"), Some("checking"));
     assert_eq!(loom.entry_state(&runner, "work-result"), Some("returned"));
     assert_eq!(
         loom.entry_state(&Source::Posted, "work-item"),
@@ -405,7 +405,7 @@ fn looms_entry_state_is_the_one_bound_for_the_source_and_type_and_there_is_no_de
 
     assert_eq!(loom.entry_state(&runner, "admission"), None);
     assert_eq!(loom.entry_state(&Source::Posted, "admission"), None);
-    // A leaf's answer bound to nothing has no entry state: it is not
+    // A leaf's result bound to nothing has no entry state: it is not
     // placed, and the step makes it the input and holds nothing.
     assert_eq!(loom.entry_state(&leaf, "work-failed"), None);
     assert_eq!(
@@ -438,7 +438,7 @@ fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
         "returned"
     );
     assert!(placed_in(Arrival::polled(from("depot"), "http://other.test")).is_err());
-    assert!(placed_in(Arrival::answered(from("depot"), "weigh")).is_err());
+    assert!(placed_in(Arrival::leaf(from("depot"), "weigh")).is_err());
     Ok(())
 }
 
@@ -468,10 +468,10 @@ fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
 }
 
 /// **`LOOM-step-record`.** The function is pure: the same record, time of
-/// entry, input and time give the same answer, whatever was stepped
+/// entry, input and time give the same result, whatever was stepped
 /// between.
 #[test]
-fn looms_step_record_same_arguments_same_answer() -> TestResult {
+fn looms_step_record_same_arguments_same_step() -> TestResult {
     let parts = parts()?;
     let shelved = Held::starting("p1", parcel("shelved"), 0);
     let signed = signature("s1", &["p1"], json!({}));

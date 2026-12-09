@@ -140,7 +140,7 @@ fn state_of(envelope: &Envelope) -> Option<&str> {
 /// **`LOOM-host`.** A third loom, defined in this file, is served by the
 /// generic start: its manifest is its definition's, a posted parcel is
 /// placed in the definition's entry state and moved by its first way out
-/// before the post is answered, and the receipt that produced is polled.
+/// before the post is replied to, and the receipt that produced is polled.
 /// The host then sleeps until the shelf's timeout and steps the parcel to
 /// `held` on its own: no interval, and no upstream, brought that step.
 #[tokio::test]
@@ -160,8 +160,8 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     assert_eq!(manifest.produces, ["receipt", "notice"]);
     assert_eq!(manifest.endpoint, loom.base_url());
 
-    let answer = post_to(&client, loom.base_url(), &parcel("p-1", 250)).await?;
-    assert_eq!(answer.status().as_u16(), 201);
+    let result = post_to(&client, loom.base_url(), &parcel("p-1", 250)).await?;
+    assert_eq!(result.status().as_u16(), 201);
 
     // Placed in `sorting`, whatever the sender wrote, and shelved by the
     // step the post was.
@@ -218,8 +218,8 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     // What the loom does not consume is refused by the gate.
     let mut letter = parcel("l-1", 20);
     letter.envelope_type = "letter".to_string();
-    let answer = post_to(&client, loom.base_url(), &letter).await?;
-    assert_eq!(answer.status().as_u16(), 422);
+    let result = post_to(&client, loom.base_url(), &letter).await?;
+    assert_eq!(result.status().as_u16(), 422);
     Ok(())
 }
 
@@ -284,18 +284,18 @@ impl Served<Parcel> for NoRoom {
 }
 
 /// **`LOOM-host`** / **`LOOM-http-submit`.** The store is the host's, and
-/// any store will do. A post the store could not keep is not answered 201,
-/// so a sender is never told a record is held when it is not: the answer
+/// any store will do. A post the store could not keep is not replied to with 201,
+/// so a sender is never told a record is held when it is not: the result
 /// carries the store's own words, and the loom holds no parcel.
 #[tokio::test]
-async fn looms_host_post_the_store_cannot_keep_is_not_answered_201() -> TestResult {
+async fn looms_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResult {
     let loom = serve(NoRoom::default()).await?;
     let client = reqwest::Client::new();
 
-    let answer = post_to(&client, loom.base_url(), &parcel("p-1", 250)).await?;
+    let result = post_to(&client, loom.base_url(), &parcel("p-1", 250)).await?;
 
-    assert_eq!(answer.status().as_u16(), 422);
-    let body: Value = answer.json().await?;
+    assert_eq!(result.status().as_u16(), 422);
+    let body: Value = result.json().await?;
     assert_eq!(
         body.get("error").and_then(Value::as_str),
         Some("record store: the shelf is full")
@@ -306,7 +306,7 @@ async fn looms_host_post_the_store_cannot_keep_is_not_answered_201() -> TestResu
 }
 
 /// **`LOOM-construct`.** Parts that do not make a loom do not start one: the
-/// start answers with each reason, and nothing is served.
+/// start replies with each reason, and nothing is served.
 #[tokio::test]
 async fn looms_host_does_not_start_what_is_not_a_loom() -> TestResult {
     let mut parts = post_parts()?;

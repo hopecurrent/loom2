@@ -66,9 +66,9 @@ impl Arrival {
         }
     }
 
-    /// An envelope answered by the leaf the host binds to `effect`.
+    /// An envelope given by the leaf the host binds to `effect`.
     #[must_use]
-    pub fn answered(envelope: Envelope, effect: impl Into<String>) -> Self {
+    pub fn leaf(envelope: Envelope, effect: impl Into<String>) -> Self {
         Self {
             envelope,
             source: Source::Leaf(effect.into()),
@@ -255,7 +255,7 @@ impl<'a, R, P> Defined<'a, R, P> {
     /// **`LOOM-entry`.** The state a record of `record_type` arriving from
     /// `source` is placed in: the one the host binds that source and type
     /// to. There is no default: `None` when the host binds it to none. A
-    /// leaf's answer bound to none is not placed at all: it is the input to
+    /// leaf's result bound to none is not placed at all: it is the input to
     /// the record that ran the effect, and is not held.
     #[must_use]
     pub fn entry_state(&self, source: &Source, record_type: &str) -> Option<&'a str> {
@@ -394,14 +394,14 @@ pub struct RecordStep<R> {
 /// Its `producedAt` is `now`. Its `dependsOn` is the record's own ID, then
 /// `names`: the ID of the record that one names, for an envelope produced
 /// on entering a state, so whoever receives the envelope finds its own
-/// record by either. An effect's envelope is given no `names`: what answers
-/// it is for the record that ran the effect, and for no other. Its `record` is the loom's
+/// record by either. An effect's envelope is given no `names`: the result
+/// to it is for the record that ran the effect, and for no other. Its `record` is the loom's
 /// payload for the type, of the record as it stands and of `now`, or the
 /// record itself when the loom gives none.
 ///
 /// **`LOOM-input`.** Its `input` is `input`: for an effect's envelope, the
 /// fields of the record that arrived in the step that opened the way out,
-/// when one did, so the command is given the answer beside the record. It
+/// when one did, so the command is given the result beside the record. It
 /// is read from the input and written only here: nothing of it is kept on
 /// `held`.
 fn envelope_of<R: Serialize, P>(
@@ -465,7 +465,7 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// guards may read it. Nothing of it is written to `held` and nothing about
 /// it is kept: the record after the step is the record before it, in its
 /// new state. The envelope of each effect the way out runs carries its
-/// fields as `input`, so the command is given the answer that opened its
+/// fields as `input`, so the command is given the result that opened its
 /// way out beside the record.
 ///
 /// A record that moves has entered its new state at `now`, and produces an
@@ -474,11 +474,11 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// A record with no way out open stays as it is, time of entry included,
 /// which is not an error.
 ///
-/// The answer is the record after, what it produced, and when it next needs
+/// The result is the record after, what it produced, and when it next needs
 /// looking at.
 ///
 /// This function is strictly pure: the same four arguments give the same
-/// answer, and nothing else is read or written.
+/// result, and nothing else is read or written.
 pub fn step_record<R>(
     loom: &Defined<'_, R>,
     mut held: Held<R>,

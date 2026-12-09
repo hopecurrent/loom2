@@ -12,7 +12,7 @@ command (decisions 0012, 0013, 0015).
 | records are kept in | a journal file | a journal file inside the container: lost when it stops unless a folder is mounted | the Durable Object's storage |
 | work arrives by | a notification, or the fallback poll | the same, while the container is up | a notification wakes the object |
 | a command runs in | the machine's shell, or a container the command starts | the container's own shell | a container started for that one effect |
-| its answer returns by | its standard output | its standard output | the base image's entry sends its output to the Worker |
+| its result returns by | its standard output | its standard output | the base image's entry sends its output to the Worker |
 | secrets are | in the machine's environment | inside the container | in the Worker, added to requests on the way out |
 | outbound network | what the machine allows | what the container allows | off, except hosts the Worker lets through |
 | when idle | the process waits | the container waits | nothing exists |
@@ -25,7 +25,7 @@ The binary, on a machine or inside a container:
 2. Starts it and writes the effect's record to its standard input.
 3. Goes on serving; it does not wait.
 4. When the command ends, reads its standard output.
-5. Makes that the answer's record, or `<effect>-failed`, and calls `step`
+5. Makes that the result's record, or `<effect>-failed`, and calls `step`
    with it.
 6. If the time limit passes first, kills the command and everything it
    started, and calls `step` with `<effect>-failed`.
@@ -44,7 +44,7 @@ A Worker:
 6. When the command ends, the entry sends its output and how it ended to the
    container object, at an address that exists only inside the container.
 7. The container object hands that to the loom's object and destroys the
-   container. The loom's object makes it the same answer's record, or
+   container. The loom's object makes it the same result's record, or
    `<effect>-failed`, and calls `step` with it. An ending is taken once.
 8. If the alarm fires first, the container object destroys the container and
    hands over "out of time" the same way, and `step` is called with

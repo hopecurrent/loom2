@@ -1,7 +1,7 @@
 //! What the engine asks of a store, asked of every store there is.
 //!
 //! **`LOOM-step-record`** / **`LOOM-host`.** The engine's `Store` says what
-//! each call answers, and `Served` what a poll reads. The store in memory,
+//! each call returns, and `Served` what a poll reads. The store in memory,
 //! the journal in a file and the store in SQLite are held to the same words
 //! here, call by call, so a loom is the same loom whichever keeps it.
 
@@ -41,7 +41,7 @@ fn state(held: Option<Held<Value>>) -> Option<String> {
 }
 
 /// An empty store holds nothing, is due nothing and wakes for nothing.
-fn empty_store_answers_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error> {
+fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error> {
     assert!(!store.holds("a")?);
     assert!(store.named(&envelope("a", "parcel", 1, &["b"]))?.is_none());
     assert!(store.due(u64::MAX)?.is_empty());
@@ -180,18 +180,18 @@ fn names_follow_what_was_produced_and_what_a_reply_names<S: Served<Value>>(
 /// is, an arrival that depends on what it produced names it.
 fn produced_before_its_record_is_saved<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
     store.append(vec![envelope("new::lease", "lease", 10, &["new"])])?;
-    let answer = envelope("new::done", "worked", 20, &["new::lease"]);
+    let result = envelope("new::done", "worked", 20, &["new::lease"]);
 
-    assert!(store.named(&answer)?.is_none());
+    assert!(store.named(&result)?.is_none());
 
     store.save(held("new", "work-item", 5, "leased"), None)?;
 
-    assert_eq!(state(store.named(&answer)?).as_deref(), Some("leased"));
+    assert_eq!(state(store.named(&result)?).as_deref(), Some("leased"));
     Ok(())
 }
 
 /// `producedAt` only goes up across everything appended; an envelope with
-/// the ID of one appended before takes its place; the answer is the
+/// the ID of one appended before takes its place; the result is the
 /// envelopes as they were appended.
 fn append_stamps_and_replaces<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
     let stamps = |envelopes: &[Envelope]| -> Vec<(String, u64)> {
@@ -286,7 +286,7 @@ where
     S: Served<Value>,
     S::Error: 'static,
 {
-    empty_store_answers_nothing(&open()?)?;
+    empty_store_holds_nothing(&open()?)?;
     saved_record_is_held_and_replaced(&mut open()?)?;
     due_is_by_wake_time(&mut open()?)?;
     names_follow_what_was_produced_and_what_a_reply_names(&mut open()?)?;

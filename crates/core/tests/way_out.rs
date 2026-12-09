@@ -153,7 +153,7 @@ fn looms_ladder_way_out_swapping_two_open_rows_of_one_state_takes_the_other() {
 
 /// **`LOOM-ladder`.** The order in which states are written decides nothing:
 /// with the states shuffled and their rows interleaved, every state gives
-/// the same answer, before and after the lease runs out.
+/// the same result, before and after the lease runs out.
 #[test]
 fn looms_ladder_way_out_does_not_depend_on_the_order_of_states() {
     for state in ["queued", "leased", "running", "torn", "lost"] {
@@ -241,7 +241,7 @@ fn looms_input_way_out_hands_the_guard_the_input() {
                 .then(|| "no reply".to_string())
         },
     );
-    let table = vec![row("waiting", "answer", Some(heard), Some("answered"))];
+    let table = vec![row("waiting", "reply", Some(heard), Some("replied"))];
     let waiting = lease("waiting", 0);
     let arriving = |record_type: &str| Envelope {
         input: None,
@@ -261,7 +261,7 @@ fn looms_input_way_out_hands_the_guard_the_input() {
     );
     assert_eq!(
         way_out(&table, &waiting, Some(&arriving("reply")), &(), 0),
-        moved("answer", "answered")
+        moved("reply", "replied")
     );
     assert_eq!(waiting, lease("waiting", 0));
 }

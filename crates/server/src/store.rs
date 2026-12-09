@@ -2,14 +2,14 @@
 //!
 //! A [`Records`] implementation over one append-only file. Each accepted
 //! envelope is one line of JSON, written and flushed to the disk before
-//! [`Records::submit`] answers `Ok`; opening the file again replays it, so the
+//! [`Records::submit`] returns `Ok`; opening the file again replays it, so the
 //! store holds after a restart what it held before (`LOOM-http-submit`,
 //! `LOOM-envelope-poll`).
 //!
 //! The store is crash-only: there is no clean shutdown to run, and a process
 //! killed at any moment leaves a file that opens again. A line ends with its
 //! newline, the last byte written, so a file's tail with no newline is a write
-//! that never finished and was never answered `Ok`. [`FileStore::open`] cuts
+//! that never finished and was never returned `Ok`. [`FileStore::open`] cuts
 //! that tail off and carries on.
 
 use std::{
@@ -151,10 +151,10 @@ impl Records for FileStore {
     }
 
     /// Walk `table`, then write the envelope's line and flush it before
-    /// answering `Ok`.
+    /// returning `Ok`.
     ///
     /// A write that fails stores nothing: the file is cut back to its last
-    /// whole line and the answer is an error carrying the cause. `SubmitError`
+    /// whole line and the result is an error carrying the cause. `SubmitError`
     /// has no variant for a store that could not write, so the error is a
     /// [`SubmitError::Gate`] whose message starts `record store:`.
     fn submit(

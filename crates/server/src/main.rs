@@ -6,7 +6,7 @@
 //! says one thing a document says, so the flags build a document too, and a
 //! flag given beside a file stands over the file. No flag binds a source to
 //! an entry state (`LOOM-entry`): what is posted, each upstream and what a
-//! leaf answers are bound in a host document only, so `--upstream` is gone.
+//! leaf gives as its result are bound in a host document only, so `--upstream` is gone.
 //! The downstreams to notify are said there too.
 //!
 //! A definition alone is enough to start a loom: `loom <definition.json>`.
@@ -41,7 +41,7 @@ use tokio::signal::unix::{SignalKind, signal};
 struct Cli {
     /// A host document: one JSON file that says everything the flags below
     /// say, and what no flag says: the entry state of each record type that
-    /// is posted, polled from each upstream or answered by a leaf, and each
+    /// is posted, polled from each upstream or given by a leaf, and each
     /// leaf's time limit, and the downstreams to notify. A flag given too
     /// stands over it.
     #[arg(long = "host", value_name = "FILE")]
@@ -79,7 +79,7 @@ struct Cli {
     /// A command that carries out one of the loom's effects, as
     /// `<effect>=<command>`. The command is run with `sh -c`, is handed the
     /// effect's envelope as JSON on stdin, and prints one JSON object.
-    /// Repeatable. Its time limit, and the entry states of what it answers,
+    /// Repeatable. Its time limit, and the entry states of what it gives,
     /// are the host document's for that effect.
     #[arg(long = "run", value_name = "EFFECT=COMMAND", value_parser = command::parse)]
     run: Vec<(String, String)>,
@@ -106,7 +106,7 @@ impl Cli {
                     let leaf = WrittenLeaf {
                         command: Some(command.clone()),
                         limit: None,
-                        answers: None,
+                        results: None,
                     };
                     (effect.clone(), leaf)
                 })
@@ -739,7 +739,7 @@ mod tests {
             "{error}"
         );
 
-        let answered = run(cli(Some("dev")), |url| async move {
+        let replied = run(cli(Some("dev")), |url| async move {
             let item = WorkItem::new("wi-unbound", "fix", Vec::new(), Vec::new());
             let sent = envelope(
                 "wi-unbound",
@@ -756,8 +756,8 @@ mod tests {
             let status = posted.status().as_u16();
             Ok::<_, Failure>((status, posted.json::<serde_json::Value>().await?))
         })??;
-        assert_eq!(answered.0, 422, "{}", answered.1);
-        let error = answered.1["error"].as_str().unwrap_or_default();
+        assert_eq!(replied.0, 422, "{}", replied.1);
+        let error = replied.1["error"].as_str().unwrap_or_default();
         assert!(
             error.starts_with("no entry state is bound for \"work-item\" records from posted"),
             "{error}"

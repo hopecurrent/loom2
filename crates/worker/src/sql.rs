@@ -76,7 +76,7 @@ pub trait Sql {
     type Error: std::error::Error;
 
     /// Run the one statement in `query`, with `bindings` for its `?`
-    /// placeholders in order, and answer with every row it returned, each
+    /// placeholders in order, and reply with every row it returned, each
     /// row its columns in order.
     ///
     /// # Errors

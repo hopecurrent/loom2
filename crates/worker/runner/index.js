@@ -92,7 +92,7 @@ export class CommandObject extends DurableObject {
   // Run `command` in a container, to be handed the effect envelope
   // `effect`, for no longer than `limit_ms`. Told a second time, nothing is
   // started. When the container cannot be started nothing is kept, and the
-  // answer says why.
+  // reply says why.
   async start({ command, effect, limit_ms }) {
     const storage = this.ctx.storage;
     if (await storage.get("work")) {
@@ -148,7 +148,7 @@ export class CommandObject extends DurableObject {
     }
     await storage.put("ended", { ran });
     // The alarm tells the loom, destroys the container and forgets the
-    // command. It is not waited for: the container has its answer first.
+    // command. It is not waited for: the container has its result first.
     await storage.setAlarm(Date.now());
     return said(200, "taken");
   }
@@ -193,21 +193,21 @@ export class CommandObject extends DurableObject {
   }
 
   // Tell the loom's object how the command ended. It is told again, by the
-  // alarm, only when it could not keep the answer.
+  // alarm, only when it could not keep the result.
   async hand_over() {
     const storage = this.ctx.storage;
     const work = await storage.get("work");
     const ended = await storage.get("ended");
     const loom_object = this.env.LOOM_OBJECT.getByName(this.env.LOOM || "loom");
     try {
-      const answer = await loom_object.fetch("https://loom/answers", {
+      const result = await loom_object.fetch("https://loom/results", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ effect: work.effect, ended }),
       });
-      if (answer.status < 500) {
-        if (!answer.ok) {
-          console.log(`the loom refused how the command ended: ${await answer.text()}`);
+      if (result.status < 500) {
+        if (!result.ok) {
+          console.log(`the loom refused how the command ended: ${await result.text()}`);
         }
         await storage.put("handed", true);
       }

@@ -9,7 +9,7 @@ use std::time::Duration;
 use loom_core::{Envelope, Stateful};
 use loom_engine::construct::{Binding, Loom, LoomParts};
 use loom_engine::define::{Definition, arrived as a, failed};
-use loom_engine::{Answer, Arrival, Engine, Held, MemoryStore, Store};
+use loom_engine::{Arrival, Engine, Held, MemoryStore, Outcome, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -133,17 +133,18 @@ fn types(produced: &[Envelope]) -> Vec<&str> {
 }
 
 /// **`LOOM-step`** / **`LOOM-effects`.** One call: what arrived and the time
-/// now go in; what was produced, an answer for the arrival and the next wake
+/// now go in; what was produced, a result for the arrival and the next wake
 /// time come out. The record is placed and moved in that step, the effects
 /// its way out names are returned in declaration order and not performed,
 /// and what was produced is in the store.
 #[test]
-fn looms_step_takes_arrivals_and_the_time_and_answers_produced_answers_and_wake() -> TestResult {
+fn looms_step_takes_arrivals_and_the_time_and_returns_what_was_produced_outcomes_and_wake()
+-> TestResult {
     let mut engine = engine()?;
 
     let stepped = engine.step(&[arrived("p1")], 1_000)?;
 
-    assert_eq!(stepped.answers, [Answer::Accepted]);
+    assert_eq!(stepped.outcomes, [Outcome::Accepted]);
     assert_eq!(types(&stepped.produced), ["weigh", "label", "receipt"]);
     assert_eq!(stepped.wake, Some(1_050));
     assert_eq!(
@@ -156,7 +157,7 @@ fn looms_step_takes_arrivals_and_the_time_and_answers_produced_answers_and_wake(
 }
 
 /// **`LOOM-timeout`** / **`LOOM-step`.** A step with nothing in its hand is
-/// a timer. Before the wake time it moves nothing and answers the same wake
+/// a timer. Before the wake time it moves nothing and returns the same wake
 /// time; at the wake time the record moves, and with every record parked the
 /// loom asks for no wake at all.
 #[test]
@@ -165,7 +166,7 @@ fn looms_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
     engine.step(&[arrived("p1")], 1_000)?;
 
     let early = engine.step(&[], 1_049)?;
-    assert!(early.produced.is_empty() && early.answers.is_empty());
+    assert!(early.produced.is_empty() && early.outcomes.is_empty());
     assert_eq!(early.wake, Some(1_050));
     assert_eq!(
         stands(engine.store(), "p1"),
@@ -181,7 +182,7 @@ fn looms_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-timeout`.** The wake time a loom answers is the earliest among
+/// **`LOOM-timeout`.** The wake time a loom returns is the earliest among
 /// its records, each counted from its own time of entry.
 #[test]
 fn looms_timeout_wake_is_the_earliest_among_the_records() -> TestResult {
@@ -273,7 +274,7 @@ impl Store<Parcel> for Watched {
 }
 
 /// **`LOOM-step-record`** / **`LOOM-timeout`.** A loom with only parked
-/// records answers that it needs no wake, and stepping it reads no record:
+/// records returns that it needs no wake, and stepping it reads no record:
 /// the engine asks the store for what is due, and nothing is.
 #[test]
 fn looms_step_record_parked_loom_needs_no_wake_and_stepping_it_reads_no_record() -> TestResult {
@@ -298,7 +299,7 @@ fn looms_step_record_parked_loom_needs_no_wake_and_stepping_it_reads_no_record()
 }
 
 /// **`LOOM-step`.** A store that cannot be read or written is the step's
-/// error: the host is told, and nothing is answered as though it was kept.
+/// error: the host is told, and nothing is replied to as though it was kept.
 #[test]
 fn looms_step_store_that_fails_is_the_steps_error() -> TestResult {
     let broken = Watched {
@@ -308,7 +309,7 @@ fn looms_step_store_that_fails_is_the_steps_error() -> TestResult {
     let mut engine = Engine::new(loom()?, broken);
 
     let Err(error) = engine.step(&[arrived("p1")], 1_000) else {
-        return Err("a step over a broken store answered".into());
+        return Err("a step over a broken store replied".into());
     };
     assert_eq!(error.to_string(), "the store is broken");
     assert!(engine.step(&[], 1_000).is_err());
@@ -317,13 +318,13 @@ fn looms_step_store_that_fails_is_the_steps_error() -> TestResult {
 }
 
 /// **`LOOM-step`** / **`LOOM-weave-reverify`** / **`LOOM-entry`.** Every
-/// arrival is answered, in order. One of a type the loom does not consume is
+/// arrival gets an outcome, in order. One of a type the loom does not consume is
 /// the gate's error; one whose source and type are bound to no entry state
 /// is refused with a reason that names both; one whose record cannot be read
 /// is unreadable. None is held, and none costs the step the arrival beside
 /// it.
 #[test]
-fn looms_step_each_arrival_is_answered_and_a_bad_one_costs_nothing_else() -> TestResult {
+fn looms_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> TestResult {
     let mut engine = engine()?;
     let mut unreadable = envelope("odd", "parcel", 10, &[]);
     unreadable.record = json!({ "grams": "heavy" });
@@ -336,10 +337,10 @@ fn looms_step_each_arrival_is_answered_and_a_bad_one_costs_nothing_else() -> Tes
 
     let stepped = engine.step(&arrivals, 1_000)?;
 
-    assert_eq!(stepped.answers.len(), 4);
+    assert_eq!(stepped.outcomes.len(), 4);
     assert_eq!(
-        stepped.answers[3],
-        Answer::Refused {
+        stepped.outcomes[3],
+        Outcome::Refused {
             reason:
                 "no entry state is bound for \"signature\" records from upstream \"http://depot.test\""
                     .to_string()
@@ -347,17 +348,17 @@ fn looms_step_each_arrival_is_answered_and_a_bad_one_costs_nothing_else() -> Tes
     );
     assert!(engine.store().get("s9").is_none());
     assert_eq!(
-        stepped.answers[0],
-        Answer::Refused {
+        stepped.outcomes[0],
+        Outcome::Refused {
             reason: "no transition from \"letter\" on event \"letter\"".to_string()
         }
     );
     assert!(
-        matches!(&stepped.answers[1], Answer::Unreadable(unreadable) if unreadable.envelope == "odd"),
+        matches!(&stepped.outcomes[1], Outcome::Unreadable(unreadable) if unreadable.envelope == "odd"),
         "{:?}",
-        stepped.answers[1]
+        stepped.outcomes[1]
     );
-    assert_eq!(stepped.answers[2], Answer::Accepted);
+    assert_eq!(stepped.outcomes[2], Outcome::Accepted);
     assert_eq!(engine.store().len(), 1);
     assert!(engine.store().get("p1").is_some());
     Ok(())
@@ -374,11 +375,11 @@ fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResu
 
     let mut often = engine()?;
     let first = often.step(&[arrived("p1"), arrived("p1")], 1_000)?;
-    assert_eq!(first.answers, [Answer::Accepted, Answer::Accepted]);
+    assert_eq!(first.outcomes, [Outcome::Accepted, Outcome::Accepted]);
     assert_eq!(types(&first.produced), ["weigh", "label", "receipt"]);
     for now in [1_000, 1_001, 1_020] {
         let again = often.step(&[arrived("p1")], now)?;
-        assert_eq!(again.answers, [Answer::Accepted]);
+        assert_eq!(again.outcomes, [Outcome::Accepted]);
         assert!(again.produced.is_empty(), "at {now}");
         often.step(&[], now)?;
     }
@@ -393,7 +394,7 @@ fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResu
 
 /// **`LOOM-ladder`.** At most one transition for a record each time its ways
 /// out are tried. A parcel from the depot is placed in `returned` and goes
-/// to `sorting`, and the step answers `now` as the wake time; the next step
+/// to `sorting`, and the step returns `now` as the wake time; the next step
 /// takes it on.
 #[test]
 fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
@@ -440,7 +441,7 @@ fn looms_input_arrival_moves_the_record_it_names_and_is_held_as_its_own() -> Tes
 
     let stepped = engine.step(&[from_desk("s1", "signature", &["p1"])], 1_020)?;
 
-    assert_eq!(stepped.answers, [Answer::Accepted]);
+    assert_eq!(stepped.outcomes, [Outcome::Accepted]);
     assert!(stepped.produced.is_empty());
     assert_eq!(
         stands(engine.store(), "p1"),
@@ -478,7 +479,7 @@ fn looms_input_arrival_for_a_record_that_is_not_listening_moves_nothing_and_is_h
     // `held` listens for a recall, not for a signature.
     let stepped = engine.step(&[from_desk("s1", "signature", &["p1"])], 1_060)?;
 
-    assert_eq!(stepped.answers, [Answer::Accepted]);
+    assert_eq!(stepped.outcomes, [Outcome::Accepted]);
     assert_eq!(stands(engine.store(), "p1"), held);
     assert_eq!(
         stands(engine.store(), "s1"),
@@ -528,7 +529,7 @@ fn looms_arrival_same_identity_again_is_shown_to_nothing_and_no_list_is_kept() -
     changed.envelope.record = json!({ "grams": 1 });
     let again = engine.step(&[signature, changed], 1_080)?;
 
-    assert_eq!(again.answers, [Answer::Accepted, Answer::Accepted]);
+    assert_eq!(again.outcomes, [Outcome::Accepted, Outcome::Accepted]);
     assert!(again.produced.is_empty());
     assert_eq!(serde_json::to_value(engine.store())?, before);
     for held in engine.store().iter() {
@@ -720,11 +721,11 @@ fn looms_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> Te
 }
 
 /// A question is asked at once, by the effect `ask`, and is closed when the
-/// answer `ask-done` arrives. Unanswered for 50 milliseconds it is asked
+/// result `ask-done` arrives. Unresolved for 50 milliseconds it is asked
 /// again: it goes back to `new` and from there to `asked`, a second stay
 /// with a second run of `ask`. A closed question that hears `ask-done`
-/// again is `closed-twice`, which only a second showing of an answer could
-/// do. An answer bound to an entry state is placed in `noted`.
+/// again is `closed-twice`, which only a second showing of a result could
+/// do. A result bound to an entry state is placed in `noted`.
 #[rustfmt::skip]
 fn desk() -> Definition {
     Loom::define("desk")
@@ -734,7 +735,7 @@ fn desk() -> Definition {
             .go("asked").run("ask", ["ask-done"])
         .state("asked")
             .when(a("ask-done")).go("closed")
-            .when(failed("ask")).go("unanswered")
+            .when(failed("ask")).go("unresolved")
             .after(Duration::from_millis(50)).go("new")
         .state("closed")
             .when(a("ask-done")).go("closed-twice")
@@ -745,7 +746,7 @@ fn desk() -> Definition {
 /// An engine over parcels, kept in memory.
 type PostEngine = Engine<Parcel, MemoryStore<Parcel>>;
 
-/// The desk, its answers bound as `bindings` say, with the question `q1`
+/// The desk, its results bound as `bindings` say, with the question `q1`
 /// asked twice: the first stay's `ask` envelope, and the second's.
 fn asked_twice(bindings: Vec<Binding>) -> Result<(PostEngine, Envelope, Envelope), Box<dyn Error>> {
     let mut parts: LoomParts<Parcel> = desk().parts().map_err(|errors| format!("{errors:?}"))?;
@@ -773,45 +774,45 @@ fn asked_twice(bindings: Vec<Binding>) -> Result<(PostEngine, Envelope, Envelope
     Ok((engine, first, second))
 }
 
-/// The answer `ask-done` to `effect`, as a host makes it: under the effect
+/// The result `ask-done` to `effect`, as a host makes it: under the effect
 /// envelope's ID and with its `producedAt`.
 fn done(effect: &Envelope) -> Arrival {
     let result = format!("{}::result", effect.id);
-    let answer = envelope(&result, "ask-done", effect.produced_at, &[&effect.id]);
-    Arrival::answered(answer, "ask")
+    let result = envelope(&result, "ask-done", effect.produced_at, &[&effect.id]);
+    Arrival::leaf(result, "ask")
 }
 
-/// **`LOOM-entry`** / **`LOOM-input`.** A leaf's answer the host binds to no
+/// **`LOOM-entry`** / **`LOOM-input`.** A leaf's result the host binds to no
 /// entry state is accepted and is not held: it is the input to the record
 /// that ran the effect, which moves, and nothing is stored for it, so
 /// nothing serves it and it never wakes. It is the input once and only in
-/// its own stay: the answer to the first run of `ask`, turning up after the
-/// question was asked again, moves nothing; the answer to the second moves
-/// it; the same answer again moves it no further. A posted record of a
+/// its own stay: the result to the first run of `ask`, turning up after the
+/// question was asked again, moves nothing; the result to the second moves
+/// it; the same result again moves it no further. A posted record of a
 /// type bound to nothing is still refused.
 #[test]
-fn looms_entry_unbound_answer_is_the_input_and_is_not_held() -> TestResult {
+fn looms_entry_unbound_result_is_the_input_and_is_not_held() -> TestResult {
     let (mut engine, first, second) = asked_twice(Vec::new())?;
     let held = engine.store().len();
 
     let stale = engine.step(&[done(&first)], 1_100)?;
-    assert_eq!(stale.answers, [Answer::Accepted]);
+    assert_eq!(stale.outcomes, [Outcome::Accepted]);
     assert!(stale.produced.is_empty());
     assert_eq!(
         stands(engine.store(), "q1"),
         Some(("asked".to_string(), 1_060))
     );
 
-    let answered = engine.step(&[done(&second)], 1_200)?;
-    assert_eq!(answered.answers, [Answer::Accepted]);
+    let replied = engine.step(&[done(&second)], 1_200)?;
+    assert_eq!(replied.outcomes, [Outcome::Accepted]);
     assert_eq!(
         stands(engine.store(), "q1"),
         Some(("closed".to_string(), 1_200))
     );
-    assert_eq!(answered.wake, None);
+    assert_eq!(replied.wake, None);
 
     let repeat = engine.step(&[done(&second)], 1_300)?;
-    assert_eq!(repeat.answers, [Answer::Accepted]);
+    assert_eq!(repeat.outcomes, [Outcome::Accepted]);
     assert_eq!(
         stands(engine.store(), "q1"),
         Some(("closed".to_string(), 1_200))
@@ -827,20 +828,20 @@ fn looms_entry_unbound_answer_is_the_input_and_is_not_held() -> TestResult {
         1_400,
     )?;
     assert!(
-        matches!(&unbound.answers[0], Answer::Refused { .. }),
+        matches!(&unbound.outcomes[0], Outcome::Refused { .. }),
         "{unbound:?}"
     );
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-input`.** A leaf's answer bound to an entry
+/// **`LOOM-entry`** / **`LOOM-input`.** A leaf's result bound to an entry
 /// state is held there, as a record of its own, whether or not it is the
-/// input: the same rule of its own stay holds for it. The answer to the
-/// first run, late, is held and moves nothing; the answer to the second is
-/// held and moves the question; the same answer again is the same record,
+/// input: the same rule of its own stay holds for it. The result to the
+/// first run, late, is held and moves nothing; the result to the second is
+/// held and moves the question; the same result again is the same record,
 /// and nothing happens.
 #[test]
-fn looms_entry_bound_answer_is_held_and_is_the_input_in_its_own_stay() -> TestResult {
+fn looms_entry_bound_result_is_held_and_is_the_input_in_its_own_stay() -> TestResult {
     let bound = vec![Binding::leaf("ask", "ask-done", "noted")];
     let (mut engine, first, second) = asked_twice(bound)?;
 
@@ -867,7 +868,7 @@ fn looms_entry_bound_answer_is_held_and_is_the_input_in_its_own_stay() -> TestRe
     );
 
     let again = engine.step(&[done(&second)], 1_300)?;
-    assert_eq!(again.answers, [Answer::Accepted]);
+    assert_eq!(again.outcomes, [Outcome::Accepted]);
     assert!(again.produced.is_empty());
     assert_eq!(
         stands(engine.store(), "q1"),
@@ -876,10 +877,10 @@ fn looms_entry_bound_answer_is_held_and_is_the_input_in_its_own_stay() -> TestRe
     Ok(())
 }
 
-/// A question is asked by `ask`, whose one answer is `ask-done`. An
-/// answered question is told by `tell`, whose one answer is `told`, and is
+/// A question is asked by `ask`, whose one result is `ask-done`. A
+/// replied question is told by `tell`, whose one result is `told`, and is
 /// closed by it. The definition consumes questions only: what the two
-/// commands answer is received because each run declares it.
+/// commands give is received because each run declares it.
 #[rustfmt::skip]
 fn telling_desk() -> Definition {
     Loom::define("desk")
@@ -888,7 +889,7 @@ fn telling_desk() -> Definition {
             .go("asked").run("ask", ["ask-done"])
         .state("asked")
             .when(a("ask-done")).go("telling").run("tell", ["told"])
-            .when(failed("ask")).go("unanswered")
+            .when(failed("ask")).go("unresolved")
         .state("telling")
             .when(a("told")).go("closed")
             .when(failed("tell")).go("closed")
@@ -916,56 +917,56 @@ fn telling() -> Result<(Desk, Envelope), Box<dyn Error>> {
     Ok((engine, effect))
 }
 
-/// The answer of type `record_type` to `effect`, carrying `record`, as a
+/// The result of type `record_type` to `effect`, carrying `record`, as a
 /// host makes it: with the effect envelope's `producedAt`.
-fn answering(effect: &Envelope, record_type: &str, record: Value) -> Envelope {
-    let mut answer = envelope(
+fn replying(effect: &Envelope, record_type: &str, record: Value) -> Envelope {
+    let mut result = envelope(
         &format!("{}::result", effect.id),
         record_type,
         effect.produced_at,
         &[&effect.id],
     );
-    answer.record = record;
-    answer
+    result.record = record;
+    result
 }
 
-/// **`LOOM-entry`.** A declared answer is something the loom receives: a
-/// leaf's answer the run of its effect declares, and its failure, are
+/// **`LOOM-entry`.** A declared result is something the loom receives: a
+/// leaf's result the run of its effect declares, and its failure, are
 /// accepted though the definition does not consume them. The manifest's
 /// `consumes` still says what other looms may send: the same type posted
-/// is refused. A leaf's answer its effect's run does not declare is
-/// refused, and so is an answer another effect's run declares.
+/// is refused. A leaf's result its effect's run does not declare is
+/// refused, and so is a result another effect's run declares.
 #[test]
-fn looms_entry_declared_answer_is_received_without_being_consumed() -> TestResult {
+fn looms_entry_declared_result_is_received_without_being_consumed() -> TestResult {
     let (mut engine, effect) = telling()?;
     assert_eq!(engine.loom().manifest().consumes, ["question"]);
-    assert_eq!(engine.loom().answers("ask"), ["ask-done"]);
-    assert!(engine.loom().answers("shout").is_empty());
+    assert_eq!(engine.loom().results("ask"), ["ask-done"]);
+    assert!(engine.loom().results("shout").is_empty());
 
     let refused = engine.step(
         &[
-            Arrival::answered(answering(&effect, "ask-shrugged", json!({})), "ask"),
-            Arrival::answered(answering(&effect, "told", json!({})), "ask"),
-            Arrival::handed(answering(&effect, "ask-done", json!({}))),
-            Arrival::answered(answering(&effect, "ask-done", json!({})), "shout"),
+            Arrival::leaf(replying(&effect, "ask-shrugged", json!({})), "ask"),
+            Arrival::leaf(replying(&effect, "told", json!({})), "ask"),
+            Arrival::handed(replying(&effect, "ask-done", json!({}))),
+            Arrival::leaf(replying(&effect, "ask-done", json!({})), "shout"),
         ],
         1_500,
     )?;
-    for answer in &refused.answers {
-        assert!(matches!(answer, Answer::Refused { .. }), "{answer:?}");
+    for result in &refused.outcomes {
+        assert!(matches!(result, Outcome::Refused { .. }), "{result:?}");
     }
 
-    let done = answering(&effect, "ask-done", json!({ "verdict": "open" }));
-    let accepted = engine.step(&[Arrival::answered(done, "ask")], 2_000)?;
-    assert_eq!(accepted.answers, [Answer::Accepted]);
+    let done = replying(&effect, "ask-done", json!({ "verdict": "open" }));
+    let accepted = engine.step(&[Arrival::leaf(done, "ask")], 2_000)?;
+    assert_eq!(accepted.outcomes, [Outcome::Accepted]);
     assert_eq!(types(&accepted.produced), ["tell"]);
 
     let (mut engine, effect) = telling()?;
-    let failed = answering(&effect, "ask-failed", json!({ "failure_reason": "no" }));
-    let accepted = engine.step(&[Arrival::answered(failed, "ask")], 2_000)?;
-    assert_eq!(accepted.answers, [Answer::Accepted]);
+    let failed = replying(&effect, "ask-failed", json!({ "failure_reason": "no" }));
+    let accepted = engine.step(&[Arrival::leaf(failed, "ask")], 2_000)?;
+    assert_eq!(accepted.outcomes, [Outcome::Accepted]);
     let question = engine.store().get("q1").ok_or("no question")?;
-    assert_eq!(question.record()["state"], "unanswered");
+    assert_eq!(question.record()["state"], "unresolved");
     Ok(())
 }
 
@@ -985,24 +986,24 @@ fn question_data(engine: &Desk) -> Result<String, Box<dyn Error>> {
 
 /// **`LOOM-input`** / **`LOOM-effects`.** An effect run on a way out that an
 /// input opened carries that input: the envelope given to the command has
-/// the record as it stands and, as `input`, the fields of the answer that
+/// the record as it stands and, as `input`, the fields of the result that
 /// arrived. An effect run with no input carries none, and its JSON has no
 /// `input` key. Nothing of the input is kept on the record that ran the
 /// effect: its data is byte for byte what it was (decision 0014).
 #[test]
-fn looms_input_effect_is_given_the_answer_that_opened_its_way_out() -> TestResult {
+fn looms_input_effect_is_given_the_result_that_opened_its_way_out() -> TestResult {
     let (mut engine, effect) = telling()?;
     assert_eq!(effect.input, None);
     let written = serde_json::to_value(&effect)?;
     assert_eq!(written.get("input"), None);
     let before = question_data(&engine)?;
 
-    let done = answering(
+    let done = replying(
         &effect,
         "ask-done",
         json!({ "verdict": "open", "by": "desk" }),
     );
-    let stepped = engine.step(&[Arrival::answered(done, "ask")], 2_000)?;
+    let stepped = engine.step(&[Arrival::leaf(done, "ask")], 2_000)?;
 
     let tell = stepped.produced.first().ok_or("nothing produced")?;
     assert_eq!(tell.envelope_type, "tell");

@@ -1,9 +1,9 @@
 //! What a loom produced and what it holds are two lists, served at two
 //! addresses.
 //!
-//! **`LOOM-http-poll`.** `GET /records/{type}?since=` answers with what the
+//! **`LOOM-http-poll`.** `GET /records/{type}?since=` replies with what the
 //! loom produced of the type, and that is what a downstream polls.
-//! `GET /held/{type}` answers with what the loom holds of the type, each
+//! `GET /held/{type}` replies with what the loom holds of the type, each
 //! record as it stands. The loom here consumes and produces the same type,
 //! so a downstream that took the held records too would take records the
 //! loom decided against.

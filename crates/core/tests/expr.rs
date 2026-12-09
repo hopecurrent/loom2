@@ -172,7 +172,7 @@ fn looms_guard_expr_compares_for_order() {
 }
 
 /// **`LOOM-guard`.** Evaluation reads no clock but the `now` it is handed:
-/// the same record gives a different answer only when `now` differs.
+/// the same record gives a different result only when `now` differs.
 #[test]
 fn looms_guard_expr_reads_only_the_now_it_is_handed() {
     let expired = Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"));
@@ -310,7 +310,7 @@ fn looms_guard_expr_condition_is_not_a_value() {
 }
 
 /// **`LOOM-guard`.** An expression becomes the guard of a transition for any
-/// record that serialises, and answers as `check` does.
+/// record that serialises, and replies as `check` does.
 #[test]
 fn looms_guard_expr_becomes_a_guard() {
     let guard: Guard<Value> =
@@ -665,7 +665,7 @@ fn looms_input_guard_is_handed_the_input_and_the_blocks_are_written_by_their_wor
 }
 
 /// **`LOOM-input`.** "The command of this effect broke" passes when the
-/// input is the host's record of that, and only then: an answer of the
+/// input is the host's record of that, and only then: a result of the
 /// effect does not pass, nor the failure of another effect, and with no
 /// input nothing broke. It is written `{"failed": "<effect>"}`.
 #[test]
@@ -676,13 +676,13 @@ fn looms_input_failed_passes_only_for_the_failure_of_that_effect() -> Result<(),
         &failure_type("check"),
         json!({ "failure_reason": "exit 3" }),
     );
-    let answered = arriving("checked", json!({}));
+    let replied = arriving("checked", json!({}));
     let other = arriving(&failure_type("land"), json!({}));
 
     assert_eq!(failure_type("check"), "check-failed");
     assert_eq!(failed.check_with(&record(), Some(&broke), 0), None);
     assert_eq!(
-        failed.check_with(&record(), Some(&answered), 0),
+        failed.check_with(&record(), Some(&replied), 0),
         Some("a `checked` arrived, not the failure of `check`".to_string())
     );
     assert!(failed.check_with(&record(), Some(&other), 0).is_some());

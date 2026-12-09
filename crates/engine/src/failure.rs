@@ -1,11 +1,11 @@
 //! The kinds of failure a loom can meet — the only thing policy branches on,
-//! and the error types that answer with one.
+//! and the error types that reply with one.
 //!
 //! **`LOOM-failure-kinds`.** A loom MUST NOT report a failure of one kind as
 //! another. A gate's error is input; an unreachable upstream is upstream; a
 //! failed store or effect is local; a loom that cannot start is construction.
 //! A failure MUST reach exactly one kind, and that kind MUST determine the
-//! answer. That answer is `Action`.
+//! reply. That reply is `Action`.
 //!
 //! Four values, closed. `#[non_exhaustive]` is deliberate: a fifth kind is a
 //! minor version bump for code outside this workspace, while every `match` in
@@ -16,7 +16,7 @@ use std::fmt;
 /// What went wrong, in the only dimension a policy is allowed to see.
 ///
 /// The kind carries no data. The message travels beside it, because the kind
-/// decides the answer and the message is for the caller and the log.
+/// decides the reply and the message is for the caller and the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FailureKind {
@@ -36,7 +36,7 @@ pub enum FailureKind {
 
 /// The reason input was refused at the loom's edge.
 ///
-/// `Shape` is the loom's answer about an envelope's form; `Gate` is its answer
+/// `Shape` is the loom's reply about an envelope's form; `Gate` is its reply
 /// about the record's substance. Both are `FailureKind::Input`, because the
 /// caller can fix either by sending something else.
 #[derive(Debug)]
@@ -106,7 +106,7 @@ impl StoreError {
     }
 }
 
-/// What policy answers with. Four values, closed, and none of them a number.
+/// What policy replies with. Four values, closed, and none of them a number.
 ///
 /// A status code is a wire fact and stays in `http.rs`; a policy decides what
 /// happens next, not what the caller is told. `#[non_exhaustive]` for the same
@@ -123,15 +123,15 @@ pub enum Action {
     AbortPass,
     /// Stop the process. There is nothing left to carry on with.
     Exit,
-    /// Answer the caller. `http.rs` chooses the status code.
-    Answer,
+    /// Reply to the caller. `http.rs` chooses the status code.
+    Reply,
 }
 
 /// The question a loom asks when something fails: given this kind, what next?
 ///
-/// **`LOOM-failure-kinds`.** An impl answers one `Action` per failure. The
+/// **`LOOM-failure-kinds`.** An impl replies to one `Action` per failure. The
 /// kind is the only input policy is allowed to branch on; the message travels
-/// beside it so an override can log or park it without the answer depending on
+/// beside it so an override can log or park it without the reply depending on
 /// the words. `&mut self` is deliberate: an override may keep state (a count, a
 /// dead-letter buffer), and the default carries none.
 pub trait FailurePolicy {
@@ -139,11 +139,11 @@ pub trait FailurePolicy {
     fn on(&mut self, kind: FailureKind, message: &str) -> Action;
 }
 
-/// The floor: the answer every failure gets before a loom overrides it.
+/// The floor: the reply every failure gets before a loom overrides it.
 ///
 /// A unit struct, so it carries no state and cannot disagree with itself. The
 /// match is exhaustive over `FailureKind`; a fifth kind fails to compile here
-/// until it is given an answer.
+/// until it is given a reply.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DefaultPolicy;
 
@@ -151,7 +151,7 @@ impl FailurePolicy for DefaultPolicy {
     fn on(&mut self, kind: FailureKind, _message: &str) -> Action {
         // The message is for the caller and the log; the kind decides.
         match kind {
-            FailureKind::Input => Action::Answer,
+            FailureKind::Input => Action::Reply,
             FailureKind::Upstream => Action::Retry,
             FailureKind::Local => Action::AbortPass,
             FailureKind::Construction => Action::Exit,
@@ -221,12 +221,12 @@ mod tests {
         assert_eq!(arms.len(), 4, "each kind reaches one arm: {arms:?}");
     }
 
-    /// **`LOOM-failure-kinds`.** A failed gate is the caller's to answer.
+    /// **`LOOM-failure-kinds`.** A failed gate is the caller's to reply to.
     #[test]
-    fn default_policy_answers_input() {
+    fn default_policy_results_input() {
         assert_eq!(
             DefaultPolicy.on(FailureKind::Input, "gate rejected the record"),
-            Action::Answer
+            Action::Reply
         );
     }
 

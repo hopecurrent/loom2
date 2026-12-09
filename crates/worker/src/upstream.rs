@@ -27,18 +27,18 @@ use serde::de::DeserializeOwned;
 
 /// A way to `GET` a URL, and to `POST` JSON to one.
 pub trait Fetch {
-    /// The body the URL answered with, when it answered with a success.
+    /// The body the URL replied with, when it replied with a success.
     ///
     /// # Errors
     ///
-    /// Why there is no body: no answer, or an answer that is not a success.
+    /// Why there is no body: no reply, or a reply that is not a success.
     fn get(&self, url: &str) -> impl Future<Output = Result<String, String>>;
 
     /// `POST` the JSON `body` to the URL.
     ///
     /// # Errors
     ///
-    /// Why it was not taken: no answer, or an answer that is not a
+    /// Why it was not taken: no reply, or a reply that is not a
     /// success.
     fn post(&self, url: &str, body: String) -> impl Future<Output = Result<(), String>>;
 }
@@ -53,7 +53,7 @@ pub struct Notifications {
     pub to: Vec<String>,
 }
 
-/// Send each downstream of `notifications` one notification, and answer with a line for
+/// Send each downstream of `notifications` one notification, and reply with a line for
 /// each that was lost, for whoever keeps a log. A notification that is lost is not
 /// sent again: the downstream's own poll brings what it missed (decision
 /// 0012).
@@ -79,7 +79,7 @@ pub struct Polling {
     /// How far it has been polled: the highest `producedAt` it has handed
     /// over.
     pub cursor: u64,
-    /// Its manifest, once it has answered with one.
+    /// Its manifest, once it has replied with one.
     pub manifest: Option<LoomManifest>,
 }
 
@@ -131,7 +131,7 @@ async fn records(
 /// it.
 ///
 /// An upstream that could not be asked hands over nothing and keeps its
-/// cursor. Its manifest is asked for until it has answered with one.
+/// cursor. Its manifest is asked for until it has replied with one.
 pub async fn poll(fetch: &impl Fetch, upstreams: Vec<Polling>) -> Vec<Polled> {
     let mut polled = Vec::with_capacity(upstreams.len());
     for upstream in upstreams {

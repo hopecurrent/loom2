@@ -9,7 +9,7 @@
 //! The host calls `step` on four occasions and no other:
 //!
 //! - **A record arrives.** `POST /records` calls `step` with the envelope,
-//!   at the time now, and answers with the step's answer: accepted, the
+//!   at the time now, and replies with the step's outcome: accepted, the
 //!   gate's error, or a record the loom cannot read. The record is placed
 //!   in its entry state (`LOOM-entry`) and takes its first open way out in
 //!   that same step, so it does not wait to move.
@@ -19,17 +19,17 @@
 //!   An upstream that cannot be reached costs nothing but that poll, and is
 //!   asked again on the next one. An upstream that notifies is polled then,
 //!   without waiting for the next: see below.
-//! - **The wake time passes.** Every `step` answers the next time a record
+//! - **The wake time passes.** Every `step` returns the next time a record
 //!   needs looking at, or none. The host sleeps until the time the last
-//!   step answered and calls `step` with nothing. With no wake time it does
+//!   step returned and calls `step` with nothing. With no wake time it does
 //!   not call at all: a loom with nothing to do and no upstream is idle.
-//! - **A command answers.** A step returns each effect a way out names as a
+//! - **A command gives its result.** A step returns each effect a way out names as a
 //!   produced envelope typed by the effect's name (decision 0013). The
 //!   host has a command for every effect a way out runs: the host
 //!   document's, the run's `sh`, or the file in the leaves folder
 //!   ([`Leaves::completed`]), and a host with none for one does not start.
 //!   It runs the command, off to one side, so no request and no step waits
-//!   for it, and calls `step` with what the command answered: see
+//!   for it, and calls `step` with what the command gave as its result: see
 //!   [`crate::command`]. A command still running when its leaf's time limit
 //!   passes is killed, with everything it started, and what the host calls
 //!   `step` with says the effect failed.
@@ -39,11 +39,11 @@
 //!   the definition's timeout is the record's way out.
 //!
 //! **`LOOM-entry`.** The host knows where each record arrived from: it was
-//! posted, or polled from the upstream at an address, or answered by the
+//! posted, or polled from the upstream at an address, or given by the
 //! leaf of an effect. It is told an entry state for each of those and each
 //! record type ([`Binding`]), and tells the engine the source of every
 //! arrival. A posted or polled record of a type it was told nothing for is
-//! refused, with the reason; a leaf's answer it was told nothing for is
+//! refused, with the reason; a leaf's result it was told nothing for is
 //! the input to the record that ran the effect, and is not kept. An
 //! upstream is polled for the types bound for it and no other.
 //!
@@ -60,7 +60,7 @@
 //! it stands now, with the state the last step left it in and, as
 //! `entered_at`, when it entered that state. An envelope whose type is one of the loom's effects is an
 //! instruction to its host, not a record for a loom downstream: it is kept
-//! in the store, where an answer to it finds its record, and is not served.
+//! in the store, where a result to it finds its record, and is not served.
 //!
 //! **A notification.** The host may be told downstreams to notify
 //! ([`HostConfig::notify`]). When a step produced something a downstream
@@ -68,13 +68,13 @@
 //! notifying, its own, and nothing else ([`loom_engine::serve`]). One step is
 //! one notification to each downstream, however many records it produced, and
 //! steps that end while a notification is on its way are one more. A notification is sent
-//! off to one side: no step and no answer waits for it. One that fails is
+//! off to one side: no step and no result waits for it. One that fails is
 //! said on standard error and is not sent again (decision 0012: a notification may
 //! be lost).
 //!
 //! A host that is notified polls the upstream the notification names, now, when that
 //! address is one of its upstreams. A notification from any other address does
-//! nothing, and is answered the same. The records still travel by the
+//! nothing, and is replied to the same. The records still travel by the
 //! poll. The regular poll is the fallback for a notification that was lost:
 //! [`HostConfig::poll`] may be long, or [`Poll::Off`].
 //!
@@ -89,7 +89,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use loom_core::{Envelope, LoomManifest, Stateful, Transition};
 use loom_engine::serve;
-use loom_engine::{Answer, Arrival, Engine, Store};
+use loom_engine::{Arrival, Engine, Outcome, Store};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -111,7 +111,7 @@ use crate::{
 /// How often a host polls its loom's upstreams unless it is told otherwise.
 pub const DEFAULT_POLL: Duration = Duration::from_secs(1);
 
-/// How long a notification may take to be answered before it is given up.
+/// How long a notification may take to be replied to before it is given up.
 const NOTIFY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long a host waits before it calls `step` again after its store
@@ -206,13 +206,13 @@ impl RunningLoom {
 
     /// How many times the host has polled an upstream since the loom
     /// started: one for each upstream each time it is asked, whether or
-    /// not it answered.
+    /// not it replied.
     pub fn polls(&self) -> u64 {
         (self.polls)()
     }
 
     /// Stop the loom and wait until it has stopped: no further step runs, and
-    /// the address it served on answers no more.
+    /// the address it served on replies no more.
     pub async fn shutdown(self) {
         // Nothing listens only when every task has already ended.
         let _ = self.stop.send(());
@@ -222,7 +222,7 @@ impl RunningLoom {
     }
 }
 
-/// Why a loom was not built, as the error a start answers with.
+/// Why a loom was not built, as the error a start replies with.
 #[must_use]
 pub fn refused(errors: &[ConstructionError]) -> std::io::Error {
     let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
@@ -243,12 +243,12 @@ fn base_url(listener: &TcpListener) -> Result<String, std::io::Error> {
 }
 
 /// A loom's engine with its host's side of it: the lock, the wake time the
-/// last step answered, and the count of steps.
+/// last step returned, and the count of steps.
 ///
 /// One lock, so at any moment one `step` is writing (`LOOM-writer`).
 struct Hosted<R, S> {
     engine: Mutex<Engine<R, S>>,
-    /// The wake time the last step answered, for the task that sleeps
+    /// The wake time the last step returned, for the task that sleeps
     /// until it.
     wake: watch::Sender<Option<u64>>,
     steps: AtomicU64,
@@ -279,9 +279,9 @@ where
     S: Store<R> + Send + 'static,
 {
     /// Call `step` with `arrivals` at the time now, keep the wake time it
-    /// answers, have each downstream notified when it produced
+    /// returns, have each downstream notified when it produced
     /// something to poll, start the command for each effect it produced,
-    /// and return its answer for each arrival.
+    /// and return its result for each arrival.
     ///
     /// This is the only place the host calls `step`.
     ///
@@ -289,7 +289,7 @@ where
     ///
     /// The store's error, as words, when the step could not keep what it
     /// did. The host then calls again in a second.
-    fn step(self: &Arc<Self>, arrivals: &[Arrival]) -> Result<Vec<Answer>, String> {
+    fn step(self: &Arc<Self>, arrivals: &[Arrival]) -> Result<Vec<Outcome>, String> {
         let (stepped, news) = {
             // A poisoned lock is taken anyway: a step changes the store only
             // through the store, which keeps itself whole.
@@ -314,7 +314,7 @@ where
                 for produced in stepped.produced {
                     self.carry_out(produced);
                 }
-                Ok(stepped.answers)
+                Ok(stepped.outcomes)
             }
             Err(error) => {
                 self.wake
@@ -325,23 +325,23 @@ where
     }
 
     /// When `produced` is an effect the host has a command for, run the
-    /// command off to one side and call `step` with what it answered
+    /// command off to one side and call `step` with what it gave as its result
     /// (`LOOM-effects`). Any other envelope is left for whoever polls.
     ///
     /// One command runs for an effect envelope at a time: the same envelope
-    /// produced again while its command runs starts nothing, and the answer
-    /// that comes is the answer to both. An answer the store could not keep
+    /// produced again while its command runs starts nothing, and the result
+    /// that comes is the result to both. A result the store could not keep
     /// is lost, and the record's timeout is its way out.
     fn carry_out(self: &Arc<Self>, produced: Envelope) {
         let Some(leaf) = self.leaves.of(&produced.envelope_type) else {
             return;
         };
         let leaf = leaf.clone();
-        // The answers the run of the effect declares: what the command's
-        // answer is read against.
-        let answers = {
+        // The results the run of the effect declares: what the command's
+        // result is read against.
+        let results = {
             let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-            engine.loom().answers(&produced.envelope_type).to_vec()
+            engine.loom().results(&produced.envelope_type).to_vec()
         };
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         if !running.insert(produced.id.clone()) {
@@ -352,8 +352,8 @@ where
         let hosted = Arc::clone(self);
         let mut stopped = self.stopped.clone();
         tokio::spawn(async move {
-            let answered = tokio::select! {
-                answer = command::carry_out(&leaf, &answers, &produced) => answer,
+            let replied = tokio::select! {
+                result = command::carry_out(&leaf, &results, &produced) => result,
                 _ = stopped.changed() => None,
             };
             hosted
@@ -361,9 +361,9 @@ where
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .remove(&produced.id);
-            if let Some(answer) = answered {
+            if let Some(result) = replied {
                 let effect = produced.envelope_type.as_str();
-                let _ = hosted.step(&[Arrival::answered(answer, effect)]);
+                let _ = hosted.step(&[Arrival::leaf(result, effect)]);
             }
         });
     }
@@ -388,8 +388,8 @@ where
         })
     }
 
-    /// Call `step` with the envelope, at the time now, and answer with the
-    /// step's answer (`LOOM-host`). The gate is the engine's: the table
+    /// Call `step` with the envelope, at the time now, and reply with the
+    /// step's outcome (`LOOM-host`). The gate is the engine's: the table
     /// handed in here is not walked.
     ///
     /// A record this loom cannot read is a shape error, and nothing is held
@@ -416,10 +416,10 @@ where
                 });
             }
         }
-        let answer = self
+        let result = self
             .step(&[Arrival::handed(envelope)])
-            .map(|answers| answers.into_iter().next());
-        serve::answered(answer)
+            .map(|results| results.into_iter().next());
+        serve::verdict(result)
     }
 
     /// Mark the upstream the notification is from as one to poll, and tell the
@@ -464,11 +464,11 @@ fn notifies(
                 _ = stopped.changed() => break,
             }
             let sent = client.post(&url).json(&body).timeout(NOTIFY_TIMEOUT).send();
-            let answered = tokio::select! {
-                answered = sent => answered,
+            let replied = tokio::select! {
+                replied = sent => replied,
                 _ = stopped.changed() => break,
             };
-            if let Err(error) = answered.and_then(reqwest::Response::error_for_status) {
+            if let Err(error) = replied.and_then(reqwest::Response::error_for_status) {
                 eprintln!("loom: a notification to {downstream} was lost: {error}");
             }
         }
@@ -490,11 +490,11 @@ fn serve(
     })
 }
 
-/// Sleep until the wake time the last step answered, then call `step` with
+/// Sleep until the wake time the last step returned, then call `step` with
 /// nothing; and again, until `stopped` is told to stop.
 ///
-/// With no wake time the task waits for a step to answer one, and calls
-/// nothing. A step that answers a new wake time while the task sleeps
+/// With no wake time the task waits for a step to return one, and calls
+/// nothing. A step that returns a new wake time while the task sleeps
 /// changes what it sleeps until.
 fn wakes<R, S>(hosted: Arc<Hosted<R, S>>, mut stopped: watch::Receiver<()>) -> JoinHandle<()>
 where
@@ -646,7 +646,7 @@ where
 /// `id` is the loom's name and the address, its `endpoint` the address, the
 /// loom's upstreams are the ones `bindings` name, the address it notifies from
 /// is the one bound, its bindings are
-/// `bindings` and what each leaf of `config` says of its answers, and the
+/// `bindings` and what each leaf of `config` says of its results, and the
 /// effects it can name are the ones `config` gives a leaf for, beside any
 /// the parts already declare.
 ///

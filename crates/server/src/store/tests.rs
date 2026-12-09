@@ -24,7 +24,7 @@ fn allow_all() -> [Transition<EnvelopeView>; 1] {
 }
 
 /// **`LOOM-http-submit`.** A submit whose line cannot be written is not
-/// answered `Ok` and stores nothing, so a caller is never told a record is
+/// returned `Ok` and stores nothing, so a caller is never told a record is
 /// kept when a restart would lose it. The file handle here is read-only, which
 /// makes every write fail.
 #[test]
@@ -44,7 +44,7 @@ fn looms_store_submit_that_cannot_write_is_an_error_and_stores_nothing()
         }),
     };
 
-    let answer = store.submit(
+    let result = store.submit(
         &allow_all(),
         Envelope {
             input: None,
@@ -62,8 +62,8 @@ fn looms_store_submit_that_cannot_write_is_an_error_and_stores_nothing()
     fs::remove_file(&path)?;
 
     assert!(
-        matches!(&answer, Err(SubmitError::Gate { message }) if message.starts_with("record store: ")),
-        "{answer:?}"
+        matches!(&result, Err(SubmitError::Gate { message }) if message.starts_with("record store: ")),
+        "{result:?}"
     );
     assert!(matches!(polled.as_deref(), Ok([])), "{polled:?}");
     assert!(on_disk?.is_empty());

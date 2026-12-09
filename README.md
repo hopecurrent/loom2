@@ -61,7 +61,7 @@ config.
 
 ## When a loom fails
 
-Four things can fail, and each is answered differently. **Input** goes back
+Four things can fail, and each is replied to differently. **Input** goes back
 to the caller: the record is not accepted, and the response carries the
 gate's own message. An **upstream** is retried: the cursor stays where it
 was, so nothing is skipped and nothing is invented. A **local** failure
@@ -69,7 +69,7 @@ was, so nothing is skipped and nothing is invented. A **local** failure
 committed. A **construction** failure stops the process: a loom either
 starts valid, or does not start.
 
-Nothing fails quietly. There is no fifth answer that means "nothing
+Nothing fails quietly. There is no fifth result that means "nothing
 happened".
 
 ## Quick start
@@ -111,7 +111,7 @@ runner's:
     "work": {
       "command": "scripts/work",
       "limit": "10m",
-      "answers": { "worked": "reported", "work-failed": "failed" }
+      "results": { "worked": "reported", "work-failed": "failed" }
     }
   }
 }
@@ -124,13 +124,13 @@ with a time limit. A key the document does not know is an error.
 
 The host finds an effect's command in three places, the first that has
 one: the host document's `leaves`; the run in the definition, which may
-carry its command, `{ "effect": "check", "answers": ["green", "red"],
+carry its command, `{ "effect": "check", "results": ["green", "red"],
 "sh": "./check" }`; and the file named for the effect in a `leaves` folder
 beside the definition, `leaves/check`, or, for a built-in definition,
 beside the host document. The machine's command path is never searched.
 A host with no command for an effect a way out runs does not start, and
 says where it looked. A leaf in the host document may name only a `limit`
-or `answers`, and its command is then found the same way.
+or `results`, and its command is then found the same way.
 
 A loom notifies its downstreams, and a notified host polls that upstream.
 `notify` lists the address of each loom that has this one as an upstream.
@@ -139,7 +139,7 @@ with `{"from": "<its own address>"}`: it says "I have something new" and
 carries no record. A host that is notified polls the upstream the
 notification is from, at once, when that address is one of its
 `upstreams`; from any other address it does nothing, and every notification
-is answered 204 either way. The records still travel by the poll. A
+is replied to with 204 either way. The records still travel by the poll. A
 notification may be lost, and is not sent again: `poll`, how often the
 upstreams are asked regardless, is what brings the record then. It is
 `"1s"` when it is left out, an hour here because the looms notify each
@@ -153,13 +153,13 @@ poll, each record type to ask it for and that type's entry state: this
 runner asks the dev loom for `lease` records and places them in `queued`.
 `posted` does the same for what is sent with `POST /records`; the dev
 loom's document says `"posted": { "work-item": "queued" }`. A leaf is a
-source too: its command answers with one of the answers its run declares,
-naming it with a top-level `"answer": "<name>"` in what it prints, or by
+source too: its command replies with one of the results its run declares,
+naming it with a top-level `"result": "<name>"` in what it prints, or by
 its exit status when it prints nothing, 0 the first and 1 the second; and
 `<effect>-failed` when it broke, which only the host makes.
-The leaf's `answers` bind an answer to an entry state where the answer has
+The leaf's `results` bind a result to an entry state where the result has
 a way of its own to go; the runner checks a `worked` in `reported`. An
-answer with no entry state bound is the input to the record that ran
+reply with no entry state bound is the input to the record that ran
 the effect, and is not kept. Posted and polled records have no default: one from a source
 and of a type the document binds to nothing is refused, with the reason.
 A binding to a state the definition does not name as an entry state stops
@@ -195,23 +195,23 @@ work has passed the gate. A loom serves what it holds at `/held/{type}`,
 each record with its state, and what it produced at
 `/records/{type}?since=`, which is what a downstream polls. What the runner
 sends back is a record of its own on the dev loom, at `/held/work-result`,
-and so is the ci loom's answer, at `/held/admission`: the work item hears
+and so is the ci loom's result, at `/held/admission`: the work item hears
 of each, and nothing is copied onto it. Each loom keeps its records in a `.journal` file
 in this directory, so stopping one loses nothing; delete the three files
 to start again from nothing.
 
 The runner's definition runs one effect, `work`, on its way out of
-`queued`, and declares the one answer its command gives:
+`queued`, and declares the one result its command gives:
 `.run("work", ["worked"])`. The `work` leaf tells the runner's host which
 command does the work, and binds `worked` to `reported`, where the runner
 checks its red tests, and `work-failed` to `failed`, where it is held.
 [`scripts/work`](scripts/work) clones the repository, starts the
 branch `work/<id>` from `base`, runs `LOOM_AGENT` in the checkout, commits
 what it changed, runs each red test, and pushes the branch. What it prints
-is the whole result, named `"answer": "worked"`: the branch, the commit,
+is the whole result, named `"result": "worked"`: the branch, the commit,
 the tests that are green, the files that changed, and the work item's ID,
 repository, red tests and allowed paths said again. When the work cannot
-be done it exits 1, and the host answers `work-failed`. It needs `git` and `jq`, and the repository must
+be done it exits 1, and the host returns `work-failed`. It needs `git` and `jq`, and the repository must
 be one you can push to. When docker is running, the agent and the tests
 run in a container, which needs an image built once:
 [the agent runs in a container](#the-agent-runs-in-a-container).
@@ -222,7 +222,7 @@ The agent is whatever command you set `LOOM_AGENT` to. It is run with
 nothing is assumed about it, so start with something free, a script of
 your own. The dev loom's lease is thirty minutes. Work that fails, or comes
 back with a red test still red or a file changed outside the allowed
-paths, does not answer the work item: its lease runs out and it is leased
+paths, does not reply to the work item: its lease runs out and it is leased
 again, and the runner starts that second lease as new work. A lease
 shorter than the work takes would start the work a second time beside
 itself, so keep the lease at least as long as the leaf's `limit`; it is
@@ -283,7 +283,7 @@ pushed from there.
 
 | variable | what it says | when it is left out |
 |---|---|---|
-| `LOOM_WORK_IN` | where the agent runs: `container` or `host` | `container` when docker answers, else `host` |
+| `LOOM_WORK_IN` | where the agent runs: `container` or `host` | `container` when docker replies, else `host` |
 | `LOOM_AGENT` | the command that does the work | in a container, the image's: pi, below. On the host it is required |
 | `LOOM_AGENT_KEY_VAR` | the name of the variable that holds the agent's model key; it is handed to the container with its value | `OPENROUTER_API_KEY` |
 | `LOOM_AGENT_IMAGE` | the image | `loom-agent:local` |
@@ -374,14 +374,14 @@ compiled for it, and no Rust type describes its record: the record is the
 JSON that arrived.
 
 A way out that has something done says so with `run`: the effect, and the
-answers its command may give, `{ "effect": "check", "answers": ["green",
+results its command may give, `{ "effect": "check", "results": ["green",
 "red"] }`. The way out then waits for one of them, or for the effect's
 failure, `{ "failed": "check" }`; a loom that does not listen for each does
-not start. An answer arrives as a record of its own, naming the record
+not start. A result arrives as a record of its own, naming the record
 that ran the effect. Where the host document binds it to an entry state it
 is held there and moves on its own way, as the runner's `worked` does;
 otherwise it is the input to the record that ran the effect and is not
-kept. The command after an answer is given that answer's fields as
+kept. The command after a result is given that result's fields as
 `.input`, beside the record as `.record`.
 
 A loom of your own may be that file alone: `loom looms/check.json`. With no
@@ -389,7 +389,7 @@ host document, a record posted of a type the definition consumes enters its
 entry state, when it names one; when it names several, a host document says
 which. Each effect's command is then the `sh` its run carries, or the file
 `leaves/<effect>` beside the definition, and its exit status picks the
-answer when it prints nothing: 0 the first, 1 the second.
+result when it prints nothing: 0 the first, 1 the second.
 
 A definition can run commands, whether it carries them or names an effect
 the host has a command for, and a host runs every definition the same way,

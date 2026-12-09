@@ -1,15 +1,15 @@
-//! What a host answers: a loom's HTTP surface, decided with no HTTP in it.
+//! What a host replies: a loom's HTTP surface, decided with no HTTP in it.
 //!
 //! **`LOOM-http-manifest`**, **`LOOM-http-poll`**, **`LOOM-http-submit`.** A
 //! host has the socket; what goes back over it is decided here, once, so a
-//! loom answers the same request the same way whatever hosts it: a process,
+//! loom replies to the same request the same way whatever hosts it: a process,
 //! a Durable Object, a test. Nothing here reads a request or writes a
 //! response. A [`Reply`] is a status and a JSON body, and the host sends it.
 //!
 //! - [`Reply::manifest`]: the manifest, as it is served.
 //! - [`submit`]: one posted envelope, checked for shape, handed to `step`,
-//!   and answered. A host that calls `step` somewhere else uses the parts:
-//!   [`shape`], [`answered`] and [`Reply::submitted`].
+//!   and replied to. A host that calls `step` somewhere else uses the parts:
+//!   [`shape`], [`verdict`] and [`Reply::submitted`].
 //! - [`polled`] and [`Reply::polled`]: the records of one type the loom
 //!   produced after a time. It reads the store through [`Served`], which
 //!   asks for those records and no others. This is what a downstream polls.
@@ -26,7 +26,7 @@
 //! travel by the poll, from an address the notified host chose itself. A notified
 //! host polls the upstream the notification is from now, when that address is one
 //! of its upstreams; otherwise it does nothing. Either way, and whatever
-//! the body, it answers [`NOTIFIED`], so the answer says nothing of what the
+//! the body, it replies with [`NOTIFIED`], so the reply says nothing of what the
 //! host polls. A notification may be lost (decision 0012): the regular poll is the
 //! fallback, and [`Poll`] says how often that is, or that there is none.
 
@@ -40,7 +40,7 @@ use serde_json::{Value, json};
 
 use crate::define::read_duration;
 use crate::record::{Arrival, Held};
-use crate::step::{Answer, Engine, Stepped};
+use crate::step::{Engine, Outcome, Stepped};
 use crate::store::{MemoryStore, Store};
 
 /// Where a loom serves its manifest (`LOOM-http-manifest`).
@@ -56,7 +56,7 @@ pub const HELD_PATH: &str = "/held";
 /// Where a loom is notified.
 pub const NOTIFY_PATH: &str = "/notify";
 
-/// The status every notification is answered with, with no body: the same for a
+/// The status every notification is replied with, with no body: the same for a
 /// notification from an upstream, from anywhere else, and for one that cannot be
 /// read.
 pub const NOTIFIED: u16 = 204;
@@ -127,15 +127,15 @@ where
         .any(|envelope| !effects.contains(&envelope.envelope_type))
 }
 
-/// The `producedBy` of what a leaf answered.
+/// The `producedBy` of what a leaf gave as its result.
 pub const LEAF_SENDER: &str = "host";
 
-/// The key of the record a command prints that names which of its answers
+/// The key of the record a command prints that names which of its results
 /// it gives. It is read and taken out: the record kept is the rest.
-pub const ANSWER_KEY: &str = "answer";
+pub const RESULT_KEY: &str = "result";
 
 /// How every name for a broken command ends: `<effect>-failed` is the
-/// host's to make, and no command's answer may be called so.
+/// host's to make, and no command's result may be called so.
 pub const FAILED_SUFFIX: &str = "-failed";
 
 /// How a command that ran came to its end.
@@ -148,14 +148,14 @@ pub enum Exit<'a> {
     Otherwise(&'a str),
 }
 
-/// What a command that ran to its end said, before its answer is known.
+/// What a command that ran to its end said, before its result is known.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Said {
     /// It printed one JSON object and exited with status 0. The object may
-    /// name its answer with [`ANSWER_KEY`].
+    /// name its result with [`RESULT_KEY`].
     Printed(Value),
     /// It printed nothing on stdout and exited with `status`, which picks
-    /// its answer by position (decision 0017, point 3). `stderr` is the end
+    /// its result by position (decision 0017, point 3). `stderr` is the end
     /// of what it printed there, for the reason when the status picks none.
     Status {
         /// The exit status.
@@ -165,37 +165,37 @@ pub enum Said {
     },
 }
 
-/// What a leaf answered for the effect envelope `effect`, as the arrival a
-/// host hands to `step` (`LOOM-effects`): one of `answers`, the answers the
+/// What a leaf gave as its result for the effect envelope `effect`, as the arrival a
+/// host hands to `step` (`LOOM-effects`): one of `results`, the results the
 /// run of the effect declares (decision 0016), carrying the rest of what
 /// the command printed; or `<effect>-failed` carrying the reason as
 /// `failure_reason`. `None` when nothing arrives: the run declares no
-/// answer, so the effect is not waited for, and its command did not break.
+/// result, so the effect is not waited for, and its command did not break.
 ///
 /// | field | value |
 /// |---|---|
 /// | `id` | `<effect envelope id>::result` |
-/// | `type` | the answer, as [`answer_of`] reads it; or `<effect>-failed` |
+/// | `type` | the result, as [`result_of`] reads it; or `<effect>-failed` |
 /// | `producedBy` | [`LEAF_SENDER`] |
 /// | `producedAt` | the effect envelope's `producedAt` |
 /// | `dependsOn` | the effect envelope's ID |
-/// | `record` | the object printed, less [`ANSWER_KEY`]; `{}` when the status picked the answer. failed: `{"failure_reason": …}` |
+/// | `record` | the object printed, less [`RESULT_KEY`]; `{}` when the status picked the result. failed: `{"failure_reason": …}` |
 ///
 /// `<effect>-failed` is made by the host only.
 ///
 /// Every field of its identity is the effect envelope's, so whatever kind
-/// of leaf answered, and however many times, the same effect envelope gives
+/// of leaf gave it, and however many times, the same effect envelope gives
 /// an arrival held under the same ID: the first is kept and one that comes
 /// after changes nothing (`LOOM-arrival`).
 #[must_use]
-pub fn leaf_answer(
+pub fn leaf_result(
     effect: &Envelope,
-    answers: &[String],
+    results: &[String],
     outcome: Result<Said, String>,
 ) -> Option<Envelope> {
     let effect_name = &effect.envelope_type;
-    let (answer, record) = match outcome.and_then(|said| answer_of(effect_name, answers, said)) {
-        Ok(Some(answered)) => answered,
+    let (result, record) = match outcome.and_then(|said| result_of(effect_name, results, said)) {
+        Ok(Some(replied)) => replied,
         Ok(None) => return None,
         Err(reason) => (
             failure_type(effect_name),
@@ -204,7 +204,7 @@ pub fn leaf_answer(
     };
     Some(Envelope {
         id: format!("{}::result", effect.id),
-        envelope_type: answer,
+        envelope_type: result,
         schema_version: effect.schema_version,
         produced_by: LEAF_SENDER.to_string(),
         produced_at: effect.produced_at,
@@ -214,38 +214,38 @@ pub fn leaf_answer(
     })
 }
 
-/// Which of `answers`, the answers the run of `effect` declares, the
+/// Which of `results`, the results the run of `effect` declares, the
 /// command gave, and the record it gave with it. The one reading of a
-/// command's answer, for every host.
+/// command's result, for every host.
 ///
-/// - **It printed an object naming its answer** with a top-level
-///   `"answer": "<name>"`: that answer, which must be one of `answers`. The
+/// - **It printed an object naming its result** with a top-level
+///   `"result": "<name>"`: that result, which must be one of `results`. The
 ///   record is the object less the key.
 /// - **It printed an object naming none**: it exited with status 0, and
-///   status 0 picks the first of `answers`, so with one answer declared it
+///   status 0 picks the first of `results`, so with one result declared it
 ///   is that one. The record is the object.
-/// - **It printed nothing**: its status picks the answer, 0 the first of
-///   `answers`, 1 the second, and so on (decision 0017). The record is
+/// - **It printed nothing**: its status picks the result, 0 the first of
+///   `results`, 1 the second, and so on (decision 0017). The record is
 ///   `{}`.
 ///
-/// `Ok(None)` when `answers` is empty, so the effect is not waited for, and
-/// the command named no answer and exited with status 0: nothing arrives.
+/// `Ok(None)` when `results` is empty, so the effect is not waited for, and
+/// the command named no result and exited with status 0: nothing arrives.
 ///
 /// # Errors
 ///
-/// Why what the command said is not an answer, and so the effect failed:
-/// its `answer` is not a name, is the failure's, or is not one of
-/// `answers`; or its status has no answer at its position.
-pub fn answer_of(
+/// Why what the command said is not a result, and so the effect failed:
+/// its `result` is not a name, is the failure's, or is not one of
+/// `results`; or its status has no result at its position.
+pub fn result_of(
     effect: &str,
-    answers: &[String],
+    results: &[String],
     said: Said,
 ) -> Result<Option<(String, Value)>, String> {
     let declared = || {
-        if answers.is_empty() {
-            format!("the run of {effect:?} declares no answer")
+        if results.is_empty() {
+            format!("the run of {effect:?} declares no result")
         } else {
-            format!("the run of {effect:?} declares {answers:?}")
+            format!("the run of {effect:?} declares {results:?}")
         }
     };
     let (status, record, stderr) = match said {
@@ -253,48 +253,48 @@ pub fn answer_of(
         Said::Printed(mut record) => {
             let named = record
                 .as_object_mut()
-                .and_then(|fields| fields.remove(ANSWER_KEY));
+                .and_then(|fields| fields.remove(RESULT_KEY));
             match named {
                 None => (0, record, String::new()),
                 Some(Value::String(name)) if name.trim().is_empty() => {
                     return Err(format!(
-                        "the command named its answer {name:?}, which is no name"
+                        "the command named its result {name:?}, which is no name"
                     ));
                 }
                 Some(Value::String(name)) if name.ends_with(FAILED_SUFFIX) => {
                     return Err(format!(
-                        "the command named its answer {name:?}: a name ending in {FAILED_SUFFIX:?} is the host's, for a command that broke, and no command gives it"
+                        "the command named its result {name:?}: a name ending in {FAILED_SUFFIX:?} is the host's, for a command that broke, and no command gives it"
                     ));
                 }
-                Some(Value::String(name)) if answers.contains(&name) => {
+                Some(Value::String(name)) if results.contains(&name) => {
                     return Ok(Some((name, record)));
                 }
                 Some(Value::String(name)) => {
                     return Err(format!(
-                        "the command named its answer {name:?}, which is not one it may give: {}",
+                        "the command named its result {name:?}, which is not one it may give: {}",
                         declared()
                     ));
                 }
                 Some(other) => {
                     return Err(format!(
-                        "the command named its answer with {other}, which is not a name"
+                        "the command named its result with {other}, which is not a name"
                     ));
                 }
             }
         }
     };
-    if answers.is_empty() && status == 0 {
+    if results.is_empty() && status == 0 {
         return Ok(None);
     }
-    let answer = usize::try_from(status)
+    let result = usize::try_from(status)
         .ok()
-        .and_then(|position| answers.get(position));
-    match answer {
-        Some(answer) => Ok(Some((answer.clone(), record))),
+        .and_then(|position| results.get(position));
+    match result {
+        Some(result) => Ok(Some((result.clone(), record))),
         None => Err(format!(
-            "the command printed nothing and exited with status {status}, which picks no answer: {}, {} of them, and status 0 picks the first: {stderr}",
+            "the command printed nothing and exited with status {status}, which picks no result: {}, {} of them, and status 0 picks the first: {stderr}",
             declared(),
-            answers.len()
+            results.len()
         )),
     }
 }
@@ -308,7 +308,7 @@ pub const STDERR_TAIL: usize = 2_000;
 /// printed.
 ///
 /// - Nothing on stdout but white space, and an exit status: the status is
-///   what it said, and picks its answer ([`Said::Status`]).
+///   what it said, and picks its result ([`Said::Status`]).
 /// - One JSON object on stdout, and status 0: the object
 ///   ([`Said::Printed`]).
 ///
@@ -372,8 +372,8 @@ pub const ENTERED_AT: &str = "entered_at";
 
 /// The reason a submit was refused (`LOOM-http-submit`).
 ///
-/// `Gate` is the loom's answer about the record's substance; `Shape` is its
-/// answer about the envelope's form. The two are exhaustive so that a new
+/// `Gate` is the loom's reply about the record's substance; `Shape` is its
+/// reply about the envelope's form. The two are exhaustive so that a new
 /// variant breaks [`SubmitError::status`] at compile time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubmitError {
@@ -390,7 +390,7 @@ pub enum SubmitError {
 }
 
 impl SubmitError {
-    /// The HTTP status this refusal is answered with: 400 for a shape
+    /// The HTTP status this refusal is replied with: 400 for a shape
     /// error, 422 for a gate error.
     #[must_use]
     pub fn status(&self) -> u16 {
@@ -414,10 +414,10 @@ impl std::error::Error for SubmitError {}
 
 /// A store a host can serve a loom's records from.
 ///
-/// The engine's [`Store`] answers what a step asks. A host also answers
+/// The engine's [`Store`] returns what a step asks. A host also replies to
 /// `GET /records/{type}?since=`, which asks for the records of one type the
 /// loom produced after a time, and `GET /held/{type}`, which asks for the
-/// records of one type the loom holds. A store answers each from wherever it
+/// records of one type the loom holds. A store replies to each from wherever it
 /// keeps them, so a store kept in a database reads the rows asked for and no
 /// others.
 pub trait Served<R>: Store<R> {
@@ -480,7 +480,7 @@ impl Reply {
         }
     }
 
-    /// `POST /records`, answered: 201 and the envelope's `id` when it was
+    /// `POST /records`, as replied to: 201 and the envelope's `id` when it was
     /// taken, the same for the same envelope again; else the status the
     /// [`SubmitError`] names and a body carrying its message.
     #[must_use]
@@ -497,7 +497,7 @@ impl Reply {
         }
     }
 
-    /// `GET /records/{type}?since=` or `GET /held/{type}`, answered: 200 and
+    /// `GET /records/{type}?since=` or `GET /held/{type}`, as replied to: 200 and
     /// the envelopes. A
     /// store that could not be read is a 500 with the same JSON error body a
     /// refused submit gets: the failure is this loom's, not the caller's.
@@ -538,7 +538,7 @@ pub fn shape(envelope: &Envelope) -> Result<(), SubmitError> {
 }
 
 /// What a sender is told of the step that took its envelope: `stepped` is
-/// the step's answer to that one arrival, or the store's error.
+/// the step's outcome to that one arrival, or the store's error.
 ///
 /// # Errors
 ///
@@ -547,21 +547,21 @@ pub fn shape(envelope: &Envelope) -> Result<(), SubmitError> {
 /// store that could not write, so that is a [`SubmitError::Gate`] whose
 /// message starts `record store:`: a sender is never told a record is held
 /// when it is not.
-pub fn answered<E: Display>(stepped: Result<Option<Answer>, E>) -> Result<(), SubmitError> {
+pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<(), SubmitError> {
     match stepped {
         Err(error) => Err(SubmitError::Gate {
             message: format!("record store: {error}"),
         }),
-        Ok(Some(Answer::Refused { reason })) => Err(SubmitError::Gate { message: reason }),
-        Ok(Some(Answer::Unreadable(_))) => Err(SubmitError::Shape {
+        Ok(Some(Outcome::Refused { reason })) => Err(SubmitError::Gate { message: reason }),
+        Ok(Some(Outcome::Unreadable(_))) => Err(SubmitError::Shape {
             field: "record".to_string(),
         }),
-        Ok(Some(Answer::Accepted) | None) => Ok(()),
+        Ok(Some(Outcome::Accepted) | None) => Ok(()),
     }
 }
 
 /// `POST /records`: check the envelope's shape, call `step` with it at
-/// `now`, and answer as the step answered (`LOOM-host`).
+/// `now`, and reply as the step decided (`LOOM-host`).
 ///
 /// The envelope arrives as posted, so its entry state is the one the host
 /// binds to posted records of its type. An envelope of the wrong shape is
@@ -581,11 +581,11 @@ where
     if let Err(error) = shape(&envelope) {
         return (Reply::submitted(&id, &Err(error)), None);
     }
-    let (answer, stepped) = match engine.step(&[Arrival::handed(envelope)], now) {
-        Ok(mut stepped) => (Ok(stepped.answers.pop()), Some(stepped)),
+    let (outcome, stepped) = match engine.step(&[Arrival::handed(envelope)], now) {
+        Ok(mut stepped) => (Ok(stepped.outcomes.pop()), Some(stepped)),
         Err(error) => (Err(error), None),
     };
-    (Reply::submitted(&id, &answered(answer)), stepped)
+    (Reply::submitted(&id, &verdict(outcome)), stepped)
 }
 
 /// The envelope a record arrived in, carrying the record as it stands now
@@ -622,7 +622,7 @@ pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Envelope {
 /// the type it produces: a downstream takes what the loom produced and
 /// nothing it holds ([`held`]). An envelope whose type is one of the loom's
 /// effects is an instruction to its host, not a record for a loom
-/// downstream: it is kept in the store, where an answer to it finds its
+/// downstream: it is kept in the store, where a result to it finds its
 /// record, and is not served.
 ///
 /// # Errors

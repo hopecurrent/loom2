@@ -1,7 +1,7 @@
 //! The one call into the engine: `step` (decision 0013).
 //!
 //! **`LOOM-step`.** [`Engine::step`] is given what arrived and the time now.
-//! It answers what was produced, an answer for each arrival, and the time at
+//! It returns what was produced, an outcome for each arrival, and the time at
 //! which it next needs to be called. It does no input or output and reads no
 //! clock: polling upstreams, serving requests, keeping time and carrying out
 //! what was produced belong to the host. It reads and writes records only
@@ -36,7 +36,7 @@
 //!
 //! **`LOOM-ladder`.** A record takes at most one transition each time its
 //! ways out are tried. A record that could take another at once is saved
-//! with `now` as its wake time, so the step answers `now` and the host calls
+//! with `now` as its wake time, so the step returns `now` and the host calls
 //! again: a step always ends, and a chain of open ways out is walked one
 //! step at a time.
 
@@ -50,9 +50,9 @@ use crate::construct::{Loom, Source};
 use crate::record::{Arrival, RecordStep, Unreadable, place, step_record, wake_of};
 use crate::store::Store;
 
-/// The engine's answer to one arrival.
+/// What the engine made of one arrival.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Answer {
+pub enum Outcome {
     /// The arrival is held: it was placed as a record of its own, or a
     /// record of its ID was held already and nothing happened.
     Accepted,
@@ -75,8 +75,8 @@ pub struct Stepped {
     /// that moved, one for each effect its way out names, then one for each
     /// record type the definition produces on entering the new state.
     pub produced: Vec<Envelope>,
-    /// An answer for each arrival, in the order the arrivals were given.
-    pub answers: Vec<Answer>,
+    /// An outcome for each arrival, in the order the arrivals were given.
+    pub outcomes: Vec<Outcome>,
     /// When `step` next needs to be called, in Unix milliseconds: the
     /// earliest wake time among the loom's records. `None` when no record
     /// needs looking at until something arrives.
@@ -116,19 +116,19 @@ where
     }
 
     /// **`LOOM-step`.** Take what arrived and the time now; place and move
-    /// the loom's records; answer what was produced and when to wake next.
+    /// the loom's records; return what was produced and when to wake next.
     ///
-    /// Each arrival is answered, in order. One of a type the loom does not
-    /// consume is [`Answer::Refused`] with the gate's error, unless it is a
-    /// leaf's answer that the run of its effect declares, or the failure of
-    /// that effect: a declared answer is received whether or not it is
-    /// consumed ([`Loom::answered_by`]). So is one
+    /// Each arrival gets an outcome, in order. One of a type the loom does not
+    /// consume is [`Outcome::Refused`] with the gate's error, unless it is a
+    /// leaf's result that the run of its effect declares, or the failure of
+    /// that effect: a declared result is received whether or not it is
+    /// consumed ([`Loom::declares_result`]). So is one
     /// posted or polled from a source the host binds, for that type, to no
     /// entry state: there is no default, and the reason names the source and
-    /// the type. A leaf's answer the host binds to no entry state is
+    /// the type. A leaf's result the host binds to no entry state is
     /// accepted and is not held: it is the input to the record it names,
     /// and nothing more. One whose
-    /// record cannot be read is [`Answer::Unreadable`]. None costs the step
+    /// record cannot be read is [`Outcome::Unreadable`]. None costs the step
     /// the arrivals beside it (`LOOM-weave-reverify`).
     ///
     /// Any other arrival whose ID is not held already is placed as a record
@@ -138,14 +138,14 @@ where
     /// as the input (`LOOM-input`). An arrival whose ID is held already
     /// does none of this (`LOOM-arrival`).
     ///
-    /// **A leaf's answer is the input once, and only in its own stay.** It
+    /// **A leaf's result is the input once, and only in its own stay.** It
     /// is shown to the record it names only when that record entered the
-    /// state it is in no later than the answer's `producedAt`, which is the
-    /// `producedAt` of the effect envelope it answers. A record that has
-    /// moved since, because of this answer or anything else, entered its
-    /// state later: a repeat of the answer, or an answer from an earlier
+    /// state it is in no later than the result's `producedAt`, which is the
+    /// `producedAt` of the effect envelope it is the result to. A record that has
+    /// moved since, because of this result or anything else, entered its
+    /// state later: a repeat of the result, or a result from an earlier
     /// run of the effect that turns up after the record left and came back,
-    /// is accepted and shown to nothing. A bound answer is held either way.
+    /// is accepted and shown to nothing. A bound result is held either way.
     ///
     /// Then every record whose wake time has passed, and that has not
     /// arrived or moved in this step, takes its first open way out, with no
@@ -170,7 +170,7 @@ where
         let loom = self.loom.defined();
         let consumes = &self.loom.manifest().consumes;
         let mut produced = Vec::new();
-        let mut answers = Vec::with_capacity(arrivals.len());
+        let mut outcomes = Vec::with_capacity(arrivals.len());
         // The records that arrived or moved in this step: the timer does
         // not try them again.
         let mut stepped: HashSet<String> = HashSet::new();
@@ -178,24 +178,24 @@ where
         for arrival in arrivals {
             let envelope = &arrival.envelope;
             let record_type = &envelope.envelope_type;
-            let answered = match &arrival.source {
-                Source::Leaf(effect) => self.loom.answered_by(effect, record_type),
+            let replied = match &arrival.source {
+                Source::Leaf(effect) => self.loom.declares_result(effect, record_type),
                 Source::Posted | Source::Upstream(_) => false,
             };
-            if !answered && !consumes.contains(record_type) {
-                answers.push(Answer::Refused {
+            if !replied && !consumes.contains(record_type) {
+                outcomes.push(Outcome::Refused {
                     reason: format!("no transition from {record_type:?} on event {record_type:?}"),
                 });
                 continue;
             }
             if self.store.holds(&envelope.id)? {
-                answers.push(Answer::Accepted);
+                outcomes.push(Outcome::Accepted);
                 continue;
             }
             let state = loom.entry_state(&arrival.source, record_type);
             let from_leaf = matches!(arrival.source, Source::Leaf(_));
             if state.is_none() && !from_leaf {
-                answers.push(Answer::Refused {
+                outcomes.push(Outcome::Refused {
                     reason: format!(
                         "no entry state is bound for {record_type:?} records from {}",
                         arrival.source
@@ -204,10 +204,10 @@ where
                 continue;
             }
             let named = self.store.named(envelope)?;
-            // A leaf's answer is the input only within the stay that ran
+            // A leaf's result is the input only within the stay that ran
             // its effect: produced at or after the named record entered its
             // state. One that comes after the record has moved, a repeat or
-            // an answer from an earlier stay, is shown to nothing.
+            // a result from an earlier stay, is shown to nothing.
             let names = named.as_ref().map(|held| held.id().to_string());
             let input_to =
                 named.filter(|held| !from_leaf || held.entered_at <= envelope.produced_at);
@@ -220,7 +220,7 @@ where
                 let (as_placed, held) = match (placed(), placed()) {
                     (Ok(as_placed), Ok(held)) => (as_placed, held),
                     (Err(unreadable), _) | (_, Err(unreadable)) => {
-                        answers.push(Answer::Unreadable(unreadable));
+                        outcomes.push(Outcome::Unreadable(unreadable));
                         continue;
                     }
                 };
@@ -244,7 +244,7 @@ where
                     produced.extend(kept(&mut self.store, step)?);
                 }
             }
-            answers.push(Answer::Accepted);
+            outcomes.push(Outcome::Accepted);
         }
 
         for held in self.store.due(now)? {
@@ -256,14 +256,14 @@ where
 
         Ok(Stepped {
             produced,
-            answers,
+            outcomes,
             wake: self.store.next_wake()?,
         })
     }
 }
 
 /// Append what `step` produced to `store`, then save its record with its
-/// wake time. Answers with the envelopes as they were appended.
+/// wake time. Replies with the envelopes as they were appended.
 fn kept<R, S: Store<R>>(store: &mut S, step: RecordStep<R>) -> Result<Vec<Envelope>, S::Error> {
     let produced = if step.produced.is_empty() {
         Vec::new()

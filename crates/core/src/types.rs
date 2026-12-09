@@ -62,7 +62,7 @@ impl From<u64> for Times {
 /// and cannot write it. A record looked at because its time came has none.
 ///
 /// The times are handed in, never read: a guard that asks whether a record
-/// has waited long enough gives the same answer for the same four
+/// has waited long enough gives the same result for the same four
 /// arguments.
 pub type Guard<R, P = ()> =
     Box<dyn Fn(&R, Option<&Envelope>, &P, Times) -> Option<String> + Send + Sync>;

@@ -2,7 +2,7 @@
 
 **Question.** What are the pure pieces, and what must always be true of them?
 
-**Answer.** Core is the pure engine with zero IO dependencies. It defines
+**Reply.** Core is the pure engine with zero IO dependencies. It defines
 types (`Transition`, `Guard`, `WalkResult`, `Envelope`, `LoomManifest`, `Event`,
 `Stateful`), the `walk()` interpreter, and the standard guard combinators
 (`all`, `any`, `not`). Nothing in core touches the network, the filesystem, or

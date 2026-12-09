@@ -1,4 +1,4 @@
-//! The submit gate end to end: a refusal answers 422, an admitted record is
+//! The submit gate end to end: a refusal replies with 422, an admitted record is
 //! polled back.
 //!
 //! **`LOOM-walk`** / **`LOOM-http-submit`** / **`LOOM-http-poll`.** The gate is
@@ -6,7 +6,7 @@
 //! guard errors, and the submit is refused before anything is stored. The
 //! refusal travels a real HTTP surface on port 0, and a poll afterwards
 //! returns an empty array. A well-formed record the dev loom's gate admits is
-//! answered 201, and a poll returns that same envelope.
+//! replied 201, and a poll returns that same envelope.
 
 use std::error::Error;
 
@@ -100,10 +100,10 @@ async fn start_server() -> Result<Server, std::io::Error> {
 }
 
 /// **`LOOM-walk`** / **`LOOM-http-submit`** / **`LOOM-http-poll`.** A
-/// well-formed envelope the gate errors on answers 422 with the gate's
+/// well-formed envelope the gate errors on replies with 422 and the gate's
 /// message, and a poll afterwards returns nothing.
 #[tokio::test]
-async fn loom_walk_gate_error_answers_422_with_its_message_and_stores_nothing() -> TestResult {
+async fn loom_walk_gate_error_replies_422_with_its_message_and_stores_nothing() -> TestResult {
     let server = start_server().await?;
     let client = reqwest::Client::new();
     let body = serde_json::to_vec(&work_item_envelope("wi-gated", "done")?)?;
@@ -139,7 +139,7 @@ async fn loom_walk_gate_error_answers_422_with_its_message_and_stores_nothing() 
 }
 
 /// **`LOOM-http-submit`** / **`LOOM-http-poll`.** A well-formed work-item
-/// envelope the dev loom's gate admits answers 201, and polling
+/// envelope the dev loom's gate admits replies with 201, and polling
 /// `/records/work-item?since=0` returns that same envelope with the same id.
 #[tokio::test]
 async fn loom_submit_poll_admits_a_queued_work_item_and_returns_it() -> TestResult {
