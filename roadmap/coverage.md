@@ -1,5 +1,8 @@
 # Coverage
 
+Replaced by [`loom.md`](loom.md) on 2026-12-08: its boxes are there now. Kept
+because older briefs name it.
+
 Draft, 2026-12-07. The instruction: every commit runs coverage, and everything
 checked in has tests. This plan is how that becomes true rather than hoped for.
 
