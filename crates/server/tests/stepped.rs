@@ -94,7 +94,7 @@ fn step<R>(
 where
     R: Stateful + Clone + Serialize + DeserializeOwned,
 {
-    let stepped = engine.step(&[], now)?;
+    let stepped = engine.step(&[], &[], now)?;
     let held = engine.store().get("r1").ok_or("r1 is not held")?;
     Ok((held.record().state().to_string(), stepped))
 }
@@ -176,6 +176,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
             &[],
             item,
         ))],
+        &[],
         T,
     )?;
     assert_eq!(arrived.outcomes, [Outcome::Accepted]);
@@ -190,7 +191,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
 
     // Called early, and often, it moves nothing and returns the same.
     for now in [T + 2, T + 30_000, lease_ends - 1] {
-        assert_eq!(dev.step(&[], now)?.wake, Some(lease_ends), "at {now}");
+        assert_eq!(dev.step(&[], &[], now)?.wake, Some(lease_ends), "at {now}");
         assert_eq!(state(&dev, "wi-1").as_deref(), Some("leased"), "at {now}");
     }
 
@@ -207,7 +208,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
             "changed_files": [],
         }),
     );
-    let returned = dev.step(&[Arrival::handed(result)], T + 40_000)?;
+    let returned = dev.step(&[Arrival::handed(result)], &[], T + 40_000)?;
     let candidate = format!("wi-1::result::candidate::{}", T + 40_000);
     assert_eq!(state(&dev, "wi-1::result").as_deref(), Some("candidate"));
     assert_eq!(state(&dev, "wi-1").as_deref(), Some("checking"));
@@ -215,7 +216,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
     assert_eq!(returned.produced[0].id, candidate);
     // Both are parked: no timeout, so no wake.
     assert_eq!(returned.wake, None);
-    assert_eq!(dev.step(&[], lease_ends)?.wake, None);
+    assert_eq!(dev.step(&[], &[], lease_ends)?.wake, None);
     assert_eq!(state(&dev, "wi-1").as_deref(), Some("checking"));
 
     let admission = envelope(
@@ -225,7 +226,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
         &[&candidate],
         json!({}),
     );
-    let admitted = dev.step(&[Arrival::polled(admission, CI)], T + 50_000)?;
+    let admitted = dev.step(&[Arrival::polled(admission, CI)], &[], T + 50_000)?;
     assert_eq!(admitted.outcomes, [Outcome::Accepted]);
     assert_eq!(state(&dev, "wi-1").as_deref(), Some("done"));
     assert_eq!(state(&dev, "the-admission").as_deref(), Some("admitted"));
@@ -286,10 +287,10 @@ fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started()
     let mut dev = dev_engine()?;
     let mut runner = runner_engine()?;
     let hand_over = |runner: &mut Dev, lease: &Envelope, now: u64| {
-        runner.step(&[Arrival::polled(lease.clone(), DEV)], now)
+        runner.step(&[Arrival::polled(lease.clone(), DEV)], &[], now)
     };
 
-    let first = dev.step(&[posted_item()?], T)?.produced;
+    let first = dev.step(&[posted_item()?], &[], T)?.produced;
     assert_eq!(first.len(), 1);
     let started = hand_over(&mut runner, &first[0], T + 10)?;
     assert_eq!(started.outcomes, [Outcome::Accepted]);
@@ -299,9 +300,9 @@ fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started()
 
     // Nothing comes back. The lease runs out, and the item is leased again.
     let lease_ends = T + lease_ms();
-    assert!(dev.step(&[], lease_ends)?.produced.is_empty());
+    assert!(dev.step(&[], &[], lease_ends)?.produced.is_empty());
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("queued"));
-    let second = dev.step(&[], lease_ends)?.produced;
+    let second = dev.step(&[], &[], lease_ends)?.produced;
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
     assert_eq!(second.len(), 1);
     assert_eq!(second[0].envelope_type, "lease");
@@ -315,6 +316,7 @@ fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started()
             Arrival::polled(first[0].clone(), DEV),
             Arrival::polled(second[0].clone(), DEV),
         ],
+        &[],
         lease_ends + 10,
     )?;
     assert_eq!(again.outcomes, [Outcome::Accepted, Outcome::Accepted]);
@@ -366,10 +368,10 @@ fn result_for(id: &str, lease: &Envelope, green: &[&str]) -> Arrival {
 fn looms_input_refused_result_leaves_the_item_leased_and_it_is_leased_again() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let mut dev = dev_engine()?;
-    let first = dev.step(&[posted_item()?], T)?.produced;
+    let first = dev.step(&[posted_item()?], &[], T)?.produced;
     let lease_ends = T + lease_ms();
 
-    let red = dev.step(&[result_for("red-1", &first[0], &[])], T + 40_000)?;
+    let red = dev.step(&[result_for("red-1", &first[0], &[])], &[], T + 40_000)?;
     assert_eq!(red.outcomes, [Outcome::Accepted]);
     assert!(red.produced.is_empty());
     assert_eq!(state_of(&dev, "red-1").as_deref(), Some("refused"));
@@ -379,15 +381,16 @@ fn looms_input_refused_result_leaves_the_item_leased_and_it_is_leased_again() ->
     assert_eq!(dev.store().get("wi-1").map(|held| held.entered_at), Some(T));
     assert_eq!(red.wake, Some(lease_ends));
 
-    assert!(dev.step(&[], lease_ends)?.produced.is_empty());
+    assert!(dev.step(&[], &[], lease_ends)?.produced.is_empty());
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("queued"));
-    let second = dev.step(&[], lease_ends)?.produced;
+    let second = dev.step(&[], &[], lease_ends)?.produced;
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
     assert_eq!(second.len(), 1);
     assert_ne!(second[0].id, first[0].id);
 
     let green = dev.step(
         &[result_for("green-1", &second[0], &["login"])],
+        &[],
         lease_ends + 40_000,
     )?;
     assert_eq!(state_of(&dev, "green-1").as_deref(), Some("candidate"));

@@ -43,7 +43,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use loom_core::{Envelope, Input, Stateful};
+use loom_core::{Envelope, Exited, Input, Stateful};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -52,6 +52,24 @@ use crate::record::{Arrival, RecordStep, Unreadable, Unwritable, place, step_rec
 use crate::store::Store;
 
 pub use crate::record::Started;
+
+/// **`LOOM-exit`.** What the host says of a command it started: which one,
+/// and how it ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    /// The record that started the command: the `record` of its
+    /// [`Started`].
+    pub record: String,
+    /// The stay the command was started for: the `stay` of its
+    /// [`Started`]. The exit counts for this stay only.
+    pub stay: String,
+    /// How the command ended: passed on exit status 0, failed on any other
+    /// end.
+    pub exited: Exited,
+    /// What the command printed on its standard output. Read by `take` and
+    /// `query` only; it may be empty.
+    pub printed: Vec<u8>,
+}
 
 /// What the engine made of one arrival.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,6 +234,9 @@ where
     /// move or by being placed, starts it: [`Stepped::started`] says which,
     /// for the host to run. Nothing is run here, and nothing of it is kept.
     ///
+    /// `ended` is what the host says of each command a step started that
+    /// has ended since (`LOOM-exit`).
+    ///
     /// `arrivals` may be empty: that is a timer.
     ///
     /// # Errors
@@ -226,7 +247,13 @@ where
     /// appended, and an arrival that cannot be written is not held. What
     /// was saved before the failure stays saved; the rest is as it was, and
     /// the next step takes it again.
-    pub fn step(&mut self, arrivals: &[Arrival], now: u64) -> Result<Stepped, StepError<S::Error>> {
+    pub fn step(
+        &mut self,
+        arrivals: &[Arrival],
+        ended: &[Ended],
+        now: u64,
+    ) -> Result<Stepped, StepError<S::Error>> {
+        let _ = ended;
         let loom = self.loom.defined();
         let consumes = &self.loom.manifest().consumes;
         let mut produced = Vec::new();

@@ -326,7 +326,7 @@ fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
     let mut engine = engine(bound(parts)?);
 
     let stepped = engine
-        .step(&[change("c1")], 10)
+        .step(&[change("c1")], &[], 10)
         .map_err(|error| error.to_string())?;
 
     assert_eq!(
@@ -352,7 +352,7 @@ fn looms_verb_step_starts_nothing_for_a_state_with_no_command() -> Result<(), St
     let mut engine = engine(bound(parts()?)?);
 
     let stepped = engine
-        .step(&[change("c1")], 10)
+        .step(&[change("c1")], &[], 10)
         .map_err(|error| error.to_string())?;
 
     assert!(stepped.started.is_empty());
@@ -373,7 +373,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
     let mut engine = engine(bound(parts)?);
 
     let stepped = engine
-        .step(&[change("c1")], 10)
+        .step(&[change("c1")], &[], 10)
         .map_err(|error| error.to_string())?;
 
     assert_eq!(
@@ -412,7 +412,9 @@ fn looms_verb_a_record_the_timer_moves_starts_its_command() -> Result<(), String
     store.insert("w1", json!({ "state": "queued" }), 5);
     let mut engine = Engine::new(bound(parts)?, store);
 
-    let stepped = engine.step(&[], 10).map_err(|error| error.to_string())?;
+    let stepped = engine
+        .step(&[], &[], 10)
+        .map_err(|error| error.to_string())?;
 
     let stays: Vec<&str> = stepped
         .started

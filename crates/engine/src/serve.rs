@@ -605,7 +605,7 @@ where
     if let Err(error) = shape(&envelope) {
         return (Reply::submitted(&id, &Err(error)), None);
     }
-    let (outcome, stepped) = match engine.step(&[Arrival::handed(envelope)], now) {
+    let (outcome, stepped) = match engine.step(&[Arrival::handed(envelope)], &[], now) {
         Ok(mut stepped) => (Ok(stepped.outcomes.pop()), Some(stepped)),
         Err(error) => (Err(error), None),
     };

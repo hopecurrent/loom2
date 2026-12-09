@@ -453,7 +453,7 @@ impl<Q: Sql> Host<Q> {
         };
         let mut stepped = self
             .engine
-            .step(&[Arrival::leaf(result, name)], now)
+            .step(&[Arrival::leaf(result, name)], &[], now)
             .map_err(|error| (503, error.to_string()))?;
         let refused = match stepped.outcomes.pop() {
             Some(Outcome::Refused { reason }) => Some(reason),
@@ -526,7 +526,7 @@ impl<Q: Sql> Host<Q> {
             cursors.push((upstream.endpoint, upstream.cursor));
         }
 
-        let kept = match self.engine.step(&arrivals, now) {
+        let kept = match self.engine.step(&arrivals, &[], now) {
             Ok(stepped) => {
                 self.produced(&stepped.produced);
                 self.moved(&cursors)
