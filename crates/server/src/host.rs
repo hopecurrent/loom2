@@ -100,7 +100,9 @@ pub const DEFAULT_PORT: u16 = 3000;
 
 /// Read a length of time written as the document writes one, when it is
 /// there.
-fn span<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Duration>, D::Error> {
+fn deserialize_duration<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Duration>, D::Error> {
     let text = String::deserialize(deserializer)?;
     read_duration(&text)
         .map(Some)
@@ -109,7 +111,7 @@ fn span<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Duration>, 
 
 /// Read how often upstreams are polled, when it is there: a length of time,
 /// or `"off"`.
-fn pace<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Poll>, D::Error> {
+fn deserialize_poll<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Poll>, D::Error> {
     let text = String::deserialize(deserializer)?;
     Poll::read(&text)
         .map(Some)
@@ -130,7 +132,7 @@ pub struct WrittenLeaf {
     #[serde(default)]
     pub command: Option<String>,
     /// How long the command may run, when the leaf says.
-    #[serde(default, deserialize_with = "span")]
+    #[serde(default, deserialize_with = "deserialize_duration")]
     pub limit: Option<Duration>,
     /// The entry state of each result that has a way of its own, by the
     /// result's record type, when the leaf says.
@@ -172,7 +174,7 @@ pub struct HostDocument {
     pub data: Option<PathBuf>,
     /// How long between two polls of each upstream, or that there is no
     /// regular poll.
-    #[serde(default, deserialize_with = "pace")]
+    #[serde(default, deserialize_with = "deserialize_poll")]
     pub poll: Option<Poll>,
     /// The leaf for each effect, by the effect's name.
     #[serde(default)]

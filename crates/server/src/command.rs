@@ -247,7 +247,7 @@ impl Leaves {
             .map(|effect| {
                 let mut leaf = self.of(&effect).cloned().unwrap_or_else(Leaf::unnamed);
                 if leaf.command.is_none() {
-                    leaf.command = Some(found(&effect, runs, folder)?);
+                    leaf.command = Some(find_command(&effect, runs, folder)?);
                 }
                 Ok((effect, leaf))
             })
@@ -258,7 +258,7 @@ impl Leaves {
 /// The command for `effect` when the host document names none: the `sh`
 /// a run of it carries, else the file `leaves/<effect>` in `folder`, as a
 /// quoted path.
-fn found(effect: &str, runs: &[Run], folder: &Path) -> Result<String, String> {
+fn find_command(effect: &str, runs: &[Run], folder: &Path) -> Result<String, String> {
     let carried = runs
         .iter()
         .filter(|run| run.effect == effect)

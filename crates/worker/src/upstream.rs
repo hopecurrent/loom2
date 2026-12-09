@@ -109,7 +109,7 @@ async fn get<T: DeserializeOwned>(
 /// Every envelope `manifest`'s loom produced after `since` of a type in
 /// `types`. When any request fails the whole poll fails, so the cursor
 /// does not pass an envelope that was never seen.
-async fn records(
+async fn fetch_records(
     fetch: &impl Fetch,
     endpoint: &str,
     manifest: &LoomManifest,
@@ -146,7 +146,7 @@ pub async fn poll(fetch: &impl Fetch, upstreams: Vec<Polling>) -> Vec<Polled> {
             None => get(fetch, &endpoint, MANIFEST_PATH).await.ok(),
         };
         let envelopes = match &manifest {
-            Some(manifest) => records(fetch, &endpoint, manifest, &types, cursor)
+            Some(manifest) => fetch_records(fetch, &endpoint, manifest, &types, cursor)
                 .await
                 .unwrap_or_default(),
             None => Vec::new(),

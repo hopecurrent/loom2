@@ -180,7 +180,7 @@ impl GitRule {
 }
 
 /// What the Worker's variables say, as the host reads them.
-fn config(env: &Env) -> std::result::Result<Config, String> {
+fn read_config(env: &Env) -> std::result::Result<Config, String> {
     let said = |name: &str| env.var(name).map(|value| value.to_string());
     let needed = |name: &str| said(name).map_err(|_| format!("{name}: not set"));
     // Written in the Worker's configuration as JSON, or handed over as the
@@ -201,7 +201,7 @@ fn config(env: &Env) -> std::result::Result<Config, String> {
 }
 
 /// The host's response, as the Worker sends it.
-fn sent(response: http::Response) -> Result<Response> {
+fn to_response(response: http::Response) -> Result<Response> {
     let mut builder = ResponseBuilder::new().with_status(response.status);
     if let Some(content_type) = response.content_type {
         builder = builder.with_header("content-type", content_type)?;
@@ -282,7 +282,7 @@ impl LoomObject {
 impl DurableObject for LoomObject {
     fn new(state: State, env: Env) -> Self {
         let sql = ObjectSql(state.storage().sql());
-        let host = config(&env).and_then(|config| Host::start(&config, sql));
+        let host = read_config(&env).and_then(|config| Host::start(&config, sql));
         Self {
             state,
             env,
@@ -324,7 +324,7 @@ impl DurableObject for LoomObject {
                     self.set_alarm(at).await?;
                 }
                 self.carry_out().await?;
-                sent(response)
+                to_response(response)
             }
             Err(reason) => Response::error(format!("this loom did not start: {reason}"), 500),
         }

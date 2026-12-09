@@ -91,7 +91,7 @@ pub const CONTAINERS: &str = "COMMAND_OBJECT";
 pub const DEFAULT_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// Read a length of time written as a definition writes one.
-fn span<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Duration, D::Error> {
+fn deserialize_duration<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Duration, D::Error> {
     let text = String::deserialize(deserializer)?;
     read_duration(&text).map_err(serde::de::Error::custom)
 }
@@ -114,7 +114,7 @@ pub struct Leaf {
     #[serde(default)]
     pub command: Option<String>,
     /// How long the command may run before its container is destroyed.
-    #[serde(default = "default_limit", deserialize_with = "span")]
+    #[serde(default = "default_limit", deserialize_with = "deserialize_duration")]
     pub limit: Duration,
     /// The entry state of each result bound to one, by its record type. An
     /// result bound to none is the input, and is not kept.

@@ -137,13 +137,17 @@ impl<Q: Sql, R> SqlStore<Q, R> {
 
     /// The first column of the first row a statement returned, when it
     /// returned one that is not `NULL`.
-    fn one(&self, query: &str, bindings: Vec<SqlValue>) -> Stored<Option<SqlValue>, Q> {
+    fn first_value(&self, query: &str, bindings: Vec<SqlValue>) -> Stored<Option<SqlValue>, Q> {
         let value = self.column(query, bindings)?.into_iter().next();
         Ok(value.filter(|value| *value != SqlValue::Null))
     }
 
     /// Each row's first column, read as the JSON this store wrote.
-    fn read<T: DeserializeOwned>(&self, query: &str, bindings: Vec<SqlValue>) -> Stored<Vec<T>, Q> {
+    fn read_json_column<T: DeserializeOwned>(
+        &self,
+        query: &str,
+        bindings: Vec<SqlValue>,
+    ) -> Stored<Vec<T>, Q> {
         self.column(query, bindings)?
             .into_iter()
             .filter_map(SqlValue::into_text)
@@ -154,7 +158,7 @@ impl<Q: Sql, R> SqlStore<Q, R> {
     /// The ID of the held record that naming `id` names: the one written
     /// down for it, else the record held under it.
     fn resolve(&self, id: &str) -> Stored<Option<String>, Q> {
-        let resolved = self.one(
+        let resolved = self.first_value(
             "SELECT COALESCE(
                 (SELECT record FROM about WHERE id = ?),
                 (SELECT id FROM records WHERE id = ?)
@@ -181,7 +185,7 @@ impl<Q: Sql, R> SqlStore<Q, R> {
     ///
     /// When the store cannot be read.
     pub fn cursor(&self, upstream: &str) -> Stored<u64, Q> {
-        let cursor = self.one(
+        let cursor = self.first_value(
             "SELECT cursor FROM cursors WHERE upstream = ?",
             vec![upstream.into()],
         )?;
@@ -210,7 +214,8 @@ where
 {
     /// The record held under `id`.
     fn get(&self, id: &str) -> Stored<Option<Held<R>>, Q> {
-        let held = self.read("SELECT held FROM records WHERE id = ?", vec![id.into()])?;
+        let held =
+            self.read_json_column("SELECT held FROM records WHERE id = ?", vec![id.into()])?;
         Ok(held.into_iter().next())
     }
 }
@@ -223,7 +228,7 @@ where
     type Error = SqlStoreError<Q::Error>;
 
     fn holds(&self, id: &str) -> Stored<bool, Q> {
-        let held = self.one("SELECT 1 FROM records WHERE id = ?", vec![id.into()])?;
+        let held = self.first_value("SELECT 1 FROM records WHERE id = ?", vec![id.into()])?;
         Ok(held.is_some())
     }
 
@@ -241,7 +246,7 @@ where
     }
 
     fn due(&self, now: u64) -> Stored<Vec<Held<R>>, Q> {
-        self.read(
+        self.read_json_column(
             "SELECT held FROM records WHERE wake IS NOT NULL AND wake <= ? ORDER BY wake, id",
             vec![now.into()],
         )
@@ -275,7 +280,7 @@ where
     }
 
     fn append(&mut self, produced: Vec<Envelope>) -> Stored<Vec<Envelope>, Q> {
-        let last = self.one("SELECT MAX(produced_at) FROM produced", Vec::new())?;
+        let last = self.first_value("SELECT MAX(produced_at) FROM produced", Vec::new())?;
         let mut produced_at = last.as_ref().and_then(SqlValue::as_u64).unwrap_or(0);
 
         let mut appended = Vec::with_capacity(produced.len());
@@ -287,7 +292,7 @@ where
             // `dependsOn`. That is a held record's ID; one that is not is
             // followed to the record naming it names.
             if let Some(last) = envelope.depends_on.last() {
-                let from = self.one(
+                let from = self.first_value(
                     "SELECT COALESCE(
                         (SELECT id FROM records WHERE id = ?),
                         (SELECT record FROM about WHERE id = ?)
@@ -316,7 +321,7 @@ where
     }
 
     fn next_wake(&self) -> Stored<Option<u64>, Q> {
-        let wake = self.one("SELECT MIN(wake) FROM records", Vec::new())?;
+        let wake = self.first_value("SELECT MIN(wake) FROM records", Vec::new())?;
         Ok(wake.as_ref().and_then(SqlValue::as_u64))
     }
 }
@@ -327,14 +332,14 @@ where
     R: Serialize + DeserializeOwned,
 {
     fn held_of(&self, record_type: &str, since: u64) -> Stored<Vec<Held<R>>, Q> {
-        self.read(
+        self.read_json_column(
             "SELECT held FROM records WHERE type = ? AND produced_at > ? ORDER BY seq",
             vec![record_type.into(), since.into()],
         )
     }
 
     fn produced_of(&self, record_type: &str, since: u64) -> Stored<Vec<Envelope>, Q> {
-        self.read(
+        self.read_json_column(
             "SELECT envelope FROM produced WHERE type = ? AND produced_at > ? ORDER BY seq",
             vec![record_type.into(), since.into()],
         )
