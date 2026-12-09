@@ -385,8 +385,9 @@ pub const ENTERED_AT: &str = "entered_at";
 /// The reason a submit was refused (`LOOM-http-submit`).
 ///
 /// `Gate` is the loom's reply about the record's substance; `Shape` is its
-/// reply about the envelope's form. The two are exhaustive so that a new
-/// variant breaks [`SubmitError::status`] at compile time.
+/// reply about the envelope's form; `Local` is the loom's own failure, not
+/// the sender's. The three are exhaustive so that a new variant breaks
+/// [`SubmitError::status`] at compile time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubmitError {
     /// The loom's gate refused the envelope.
@@ -399,16 +400,23 @@ pub enum SubmitError {
         /// The malformed field.
         field: String,
     },
+    /// The store could not keep the envelope; nothing is held for it.
+    Local {
+        /// What the store said.
+        message: String,
+    },
 }
 
 impl SubmitError {
     /// The HTTP status this refusal is replied with: 400 for a shape
-    /// error, 422 for a gate error.
+    /// error, 422 for a gate error, 500 for a store that could not keep the
+    /// envelope, the status a poll the store could not read gets.
     #[must_use]
     pub fn status(&self) -> u16 {
         match self {
             Self::Shape { .. } => 400,
             Self::Gate { .. } => 422,
+            Self::Local { .. } => 500,
         }
     }
 }
@@ -417,7 +425,7 @@ impl Display for SubmitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Shape { field } => write!(f, "invalid {field}"),
-            Self::Gate { message } => write!(f, "{message}"),
+            Self::Gate { message } | Self::Local { message } => write!(f, "{message}"),
         }
     }
 }
@@ -555,13 +563,12 @@ pub fn shape(envelope: &Envelope) -> Result<(), SubmitError> {
 /// # Errors
 ///
 /// A record this loom cannot read is a shape error, and nothing is held for
-/// it. The gate's error is a gate error. `SubmitError` has no variant for a
-/// store that could not write, so that is a [`SubmitError::Gate`] whose
-/// message starts `record store:`: a sender is never told a record is held
-/// when it is not.
+/// it. The gate's error is a gate error. A store that could not write is
+/// [`SubmitError::Local`], whose message starts `record store:`: a sender
+/// is never told a record is held when it is not.
 pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<(), SubmitError> {
     match stepped {
-        Err(error) => Err(SubmitError::Gate {
+        Err(error) => Err(SubmitError::Local {
             message: format!("record store: {error}"),
         }),
         Ok(Some(Outcome::Refused { reason })) => Err(SubmitError::Gate { message: reason }),

@@ -207,7 +207,9 @@ where
             };
             if !declared_result && !consumes.contains(record_type) {
                 outcomes.push(Outcome::Refused {
-                    reason: format!("no transition from {record_type:?} on event {record_type:?}"),
+                    reason: format!(
+                        "this loom does not consume {record_type:?} records: it consumes {consumes:?}"
+                    ),
                 });
                 continue;
             }

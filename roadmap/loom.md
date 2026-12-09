@@ -341,7 +341,7 @@ does not hold.
 | 20.1 | the code from before `step` goes: `walk()`, the envelope gate in `http.rs`, `FileStore`, the failure policy, `check_wiring`, the table statics | M | — | 20.2, 20.6, 20.9, 20.10 |
 | 20.2 | what both hosts are told is written once, in the engine: `Leaf`, `Leaves`, the host document, the default limit | M | — | — |
 | 20.3 | a failure is returned, never defaulted: no `unwrap_or_default()` over an error that means something | S | — | — |
-| 20.4 | each cause has its own error: a type not consumed says so, and a store that cannot write is not a gate error | S | — | — |
+| 20.4 | each cause has its own error: a type not consumed says so, and a store that cannot write is not a gate error | S | done | — |
 | 20.5 | a host listens on loopback unless it is told. Who may send a record is 18.2 | XS | done | — |
 | 20.6 | a source file is the code: the twelve inline test modules move out | M | — | — |
 | 20.7 | `AGENTS.md`, `README.md`, `roadmap/` and `design/seams/` say what the tree holds | S | done | — |
