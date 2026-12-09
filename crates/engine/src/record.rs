@@ -24,7 +24,7 @@
 
 use std::fmt;
 
-use loom_core::{Envelope, Stateful, Times, Transition, WayOut, way_out};
+use loom_core::{Envelope, Input, Stateful, Times, Transition, WayOut, way_out};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -83,6 +83,10 @@ impl Arrival {
 /// The time of entry is not a field of the record, so no record type
 /// declares it. Nothing is kept of what has arrived since: a record that
 /// arrives again is known because its ID is already held.
+///
+/// Nor is anything kept of an input. What is kept of the record's own stay
+/// is which effects began it ([`Held::ran`]), so a result is shown to the
+/// stay that ran its effect and to no other.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Held<R> {
     /// The envelope the record arrived in, carrying the record as it stands
@@ -98,6 +102,17 @@ pub struct Held<R> {
     /// record without knowing this loom's IDs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names: Option<String>,
+    /// **`LOOM-result-input`.** The IDs of the effect envelopes produced on
+    /// entering the state the record is in: the effects run by the way out
+    /// that began its present stay. Each ID is the record's, the effect's
+    /// and the time the record entered the state it left
+    /// (`<record>::<effect>::<since>`), which says which stay this is. A
+    /// result is the input to the record only while this holds the effect
+    /// envelope the result names. Empty for a record placed in its entry
+    /// state, one a loom starts with, and one entered by a way out that runs
+    /// nothing. It changes only when the record moves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ran: Vec<String>,
 }
 
 impl<R> Held<R> {
@@ -119,6 +134,7 @@ impl<R> Held<R> {
             },
             entered_at,
             names: None,
+            ran: Vec::new(),
         }
     }
 
@@ -357,6 +373,7 @@ where
         },
         entered_at: now,
         names: names.map(str::to_string),
+        ran: Vec::new(),
     })
 }
 
@@ -409,7 +426,7 @@ fn envelope_of<R: Serialize, P>(
     record_type: &str,
     held: &Held<R>,
     (since, now): (u64, u64),
-    (input, names): (Option<&Envelope>, Option<&str>),
+    (input, names): (Option<Input<'_>>, Option<&str>),
 ) -> Envelope {
     let payload = loom.payloads.and_then(|payloads| payloads.of(record_type));
     let record = match payload {
@@ -461,8 +478,9 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// one (`LOOM-ladder`).
 ///
 /// **`LOOM-input`.** `input` is the record that arrived naming this one,
-/// when one did, as the envelope it arrived in. For this one step the
-/// guards may read it. Nothing of it is written to `held` and nothing about
+/// when one did, as the envelope it arrived in and the leaf that gave it
+/// ([`Input`]). For this one step the guards may read it; `failed` holds
+/// only for the host's own failure, which a leaf gave (`LOOM-failed`). Nothing of it is written to `held` and nothing about
 /// it is kept: the record after the step is the record before it, in its
 /// new state. The envelope of each effect the way out runs carries its
 /// fields as `input`, so the command is given the result that opened its
@@ -471,8 +489,9 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// A record that moves has entered its new state at `now`, and produces an
 /// envelope for each effect the way out names, in declaration order, then
 /// one for each record type the definition produces on entering that state.
-/// A record with no way out open stays as it is, time of entry included,
-/// which is not an error.
+/// It keeps the IDs of those effect envelopes as [`Held::ran`]: they are
+/// what its new stay waits to hear from. A record with no way out open
+/// stays as it is, time of entry and `ran` included, which is not an error.
 ///
 /// The result is the record after, what it produced, and when it next needs
 /// looking at.
@@ -482,7 +501,7 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 pub fn step_record<R>(
     loom: &Defined<'_, R>,
     mut held: Held<R>,
-    input: Option<&Envelope>,
+    input: Option<Input<'_>>,
     now: u64,
 ) -> RecordStep<R>
 where
@@ -514,9 +533,16 @@ where
         .map(|produced| produced.record_type.as_str());
     // An effect's envelope carries the input that opened its way out; what
     // is produced on entering the state is for other looms, and does not.
-    let produced = effects
+    let ran: Vec<Envelope> = effects
         .iter()
         .map(|effect| envelope_of(loom, effect, &held, (since, now), (input, None)))
+        .collect();
+    // The stay begun here is the one these effects were run for: a result
+    // to any of them is its input, and a result to anything run before is
+    // not.
+    held.ran = ran.iter().map(|effect| effect.id.clone()).collect();
+    let produced = ran
+        .into_iter()
         .chain(entering.map(|record_type| {
             let names = held.names.as_deref();
             envelope_of(loom, record_type, &held, (since, now), (None, names))

@@ -119,7 +119,7 @@ pub enum Route {
         /// The time the records asked for were produced after.
         since: u64,
     },
-    /// `GET /held/{type}`, with the record type asked for.
+    /// `GET /held/{type}`, with the record type asked for (`LOOM-http-held`).
     Held(String),
     /// `POST /notify`, with the body sent, whatever it is.
     Notify(Vec<u8>),

@@ -113,7 +113,7 @@ pub fn definition(patience: Duration) -> Definition {
 
 #[cfg(test)]
 mod tests {
-    use loom_core::{Envelope, Times, Transition, WayOut, way_out};
+    use loom_core::{Envelope, Input, Times, Transition, WayOut, way_out};
     use serde_json::{Value, json};
 
     use super::*;
@@ -214,21 +214,28 @@ mod tests {
 
     /// **`LOOM-input`.** A lease being worked on is replied to by what the
     /// command gave as its result, done or failed, and by no other record. A queued
-    /// lease does not listen: it is worked on.
+    /// lease does not listen: it is worked on. A `work-failed` that no leaf
+    /// gave is not the host's failure, and moves nothing (`LOOM-failed`).
     #[test]
     fn looms_input_runner_working_lease_listens_for_the_commands_result() -> Result<(), String> {
         let table = table()?;
         let lease = record_in("working", &["a"], &[]);
 
         for result in ["worked", "work-failed"] {
+            let given = arriving(result);
             assert_eq!(
-                way_out(&table, &lease, Some(&arriving(result)), &(), 0),
+                way_out(&table, &lease, Some(Input::from_leaf(&given, WORK)), &(), 0),
                 moved("working", "ended", &[]),
                 "{result}"
             );
         }
         assert_eq!(
-            way_out(&table, &lease, Some(&arriving("lease")), &(), 0),
+            way_out(&table, &lease, Some(Input::new(&arriving("lease"))), &(), 0),
+            WayOut::Stays
+        );
+        let posted = arriving("work-failed");
+        assert_eq!(
+            way_out(&table, &lease, Some(Input::new(&posted)), &(), 0),
             WayOut::Stays
         );
         Ok(())
@@ -267,7 +274,7 @@ mod tests {
         let table = table()?;
         let late = arriving("worked");
         for state in ["ended", "abandoned", "finished", "unfinished", "failed"] {
-            for input in [None, Some(&late)] {
+            for input in [None, Some(Input::new(&late))] {
                 assert_eq!(
                     way_out(
                         &table,

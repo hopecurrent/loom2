@@ -2,7 +2,7 @@
 //! from, evaluated against a record read as JSON, the time now and the time
 //! the record entered its state.
 
-use loom_core::{Envelope, Expr, Guard, Op, Times, failure_type};
+use loom_core::{Envelope, Expr, Guard, Input, Op, Times, failure_type};
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 
@@ -580,9 +580,12 @@ fn looms_input_arrived_passes_only_for_an_input_of_that_type() {
     let reply = arriving("reply", json!({}));
     let other = arriving("notice", json!({}));
 
-    assert_eq!(arrived.check_with(&record(), Some(&reply), 0), None);
     assert_eq!(
-        arrived.check_with(&record(), Some(&other), 0),
+        arrived.check_with(&record(), Some(Input::new(&reply)), 0),
+        None
+    );
+    assert_eq!(
+        arrived.check_with(&record(), Some(Input::new(&other)), 0),
         Some("a `notice` arrived, not a `reply`".to_string())
     );
     assert_eq!(
@@ -599,7 +602,7 @@ fn looms_input_arrived_passes_only_for_an_input_of_that_type() {
     assert_eq!(nothing_arrived.check(&record(), 0), None);
     assert!(
         nothing_arrived
-            .check_with(&record(), Some(&reply), 0)
+            .check_with(&record(), Some(Input::new(&reply)), 0)
             .is_some()
     );
 }
@@ -615,13 +618,16 @@ fn looms_input_field_of_the_input_is_read_beside_the_records_own() {
     let one_green = arriving("reply", json!({ "green": ["login"] }));
     let no_field = arriving("reply", json!({}));
 
-    assert_eq!(green.check_with(&record(), Some(&all_green), 0), None);
     assert_eq!(
-        green.check_with(&record(), Some(&one_green), 0),
+        green.check_with(&record(), Some(Input::new(&all_green)), 0),
+        None
+    );
+    assert_eq!(
+        green.check_with(&record(), Some(Input::new(&one_green)), 0),
         Some("still red: signup".to_string())
     );
     assert_eq!(
-        green.check_with(&record(), Some(&no_field), 0),
+        green.check_with(&record(), Some(Input::new(&no_field)), 0),
         Some("the input has no field `green`".to_string())
     );
     assert_eq!(
@@ -633,9 +639,12 @@ fn looms_input_field_of_the_input_is_read_beside_the_records_own() {
     // A field of the input that is true or false is a condition by itself,
     // and one that is neither says so by its name.
     let ok = arriving("reply", json!({ "ok": true, "count": 2 }));
-    assert_eq!(Expr::input("ok").check_with(&record(), Some(&ok), 0), None);
     assert_eq!(
-        Expr::input("count").check_with(&record(), Some(&ok), 0),
+        Expr::input("ok").check_with(&record(), Some(Input::new(&ok)), 0),
+        None
+    );
+    assert_eq!(
+        Expr::input("count").check_with(&record(), Some(Input::new(&ok)), 0),
         Some("the input's `count` is 2, not true or false".to_string())
     );
 }
@@ -652,7 +661,10 @@ fn looms_input_guard_is_handed_the_input_and_the_blocks_are_written_by_their_wor
     let guard: Guard<Value> = listening.clone().into_guard();
     let reply = arriving("reply", json!({ "about": "running" }));
 
-    assert_eq!(guard(&record(), Some(&reply), &(), Times::at(0)), None);
+    assert_eq!(
+        guard(&record(), Some(Input::new(&reply)), &(), Times::at(0)),
+        None
+    );
     assert!(guard(&record(), None, &(), Times::at(0)).is_some());
 
     let written = json!({ "all": [
@@ -664,10 +676,13 @@ fn looms_input_guard_is_handed_the_input_and_the_blocks_are_written_by_their_wor
     Ok(())
 }
 
-/// **`LOOM-input`.** "The command of this effect broke" passes when the
-/// input is the host's record of that, and only then: a result of the
-/// effect does not pass, nor the failure of another effect, and with no
-/// input nothing broke. It is written `{"failed": "<effect>"}`.
+/// **`LOOM-input`** / **`LOOM-failed`.** "The command of this effect
+/// broke" passes when the input is the host's record of that, and only
+/// then: the leaf of the effect gave it. A record of the same type that no
+/// leaf gave, posted or polled, does not pass, and the reason says only the
+/// host makes one; nor does one the leaf of another effect gave, a result
+/// of the effect, or the failure of another effect, and with no input
+/// nothing broke. It is written `{"failed": "<effect>"}`.
 #[test]
 fn looms_input_failed_passes_only_for_the_failure_of_that_effect() -> Result<(), serde_json::Error>
 {
@@ -680,12 +695,30 @@ fn looms_input_failed_passes_only_for_the_failure_of_that_effect() -> Result<(),
     let other = arriving(&failure_type("land"), json!({}));
 
     assert_eq!(failure_type("check"), "check-failed");
-    assert_eq!(failed.check_with(&record(), Some(&broke), 0), None);
     assert_eq!(
-        failed.check_with(&record(), Some(&replied), 0),
+        failed.check_with(&record(), Some(Input::from_leaf(&broke, "check")), 0),
+        None
+    );
+    let posted = failed.check_with(&record(), Some(Input::new(&broke)), 0);
+    let posted = posted.unwrap_or_default();
+    assert!(posted.contains("only the host makes that"), "{posted}");
+    assert!(
+        failed
+            .check_with(&record(), Some(Input::from_leaf(&broke, "land")), 0)
+            .is_some()
+    );
+    assert!(Input::from_leaf(&broke, "check").broke("check"));
+    assert!(!Input::new(&broke).broke("check"));
+    assert_eq!(Input::new(&broke).envelope_type, "check-failed");
+    assert_eq!(
+        failed.check_with(&record(), Some(Input::from_leaf(&replied, "check")), 0),
         Some("a `checked` arrived, not the failure of `check`".to_string())
     );
-    assert!(failed.check_with(&record(), Some(&other), 0).is_some());
+    assert!(
+        failed
+            .check_with(&record(), Some(Input::from_leaf(&other, "land")), 0)
+            .is_some()
+    );
     assert_eq!(
         failed.check(&record(), 0),
         Some("nothing arrived, so `check` has not failed".to_string())
@@ -718,9 +751,12 @@ fn looms_guard_and_is_all_of_both_in_the_order_written() {
 
     let green = arriving("checked", json!({ "green": true }));
     let red = arriving("checked", json!({ "green": false }));
-    assert_eq!(both.check_with(&record(), Some(&green), 0), None);
     assert_eq!(
-        both.check_with(&record(), Some(&red), 0),
+        both.check_with(&record(), Some(Input::new(&green)), 0),
+        None
+    );
+    assert_eq!(
+        both.check_with(&record(), Some(Input::new(&red)), 0),
         Some("the input's `green` is false".to_string())
     );
 }

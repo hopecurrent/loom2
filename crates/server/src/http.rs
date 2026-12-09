@@ -263,7 +263,7 @@ async fn poll(
     sent(Reply::polled(state.records.poll(&record_type, query.since)))
 }
 
-/// `GET /held/:type` — return the records of `record_type` this loom holds,
+/// **`LOOM-http-held`.** `GET /held/:type` — return the records of `record_type` this loom holds,
 /// each with its state and the time it entered that state.
 async fn held(State(state): State<AppState>, Path(record_type): Path<String>) -> Response {
     sent(Reply::polled(state.records.held(&record_type)))
@@ -298,7 +298,7 @@ async fn submit(State(state): State<AppState>, Json(envelope): Json<Envelope>) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loom_core::{Guard, Times};
+    use loom_core::{Guard, Input, Times};
     use std::error::Error;
     use std::io;
 
@@ -331,7 +331,7 @@ mod tests {
     /// A table that admits every envelope.
     fn pass(
         _view: &EnvelopeView,
-        _input: Option<&Envelope>,
+        _input: Option<Input<'_>>,
         _params: &(),
         _at: Times,
     ) -> Option<String> {
@@ -341,7 +341,7 @@ mod tests {
     /// A table that errors on every envelope.
     fn error(
         _view: &EnvelopeView,
-        _input: Option<&Envelope>,
+        _input: Option<Input<'_>>,
         _params: &(),
         _at: Times,
     ) -> Option<String> {
@@ -481,7 +481,7 @@ mod tests {
         .join();
     }
 
-    /// **`LOOM-http-poll`** (with **`LOOM-failure-kinds`**). A store whose
+    /// **`LOOM-http-poll`.** A store whose
     /// lock is poisoned says so: `poll` returns `StoreError::Poisoned`, not an
     /// empty list that would read as "nothing new".
     #[test]
@@ -497,7 +497,7 @@ mod tests {
         Ok(())
     }
 
-    /// **`LOOM-http-poll`** (with **`LOOM-failure-kinds`**). The poll handler
+    /// **`LOOM-http-poll`.** The poll handler
     /// replies to a poisoned store with 500 and the JSON error body a refused
     /// submit gets.
     #[tokio::test]

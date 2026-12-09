@@ -13,9 +13,11 @@ use std::time::Duration;
 
 use loom_server::construct::Binding;
 use loom_server::domains;
+use loom_server::host::HostDocument;
 use loom_server::weave::{HostConfig, Poll, RunningLoom};
 use loom_worker::host::{Alarm, Config, Host};
 use loom_worker::http::{Request, Response};
+use loom_worker::leaf::Start;
 use loom_worker::upstream::{self, Fetch};
 use serde_json::{Value, json};
 
@@ -365,5 +367,295 @@ async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
     dev.shutdown().await;
     let polled = upstream::poll(&fetch, runner.polls()).await;
     assert!(polled[0].arrivals.is_empty());
+    Ok(())
+}
+
+/// A question is asked at once, by `ask`, whose one result is `ask-done`,
+/// and is closed by it. A nudge that names an asked question sends it to
+/// `nudged`, from where it is asked again at once, by a second run of
+/// `ask`. What `ask` gives is a record of its own, placed in `heard`; a
+/// nudge is placed in `notes`, and so is an `ask-failed` someone posts.
+const DESK: &str = r#"{
+    "loom": "desk",
+    "entries": ["new", "heard", "notes"],
+    "states": {
+        "new": [{ "go": "asked", "run": [{ "effect": "ask", "results": ["ask-done"] }] }],
+        "asked": [
+            { "when": { "arrived": "ask-done" }, "go": "closed" },
+            { "when": { "failed": "ask" }, "go": "unresolved" },
+            { "when": { "arrived": "nudge" }, "go": "nudged" }
+        ],
+        "nudged": [{ "go": "asked", "run": [{ "effect": "ask", "results": ["ask-done"] }] }],
+        "heard": [], "notes": [], "closed": [], "unresolved": []
+    },
+    "consumes": ["question", "nudge", "ask-failed"],
+    "produces": []
+}"#;
+
+/// The question `q1`.
+const QUESTION: &str = r#"{"id":"q1","type":"question","schemaVersion":1,"producedBy":"counter",
+    "producedAt":1000,"dependsOn":[],"record":{"text":"is it open?"}}"#;
+
+/// The nudge `n1`, which names the question `q1`.
+const NUDGE: &str = r#"{"id":"n1","type":"nudge","schemaVersion":1,"producedBy":"counter",
+    "producedAt":1000,"dependsOn":["q1"],"record":{}}"#;
+
+/// An `ask-failed` that someone posts, naming the question `q1`.
+const FORGED: &str = r#"{"id":"f1","type":"ask-failed","schemaVersion":1,"producedBy":"counter",
+    "producedAt":1000,"dependsOn":["q1"],"record":{"failure_reason":"forged"}}"#;
+
+/// A path in the temporary directory, removed when dropped.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let file = format!("loom-native-{}-{name}", std::process::id());
+        let path = std::env::temp_dir().join(file);
+        let _ = std::fs::remove_dir_all(&path);
+        let _ = std::fs::remove_file(&path);
+        Self(path)
+    }
+
+    fn path(&self) -> String {
+        self.0.to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The host document of the desk on either host: a posted question is
+/// placed in `new`, and a nudge and an `ask-failed` in `notes`; the leaf
+/// of `ask` runs
+/// `command` and places its result in `heard`.
+fn desk_document(loom: &str, command: &str) -> Value {
+    json!({
+        "loom": loom,
+        "port": 0,
+        "poll": "off",
+        "posted": { "question": "new", "nudge": "notes", "ask-failed": "notes" },
+        "leaves": { "ask": { "command": command, "results": { "ask-done": "heard" } } },
+    })
+}
+
+/// The records of `record_type` the native host at `base` holds.
+async fn native_held(
+    client: &reqwest::Client,
+    base: &str,
+    record_type: &str,
+) -> Result<Vec<Value>, Box<dyn Error>> {
+    Ok(client
+        .get(format!("{base}/held/{record_type}"))
+        .send()
+        .await?
+        .json()
+        .await?)
+}
+
+/// The state of the record `id` among `held`, when it is there.
+fn state_of(held: &[Value], id: &str) -> Option<String> {
+    held.iter()
+        .find(|envelope| envelope["id"] == id)
+        .and_then(|envelope| envelope["record"]["state"].as_str())
+        .map(str::to_string)
+}
+
+/// Ask the native host at `base` until the record `id` of `record_type`
+/// is in `state`: a bounded wait.
+async fn native_reaches(
+    client: &reqwest::Client,
+    base: &str,
+    (record_type, id, state): (&str, &str, &str),
+) -> TestResult {
+    let mut last = None;
+    for _ in 0..1_000 {
+        last = state_of(&native_held(client, base, record_type).await?, id);
+        if last.as_deref() == Some(state) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    Err(format!("{id} never reached {state:?}: {last:?}").into())
+}
+
+/// Post `body` to the native host at `base`, and reply with the status.
+async fn native_post(
+    client: &reqwest::Client,
+    base: &str,
+    body: &str,
+) -> Result<u16, Box<dyn Error>> {
+    let posted = client
+        .post(format!("{base}/records"))
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body.to_string())
+        .send()
+        .await?;
+    Ok(posted.status().as_u16())
+}
+
+/// The state of the record `id` of `record_type` the Worker's host holds.
+fn worker_state(host: &mut Host<Sqlite>, record_type: &str, id: &str) -> Option<String> {
+    let (response, _) = host.fetch(&Request::get(&format!("/held/{record_type}")), now());
+    let held: Vec<Value> = serde_json::from_str(&response.body).ok()?;
+    state_of(&held, id)
+}
+
+/// Post `body` to the Worker's host at `at`, step what that left due, and
+/// reply with the status.
+fn worker_post(host: &mut Host<Sqlite>, body: &str, at: u64) -> u16 {
+    let request = Request::post("/records", body.as_bytes().to_vec());
+    let (response, alarm) = host.fetch(&request, at);
+    if alarm.is_some() {
+        host.alarm(Vec::new(), at);
+    }
+    response.status
+}
+
+/// What a container object says of `start`: the command printed `{}`.
+fn printed_nothing_but(start: &Start) -> Vec<u8> {
+    let ran = json!({ "ran": { "status": 0, "stdout": "{}", "stderr": "" } });
+    json!({ "effect": start.effect, "ended": ran })
+        .to_string()
+        .into_bytes()
+}
+
+/// **`LOOM-result-input`.** On both hosts a result is the input only to
+/// the stay that ran its effect. The question is asked, nudged and asked
+/// again; the result to the first run comes after that. It is held where
+/// the leaf places it, and the question, in another stay, does not hear
+/// it. The result to the second run closes the question.
+#[tokio::test]
+async fn looms_result_input_is_for_the_stay_that_ran_it_on_both_hosts() -> TestResult {
+    // The native host: the first run is quick and the second slow, so the
+    // first result arrives while the question is in its second stay.
+    let definition = Scratch::new("desk.json");
+    std::fs::write(&definition.0, DESK)?;
+    let first_run = Scratch::new("first-run");
+    let command = format!(
+        "cat >/dev/null; if mkdir {} 2>/dev/null; then sleep 0.3; else sleep 1.5; fi; echo '{{}}'",
+        first_run.path()
+    );
+    let document = desk_document(&definition.path(), &command);
+    let native = HostDocument::from_json(&document.to_string())?
+        .host()?
+        .start("127.0.0.1")
+        .await?;
+    let base = native.base_url().to_string();
+    let client = reqwest::Client::new();
+
+    assert_eq!(native_post(&client, &base, QUESTION).await?, 201);
+    // A moment, so the second stay is not begun in the millisecond the
+    // first was: see the Worker's part below.
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    assert_eq!(native_post(&client, &base, NUDGE).await?, 201);
+    let mut stale = None;
+    for _ in 0..1_000 {
+        let heard = native_held(&client, &base, "ask-done").await?;
+        if let Some(result) = heard.first() {
+            stale = result["id"].as_str().map(str::to_string);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let stale = stale.ok_or("the first run gave no result")?;
+    let questions = native_held(&client, &base, "question").await?;
+    assert_eq!(state_of(&questions, "q1"), Some("asked".to_string()));
+    native_reaches(&client, &base, ("question", "q1", "closed")).await?;
+    let heard = native_held(&client, &base, "ask-done").await?;
+    assert_eq!(state_of(&heard, &stale), Some("heard".to_string()));
+    native.shutdown().await;
+
+    // The Worker's host: the container objects say how each run ended, the
+    // first after the question was asked again. The nudge comes a moment
+    // after the question: a stay is known by the time the stay before it
+    // began, so a record that left and came back within the millisecond
+    // it began in would run the same effect envelope again.
+    let document = desk_document("runner", "ask").to_string();
+    let mut config = Config::document(&document, "https://desk.test")?;
+    config.definition = DESK.to_string();
+    let mut worker = Host::start(&config, Sqlite::new()?)?;
+    assert_eq!(worker_post(&mut worker, QUESTION, 2_000), 201);
+    let first = worker.starts().remove(0);
+    assert_eq!(worker_post(&mut worker, NUDGE, 2_010), 201);
+    let second = worker.starts().remove(0);
+    assert_eq!(first.effect.id, "q1::ask::2000");
+    assert_eq!(second.effect.id, "q1::ask::2010");
+
+    let (response, _) = worker.finished(&printed_nothing_but(&first), 3_000);
+    assert_eq!(response.status, 204, "{}", response.body);
+    let stale = format!("{}::result", first.effect.id);
+    assert_eq!(
+        worker_state(&mut worker, "ask-done", &stale),
+        Some("heard".to_string())
+    );
+    assert_eq!(
+        worker_state(&mut worker, "question", "q1"),
+        Some("asked".to_string())
+    );
+    worker.finished(&printed_nothing_but(&second), 4_000);
+    assert_eq!(
+        worker_state(&mut worker, "question", "q1"),
+        Some("closed".to_string())
+    );
+    Ok(())
+}
+
+/// **`LOOM-failed`.** On both hosts only the host makes a failure. An
+/// `ask-failed` posted while the question is asked is an ordinary record
+/// of that type: it is held where the host binds it, and the question,
+/// shown it as its input, stays asked, because `failed("ask")` does not
+/// see it. When the command of `ask` breaks, the host's own `ask-failed`
+/// leaves the question unresolved.
+#[tokio::test]
+async fn looms_failed_is_made_only_by_the_host_on_both_hosts() -> TestResult {
+    // The native host: the command takes a moment, then breaks.
+    let definition = Scratch::new("desk-failed.json");
+    std::fs::write(&definition.0, DESK)?;
+    let command = "cat >/dev/null; sleep 0.5; exit 3";
+    let document = desk_document(&definition.path(), command);
+    let native = HostDocument::from_json(&document.to_string())?
+        .host()?
+        .start("127.0.0.1")
+        .await?;
+    let base = native.base_url().to_string();
+    let client = reqwest::Client::new();
+
+    assert_eq!(native_post(&client, &base, QUESTION).await?, 201);
+    assert_eq!(native_post(&client, &base, FORGED).await?, 201);
+    let forged = native_held(&client, &base, "ask-failed").await?;
+    assert_eq!(state_of(&forged, "f1"), Some("notes".to_string()));
+    let questions = native_held(&client, &base, "question").await?;
+    assert_eq!(state_of(&questions, "q1"), Some("asked".to_string()));
+    native_reaches(&client, &base, ("question", "q1", "unresolved")).await?;
+    native.shutdown().await;
+
+    // The Worker's host: the container object says the command ran out of
+    // time.
+    let document = desk_document("runner", "ask").to_string();
+    let mut config = Config::document(&document, "https://desk.test")?;
+    config.definition = DESK.to_string();
+    let mut worker = Host::start(&config, Sqlite::new()?)?;
+    assert_eq!(worker_post(&mut worker, QUESTION, 2_000), 201);
+    let start = worker.starts().remove(0);
+    assert_eq!(worker_post(&mut worker, FORGED, 2_010), 201);
+    assert_eq!(
+        worker_state(&mut worker, "ask-failed", "f1"),
+        Some("notes".to_string())
+    );
+    assert_eq!(
+        worker_state(&mut worker, "question", "q1"),
+        Some("asked".to_string())
+    );
+    let limit = json!({ "effect": start.effect, "ended": "limit" }).to_string();
+    let (response, _) = worker.finished(limit.as_bytes(), 3_000);
+    assert_eq!(response.status, 204, "{}", response.body);
+    assert_eq!(
+        worker_state(&mut worker, "question", "q1"),
+        Some("unresolved".to_string())
+    );
     Ok(())
 }

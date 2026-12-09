@@ -700,8 +700,9 @@ type Ending<'a> = (&'a str, &'a str, i32, &'a [String], Option<&'a str>);
 /// and said by a container object to the Worker's host, is the same
 /// arrival, read against the results its run declares. A command that
 /// names a declared result arrives with that type; one that prints an
-/// object naming none exited with 0, which gives the first result, the
-/// object its record; one that prints nothing names its result by its status, 0 the
+/// object naming none gives the one result its run declares, the object
+/// its record, and has failed when its run declares more than one
+/// (`LOOM-result`); one that prints nothing names its result by its status, 0 the
 /// first and 1 the second. One that names a result its run does not
 /// declare, tries to give the failure, breaks, or exits with a status that
 /// picks no result arrives as the host's `<effect>-failed`, with the same
@@ -715,8 +716,9 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
     );
     let ours: leaf::Leaf = serde_json::from_value(json!({ "command": "unused" }))?;
     let declared = ["worked".to_string(), "work-declined".to_string()];
+    let one = ["worked".to_string()];
     let none: [String; 0] = [];
-    let endings: [Ending<'_>; 19] = [
+    let endings: [Ending<'_>; 21] = [
         (
             r#"{"result": "work-declined", "why": "busy"}"#,
             "",
@@ -724,7 +726,9 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
             &declared,
             Some("work-declined"),
         ),
-        (r#"{"why": "done"}"#, "", 0, &declared, Some("worked")),
+        (r#"{"why": "done"}"#, "", 0, &declared, Some("work-failed")),
+        (r#"{"why": "done"}"#, "", 0, &one, Some("worked")),
+        (r#"{"result": "worked"}"#, "", 0, &one, Some("worked")),
         (r#"{"result": "worked"}"#, "", 0, &declared, Some("worked")),
         (
             r#"{"result": "work-shrugged"}"#,
@@ -795,9 +799,10 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-effects`.** The reasons a command's result is the host's
-/// failure say what was wrong: a result not declared names itself and the
-/// declared list; a status that picks none says the status and how many
+/// **`LOOM-effects`** / **`LOOM-result`.** The reasons a command's result
+/// is the host's failure say what was wrong: a result not declared names
+/// itself and the declared list; a record that names no result, when more
+/// than one is declared, lists the results declared; a status that picks none says the status and how many
 /// results are declared.
 #[test]
 fn looms_effects_result_that_is_not_one_says_why() -> TestResult {
@@ -819,6 +824,12 @@ fn looms_effects_result_that_is_not_one_says_why() -> TestResult {
     let named = reason(r#"{"result": "work-shrugged"}"#, 0);
     assert!(named.contains("\"work-shrugged\""), "{named}");
     assert!(named.contains(r#"["worked", "work-declined"]"#), "{named}");
+    let unnamed = reason(r#"{"why": "done"}"#, 0);
+    assert!(unnamed.contains("does not name its result"), "{unnamed}");
+    assert!(
+        unnamed.contains(r#"["worked", "work-declined"]"#),
+        "{unnamed}"
+    );
     let status = reason("", 7);
     assert!(status.contains("status 7"), "{status}");
     assert!(status.contains("2 of them"), "{status}");
