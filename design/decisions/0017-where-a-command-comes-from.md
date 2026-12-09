@@ -20,10 +20,10 @@ Date: 2026-12-08. Decided by the owner. Adds to decisions 0015 and 0016.
    things are: upstreams, the entry state each source's records arrive in,
    the port, the data file, who to notify. A loom with no upstreams is a
    definition, and perhaps a folder of commands.
-3. **A command's exit status picks its answer when it prints none.** Status
-   0 is the first answer in the run's list, 1 the second, and so on. A status
-   with no answer in the list is the host's `failed`. A command that prints a
-   record names its answer as decision 0016 says.
+3. **A command's exit status picks its result when it prints none.** Status
+   0 is the first result in the run's list, 1 the second, and so on. A status
+   with no result in the list is the host's `failed`. A command that prints a
+   record names its result as decision 0016 says.
 4. **A definition is data, with or without commands in it, and it is not
    made safe by leaving them out.** A host runs every definition it is given
    the same way. There is no rule that treats a definition differently by
@@ -46,7 +46,7 @@ bound, with records of its choosing.
 
 ## Consequences
 
-- `./check` is a whole leaf: pass is the first answer, fail the second, a
+- `./check` is a whole leaf: pass is the first result, fail the second, a
   crash is `failed`.
 - A definition with a shell command in it runs only where those tools are.
   That is its author's choice; the other two places remain for a definition

@@ -296,12 +296,12 @@ line for this plan.
 
 ## 19. A run declares its answers (twelve items)
 
-[Decision 0016](../design/decisions/0016-a-run-declares-its-answers.md). Ends
+[Decision 0016](../design/decisions/0016-a-run-declares-its-results.md). Ends
 when no definition names an answer it did not declare.
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| 19.1 | **decided:** a run declares its answers. [Decision 0016](../design/decisions/0016-a-run-declares-its-answers.md) | L | done | — |
+| 19.1 | **decided:** a run declares its answers. [Decision 0016](../design/decisions/0016-a-run-declares-its-results.md) | L | done | — |
 | 19.2 | `failed("effect")` as a condition, in the builder and in JSON | XS | done | — |
 | 19.3 | `.run(effect, [answers])` on a way out, in the builder and in JSON; `.effects([...])` goes | S | done | 19.2 |
 | 19.4 | building refuses a loom that does not listen for a run's answers or its failure, or that waits for an arrival nothing can cause | S | done | 19.3 |
