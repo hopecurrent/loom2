@@ -4,12 +4,46 @@
   "entries": ["queued", "returned", "admitted", "rejected"],
   "states": {
     "queued": [
-      { "when": { "arrived": "work-result" }, "go": "answered" },
+      {
+        "when": {
+          "all": [
+            { "arrived": "work-result" },
+            {
+              "subset": { "field": "red_tests" },
+              "of": { "input": "green_tests" },
+              "message": "tests still red"
+            },
+            {
+              "prefixed": { "input": "changed_files" },
+              "prefixes": { "field": "allowed_paths" },
+              "message": "changed files outside allowed paths"
+            }
+          ]
+        },
+        "go": "answered"
+      },
       { "otherwise": true, "go": "leased" }
     ],
     "leased": [
-      { "when": { "arrived": "work-result" }, "go": "answered" },
-      { "after": "1m", "go": "queued" }
+      {
+        "when": {
+          "all": [
+            { "arrived": "work-result" },
+            {
+              "subset": { "field": "red_tests" },
+              "of": { "input": "green_tests" },
+              "message": "tests still red"
+            },
+            {
+              "prefixed": { "input": "changed_files" },
+              "prefixes": { "field": "allowed_paths" },
+              "message": "changed files outside allowed paths"
+            }
+          ]
+        },
+        "go": "answered"
+      },
+      { "after": "30m", "go": "queued" }
     ],
     "answered": [
       { "when": { "arrived": "admission" }, "go": "done" },
@@ -52,7 +86,7 @@
           "allowed_paths",
           "red_tests"
         ],
-        "entered_at_plus": { "lease_expiry": "1m" }
+        "entered_at_plus": { "lease_expiry": "30m" }
       }
     },
     {

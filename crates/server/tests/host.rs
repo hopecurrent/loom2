@@ -149,7 +149,11 @@ async fn looms_http_submit_steps_the_work_item_before_it_answers() -> TestResult
     assert!(CLAIMED.contains(&item.state.as_str()), "{}", item.state);
     let leases = poll(&client, loom.base_url(), "lease").await?;
     assert_eq!(leases.len(), 1, "{leases:?}");
-    assert_eq!(leases[0].id, "wi-still::lease");
+    assert!(
+        leases[0].id.starts_with("wi-still::lease::"),
+        "{}",
+        leases[0].id
+    );
     assert!(
         poll(&client, loom.base_url(), "candidate")
             .await?
@@ -280,8 +284,12 @@ async fn looms_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestR
     }
     // Claimed out of `queued`: a lease was produced for each.
     let leases = poll(&client, loom.base_url(), "lease").await?;
-    let leased: Vec<&str> = leases.iter().map(|lease| lease.id.as_str()).collect();
-    assert_eq!(leased, ["wi-says-done::lease", "wi-says-nothing::lease"]);
+    let leased: Vec<&str> = leases
+        .iter()
+        .filter_map(|lease| lease.depends_on.first())
+        .map(String::as_str)
+        .collect();
+    assert_eq!(leased, ["wi-says-done", "wi-says-nothing"]);
 
     Ok(())
 }
@@ -333,7 +341,11 @@ async fn looms_effects_claimed_work_item_is_polled_as_one_lease() -> TestResult 
     }
 
     assert_eq!(leases.len(), 1, "{leases:?}");
-    assert_eq!(leases[0].id, "wi-leased::lease");
+    assert!(
+        leases[0].id.starts_with("wi-leased::lease::"),
+        "{}",
+        leases[0].id
+    );
     assert_eq!(leases[0].depends_on, ["wi-leased"]);
     assert_eq!(leases[0].produced_by, loom.manifest().id);
     let after = unix_ms()?;

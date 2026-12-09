@@ -104,15 +104,15 @@ fn work_item(id: &str) -> Envelope {
     )
 }
 
-/// What the runner sends back for the lease of the work item `id`: the
-/// whole of its result, with the red test green and one file changed inside
-/// the allowed path, and no state. It names the lease.
-fn work_result(id: &str) -> Envelope {
+/// What the runner sends back for `lease`, a lease of the work item `id`:
+/// the whole of its result, with the red test green and one file changed
+/// inside the allowed path, and no state. It names the lease.
+fn work_result(id: &str, lease: &Envelope) -> Envelope {
     envelope(
         &format!("{id}::result"),
         "work-result",
         "runner::weave-e2e",
-        &[&format!("{id}::lease")],
+        &[&lease.id],
         json!({
             "id": id,
             "red_tests": ["weave-login"],
@@ -153,6 +153,13 @@ async fn poll(
         .await?
         .json()
         .await?)
+}
+
+/// The one lease the dev loom at `base_url` has produced.
+async fn the_lease(client: &reqwest::Client, base_url: &str) -> Result<Envelope, Failure> {
+    let mut leases = poll(client, base_url, "lease").await?;
+    assert_eq!(leases.len(), 1, "{leases:?}");
+    leases.pop().ok_or_else(|| "no lease".into())
 }
 
 /// Poll until the loom at `base_url` serves an envelope of `record_type`.
@@ -230,7 +237,9 @@ async fn looms_weave_cycle_work_item_reaches_done_through_both_looms() -> TestRe
     wait_for_state(&client, dev.base_url(), "leased").await?;
     let sent = the_work_item(&client, dev.base_url()).await?;
 
-    post(&client, dev.base_url(), &work_result("wi-happy")).await?;
+    let lease = the_lease(&client, dev.base_url()).await?;
+    assert!(lease.id.starts_with("wi-happy::lease::"), "{}", lease.id);
+    post(&client, dev.base_url(), &work_result("wi-happy", &lease)).await?;
     let seen = wait_for_state(&client, dev.base_url(), "done").await?;
     assert_eq!(seen.first().map(String::as_str), Some("answered"));
 
@@ -246,13 +255,21 @@ async fn looms_weave_cycle_work_item_reaches_done_through_both_looms() -> TestRe
     // The chain links by envelope dependency, loom to loom.
     let candidates = poll(&client, dev.base_url(), "candidate").await?;
     assert_eq!(candidates.len(), 1, "{candidates:?}");
-    assert_eq!(candidates[0].id, "wi-happy::result::candidate");
+    let candidate = candidates[0].id.as_str();
+    assert!(
+        candidate.starts_with("wi-happy::result::candidate::"),
+        "{candidate}"
+    );
     assert_eq!(candidates[0].depends_on, ["wi-happy::result", "wi-happy"]);
     assert_eq!(candidates[0].produced_by, dev.manifest().id);
     let admissions = poll(&client, ci.base_url(), "admission").await?;
     assert_eq!(admissions.len(), 1, "{admissions:?}");
-    assert_eq!(admissions[0].id, "wi-happy::result::candidate::admission");
-    assert_eq!(admissions[0].depends_on, ["wi-happy::result::candidate"]);
+    let admission = admissions[0].id.as_str();
+    assert!(
+        admission.starts_with(&format!("{candidate}::admission::")),
+        "{admission}"
+    );
+    assert_eq!(admissions[0].depends_on, [candidate]);
     assert_eq!(admissions[0].produced_by, ci.manifest().id);
     let admitted: Candidate = serde_json::from_value(admissions[0].record.clone())?;
     assert_eq!(admitted.state, "admitted");
@@ -263,11 +280,7 @@ async fn looms_weave_cycle_work_item_reaches_done_through_both_looms() -> TestRe
     // held under its own ID in the state its own way through left it in.
     for (record_type, id, state) in [
         ("work-result", "wi-happy::result", "candidate"),
-        (
-            "admission",
-            "wi-happy::result::candidate::admission",
-            "admitted",
-        ),
+        ("admission", admission, "admitted"),
     ] {
         let held = poll(&client, dev.base_url(), record_type).await?;
         assert_eq!(held.len(), 1, "{record_type}: {held:?}");
@@ -279,7 +292,7 @@ async fn looms_weave_cycle_work_item_reaches_done_through_both_looms() -> TestRe
     // `done` is where it stays, and a reply that arrives late does not move
     // it: the same result under a new ID is held, and names a work item
     // that listens for nothing.
-    let mut late = work_result("wi-happy");
+    let mut late = work_result("wi-happy", &lease);
     late.id = "wi-happy::result-again".to_string();
     post(&client, dev.base_url(), &late).await?;
     for _ in 0..10 {
@@ -305,7 +318,8 @@ async fn looms_weave_cycle_rejected_work_item_goes_back_to_the_queue() -> TestRe
 
     post(&client, dev.base_url(), &work_item("wi-reject")).await?;
     wait_for_state(&client, dev.base_url(), "leased").await?;
-    post(&client, dev.base_url(), &work_result("wi-reject")).await?;
+    let lease = the_lease(&client, dev.base_url()).await?;
+    post(&client, dev.base_url(), &work_result("wi-reject", &lease)).await?;
 
     let candidates = wait_for(&client, dev.base_url(), "candidate").await?;
     assert_eq!(candidates.len(), 1);
@@ -327,8 +341,14 @@ async fn looms_weave_cycle_rejected_work_item_goes_back_to_the_queue() -> TestRe
 
     let rejections = wait_for(&client, ci.base_url(), "rejection").await?;
     assert_eq!(rejections.len(), 1);
-    assert_eq!(rejections[0].id, "wi-reject::result::candidate::rejection");
-    assert_eq!(rejections[0].depends_on, ["wi-reject::result::candidate"]);
+    assert!(
+        rejections[0]
+            .id
+            .starts_with(&format!("{}::rejection::", candidates[0].id)),
+        "{}",
+        rejections[0].id
+    );
+    assert_eq!(rejections[0].depends_on, [candidates[0].id.as_str()]);
     let rejected: Candidate = serde_json::from_value(rejections[0].record.clone())?;
     assert_eq!(rejected.state, "rejected");
     assert!(!rejected.lint_ok);
@@ -344,13 +364,15 @@ async fn looms_weave_cycle_rejected_work_item_goes_back_to_the_queue() -> TestRe
     let held = poll(&client, dev.base_url(), "rejection").await?;
     assert_eq!(held.len(), 1, "{held:?}");
     assert_eq!(held[0].record["state"], "rejected");
-    // The lease served is the second claim's: produced later, and it ends no
-    // sooner than the first.
+    // The second claim produced a second lease, beside the first: a record
+    // of its own, produced later, which ends no sooner than the first.
     let leases = poll(&client, dev.base_url(), "lease").await?;
-    assert_eq!(leases.len(), 1, "{leases:?}");
-    assert_eq!(leases[0].depends_on, ["wi-reject"]);
-    assert!(leases[0].produced_at > first_lease[0].produced_at);
-    let second_expiry = expiry(&leases[0]).ok_or("the second lease has no expiry")?;
+    assert_eq!(leases.len(), 2, "{leases:?}");
+    assert_eq!(leases[0].id, first_lease[0].id);
+    assert_ne!(leases[1].id, leases[0].id);
+    assert_eq!(leases[1].depends_on, ["wi-reject"]);
+    assert!(leases[1].produced_at > first_lease[0].produced_at);
+    let second_expiry = expiry(&leases[1]).ok_or("the second lease has no expiry")?;
     assert!(
         second_expiry >= first_expiry,
         "the second lease, {second_expiry}, ends before the first, {first_expiry}"

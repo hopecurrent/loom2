@@ -147,9 +147,9 @@ fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
     assert_eq!(held[0]["producedAt"], 1_000);
     let leases = served(&mut host, "lease")?;
     assert_eq!(leases.len(), 1);
-    assert_eq!(leases[0]["id"], "w1::lease");
+    assert_eq!(leases[0]["id"], "w1::lease::2000");
     assert_eq!(leases[0]["producedBy"], "dev::https://loom.test");
-    assert_eq!(leases[0]["record"]["lease_expiry"], 62_000);
+    assert_eq!(leases[0]["record"]["lease_expiry"], 1_802_000);
     Ok(())
 }
 
@@ -207,7 +207,10 @@ fn looms_http_poll_is_by_type_and_since() -> TestResult {
     assert_eq!(ids(&mut host, "/records/work-item")?, ["w1", "w2"]);
     assert_eq!(ids(&mut host, "/records/work-item?since=1000")?, ["w2"]);
     assert!(ids(&mut host, "/records/work-item?since=3000")?.is_empty());
-    assert_eq!(ids(&mut host, "/records/lease?since=2000")?, ["w2::lease"]);
+    assert_eq!(
+        ids(&mut host, "/records/lease?since=2000")?,
+        ["w2::lease::4000"]
+    );
     assert!(ids(&mut host, "/records/weather")?.is_empty());
     Ok(())
 }
@@ -227,7 +230,7 @@ fn looms_host_three_posted_are_polled_after_the_object_is_dropped() -> TestResul
         let (response, _) = before.fetch(&post(&work_item(id))?, 2_000);
         assert_eq!(response.status, 201);
     }
-    // One more step moves nothing: all three wait out a minute.
+    // One more step moves nothing: all three wait out a lease.
     before.alarm(Vec::new(), 2_000);
     let held_before = served(&mut before, "work-item")?;
     let leases_before = served(&mut before, "lease")?;
@@ -255,13 +258,13 @@ fn looms_host_started_again_asks_for_the_alarm_its_records_need() -> TestResult 
     let sql = Sqlite::new()?;
     let mut before = host_over("dev", &[], &sql)?;
     before.fetch(&post(&work_item("w1"))?, 2_000);
-    assert_eq!(before.alarm(Vec::new(), 2_000), Alarm::At(62_000));
+    assert_eq!(before.alarm(Vec::new(), 2_000), Alarm::At(1_802_000));
     drop(before);
 
     let mut after = host_over("dev", &[], &sql)?;
     let (_, alarm) = after.fetch(&Request::get("/.well-known/loom.json"), 3_000);
 
-    assert_eq!(alarm, Some(62_000));
+    assert_eq!(alarm, Some(1_802_000));
     Ok(())
 }
 
@@ -277,27 +280,27 @@ fn looms_step_post_sets_the_alarm_and_the_alarm_moves_the_record() -> TestResult
 
     let (_, alarm) = host.fetch(&post(&work_item("w1"))?, 2_000);
 
-    // Leased: it times out a minute after it was entered.
-    assert_eq!(alarm, Some(62_000));
+    // Leased: it times out a lease after it was entered.
+    assert_eq!(alarm, Some(1_802_000));
     assert_eq!(states(&mut host, "work-item")?, ["leased"]);
 
     // An alarm that fires early moves nothing, and asks for the same time.
     let next = host.alarm(Vec::new(), 2_005);
 
     assert_eq!(states(&mut host, "work-item")?, ["leased"]);
-    assert_eq!(next, Alarm::At(62_000));
+    assert_eq!(next, Alarm::At(1_802_000));
 
-    let last = host.alarm(Vec::new(), 62_000);
+    let last = host.alarm(Vec::new(), 1_802_000);
 
     // Queued again, with a way out that is open at once: the step answers
     // now.
     assert_eq!(states(&mut host, "work-item")?, ["queued"]);
-    assert_eq!(last, Alarm::At(62_000));
+    assert_eq!(last, Alarm::At(1_802_000));
 
-    let claimed = host.alarm(Vec::new(), 62_001);
+    let claimed = host.alarm(Vec::new(), 1_802_001);
 
     assert_eq!(states(&mut host, "work-item")?, ["leased"]);
-    assert_eq!(claimed, Alarm::At(122_001));
+    assert_eq!(claimed, Alarm::At(3_602_001));
     Ok(())
 }
 
@@ -331,7 +334,7 @@ fn looms_step_idle_loom_leaves_no_alarm_set() -> TestResult {
 fn looms_step_request_does_not_move_an_alarm_that_is_soon_enough() -> TestResult {
     let (mut host, _) = host("dev")?;
     let (_, first) = host.fetch(&post(&work_item("w1"))?, 2_000);
-    assert_eq!(first, Some(62_000));
+    assert_eq!(first, Some(1_802_000));
 
     let (_, waiting) = host.fetch(&Request::get("/records/lease"), 3_000);
     assert_eq!(waiting, None);
@@ -342,8 +345,8 @@ fn looms_step_request_does_not_move_an_alarm_that_is_soon_enough() -> TestResult
 
     // That alarm's time has come, so it is not one to wait for: until it
     // has fired, a request asks for it again.
-    let (_, due) = host.fetch(&Request::get("/records/lease"), 62_001);
-    assert_eq!(due, Some(62_000));
+    let (_, due) = host.fetch(&Request::get("/records/lease"), 1_802_001);
+    assert_eq!(due, Some(1_802_000));
     Ok(())
 }
 

@@ -563,7 +563,7 @@ fn looms_arrival_same_identity_again_is_shown_to_nothing_and_no_list_is_kept() -
 }
 
 /// **`LOOM-input`.** Naming something a record produced names that record:
-/// an arrival that depends on `p1::receipt` has `p1` as the record it names.
+/// an arrival that depends on `p1::receipt::1000` has `p1` as the record it names.
 /// A record that names one is a reply, and naming a reply names the record
 /// the reply was to: the second signature depends on the first, and is
 /// shown to `p1`. Each hop is one key the store wrote down, so no chain is
@@ -577,7 +577,10 @@ fn looms_input_naming_what_a_record_produced_names_the_record() -> TestResult {
     };
 
     // One hop: the receipt was produced by `p1`.
-    engine.step(&[from_desk("s1", "signature", &["p1::receipt"])], 1_010)?;
+    engine.step(
+        &[from_desk("s1", "signature", &["p1::receipt::1000"])],
+        1_010,
+    )?;
     assert_eq!(names(&engine, "s1").as_deref(), Some("p1"));
     assert_eq!(
         stands(engine.store(), "p1"),
@@ -593,7 +596,7 @@ fn looms_input_naming_what_a_record_produced_names_the_record() -> TestResult {
     assert_eq!(names(&engine, "s2").as_deref(), Some("p1"));
 
     // The first of `dependsOn` the loom knows is the one named.
-    let both = from_desk("s3", "signature", &["elsewhere", "p2::receipt", "p1"]);
+    let both = from_desk("s3", "signature", &["elsewhere", "p2::receipt::1000", "p1"]);
     engine.step(&[both], 1_030)?;
     assert_eq!(names(&engine, "s3").as_deref(), Some("p2"));
     assert_eq!(
@@ -653,9 +656,10 @@ fn looms_input_two_arrivals_naming_one_record_are_each_shown_to_it() -> TestResu
 
 /// **`LOOM-envelope-poll`.** `producedAt` is the poll cursor, so it only
 /// goes up: across the envelopes of one step, across steps at the same time,
-/// and when the clock handed in goes back. A record that enters a state
-/// again produces its envelope again under the same ID, and the latest is
-/// the one kept.
+/// and when the clock handed in goes back.
+///
+/// **`LOOM-effects`.** A record that enters a state again produces new
+/// records, beside the ones it produced the first time.
 #[test]
 fn looms_envelope_produced_at_only_goes_up() -> TestResult {
     let mut engine = engine()?;
@@ -672,12 +676,15 @@ fn looms_envelope_produced_at_only_goes_up() -> TestResult {
     engine.step(&[from_desk("a::back", "recall", &["a"])], 9_000)?;
     engine.step(&[], 9_000)?;
     let produced = engine.store().produced();
-    assert_eq!(produced.len(), 9);
-    let receipt = produced
-        .iter()
-        .find(|envelope| envelope.id == "a::receipt")
-        .ok_or("no receipt")?;
-    assert_eq!(receipt.produced_at, 9_002);
+    assert_eq!(produced.len(), 12);
+    let stamp = |id: &str| {
+        produced
+            .iter()
+            .find(|envelope| envelope.id == id)
+            .map(|envelope| envelope.produced_at)
+    };
+    assert_eq!(stamp("a::receipt::5000"), Some(5_002));
+    assert_eq!(stamp("a::receipt::9000"), Some(9_002));
     Ok(())
 }
 

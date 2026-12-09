@@ -283,7 +283,7 @@ mod tests {
                 "wi-flag::result",
                 "work-result",
                 "runner",
-                &["wi-flag::lease"],
+                &["wi-flag"],
                 serde_json::json!({
                     "id": "wi-flag",
                     "red_tests": [],
@@ -354,7 +354,12 @@ mod tests {
 
         assert_eq!(admissions.len(), 1);
         assert_eq!(admissions[0].envelope_type, "admission");
-        assert_eq!(admissions[0].depends_on, ["wi-flag::result::candidate"]);
+        assert_eq!(admissions[0].depends_on.len(), 1);
+        assert!(
+            admissions[0].depends_on[0].starts_with("wi-flag::result::candidate::"),
+            "{:?}",
+            admissions[0].depends_on
+        );
         assert_eq!(
             admissions[0]
                 .record

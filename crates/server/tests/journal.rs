@@ -148,7 +148,9 @@ fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult 
 /// **`LOOM-host`.** A process killed between appending what a record
 /// produced and saving the record finds the record as it was, steps it
 /// again, and produces the same envelope again under the same ID: nothing is
-/// lost, and the lease is served once.
+/// lost, and the lease is served once. The record was saved as it was
+/// placed, so the lease is named by the time it first arrived, whenever it
+/// is stepped again.
 #[test]
 fn looms_host_journal_killed_between_append_and_save_steps_the_record_again() -> TestResult {
     const T: u64 = 1_700_000_000_000;
@@ -157,15 +159,17 @@ fn looms_host_journal_killed_between_append_and_save_steps_the_record_again() ->
     let mut before = dev(file.path())?;
     before.step(&[Arrival::handed(work_item("wi-1"))], T)?;
     drop(before);
-    // The file as the kill left it: the lease's line, and no line for the
-    // record the step went on to save.
+    // The file as the kill left it: the work item as it was placed, then
+    // the lease's line, and no line for the record the step went on to save.
     let whole = fs::read_to_string(file.path())?;
-    let first_line = whole.lines().next().ok_or("the journal is empty")?;
-    assert!(first_line.contains("Produced"), "{first_line}");
-    fs::write(file.path(), format!("{first_line}\n"))?;
+    let lines: Vec<&str> = whole.lines().collect();
+    assert_eq!(lines.len(), 3, "{whole}");
+    assert!(lines[0].contains("Saved"), "{}", lines[0]);
+    assert!(lines[1].contains("Produced"), "{}", lines[1]);
+    fs::write(file.path(), format!("{}\n{}\n", lines[0], lines[1]))?;
 
     let mut after = dev(file.path())?;
-    assert!(after.store().held().is_empty());
+    assert_eq!(stands(&after, "wi-1"), Some(("queued".to_string(), T)));
     assert_eq!(after.store().produced().len(), 1);
 
     // The sender was never answered, and sends again.
@@ -174,7 +178,7 @@ fn looms_host_journal_killed_between_append_and_save_steps_the_record_again() ->
     assert_eq!(stands(&after, "wi-1"), Some(("leased".to_string(), T + 5)));
     let leases = after.store().produced();
     assert_eq!(leases.len(), 1);
-    assert_eq!(leases[0].id, "wi-1::lease");
+    assert_eq!(leases[0].id, format!("wi-1::lease::{T}"));
     assert!(leases[0].produced_at >= T + 5);
     Ok(())
 }
@@ -287,7 +291,11 @@ async fn looms_host_restarted_loom_loses_nothing_it_answered_201_for() -> TestRe
     assert_eq!(item.id, "wi-kept");
     let leases = poll(&client, second.base_url(), "lease").await?;
     assert_eq!(leases.len(), 1, "{leases:?}");
-    assert_eq!(leases[0].id, "wi-kept::lease");
+    assert!(
+        leases[0].id.starts_with("wi-kept::lease::"),
+        "{}",
+        leases[0].id
+    );
     let lease_expiry = leases[0].record.get("lease_expiry").and_then(Value::as_u64);
     second.shutdown().await;
 
