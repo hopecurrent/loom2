@@ -24,9 +24,11 @@
 //!   step answered and calls `step` with nothing. With no wake time it does
 //!   not call at all: a loom with nothing to do and no upstream is idle.
 //! - **A command answers.** A step returns each effect a way out names as a
-//!   produced envelope typed by the effect's name (decision 0013). When the
-//!   host was given a leaf for that name ([`HostConfig::leaves`]) it runs
-//!   the leaf's command, off to one side, so no request and no step waits
+//!   produced envelope typed by the effect's name (decision 0013). The
+//!   host has a command for every effect a way out runs: the host
+//!   document's, the run's `sh`, or the file in the leaves folder
+//!   ([`Leaves::completed`]), and a host with none for one does not start.
+//!   It runs the command, off to one side, so no request and no step waits
 //!   for it, and calls `step` with what the command answered: see
 //!   [`crate::command`]. A command still running when its leaf's time limit
 //!   passes is killed, with everything it started, and what the host calls
@@ -42,8 +44,14 @@
 //! record type ([`Binding`]), and tells the engine the source of every
 //! arrival. A posted or polled record of a type it was told nothing for is
 //! refused, with the reason; a leaf's answer it was told nothing for is
-//! the input to the record that ran the effect, and is not kept. An upstream is polled for the types bound for
-//! it and no other. Nothing checks that a sender is who it says it is:
+//! the input to the record that ran the effect, and is not kept. An
+//! upstream is polled for the types bound for it and no other.
+//!
+//! A host given no host document ([`HostConfig::document`]) places a
+//! posted record of a type the definition consumes in the definition's
+//! entry state, when it names one. When it names several, the host cannot
+//! choose, and such a record is refused: the reason says a host document
+//! is needed. Nothing checks that a sender is who it says it is:
 //! authenticating senders is not done here.
 //!
 //! A record a loom holds is served under the type it arrived as, as it
@@ -74,6 +82,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -120,19 +129,32 @@ pub struct HostConfig {
     /// The address of each downstream to notify when a step produced
     /// something it could poll.
     pub notify: Vec<String>,
-    /// The leaf that carries out each effect the host is to carry out.
-    /// The loom's adapters are these: an effect a way out names and no
-    /// leaf is given for is a loom that does not start.
+    /// The leaf that carries out each effect, as the host document gives
+    /// it. An effect a way out runs that has none, or whose leaf names no
+    /// command, is carried out by the `sh` its run carries or the file in
+    /// the leaves folder ([`Leaves::completed`]); with neither, the loom
+    /// does not start.
     pub leaves: Leaves,
+    /// The folder `leaves/` is looked for in: the directory of the
+    /// definition's file, or for a built-in definition the host document's
+    /// directory. None is the directory the host was started in.
+    pub folder: Option<PathBuf>,
+    /// Whether the host was given a host document. A host given none places
+    /// a posted record of a type the definition consumes in its one entry
+    /// state, and refuses one when there are several.
+    pub document: bool,
 }
 
 impl Default for HostConfig {
-    /// A poll every [`DEFAULT_POLL`], no downstream to notify, and no leaf.
+    /// A poll every [`DEFAULT_POLL`], no downstream to notify, no leaf,
+    /// `leaves/` looked for in the working directory, and a host document.
     fn default() -> Self {
         Self {
             poll: Poll::Every(DEFAULT_POLL),
             notify: Vec::new(),
             leaves: Leaves::none(),
+            folder: None,
+            document: true,
         }
     }
 }
@@ -149,6 +171,8 @@ pub struct RunningLoom {
     steps: Arc<dyn Fn() -> u64 + Send + Sync>,
     /// How many times the host has polled an upstream.
     polls: Arc<dyn Fn() -> u64 + Send + Sync>,
+    /// The leaf that carries out each effect, each with its command.
+    leaves: Leaves,
     /// Tells every task of this loom to stop, when sent on or dropped.
     stop: watch::Sender<()>,
     tasks: Vec<JoinHandle<()>>,
@@ -163,6 +187,12 @@ impl RunningLoom {
     /// The manifest the loom serves at `/.well-known/loom.json`.
     pub fn manifest(&self) -> &LoomManifest {
         &self.manifest
+    }
+
+    /// The leaf that carries out each effect, each with the command found
+    /// for it.
+    pub fn leaves(&self) -> &Leaves {
+        &self.leaves
     }
 
     /// How many times the host has called `step` since the loom started.
@@ -236,6 +266,10 @@ struct Hosted<R, S> {
     nudge: Notify,
     /// How many times an upstream has been polled.
     polls: AtomicU64,
+    /// The definition's entry states, when the host was given no host
+    /// document and there are several: a posted record of a type nothing
+    /// binds is refused, saying a host document is needed.
+    undecided: Option<Vec<String>>,
 }
 
 impl<R, S> Hosted<R, S>
@@ -359,6 +393,21 @@ where
         _table: &[Transition<EnvelopeView, ()>],
         envelope: Envelope,
     ) -> Result<(), SubmitError> {
+        if let Some(entries) = &self.undecided {
+            let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
+            let loom = engine.loom();
+            let record_type = envelope.envelope_type.as_str();
+            let consumed = loom.manifest().consumes.iter().any(|t| t == record_type);
+            let posted = Source::Posted;
+            let bound = loom.bound_types(&posted).any(|t| t == record_type);
+            if consumed && !bound {
+                return Err(SubmitError::Gate {
+                    message: format!(
+                        "no entry state is bound for {record_type:?} records from posted: the definition names several entry states, {entries:?}, so a host document is needed to say which one a posted record enters"
+                    ),
+                });
+            }
+        }
         let answer = self
             .step(&[Arrival::handed(envelope)])
             .map(|answers| answers.into_iter().next());
@@ -621,9 +670,31 @@ where
     parts.manifest.endpoint = base_url;
     parts.upstreams = bound_upstreams(bindings);
     parts.bindings = bindings.to_vec();
-    parts.bindings.extend(config.leaves.bindings());
-    let effects = config.leaves.effects().map(str::to_string);
-    parts.effects.extend(effects);
+    let folder = config.folder.as_deref().unwrap_or_else(|| Path::new(""));
+    let leaves = config
+        .leaves
+        .completed(&parts.runs, folder)
+        .map_err(std::io::Error::other)?;
+    parts.bindings.extend(leaves.bindings());
+    parts.effects.extend(leaves.effects().map(str::to_string));
+    let mut undecided = None;
+    if !config.document {
+        match parts.entries.as_slice() {
+            [entry] => {
+                for record_type in &parts.manifest.consumes {
+                    let posted = Source::Posted;
+                    let bound = parts.bindings.iter().any(|binding| {
+                        binding.source == posted && &binding.record_type == record_type
+                    });
+                    if !bound {
+                        parts.bindings.push(Binding::posted(record_type, entry));
+                    }
+                }
+            }
+            [] => {}
+            several => undecided = Some(several.to_vec()),
+        }
+    }
     let loom = Loom::new(parts).map_err(|errors| refused(&errors))?;
 
     let manifest = loom.manifest().clone();
@@ -651,13 +722,14 @@ where
         engine: Mutex::new(Engine::new(loom, store)),
         wake: watch::Sender::new(due),
         steps: AtomicU64::new(0),
-        leaves: config.leaves,
+        leaves: leaves.clone(),
         running: Mutex::new(HashSet::new()),
         stopped: stop.subscribe(),
         downstreams: told.clone(),
         notified: Mutex::new(BTreeSet::new()),
         nudge: Notify::new(),
         polls: AtomicU64::new(0),
+        undecided,
     });
 
     let app = http::router_with(manifest.clone(), Arc::clone(&hosted), http::ungated());
@@ -691,6 +763,7 @@ where
         manifest,
         steps: Arc::new(move || hosted.steps.load(Ordering::Relaxed)),
         polls: Arc::new(move || counted.polls.load(Ordering::Relaxed)),
+        leaves,
         stop,
         tasks,
     })

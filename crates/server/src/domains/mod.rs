@@ -154,6 +154,11 @@ pub fn parts_of(definition: Definition) -> io::Result<LoomParts<Value>> {
 /// from it when it starts again ([`Journal`]); with none it keeps them in
 /// memory.
 ///
+/// A definition read from a file has its `leaves/` folder beside the file:
+/// that is where the host looks for an effect's command when the host
+/// document names none and the run carries none (decision 0017). A
+/// built-in one has it where `config` says.
+///
 /// # Errors
 ///
 /// An [`io::Error`] when `name` is neither one of [`BUILT_IN`] nor a
@@ -164,7 +169,7 @@ pub fn start_on(
     listener: TcpListener,
     journal: Option<&Path>,
     bindings: &[Binding],
-    config: HostConfig,
+    mut config: HostConfig,
 ) -> io::Result<RunningLoom> {
     match name {
         "dev" => kept(listener, dev_parts()?, journal, bindings, config),
@@ -179,6 +184,7 @@ pub fn start_on(
                     "no built-in loom is called {path:?}: there are {BUILT_IN:?}. As a file: {error}"
                 ))
             })?;
+            config.folder = Path::new(path).parent().map(Path::to_path_buf);
             kept(listener, parts_of(definition)?, journal, bindings, config)
         }
     }

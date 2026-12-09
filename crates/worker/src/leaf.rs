@@ -11,6 +11,14 @@
 //!             "answers": { "work-done": "reported", "work-failed": "failed" } } }
 //! ```
 //!
+//! The command for an effect is found as on the native host (decision
+//! 0017): the one the host document names; else the `sh` the run carries
+//! in the definition; else `leaves/<effect>`, a path in the working
+//! directory of the container's image ([`Leaves::completed`]). A Worker
+//! has no files to look at, so it cannot refuse to start for want of one:
+//! a container whose image has no such file fails the effect, and the
+//! reason says so.
+//!
 //! The command is handed the effect envelope on stdin and prints one JSON
 //! object on stdout; a status other than 0, or anything else printed, is a
 //! failure, and the end of stderr says why. What differs is only where the
@@ -62,7 +70,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use loom_core::Envelope;
-use loom_engine::construct::Binding;
+use loom_engine::construct::{Binding, Run};
 use loom_engine::define::read_duration;
 use loom_engine::serve::{Exit, Said, command_not_started, command_out_of_time, command_outcome};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -100,8 +108,10 @@ const fn default_limit() -> Duration {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Leaf {
-    /// The command line, run with `sh -c`.
-    pub command: String,
+    /// The command line, run with `sh -c`, when the leaf names one. With
+    /// none, it is the run's `sh` or `leaves/<effect>`.
+    #[serde(default)]
+    pub command: Option<String>,
     /// How long the command may run before its container is destroyed.
     #[serde(default = "default_limit", deserialize_with = "span")]
     pub limit: Duration,
@@ -149,6 +159,34 @@ impl Leaves {
     #[must_use]
     pub fn of(&self, effect: &str) -> Option<&Leaf> {
         self.0.get(effect)
+    }
+
+    /// These leaves, with a command for every effect `runs` run and every
+    /// effect a leaf is given for: the one the leaf here names; else the
+    /// `sh` a run of it carries; else `leaves/<effect>`, run in the working
+    /// directory of the container's image. No rule depends on where the
+    /// definition came from. A leaf found so has [`DEFAULT_LIMIT`] and
+    /// binds no answer, unless the host document gave one for the effect
+    /// that names no command.
+    #[must_use]
+    pub fn completed(mut self, runs: &[Run]) -> Self {
+        for run in runs {
+            self.0.entry(run.effect.clone()).or_insert_with(|| Leaf {
+                command: None,
+                limit: DEFAULT_LIMIT,
+                answers: BTreeMap::new(),
+            });
+        }
+        for (effect, leaf) in &mut self.0 {
+            if leaf.command.is_none() {
+                let carried = runs
+                    .iter()
+                    .filter(|run| &run.effect == effect)
+                    .find_map(|run| run.sh.clone());
+                leaf.command = Some(carried.unwrap_or_else(|| format!("leaves/{effect}")));
+            }
+        }
+        self
     }
 
     /// **`LOOM-entry`.** Where each leaf's answers are placed: a binding

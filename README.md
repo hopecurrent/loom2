@@ -122,6 +122,16 @@ written as JSON. `data` is the file its records are kept in, and `leaves`
 binds each effect the definition names to the command that carries it out,
 with a time limit. A key the document does not know is an error.
 
+The host finds an effect's command in three places, the first that has
+one: the host document's `leaves`; the run in the definition, which may
+carry its command, `{ "effect": "check", "answers": ["green", "red"],
+"sh": "./check" }`; and the file named for the effect in a `leaves` folder
+beside the definition, `leaves/check`, or, for a built-in definition,
+beside the host document. The machine's command path is never searched.
+A host with no command for an effect a way out runs does not start, and
+says where it looked. A leaf in the host document may name only a `limit`
+or `answers`, and its command is then found the same way.
+
 A loom notifies its downstreams, and a notified host polls that upstream.
 `notify` lists the address of each loom that has this one as an upstream.
 When a step produces records, the host sends each of them `POST /notify`
@@ -354,8 +364,18 @@ consumes, and what it produces. This is the ci loom, whole:
 A host serves a definition file as it serves a built-in one: put its path
 where the name goes, `"loom": "examples/definitions/ci.json"`. Nothing is
 compiled for it, and no Rust type describes its record: the record is the
-JSON that arrived. A loom of your own is a file like this one and a host
-document that names it.
+JSON that arrived.
+
+A loom of your own may be that file alone: `loom looms/check.json`. With no
+host document, a record posted of a type the definition consumes enters its
+entry state, when it names one; when it names several, a host document says
+which. Each effect's command is then the `sh` its run carries, or the file
+`leaves/<effect>` beside the definition, and its exit status picks the
+answer when it prints nothing: 0 the first, 1 the second.
+
+A definition can run commands, whether it carries them or names an effect
+the host has a command for, and a host runs every definition the same way,
+wherever it came from. Do not run a loom you do not trust.
 
 ## How it is built
 
