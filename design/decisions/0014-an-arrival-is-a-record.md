@@ -3,7 +3,9 @@
 Date: 2026-12-08. Decided by the owner. Supersedes two parts of decision
 0006: that a returning record replaces or is merged into the one held, and
 that the definition chooses an entry state by the upstream's name. The rest of
-0006 stands: guards move records, and there is no trigger.
+0006 stands: guards move records, and there is no trigger. Supersedes part of
+decisions 0003, 0007, 0009, 0011 and 0012 (the start state, the builder's
+entry states, what a condition reads, and what a host may know). Superseded in part by decision 0016.
 
 ## Decision
 
@@ -32,6 +34,8 @@ that the definition chooses an entry state by the upstream's name. The rest of
    those states a record of each type is placed in. A definition knows no
    upstream by name. A record from a source with no binding is refused. There
    is no default entry state.
+   Narrowed by decision 0016, point 6: a result with no binding is not refused;
+   it is the input to the record that ran the effect, and is not kept.
 
 All of it, as code:
 
@@ -39,11 +43,16 @@ All of it, as code:
 void arrive(Record in, Time now) {
     if (store.has(in.id)) return;            // the same record again
 
-    in.state      = entry_state(in.source, in.type);
-    in.entered_at = now;
-    store.put(in);
-    move(&in, NULL, now);
+    State *entry = entry_state(in.source, in.type);
+    if (entry) {                             // an unbound result is not kept (0016)
+        in.state      = *entry;
+        in.entered_at = now;
+        store.put(in);                       // being placed produces nothing
+        move(&in, NULL, now);
+    }
 
+    // in.names: the record its dependsOn names; for a result, the record
+    // that ran the effect (0016, point 6)
     Record *named = store.get(in.names);
     if (named) move(named, &in, now);
 }
@@ -53,8 +62,9 @@ void move(Record *r, const Record *input, Time now) {
         if (w.condition(r, input, now)) {
             r->state      = w.to;
             r->entered_at = now;
-            store.put(*r);
+            emit(effects_run_by(w, r, input));   // only a move produces
             emit(produced_on_entering(w.to, r));
+            store.put(*r);
             return;
         }
 }

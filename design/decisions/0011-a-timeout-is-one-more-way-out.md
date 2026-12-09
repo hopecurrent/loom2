@@ -1,6 +1,6 @@
 # 0011 — A timeout is one more way out
 
-Date: 2026-12-08. Decided by the owner.
+Date: 2026-12-08. Decided by the owner. Superseded in part by decision 0014.
 
 ## Decision
 
@@ -14,6 +14,7 @@ Date: 2026-12-08. Decided by the owner.
    special about a state called `done`, or any other.
 4. **The engine provides one thing:** when each record entered the state it is
    in. Conditions may use it.
+   Narrowed by decision 0014, point 7: a condition may also read the input.
 5. **A lease is not an engine idea.** It is what the dev loom does with a
    timeout, as a book club's "voting closes after a week" is what that loom
    does with one.
