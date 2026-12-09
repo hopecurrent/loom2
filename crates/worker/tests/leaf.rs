@@ -15,11 +15,12 @@ use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_engine::construct::Binding;
-use loom_server::host::HostDocument;
+use loom_engine::serve::Poll;
+use loom_server::host::{self, HostDocument};
 use loom_worker::host::{Config, Host};
 use loom_worker::http::{Request, Response};
 use loom_worker::leaf::{
-    self, CONTAINERS, Containers, DEFAULT_LIMIT, Ended, Finished, RESULTS_PATH, Start,
+    self, CONTAINERS, Containers, DEFAULT_LIMIT, Ended, Finished, Leaf, RESULTS_PATH, Start,
 };
 use serde_json::{Value, json};
 
@@ -598,38 +599,86 @@ fn looms_effects_with_no_command_named_run_the_leaves_folder_on_a_worker() -> Te
     Ok(())
 }
 
-/// **`LOOM-host`.** One host document is read by both hosts. The runner's,
-/// as it is checked in for the native host, starts a Worker host unchanged:
-/// the same loom, the same upstream bound to the same entry state, the same
-/// downstream notified, the same poll, and the same leaf, a command with
-/// its limit and where its results are placed. `port` and `data` are read
-/// and say nothing to a Worker.
+/// A host document with every key a host document has, and a leaf with
+/// every key a leaf has.
+const EVERY_KEY: &str = r#"{
+    "loom": "runner",
+    "port": 3002,
+    "listen": "0.0.0.0",
+    "posted": { "lease": "queued" },
+    "upstreams": { "http://127.0.0.1:3000": { "lease": "queued" } },
+    "notify": ["http://127.0.0.1:3000", "http://127.0.0.1:3001"],
+    "data": "runner.journal",
+    "poll": "1h",
+    "leaves": {
+        "work": {
+            "command": "scripts/work",
+            "limit": "10m",
+            "results": { "worked": "reported", "work-failed": "failed" }
+        }
+    }
+}"#;
+
+/// **`LOOM-host`.** One host document is read by both hosts. A document
+/// with every key, and the runner's as it is checked in for the native
+/// host, start a Worker host unchanged: the same loom, the same sources
+/// bound to the same entry states, the same downstreams notified, the same
+/// poll, and the same leaf, a command with its limit and where its results
+/// are placed. `port`, `listen` and `data` are read and say nothing to a
+/// Worker.
 #[test]
 fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
-    let native = HostDocument::from_json(RUNNER)?.host()?;
-    let config = Config::document(RUNNER, ENDPOINT)?;
+    for document in [EVERY_KEY, RUNNER] {
+        let native = host::settle(HostDocument::from_json(document)?)?;
+        let config = Config::document(document, ENDPOINT)?;
 
-    assert_eq!(native.loom, "runner");
-    assert_eq!(config.notify, native.notify);
-    assert_eq!(config.poll, native.poll);
-    assert_eq!(config.bindings, native.bindings);
-    let (theirs, ours) = (native.leaves.of("work"), config.leaves.of("work"));
-    let (theirs, ours) = (theirs.ok_or("no leaf")?, ours.ok_or("no leaf")?);
-    assert_eq!(ours.command, theirs.command);
-    assert_eq!(ours.limit, theirs.limit);
-    assert_eq!(ours.results, theirs.results);
-    assert_eq!(config.leaves.bindings(), native.leaves.bindings());
+        assert_eq!(native.loom, "runner", "{document}");
+        assert_eq!(config.bindings, native.bindings, "{document}");
+        assert_eq!(config.notify, native.notify, "{document}");
+        assert_eq!(config.poll, native.poll, "{document}");
+        assert_eq!(config.poll, Poll::Every(Duration::from_secs(3_600)));
+        assert_eq!(
+            config.leaves.effects().collect::<Vec<_>>(),
+            native.leaves.effects().collect::<Vec<_>>()
+        );
+        for effect in native.leaves.effects() {
+            let (theirs, ours) = (native.leaves.of(effect), config.leaves.of(effect));
+            let (theirs, ours) = (theirs.ok_or("no leaf")?, ours.ok_or("no leaf")?);
+            assert_eq!(ours.command, theirs.command, "{effect}");
+            assert_eq!(ours.limit, theirs.limit, "{effect}");
+            assert_eq!(ours.results, theirs.results, "{effect}");
+        }
+        assert_eq!(config.leaves.bindings(), native.leaves.bindings());
+        assert_eq!(
+            config.leaves.bindings(),
+            [
+                Binding::leaf("work", "work-failed", "failed"),
+                Binding::leaf("work", "worked", "reported"),
+            ]
+        );
+        let work = config.leaves.of("work").ok_or("no leaf")?;
+        assert_eq!(work.command.as_deref(), Some("scripts/work"));
+        assert_eq!(work.limit, Duration::from_secs(600));
+
+        let host = Host::start(&config, Sqlite::new()?)?;
+        assert_eq!(host.manifest().name, "runner");
+        assert_eq!(host.manifest().endpoint, ENDPOINT);
+    }
+
+    let native = host::settle(HostDocument::from_json(EVERY_KEY)?)?;
+    assert_eq!(native.port, 3002);
+    assert_eq!(native.listen, "0.0.0.0");
     assert_eq!(
-        config.leaves.bindings(),
+        native.data.as_deref(),
+        Some(std::path::Path::new("runner.journal"))
+    );
+    assert_eq!(
+        native.bindings,
         [
-            Binding::leaf("work", "work-failed", "failed"),
-            Binding::leaf("work", "worked", "reported"),
+            Binding::posted("lease", "queued"),
+            Binding::upstream("http://127.0.0.1:3000", "lease", "queued"),
         ]
     );
-
-    let host = Host::start(&config, Sqlite::new()?)?;
-    assert_eq!(host.manifest().name, "runner");
-    assert_eq!(host.manifest().endpoint, ENDPOINT);
     Ok(())
 }
 
@@ -667,7 +716,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     let error = Config::document(r#"{ "loom": "weaver" }"#, ENDPOINT);
     assert!(error.err().unwrap_or_default().contains("weaver"));
     let error = Config::document(r#"{ "loom": "runner", "poll": "soon" }"#, ENDPOINT);
-    assert!(error.err().unwrap_or_default().starts_with("POLL: "));
+    assert!(error.err().unwrap_or_default().starts_with("HOST: "));
 
     for retired in ["done", "failed"] {
         let wrong = json!({ "loom": "runner", "leaves": { "work": { "command": "c", retired: "reported" } } })
@@ -714,7 +763,7 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
         envelope("w1::lease::work::5", "work", 1_000, &["w1::lease"]),
         json!({ "id": "w1" }),
     );
-    let ours: leaf::Leaf = serde_json::from_value(json!({ "command": "unused" }))?;
+    let ours = Leaf::command("unused");
     let declared = ["worked".to_string(), "work-declined".to_string()];
     let one = ["worked".to_string()];
     let none: [String; 0] = [];
@@ -787,7 +836,7 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
             stdout: stdout.to_string(),
             stderr: stderr.to_string(),
         };
-        let worker = loom_engine::serve::leaf_result(&effect, results, ours.outcome(ended));
+        let worker = loom_engine::serve::leaf_result(&effect, results, leaf::outcome(&ours, ended));
 
         assert_eq!(worker, native, "{stdout} {status} {results:?}");
         let typed = worker.as_ref().map(|result| result.envelope_type.as_str());
@@ -807,7 +856,7 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
 #[test]
 fn looms_effects_result_that_is_not_one_says_why() -> TestResult {
     let effect = envelope("w1::work", "work", 1_000, &["w1"]);
-    let ours: leaf::Leaf = serde_json::from_value(json!({ "command": "unused" }))?;
+    let ours = Leaf::command("unused");
     let declared = ["worked".to_string(), "work-declined".to_string()];
     let reason = |stdout: &str, status: i32| {
         let ended = Ended::Ran {
@@ -815,7 +864,8 @@ fn looms_effects_result_that_is_not_one_says_why() -> TestResult {
             stdout: stdout.to_string(),
             stderr: String::new(),
         };
-        let failed = loom_engine::serve::leaf_result(&effect, &declared, ours.outcome(ended));
+        let failed =
+            loom_engine::serve::leaf_result(&effect, &declared, leaf::outcome(&ours, ended));
         failed
             .and_then(|failed| failed.record["failure_reason"].as_str().map(str::to_string))
             .unwrap_or_default()

@@ -31,7 +31,7 @@ use clap::Parser;
 use loom_engine::construct::{bound_upstreams, register_upstreams};
 use loom_engine::define::write_duration;
 use loom_server::command;
-use loom_server::host::{HostDocument, WrittenLeaf};
+use loom_server::host::{self, HostDocument, WrittenLeaf};
 use loom_server::weave::Poll;
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -174,10 +174,10 @@ async fn run<F: Future>(
 ) -> Result<F::Output, Box<dyn Error + Send + Sync>> {
     let flags = cli.document();
     let document = match &cli.host {
-        Some(file) => flags.over(HostDocument::read(file)?),
+        Some(file) => flags.over(host::read(file)?),
         None => flags,
     };
-    let host = document.host()?;
+    let host = host::settle(document)?;
     println!("loom: {}", host.loom);
 
     for endpoint in register_upstreams(&bound_upstreams(&host.bindings))? {
@@ -505,10 +505,10 @@ mod tests {
     fn listen_flag_stands_over_the_documents_listen() -> Result<(), Failure> {
         let document = HostDocument::from_json(r#"{ "loom": "dev", "listen": "127.0.0.1" }"#)?;
         let flags = Cli::try_parse_from(["loom", "--listen", "0.0.0.0"])?.document();
-        assert_eq!(flags.over(document).host()?.listen, "0.0.0.0");
+        assert_eq!(host::settle(flags.over(document))?.listen, "0.0.0.0");
 
         let untold = Cli::try_parse_from(["loom", "--loom", "dev"])?.document();
-        assert_eq!(untold.host()?.listen, "127.0.0.1");
+        assert_eq!(host::settle(untold)?.listen, "127.0.0.1");
         Ok(())
     }
 

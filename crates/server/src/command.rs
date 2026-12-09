@@ -76,13 +76,10 @@
 //! `.when(arrived("<result>"))`. Nothing the command printed is copied
 //! onto the record that asked.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Stdio;
-use std::time::Duration;
 
 use loom_core::Envelope;
-use loom_engine::construct::{Binding, Run};
 use loom_engine::serve::{
     Exit, LEAF_SENDER, Said, command_not_started, command_out_of_time, command_outcome, leaf_result,
 };
@@ -94,178 +91,16 @@ use tokio::process::Command;
 /// The `producedBy` of what a command gave as its result.
 pub const SENDER: &str = LEAF_SENDER;
 
-/// How long a command may run when its leaf writes no limit: thirty minutes.
+pub use loom_engine::host::{DEFAULT_LIMIT, Leaf, Leaves, Results};
+
+/// The command for `effect` when neither the host document nor a run of it
+/// names one: the file `leaves/<effect>` in `folder`, as a quoted path.
 ///
-/// It is as long as the built-in runner waits for its work before it gives
-/// the lease up, so a host that is told no limit kills no command a
-/// definition is still waiting for.
-pub const DEFAULT_LIMIT: Duration = Duration::from_secs(30 * 60);
-
-/// The entry state of each of a leaf's results that has a way of its own,
-/// by the result's record type.
-pub type Results = BTreeMap<String, String>;
-
-/// A leaf: what a host binds to one effect. Today it is a command, how
-/// long the command may run, and the entry state of each of its results
-/// that has a way of its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Leaf {
-    /// The command line, run with `sh -c`. None when the host document
-    /// names none: the run's `sh`, or the file in the leaves folder, is the
-    /// command then ([`Leaves::completed`]).
-    pub command: Option<String>,
-    /// How long the command may run before it is killed.
-    pub limit: Duration,
-    /// **`LOOM-entry`.** The entry state of each result bound to one, by
-    /// its record type: `<effect>-failed` among them when the failure has a
-    /// way of its own. A result bound to none is the input to the record
-    /// that ran the effect, and is not kept.
-    pub results: Results,
-}
-
-impl Leaf {
-    /// The leaf that runs `command`, for no longer than [`DEFAULT_LIMIT`],
-    /// with no result bound to an entry state.
-    #[must_use]
-    pub fn command(command: impl Into<String>) -> Self {
-        Self {
-            command: Some(command.into()),
-            limit: DEFAULT_LIMIT,
-            results: Results::new(),
-        }
-    }
-
-    /// The leaf that names no command, for no longer than
-    /// [`DEFAULT_LIMIT`], with no result bound: its command is the one the
-    /// definition's run carries, or the file in the leaves folder.
-    #[must_use]
-    pub const fn unnamed() -> Self {
-        Self {
-            command: None,
-            limit: DEFAULT_LIMIT,
-            results: Results::new(),
-        }
-    }
-
-    /// The same leaf, its result of record type `result` placed in `state`.
-    #[must_use]
-    pub fn result(mut self, result: impl Into<String>, state: impl Into<String>) -> Self {
-        self.results.insert(result.into(), state.into());
-        self
-    }
-
-    /// The same leaf, its command run for no longer than `limit`.
-    #[must_use]
-    pub const fn limited(mut self, limit: Duration) -> Self {
-        self.limit = limit;
-        self
-    }
-}
-
-/// Which leaf carries out which effect: what a host is told, and all it
-/// knows about an effect.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Leaves(Vec<(String, Leaf)>);
-
-impl Leaves {
-    /// No leaf: the host carries out no effect.
-    #[must_use]
-    pub const fn none() -> Self {
-        Self(Vec::new())
-    }
-
-    /// The same leaves, and `command` for the effect called `effect`, with
-    /// [`DEFAULT_LIMIT`]. The first leaf given for an effect is the one
-    /// used.
-    #[must_use]
-    pub fn with(self, effect: impl Into<String>, command: impl Into<String>) -> Self {
-        self.bound(effect, Leaf::command(command))
-    }
-
-    /// The same leaves, and `leaf` for the effect called `effect`. The first
-    /// leaf given for an effect is the one used.
-    #[must_use]
-    pub fn bound(mut self, effect: impl Into<String>, leaf: Leaf) -> Self {
-        self.0.push((effect.into(), leaf));
-        self
-    }
-
-    /// The name of each effect a leaf is given for.
-    pub fn effects(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().map(|(effect, _)| effect.as_str())
-    }
-
-    /// **`LOOM-entry`.** Where each leaf's results are placed: a binding for
-    /// each result a leaf binds, with the leaf's effect as the source.
-    #[must_use]
-    pub fn bindings(&self) -> Vec<Binding> {
-        self.0
-            .iter()
-            .flat_map(|(effect, leaf)| {
-                leaf.results
-                    .iter()
-                    .map(move |(result, state)| Binding::leaf(effect, result, state))
-            })
-            .collect()
-    }
-
-    /// The leaf that carries out `effect`, when one was given.
-    #[must_use]
-    pub fn of(&self, effect: &str) -> Option<&Leaf> {
-        self.0
-            .iter()
-            .find(|(name, _)| name == effect)
-            .map(|(_, leaf)| leaf)
-    }
-
-    /// These leaves, with a command for every effect `runs` run and every
-    /// effect a leaf is given for (decision 0017). The command for an
-    /// effect is the first of:
-    ///
-    /// 1. the one its leaf here names, as the host document wrote it;
-    /// 2. the `sh` a run of it carries, as the definition wrote it;
-    /// 3. the file `leaves/<effect>` in `folder`, run by its path.
-    ///
-    /// No rule depends on where the definition came from. A leaf found so
-    /// has [`DEFAULT_LIMIT`] and binds no result, unless the host document
-    /// gave a leaf for the effect that names no command: its limit and
-    /// results stand.
-    ///
-    /// # Errors
-    ///
-    /// The first effect with no command from any of the three, naming the
-    /// effect and the three places looked.
-    pub fn completed(self, runs: &[Run], folder: &Path) -> Result<Self, String> {
-        let mut effects: Vec<String> = self.0.iter().map(|(effect, _)| effect.clone()).collect();
-        for run in runs {
-            if !effects.contains(&run.effect) {
-                effects.push(run.effect.clone());
-            }
-        }
-        effects
-            .into_iter()
-            .map(|effect| {
-                let mut leaf = self.of(&effect).cloned().unwrap_or_else(Leaf::unnamed);
-                if leaf.command.is_none() {
-                    leaf.command = Some(find_command(&effect, runs, folder)?);
-                }
-                Ok((effect, leaf))
-            })
-            .collect()
-    }
-}
-
-/// The command for `effect` when the host document names none: the `sh`
-/// a run of it carries, else the file `leaves/<effect>` in `folder`, as a
-/// quoted path.
-fn find_command(effect: &str, runs: &[Run], folder: &Path) -> Result<String, String> {
-    let carried = runs
-        .iter()
-        .filter(|run| run.effect == effect)
-        .find_map(|run| run.sh.clone());
-    if let Some(sh) = carried {
-        return Ok(sh);
-    }
+/// # Errors
+///
+/// There is no such file: the error names the effect and the three places
+/// looked.
+pub(crate) fn leaf_file(effect: &str, folder: &Path) -> Result<String, String> {
     let file = folder.join("leaves").join(effect);
     if file.is_file() {
         let path = file.to_string_lossy().replace('\'', "'\\''");
@@ -275,12 +110,6 @@ fn find_command(effect: &str, runs: &[Run], folder: &Path) -> Result<String, Str
         "effect {effect:?} has no command: the host document names none for it, no run of it in the definition carries \"sh\", and there is no file {}",
         file.display()
     ))
-}
-
-impl FromIterator<(String, Leaf)> for Leaves {
-    fn from_iter<I: IntoIterator<Item = (String, Leaf)>>(pairs: I) -> Self {
-        Self(pairs.into_iter().collect())
-    }
 }
 
 /// Read one `<effect>=<command>`, as the `--run` flag gives it: the effect's
@@ -397,6 +226,8 @@ async fn run(leaf: &Leaf, effect: &Envelope) -> Result<Said, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use serde_json::json;
 
     use super::*;
@@ -459,7 +290,7 @@ mod tests {
         assert_eq!(leaves.of("ask").map(|leaf| leaf.limit), Some(DEFAULT_LIMIT));
         assert_eq!(leaves.of("tell"), Some(&quick));
         assert_eq!(leaves.of("shout"), None);
-        assert_eq!(leaves.effects().collect::<Vec<_>>(), ["ask", "ask", "tell"]);
+        assert_eq!(leaves.effects().collect::<Vec<_>>(), ["ask", "tell"]);
         assert_eq!(Leaves::default(), Leaves::none());
         assert_eq!(
             Leaves::from_iter([("tell".to_string(), quick.clone())]).of("tell"),
