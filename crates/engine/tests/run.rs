@@ -341,3 +341,39 @@ fn looms_construct_an_arrival_nothing_causes_is_refused() -> TestResult {
     );
     Ok(())
 }
+
+/// **`LOOM-construct`.** An effect run on two ways out declares the same
+/// answers on both: the host reads a command's answer against one list,
+/// and its status picks by position in it. Two lists that differ are
+/// refused, naming the effect and both lists; the same list twice builds.
+#[test]
+fn looms_construct_runs_of_one_effect_that_disagree_are_refused() -> TestResult {
+    #[rustfmt::skip]
+    let twice = |second: [&'static str; 2]| -> Definition {
+        Loom::define("twice")
+            .entry("new")
+            .state("new")
+                .when(input("urgent")).go("checking").run("check", ["green", "red"])
+                .otherwise().go("checking").run("check", second)
+            .state("checking")
+                .when(arrived("green")).go("done")
+                .when(arrived("red")).go("done")
+                .when(failed("check")).go("done")
+            .into()
+    };
+
+    parts(twice(["green", "red"]))?;
+    let errors = faults_both_ways(twice(["red", "green"]))?;
+    let disagree = ConstructionError::RunsDisagree {
+        effect: "check".to_string(),
+        first: vec!["green".to_string(), "red".to_string()],
+        other: vec!["red".to_string(), "green".to_string()],
+    };
+    assert_eq!(errors, std::slice::from_ref(&disagree));
+    assert_eq!(
+        disagree.to_string(),
+        "effect \"check\" is run declaring [\"green\", \"red\"], and run again declaring \
+         [\"red\", \"green\"]; an effect's answers are the same wherever it is run"
+    );
+    Ok(())
+}

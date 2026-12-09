@@ -75,6 +75,7 @@ async fn dev_polling(inbox: &str, config: HostConfig) -> Result<RunningLoom, std
 
 fn envelope(id: &str, record_type: &str, record: Value) -> Envelope {
     Envelope {
+        input: None,
         id: id.to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,

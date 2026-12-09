@@ -138,6 +138,7 @@ mod tests {
     /// A record of `record_type` arriving from the host, as an input.
     fn arriving(record_type: &str) -> Envelope {
         Envelope {
+            input: None,
             id: "wi-1::lease::work::result".to_string(),
             envelope_type: record_type.to_string(),
             schema_version: 1,

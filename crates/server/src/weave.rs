@@ -42,7 +42,7 @@
 //! record type ([`Binding`]), and tells the engine the source of every
 //! arrival. A posted or polled record of a type it was told nothing for is
 //! refused, with the reason; a leaf's answer it was told nothing for is
-//! kept, and goes nowhere ([`loom_engine::KEPT`]). An upstream is polled for the types bound for
+//! the input to the record that ran the effect, and is not kept. An upstream is polled for the types bound for
 //! it and no other. Nothing checks that a sender is who it says it is:
 //! authenticating senders is not done here.
 //!
@@ -302,6 +302,12 @@ where
             return;
         };
         let leaf = leaf.clone();
+        // The answers the run of the effect declares: what the command's
+        // answer is read against.
+        let answers = {
+            let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
+            engine.loom().answers(&produced.envelope_type).to_vec()
+        };
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         if !running.insert(produced.id.clone()) {
             return;
@@ -312,7 +318,7 @@ where
         let mut stopped = self.stopped.clone();
         tokio::spawn(async move {
             let answered = tokio::select! {
-                answer = command::carry_out(&leaf, &produced) => Some(answer),
+                answer = command::carry_out(&leaf, &answers, &produced) => answer,
                 _ = stopped.changed() => None,
             };
             hosted

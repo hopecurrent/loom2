@@ -9,7 +9,7 @@ use std::time::Duration;
 use loom_core::{Envelope, Stateful};
 use loom_engine::construct::{Binding, Loom, LoomParts};
 use loom_engine::define::{Definition, arrived as a, failed};
-use loom_engine::{Answer, Arrival, Engine, Held, KEPT, MemoryStore, Store};
+use loom_engine::{Answer, Arrival, Engine, Held, MemoryStore, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -95,6 +95,7 @@ fn engine() -> Result<Engine<Parcel, MemoryStore<Parcel>>, String> {
 
 fn envelope(id: &str, record_type: &str, produced_at: u64, depends_on: &[&str]) -> Envelope {
     Envelope {
+        input: None,
         id: id.to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,
@@ -719,36 +720,39 @@ fn looms_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> Te
 }
 
 /// A question is asked at once, by the effect `ask`, and is closed when the
-/// answer `ask-done` arrives. The definition also writes a way out of a
-/// state called as [`KEPT`] is, which no record may take.
+/// answer `ask-done` arrives. Unanswered for 50 milliseconds it is asked
+/// again: it goes back to `new` and from there to `asked`, a second stay
+/// with a second run of `ask`. A closed question that hears `ask-done`
+/// again is `closed-twice`, which only a second showing of an answer could
+/// do. An answer bound to an entry state is placed in `noted`.
 #[rustfmt::skip]
 fn desk() -> Definition {
     Loom::define("desk")
         .entry("new")
+        .entry("noted")
         .state("new")
             .go("asked").run("ask", ["ask-done"])
         .state("asked")
             .when(a("ask-done")).go("closed")
             .when(failed("ask")).go("unanswered")
-        .state(KEPT)
-            .go("escaped")
+            .after(Duration::from_millis(50)).go("new")
+        .state("closed")
+            .when(a("ask-done")).go("closed-twice")
+        .state("noted")
         .consumes("question")
-        .consumes("ask-done")
-        .consumes("ask-failed")
 }
 
-/// **`LOOM-entry`** / **`LOOM-input`.** A leaf's answer the host binds to no
-/// entry state is accepted and kept: held under its own identity in
-/// [`KEPT`], and still the input to the record that ran the effect, which
-/// moves. It goes nowhere: it takes no way out, even one the table writes
-/// from a state of that name, and never wakes. A posted record bound to no
-/// state is still refused.
-#[test]
-fn looms_entry_unbound_answer_is_kept_and_moves_the_record_that_asked() -> TestResult {
+/// An engine over parcels, kept in memory.
+type PostEngine = Engine<Parcel, MemoryStore<Parcel>>;
+
+/// The desk, its answers bound as `bindings` say, with the question `q1`
+/// asked twice: the first stay's `ask` envelope, and the second's.
+fn asked_twice(bindings: Vec<Binding>) -> Result<(PostEngine, Envelope, Envelope), Box<dyn Error>> {
     let mut parts: LoomParts<Parcel> = desk().parts().map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://desk.test".to_string();
     parts.effects = vec!["ask".to_string()];
     parts.bindings = vec![Binding::posted("question", "new")];
+    parts.bindings.extend(bindings);
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let mut engine = Engine::new(loom, MemoryStore::new());
 
@@ -756,46 +760,261 @@ fn looms_entry_unbound_answer_is_kept_and_moves_the_record_that_asked() -> TestR
         &[Arrival::handed(envelope("q1", "question", 10, &[]))],
         1_000,
     )?;
-    assert_eq!(types(&asked.produced), ["ask"]);
-    let effect = &asked.produced[0].id;
-    let result = format!("{effect}::result");
-    let answer = envelope(&result, "ask-done", 10, &[effect]);
-
-    let stepped = engine.step(&[Arrival::answered(answer.clone(), "ask")], 2_000)?;
-
-    assert_eq!(stepped.answers, [Answer::Accepted]);
+    let first = asked.produced.first().ok_or("not asked")?.clone();
+    let back = engine.step(&[], 1_060)?;
+    assert!(back.produced.is_empty());
+    let again = engine.step(&[], 1_060)?;
+    let second = again.produced.first().ok_or("not asked again")?.clone();
+    assert_ne!(first.id, second.id);
     assert_eq!(
         stands(engine.store(), "q1"),
-        Some(("closed".to_string(), 2_000))
+        Some(("asked".to_string(), 1_060))
     );
-    assert_eq!(
-        stands(engine.store(), &result),
-        Some((KEPT.to_string(), 2_000))
-    );
-    assert_eq!(engine.store().wake(&result), None);
-    assert_eq!(stepped.wake, None);
+    Ok((engine, first, second))
+}
 
-    // Nothing moves it: not the clock, though the table writes a way out
-    // of a state by its name that is always open.
-    let later = engine.step(&[], 900_000)?;
-    assert!(later.produced.is_empty(), "{later:?}");
-    assert_eq!(
-        stands(engine.store(), &result),
-        Some((KEPT.to_string(), 2_000))
-    );
-    // The same answer again is the same record.
-    let again = engine.step(&[Arrival::answered(answer, "ask")], 900_001)?;
-    assert_eq!(again.answers, [Answer::Accepted]);
-    assert!(again.produced.is_empty());
+/// The answer `ask-done` to `effect`, as a host makes it: under the effect
+/// envelope's ID and with its `producedAt`.
+fn done(effect: &Envelope) -> Arrival {
+    let result = format!("{}::result", effect.id);
+    let answer = envelope(&result, "ask-done", effect.produced_at, &[&effect.id]);
+    Arrival::answered(answer, "ask")
+}
 
-    // A posted record of a type bound to nothing is refused, as before.
+/// **`LOOM-entry`** / **`LOOM-input`.** A leaf's answer the host binds to no
+/// entry state is accepted and is not held: it is the input to the record
+/// that ran the effect, which moves, and nothing is stored for it, so
+/// nothing serves it and it never wakes. It is the input once and only in
+/// its own stay: the answer to the first run of `ask`, turning up after the
+/// question was asked again, moves nothing; the answer to the second moves
+/// it; the same answer again moves it no further. A posted record of a
+/// type bound to nothing is still refused.
+#[test]
+fn looms_entry_unbound_answer_is_the_input_and_is_not_held() -> TestResult {
+    let (mut engine, first, second) = asked_twice(Vec::new())?;
+    let held = engine.store().len();
+
+    let stale = engine.step(&[done(&first)], 1_100)?;
+    assert_eq!(stale.answers, [Answer::Accepted]);
+    assert!(stale.produced.is_empty());
+    assert_eq!(
+        stands(engine.store(), "q1"),
+        Some(("asked".to_string(), 1_060))
+    );
+
+    let answered = engine.step(&[done(&second)], 1_200)?;
+    assert_eq!(answered.answers, [Answer::Accepted]);
+    assert_eq!(
+        stands(engine.store(), "q1"),
+        Some(("closed".to_string(), 1_200))
+    );
+    assert_eq!(answered.wake, None);
+
+    let repeat = engine.step(&[done(&second)], 1_300)?;
+    assert_eq!(repeat.answers, [Answer::Accepted]);
+    assert_eq!(
+        stands(engine.store(), "q1"),
+        Some(("closed".to_string(), 1_200))
+    );
+    assert_eq!(engine.store().len(), held);
+    for effect in [&first, &second] {
+        let result = format!("{}::result", effect.id);
+        assert!(!engine.store().holds(&result)?, "{result}");
+    }
+
     let unbound = engine.step(
         &[Arrival::handed(envelope("d1", "ask-done", 10, &[]))],
-        900_002,
+        1_400,
     )?;
     assert!(
         matches!(&unbound.answers[0], Answer::Refused { .. }),
         "{unbound:?}"
     );
+    Ok(())
+}
+
+/// **`LOOM-entry`** / **`LOOM-input`.** A leaf's answer bound to an entry
+/// state is held there, as a record of its own, whether or not it is the
+/// input: the same rule of its own stay holds for it. The answer to the
+/// first run, late, is held and moves nothing; the answer to the second is
+/// held and moves the question; the same answer again is the same record,
+/// and nothing happens.
+#[test]
+fn looms_entry_bound_answer_is_held_and_is_the_input_in_its_own_stay() -> TestResult {
+    let bound = vec![Binding::leaf("ask", "ask-done", "noted")];
+    let (mut engine, first, second) = asked_twice(bound)?;
+
+    engine.step(&[done(&first)], 1_100)?;
+    let late = format!("{}::result", first.id);
+    assert_eq!(
+        stands(engine.store(), &late),
+        Some(("noted".to_string(), 1_100))
+    );
+    assert_eq!(
+        stands(engine.store(), "q1"),
+        Some(("asked".to_string(), 1_060))
+    );
+
+    engine.step(&[done(&second)], 1_200)?;
+    let result = format!("{}::result", second.id);
+    assert_eq!(
+        stands(engine.store(), &result),
+        Some(("noted".to_string(), 1_200))
+    );
+    assert_eq!(
+        stands(engine.store(), "q1"),
+        Some(("closed".to_string(), 1_200))
+    );
+
+    let again = engine.step(&[done(&second)], 1_300)?;
+    assert_eq!(again.answers, [Answer::Accepted]);
+    assert!(again.produced.is_empty());
+    assert_eq!(
+        stands(engine.store(), "q1"),
+        Some(("closed".to_string(), 1_200))
+    );
+    Ok(())
+}
+
+/// A question is asked by `ask`, whose one answer is `ask-done`. An
+/// answered question is told by `tell`, whose one answer is `told`, and is
+/// closed by it. The definition consumes questions only: what the two
+/// commands answer is received because each run declares it.
+#[rustfmt::skip]
+fn telling_desk() -> Definition {
+    Loom::define("desk")
+        .entry("new")
+        .state("new")
+            .go("asked").run("ask", ["ask-done"])
+        .state("asked")
+            .when(a("ask-done")).go("telling").run("tell", ["told"])
+            .when(failed("ask")).go("unanswered")
+        .state("telling")
+            .when(a("told")).go("closed")
+            .when(failed("tell")).go("closed")
+        .consumes("question")
+}
+
+/// A desk's engine, its records JSON.
+type Desk = Engine<Value, MemoryStore<Value>>;
+
+/// An engine for [`telling_desk`], with a posted question placed in `new`,
+/// and the `ask` effect envelope its question `q1` produced at `1_000`.
+fn telling() -> Result<(Desk, Envelope), Box<dyn Error>> {
+    let mut parts: LoomParts<Value> = telling_desk()
+        .parts()
+        .map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://desk.test".to_string();
+    parts.effects = vec!["ask".to_string(), "tell".to_string()];
+    parts.bindings = vec![Binding::posted("question", "new")];
+    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let mut engine = Engine::new(loom, MemoryStore::new());
+    let mut question = envelope("q1", "question", 10, &[]);
+    question.record = json!({ "text": "is it open?", "asked_by": "ana" });
+    let asked = engine.step(&[Arrival::handed(question)], 1_000)?;
+    let effect = asked.produced.first().ok_or("nothing produced")?.clone();
+    Ok((engine, effect))
+}
+
+/// The answer of type `record_type` to `effect`, carrying `record`, as a
+/// host makes it: with the effect envelope's `producedAt`.
+fn answering(effect: &Envelope, record_type: &str, record: Value) -> Envelope {
+    let mut answer = envelope(
+        &format!("{}::result", effect.id),
+        record_type,
+        effect.produced_at,
+        &[&effect.id],
+    );
+    answer.record = record;
+    answer
+}
+
+/// **`LOOM-entry`.** A declared answer is something the loom receives: a
+/// leaf's answer the run of its effect declares, and its failure, are
+/// accepted though the definition does not consume them. The manifest's
+/// `consumes` still says what other looms may send: the same type posted
+/// is refused. A leaf's answer its effect's run does not declare is
+/// refused, and so is an answer another effect's run declares.
+#[test]
+fn looms_entry_declared_answer_is_received_without_being_consumed() -> TestResult {
+    let (mut engine, effect) = telling()?;
+    assert_eq!(engine.loom().manifest().consumes, ["question"]);
+    assert_eq!(engine.loom().answers("ask"), ["ask-done"]);
+    assert!(engine.loom().answers("shout").is_empty());
+
+    let refused = engine.step(
+        &[
+            Arrival::answered(answering(&effect, "ask-shrugged", json!({})), "ask"),
+            Arrival::answered(answering(&effect, "told", json!({})), "ask"),
+            Arrival::handed(answering(&effect, "ask-done", json!({}))),
+            Arrival::answered(answering(&effect, "ask-done", json!({})), "shout"),
+        ],
+        1_500,
+    )?;
+    for answer in &refused.answers {
+        assert!(matches!(answer, Answer::Refused { .. }), "{answer:?}");
+    }
+
+    let done = answering(&effect, "ask-done", json!({ "verdict": "open" }));
+    let accepted = engine.step(&[Arrival::answered(done, "ask")], 2_000)?;
+    assert_eq!(accepted.answers, [Answer::Accepted]);
+    assert_eq!(types(&accepted.produced), ["tell"]);
+
+    let (mut engine, effect) = telling()?;
+    let failed = answering(&effect, "ask-failed", json!({ "failure_reason": "no" }));
+    let accepted = engine.step(&[Arrival::answered(failed, "ask")], 2_000)?;
+    assert_eq!(accepted.answers, [Answer::Accepted]);
+    let question = engine.store().get("q1").ok_or("no question")?;
+    assert_eq!(question.record()["state"], "unanswered");
+    Ok(())
+}
+
+/// The question's data as JSON text, without its state.
+fn question_data(engine: &Desk) -> Result<String, Box<dyn Error>> {
+    let mut record = engine
+        .store()
+        .get("q1")
+        .ok_or("no question")?
+        .record()
+        .clone();
+    if let Some(fields) = record.as_object_mut() {
+        fields.remove("state");
+    }
+    Ok(serde_json::to_string(&record)?)
+}
+
+/// **`LOOM-input`** / **`LOOM-effects`.** An effect run on a way out that an
+/// input opened carries that input: the envelope given to the command has
+/// the record as it stands and, as `input`, the fields of the answer that
+/// arrived. An effect run with no input carries none, and its JSON has no
+/// `input` key. Nothing of the input is kept on the record that ran the
+/// effect: its data is byte for byte what it was (decision 0014).
+#[test]
+fn looms_input_effect_is_given_the_answer_that_opened_its_way_out() -> TestResult {
+    let (mut engine, effect) = telling()?;
+    assert_eq!(effect.input, None);
+    let written = serde_json::to_value(&effect)?;
+    assert_eq!(written.get("input"), None);
+    let before = question_data(&engine)?;
+
+    let done = answering(
+        &effect,
+        "ask-done",
+        json!({ "verdict": "open", "by": "desk" }),
+    );
+    let stepped = engine.step(&[Arrival::answered(done, "ask")], 2_000)?;
+
+    let tell = stepped.produced.first().ok_or("nothing produced")?;
+    assert_eq!(tell.envelope_type, "tell");
+    assert_eq!(tell.input, Some(json!({ "verdict": "open", "by": "desk" })));
+    assert_eq!(tell.record["text"], "is it open?");
+    assert_eq!(tell.record["state"], "telling");
+    let written = serde_json::to_value(tell)?;
+    assert_eq!(written["input"]["verdict"], "open");
+    assert_eq!(written["record"]["asked_by"], "ana");
+    assert_eq!(question_data(&engine)?, before);
+    let question = engine.store().get("q1").ok_or("no question")?;
+    assert_eq!(question.record().get("input"), None);
+    assert_eq!(question.envelope.input, None);
     Ok(())
 }

@@ -61,9 +61,8 @@
 //! entry state, by the answer's record type, where the answer has a way of
 //! its own to go; `<effect>-failed`, the answer the host makes when the
 //! command broke, is bound the same way. An answer it binds to nothing,
-//! the failure included, is still accepted and held, in
-//! [`loom_engine::KEPT`], and goes nowhere: it is the input to the record
-//! that asked and nothing else (decision 0016). A leaf that says `done` or
+//! the failure included, is still accepted: it is the input to the
+//! record that asked, and it is not kept. A leaf that says `done` or
 //! `failed`, as leaves once did, is refused: those keys are gone, and the
 //! error lists `answers` among the keys a leaf has.
 //!

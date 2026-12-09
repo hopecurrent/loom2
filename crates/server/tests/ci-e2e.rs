@@ -64,6 +64,7 @@ fn candidate(id: &str, merge_ok: bool, type_ok: bool, lint_ok: bool) -> Candidat
 /// An envelope of `record_type` whose ID is `id` and whose record is `record`.
 fn envelope<R>(id: &str, record_type: &str, record: R) -> Envelope<R> {
     Envelope {
+        input: None,
         id: id.to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,

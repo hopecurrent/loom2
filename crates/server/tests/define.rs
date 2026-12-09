@@ -169,6 +169,7 @@ fn times() -> [Times; 4] {
 /// rejection.
 fn inputs() -> Vec<Option<Envelope>> {
     let arriving = |record_type: &str, record: Value| Envelope {
+        input: None,
         id: format!("{record_type}-1"),
         envelope_type: record_type.to_string(),
         schema_version: 1,

@@ -29,6 +29,7 @@ fn work_item_envelope(id: &str, state: &str) -> Result<Envelope, serde_json::Err
     item.state = state.to_string();
 
     Ok(Envelope {
+        input: None,
         id: id.to_string(),
         envelope_type: "work-item".to_string(),
         schema_version: 1,

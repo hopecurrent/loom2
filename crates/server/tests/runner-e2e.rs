@@ -194,6 +194,7 @@ async fn start_with(
 /// may change files.
 fn work_item(id: &str, repository: &Path, base: &str) -> Envelope {
     Envelope {
+        input: None,
         id: id.to_string(),
         envelope_type: "work-item".to_string(),
         schema_version: 1,

@@ -11,7 +11,7 @@
 
 use std::fmt;
 
-use loom_core::{LoomManifest, Transition};
+use loom_core::{LoomManifest, Transition, failure_type};
 use serde::{Deserialize, Serialize};
 
 use crate::failure::FailureKind;
@@ -355,6 +355,34 @@ impl<R, P> Loom<R, P> {
         &self.runs
     }
 
+    /// The answers the run of `effect` declares, in the order written: the
+    /// ones its command may give, and the order its exit status picks them
+    /// in. Empty when the run declares none, or no way out runs `effect`.
+    /// Every way out that runs an effect declares the same answers
+    /// ([`ConstructionError::RunsDisagree`]).
+    #[must_use]
+    pub fn answers(&self, effect: &str) -> &[String] {
+        self.runs
+            .iter()
+            .find(|run| run.effect == effect)
+            .map_or(&[], |run| run.answers.as_slice())
+    }
+
+    /// **`LOOM-entry`.** Whether a record of `record_type` answered by the
+    /// leaf of `effect` is one the loom receives: an answer the run of
+    /// `effect` declares, or the host's record that its command broke. A
+    /// declared answer need not be consumed: the manifest's `consumes` says
+    /// what other looms may send.
+    #[must_use]
+    pub fn answered_by(&self, effect: &str, record_type: &str) -> bool {
+        self.runs.iter().any(|run| run.effect == effect)
+            && (self
+                .answers(effect)
+                .iter()
+                .any(|answer| answer == record_type)
+                || record_type == failure_type(effect))
+    }
+
     /// What a step reads of this loom.
     #[must_use]
     pub fn defined(&self) -> Defined<'_, R, P> {
@@ -632,6 +660,18 @@ pub enum ConstructionError {
         /// The record type waited for.
         record_type: String,
     },
+    /// Two ways out run the same effect and declare different answers. The
+    /// host reads a command's answer against one list, and its exit status
+    /// picks by position in it, so an effect's answers are said the same
+    /// wherever it is run.
+    RunsDisagree {
+        /// The effect run.
+        effect: String,
+        /// The answers the first way out that runs it declares.
+        first: Vec<String>,
+        /// The answers a later way out declares.
+        other: Vec<String>,
+    },
     /// A way out of `state` waits for `failed` of an effect no way out
     /// runs, so it can never fail.
     NoWayOutRunsEffect {
@@ -710,6 +750,14 @@ impl fmt::Display for ConstructionError {
             Self::NothingCausesArrival { state, record_type } => write!(
                 f,
                 "state {state:?}: a way out waits for {record_type:?} to arrive, and nothing can cause one; declare {record_type:?} as an answer of a run, or say the definition consumes it"
+            ),
+            Self::RunsDisagree {
+                effect,
+                first,
+                other,
+            } => write!(
+                f,
+                "effect {effect:?} is run declaring {first:?}, and run again declaring {other:?}; an effect's answers are the same wherever it is run"
             ),
             Self::NoWayOutRunsEffect { state, effect } => write!(
                 f,

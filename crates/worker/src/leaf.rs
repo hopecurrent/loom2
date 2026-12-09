@@ -36,19 +36,22 @@
 //! What the host makes of an [`Ended`] is [`Leaf::outcome`], which is the
 //! native leaf's reading of a command, shared with it
 //! ([`loom_engine::serve::command_outcome`]). The arrival is built as the
-//! native leaf builds it ([`loom_engine::serve::leaf_answer`]): its type is
-//! the answer the command named with a top-level `"answer"`, or
-//! `<effect>-done` when it named none, and `<effect>-failed`, which only the
-//! host makes, when the command broke or named its answer as only the host
-//! may. Its ID is `<effect envelope id>::result`, so however many times a
+//! native leaf builds it ([`loom_engine::serve::leaf_answer`]), against the
+//! answers the run of the effect declares: its type is the answer the
+//! command named with a top-level `"answer"`, the first declared when it
+//! printed an object naming none, or the one its exit status picks when it
+//! printed nothing; and `<effect>-failed`, which only the host makes, when
+//! the command broke, gave an answer its run does not declare, or exited
+//! with a status that picks none. The status is passed through the
+//! container unchanged. Its ID is `<effect envelope id>::result`, so however many times a
 //! container object says how a command ended, and whatever it says the
 //! second time, the first answer is the one kept (`LOOM-arrival`).
 //!
 //! **`LOOM-entry`.** A leaf is a source like any other: its `answers` bind
 //! an answer that has a way of its own to an entry state of the definition
 //! ([`Leaves::bindings`]). An answer bound to nothing, the failure
-//! included, is still accepted and held in [`loom_engine::KEPT`], and goes
-//! nowhere, as on the native host.
+//! included, is still accepted: it is the input to the record that ran the
+//! effect, and is not kept, as on the native host.
 //!
 //! A host that is dropped between a step and telling the container object
 //! has lost that start, as a native host that stops has lost its command:
@@ -61,9 +64,9 @@ use std::time::Duration;
 use loom_core::Envelope;
 use loom_engine::construct::Binding;
 use loom_engine::define::read_duration;
-use loom_engine::serve::{command_not_started, command_out_of_time, command_outcome};
+use loom_engine::serve::{Exit, Said, command_not_started, command_out_of_time, command_outcome};
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// Where a container object says how its command ended: a path of the
 /// host's own Durable Object. The Worker's fetch handler answers it 404
@@ -103,7 +106,7 @@ pub struct Leaf {
     #[serde(default = "default_limit", deserialize_with = "span")]
     pub limit: Duration,
     /// The entry state of each answer bound to one, by its record type. An
-    /// answer bound to none is kept and goes nowhere.
+    /// answer bound to none is the input, and is not kept.
     #[serde(default)]
     pub answers: BTreeMap<String, String>,
 }
@@ -115,16 +118,13 @@ impl Leaf {
     /// # Errors
     ///
     /// The reason the effect was not carried out.
-    pub fn outcome(&self, ended: Ended) -> Result<Value, String> {
+    pub fn outcome(&self, ended: Ended) -> Result<Said, String> {
         match ended {
             Ended::Ran {
                 status,
                 stdout,
                 stderr,
-            } => {
-                let ended = (status != 0).then(|| format!("exit status: {status}"));
-                command_outcome(ended.as_deref(), stdout.as_bytes(), stderr.as_bytes())
-            }
+            } => command_outcome(Exit::Status(status), stdout.as_bytes(), stderr.as_bytes()),
             Ended::Limit => Err(command_out_of_time(self.limit)),
             Ended::Lost(Some(status)) => Err(format!(
                 "the command could not be waited for: its container ended with status {status} and said nothing of it"

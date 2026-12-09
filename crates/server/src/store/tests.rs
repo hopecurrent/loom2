@@ -47,6 +47,7 @@ fn looms_store_submit_that_cannot_write_is_an_error_and_stores_nothing()
     let answer = store.submit(
         &allow_all(),
         Envelope {
+            input: None,
             id: "wi-1".to_string(),
             envelope_type: "work-item".to_string(),
             schema_version: 1,

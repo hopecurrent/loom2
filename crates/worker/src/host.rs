@@ -468,7 +468,12 @@ impl<Q: Sql> Host<Q> {
             .leaves
             .of(&name)
             .ok_or_else(|| (422, format!("no leaf carries out the effect {name:?}")))?;
-        let answer = serve::leaf_answer(&effect, leaf.outcome(ended));
+        let answers = self.engine.loom().answers(&name);
+        let Some(answer) = serve::leaf_answer(&effect, answers, leaf.outcome(ended)) else {
+            // The effect is not waited for, and its command did not break:
+            // nothing arrives.
+            return Ok(());
+        };
         let mut stepped = self
             .engine
             .step(&[Arrival::answered(answer, name)], now)

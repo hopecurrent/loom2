@@ -244,6 +244,7 @@ fn looms_input_way_out_hands_the_guard_the_input() {
     let table = vec![row("waiting", "answer", Some(heard), Some("answered"))];
     let waiting = lease("waiting", 0);
     let arriving = |record_type: &str| Envelope {
+        input: None,
         id: "reply-1".to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,
