@@ -47,7 +47,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 ///
 /// Both addresses are bound before either loom starts, so each can be told
 /// the other's. The dev loom starts first, pointed at a ci loom that does
-/// not answer yet.
+/// not reply yet.
 async fn start_pair(ci_polls_dev: bool) -> Result<(RunningLoom, RunningLoom), Failure> {
     let dev_listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let ci_listener = TcpListener::bind(("127.0.0.1", 0)).await?;
@@ -229,7 +229,7 @@ async fn wait_for_state(
 /// cycle, with both looms each other's upstream and no state written by the
 /// test. A work item posted to the dev loom is claimed. A `work-result` from
 /// the runner, naming its lease, is held in `returned` as a record of its
-/// own and answers the work item; with its red test green it is the
+/// own and replies to the work item; with its red test green it is the
 /// candidate. The ci loom polls the candidate and admits it; the dev loom
 /// polls the admission, holds it in `admitted`, and the work item it names
 /// is `done`.
@@ -258,7 +258,7 @@ async fn looms_weave_cycle_work_item_reaches_done_through_both_looms() -> TestRe
     assert!(lease.id.starts_with("wi-happy::lease::"), "{}", lease.id);
     post(&client, dev.base_url(), &work_result("wi-happy", &lease)).await?;
     let seen = wait_for_state(&client, dev.base_url(), "done").await?;
-    assert_eq!(seen.first().map(String::as_str), Some("answered"));
+    assert_eq!(seen.first().map(String::as_str), Some("checking"));
 
     // One work item, and its data is what it was when it was leased:
     // nothing the runner sent was copied onto it.
@@ -349,7 +349,7 @@ async fn looms_weave_cycle_rejected_work_item_goes_back_to_the_queue() -> TestRe
     assert_eq!(candidates.len(), 1);
     assert_eq!(
         the_work_item(&client, dev.base_url()).await?.state,
-        "answered"
+        "checking"
     );
     let first_lease = poll(&client, dev.base_url(), "lease").await?;
     assert_eq!(first_lease.len(), 1, "{first_lease:?}");

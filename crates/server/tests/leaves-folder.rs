@@ -22,10 +22,10 @@ use serde_json::{Value, json};
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
 
-/// A question is checked by `check`, whose answers are `green` and `red`.
+/// A question is checked by `check`, whose results are `green` and `red`.
 /// `sh` is what the run carries, when it carries a command.
 fn checker(sh: Option<&str>) -> Value {
-    let mut run = json!({ "effect": "check", "answers": ["green", "red"] });
+    let mut run = json!({ "effect": "check", "results": ["green", "red"] });
     if let Some(sh) = sh {
         run["sh"] = json!(sh);
     }
@@ -204,7 +204,7 @@ async fn asked(url: &str) -> Result<String, Failure> {
 /// **`LOOM-host`** / **`LOOM-effects`.** A definition alone starts a loom,
 /// with no host document: what is posted enters its one entry state, and
 /// the command for its effect is the file beside it, whose exit status
-/// picks the answer. Status 1 is the second answer, `red`. With the
+/// picks the result. Status 1 is the second result, `red`. With the
 /// command in the definition instead, no folder is needed: status 0 is
 /// `green`.
 #[tokio::test]

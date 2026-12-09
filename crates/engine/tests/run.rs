@@ -1,8 +1,8 @@
-//! A run declares its answers (decision 0016).
+//! A run declares its results (decision 0016).
 //!
 //! **`LOOM-construct`.** A way out that runs an effect names the effect and
-//! the answers its command may give. The definition keeps each run with its
-//! answers, the table each effect in the order written, and the JSON
+//! the results its command may give. The definition keeps each run with its
+//! results, the table each effect in the order written, and the JSON
 //! document says the same as the builder.
 
 use std::error::Error;
@@ -41,18 +41,18 @@ fn parts(definition: Definition) -> Result<LoomParts<Value>, String> {
         .map_err(|errors: Vec<ConstructionError>| format!("{errors:?}"))
 }
 
-fn run(effect: &str, answers: &[&str]) -> Run {
+fn run(effect: &str, results: &[&str]) -> Run {
     Run {
         effect: effect.to_string(),
-        answers: answers.iter().map(|answer| (*answer).to_string()).collect(),
+        results: results.iter().map(|result| (*result).to_string()).collect(),
         sh: None,
     }
 }
 
-/// **`LOOM-construct`.** Each run is kept with the answers it declares, in
+/// **`LOOM-construct`.** Each run is kept with the results it declares, in
 /// the order the ways out are written, and the table's row runs its effect.
 #[test]
-fn looms_construct_a_run_keeps_its_answers() -> TestResult {
+fn looms_construct_a_run_keeps_its_results() -> TestResult {
     let parts = parts(landing())?;
 
     assert_eq!(
@@ -79,7 +79,7 @@ fn looms_construct_a_run_keeps_its_answers() -> TestResult {
 }
 
 /// **`LOOM-construct`.** A way out may run more than one effect, each in
-/// the order written; one with no answers is not waited for and reads as
+/// the order written; one with no results is not waited for and reads as
 /// an empty list.
 #[test]
 fn looms_construct_a_way_out_runs_each_effect_in_order() -> TestResult {
@@ -103,8 +103,8 @@ fn looms_construct_a_way_out_runs_each_effect_in_order() -> TestResult {
         json!([{
             "go": "told",
             "run": [
-                { "effect": "stamp", "answers": [] },
-                { "effect": "tell", "answers": [] }
+                { "effect": "stamp", "results": [] },
+                { "effect": "tell", "results": [] }
             ]
         }])
     );
@@ -112,7 +112,7 @@ fn looms_construct_a_way_out_runs_each_effect_in_order() -> TestResult {
 }
 
 /// **`LOOM-construct`.** The decision's example written as JSON is the one
-/// the builder writes: a run is its effect and its answers, `failed` and
+/// the builder writes: a run is its effect and its results, `failed` and
 /// `and` are written in their own words, and reading it back gives the
 /// same definition.
 #[test]
@@ -122,14 +122,14 @@ fn looms_construct_a_run_is_written_in_json() -> TestResult {
 
     assert_eq!(
         written["states"]["queued"],
-        json!([{ "go": "checking", "run": [{ "effect": "check", "answers": ["checked"] }] }])
+        json!([{ "go": "checking", "run": [{ "effect": "check", "results": ["checked"] }] }])
     );
     assert_eq!(
         written["states"]["checking"][0],
         json!({
             "when": { "all": [{ "arrived": "checked" }, { "input": "green" }] },
             "go": "landing",
-            "run": [{ "effect": "land", "answers": ["landed", "refused"] }]
+            "run": [{ "effect": "land", "results": ["landed", "refused"] }]
         })
     );
     assert_eq!(
@@ -174,7 +174,7 @@ fn looms_construct_the_decisions_example_builds() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** An effect with no answers is not waited for: the
+/// **`LOOM-construct`.** An effect with no results is not waited for: the
 /// state it leads to need not listen for anything, nor handle its failure.
 #[test]
 fn looms_construct_an_effect_not_waited_for_builds() -> TestResult {
@@ -192,11 +192,11 @@ fn looms_construct_an_effect_not_waited_for_builds() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A run whose answer the state it leads to does not
-/// wait for is refused, once for each answer missing, naming the state, the
-/// effect and the answer. Built or read from JSON, the faults are the same.
+/// **`LOOM-construct`.** A run whose result the state it leads to does not
+/// wait for is refused, once for each result missing, naming the state, the
+/// effect and the result. Built or read from JSON, the faults are the same.
 #[test]
-fn looms_construct_an_answer_not_waited_for_is_refused() -> TestResult {
+fn looms_construct_an_result_not_waited_for_is_refused() -> TestResult {
     #[rustfmt::skip]
     let deaf: Definition = Loom::define("landing")
         .entry("queued")
@@ -208,22 +208,22 @@ fn looms_construct_an_answer_not_waited_for_is_refused() -> TestResult {
         .into();
 
     let errors = faults_both_ways(deaf)?;
-    let missing = |answer: &str| ConstructionError::AnswerNotWaitedFor {
+    let missing = |result: &str| ConstructionError::ResultNotWaitedFor {
         state: "landing".to_string(),
         effect: "land".to_string(),
-        answer: answer.to_string(),
+        result: result.to_string(),
     };
     assert_eq!(errors, [missing("landed"), missing("refused")]);
     assert_eq!(
         missing("landed").to_string(),
-        "state \"landing\": a way out into it runs \"land\", which may answer \"landed\", \
+        "state \"landing\": a way out into it runs \"land\", which may result \"landed\", \
          and no way out of \"landing\" waits for it; add `when(arrived(\"landed\"))` there, \
-         or take \"landed\" off the answers of \"land\""
+         or take \"landed\" off the results of \"land\""
     );
     Ok(())
 }
 
-/// A definition whose state `b` is led to by a run of `ask` answering
+/// A definition whose state `b` is led to by a run of `ask` whose result is
 /// `told`, and leaves `b` when `condition` holds or `ask` failed.
 fn waiting(condition: Expr) -> Definition {
     #[rustfmt::skip]
@@ -238,17 +238,17 @@ fn waiting(condition: Expr) -> Definition {
     definition
 }
 
-/// **`LOOM-construct`.** An answer is waited for wherever `arrived` stands
+/// **`LOOM-construct`.** A result is waited for wherever `arrived` stands
 /// in a `when`, inside `all` or `any` too; not under a `not`, and not in
 /// an `unless`, which are open when it has not arrived.
 #[test]
-fn looms_construct_an_answer_is_waited_for_inside_all_or_any() -> TestResult {
+fn looms_construct_an_result_is_waited_for_inside_all_or_any() -> TestResult {
     parts(waiting(arrived("told").and(input("ok"))))?;
     parts(waiting(Expr::Any(vec![input("ok"), arrived("told")])))?;
-    let not_waited = [ConstructionError::AnswerNotWaitedFor {
+    let not_waited = [ConstructionError::ResultNotWaitedFor {
         state: "b".to_string(),
         effect: "ask".to_string(),
-        answer: "told".to_string(),
+        result: "told".to_string(),
     }];
     assert_eq!(
         faults_both_ways(waiting(Expr::negate(arrived("told"))))?,
@@ -300,7 +300,7 @@ fn looms_construct_a_failure_not_handled_is_refused() -> TestResult {
 }
 
 /// **`LOOM-construct`.** A condition that waits for an arrival nothing can
-/// cause is refused: a record type no run declares as an answer and the
+/// cause is refused: a record type no run declares as a result and the
 /// definition does not consume, under a `not` or in an `unless` too, and
 /// the failure of an effect no way out runs. A consumed type may be waited
 /// for.
@@ -333,7 +333,7 @@ fn looms_construct_an_arrival_nothing_causes_is_refused() -> TestResult {
     assert_eq!(
         nothing("letter").to_string(),
         "state \"waiting\": a way out waits for \"letter\" to arrive, and nothing can cause \
-         one; declare \"letter\" as an answer of a run, or say the definition consumes it"
+         one; declare \"letter\" as a result of a run, or say the definition consumes it"
     );
     assert_eq!(
         never_run.to_string(),
@@ -344,7 +344,7 @@ fn looms_construct_an_arrival_nothing_causes_is_refused() -> TestResult {
 }
 
 /// **`LOOM-construct`.** An effect run on two ways out declares the same
-/// answers on both: the host reads a command's answer against one list,
+/// results on both: the host reads a command's result against one list,
 /// and its status picks by position in it. Two lists that differ are
 /// refused, naming the effect and both lists; the same list twice builds.
 #[test]
@@ -374,14 +374,14 @@ fn looms_construct_runs_of_one_effect_that_disagree_are_refused() -> TestResult 
     assert_eq!(
         disagree.to_string(),
         "effect \"check\" is run declaring [\"green\", \"red\"], and run again declaring \
-         [\"red\", \"green\"]; an effect's answers are the same wherever it is run"
+         [\"red\", \"green\"]; an effect's results are the same wherever it is run"
     );
     Ok(())
 }
 
 /// **`LOOM-construct`.** A run may carry its command (decision 0017):
 /// `.run("check", ["green", "red"]).sh("./check")` is written
-/// `{ "effect": "check", "answers": ["green", "red"], "sh": "./check" }`,
+/// `{ "effect": "check", "results": ["green", "red"], "sh": "./check" }`,
 /// and read back the same. A run that carries none writes no `sh`, and an
 /// `sh` written on a way out that runs nothing says nothing.
 #[test]
@@ -402,7 +402,7 @@ fn looms_construct_a_run_carries_its_command() -> TestResult {
         written["states"]["asked"],
         json!([{
             "go": "checking",
-            "run": [{ "effect": "check", "answers": ["green", "red"], "sh": "./check" }]
+            "run": [{ "effect": "check", "results": ["green", "red"], "sh": "./check" }]
         }])
     );
     let read = Definition::from_json(&built.to_json())?;

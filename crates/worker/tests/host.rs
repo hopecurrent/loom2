@@ -139,7 +139,7 @@ fn looms_http_manifest_names_the_loom_and_where_it_is() -> TestResult {
 }
 
 /// **`LOOM-http-submit`.** A post is a call to `step`: the record is
-/// placed and takes its first way out before the answer is sent.
+/// placed and takes its first way out before the result is sent.
 #[test]
 fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
     let (mut host, _) = host("dev")?;
@@ -161,12 +161,12 @@ fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-http-submit`.** What is wrong with a post is answered as the
-/// native host answers it: 400 for a shape, 422 for the gate.
+/// **`LOOM-http-submit`.** What is wrong with a post is replied to as the
+/// native host replies to it: 400 for a shape, 422 for the gate.
 #[test]
 fn looms_http_submit_shape_and_gate_errors() -> TestResult {
     let (mut host, _) = host("dev")?;
-    let mut answers = Vec::new();
+    let mut results = Vec::new();
     let mut unnamed = work_item("");
     let mut untyped = work_item("w");
     untyped.envelope_type = String::new();
@@ -179,15 +179,15 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
     for envelope in [unnamed, untyped, undated, not_an_object, not_consumed] {
         let (response, alarm) = host.fetch(&post(&envelope)?, 2_000);
         assert_eq!(alarm, None);
-        answers.push((response.status, body(&response)?["error"].clone()));
+        results.push((response.status, body(&response)?["error"].clone()));
     }
 
-    assert_eq!(answers[0], (400, json!("invalid id")));
-    assert_eq!(answers[1], (400, json!("invalid type")));
-    assert_eq!(answers[2], (400, json!("invalid producedAt")));
-    assert_eq!(answers[3], (400, json!("invalid record")));
+    assert_eq!(results[0], (400, json!("invalid id")));
+    assert_eq!(results[1], (400, json!("invalid type")));
+    assert_eq!(results[2], (400, json!("invalid producedAt")));
+    assert_eq!(results[3], (400, json!("invalid record")));
     assert_eq!(
-        answers[4],
+        results[4],
         (
             422,
             json!("no transition from \"weather\" on event \"weather\"")
@@ -198,7 +198,7 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
 }
 
 /// **`LOOM-http-poll`.** A poll is by type and strictly after `since`, and
-/// answers with what the loom produced: what it holds is read at
+/// replies with what the loom produced: what it holds is read at
 /// `/held/{type}`, with no `since`.
 #[test]
 fn looms_http_poll_is_by_type_and_since() -> TestResult {
@@ -308,7 +308,7 @@ fn looms_step_post_sets_the_alarm_and_the_alarm_moves_the_record() -> TestResult
 
     let last = host.alarm(Vec::new(), 1_802_000);
 
-    // Queued again, with a way out that is open at once: the step answers
+    // Queued again, with a way out that is open at once: the step returns
     // now.
     assert_eq!(states(&mut host, "work-item")?, ["queued"]);
     assert_eq!(last, Alarm::At(1_802_000));
@@ -370,7 +370,7 @@ fn looms_step_request_does_not_move_an_alarm_that_is_soon_enough() -> TestResult
 // upstreams
 // ---------------------------------------------------------------------------
 
-/// An upstream that answers from what the test wrote, and says what it was
+/// An upstream that replies from what the test wrote, and says what it was
 /// asked.
 #[derive(Default)]
 struct Canned {
@@ -475,10 +475,10 @@ async fn looms_host_notification_sets_the_alarm_to_now_and_idle_has_none() -> Te
     assert_eq!(dev.asked(), [""; 0]);
 
     // The address is the upstream's with or without its trailing slash.
-    let (answer, alarm) = host.fetch(&notify("http://dev.test/"), 2_000);
-    assert_eq!(answer.status, 204);
-    assert_eq!(answer.content_type, None);
-    assert_eq!(answer.body, "");
+    let (result, alarm) = host.fetch(&notify("http://dev.test/"), 2_000);
+    assert_eq!(result.status, 204);
+    assert_eq!(result.content_type, None);
+    assert_eq!(result.body, "");
     assert_eq!(alarm, Some(2_000));
 
     let next = fire(&mut host, &dev, 2_001).await;
@@ -499,7 +499,7 @@ async fn looms_host_notification_sets_the_alarm_to_now_and_idle_has_none() -> Te
 
 /// **`LOOM-host`.** A notification from an address that is not one of the
 /// loom's upstreams does nothing: no alarm is asked for and no upstream is
-/// polled. So does a body that is no notification. Each is answered as one
+/// polled. So does a body that is no notification. Each is replied to as one
 /// from an upstream is. Any other method is refused as the path's.
 #[test]
 fn looms_host_notification_from_a_stranger_does_nothing() -> TestResult {
@@ -515,8 +515,8 @@ fn looms_host_notification_from_a_stranger_does_nothing() -> TestResult {
         Request::post("/notify", ""),
     ];
     for request in &strangers {
-        let (answer, alarm) = host.fetch(request, 2_000);
-        assert_eq!(answer, from_upstream);
+        let (result, alarm) = host.fetch(request, 2_000);
+        assert_eq!(result, from_upstream);
         assert_eq!(alarm, None);
         assert!(host.polls().is_empty());
         assert_eq!(host.alarm(Vec::new(), 2_000), Alarm::None);
@@ -650,14 +650,14 @@ async fn looms_host_alarm_polls_upstreams_and_steps_with_what_arrived() -> TestR
     );
     assert_eq!(states(&mut host, "lease")?, ["working", "working"]);
     assert_eq!(next, Alarm::At(11_000));
-    // The effect is kept where an answer to it finds its record: an
-    // answer names the effect envelope, and so the lease that produced it.
+    // The effect is kept where a result to it finds its record: an
+    // result names the effect envelope, and so the lease that produced it.
     let work = host.store().produced_of("work", 0)?;
     assert_eq!(work.len(), 2);
-    let answer = envelope("an-answer", "worked", 7_000, &[&work[0].id]);
+    let result = envelope("an-result", "worked", 7_000, &[&work[0].id]);
     assert_eq!(
         host.store()
-            .named(&answer)?
+            .named(&result)?
             .map(|held| held.id().to_string()),
         Some("w1::lease".to_string())
     );
@@ -691,7 +691,7 @@ async fn looms_host_upstream_that_cannot_be_asked_is_asked_again() -> TestResult
     let mut host = host_over("runner", &["http://dev.test", "http://other.test"], &sql)?;
     let dev = Canned::default();
 
-    // Nothing answers at all.
+    // Nothing replies at all.
     assert_eq!(fire(&mut host, &dev, 1_000).await, Alarm::At(6_000));
     assert_eq!(
         dev.asked(),
@@ -701,13 +701,13 @@ async fn looms_host_upstream_that_cannot_be_asked_is_asked_again() -> TestResult
         ]
     );
 
-    // The manifest answers; the records do not.
+    // The manifest replies; the records do not.
     dev.serve("http://dev.test/.well-known/loom.json", &dev_manifest());
     assert_eq!(fire(&mut host, &dev, 6_000).await, Alarm::At(11_000));
     assert!(held(&mut host, "lease")?.is_empty());
     assert_eq!(host.store().cursor(DEV)?, 0);
 
-    // A body that is not envelopes is no answer either.
+    // A body that is not envelopes is no reply either.
     dev.serve("http://dev.test/records/lease?since=0", &json!({ "no": 1 }));
     fire(&mut host, &dev, 11_000).await;
     assert_eq!(host.store().cursor(DEV)?, 0);
@@ -728,7 +728,7 @@ async fn looms_host_upstream_that_cannot_be_asked_is_asked_again() -> TestResult
 // ---------------------------------------------------------------------------
 
 /// **`LOOM-http-submit`** / **`LOOM-http-poll`.** A post the store could
-/// not keep is not answered 201, and a poll it could not read is a 500;
+/// not keep is not replied to with 201, and a poll it could not read is a 500;
 /// both carry the store's own words, and the alarm is asked for a second
 /// on.
 #[test]

@@ -4,11 +4,11 @@
   "entries": ["queued", "reported", "failed"],
   "states": {
     "queued": [
-      { "go": "working", "run": [{ "effect": "work", "answers": ["worked"] }] }
+      { "go": "working", "run": [{ "effect": "work", "results": ["worked"] }] }
     ],
     "working": [
-      { "when": { "arrived": "worked" }, "go": "answered" },
-      { "when": { "failed": "work" }, "go": "answered" },
+      { "when": { "arrived": "worked" }, "go": "ended" },
+      { "when": { "failed": "work" }, "go": "ended" },
       { "after": "30m", "go": "abandoned" }
     ],
     "reported": [

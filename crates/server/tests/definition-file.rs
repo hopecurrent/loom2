@@ -29,7 +29,7 @@ const TRIES: usize = 2_000;
 const PAUSE: Duration = Duration::from_millis(5);
 
 /// A book club: a book proposed with enough votes is chosen, which has the
-/// host announce it, and waits to hear. What the host answers is a record
+/// host announce it, and waits to hear. What the host replies is a record
 /// of its own: an announcement is told, which produces the pick. The book
 /// it names is then being read, when the announcement reached anyone. A
 /// book that does not get the votes in time is dropped.
@@ -42,7 +42,7 @@ const CLUB: &str = r#"{
       {
         "when": { "ge": [{ "field": "votes" }, { "value": 3 }] },
         "go": "chosen",
-        "run": [{ "effect": "announce", "answers": ["announce-done"] }]
+        "run": [{ "effect": "announce", "results": ["announce-done"] }]
       },
       { "after": "60ms", "go": "dropped" }
     ],
@@ -159,7 +159,7 @@ async fn holds(
 }
 
 /// Poll `record_type` at `base` until the record under `id` is in `state`,
-/// and answer with it: a bounded wait.
+/// and reply with it: a bounded wait.
 async fn wait_for(
     client: &reqwest::Client,
     base: &str,
@@ -203,7 +203,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
             "announce": {
                 "command": "cat >/dev/null; echo '{\"title\": \"Middlemarch\", \"announced_to\": 12}'",
                 "limit": "20s",
-                "answers": {
+                "results": {
                     "announce-done": "announced",
                     "announce-failed": "unannounced"
                 }
@@ -249,25 +249,25 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     assert_eq!(read["votes"], 5);
     // Nothing of the announcement was copied onto the book.
     assert_eq!(read.get("announced_to"), None);
-    // The book is reading because the answer arrived: it is held, under
-    // the ID of the effect it answers and `::result`.
-    let answers = holds(&client, &base, "announce-done").await?;
-    assert_eq!(answers.len(), 1);
-    let answer = answers[0].id.clone();
-    assert!(answer.starts_with("b-1::announce::"), "{answer}");
-    assert!(answer.ends_with("::result"), "{answer}");
-    let told = wait_for(&client, &base, "announce-done", &answer, "told").await?;
+    // The book is reading because the result arrived: it is held, under
+    // the ID of the effect it replies to and `::result`.
+    let results = holds(&client, &base, "announce-done").await?;
+    assert_eq!(results.len(), 1);
+    let result = results[0].id.clone();
+    assert!(result.starts_with("b-1::announce::"), "{result}");
+    assert!(result.ends_with("::result"), "{result}");
+    let told = wait_for(&client, &base, "announce-done", &result, "told").await?;
     assert_eq!(told["announced_to"], 12);
     let entered_at = told["entered_at"].as_u64().ok_or("no time of entry")?;
 
     let picks = poll(&client, &base, "pick").await?;
     assert_eq!(picks.len(), 1);
     assert!(
-        picks[0].id.starts_with(&format!("{answer}::pick::")),
+        picks[0].id.starts_with(&format!("{result}::pick::")),
         "{}",
         picks[0].id
     );
-    assert_eq!(picks[0].depends_on, [answer.as_str(), "b-1"]);
+    assert_eq!(picks[0].depends_on, [result.as_str(), "b-1"]);
     assert_eq!(
         picks[0].record,
         json!({

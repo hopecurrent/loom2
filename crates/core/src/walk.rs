@@ -81,7 +81,7 @@ pub fn walk<R: Stateful, P>(
 /// one state stand among the rows of another decides nothing.
 ///
 /// The catch-all (`from: "*"`) and any row with no target state are never
-/// tried: they answer a named event in `walk()`, and `way_out()` is given none.
+/// tried: they reply to a named event in `walk()`, and `way_out()` is given none.
 /// At most one transition is returned, so a step that calls this once for
 /// each record always ends.
 pub fn way_out<R: Stateful, P>(

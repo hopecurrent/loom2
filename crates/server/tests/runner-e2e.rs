@@ -54,7 +54,7 @@ impl Drop for Scratch {
 }
 
 /// Run `git` with `args` in `dir`, reading no configuration but its own, and
-/// answer with what it printed.
+/// reply with what it printed.
 fn git(dir: &Path, args: &[&str]) -> Result<String, Failure> {
     let output = Command::new("git")
         .current_dir(dir)
@@ -71,7 +71,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, Failure> {
 }
 
 /// A bare repository in `scratch` holding one commit: a brief, and a check
-/// that fails until `src/answer.txt` says `fixed`. Answers with the
+/// that fails until `src/result.txt` says `fixed`. Replies with the
 /// repository's path and the commit.
 fn seeded_repository(scratch: &Path) -> Result<(PathBuf, String), Failure> {
     let remote = scratch.join("remote.git");
@@ -80,8 +80,8 @@ fn seeded_repository(scratch: &Path) -> Result<(PathBuf, String), Failure> {
     std::fs::create_dir_all(&seed)?;
     git(&remote, &["init", "--quiet", "--bare", "-b", "main"])?;
     git(&seed, &["init", "--quiet", "-b", "main"])?;
-    std::fs::write(seed.join("check.sh"), "grep -q fixed src/answer.txt\n")?;
-    std::fs::write(seed.join("brief.md"), "src/answer.txt must say: fixed\n")?;
+    std::fs::write(seed.join("check.sh"), "grep -q fixed src/result.txt\n")?;
+    std::fs::write(seed.join("brief.md"), "src/result.txt must say: fixed\n")?;
     git(&seed, &["add", "--all"])?;
     git(&seed, &["commit", "--quiet", "-m", "a check that fails"])?;
     let remote_path = remote.to_string_lossy().to_string();
@@ -155,7 +155,7 @@ async fn start_with(
 
     // **`LOOM-entry`.** No definition names another: each host is told the
     // entry state of what is posted, of what each upstream hands over, and
-    // of what its leaf answers.
+    // of what its leaf gives as its result.
     let to_dev = [
         Binding::posted("work-item", "queued"),
         Binding::posted("work-result", "returned"),
@@ -179,8 +179,8 @@ async fn start_with(
         polling(downstream(&[&dev_url])),
     )?;
     let leaf = Leaf::command(work)
-        .answer("worked", "reported")
-        .answer("work-failed", "failed");
+        .result("worked", "reported")
+        .result("work-failed", "failed");
     let with_work = HostConfig {
         poll,
         notify: downstream(&[&dev_url]),
@@ -255,7 +255,7 @@ async fn holds(
 }
 
 /// Poll the loom at `base` for records of `record_type` until `found`
-/// answers for what came back.
+/// returns something for what came back.
 async fn wait_for<T>(
     client: &reqwest::Client,
     base: &str,
@@ -289,7 +289,7 @@ fn in_state(envelopes: &[Envelope], state: &str) -> Option<Envelope> {
 /// pushes; the runner holds the report as a record of its own, checks it and
 /// produces a `work-result`; the dev loom polls it, holds it, and its gate
 /// makes it the `candidate` naming the commit, while the work item it names
-/// is answered; the ci loom admits the candidate; the admission names the
+/// is replied to; the ci loom admits the candidate; the admission names the
 /// work item, which ends at `done`. The commit the candidate names is on
 /// the pushed branch, and holds the work.
 ///
@@ -301,7 +301,7 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
     let scratch = Scratch::new("done")?;
     let (repository, base) = seeded_repository(&scratch.0)?;
     // The agent is handed the brief on stdin, and writes what it says.
-    let agent = "mkdir -p src && cat >src/answer.txt";
+    let agent = "mkdir -p src && cat >src/result.txt";
     let looms = start(dev::LEASE, work_command(&scratch.0, agent)).await?;
     let client = reqwest::Client::new();
 
@@ -334,40 +334,40 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
         git(&repository, &["rev-parse", "refs/heads/work/wi-local"])?,
         head
     );
-    let answer = git(&repository, &["show", &format!("{head}:src/answer.txt")])?;
-    assert_eq!(answer, "src/answer.txt must say: fixed");
+    let result = git(&repository, &["show", &format!("{head}:src/result.txt")])?;
+    assert_eq!(result, "src/result.txt must say: fixed");
 
     // Nothing the runner reported was copied onto the work item.
     assert_eq!(done.record.get("head"), None);
     assert_eq!(done.record.get("green_tests"), None);
 
     // Each hop, by envelope ID. The runner's lease record produced the
-    // `work` effect; the command's answer names the effect, and so the
-    // lease record. The result the answer produced names the answer and
+    // `work` effect; the command's result names the effect, and so the
+    // lease record. The result the result produced names the result and
     // the lease, and by the lease the dev loom finds its work item.
     let leases = holds(&client, looms.runner.base_url(), "lease").await?;
     assert_eq!(leases.len(), 1, "{leases:?}");
     let lease = leases[0].id.as_str();
     assert!(lease.starts_with("wi-local::lease::"), "{lease}");
-    assert_eq!(leases[0].record["state"], "answered");
+    assert_eq!(leases[0].record["state"], "ended");
     assert_eq!(leases[0].record.get("head"), None);
-    let answers = holds(&client, looms.runner.base_url(), "worked").await?;
-    assert_eq!(answers.len(), 1, "{answers:?}");
-    let answer = answers[0].id.as_str();
-    assert!(answer.starts_with(&format!("{lease}::work::")), "{answer}");
-    assert_eq!(answers[0].depends_on.len(), 1);
-    assert_eq!(answer, format!("{}::result", answers[0].depends_on[0]));
-    assert_eq!(answers[0].record["state"], "finished");
+    let results = holds(&client, looms.runner.base_url(), "worked").await?;
+    assert_eq!(results.len(), 1, "{results:?}");
+    let result = results[0].id.as_str();
+    assert!(result.starts_with(&format!("{lease}::work::")), "{result}");
+    assert_eq!(results[0].depends_on.len(), 1);
+    assert_eq!(result, format!("{}::result", results[0].depends_on[0]));
+    assert_eq!(results[0].record["state"], "finished");
     let results = poll(&client, looms.runner.base_url(), "work-result").await?;
     assert_eq!(results.len(), 1, "{results:?}");
     assert!(
         results[0]
             .id
-            .starts_with(&format!("{answer}::work-result::")),
+            .starts_with(&format!("{result}::work-result::")),
         "{}",
         results[0].id
     );
-    assert_eq!(results[0].depends_on, [answer, lease]);
+    assert_eq!(results[0].depends_on, [result, lease]);
     assert_eq!(results[0].produced_by, looms.runner.manifest().id);
     assert_eq!(looms.runner.manifest().name, "runner");
 
@@ -384,7 +384,7 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
     assert_eq!(result["red_tests"], json!(["sh check.sh"]));
     assert_eq!(result["allowed_paths"], json!(["src/"]));
     assert_eq!(result["green_tests"], json!(["sh check.sh"]));
-    assert_eq!(result["changed_files"], json!(["src/answer.txt"]));
+    assert_eq!(result["changed_files"], json!(["src/result.txt"]));
 
     // The candidate names the result and the work item; the admission
     // names the candidate, and so the work item.
@@ -432,7 +432,7 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
 async fn looms_weave_notified_looms_finish_the_work_long_before_any_poll() -> TestResult {
     let scratch = Scratch::new("notified")?;
     let (repository, base) = seeded_repository(&scratch.0)?;
-    let agent = "mkdir -p src && cat >src/answer.txt";
+    let agent = "mkdir -p src && cat >src/result.txt";
     let hourly = Poll::Every(Duration::from_secs(3_600));
     let work = work_command(&scratch.0, agent);
     let looms = start_with(dev::LEASE, work, hourly, true).await?;
@@ -465,7 +465,7 @@ async fn looms_weave_notified_looms_finish_the_work_long_before_any_poll() -> Te
     Ok(())
 }
 
-/// Whether the work can be done in a container here: docker answers, and
+/// Whether the work can be done in a container here: docker replies, and
 /// the agent image is built. Where it cannot, the test that needs it says so
 /// and passes: no test here makes docker a requirement.
 fn agent_image_is_built() -> bool {
@@ -483,7 +483,7 @@ fn agent_image_is_built() -> bool {
 /// that is on the pushed branch. The agent could not see the repository
 /// the checkout was cloned from, and no container is left behind.
 ///
-/// Skipped where docker does not answer or `scripts/build-agent-image` has
+/// Skipped where docker does not reply or `scripts/build-agent-image` has
 /// not been run.
 #[tokio::test]
 async fn looms_effects_work_done_in_a_container_is_pushed_from_outside_it() -> TestResult {
@@ -499,7 +499,7 @@ async fn looms_effects_work_done_in_a_container_is_pushed_from_outside_it() -> T
     // The agent writes the brief where it is asked to, and says beside it
     // whether it can see the repository the work came from.
     let agent = format!(
-        "mkdir -p src && cat >src/answer.txt && if [ -e {} ]; then echo seen; else echo unseen; fi >src/origin.txt",
+        "mkdir -p src && cat >src/result.txt && if [ -e {} ]; then echo seen; else echo unseen; fi >src/origin.txt",
         repository.display()
     );
     let work = work_command_in("container", &shared, &agent);
@@ -529,7 +529,7 @@ async fn looms_effects_work_done_in_a_container_is_pushed_from_outside_it() -> T
         head
     );
     let show = |path: &str| git(&repository, &["show", &format!("{head}:{path}")]);
-    assert_eq!(show("src/answer.txt")?, "src/answer.txt must say: fixed");
+    assert_eq!(show("src/result.txt")?, "src/result.txt must say: fixed");
     assert_eq!(show("src/origin.txt")?, "unseen");
 
     // The container is gone, and so is the checkout.
@@ -555,13 +555,13 @@ fn expiry(leases: &[Envelope]) -> Option<u64> {
 
 /// **`LOOM-timeout`.** Work that is not done is claimed again. No agent is
 /// configured, so the work command fails and says why; the runner holds
-/// that answer in `failed`, its lease is `answered`, and it produces
+/// that result in `failed`, its lease is `ended`, and it produces
 /// nothing; the dev loom hears nothing, its lease runs out, and it leases
 /// the work item again. The second lease is a new record, so the runner
 /// takes it and runs the command again. There is no `work-result` and no
 /// `candidate`.
 #[tokio::test]
-async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again() -> TestResult {
+async fn looms_timeout_unresolved_lease_runs_out_and_the_work_is_claimed_again() -> TestResult {
     let scratch = Scratch::new("again")?;
     let (repository, base) = seeded_repository(&scratch.0)?;
     let lease = Duration::from_millis(400);
@@ -581,7 +581,7 @@ async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again()
         looms.runner.base_url(),
         HELD_PATH,
         "work-failed",
-        |answers| in_state(answers, "failed"),
+        |results| in_state(results, "failed"),
     )
     .await?;
     let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
@@ -591,7 +591,7 @@ async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again()
         looms.runner.base_url(),
         HELD_PATH,
         "lease",
-        |leases| in_state(leases, "answered"),
+        |leases| in_state(leases, "ended"),
     )
     .await?;
 
@@ -606,7 +606,7 @@ async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again()
     .await?;
     assert!(second >= first + 400, "{first} then {second}");
     // The runner takes the second lease as a record of its own, and its
-    // host runs the command for it: a second answer.
+    // host runs the command for it: a second result.
     wait_for(
         &client,
         looms.runner.base_url(),
@@ -620,7 +620,7 @@ async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again()
         looms.runner.base_url(),
         HELD_PATH,
         "work-failed",
-        |answers| (answers.len() >= 2).then_some(()),
+        |results| (results.len() >= 2).then_some(()),
     )
     .await?;
 
@@ -635,7 +635,7 @@ async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again()
 
 /// **`LOOM-weave-cycle`** / **`LOOM-timeout`.** A second attempt does the
 /// work. The agent here fails the first time it is run and does the work
-/// the second time. The first lease is answered with a failure and
+/// the second time. The first lease is replied to with a failure and
 /// produces nothing; it runs out, the dev loom leases the work item again,
 /// the runner starts the second lease, and that attempt goes all the way:
 /// the work item ends at `done`, on a candidate made from the second
@@ -646,7 +646,7 @@ async fn looms_weave_second_lease_is_worked_on_and_brings_the_work_item_to_done(
     let (repository, base) = seeded_repository(&scratch.0)?;
     let tried = scratch.0.join("tried");
     let agent = format!(
-        "if [ -e {tried} ]; then mkdir -p src && cat >src/answer.txt; else touch {tried}; exit 1; fi",
+        "if [ -e {tried} ]; then mkdir -p src && cat >src/result.txt; else touch {tried}; exit 1; fi",
         tried = tried.display()
     );
     let lease = Duration::from_secs(2);
@@ -664,7 +664,7 @@ async fn looms_weave_second_lease_is_worked_on_and_brings_the_work_item_to_done(
         looms.runner.base_url(),
         HELD_PATH,
         "work-failed",
-        |answers| in_state(answers, "failed"),
+        |results| in_state(results, "failed"),
     )
     .await?;
     let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
@@ -692,11 +692,11 @@ async fn looms_weave_second_lease_is_worked_on_and_brings_the_work_item_to_done(
     // lease's.
     let results = poll(&client, looms.runner.base_url(), "work-result").await?;
     let first = results.first().ok_or("the runner produced no result")?;
-    let answered = first.depends_on.last().map(String::as_str);
-    assert_ne!(answered, Some(leases[0].id.as_str()));
+    let replied = first.depends_on.last().map(String::as_str);
+    assert_ne!(replied, Some(leases[0].id.as_str()));
     assert!(
-        leases[1..].iter().any(|lease| answered == Some(&lease.id)),
-        "{answered:?}"
+        leases[1..].iter().any(|lease| replied == Some(&lease.id)),
+        "{replied:?}"
     );
     // The candidate names a commit that was pushed.
     let candidates = poll(&client, looms.dev.base_url(), "candidate").await?;
@@ -705,8 +705,8 @@ async fn looms_weave_second_lease_is_worked_on_and_brings_the_work_item_to_done(
         .and_then(|candidate| candidate.record["head"].as_str())
         .ok_or("no candidate names a commit")?;
     assert_eq!(git(&repository, &["cat-file", "-t", head])?, "commit");
-    let answer = git(&repository, &["show", &format!("{head}:src/answer.txt")])?;
-    assert_eq!(answer, "src/answer.txt must say: fixed");
+    let result = git(&repository, &["show", &format!("{head}:src/result.txt")])?;
+    assert_eq!(result, "src/result.txt must say: fixed");
     Ok(())
 }
 
@@ -718,7 +718,7 @@ async fn looms_weave_second_lease_is_worked_on_and_brings_the_work_item_to_done(
 async fn looms_guard_runner_sends_no_result_while_a_red_test_is_red() -> TestResult {
     let scratch = Scratch::new("red")?;
     let (repository, base) = seeded_repository(&scratch.0)?;
-    let agent = "mkdir -p src && echo wrong >src/answer.txt";
+    let agent = "mkdir -p src && echo wrong >src/result.txt";
     let looms = start(dev::LEASE, work_command(&scratch.0, agent)).await?;
     let client = reqwest::Client::new();
 
@@ -733,7 +733,7 @@ async fn looms_guard_runner_sends_no_result_while_a_red_test_is_red() -> TestRes
         looms.runner.base_url(),
         HELD_PATH,
         "worked",
-        |answers| in_state(answers, "unfinished"),
+        |results| in_state(results, "unfinished"),
     )
     .await?;
 
@@ -741,7 +741,7 @@ async fn looms_guard_runner_sends_no_result_while_a_red_test_is_red() -> TestRes
     assert_eq!(unfinished.record["red_tests"], json!(["sh check.sh"]));
     assert_eq!(
         unfinished.record["changed_files"],
-        json!(["src/answer.txt"])
+        json!(["src/result.txt"])
     );
     assert_eq!(unfinished.record.get("failure_reason"), None);
     let results = poll(&client, looms.runner.base_url(), "work-result").await?;

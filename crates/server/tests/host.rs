@@ -1,14 +1,14 @@
 //! Running looms step their records, over real HTTP.
 //!
 //! **`LOOM-host`** / **`LOOM-http-submit`** / **`LOOM-entry`.** `POST
-//! /records` calls `step` with the envelope and answers with the step's
-//! answer: the record is placed in its entry state and takes its first open
+//! /records` calls `step` with the envelope and replies with the step's
+//! result: the record is placed in its entry state and takes its first open
 //! way out in that same step. Later steps move it on. A loom serves each
 //! record it holds under the record's type as it stands now, so a test
 //! watches a record move by polling: a bounded wait, a few milliseconds a
 //! try. No interval paces a loom: the host calls `step` when a record
 //! arrives, when an upstream poll returns records, and when the wake time
-//! the last step answered passes.
+//! the last step returned passes.
 
 use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -148,22 +148,22 @@ fn unix_ms() -> Result<u64, Failure> {
     Ok(u64::try_from(since.as_millis())?)
 }
 
-/// The state a posted work item is seen in once its `POST` is answered: it
+/// The state a posted work item is seen in once its `POST` is replied to: it
 /// has left `queued` by the way out open there.
 const CLAIMED: [&str; 1] = ["leased"];
 
 /// **`LOOM-http-submit`** / **`LOOM-host`.** `POST /records` on the dev loom
-/// is one call to `step`: by the time it answers, the work item has been
+/// is one call to `step`: by the time it replies, the work item has been
 /// placed in `queued` and has taken the one way out open there. A poll
 /// returns the item claimed, its lease, and no candidate.
 #[tokio::test]
-async fn looms_http_submit_steps_the_work_item_before_it_answers() -> TestResult {
+async fn looms_http_submit_steps_the_work_item_before_it_replies() -> TestResult {
     let loom = dev(STILL).await?;
     let client = reqwest::Client::new();
 
-    let answer = post(&client, loom.base_url(), &work_item("wi-still", "queued")?).await?;
+    let result = post(&client, loom.base_url(), &work_item("wi-still", "queued")?).await?;
 
-    assert_eq!(answer.status().as_u16(), 201);
+    assert_eq!(result.status().as_u16(), 201);
     let item = the_work_item(&client, loom.base_url()).await?;
     assert!(CLAIMED.contains(&item.state.as_str()), "{}", item.state);
     let leases = poll(&client, loom.base_url(), "lease").await?;
@@ -197,8 +197,8 @@ async fn looms_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further
     let client = reqwest::Client::new();
 
     let before = unix_ms()?;
-    let answer = post(&client, loom.base_url(), &work_item("wi-moves", "queued")?).await?;
-    assert_eq!(answer.status().as_u16(), 201);
+    let result = post(&client, loom.base_url(), &work_item("wi-moves", "queued")?).await?;
+    assert_eq!(result.status().as_u16(), 201);
 
     // Every state seen on the way, each no earlier in the order than the last.
     let mut reached = 0;
@@ -241,7 +241,7 @@ async fn looms_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further
 }
 
 /// **`LOOM-http-submit`** / **`LOOM-entry`.** The same envelope submitted
-/// twice is idempotent: the second answers 201, one work item is held, and
+/// twice is idempotent: the second is replied to with 201, one work item is held, and
 /// it was claimed once.
 #[tokio::test]
 async fn looms_http_submit_same_envelope_twice_holds_one_work_item() -> TestResult {
@@ -249,8 +249,8 @@ async fn looms_http_submit_same_envelope_twice_holds_one_work_item() -> TestResu
     let client = reqwest::Client::new();
 
     for time in ["first", "second"] {
-        let answer = post(&client, loom.base_url(), &work_item("wi-twice", "queued")?).await?;
-        assert_eq!(answer.status().as_u16(), 201, "{time}");
+        let result = post(&client, loom.base_url(), &work_item("wi-twice", "queued")?).await?;
+        assert_eq!(result.status().as_u16(), 201, "{time}");
     }
 
     let item = the_work_item(&client, loom.base_url()).await?;
@@ -286,8 +286,8 @@ async fn looms_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestR
     );
 
     for posted in [&says_done, &says_nothing] {
-        let answer = post(&client, loom.base_url(), posted).await?;
-        assert_eq!(answer.status().as_u16(), 201, "{}", posted.id);
+        let result = post(&client, loom.base_url(), posted).await?;
+        assert_eq!(result.status().as_u16(), 201, "{}", posted.id);
     }
 
     let held = holds(&client, loom.base_url(), "work-item").await?;
@@ -322,8 +322,8 @@ async fn looms_weave_cycle_dev_loom_moves_records_while_its_upstream_is_down() -
     let loom = dev_polling("http://127.0.0.1:1", FAST).await?;
     let client = reqwest::Client::new();
 
-    let answer = post(&client, loom.base_url(), &work_item("wi-alone", "queued")?).await?;
-    assert_eq!(answer.status().as_u16(), 201);
+    let result = post(&client, loom.base_url(), &work_item("wi-alone", "queued")?).await?;
+    assert_eq!(result.status().as_u16(), 201);
 
     let mut state = String::new();
     for _ in 0..TRIES {
@@ -347,8 +347,8 @@ async fn looms_effects_claimed_work_item_is_polled_as_one_lease() -> TestResult 
     let loom = dev(FAST).await?;
     let client = reqwest::Client::new();
     let before = unix_ms()?;
-    let answer = post(&client, loom.base_url(), &work_item("wi-leased", "queued")?).await?;
-    assert_eq!(answer.status().as_u16(), 201);
+    let result = post(&client, loom.base_url(), &work_item("wi-leased", "queued")?).await?;
+    assert_eq!(result.status().as_u16(), 201);
 
     let mut leases = Vec::new();
     for _ in 0..TRIES {
@@ -394,15 +394,15 @@ async fn looms_effects_claimed_work_item_is_polled_as_one_lease() -> TestResult 
 /// cannot read, because it is not a JSON object, is a shape error: 400,
 /// naming `record`, and nothing is held for it.
 #[tokio::test]
-async fn looms_http_submit_unreadable_record_answers_400_and_names_record() -> TestResult {
+async fn looms_http_submit_unreadable_record_replies_400_and_names_record() -> TestResult {
     let loom = dev(STILL).await?;
     let client = reqwest::Client::new();
     let unreadable = envelope("wi-odd", "work-item", json!(7));
 
-    let answer = post(&client, loom.base_url(), &unreadable).await?;
+    let result = post(&client, loom.base_url(), &unreadable).await?;
 
-    assert_eq!(answer.status().as_u16(), 400);
-    let body: Value = answer.json().await?;
+    assert_eq!(result.status().as_u16(), 400);
+    let body: Value = result.json().await?;
     assert_eq!(
         body.get("error").and_then(Value::as_str),
         Some("invalid record")
@@ -480,8 +480,8 @@ async fn looms_envelope_poll_dev_loom_takes_work_items_from_its_upstream() -> Te
     Ok(())
 }
 
-/// Whether anything still answers at `base`, asked until it does not.
-async fn stops_answering(client: &reqwest::Client, base: &str) -> bool {
+/// Whether anything still replies at `base`, asked until it does not.
+async fn stops_replying(client: &reqwest::Client, base: &str) -> bool {
     for _ in 0..TRIES {
         if client
             .get(format!("{base}{MANIFEST_PATH}"))
@@ -510,8 +510,8 @@ async fn looms_host_idle_loom_makes_no_step_calls() -> TestResult {
     tokio::time::sleep(QUIET).await;
     assert_eq!(loom.steps(), 0);
 
-    let answer = post(&client, loom.base_url(), &work_item("wi-quiet", "queued")?).await?;
-    assert_eq!(answer.status().as_u16(), 201);
+    let result = post(&client, loom.base_url(), &work_item("wi-quiet", "queued")?).await?;
+    assert_eq!(result.status().as_u16(), 201);
     let mut state = String::new();
     for _ in 0..TRIES {
         state = the_work_item(&client, loom.base_url()).await?.state;
@@ -583,7 +583,7 @@ async fn looms_host_poll_that_returns_nothing_makes_no_step_call() -> TestResult
 
 /// **`LOOM-host`.** The host's tasks belong to the running loom and are
 /// stopped by the loom's shutdown: `shutdown` returns once they and the
-/// server have ended, and the address answers no more. A loom that is
+/// server have ended, and the address replies no more. A loom that is
 /// dropped stops the same way.
 #[tokio::test]
 async fn looms_host_shutdown_stops_the_stepping_and_the_server() -> TestResult {
@@ -599,7 +599,7 @@ async fn looms_host_shutdown_stops_the_stepping_and_the_server() -> TestResult {
         201
     );
     tokio::time::timeout(Duration::from_secs(10), loom.shutdown()).await?;
-    assert!(stops_answering(&client, &base).await);
+    assert!(stops_replying(&client, &base).await);
 
     let loom = dev(FAST).await?;
     let base = loom.base_url().to_string();
@@ -611,7 +611,7 @@ async fn looms_host_shutdown_stops_the_stepping_and_the_server() -> TestResult {
             .is_ok()
     );
     drop(loom);
-    assert!(stops_answering(&client, &base).await);
+    assert!(stops_replying(&client, &base).await);
 
     Ok(())
 }

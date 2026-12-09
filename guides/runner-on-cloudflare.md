@@ -53,7 +53,7 @@ for key, and a leaf is still a command:
   "work": {
     "command": "scripts/work",
     "limit": "10m",
-    "answers": { "worked": "reported", "work-failed": "failed" }
+    "results": { "worked": "reported", "work-failed": "failed" }
   }
 }
 ```
@@ -63,10 +63,10 @@ it in a shell of its own. A Worker has no shell, so it runs it in a
 container: one for each effect envelope, started when the step produces the
 effect and destroyed when the command ends or its `limit` passes. The
 contract is the same one: the effect envelope on stdin, and on stdout one
-JSON object naming one of the answers the run declares, or nothing, when
-the exit status picks the answer, 0 the first. Anything else is a failure
-whose reason is the end of stderr. The runner's run declares one answer,
-`worked`, which `scripts/work` names; the answer is the same arrival,
+JSON object naming one of the results the run declares, or nothing, when
+the exit status picks the result, 0 the first. Anything else is a failure
+whose reason is the end of stderr. The runner's run declares one result,
+`worked`, which `scripts/work` names; the result is the same arrival,
 `worked` or `work-failed`, with the same ID, so it is taken once. An
 effect the host document gives no command for runs `leaves/<effect>` in
 the image's working directory, as the native host runs it beside the
@@ -166,7 +166,7 @@ curl https://your-runner-address/held/work-failed
 
 ## What a container can reach
 
-A container is started with the internet off. Three addresses are answered,
+A container is started with the internet off. Three addresses are replied to,
 each by the Worker:
 
 - its host, at a name that exists only inside the container, for the

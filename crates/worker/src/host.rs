@@ -9,8 +9,8 @@
 //! The host calls `step` on two occasions and no other:
 //!
 //! - **A record arrives.** [`Host::fetch`] given a `POST /records` calls
-//!   `step` with the envelope, at the time now, and answers with the step's
-//!   answer, as the native host does.
+//!   `step` with the envelope, at the time now, and replies with the step's
+//!   result, as the native host does.
 //!
 //! **`LOOM-entry`.** The definition names its entry states and no upstream.
 //! What the host is told binds each source and record type to one of them
@@ -24,7 +24,7 @@
 //!
 //! **The alarm.** A Durable Object has one alarm. After every request and
 //! every alarm the host says when it next needs one: the wake time the step
-//! answered, or one poll interval from now when the loom has upstreams and
+//! replied, or one poll interval from now when the loom has upstreams and
 //! polls them on a timer, whichever is sooner; or now, when an upstream has
 //! notified. A loom with no record due, and no upstream or a poll that is off,
 //! needs none, and is idle until something arrives. Nothing but the store
@@ -33,7 +33,7 @@
 //!
 //! **A notification.** A `POST /notify` from one of the loom's upstreams marks that
 //! upstream and asks for the alarm now ([`Host::fetch`]); the alarm polls
-//! it. From any other address it does nothing, and the answer is the same.
+//! it. From any other address it does nothing, and the result is the same.
 //! Which upstreams have notified is kept in memory: a host that is dropped
 //! before its alarm fires has lost those notifications (decision 0012: a notification may
 //! be lost), and the regular poll is what brings the records then. With
@@ -50,7 +50,7 @@
 //! is carried out by running the leaf's command, in a container
 //! ([`crate::leaf`]): the host says which commands to start
 //! ([`Host::starts`]), the Worker tells a container object for each, and
-//! how the command ended comes back to [`Host::answered`], which calls
+//! how the command ended comes back to [`Host::finished`], which calls
 //! `step` with it as an arrival from that leaf. An effect with no
 //! leaf is not carried out: its envelope is kept in the store and is not
 //! served, and the definition's timeout is the record's way out.
@@ -62,12 +62,12 @@ use loom_core::{Envelope, LoomManifest};
 use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
 use loom_engine::define::Definition;
 use loom_engine::serve::{self, NOTIFIED, Poll, Reply};
-use loom_engine::{Answer, Arrival, Engine, Store};
+use loom_engine::{Arrival, Engine, Outcome, Store};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::http::{Request, Response, Route, route};
-use crate::leaf::{Answered, Leaves, Start};
+use crate::leaf::{Finished, Leaves, Start};
 use crate::sql::Sql;
 use crate::store::SqlStore;
 use crate::upstream::{Notifications, Polled, Polling};
@@ -232,7 +232,7 @@ impl Config {
     ///     "work": {
     ///       "command": "scripts/work",
     ///       "limit": "10m",
-    ///       "answers": { "worked": "reported", "work-failed": "failed" }
+    ///       "results": { "worked": "reported", "work-failed": "failed" }
     ///     }
     ///   }
     /// }
@@ -327,7 +327,7 @@ pub struct Host<Q: Sql> {
     /// Whether a step has produced something a downstream could poll since
     /// the notifications were last asked for.
     news: bool,
-    /// The manifest of each upstream that has answered with one, by its
+    /// The manifest of each upstream that has replied with one, by its
     /// endpoint. Kept in memory: a host that starts again asks again.
     manifests: HashMap<String, LoomManifest>,
     /// The time the alarm was last set to, as far as this host knows.
@@ -347,7 +347,7 @@ impl<Q: Sql> Host<Q> {
     /// `endpoint` the address. Every effect the definition names is
     /// declared, and every effect a way out runs has a command: the host
     /// document's, the run's `sh`, or `leaves/<effect>` in the container
-    /// ([`Leaves::completed`]). What each leaf answers is bound as the leaf
+    /// ([`Leaves::completed`]). What each leaf gives as its result is bound as the leaf
     /// says.
     ///
     /// A database that already holds records is carried on with.
@@ -399,9 +399,9 @@ impl<Q: Sql> Host<Q> {
         self.engine.store()
     }
 
-    /// Answer `request` at the time `now`, in Unix milliseconds.
+    /// Reply to `request` at the time `now`, in Unix milliseconds.
     ///
-    /// The second answer is the time to set the object's alarm to, when it
+    /// The second result is the time to set the object's alarm to, when it
     /// needs setting: the host needs one sooner than the one it last set.
     /// Otherwise the alarm is left as it is. A notification from an upstream needs
     /// the alarm now.
@@ -434,60 +434,60 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// A container object says how its command ended: `body` is an
-    /// [`Answered`], as JSON. Call `step` at the time `now` with the leaf's
-    /// answer as an arrival, and answer as [`fetch`](Self::fetch) does: a
+    /// [`Finished`], as JSON. Call `step` at the time `now` with the leaf's
+    /// result as an arrival, and reply as [`fetch`](Self::fetch) does: a
     /// response for the container object, and the time to set the alarm to
     /// when it needs setting.
     ///
-    /// The response is 204 when the answer is held, whether it was kept
-    /// now or the same effect envelope was answered before: then the first
-    /// answer stands and this one changes nothing. It is 422, with the
-    /// reason, for a body that is not an [`Answered`], an effect the host
-    /// has no leaf for, and an answer the loom refuses; and 503 when the
+    /// The response is 204 when the result is held, whether it was kept
+    /// now or the same effect envelope was replied to before: then the first
+    /// result stands and this one changes nothing. It is 422, with the
+    /// reason, for a body that is not an [`Finished`], an effect the host
+    /// has no leaf for, and a result the loom refuses; and 503 when the
     /// store could not keep it, which is the one case worth saying again.
-    pub fn answered(&mut self, body: &[u8], now: u64) -> (Response, Option<u64>) {
+    pub fn finished(&mut self, body: &[u8], now: u64) -> (Response, Option<u64>) {
         match serde_json::from_slice(body) {
-            Ok(answered) => self.ended(answered, now),
+            Ok(finished) => self.ended(finished, now),
             Err(error) => {
-                let reason = format!("not a leaf's answer: {error}");
+                let reason = format!("not a leaf's result: {error}");
                 (Response::text(422, reason), self.sooner(now))
             }
         }
     }
 
-    /// [`answered`](Self::answered), with the answer already read: the
+    /// [`finished`](Self::finished), with the result already read: the
     /// Worker says it itself for a command it could not have started.
-    pub fn ended(&mut self, answered: Answered, now: u64) -> (Response, Option<u64>) {
-        let response = match self.answer(answered, now) {
+    pub fn ended(&mut self, finished: Finished, now: u64) -> (Response, Option<u64>) {
+        let response = match self.take(finished, now) {
             Ok(()) => Response::empty(NOTIFIED, None),
             Err((status, reason)) => Response::text(status, reason),
         };
         (response, self.sooner(now))
     }
 
-    /// Hand `step` the leaf's answer. The error is the status to answer
+    /// Hand `step` the leaf's result. The error is the status to reply with
     /// with, and why.
-    fn answer(&mut self, answered: Answered, now: u64) -> Result<(), (u16, String)> {
-        let Answered { effect, ended } = answered;
+    fn take(&mut self, finished: Finished, now: u64) -> Result<(), (u16, String)> {
+        let Finished { effect, ended } = finished;
         let name = effect.envelope_type.clone();
         let leaf = self
             .leaves
             .of(&name)
             .ok_or_else(|| (422, format!("no leaf carries out the effect {name:?}")))?;
-        let answers = self.engine.loom().answers(&name);
-        let Some(answer) = serve::leaf_answer(&effect, answers, leaf.outcome(ended)) else {
+        let results = self.engine.loom().results(&name);
+        let Some(result) = serve::leaf_result(&effect, results, leaf.outcome(ended)) else {
             // The effect is not waited for, and its command did not break:
             // nothing arrives.
             return Ok(());
         };
         let mut stepped = self
             .engine
-            .step(&[Arrival::answered(answer, name)], now)
+            .step(&[Arrival::leaf(result, name)], now)
             .map_err(|error| (503, format!("record store: {error}")))?;
-        let refused = match stepped.answers.pop() {
-            Some(Answer::Refused { reason }) => Some(reason),
-            Some(Answer::Unreadable(reason)) => Some(reason.to_string()),
-            Some(Answer::Accepted) | None => None,
+        let refused = match stepped.outcomes.pop() {
+            Some(Outcome::Refused { reason }) => Some(reason),
+            Some(Outcome::Unreadable(reason)) => Some(reason.to_string()),
+            Some(Outcome::Accepted) | None => None,
         };
         self.produced(&stepped.produced);
         refused.map_or(Ok(()), |reason| Err((422, reason)))
@@ -534,7 +534,7 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// The alarm fired: call `step` at the time `now` with what the poll of
-    /// each upstream handed over, and answer what the alarm is set to next.
+    /// each upstream handed over, and return what the alarm is set to next.
     ///
     /// When the step kept what arrived, each upstream's cursor moves to
     /// where its poll ended. When the store failed, no cursor moves, the
@@ -587,7 +587,7 @@ impl<Q: Sql> Host<Q> {
     /// The downstreams to notify now, and the address the notifications are from:
     /// every downstream the host was told, when a step has produced
     /// something a downstream could poll since this was last asked. One
-    /// answer for however many records and steps that was.
+    /// result for however many records and steps that was.
     pub fn notifications(&mut self) -> Option<Notifications> {
         let news = std::mem::take(&mut self.news);
         (news && !self.downstreams.is_empty()).then(|| Notifications {

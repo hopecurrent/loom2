@@ -8,7 +8,7 @@ touches: [crates/server/src/failure.rs, crates/server/src/lib.rs,
 resolves: [LOOM-failure-kinds]
 ---
 
-# Task: four kinds of failure, and a default answer for each
+# Task: four kinds of failure, and a default reply for each
 
 Epic: loom2 construction and failure. Item 2.
 
@@ -32,14 +32,14 @@ pub struct Failure<'a> {
     pub message: Cow<'a, str>,
 }
 
-pub enum Action { Retry, AbortPass, Exit, Answer }
+pub enum Action { Retry, AbortPass, Exit, Reply }
 
 pub trait FailurePolicy { fn on(&mut self, failure: Failure<'_>) -> Action; }
 
 pub struct DefaultPolicy;   // impl FailurePolicy
 ```
 
-Each error type lives beside the boundary that raises it and answers `kind()`:
+Each error type lives beside the boundary that raises it and returns `kind()`:
 
 | type | file | variants to define |
 |---|---|---|
@@ -59,18 +59,18 @@ brief is parked. `FailureKind::Construction` exists now so the enum is complete.
    item 3, and a `String` cannot be matched on later.
 3. `DefaultPolicy::on`:
 
-   | kind | answer | because |
+   | kind | reply | because |
    |---|---|---|
    | upstream | `Retry` | the cursor has not moved; the next pass tries again |
    | local | `AbortPass` | the pass must not commit a state change it could not finish |
    | construction | `Exit` | there is no loom to carry on with |
-   | input | `Answer` | it goes back to the caller |
+   | input | `Reply` | it goes back to the caller |
 
 4. `README.md`: a section, in its own voice, no code blocks:
 
    > ### When a loom fails
    >
-   > Four things can fail, and each is answered differently. **Input** goes back
+   > Four things can fail, and each is replied to differently. **Input** goes back
    > to the caller: the record is not accepted, and the response carries the
    > gate's own message. An **upstream** is retried — the cursor stays where it
    > was, so nothing is skipped and nothing is invented. A **local** failure —
@@ -78,7 +78,7 @@ brief is parked. `FailureKind::Construction` exists now so the enum is complete.
    > committed. A **construction** failure stops the process: a loom either
    > starts valid, or does not start.
    >
-   > Nothing fails quietly. There is no fifth answer that means "nothing
+   > Nothing fails quietly. There is no fifth result that means "nothing
    > happened".
 
 5. `../spec/loom.md`: add the requirement the tests cite.
@@ -87,7 +87,7 @@ brief is parked. `FailureKind::Construction` exists now so the enum is complete.
    > another. A gate's error is input; an unreachable upstream is upstream; a
    > failed store or effect is local; a loom that cannot start is construction.
    > A failure MUST reach exactly one kind, and that kind MUST determine the
-   > answer.
+   > reply.
 
 ## Invariants
 
@@ -95,7 +95,7 @@ brief is parked. `FailureKind::Construction` exists now so the enum is complete.
    with no arm is a compile error, so a fifth kind breaks every policy site.
 2. Each type maps to exactly one kind — **tier 6**: one test per type, asserting
    the kind, named for `LOOM-failure-kinds`.
-3. `DefaultPolicy` answers each kind as the table says — **tier 6**: four
+3. `DefaultPolicy` replies to each kind as the table says — **tier 6**: four
    assertions, one test.
 4. Nothing that exists today changes behaviour — **tier 6**: `./check` green and
    the test count rises by exactly the tests added here.

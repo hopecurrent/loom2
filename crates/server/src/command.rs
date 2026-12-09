@@ -18,18 +18,18 @@
 //!   from any of the three does not start (decision 0017).
 //! - **stdin** is the effect envelope, as JSON: its `record` is the record
 //!   that moved, as it stood, unless the loom gives the effect a payload.
-//!   When the way out that runs the effect was opened by an answer that
-//!   arrived, the envelope's top-level `input` holds that answer's fields:
+//!   When the way out that runs the effect was opened by a result that
+//!   arrived, the envelope's top-level `input` holds that result's fields:
 //!   a command reads `.record.x` and `.input.y`.
-//! - **What it answers** is one of the answers the run of the effect
-//!   declares, read as [`loom_engine::serve::answer_of`] says. It prints
+//! - **What it gives** is one of the results the run of the effect
+//!   declares, read as [`loom_engine::serve::result_of`] says. It prints
 //!   one JSON object, and nothing else, and exits with status 0: the
-//!   object names its answer with a top-level `"answer": "<name>"`, or,
-//!   naming none, gives the first answer declared. Or it prints nothing,
-//!   and its **exit status** picks the answer: 0 the first, 1 the second,
+//!   object names its result with a top-level `"result": "<name>"`, or,
+//!   naming none, gives the first result declared. Or it prints nothing,
+//!   and its **exit status** picks the result: 0 the first, 1 the second,
 //!   and so on (decision 0017).
 //! - A command that printed something and exited with another status, or
-//!   a status that picks no answer, has failed, and the end of **stderr**
+//!   a status that picks no result, has failed, and the end of **stderr**
 //!   says why.
 //! - It has a **time limit**, the leaf's `limit`, [`DEFAULT_LIMIT`] when
 //!   none is written. A command still running when its limit passes is
@@ -41,39 +41,39 @@
 //! - A command still running when its host stops is killed the same way.
 //!   One that ends in time leaves what it started in the background alone.
 //!
-//! What the command answered comes back to the loom as an arrival, built by
-//! [`carry_out`] as every kind of leaf's is ([`leaf_answer`]):
+//! What the command gave as its result comes back to the loom as an arrival, built by
+//! [`carry_out`] as every kind of leaf's is ([`leaf_result`]):
 //!
 //! | field | value |
 //! |---|---|
 //! | `id` | `<effect envelope id>::result` |
-//! | `type` | the answer the command gave; or `<effect>-failed` |
+//! | `type` | the result the command gave; or `<effect>-failed` |
 //! | `producedBy` | [`SENDER`] |
 //! | `producedAt` | the effect envelope's `producedAt` |
 //! | `dependsOn` | the effect envelope's ID |
-//! | `record` | the object the command printed, less its `answer`; `{}` when its status gave the answer. failed: `{"failure_reason": …}` |
+//! | `record` | the object the command printed, less its `result`; `{}` when its status gave the result. failed: `{"failure_reason": …}` |
 //!
 //! `<effect>-failed` is the host's to make: a command that names it, or any
-//! answer whose name ends in `-failed`, or an answer the run does not
-//! declare, or names its answer with something that is not a name, has
-//! failed, and the reason says so. An effect whose run declares no answer
+//! result whose name ends in `-failed`, or a result the run does not
+//! declare, or names its result with something that is not a name, has
+//! failed, and the reason says so. An effect whose run declares no result
 //! is not waited for: a command for it that ends well gives nothing.
 //!
 //! Every field of its identity is the effect envelope's, so the same effect
 //! envelope carried out twice gives the same arrival twice, and the second
 //! changes nothing (`LOOM-arrival`).
 //!
-//! **`LOOM-entry`.** A leaf is a source like any other. Its `answers` bind
-//! an answer to an entry state of the definition where the answer has a way
-//! of its own to go: `{"worked": "reported"}`. An answer bound to no
+//! **`LOOM-entry`.** A leaf is a source like any other. Its `results` bind
+//! a result to an entry state of the definition where the result has a way
+//! of its own to go: `{"worked": "reported"}`. A result bound to no
 //! state, the failure included, is still accepted: it is the input to the
-//! record that ran the effect, and it is not kept. A declared answer is received whether
+//! record that ran the effect, and it is not kept. A declared result is received whether
 //! or not the definition consumes it.
 //!
 //! **`LOOM-input`.** The arrival is held as a record of its own, bound or
 //! not. It names the effect envelope, and so the record that produced the
 //! effect: that record hears of it when a way out of its state listens,
-//! `.when(arrived("<answer>"))`. Nothing the command printed is copied
+//! `.when(arrived("<result>"))`. Nothing the command printed is copied
 //! onto the record that asked.
 
 use std::collections::BTreeMap;
@@ -84,14 +84,14 @@ use std::time::Duration;
 use loom_core::Envelope;
 use loom_engine::construct::{Binding, Run};
 use loom_engine::serve::{
-    Exit, LEAF_SENDER, Said, command_not_started, command_out_of_time, command_outcome, leaf_answer,
+    Exit, LEAF_SENDER, Said, command_not_started, command_out_of_time, command_outcome, leaf_result,
 };
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-/// The `producedBy` of what a command answered.
+/// The `producedBy` of what a command gave as its result.
 pub const SENDER: &str = LEAF_SENDER;
 
 /// How long a command may run when its leaf writes no limit: thirty minutes.
@@ -101,12 +101,12 @@ pub const SENDER: &str = LEAF_SENDER;
 /// definition is still waiting for.
 pub const DEFAULT_LIMIT: Duration = Duration::from_secs(30 * 60);
 
-/// The entry state of each of a leaf's answers that has a way of its own,
-/// by the answer's record type.
-pub type Answers = BTreeMap<String, String>;
+/// The entry state of each of a leaf's results that has a way of its own,
+/// by the result's record type.
+pub type Results = BTreeMap<String, String>;
 
 /// A leaf: what a host binds to one effect. Today it is a command, how
-/// long the command may run, and the entry state of each of its answers
+/// long the command may run, and the entry state of each of its results
 /// that has a way of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Leaf {
@@ -116,41 +116,41 @@ pub struct Leaf {
     pub command: Option<String>,
     /// How long the command may run before it is killed.
     pub limit: Duration,
-    /// **`LOOM-entry`.** The entry state of each answer bound to one, by
+    /// **`LOOM-entry`.** The entry state of each result bound to one, by
     /// its record type: `<effect>-failed` among them when the failure has a
-    /// way of its own. An answer bound to none is the input to the record
+    /// way of its own. A result bound to none is the input to the record
     /// that ran the effect, and is not kept.
-    pub answers: Answers,
+    pub results: Results,
 }
 
 impl Leaf {
     /// The leaf that runs `command`, for no longer than [`DEFAULT_LIMIT`],
-    /// with no answer bound to an entry state.
+    /// with no result bound to an entry state.
     #[must_use]
     pub fn command(command: impl Into<String>) -> Self {
         Self {
             command: Some(command.into()),
             limit: DEFAULT_LIMIT,
-            answers: Answers::new(),
+            results: Results::new(),
         }
     }
 
     /// The leaf that names no command, for no longer than
-    /// [`DEFAULT_LIMIT`], with no answer bound: its command is the one the
+    /// [`DEFAULT_LIMIT`], with no result bound: its command is the one the
     /// definition's run carries, or the file in the leaves folder.
     #[must_use]
     pub const fn unnamed() -> Self {
         Self {
             command: None,
             limit: DEFAULT_LIMIT,
-            answers: Answers::new(),
+            results: Results::new(),
         }
     }
 
-    /// The same leaf, its answer of record type `answer` placed in `state`.
+    /// The same leaf, its result of record type `result` placed in `state`.
     #[must_use]
-    pub fn answer(mut self, answer: impl Into<String>, state: impl Into<String>) -> Self {
-        self.answers.insert(answer.into(), state.into());
+    pub fn result(mut self, result: impl Into<String>, state: impl Into<String>) -> Self {
+        self.results.insert(result.into(), state.into());
         self
     }
 
@@ -195,16 +195,16 @@ impl Leaves {
         self.0.iter().map(|(effect, _)| effect.as_str())
     }
 
-    /// **`LOOM-entry`.** Where each leaf's answers are placed: a binding for
-    /// each answer a leaf binds, with the leaf's effect as the source.
+    /// **`LOOM-entry`.** Where each leaf's results are placed: a binding for
+    /// each result a leaf binds, with the leaf's effect as the source.
     #[must_use]
     pub fn bindings(&self) -> Vec<Binding> {
         self.0
             .iter()
             .flat_map(|(effect, leaf)| {
-                leaf.answers
+                leaf.results
                     .iter()
-                    .map(move |(answer, state)| Binding::leaf(effect, answer, state))
+                    .map(move |(result, state)| Binding::leaf(effect, result, state))
             })
             .collect()
     }
@@ -227,9 +227,9 @@ impl Leaves {
     /// 3. the file `leaves/<effect>` in `folder`, run by its path.
     ///
     /// No rule depends on where the definition came from. A leaf found so
-    /// has [`DEFAULT_LIMIT`] and binds no answer, unless the host document
+    /// has [`DEFAULT_LIMIT`] and binds no result, unless the host document
     /// gave a leaf for the effect that names no command: its limit and
-    /// answers stand.
+    /// results stand.
     ///
     /// # Errors
     ///
@@ -299,16 +299,16 @@ pub fn parse(pair: &str) -> Result<(String, String), String> {
     }
 }
 
-/// Carry out `effect` by running `leaf`'s command, and answer with the
+/// Carry out `effect` by running `leaf`'s command, and reply with the
 /// arrival that says how it went: see the module for its fields.
 ///
 /// This never fails: a command that could not be started, that ended with a
 /// status other than 0, that printed something other than one JSON object,
-/// that named its answer as only the host may, or that was still running
+/// that named its result as only the host may, or that was still running
 /// when its limit passed and was killed, is an arrival of type
 /// `<effect>-failed` whose record gives the reason as `failure_reason`.
-pub async fn carry_out(leaf: &Leaf, answers: &[String], effect: &Envelope) -> Option<Envelope> {
-    leaf_answer(effect, answers, run(leaf, effect).await)
+pub async fn carry_out(leaf: &Leaf, results: &[String], effect: &Envelope) -> Option<Envelope> {
+    leaf_result(effect, results, run(leaf, effect).await)
 }
 
 /// The process group a command was started in, killed when this is dropped
@@ -414,16 +414,16 @@ mod tests {
         }
     }
 
-    /// The answers the run of `ask` declares in these tests.
-    fn answers() -> Vec<String> {
+    /// The results the run of `ask` declares in these tests.
+    fn results() -> Vec<String> {
         vec!["ask-done".to_string(), "ask-declined".to_string()]
     }
 
-    /// What `leaf` answered for `effect`, the run of `ask` declaring
-    /// [`answers`]. Every run declares answers, so something arrives.
+    /// What `leaf` gave for `effect`, the run of `ask` declaring
+    /// [`results`]. Every run declares results, so something arrives.
     async fn carried(leaf: &Leaf, effect: &Envelope) -> Envelope {
-        let answer = carry_out(leaf, &answers(), effect).await;
-        answer.unwrap_or_else(|| effect.clone())
+        let result = carry_out(leaf, &results(), effect).await;
+        result.unwrap_or_else(|| effect.clone())
     }
 
     /// **`LOOM-host`.** `--run` reads `<effect>=<command>`: the first `=`
@@ -616,7 +616,7 @@ mod tests {
     /// arrival whose identity is the effect envelope's: carried out twice,
     /// it is the same arrival twice.
     #[tokio::test]
-    async fn looms_effects_command_answer_is_an_arrival_named_for_the_effect() {
+    async fn looms_effects_command_result_is_an_arrival_named_for_the_effect() {
         let effect = effect();
 
         let arrival = carried(&Leaf::command("cat"), &effect).await;
@@ -662,13 +662,13 @@ mod tests {
         assert_eq!(done.record, json!({ "reply": 1 }));
     }
 
-    /// **`LOOM-effects`.** A command says which answer it gives with a
-    /// top-level `answer`: the arrival has that type, under the same
+    /// **`LOOM-effects`.** A command says which result it gives with a
+    /// top-level `result`: the arrival has that type, under the same
     /// identity, and the key is not kept on the record. A command that names
-    /// none, having exited with status 0, gives the first answer declared.
+    /// none, having exited with status 0, gives the first result declared.
     #[tokio::test]
-    async fn looms_effects_command_names_its_answer() {
-        let declined = r#"echo '{"answer": "ask-declined", "why": "closed"}'"#;
+    async fn looms_effects_command_names_its_result() {
+        let declined = r#"echo '{"result": "ask-declined", "why": "closed"}'"#;
         let arrival = carried(&Leaf::command(declined), &effect()).await;
 
         assert_eq!(arrival.id, "r1::ask::result");
@@ -679,26 +679,26 @@ mod tests {
         let plain = carried(&Leaf::command(r#"echo '{"why": "open"}'"#), &effect()).await;
         assert_eq!(plain.envelope_type, "ask-done");
         assert_eq!(plain.record, json!({ "why": "open" }));
-        let named_done = r#"echo '{"answer": "ask-done"}'"#;
+        let named_done = r#"echo '{"result": "ask-done"}'"#;
         let named_done = carried(&Leaf::command(named_done), &effect()).await;
         assert_eq!(named_done.envelope_type, "ask-done");
         assert_eq!(named_done.record, json!({}));
     }
 
     /// **`LOOM-effects`.** A command cannot give the failure: one that names
-    /// `<effect>-failed`, or any answer ending in `-failed`, or names its
-    /// answer with what is not a name, has failed. The arrival is the host's
+    /// `<effect>-failed`, or any result ending in `-failed`, or names its
+    /// reply with what is not a name, has failed. The arrival is the host's
     /// `<effect>-failed`, its reason says why, and nothing the command
     /// printed is kept.
     #[tokio::test]
     async fn looms_effects_command_cannot_forge_the_failure() {
         for (printed, says) in [
-            (r#"{"answer": "ask-failed", "x": 1}"#, "\"ask-failed\""),
-            (r#"{"answer": "tell-failed"}"#, "\"tell-failed\""),
-            (r#"{"answer": ""}"#, "no name"),
-            (r#"{"answer": "  "}"#, "no name"),
-            (r#"{"answer": 7}"#, "not a name"),
-            (r#"{"answer": null}"#, "not a name"),
+            (r#"{"result": "ask-failed", "x": 1}"#, "\"ask-failed\""),
+            (r#"{"result": "tell-failed"}"#, "\"tell-failed\""),
+            (r#"{"result": ""}"#, "no name"),
+            (r#"{"result": "  "}"#, "no name"),
+            (r#"{"result": 7}"#, "not a name"),
+            (r#"{"result": null}"#, "not a name"),
         ] {
             let command = format!("echo '{printed}'");
             let failed = carried(&Leaf::command(command), &effect()).await;

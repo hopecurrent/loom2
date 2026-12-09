@@ -15,7 +15,7 @@
 use std::error::Error;
 
 use loom_core::{Envelope, Stateful};
-use loom_engine::{Answer, Arrival, Engine, MemoryStore, Stepped, Store};
+use loom_engine::{Arrival, Engine, MemoryStore, Outcome, Stepped, Store};
 use loom_server::construct::{Binding, Loom, LoomParts};
 use loom_server::define::Definition;
 use loom_server::domains::ci::{self, Candidate};
@@ -86,7 +86,7 @@ fn ci_holding(candidate: Candidate) -> Result<Engine<Candidate, MemoryStore<Cand
 }
 
 /// Step with nothing arriving at `now`, and return the state `r1` is left
-/// in with what the step answered.
+/// in with what the step returned.
 fn step<R>(
     engine: &mut Engine<R, MemoryStore<R>>,
     now: u64,
@@ -153,10 +153,10 @@ fn envelope(
 /// **`LOOM-step`** / **`LOOM-host`** / **`LOOM-timeout`** / **`LOOM-input`.**
 /// A whole dev loom driven by a hand-held clock, with no sleeping, no timer,
 /// no HTTP and no upstream: this test is the host. A work item arrives and
-/// is claimed; the loom answers the moment its lease ends, and nothing
+/// is claimed; the loom returns the moment its lease ends, and nothing
 /// before that moment moves it. The runner's result arrives, is held as a
 /// record of its own and becomes the candidate, and the work item it names
-/// is answered. The ci loom's admission arrives, is held, and the work item
+/// is replied to. The ci loom's admission arrives, is held, and the work item
 /// is done; a loom whose every record is parked asks for no wake.
 #[test]
 fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
@@ -178,17 +178,17 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
         ))],
         T,
     )?;
-    assert_eq!(arrived.answers, [Answer::Accepted]);
+    assert_eq!(arrived.outcomes, [Outcome::Accepted]);
     assert_eq!(state(&dev, "wi-1").as_deref(), Some("leased"));
     assert_eq!(arrived.produced.len(), 1);
     assert_eq!(arrived.produced[0].id, format!("wi-1::lease::{T}"));
     let lease: Lease = serde_json::from_value(arrived.produced[0].record.clone())?;
     assert_eq!(lease.lease_expiry, T + lease_ms());
-    // One leased record: the loom answers the moment its lease ends.
+    // One leased record: the loom returns the moment its lease ends.
     let lease_ends = T + lease_ms();
     assert_eq!(arrived.wake, Some(lease_ends));
 
-    // Called early, and often, it moves nothing and answers the same.
+    // Called early, and often, it moves nothing and returns the same.
     for now in [T + 2, T + 30_000, lease_ends - 1] {
         assert_eq!(dev.step(&[], now)?.wake, Some(lease_ends), "at {now}");
         assert_eq!(state(&dev, "wi-1").as_deref(), Some("leased"), "at {now}");
@@ -210,13 +210,13 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
     let returned = dev.step(&[Arrival::handed(result)], T + 40_000)?;
     let candidate = format!("wi-1::result::candidate::{}", T + 40_000);
     assert_eq!(state(&dev, "wi-1::result").as_deref(), Some("candidate"));
-    assert_eq!(state(&dev, "wi-1").as_deref(), Some("answered"));
+    assert_eq!(state(&dev, "wi-1").as_deref(), Some("checking"));
     assert_eq!(returned.produced.len(), 1);
     assert_eq!(returned.produced[0].id, candidate);
     // Both are parked: no timeout, so no wake.
     assert_eq!(returned.wake, None);
     assert_eq!(dev.step(&[], lease_ends)?.wake, None);
-    assert_eq!(state(&dev, "wi-1").as_deref(), Some("answered"));
+    assert_eq!(state(&dev, "wi-1").as_deref(), Some("checking"));
 
     let admission = envelope(
         "the-admission",
@@ -226,7 +226,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
         json!({}),
     );
     let admitted = dev.step(&[Arrival::polled(admission, CI)], T + 50_000)?;
-    assert_eq!(admitted.answers, [Answer::Accepted]);
+    assert_eq!(admitted.outcomes, [Outcome::Accepted]);
     assert_eq!(state(&dev, "wi-1").as_deref(), Some("done"));
     assert_eq!(state(&dev, "the-admission").as_deref(), Some("admitted"));
     assert_eq!(admitted.wake, None);
@@ -292,7 +292,7 @@ fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started()
     let first = dev.step(&[posted_item()?], T)?.produced;
     assert_eq!(first.len(), 1);
     let started = hand_over(&mut runner, &first[0], T + 10)?;
-    assert_eq!(started.answers, [Answer::Accepted]);
+    assert_eq!(started.outcomes, [Outcome::Accepted]);
     assert_eq!(started.produced.len(), 1);
     assert_eq!(started.produced[0].envelope_type, "work");
     assert_eq!(state_of(&runner, &first[0].id).as_deref(), Some("working"));
@@ -317,7 +317,7 @@ fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started()
         ],
         lease_ends + 10,
     )?;
-    assert_eq!(again.answers, [Answer::Accepted, Answer::Accepted]);
+    assert_eq!(again.outcomes, [Outcome::Accepted, Outcome::Accepted]);
     assert_eq!(again.produced.len(), 1);
     assert_eq!(again.produced[0].envelope_type, "work");
     assert_eq!(again.produced[0].depends_on, [second[0].id.as_str()]);
@@ -360,7 +360,7 @@ fn result_for(id: &str, lease: &Envelope, green: &[&str]) -> Arrival {
 /// that passes. A result whose red test is still red arrives for a leased
 /// item: the result is held and `refused`, as a record of its own, and the
 /// item stays `leased`, with the lease it had. So its lease runs out and it
-/// is leased again, and a green result for the second lease answers it. No
+/// is leased again, and a green result for the second lease replies to it. No
 /// work item is left waiting on a reply that failed the gate.
 #[test]
 fn looms_input_refused_result_leaves_the_item_leased_and_it_is_leased_again() -> TestResult {
@@ -370,7 +370,7 @@ fn looms_input_refused_result_leaves_the_item_leased_and_it_is_leased_again() ->
     let lease_ends = T + lease_ms();
 
     let red = dev.step(&[result_for("red-1", &first[0], &[])], T + 40_000)?;
-    assert_eq!(red.answers, [Answer::Accepted]);
+    assert_eq!(red.outcomes, [Outcome::Accepted]);
     assert!(red.produced.is_empty());
     assert_eq!(state_of(&dev, "red-1").as_deref(), Some("refused"));
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
@@ -391,7 +391,7 @@ fn looms_input_refused_result_leaves_the_item_leased_and_it_is_leased_again() ->
         lease_ends + 40_000,
     )?;
     assert_eq!(state_of(&dev, "green-1").as_deref(), Some("candidate"));
-    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("answered"));
+    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("checking"));
     assert_eq!(green.produced.len(), 1);
     assert_eq!(green.produced[0].envelope_type, "candidate");
     assert_eq!(green.wake, None);
@@ -418,7 +418,7 @@ fn looms_ladder_a_step_takes_a_queued_work_item_to_leased() -> TestResult {
 
 /// **`LOOM-timeout`.** A leased work item inside its lease does not move,
 /// however many steps run, and a step that moves nothing produces nothing:
-/// staying is not an error. The loom answers the moment the lease ends, and
+/// staying is not an error. The loom returns the moment the lease ends, and
 /// once the item has been leased for the lease length it is queued again:
 /// the lease running out is a timeout, and no one has to report it.
 #[test]
@@ -439,7 +439,7 @@ fn looms_timeout_leased_item_is_queued_after_the_lease_length_and_not_before() -
 }
 
 /// **`LOOM-timeout`.** The lease is counted from each entry, not from the
-/// first claim: a work item claimed, left unanswered and claimed again has a
+/// first claim: a work item claimed, left unresolved and claimed again has a
 /// whole lease the second time. From a queue at T: leased at T, queued a
 /// lease after that, leased on the next step, and still leased one
 /// millisecond short of a lease later.
@@ -473,14 +473,14 @@ fn looms_timeout_a_lease_is_counted_from_each_entry() -> TestResult {
 /// record parked in a state with none does not move however many steps run
 /// or however long it has been there, keeps the time it entered, and asks
 /// for no wake: a work-result that is the `candidate`, a work item that is
-/// `done`, and one that is `answered`, which has ways out that listen for a
+/// `done`, and one that is `checking`, which has ways out that listen for a
 /// record and are open at no time.
 #[test]
 fn looms_timeout_record_parked_in_a_state_with_no_timeout_never_moves() -> TestResult {
     let parked = [
         record("candidate", &[], &[]),
         record("done", &[], &[]),
-        record("answered", &["login"], &[]),
+        record("checking", &["login"], &[]),
     ];
 
     for item in parked {

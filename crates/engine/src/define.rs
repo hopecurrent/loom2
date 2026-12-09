@@ -72,7 +72,7 @@
 //!       {
 //!         "when": { "field": "green" },
 //!         "go": "candidate",
-//!         "run": [{ "effect": "tell", "answers": [] }]
+//!         "run": [{ "effect": "tell", "results": [] }]
 //!       }
 //!     ]
 //!   },
@@ -96,9 +96,9 @@
 //!   and may have `named` and `run`. `when` and `unless` hold an
 //!   expression, written as [`loom_core::Expr`] documents. `otherwise` is
 //!   written `true`; a way out with no condition is the same thing.
-//! - `run` lists the effects a way out runs, each with the answers its
-//!   command may give: `{ "effect": "check", "answers": ["checked"] }`.
-//!   Both keys are written, `"answers": []` for an effect not waited for.
+//! - `run` lists the effects a way out runs, each with the results its
+//!   command may give: `{ "effect": "check", "results": ["checked"] }`.
+//!   Both keys are written, `"results": []` for an effect not waited for.
 //!   A run may carry its command as a shell command line,
 //!   `"sh": "./check"` (decision 0017).
 //! - A length of time is a whole number and a unit: `ms`, `s`, `m`, `h` or
@@ -205,7 +205,7 @@ impl Carries {
 }
 
 /// **`LOOM-input`.** The condition that a record of type `record_type`
-/// arrived, naming this one: `.when(arrived("work-result")).go("answered")`.
+/// arrived, naming this one: `.when(arrived("work-result")).go("checking")`.
 ///
 /// A way out with this condition listens: it is open only in the step that
 /// shows the record such an input, and never by the clock.
@@ -411,7 +411,7 @@ impl Definition {
     /// whose record is `R`.
     ///
     /// The table has one row for each way out, in the order written, then the
-    /// catch-all row that answers a named event no row allows. Every
+    /// catch-all row that replies to a named event no row allows. Every
     /// condition is a plain expression by now (**`LOOM-guard`**): `unless` a
     /// negation, `after` the time in the state compared to the duration in
     /// milliseconds, and a way out with no condition, `otherwise` included,
@@ -426,7 +426,7 @@ impl Definition {
     /// fills them in. Each `after` is also one of
     /// the parts' timeouts (**`LOOM-timeout`**), and each [`Carries`] the
     /// payload of its record type. Each [`State::run`] is one of the parts'
-    /// runs, with its answers, and its effect is one of its row's effects.
+    /// runs, with its results, and its effect is one of its row's effects.
     ///
     /// # Errors
     ///
@@ -434,10 +434,10 @@ impl Definition {
     /// then each way out written after an unconditioned one of its state,
     /// in the order written; then each entry state the definition never
     /// mentions, in the order named; then, for each run that declares
-    /// answers, in the order written, each answer the state it leads to
+    /// results, in the order written, each result the state it leads to
     /// does not wait for and a failure of its effect that state does not
     /// handle (decision 0016); then each run of an effect that declares
-    /// answers other than the first run of the same effect does; then each
+    /// results other than the first run of the same effect does; then each
     /// arrival a condition waits for that nothing can cause, in the order
     /// written. A fault said twice is reported once.
     ///
@@ -445,7 +445,7 @@ impl Definition {
     /// [`arrived`] or a [`failed`] by itself or inside `all` or `any`. One
     /// under a `not`, or an `unless`, does not wait for it. Something can
     /// cause an arrival of a record type when a run declares it as an
-    /// answer or the definition consumes it, and a failure of an effect
+    /// result or the definition consumes it, and a failure of an effect
     /// when a way out runs the effect.
     pub fn parts<R, P>(self) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
@@ -480,7 +480,7 @@ impl Definition {
         });
 
         // **`LOOM-timeout`.** Each `after` is also said as data, so a step
-        // can answer when the way out opens without evaluating its guard.
+        // can result when the way out opens without evaluating its guard.
         let timeouts = self
             .ways
             .iter()
@@ -573,14 +573,14 @@ impl Definition {
             }
         };
         for way in &self.ways {
-            for run in way.runs.iter().filter(|run| !run.answers.is_empty()) {
+            for run in way.runs.iter().filter(|run| !run.results.is_empty()) {
                 let waited = self.waited_for(&way.to);
-                for answer in &run.answers {
-                    if !waited.arrivals.contains(&answer.as_str()) {
-                        once(ConstructionError::AnswerNotWaitedFor {
+                for result in &run.results {
+                    if !waited.arrivals.contains(&result.as_str()) {
+                        once(ConstructionError::ResultNotWaitedFor {
                             state: way.to.clone(),
                             effect: run.effect.clone(),
-                            answer: answer.clone(),
+                            result: result.clone(),
                         });
                     }
                 }
@@ -596,11 +596,11 @@ impl Definition {
         let runs = || self.ways.iter().flat_map(|way| way.runs.iter());
         for (index, run) in runs().enumerate() {
             let first = runs().take(index).find(|first| first.effect == run.effect);
-            if let Some(first) = first.filter(|first| first.answers != run.answers) {
+            if let Some(first) = first.filter(|first| first.results != run.results) {
                 once(ConstructionError::RunsDisagree {
                     effect: run.effect.clone(),
-                    first: first.answers.clone(),
-                    other: run.answers.clone(),
+                    first: first.results.clone(),
+                    other: run.results.clone(),
                 });
             }
         }
@@ -612,7 +612,7 @@ impl Definition {
             }
             for record_type in named.arrivals {
                 let caused = self.consumes.iter().any(|consumed| consumed == record_type)
-                    || runs().any(|run| run.answers.iter().any(|answer| answer == record_type));
+                    || runs().any(|run| run.results.iter().any(|result| result == record_type));
                 if !caused {
                     once(ConstructionError::NothingCausesArrival {
                         state: way.from.clone(),
@@ -797,24 +797,24 @@ impl State<true> {
     }
 
     /// The way out just written runs the effect `effect`, whose command may
-    /// answer with each of `answers` (decision 0016):
+    /// reply with each of `results` (decision 0016):
     /// `.go("checking").run("check", ["checked"])`. Written again, the way
     /// out runs each effect, in the order written, after it is taken.
     ///
-    /// Each answer is a record type that arrives naming the record that ran
+    /// Each result is a record type that arrives naming the record that ran
     /// the effect, so the state the way out leads to listens for each, and
-    /// for [`failed`] of the effect. With no answers, `.run("tell", [])`,
+    /// for [`failed`] of the effect. With no results, `.run("tell", [])`,
     /// the effect is not waited for.
     #[must_use]
     pub fn run<'a>(
         mut self,
         effect: impl Into<String>,
-        answers: impl IntoIterator<Item = &'a str>,
+        results: impl IntoIterator<Item = &'a str>,
     ) -> Self {
         if let Some(way) = self.definition.ways.last_mut() {
             way.runs.push(Run {
                 effect: effect.into(),
-                answers: answers.into_iter().map(str::to_string).collect(),
+                results: results.into_iter().map(str::to_string).collect(),
                 sh: None,
             });
         }

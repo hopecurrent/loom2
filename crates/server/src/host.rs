@@ -18,7 +18,7 @@
 //!     "work": {
 //!       "command": "scripts/work",
 //!       "limit": "10m",
-//!       "answers": { "worked": "reported", "work-failed": "failed" }
+//!       "results": { "worked": "reported", "work-failed": "failed" }
 //!     }
 //!   }
 //! }
@@ -37,7 +37,7 @@
 //!
 //! **`LOOM-entry`.** A definition names its entry states and no upstream.
 //! This document binds each source and record type to one of them: what is
-//! posted, what each upstream hands over, and what each leaf answers. There
+//! posted, what each upstream hands over, and what each leaf gives as its result. There
 //! is no default. A record from a source and of a type the document binds
 //! to nothing is refused when it arrives, and a binding to a state the
 //! definition does not name as an entry state stops the host starting. An
@@ -60,14 +60,14 @@
 //! the file `leaves/<effect>` (decision 0017); an effect with no leaf here
 //! is found the same way. A document is no longer needed for a command.
 //! A leaf says its kind by the key it has, so another kind is another key.
-//! A leaf's answers are records that arrive. `answers` binds an answer to an
-//! entry state, by the answer's record type, where the answer has a way of
-//! its own to go; `<effect>-failed`, the answer the host makes when the
-//! command broke, is bound the same way. An answer it binds to nothing,
+//! A leaf's results are records that arrive. `results` binds a result to an
+//! entry state, by the result's record type, where the result has a way of
+//! its own to go; `<effect>-failed`, the result the host makes when the
+//! command broke, is bound the same way. A result it binds to nothing,
 //! the failure included, is still accepted: it is the input to the
 //! record that asked, and it is not kept. A leaf that says `done` or
 //! `failed`, as leaves once did, is refused: those keys are gone, and the
-//! error lists `answers` among the keys a leaf has.
+//! error lists `results` among the keys a leaf has.
 //!
 //! A length of time is a whole number and a unit, `ms`, `s`, `m`, `h` or
 //! `d`. A path is read from the directory the host is started in, as a
@@ -79,7 +79,7 @@
 //! The command line builds this same document from its flags, and a flag
 //! given beside a document stands over what the document says
 //! ([`HostDocument::over`]). No flag binds a source: `posted`, `upstreams`
-//! and a leaf's `answers` are said in a document only. So is
+//! and a leaf's `results` are said in a document only. So is
 //! `notify`, and a `poll` that is off.
 
 use std::collections::BTreeMap;
@@ -90,7 +90,7 @@ use std::time::Duration;
 use loom_engine::define::read_duration;
 use serde::{Deserialize, Deserializer};
 
-use crate::command::{Answers, DEFAULT_LIMIT, Leaf, Leaves};
+use crate::command::{DEFAULT_LIMIT, Leaf, Leaves, Results};
 use crate::construct::Binding;
 use crate::domains;
 use crate::weave::{DEFAULT_POLL, HostConfig, Poll, RunningLoom};
@@ -117,10 +117,10 @@ fn pace<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Poll>, D::E
 }
 
 /// A leaf as it is written: a command, its time limit when it says one,
-/// and where its answers are placed when it says.
+/// and where its results are placed when it says.
 ///
 /// A key it does not know is an error, and the error lists the keys it
-/// has: a leaf that still says `done` or `failed` is told `answers`.
+/// has: a leaf that still says `done` or `failed` is told `results`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WrittenLeaf {
@@ -132,10 +132,10 @@ pub struct WrittenLeaf {
     /// How long the command may run, when the leaf says.
     #[serde(default, deserialize_with = "span")]
     pub limit: Option<Duration>,
-    /// The entry state of each answer that has a way of its own, by the
-    /// answer's record type, when the leaf says.
+    /// The entry state of each result that has a way of its own, by the
+    /// result's record type, when the leaf says.
     #[serde(default)]
-    pub answers: Option<Answers>,
+    pub results: Option<Results>,
 }
 
 /// An entry state for each record type, by the type's name.
@@ -222,7 +222,7 @@ impl HostDocument {
     /// downstreams to notify: this document's, when it has them, are the
     /// whole of them. The leaves are
     /// said effect by effect: a leaf here stands over `under`'s leaf for
-    /// the same effect, and keeps that leaf's limit, and its `answers`,
+    /// the same effect, and keeps that leaf's limit, and its `results`,
     /// when it says none of its own.
     #[must_use]
     pub fn over(self, under: Self) -> Self {
@@ -231,7 +231,7 @@ impl HostDocument {
             if let Some(under) = leaves.remove(&effect) {
                 leaf.command = leaf.command.or(under.command);
                 leaf.limit = leaf.limit.or(under.limit);
-                leaf.answers = leaf.answers.or(under.answers);
+                leaf.results = leaf.results.or(under.results);
             }
             leaves.insert(effect, leaf);
         }
@@ -264,7 +264,7 @@ impl HostDocument {
             let mut leaf = Leaf::unnamed();
             leaf.command = written.command;
             leaf.limit = written.limit.unwrap_or(DEFAULT_LIMIT);
-            leaf.answers = written.answers.unwrap_or_default();
+            leaf.results = written.results.unwrap_or_default();
             (effect, leaf)
         });
         let posted = self.posted.unwrap_or_default();
@@ -300,7 +300,7 @@ pub struct Host {
     pub port: u16,
     /// **`LOOM-entry`.** The entry state of each record type that may be
     /// posted, then of each type each upstream is asked for. What a leaf
-    /// answers is bound by the leaf.
+    /// results is bound by the leaf.
     pub bindings: Vec<Binding>,
     /// The address of each downstream to notify.
     pub notify: Vec<String>,

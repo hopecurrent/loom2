@@ -150,8 +150,8 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
                         "when": { "field": "green" },
                         "go": "candidate",
                         "run": [
-                            { "effect": "tell", "answers": [] },
-                            { "effect": "log", "answers": [] }
+                            { "effect": "tell", "results": [] },
+                            { "effect": "log", "results": [] }
                         ]
                     },
                     {
@@ -289,7 +289,7 @@ fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestR
             "loom": "post",
             "entries": ["sorting"],
             "states": {
-                "sorting": [{ "go": "shelved", "run": [{ "effect": "weigh", "answers": [] }] }]
+                "sorting": [{ "go": "shelved", "run": [{ "effect": "weigh", "results": [] }] }]
             },
             "consumes": ["parcel"]
         }"#,
@@ -343,10 +343,10 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
         (way(r#"{ "go": "b", "effects": ["tell"] }"#), "effects"),
         (
             way(r#"{ "go": "b", "run": [{ "effect": "tell" }] }"#),
-            "missing field `answers`",
+            "missing field `results`",
         ),
         (
-            way(r#"{ "go": "b", "run": [{ "effect": "tell", "answers": [], "to": "x" }] }"#),
+            way(r#"{ "go": "b", "run": [{ "effect": "tell", "results": [], "to": "x" }] }"#),
             "unknown field `to`",
         ),
         (r#"{ "loom": "x", "states": [] }"#.to_string(), "each state"),

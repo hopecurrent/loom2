@@ -76,7 +76,7 @@ impl Op {
 ///
 /// Five blocks give a value: [`Expr::Field`], [`Expr::Input`],
 /// [`Expr::Literal`], [`Expr::Now`] and [`Expr::SinceEntered`]. The rest
-/// answer pass or an error message, as a guard does.
+/// result pass or an error message, as a guard does.
 /// Evaluation is pure and never panics: a missing field or a value of the
 /// wrong type is an error message.
 ///
@@ -272,7 +272,7 @@ impl Expr {
     }
 
     /// Whether the expression passes for `record` at the times `at`: the
-    /// answer a condition gives. An expression that cannot be evaluated does
+    /// result a condition gives. An expression that cannot be evaluated does
     /// not hold.
     pub fn holds<R: Serialize>(&self, record: &R, at: impl Into<Times>) -> bool {
         match serde_json::to_value(record) {
@@ -605,7 +605,7 @@ pub fn failure_type(effect: &str) -> String {
 
 fn flatten(verdict: Verdict) -> Option<String> {
     match verdict {
-        Ok(answer) => answer,
+        Ok(result) => result,
         Err(message) => Some(message),
     }
 }

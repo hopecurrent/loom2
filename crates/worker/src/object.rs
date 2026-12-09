@@ -1,7 +1,7 @@
 //! The Durable Object: the Worker's types, handed to the host.
 //!
 //! Nothing is decided here. A request is read into a
-//! [`Request`](crate::http::Request) and the host's answer written back;
+//! [`Request`](crate::http::Request) and the host's result written back;
 //! the object's SQLite storage is the host's [`Sql`]; the alarm is set to
 //! the time the host says; an upstream is fetched, and a downstream notified,
 //! with the Worker's `fetch`. This module is built for WebAssembly only, so no native test
@@ -11,8 +11,8 @@
 //!
 //! | variable | what it says | when it is left out |
 //! |---|---|---|
-//! | `LOOM` | the definition, by name: `dev`, `ci` or `runner` | no request is answered |
-//! | `ENDPOINT` | the address the Worker is reached at | no request is answered |
+//! | `LOOM` | the definition, by name: `dev`, `ci` or `runner` | no request is replied to |
+//! | `ENDPOINT` | the address the Worker is reached at | no request is replied to |
 //! | `SOURCES` | as JSON, the entry state of each record type that is posted (`posted`) and of each type each upstream is asked for (`upstreams`, by address) | every record is refused and none is polled |
 //! | `POLL` | how long between two polls of each upstream, as `10s` or `1m`, or `off`: one is polled only when it notifies | one second |
 //! | `NOTIFY` | as a JSON array, the address of each downstream to notify when the loom has something new | none is notified |
@@ -24,8 +24,8 @@
 //! **A leaf.** For each command the host says to start, the object of the
 //! class bound as [`CONTAINERS`] that is named by the effect envelope's ID
 //! is told to run it, through the Worker's own binding. That object says
-//! how the command ended at [`ANSWERS_PATH`], which is answered here and
-//! nowhere else: the Worker's fetch handler answers that path 404, so a
+//! how the command ended at [`RESULTS_PATH`], which is replied to here and
+//! nowhere else: the Worker's fetch handler replies to that path with 404, so a
 //! request from outside never reaches it. The container class and what a
 //! container may reach are not in this crate: workers-rs has no way to
 //! write them, and they are the JavaScript beside the Worker's
@@ -48,7 +48,7 @@ use worker::{
 use crate::git;
 use crate::host::{Alarm, Config, Host};
 use crate::http;
-use crate::leaf::{self, ANSWERS_PATH, CONTAINERS, Start};
+use crate::leaf::{self, CONTAINERS, RESULTS_PATH, Start};
 use crate::sql::{Sql, SqlValue};
 use crate::upstream;
 
@@ -249,7 +249,7 @@ impl LoomObject {
     }
 
     /// Have each command the host says to start run in its container, and
-    /// hand the host an answer for each that could not be. Then notify of whatever
+    /// hand the host a result for each that could not be. Then notify of whatever
     /// that produced.
     async fn carry_out(&self) -> Result<()> {
         loop {
@@ -290,11 +290,11 @@ impl DurableObject for LoomObject {
         }
     }
 
-    /// Answer a request as the host says, and set the alarm when the host
+    /// Reply to a request as the host says, and set the alarm when the host
     /// needs one sooner. Nothing is awaited between the step and the alarm
     /// being set, so the object keeps both or neither. What the step
-    /// produced is notified about without the answer waiting, and each
-    /// container it says to start is told before the answer goes.
+    /// produced is notified about without the result waiting, and each
+    /// container it says to start is told before the result goes.
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         let url = req.url()?;
         let request = http::Request {
@@ -305,11 +305,11 @@ impl DurableObject for LoomObject {
             body: req.bytes().await?,
         };
 
-        let answered = match &mut *self.host.borrow_mut() {
+        let replied = match &mut *self.host.borrow_mut() {
             Ok(host) => {
                 let now = Date::now().as_millis();
-                let (response, alarm) = if request.path == ANSWERS_PATH {
-                    host.answered(&request.body, now)
+                let (response, alarm) = if request.path == RESULTS_PATH {
+                    host.finished(&request.body, now)
                 } else {
                     host.fetch(&request, now)
                 };
@@ -317,7 +317,7 @@ impl DurableObject for LoomObject {
             }
             Err(reason) => Err(reason.clone()),
         };
-        match answered {
+        match replied {
             Ok((response, alarm, notifications)) => {
                 self.notify(notifications);
                 if let Some(at) = alarm {
@@ -331,7 +331,7 @@ impl DurableObject for LoomObject {
     }
 
     /// Poll each upstream, hand the host what arrived, and set the alarm
-    /// to the time it answers, or to none.
+    /// to the time it returns, or to none.
     async fn alarm(&self) -> Result<Response> {
         let asked = match &mut *self.host.borrow_mut() {
             Ok(host) => Some(host.polls()),
@@ -360,11 +360,11 @@ impl DurableObject for LoomObject {
 }
 
 /// The Worker's fetch handler: every request goes to the loom's one object,
-/// but one for [`ANSWERS_PATH`], which is for a container object and is not
+/// but one for [`RESULTS_PATH`], which is for a container object and is not
 /// served.
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
-    if req.path() == ANSWERS_PATH {
+    if req.path() == RESULTS_PATH {
         return Response::error("Not Found", 404);
     }
     let name = env

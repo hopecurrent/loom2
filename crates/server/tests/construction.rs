@@ -35,7 +35,7 @@ fn row(from: &str, event: &str, to: &str) -> Transition<Ticket> {
     }
 }
 
-/// The catch-all row: it answers with an error.
+/// The catch-all row: it replies with an error.
 fn catch_all<R>() -> Transition<R> {
     Transition {
         from: "*".to_string(),

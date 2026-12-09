@@ -44,14 +44,14 @@ Each open item's detail is its brief in `design/work/`, linked from its number.
 
 **1.1–1.4 are sequential.** 1.1 and 1.2 touch different functions in the same file and could be one commit if the worker is fast; they are separate boxes so a failure does not roll back both.
 
-## 2. The gate answers (W2, eight items)
+## 2. The gate replies (W2, eight items)
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
 | [2.1](../design/work/2.1-submit-returns-result.md) | `Records::submit` returns `Result<(), SubmitError>`. The trait changes; `Store`'s impl stays idempotent and always `Ok(())`. One caller in `http.rs` adjusts | XXS | done | 1.3 |
-| [2.2](../design/work/2.2-submit-error.md) | `SubmitError` with two variants: `Gate { message: String }` and `Shape { field: String }`. It answers `status_code() -> StatusCode` (400 / 422) and `Display` | XXS | done | 2.1 |
+| [2.2](../design/work/2.2-submit-error.md) | `SubmitError` with two variants: `Gate { message: String }` and `Shape { field: String }`. It returns `status_code() -> StatusCode` (400 / 422) and `Display` | XXS | done | 2.1 |
 | [2.3](../design/work/2.3-store-walks-table.md) | `Store::submit` walks the table. Before storing, the first matching row's guard runs; `Error` stores nothing and returns `SubmitError::Gate`. `Allowed` stores and returns `Ok`. If no row matches, a default guard errors with a descriptive message | XS | done | 2.2 |
-| [2.4](../design/work/2.4-http-answers.md) | the HTTP handler reads `SubmitError` and answers with its status code and body: 400 for Shape, 422 for Gate. The body is JSON carrying the gate's message | XS | done | 2.3 |
+| [2.4](../design/work/2.4-http-replies.md) | the HTTP handler reads `SubmitError` and replies with its status code and body: 400 for Shape, 422 for Gate. The body is JSON carrying the gate's message | XS | done | 2.3 |
 | [2.5](../design/work/2.5-shape-validation.md) | shape validation: `submit()` rejects an envelope with an empty `id`, empty `envelope_type`, or `produced_at` of 0. Each is a `SubmitError::Shape` naming the field. The check: POST each → 400 with the field name | XS | done | 2.2 |
 | [2.6](../design/work/2.6-test-gate-error.md) | test: POST a record the gate errors on → 422, body carries the message, nothing stored, poll returns empty | XS | done | 2.4 |
 | [2.7](../design/work/2.7-test-submit-poll.md) | test: POST a record that passes gets 201, then poll returns it. The submit/poll loop in one test | XS | done | 2.4 |
@@ -66,9 +66,9 @@ These run in parallel with §2 — different files, no overlap.
 | # | item | size | state | blocks |
 |---|---|---|---|---|
 | [3.1](../design/work/3.1-failure-kind.md) | `FailureKind` enum — `Input`, `Upstream`, `Local`, `Construction` — in `crates/server/src/failure.rs`. Exported from `lib.rs` | XXS | done | — |
-| [3.2](../design/work/3.2-action-enum.md) | `Action` enum — `Retry`, `AbortPass`, `Exit`, `Answer` — same file | XXS | done | — |
+| [3.2](../design/work/3.2-action-enum.md) | `Action` enum — `Retry`, `AbortPass`, `Exit`, `Reply` — same file | XXS | done | — |
 | [3.3](../design/work/3.3-default-policy.md) | `FailurePolicy` trait with `fn on(&mut self, kind: FailureKind, message: &str) -> Action`. `DefaultPolicy` implements it | XS | done | 3.1, 3.2 |
-| [3.4](../design/work/3.4-error-types.md) | four error types, one per boundary: `InputError`, `UpstreamError`, `StoreError`, `EffectError`. Each has the variants the brief names and answers `kind() -> FailureKind` | XS | done | 3.1 |
+| [3.4](../design/work/3.4-error-types.md) | four error types, one per boundary: `InputError`, `UpstreamError`, `StoreError`, `EffectError`. Each has the variants the brief names and returns `kind() -> FailureKind` | XS | done | 3.1 |
 | [3.5](../design/work/3.5-test-kinds-and-readme.md) | test each type's `kind()`, test `DefaultPolicy` per kind, cite `LOOM-failure-kinds`. `README.md` paragraph + spec id | XS | done | 3.3, 3.4 |
 
 **Parallel:** 3.1–3.5 have zero overlap with 2.1–2.8. Two workers can run the two phases at once. 3.1 and 3.2 are different enums in the same new file and can be one commit.
@@ -161,8 +161,8 @@ but is last for the same reason: it enforces a bar nothing today reaches.
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| [11.1](../design/work/11.1-docker-image.md) | loom inside a container: a Dockerfile that starts `loom --host`, built once and seen to answer its manifest ([`design/hosts.md`](../design/hosts.md)) | XS | — | 1.3 |
-| [11.2](../design/work/11.2-health-and-graceful-stop.md) | health endpoint `GET /health` → 200. The server answers while the socket is open. Graceful shutdown: on SIGTERM, stop accepting, finish in-flight requests, exit | S | — | 1.3 |
+| [11.1](../design/work/11.1-docker-image.md) | loom inside a container: a Dockerfile that starts `loom --host`, built once and seen to reply to its manifest ([`design/hosts.md`](../design/hosts.md)) | XS | — | 1.3 |
+| [11.2](../design/work/11.2-health-and-graceful-stop.md) | health endpoint `GET /health` → 200. The server replies while the socket is open. Graceful shutdown: on SIGTERM, stop accepting, finish in-flight requests, exit | S | — | 1.3 |
 | 11.3 | CI workflow — a push to any branch runs `./check`. The lowest-cost form: `.github/workflows/check.yml` with `cargo llvm-cov` | XXS | done | — |
 
 ## 12. The loop serves (nine items)
@@ -188,7 +188,7 @@ The seam doc names these gaps; the plan had no boxes for them. Until 12.7 and
 ## 13. A loom on a Worker, gating this repository (eight items)
 
 The direction is settled: a loom runs on a Cloudflare Worker or similar. This
-section ends when this repository's required status is a loom's answer, and
+section ends when this repository's required status is a loom's reply, and
 `.github/workflows/check.yml` is only how the tests get run.
 
 | # | item | size | state | blocks |
@@ -262,8 +262,8 @@ sits on 16.6.
 | [16.3](../design/work/16.3-after.md) | `.after(duration).go(state)` in the builder; the dev loom's lease is written with it and `stamp_lease` and `fence` go | S | done | 16.2 |
 | [16.4](../design/work/16.4-waiting-advice.md) | building a loom lists, as advice, each waiting state with no time limit and each timeout nobody consumes | XS | — | 16.3, 14.11 |
 | 16.5 | **decided:** a host calls two things. [Decision 0012](../design/decisions/0012-a-host-calls-two-things.md) | L | done | — |
-| [16.6](../design/work/16.6-step.md) | the engine is one call, `step(arrivals, now)`, answering what was produced and the next wake time; no input or output inside, and a pure function for one record underneath ([decision 0013](../design/decisions/0013-a-host-calls-step.md)) | S | done | 16.3, 13.2 |
-| [16.7](../design/work/16.7-binary-host.md) | the binary calls `step` on a POST, on an upstream poll and on a timer set from `step`'s answer; the fixed tick and `--tick-ms` go | S | done | 16.6 |
+| [16.6](../design/work/16.6-step.md) | the engine is one call, `step(arrivals, now)`, returning what was produced and the next wake time; no input or output inside, and a pure function for one record underneath ([decision 0013](../design/decisions/0013-a-host-calls-step.md)) | S | done | 16.3, 13.2 |
+| [16.7](../design/work/16.7-binary-host.md) | the binary calls `step` on a POST, on an upstream poll and on a timer set from what `step` returns; the fixed tick and `--tick-ms` go | S | done | 16.6 |
 
 ## 17. An arrival is a record (four items)
 
@@ -294,25 +294,25 @@ line for this plan.
 | 18.7 | dev, ci and the runner deployed to Cloudflare, with 13.8. The owner's account | S | — | 18.1, 18.2 |
 | 18.8 | a piece of work on a real repository, end to end, the owner's machine off | S | — | 18.7 |
 
-## 19. A run declares its answers (twelve items)
+## 19. A run declares its results (twelve items)
 
 [Decision 0016](../design/decisions/0016-a-run-declares-its-results.md). Ends
-when no definition names an answer it did not declare.
+when no definition names a result it did not declare.
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| 19.1 | **decided:** a run declares its answers. [Decision 0016](../design/decisions/0016-a-run-declares-its-results.md) | L | done | — |
+| 19.1 | **decided:** a run declares its results. [Decision 0016](../design/decisions/0016-a-run-declares-its-results.md) | L | done | — |
 | 19.2 | `failed("effect")` as a condition, in the builder and in JSON | XS | done | — |
-| 19.3 | `.run(effect, [answers])` on a way out, in the builder and in JSON; `.effects([...])` goes | S | done | 19.2 |
-| 19.4 | building refuses a loom that does not listen for a run's answers or its failure, or that waits for an arrival nothing can cause | S | done | 19.3 |
-| 19.5 | a command says which answer it gives, and the arrival has that type, on both hosts; with one answer it need not say | S | done | — |
-| 19.6 | a leaf in a host document binds answers to entry states only where an answer has a way of its own; `done` and `failed` go | S | done | 19.5 |
+| 19.3 | `.run(effect, [results])` on a way out, in the builder and in JSON; `.effects([...])` goes | S | done | 19.2 |
+| 19.4 | building refuses a loom that does not listen for a run's results or its failure, or that waits for an arrival nothing can cause | S | done | 19.3 |
+| 19.5 | a command says which result it gives, and the arrival has that type, on both hosts; with one result it need not say | S | done | — |
+| 19.6 | a leaf in a host document binds results to entry states only where a result has a way of its own; `done` and `failed` go | S | done | 19.5 |
 | 19.7 | dev and runner written with `run`, and their example files | S | done | 19.4, 19.6 |
 | 19.8 | the spec, README and glossary say it | XS | — | 19.7 |
-| 19.9 | a command that prints nothing answers by its exit status: 0 the first answer in the list, 1 the second; any other is `failed` ([decision 0017](../design/decisions/0017-where-a-command-comes-from.md)) | S | done | 19.5 |
+| 19.9 | a command that prints nothing names its result by its exit status: 0 the first result in the list, 1 the second; any other is `failed` ([decision 0017](../design/decisions/0017-where-a-command-comes-from.md)) | S | done | 19.5 |
 | 19.10 | an effect with no command named runs `leaves/<effect>` beside the definition, on both hosts; a loom with no upstreams starts with no host document | S | done | 19.6 |
 | 19.11 | a run may carry its command, `.sh("...")`, in the builder and in JSON; the host document still stands over it | S | done | 19.3, 19.10 |
-| 19.12 | a command is given the answer that opened its way out, with the record | S | done | 19.5 |
+| 19.12 | a command is given the result that opened its way out, with the record | S | done | 19.5 |
 
 ## Dependency graph
 

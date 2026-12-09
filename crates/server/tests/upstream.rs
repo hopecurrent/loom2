@@ -3,7 +3,7 @@
 //! **`LOOM-weave-no-orchestrator`.** An upstream is found by its manifest: the
 //! tests give `HttpUpstream` a URL and nothing else about the loom behind it.
 //! Each loom here is the project's own router on port 0, or a stub router where
-//! a test must count requests or answer wrongly.
+//! a test must count requests or reply wrongly.
 
 use std::error::Error;
 use std::net::SocketAddr;
@@ -110,7 +110,7 @@ async fn closed_port() -> Result<SocketAddr, Box<dyn Error>> {
     Ok(listener.local_addr()?)
 }
 
-/// A stub loom: it counts manifest requests, and answers every poll with
+/// A stub loom: it counts manifest requests, and replies to every poll with
 /// `status` and a body that is no envelope list.
 async fn stub(
     produces: &[&str],
@@ -168,7 +168,7 @@ async fn looms_weave_http_upstream_polls_a_running_loom() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-envelope-poll`.** A poll answers only with envelopes produced
+/// **`LOOM-envelope-poll`.** A poll replies only with envelopes produced
 /// strictly after the cursor it is given.
 #[tokio::test]
 async fn looms_envelope_http_upstream_polls_from_the_cursor() -> TestResult {
@@ -230,7 +230,7 @@ async fn looms_weave_http_upstream_on_a_closed_port_is_unreachable() -> TestResu
     let polled: Result<Vec<Envelope<Candidate>>, UpstreamError> = upstream.poll(0).await;
 
     let Err(error) = polled else {
-        return Err("a closed port answered a poll".into());
+        return Err("a closed port replied to a poll".into());
     };
     assert_eq!(error.kind(), FailureKind::Upstream);
     assert!(
@@ -263,10 +263,10 @@ async fn looms_weave_http_upstream_finds_a_loom_that_starts_later() -> TestResul
 }
 
 /// **`LOOM-weave-cycle`.** An upstream that accepts the connection and never
-/// answers is `UpstreamError::Timeout`.
+/// replies is `UpstreamError::Timeout`.
 #[tokio::test]
-async fn looms_weave_http_upstream_that_never_answers_times_out() -> TestResult {
-    // Bound and never accepted: the connection opens, and no answer comes.
+async fn looms_weave_http_upstream_that_never_replies_times_out() -> TestResult {
+    // Bound and never accepted: the connection opens, and no result comes.
     let silent = TcpListener::bind(("127.0.0.1", 0)).await?;
     let endpoint = format!("http://{}", silent.local_addr()?);
     let upstream =
@@ -275,7 +275,7 @@ async fn looms_weave_http_upstream_that_never_answers_times_out() -> TestResult 
     let polled: Result<Vec<Envelope<Candidate>>, UpstreamError> = upstream.poll(0).await;
 
     let Err(error) = polled else {
-        return Err("a silent upstream answered a poll".into());
+        return Err("a silent upstream replied to a poll".into());
     };
     assert_eq!(error.kind(), FailureKind::Upstream);
     assert!(
@@ -286,8 +286,8 @@ async fn looms_weave_http_upstream_that_never_answers_times_out() -> TestResult 
     Ok(())
 }
 
-/// **`LOOM-weave-cycle`.** An upstream that answers a poll with an error
-/// status is an `UpstreamError`, not an empty answer: the caller must not
+/// **`LOOM-weave-cycle`.** An upstream that replies to a poll with an error
+/// status is an `UpstreamError`, not an empty result: the caller must not
 /// take "could not ask" for "nothing new".
 #[tokio::test]
 async fn looms_weave_http_upstream_error_status_is_not_an_empty_poll() -> TestResult {
@@ -305,8 +305,8 @@ async fn looms_weave_http_upstream_error_status_is_not_an_empty_poll() -> TestRe
     Ok(())
 }
 
-/// **`LOOM-envelope-fields`.** A poll answered with a body that is no list of
-/// envelopes is an `UpstreamError`, not an empty answer.
+/// **`LOOM-envelope-fields`.** A poll replied with a body that is no list of
+/// envelopes is an `UpstreamError`, not an empty result.
 #[tokio::test]
 async fn looms_envelope_http_upstream_malformed_body_is_not_an_empty_poll() -> TestResult {
     let (base, _asked, server) = stub(&[CANDIDATE], StatusCode::OK).await?;

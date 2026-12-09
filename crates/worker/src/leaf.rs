@@ -4,11 +4,11 @@
 //! **`LOOM-effects`** / **`LOOM-host`.** A leaf is what it is on the native
 //! host, written the same way and under the same contract
 //! (`loom-server`'s `command`): a command line, a time limit, and the entry
-//! state of each of its answers.
+//! state of each of its results.
 //!
 //! ```json
 //! { "work": { "command": "scripts/work", "limit": "10m",
-//!             "answers": { "worked": "reported", "work-failed": "failed" } } }
+//!             "results": { "worked": "reported", "work-failed": "failed" } } }
 //! ```
 //!
 //! The command for an effect is found as on the native host (decision
@@ -36,7 +36,7 @@
 //!   one named by the effect envelope's ID ([`Start::name`]), of the class
 //!   bound as [`CONTAINERS`].
 //! - **It says how the command ended once**, to the host's own object at
-//!   [`ANSWERS_PATH`], as an [`Answered`]: the effect envelope it was
+//!   [`RESULTS_PATH`], as an [`Finished`]: the effect envelope it was
 //!   given, and one [`Ended`]. Keeping the time is the container object's
 //!   part: when the limit passes it destroys the container and says
 //!   [`Ended::Limit`].
@@ -44,20 +44,20 @@
 //! What the host makes of an [`Ended`] is [`Leaf::outcome`], which is the
 //! native leaf's reading of a command, shared with it
 //! ([`loom_engine::serve::command_outcome`]). The arrival is built as the
-//! native leaf builds it ([`loom_engine::serve::leaf_answer`]), against the
-//! answers the run of the effect declares: its type is the answer the
-//! command named with a top-level `"answer"`, the first declared when it
+//! native leaf builds it ([`loom_engine::serve::leaf_result`]), against the
+//! results the run of the effect declares: its type is the result the
+//! command named with a top-level `"result"`, the first declared when it
 //! printed an object naming none, or the one its exit status picks when it
 //! printed nothing; and `<effect>-failed`, which only the host makes, when
-//! the command broke, gave an answer its run does not declare, or exited
+//! the command broke, gave a result its run does not declare, or exited
 //! with a status that picks none. The status is passed through the
 //! container unchanged. Its ID is `<effect envelope id>::result`, so however many times a
 //! container object says how a command ended, and whatever it says the
-//! second time, the first answer is the one kept (`LOOM-arrival`).
+//! second time, the first result is the one kept (`LOOM-arrival`).
 //!
-//! **`LOOM-entry`.** A leaf is a source like any other: its `answers` bind
-//! an answer that has a way of its own to an entry state of the definition
-//! ([`Leaves::bindings`]). An answer bound to nothing, the failure
+//! **`LOOM-entry`.** A leaf is a source like any other: its `results` bind
+//! a result that has a way of its own to an entry state of the definition
+//! ([`Leaves::bindings`]). A result bound to nothing, the failure
 //! included, is still accepted: it is the input to the record that ran the
 //! effect, and is not kept, as on the native host.
 //!
@@ -77,9 +77,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 
 /// Where a container object says how its command ended: a path of the
-/// host's own Durable Object. The Worker's fetch handler answers it 404
+/// host's own Durable Object. The Worker's fetch handler replies to it with 404
 /// from outside, so only a binding of the same Worker reaches it.
-pub const ANSWERS_PATH: &str = "/answers";
+pub const RESULTS_PATH: &str = "/results";
 
 /// The binding of the Durable Object class whose containers run commands.
 /// Which image those containers are is the deployment's to say.
@@ -101,10 +101,10 @@ const fn default_limit() -> Duration {
 }
 
 /// A leaf: the command a host binds to one effect, how long it may run,
-/// and the entry state of each of its answers that has a way of its own.
+/// and the entry state of each of its results that has a way of its own.
 /// The keys are a native host document's, and a key it does not know is an
 /// error that lists them: a leaf that still says `done` or `failed` is told
-/// `answers`.
+/// `results`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Leaf {
@@ -115,10 +115,10 @@ pub struct Leaf {
     /// How long the command may run before its container is destroyed.
     #[serde(default = "default_limit", deserialize_with = "span")]
     pub limit: Duration,
-    /// The entry state of each answer bound to one, by its record type. An
-    /// answer bound to none is the input, and is not kept.
+    /// The entry state of each result bound to one, by its record type. An
+    /// result bound to none is the input, and is not kept.
     #[serde(default)]
-    pub answers: BTreeMap<String, String>,
+    pub results: BTreeMap<String, String>,
 }
 
 impl Leaf {
@@ -166,7 +166,7 @@ impl Leaves {
     /// `sh` a run of it carries; else `leaves/<effect>`, run in the working
     /// directory of the container's image. No rule depends on where the
     /// definition came from. A leaf found so has [`DEFAULT_LIMIT`] and
-    /// binds no answer, unless the host document gave one for the effect
+    /// binds no result, unless the host document gave one for the effect
     /// that names no command.
     #[must_use]
     pub fn completed(mut self, runs: &[Run]) -> Self {
@@ -174,7 +174,7 @@ impl Leaves {
             self.0.entry(run.effect.clone()).or_insert_with(|| Leaf {
                 command: None,
                 limit: DEFAULT_LIMIT,
-                answers: BTreeMap::new(),
+                results: BTreeMap::new(),
             });
         }
         for (effect, leaf) in &mut self.0 {
@@ -189,16 +189,16 @@ impl Leaves {
         self
     }
 
-    /// **`LOOM-entry`.** Where each leaf's answers are placed: a binding
-    /// for each answer a leaf binds, with the leaf's effect as the source.
+    /// **`LOOM-entry`.** Where each leaf's results are placed: a binding
+    /// for each result a leaf binds, with the leaf's effect as the source.
     #[must_use]
     pub fn bindings(&self) -> Vec<Binding> {
         self.0
             .iter()
             .flat_map(|(effect, leaf)| {
-                leaf.answers
+                leaf.results
                     .iter()
-                    .map(move |(answer, state)| Binding::leaf(effect, answer, state))
+                    .map(move |(result, state)| Binding::leaf(effect, result, state))
             })
             .collect()
     }
@@ -257,10 +257,10 @@ pub enum Ended {
     NotStarted(String),
 }
 
-/// What a container object says to the host at [`ANSWERS_PATH`].
+/// What a container object says to the host at [`RESULTS_PATH`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Answered {
+pub struct Finished {
     /// The effect envelope the object was told to start with.
     pub effect: Envelope,
     /// How its command ended.
@@ -274,19 +274,19 @@ pub trait Containers {
     ///
     /// # Errors
     ///
-    /// Why it was not told: no such binding, no answer, or an answer that
+    /// Why it was not told: no such binding, no result, or a result that
     /// is not a success.
     fn start(&self, start: &Start) -> impl Future<Output = Result<(), String>>;
 }
 
-/// Tell the container object of each of `starts` to start, and answer for
-/// each that could not be told: an [`Answered`] saying it was never
+/// Tell the container object of each of `starts` to start, and return, for
+/// each that could not be told: an [`Finished`] saying it was never
 /// started, for the host to take as it takes any other.
-pub async fn start(containers: &impl Containers, starts: Vec<Start>) -> Vec<Answered> {
+pub async fn start(containers: &impl Containers, starts: Vec<Start>) -> Vec<Finished> {
     let mut lost = Vec::new();
     for start in starts {
         if let Err(reason) = containers.start(&start).await {
-            lost.push(Answered {
+            lost.push(Finished {
                 effect: start.effect,
                 ended: Ended::NotStarted(reason),
             });
