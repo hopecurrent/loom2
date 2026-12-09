@@ -110,15 +110,10 @@ use loom_engine::{
     failure::StoreError,
 };
 
-/// How often a host polls its loom's upstreams unless it is told otherwise.
-pub const DEFAULT_POLL: Duration = Duration::from_secs(1);
+pub use loom_engine::host::DEFAULT_POLL;
 
 /// How long a notification may take to be replied to before it is given up.
 const NOTIFY_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// How long a host waits before it calls `step` again after its store
-/// failed, in milliseconds.
-const RETRY_MS: u64 = 1_000;
 
 /// What a host is told when it starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -328,7 +323,7 @@ where
             }
             Err(error) => {
                 self.wake
-                    .send_replace(Some(unix_ms().saturating_add(RETRY_MS)));
+                    .send_replace(Some(unix_ms().saturating_add(loom_engine::host::RETRY_MS)));
                 Err(error.to_string())
             }
         }

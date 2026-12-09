@@ -56,12 +56,11 @@
 //! served, and the definition's timeout is the record's way out.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
 use loom_engine::define::Definition;
-use loom_engine::host::WrittenLeaf;
+use loom_engine::host::{DEFAULT_POLL, RETRY_MS, WrittenLeaf};
 use loom_engine::serve::{self, NOTIFIED, Poll, Reply};
 use loom_engine::{Arrival, Engine, Outcome, Store};
 use serde::Deserialize;
@@ -72,14 +71,6 @@ use crate::leaf::{self, Finished, Leaves, Start};
 use crate::sql::Sql;
 use crate::store::SqlStore;
 use crate::upstream::{Notifications, Polled, Polling};
-
-/// How long between two polls of each upstream unless the host is told
-/// otherwise, in milliseconds: the native host's.
-pub const DEFAULT_POLL_MS: u64 = 1_000;
-
-/// How long the host waits before it calls `step` again after its store
-/// failed, in milliseconds.
-const RETRY_MS: u64 = 1_000;
 
 /// The definitions built into the Worker, by name: the documents in
 /// `examples/definitions`.
@@ -164,7 +155,7 @@ impl Config {
     ///
     /// Empty, it binds nothing: every record is refused and no upstream is
     /// polled. `poll` is a length of time as a definition writes one
-    /// (`10s`, `1m`), or `off`; empty is [`DEFAULT_POLL_MS`]. `notify` is
+    /// (`10s`, `1m`), or `off`; empty is [`DEFAULT_POLL`]. `notify` is
     /// the address of each downstream to notify, as a JSON array:
     ///
     /// ```json
@@ -192,7 +183,7 @@ impl Config {
                 format!("LOOM: no definition is called {loom:?}: there are {names:?}")
             })?;
         let poll = if poll.trim().is_empty() {
-            Poll::Every(Duration::from_millis(DEFAULT_POLL_MS))
+            Poll::Every(DEFAULT_POLL)
         } else {
             Poll::read(poll.trim()).map_err(|error| format!("POLL: {error}"))?
         };
@@ -242,7 +233,7 @@ impl Config {
     /// `loom` names a definition built in. `port` and `data` are read and
     /// not used: a Worker is reached at its own address, and keeps its
     /// records in its object's storage. `poll` left out is
-    /// [`DEFAULT_POLL_MS`]. A leaf's command is run in a container
+    /// [`DEFAULT_POLL`]. A leaf's command is run in a container
     /// ([`crate::leaf`]). A key the document does not know is an error, as
     /// it is on the native host.
     ///
