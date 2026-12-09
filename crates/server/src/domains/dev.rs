@@ -291,6 +291,7 @@ mod tests {
     /// A record of `record_type` arriving, as an input that says `record`.
     fn saying(record_type: &str, record: Value) -> Envelope {
         Envelope {
+            input: None,
             id: format!("{record_type}-1"),
             envelope_type: record_type.to_string(),
             schema_version: 1,

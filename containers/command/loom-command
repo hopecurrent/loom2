@@ -9,9 +9,11 @@
 #
 # The contract with the command is the native host's, unchanged: it is run
 # as `sh -c <command>`, in the image's working directory, with the effect
-# envelope on its stdin. It prints one JSON object on stdout; a status other
-# than 0, or anything else printed, is a failure, and the end of stderr says
-# why.
+# envelope on its stdin. It prints one JSON object on stdout, or prints
+# nothing and lets its exit status pick its answer. Its status is passed to
+# the host unchanged, and the host reads it: a status other than 0 after
+# printing something, or one that picks no answer, is a failure, and the end
+# of stderr says why.
 #
 # The command line and the envelope are asked of the host, and the
 # command's status, stdout and the end of its stderr are sent back to it.

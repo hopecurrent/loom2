@@ -143,14 +143,14 @@ poll, each record type to ask it for and that type's entry state: this
 runner asks the dev loom for `lease` records and places them in `queued`.
 `posted` does the same for what is sent with `POST /records`; the dev
 loom's document says `"posted": { "work-item": "queued" }`. A leaf is a
-source too: its command answers with a record, `<effect>-done` unless it
-names another answer with a top-level `"answer": "<name>"` in what it
-prints, and `<effect>-failed` when it broke, which only the host makes.
+source too: its command answers with one of the answers its run declares,
+naming it with a top-level `"answer": "<name>"` in what it prints, or by
+its exit status when it prints nothing, 0 the first and 1 the second; and
+`<effect>-failed` when it broke, which only the host makes.
 The leaf's `answers` bind an answer to an entry state where the answer has
 a way of its own to go; the runner checks a `work-done` in `reported`. An
-answer bound to nothing is still taken: it is held, in the state
-`loom:kept`, where it never moves, and is the input to the record that ran
-the effect. Posted and polled records have no default: one from a source
+answer with no entry state bound is the input to the record that ran
+the effect, and is not kept. Posted and polled records have no default: one from a source
 and of a type the document binds to nothing is refused, with the reason.
 A binding to a state the definition does not name as an entry state stops
 the host starting. So the same definition runs anywhere: move a loom and only the

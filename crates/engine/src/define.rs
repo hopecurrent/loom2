@@ -434,9 +434,10 @@ impl Definition {
     /// mentions, in the order named; then, for each run that declares
     /// answers, in the order written, each answer the state it leads to
     /// does not wait for and a failure of its effect that state does not
-    /// handle (decision 0016); then each arrival a condition waits for that
-    /// nothing can cause, in the order written. A fault said twice is
-    /// reported once.
+    /// handle (decision 0016); then each run of an effect that declares
+    /// answers other than the first run of the same effect does; then each
+    /// arrival a condition waits for that nothing can cause, in the order
+    /// written. A fault said twice is reported once.
     ///
     /// A way out waits for what a `when` condition holds on: an
     /// [`arrived`] or a [`failed`] by itself or inside `all` or `any`. One
@@ -591,6 +592,16 @@ impl Definition {
         }
 
         let runs = || self.ways.iter().flat_map(|way| way.runs.iter());
+        for (index, run) in runs().enumerate() {
+            let first = runs().take(index).find(|first| first.effect == run.effect);
+            if let Some(first) = first.filter(|first| first.answers != run.answers) {
+                once(ConstructionError::RunsDisagree {
+                    effect: run.effect.clone(),
+                    first: first.answers.clone(),
+                    other: run.answers.clone(),
+                });
+            }
+        }
         for way in &self.ways {
             let mut named = Waits::default();
             match &way.condition {

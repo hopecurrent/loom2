@@ -309,10 +309,10 @@ when no definition names an answer it did not declare.
 | 19.6 | a leaf in a host document binds answers to entry states only where an answer has a way of its own; `done` and `failed` go | S | done | 19.5 |
 | 19.7 | dev and runner written with `run`, and their example files | S | — | 19.4, 19.6 |
 | 19.8 | the spec, README and glossary say it | XS | — | 19.7 |
-| 19.9 | a command that prints nothing answers by its exit status: 0 the first answer in the list, 1 the second; any other is `failed` ([decision 0017](../design/decisions/0017-where-a-command-comes-from.md)) | S | — | 19.5 |
+| 19.9 | a command that prints nothing answers by its exit status: 0 the first answer in the list, 1 the second; any other is `failed` ([decision 0017](../design/decisions/0017-where-a-command-comes-from.md)) | S | done | 19.5 |
 | 19.10 | an effect with no command named runs `leaves/<effect>` beside the definition, on both hosts; a loom with no upstreams starts with no host document | S | — | 19.6 |
 | 19.11 | a run may carry its command, `.sh("...")`, in the builder and in JSON; the host document still stands over it | S | — | 19.3, 19.10 |
-| 19.12 | a command is given the answer that opened its way out, with the record | S | — | 19.5 |
+| 19.12 | a command is given the answer that opened its way out, with the record | S | done | 19.5 |
 
 ## Dependency graph
 

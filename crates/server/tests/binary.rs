@@ -103,6 +103,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
 
     let client = reqwest::Client::new();
     let question = Envelope {
+        input: None,
         id: "q-1".to_string(),
         envelope_type: "question".to_string(),
         schema_version: 1,

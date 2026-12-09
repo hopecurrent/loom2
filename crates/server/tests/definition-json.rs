@@ -85,6 +85,7 @@ fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> Test
     let built = parts(dev::definition(LEASE))?;
     let read = parts(Definition::from_json(&dev::definition(LEASE).to_json())?)?;
     let arriving = |record_type: &str| Envelope {
+        input: None,
         id: "in-1".to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,
@@ -243,6 +244,7 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
     ];
     let mut runner = Engine::new(located(parts)?, MemoryStore::new());
     let envelope = |id: &str, record_type: &str, depends_on: &[&str], record: Value| Envelope {
+        input: None,
         id: id.to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,

@@ -31,7 +31,7 @@
 use std::fmt::{self, Display};
 use std::time::Duration;
 
-use loom_core::{Envelope, LoomManifest, Stateful};
+use loom_core::{Envelope, LoomManifest, Stateful, failure_type};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -133,43 +133,71 @@ pub const ANSWER_KEY: &str = "answer";
 /// host's to make, and no command's answer may be called so.
 pub const FAILED_SUFFIX: &str = "-failed";
 
+/// How a command that ran came to its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit<'a> {
+    /// It exited with this status.
+    Status(i32),
+    /// It ended some other way, said in words: killed by a signal, as
+    /// `signal: 9 (SIGKILL)`.
+    Otherwise(&'a str),
+}
+
+/// What a command that ran to its end said, before its answer is known.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Said {
+    /// It printed one JSON object and exited with status 0. The object may
+    /// name its answer with [`ANSWER_KEY`].
+    Printed(Value),
+    /// It printed nothing on stdout and exited with `status`, which picks
+    /// its answer by position (decision 0017, point 3). `stderr` is the end
+    /// of what it printed there, for the reason when the status picks none.
+    Status {
+        /// The exit status.
+        status: i32,
+        /// The end of stderr, trimmed.
+        stderr: String,
+    },
+}
+
 /// What a leaf answered for the effect envelope `effect`, as the arrival a
-/// host hands to `step` (`LOOM-effects`): the answer the command named,
-/// carrying the rest of the record it printed; or `<effect>-failed`
-/// carrying the reason as `failure_reason`.
+/// host hands to `step` (`LOOM-effects`): one of `answers`, the answers the
+/// run of the effect declares (decision 0016), carrying the rest of what
+/// the command printed; or `<effect>-failed` carrying the reason as
+/// `failure_reason`. `None` when nothing arrives: the run declares no
+/// answer, so the effect is not waited for, and its command did not break.
 ///
 /// | field | value |
 /// |---|---|
 /// | `id` | `<effect envelope id>::result` |
-/// | `type` | the answer named, `<effect>-done` when none is; or `<effect>-failed` |
+/// | `type` | the answer, as [`answer_of`] reads it; or `<effect>-failed` |
 /// | `producedBy` | [`LEAF_SENDER`] |
 /// | `producedAt` | the effect envelope's `producedAt` |
 /// | `dependsOn` | the effect envelope's ID |
-/// | `record` | the record answered, less [`ANSWER_KEY`]. failed: `{"failure_reason": …}` |
+/// | `record` | the object printed, less [`ANSWER_KEY`]; `{}` when the status picked the answer. failed: `{"failure_reason": …}` |
 ///
-/// **Which answer.** A command says which of its answers it gives with a
-/// top-level `"answer": "<name>"` in the one object it prints; the arrival
-/// has that type, and the key is not kept on the record. A command that
-/// names none gives `<effect>-done`, as every command did before answers
-/// had names. A command cannot give the failure: an `answer` that is not a
-/// name, or a name ending in [`FAILED_SUFFIX`], is itself a failure, and
-/// its reason says so. `<effect>-failed` is made by the host only.
+/// `<effect>-failed` is made by the host only.
 ///
 /// Every field of its identity is the effect envelope's, so whatever kind
 /// of leaf answered, and however many times, the same effect envelope gives
 /// an arrival held under the same ID: the first is kept and one that comes
 /// after changes nothing (`LOOM-arrival`).
 #[must_use]
-pub fn leaf_answer(effect: &Envelope, outcome: Result<Value, String>) -> Envelope {
+pub fn leaf_answer(
+    effect: &Envelope,
+    answers: &[String],
+    outcome: Result<Said, String>,
+) -> Option<Envelope> {
     let effect_name = &effect.envelope_type;
-    let (answer, record) = match outcome.and_then(|record| answer_of(effect_name, record)) {
-        Ok(answered) => answered,
+    let (answer, record) = match outcome.and_then(|said| answer_of(effect_name, answers, said)) {
+        Ok(Some(answered)) => answered,
+        Ok(None) => return None,
         Err(reason) => (
-            format!("{effect_name}{FAILED_SUFFIX}"),
+            failure_type(effect_name),
             json!({ "failure_reason": reason }),
         ),
     };
-    Envelope {
+    Some(Envelope {
         id: format!("{}::result", effect.id),
         envelope_type: answer,
         schema_version: effect.schema_version,
@@ -177,75 +205,145 @@ pub fn leaf_answer(effect: &Envelope, outcome: Result<Value, String>) -> Envelop
         produced_at: effect.produced_at,
         depends_on: vec![effect.id.clone()],
         record,
-    }
+        input: None,
+    })
 }
 
-/// Which answer the command that carried out `effect` gave, and the record
-/// it gave with it: the record it printed, its [`ANSWER_KEY`] taken out.
+/// Which of `answers`, the answers the run of `effect` declares, the
+/// command gave, and the record it gave with it. The one reading of a
+/// command's answer, for every host.
+///
+/// - **It printed an object naming its answer** with a top-level
+///   `"answer": "<name>"`: that answer, which must be one of `answers`. The
+///   record is the object less the key.
+/// - **It printed an object naming none**: it exited with status 0, and
+///   status 0 picks the first of `answers`, so with one answer declared it
+///   is that one. The record is the object.
+/// - **It printed nothing**: its status picks the answer, 0 the first of
+///   `answers`, 1 the second, and so on (decision 0017). The record is
+///   `{}`.
+///
+/// `Ok(None)` when `answers` is empty, so the effect is not waited for, and
+/// the command named no answer and exited with status 0: nothing arrives.
 ///
 /// # Errors
 ///
-/// Why the answer is not one a command may give: its `answer` is not a
-/// name, or is the failure's.
-fn answer_of(effect: &str, mut record: Value) -> Result<(String, Value), String> {
-    let named = record
-        .as_object_mut()
-        .and_then(|fields| fields.remove(ANSWER_KEY));
-    let answer = match named {
-        None => format!("{effect}-done"),
-        Some(Value::String(name)) if name.trim().is_empty() => {
-            return Err(format!(
-                "the command named its answer {name:?}, which is no name"
-            ));
-        }
-        Some(Value::String(name)) if name.ends_with(FAILED_SUFFIX) => {
-            return Err(format!(
-                "the command named its answer {name:?}: a name ending in {FAILED_SUFFIX:?} is the host's, for a command that broke, and no command gives it"
-            ));
-        }
-        Some(Value::String(name)) => name,
-        Some(other) => {
-            return Err(format!(
-                "the command named its answer with {other}, which is not a name"
-            ));
+/// Why what the command said is not an answer, and so the effect failed:
+/// its `answer` is not a name, is the failure's, or is not one of
+/// `answers`; or its status has no answer at its position.
+pub fn answer_of(
+    effect: &str,
+    answers: &[String],
+    said: Said,
+) -> Result<Option<(String, Value)>, String> {
+    let declared = || {
+        if answers.is_empty() {
+            format!("the run of {effect:?} declares no answer")
+        } else {
+            format!("the run of {effect:?} declares {answers:?}")
         }
     };
-    // The answers a definition declares for a run are not known to the
-    // host yet (decision 0016, point 1). When they are, this is the one
-    // place they are read: an answer the run does not declare is a failure
-    // with that reason, and a run with one answer gives it when the command
-    // names none.
-    Ok((answer, record))
+    let (status, record, stderr) = match said {
+        Said::Status { status, stderr } => (status, json!({}), stderr),
+        Said::Printed(mut record) => {
+            let named = record
+                .as_object_mut()
+                .and_then(|fields| fields.remove(ANSWER_KEY));
+            match named {
+                None => (0, record, String::new()),
+                Some(Value::String(name)) if name.trim().is_empty() => {
+                    return Err(format!(
+                        "the command named its answer {name:?}, which is no name"
+                    ));
+                }
+                Some(Value::String(name)) if name.ends_with(FAILED_SUFFIX) => {
+                    return Err(format!(
+                        "the command named its answer {name:?}: a name ending in {FAILED_SUFFIX:?} is the host's, for a command that broke, and no command gives it"
+                    ));
+                }
+                Some(Value::String(name)) if answers.contains(&name) => {
+                    return Ok(Some((name, record)));
+                }
+                Some(Value::String(name)) => {
+                    return Err(format!(
+                        "the command named its answer {name:?}, which is not one it may give: {}",
+                        declared()
+                    ));
+                }
+                Some(other) => {
+                    return Err(format!(
+                        "the command named its answer with {other}, which is not a name"
+                    ));
+                }
+            }
+        }
+    };
+    if answers.is_empty() && status == 0 {
+        return Ok(None);
+    }
+    let answer = usize::try_from(status)
+        .ok()
+        .and_then(|position| answers.get(position));
+    match answer {
+        Some(answer) => Ok(Some((answer.clone(), record))),
+        None => Err(format!(
+            "the command printed nothing and exited with status {status}, which picks no answer: {}, {} of them, and status 0 picks the first: {stderr}",
+            declared(),
+            answers.len()
+        )),
+    }
 }
 
 /// How much of the end of a failed command's stderr is kept as the reason,
 /// in bytes.
 pub const STDERR_TAIL: usize = 2_000;
 
-/// What a command that ran to its end answered (`LOOM-effects`): the one
-/// JSON object it printed on stdout, when it ended with status 0. `ended`
-/// is how it ended when that was any other way, in words, as
-/// `exit status: 3`; `stdout` and `stderr` are what it printed.
+/// What a command that ran to its end said (`LOOM-effects`), read the same
+/// way by every host: `exit` is how it ended, `stdout` and `stderr` what it
+/// printed.
+///
+/// - Nothing on stdout but white space, and an exit status: the status is
+///   what it said, and picks its answer ([`Said::Status`]).
+/// - One JSON object on stdout, and status 0: the object
+///   ([`Said::Printed`]).
 ///
 /// A host runs a leaf's command where it can, a process of its own or a
 /// container, and this is what both make of the result.
 ///
 /// # Errors
 ///
-/// Why the effect was not carried out: the command ended with a status
-/// other than 0, and the end of its stderr says why; or it printed
-/// something other than one JSON object.
-pub fn command_outcome(ended: Option<&str>, stdout: &[u8], stderr: &[u8]) -> Result<Value, String> {
-    if let Some(ended) = ended {
-        let from = stderr.len().saturating_sub(STDERR_TAIL);
-        let tail = String::from_utf8_lossy(stderr.get(from..).unwrap_or_default());
-        return Err(format!("the command ended with {ended}: {}", tail.trim()));
+/// Why the effect was not carried out, with the end of stderr: the command
+/// printed something and ended other than with status 0; it printed
+/// something other than one JSON object; or it printed nothing and ended
+/// with no status, as when it was killed.
+pub fn command_outcome(exit: Exit<'_>, stdout: &[u8], stderr: &[u8]) -> Result<Said, String> {
+    let printed = !stdout.iter().all(u8::is_ascii_whitespace);
+    match exit {
+        Exit::Status(status) if !printed => {
+            let stderr = tail(stderr);
+            return Ok(Said::Status { status, stderr });
+        }
+        Exit::Status(0) => {}
+        Exit::Status(status) => return Err(broke(&format!("exit status: {status}"), stderr)),
+        Exit::Otherwise(ended) => return Err(broke(ended, stderr)),
     }
     match serde_json::from_slice(stdout) {
-        Ok(record @ Value::Object(_)) => Ok(record),
+        Ok(record @ Value::Object(_)) => Ok(Said::Printed(record)),
         Ok(_) => Err("the command printed JSON that is not an object".to_string()),
         Err(error) => Err(format!("the command printed no JSON record: {error}")),
     }
+}
+
+/// Why a command that ended as `ended` broke, with the end of its `stderr`.
+fn broke(ended: &str, stderr: &[u8]) -> String {
+    format!("the command ended with {ended}: {}", tail(stderr))
+}
+
+/// The end of `stderr`, [`STDERR_TAIL`] bytes at most, trimmed.
+fn tail(stderr: &[u8]) -> String {
+    let from = stderr.len().saturating_sub(STDERR_TAIL);
+    let tail = String::from_utf8_lossy(stderr.get(from..).unwrap_or_default());
+    tail.trim().to_string()
 }
 
 /// Why a command that was still running when its `limit` passed has
@@ -499,6 +597,7 @@ pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Envelope {
         fields.insert(ENTERED_AT.to_string(), Value::from(held.entered_at));
     }
     Envelope {
+        input: None,
         id: arrived.id.clone(),
         envelope_type: arrived.envelope_type.clone(),
         schema_version: arrived.schema_version,

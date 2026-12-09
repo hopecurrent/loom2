@@ -35,16 +35,6 @@ use crate::failure::FailureKind;
 /// The `schemaVersion` of every envelope produced here.
 const SCHEMA_VERSION: u32 = 1;
 
-/// **`LOOM-entry`.** The state a leaf's answer is kept in when the host
-/// binds it to no entry state: the answer has no way of its own, and is
-/// kept and goes nowhere (decision 0016, point 6).
-///
-/// It is the host's, not the definition's: no definition declares it, and
-/// a record in it never takes a way out and never wakes, whatever the
-/// table says of a state by that name. It is held, and served, like any
-/// other record, and it is still the input to the record it names.
-pub const KEPT: &str = "loom:kept";
-
 /// Something that arrived for a loom: an envelope, and where it arrived
 /// from.
 #[derive(Debug, Clone, PartialEq)]
@@ -118,6 +108,7 @@ impl<R> Held<R> {
     pub fn starting(id: impl Into<String>, record: R, entered_at: u64) -> Self {
         Self {
             envelope: Envelope {
+                input: None,
                 id: id.into(),
                 envelope_type: String::new(),
                 schema_version: SCHEMA_VERSION,
@@ -263,20 +254,15 @@ impl<'a, R, P> Defined<'a, R, P> {
 
     /// **`LOOM-entry`.** The state a record of `record_type` arriving from
     /// `source` is placed in: the one the host binds that source and type
-    /// to. A leaf's answer the host binds to no state is kept in [`KEPT`]
-    /// (decision 0016, point 6). Any other source has no default: `None`
-    /// when the host binds it to none.
+    /// to. There is no default: `None` when the host binds it to none. A
+    /// leaf's answer bound to none is not placed at all: it is the input to
+    /// the record that ran the effect, and is not held.
     #[must_use]
     pub fn entry_state(&self, source: &Source, record_type: &str) -> Option<&'a str> {
-        let bound = self
-            .bindings
+        self.bindings
             .iter()
             .find(|binding| binding.source == *source && binding.record_type == record_type)
-            .map(|binding| binding.state.as_str());
-        match source {
-            Source::Leaf(_) => bound.or(Some(KEPT)),
-            Source::Posted | Source::Upstream(_) => bound,
-        }
+            .map(|binding| binding.state.as_str())
     }
 }
 
@@ -360,6 +346,7 @@ where
 
     Ok(Held {
         envelope: Envelope {
+            input: None,
             id: envelope.id.clone(),
             envelope_type: envelope.envelope_type.clone(),
             schema_version: envelope.schema_version,
@@ -409,12 +396,18 @@ pub struct RecordStep<R> {
 /// the envelope finds its own record by either. Its `record` is the loom's
 /// payload for the type, of the record as it stands and of `now`, or the
 /// record itself when the loom gives none.
+///
+/// **`LOOM-input`.** Its `input` is `input`: for an effect's envelope, the
+/// fields of the record that arrived in the step that opened the way out,
+/// when one did, so the command is given the answer beside the record. It
+/// is read from the input and written only here: nothing of it is kept on
+/// `held`.
 fn envelope_of<R: Serialize, P>(
     loom: &Defined<'_, R, P>,
     record_type: &str,
     held: &Held<R>,
-    since: u64,
-    now: u64,
+    (since, now): (u64, u64),
+    input: Option<&Envelope>,
 ) -> Envelope {
     let payload = loom.payloads.and_then(|payloads| payloads.of(record_type));
     let record = match payload {
@@ -423,6 +416,7 @@ fn envelope_of<R: Serialize, P>(
         None => serde_json::to_value(held.record()).unwrap_or_default(),
     };
     Envelope {
+        input: input.map(|input| input.record.clone()),
         id: format!("{}::{record_type}::{since}", held.id()),
         envelope_type: record_type.to_string(),
         schema_version: SCHEMA_VERSION,
@@ -443,12 +437,8 @@ fn envelope_of<R: Serialize, P>(
 /// timeout of its state opens, which is its time of entry plus the
 /// timeout's length. A record in a state with no timeout, and no way out
 /// open, needs no look until something arrives for it. No input is counted
-/// on: a way out that listens for one is not open here. A record in
-/// [`KEPT`] never needs a look.
+/// on: a way out that listens for one is not open here.
 pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
-    if held.record().state() == KEPT {
-        return None;
-    }
     let at = Times::at(now).entered(held.entered_at);
     if matches!(
         way_out(loom.table, held.record(), None, &(), at),
@@ -472,14 +462,15 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// when one did, as the envelope it arrived in. For this one step the
 /// guards may read it. Nothing of it is written to `held` and nothing about
 /// it is kept: the record after the step is the record before it, in its
-/// new state.
+/// new state. The envelope of each effect the way out runs carries its
+/// fields as `input`, so the command is given the answer that opened its
+/// way out beside the record.
 ///
 /// A record that moves has entered its new state at `now`, and produces an
 /// envelope for each effect the way out names, in declaration order, then
 /// one for each record type the definition produces on entering that state.
 /// A record with no way out open stays as it is, time of entry included,
-/// which is not an error. A record in [`KEPT`] has no way out, whatever the
-/// table says.
+/// which is not an error.
 ///
 /// The answer is the record after, what it produced, and when it next needs
 /// looking at.
@@ -496,11 +487,7 @@ where
     R: Stateful + Serialize,
 {
     let at = Times::at(now).entered(held.entered_at);
-    let way = if held.record().state() == KEPT {
-        WayOut::Stays
-    } else {
-        way_out(loom.table, held.record(), input, &(), at)
-    };
+    let way = way_out(loom.table, held.record(), input, &(), at);
     let WayOut::Open {
         new_state, effects, ..
     } = way
@@ -523,11 +510,14 @@ where
         .iter()
         .filter(|produced| produced.on_entering == new_state)
         .map(|produced| produced.record_type.as_str());
+    // An effect's envelope carries the input that opened its way out; what
+    // is produced on entering the state is for other looms, and does not.
     let produced = effects
         .iter()
-        .map(String::as_str)
-        .chain(entering)
-        .map(|record_type| envelope_of(loom, record_type, &held, since, now))
+        .map(|effect| envelope_of(loom, effect, &held, (since, now), input))
+        .chain(
+            entering.map(|record_type| envelope_of(loom, record_type, &held, (since, now), None)),
+        )
         .collect();
     RecordStep {
         wake: wake_of(loom, &held, now),

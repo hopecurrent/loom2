@@ -73,6 +73,7 @@ impl Drop for StoreFile {
 /// A well-formed envelope of `envelope_type`.
 fn envelope(id: &str, envelope_type: &str, produced_at: u64) -> Envelope {
     Envelope {
+        input: None,
         id: id.to_string(),
         envelope_type: envelope_type.to_string(),
         schema_version: 1,
