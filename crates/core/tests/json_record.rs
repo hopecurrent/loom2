@@ -43,6 +43,7 @@ fn looms_ladder_json_record_takes_its_way_out() {
             guard: Some(enough.into_guard()),
             to: "chosen".to_string(),
             effects: Vec::new(),
+            exited: None,
         },
         Transition {
             from: "proposed".to_string(),
@@ -50,6 +51,7 @@ fn looms_ladder_json_record_takes_its_way_out() {
             guard: None,
             to: "dropped".to_string(),
             effects: Vec::new(),
+            exited: None,
         },
     ];
     let taken = |record: Value| match way_out(&table, &record, None, &(), 0) {
