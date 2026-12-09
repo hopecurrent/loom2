@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use loom_core::Envelope;
-use loom_server::host::HostDocument;
+use loom_server::host::{self, HostDocument};
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::RunningLoom;
 use serde_json::{Value, json};
@@ -95,7 +95,7 @@ async fn start(document: Option<&Value>, loom: &Path) -> Result<RunningLoom, Fai
     let mut document = document;
     document.loom = Some(loom.to_string_lossy().into_owned());
     document.port = Some(0);
-    Ok(document.host()?.start().await?)
+    Ok(host::settle(document)?.start().await?)
 }
 
 /// The command the running loom found for `effect`.
@@ -234,7 +234,7 @@ async fn looms_effects_built_in_definition_finds_its_folder_beside_the_host_docu
     let script = folder.leaf("work", "exit 0")?;
     let document = folder.holding("runner.json", r#"{ "loom": "runner", "port": 0 }"#)?;
 
-    let host = HostDocument::read(&document)?.host()?;
+    let host = host::settle(host::read(&document)?)?;
     let loom = host.start().await?;
 
     assert_eq!(command_for(&loom, "work"), Some(quoted(&script).as_str()));

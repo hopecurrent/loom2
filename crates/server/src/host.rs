@@ -57,10 +57,11 @@
 //!
 //! A leaf is what the host binds to an effect. Today there is one kind, a
 //! command: `command` is the command line, run as [`crate::command`] says,
-//! and `limit` how long it may run, [`DEFAULT_LIMIT`] when it is left out.
-//! A leaf with no `command` has the one the definition's run carries, or
-//! the file `leaves/<effect>` (decision 0017); an effect with no leaf here
-//! is found the same way. A document is no longer needed for a command.
+//! and `limit` how long it may run, [`crate::command::DEFAULT_LIMIT`] when
+//! it is left out. A leaf with no `command` has the one the definition's
+//! run carries, or the file `leaves/<effect>` (decision 0017); an effect
+//! with no leaf here is found the same way. A document is no longer
+//! needed for a command.
 //! A leaf says its kind by the key it has, so another kind is another key.
 //! A leaf's results are records that arrive. `results` binds a result to an
 //! entry state, by the result's record type, where the result has a way of
@@ -89,16 +90,14 @@
 //! and a leaf's `results` are said in a document only. So is
 //! `notify`, and a `poll` that is off.
 
-use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-
-use serde::{Deserialize, Deserializer};
 
 use crate::command::Leaves;
 use crate::domains;
 use crate::weave::{DEFAULT_POLL, HostConfig, Poll, RunningLoom};
 use loom_engine::construct::Binding;
+pub use loom_engine::host::{Bound, HostDocument, WrittenLeaf};
 
 /// The port a host serves on when it is told none.
 pub const DEFAULT_PORT: u16 = 3000;
@@ -107,169 +106,61 @@ pub const DEFAULT_PORT: u16 = 3000;
 /// this machine can reach it.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1";
 
-/// Read how often upstreams are polled, when it is there: a length of time,
-/// or `"off"`.
-fn deserialize_poll<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Poll>, D::Error> {
-    let text = String::deserialize(deserializer)?;
-    Poll::read(&text)
-        .map(Some)
-        .map_err(serde::de::Error::custom)
-}
-
-pub use loom_engine::host::WrittenLeaf;
-
-/// An entry state for each record type, by the type's name.
-pub type Bound = BTreeMap<String, String>;
-
-/// What a host is told, as it was written: each thing is there or is not.
+/// The document in the file at `path`.
 ///
-/// A document read from a file and the flags of a command line are both
-/// one of these, so the two are laid one over the other before anything is
-/// decided ([`over`](Self::over)), and what neither says is filled in last
-/// ([`host`](Self::host)).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HostDocument {
-    /// The definition: a built-in name or the path of a definition's
-    /// document.
-    #[serde(default)]
-    pub loom: Option<String>,
-    /// The port to serve on.
-    #[serde(default)]
-    pub port: Option<u16>,
-    /// The address to listen on; left out, loopback.
-    #[serde(default)]
-    pub listen: Option<String>,
-    /// The entry state of each record type that may be posted.
-    #[serde(default)]
-    pub posted: Option<Bound>,
-    /// For each upstream, by its address, the entry state of each record
-    /// type it is asked for.
-    #[serde(default)]
-    pub upstreams: Option<BTreeMap<String, Bound>>,
-    /// The address of each downstream to notify.
-    #[serde(default)]
-    pub notify: Option<Vec<String>>,
-    /// The file the loom's records are kept in.
-    #[serde(default)]
-    pub data: Option<PathBuf>,
-    /// How long between two polls of each upstream, or that there is no
-    /// regular poll.
-    #[serde(default, deserialize_with = "deserialize_poll")]
-    pub poll: Option<Poll>,
-    /// The leaf for each effect, by the effect's name.
-    #[serde(default)]
-    pub leaves: BTreeMap<String, WrittenLeaf>,
-    /// The directory the document is read from: the directory of its
-    /// file, or, for a document not read from a file, the working
-    /// directory, an empty path. None when there is no document, only the
-    /// flags. A built-in definition's `leaves/` folder is here.
-    #[serde(skip)]
-    pub folder: Option<PathBuf>,
+/// # Errors
+///
+/// An [`io::Error`] that names the file: it could not be read, or it is
+/// not a host document, as [`HostDocument::from_json`] says.
+pub fn read(path: &Path) -> io::Result<HostDocument> {
+    let named = |error: &dyn std::fmt::Display| {
+        io::Error::other(format!("host document {}: {error}", path.display()))
+    };
+    let json = std::fs::read_to_string(path).map_err(|error| named(&error))?;
+    let mut document = HostDocument::from_json(&json).map_err(|error| named(&error))?;
+    document.folder = Some(path.parent().map(Path::to_path_buf).unwrap_or_default());
+    Ok(document)
 }
 
-impl HostDocument {
-    /// The document `json` writes.
-    ///
-    /// # Errors
-    ///
-    /// What is wrong and where: JSON that does not parse, a key the document
-    /// does not know, a value of the wrong kind, a length of time that is
-    /// not one.
-    pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
-        let mut document: Self = serde_json::from_str(json)?;
-        document.folder = Some(PathBuf::new());
-        Ok(document)
-    }
-
-    /// The document in the file at `path`.
-    ///
-    /// # Errors
-    ///
-    /// An [`io::Error`] that names the file: it could not be read, or it is
-    /// not a host document, as [`from_json`](Self::from_json) says.
-    pub fn read(path: &Path) -> io::Result<Self> {
-        let named = |error: &dyn std::fmt::Display| {
-            io::Error::other(format!("host document {}: {error}", path.display()))
-        };
-        let json = std::fs::read_to_string(path).map_err(|error| named(&error))?;
-        let mut document = Self::from_json(&json).map_err(|error| named(&error))?;
-        document.folder = Some(path.parent().map(Path::to_path_buf).unwrap_or_default());
-        Ok(document)
-    }
-
-    /// This document laid over `under`: what this one says stands, and what
-    /// it does not say is `under`'s.
-    ///
-    /// What is posted is one thing said, and so are the upstreams and the
-    /// downstreams to notify: this document's, when it has them, are the
-    /// whole of them. The leaves are
-    /// said effect by effect: a leaf here stands over `under`'s leaf for
-    /// the same effect, and keeps that leaf's limit, and its `results`,
-    /// when it says none of its own.
-    #[must_use]
-    pub fn over(self, under: Self) -> Self {
-        let mut leaves = under.leaves;
-        for (effect, mut leaf) in self.leaves {
-            if let Some(under) = leaves.remove(&effect) {
-                leaf.command = leaf.command.or(under.command);
-                leaf.limit = leaf.limit.or(under.limit);
-                leaf.results = leaf.results.or(under.results);
-            }
-            leaves.insert(effect, leaf);
-        }
-        Self {
-            loom: self.loom.or(under.loom),
-            port: self.port.or(under.port),
-            listen: self.listen.or(under.listen),
-            posted: self.posted.or(under.posted),
-            upstreams: self.upstreams.or(under.upstreams),
-            notify: self.notify.or(under.notify),
-            data: self.data.or(under.data),
-            poll: self.poll.or(under.poll),
-            leaves,
-            folder: self.folder.or(under.folder),
+/// What the host is told, with what the document leaves out filled in.
+///
+/// # Errors
+///
+/// The document names no loom: there is nothing to serve.
+pub fn settle(document: HostDocument) -> Result<Host, String> {
+    let Some(loom) = document.loom else {
+        return Err(format!(
+            "no loom selected: say which with \"loom\" in a host document or with --loom, one of {:?} or the path of a definition",
+            domains::BUILT_IN
+        ));
+    };
+    let leaves = document
+        .leaves
+        .into_iter()
+        .map(|(effect, written)| (effect, written.leaf()));
+    let posted = document.posted.unwrap_or_default();
+    let mut bindings: Vec<Binding> = posted
+        .into_iter()
+        .map(|(record_type, state)| Binding::posted(record_type, state))
+        .collect();
+    for (address, bound) in document.upstreams.unwrap_or_default() {
+        for (record_type, state) in bound {
+            bindings.push(Binding::upstream(&address, record_type, state));
         }
     }
-
-    /// What the host is told, with what the document leaves out filled in.
-    ///
-    /// # Errors
-    ///
-    /// The document names no loom: there is nothing to serve.
-    pub fn host(self) -> Result<Host, String> {
-        let Some(loom) = self.loom else {
-            return Err(format!(
-                "no loom selected: say which with \"loom\" in a host document or with --loom, one of {:?} or the path of a definition",
-                domains::BUILT_IN
-            ));
-        };
-        let leaves = self
-            .leaves
-            .into_iter()
-            .map(|(effect, written)| (effect, written.leaf()));
-        let posted = self.posted.unwrap_or_default();
-        let mut bindings: Vec<Binding> = posted
-            .into_iter()
-            .map(|(record_type, state)| Binding::posted(record_type, state))
-            .collect();
-        for (address, bound) in self.upstreams.unwrap_or_default() {
-            for (record_type, state) in bound {
-                bindings.push(Binding::upstream(&address, record_type, state));
-            }
-        }
-        Ok(Host {
-            loom,
-            port: self.port.unwrap_or(DEFAULT_PORT),
-            listen: self.listen.unwrap_or_else(|| DEFAULT_LISTEN.to_string()),
-            bindings,
-            notify: self.notify.unwrap_or_default(),
-            data: self.data,
-            poll: self.poll.unwrap_or(Poll::Every(DEFAULT_POLL)),
-            leaves: leaves.collect(),
-            folder: self.folder,
-        })
-    }
+    Ok(Host {
+        loom,
+        port: document.port.unwrap_or(DEFAULT_PORT),
+        listen: document
+            .listen
+            .unwrap_or_else(|| DEFAULT_LISTEN.to_string()),
+        bindings,
+        notify: document.notify.unwrap_or_default(),
+        data: document.data,
+        poll: document.poll.unwrap_or(Poll::Every(DEFAULT_POLL)),
+        leaves: leaves.collect(),
+        folder: document.folder,
+    })
 }
 
 /// Everything a host is told, settled: nothing is left to fill in.

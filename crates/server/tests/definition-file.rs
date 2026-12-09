@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest};
-use loom_server::host::HostDocument;
+use loom_server::host::{self, HostDocument};
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use loom_server::weave::RunningLoom;
 use serde_json::{Value, json};
@@ -105,7 +105,7 @@ impl Drop for Scratch {
 
 /// Start what the host document `document` says, on localhost.
 async fn start(document: &Value) -> Result<RunningLoom, Failure> {
-    let host = HostDocument::from_json(&document.to_string())?.host()?;
+    let host = host::settle(HostDocument::from_json(&document.to_string())?)?;
     Ok(host.start().await?)
 }
 

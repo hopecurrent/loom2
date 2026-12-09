@@ -1,19 +1,22 @@
 //! What every host is told, whichever host it is.
 //!
 //! **`LOOM-host`.** A native host and a Worker run one engine, and each is
-//! told the same things: which leaf carries out which effect, how long a
-//! command may run, how often upstreams are polled, how long to wait before
-//! a store is tried again. They are written here once. What a host does
+//! told the same things, in the same host document ([`HostDocument`]):
+//! which leaf carries out which effect, how long a command may run, how
+//! often upstreams are polled, how long to wait before a store is tried
+//! again. They are written here once. What a host does
 //! with them, a process group or a container, a listener or an alarm, is
 //! the host's own.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Deserializer};
 
 use crate::construct::{Binding, Run};
 use crate::define::read_duration;
+use crate::serve::Poll;
 
 /// How long a command may run when its leaf writes no limit: thirty minutes.
 ///
@@ -242,5 +245,113 @@ impl FromIterator<(String, Leaf)> for Leaves {
             .fold(Self::none(), |leaves, (effect, leaf)| {
                 leaves.bound(effect, leaf)
             })
+    }
+}
+
+/// Read how often upstreams are polled, when it is there: a length of time,
+/// or `"off"`.
+fn deserialize_poll<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Poll>, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    Poll::read(&text)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
+/// An entry state for each record type, by the type's name.
+pub type Bound = BTreeMap<String, String>;
+
+/// What a host is told, as it was written: each thing is there or is not.
+///
+/// A document read from a file and the flags of a command line are both
+/// one of these, so the two are laid one over the other before anything is
+/// decided ([`over`](Self::over)), and what neither says is filled in last,
+/// by the host that reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostDocument {
+    /// The definition: a built-in name or the path of a definition's
+    /// document.
+    #[serde(default)]
+    pub loom: Option<String>,
+    /// The port to serve on.
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// The address to listen on; left out, loopback.
+    #[serde(default)]
+    pub listen: Option<String>,
+    /// The entry state of each record type that may be posted.
+    #[serde(default)]
+    pub posted: Option<Bound>,
+    /// For each upstream, by its address, the entry state of each record
+    /// type it is asked for.
+    #[serde(default)]
+    pub upstreams: Option<BTreeMap<String, Bound>>,
+    /// The address of each downstream to notify.
+    #[serde(default)]
+    pub notify: Option<Vec<String>>,
+    /// The file the loom's records are kept in.
+    #[serde(default)]
+    pub data: Option<PathBuf>,
+    /// How long between two polls of each upstream, or that there is no
+    /// regular poll.
+    #[serde(default, deserialize_with = "deserialize_poll")]
+    pub poll: Option<Poll>,
+    /// The leaf for each effect, by the effect's name.
+    #[serde(default)]
+    pub leaves: BTreeMap<String, WrittenLeaf>,
+    /// The directory the document is read from: the directory of its
+    /// file, or, for a document not read from a file, the working
+    /// directory, an empty path. None when there is no document, only the
+    /// flags. A built-in definition's `leaves/` folder is here.
+    #[serde(skip)]
+    pub folder: Option<PathBuf>,
+}
+
+impl HostDocument {
+    /// The document `json` writes.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong and where: JSON that does not parse, a key the document
+    /// does not know, a value of the wrong kind, a length of time that is
+    /// not one.
+    pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
+        let mut document: Self = serde_json::from_str(json)?;
+        document.folder = Some(PathBuf::new());
+        Ok(document)
+    }
+
+    /// This document laid over `under`: what this one says stands, and what
+    /// it does not say is `under`'s.
+    ///
+    /// What is posted is one thing said, and so are the upstreams and the
+    /// downstreams to notify: this document's, when it has them, are the
+    /// whole of them. The leaves are
+    /// said effect by effect: a leaf here stands over `under`'s leaf for
+    /// the same effect, and keeps that leaf's limit, and its `results`,
+    /// when it says none of its own.
+    #[must_use]
+    pub fn over(self, under: Self) -> Self {
+        let mut leaves = under.leaves;
+        for (effect, mut leaf) in self.leaves {
+            if let Some(under) = leaves.remove(&effect) {
+                leaf.command = leaf.command.or(under.command);
+                leaf.limit = leaf.limit.or(under.limit);
+                leaf.results = leaf.results.or(under.results);
+            }
+            leaves.insert(effect, leaf);
+        }
+        Self {
+            loom: self.loom.or(under.loom),
+            port: self.port.or(under.port),
+            listen: self.listen.or(under.listen),
+            posted: self.posted.or(under.posted),
+            upstreams: self.upstreams.or(under.upstreams),
+            notify: self.notify.or(under.notify),
+            data: self.data.or(under.data),
+            poll: self.poll.or(under.poll),
+            leaves,
+            folder: self.folder.or(under.folder),
+        }
     }
 }

@@ -1,12 +1,14 @@
-//! What every host is told: a leaf, the leaves, and the default limit.
+//! What every host is told: a leaf, the leaves, the default limit, and
+//! the host document.
 //!
-//! **`LOOM-leaf`** / **`LOOM-entry`.** Both hosts read these, so what one
-//! host makes of a leaf the other makes of it too.
+//! **`LOOM-leaf`** / **`LOOM-entry`** / **`LOOM-host`.** Both hosts read
+//! these, so what one host makes of a leaf or a document the other makes
+//! of it too.
 
 use std::time::Duration;
 
 use loom_engine::construct::{Binding, Run};
-use loom_engine::host::{DEFAULT_LIMIT, Leaf, Leaves, WrittenLeaf};
+use loom_engine::host::{DEFAULT_LIMIT, HostDocument, Leaf, Leaves, WrittenLeaf};
 
 /// A run of `effect` declaring `worked`, carrying `sh` when it has one.
 fn run(effect: &str, sh: Option<&str>) -> Run {
@@ -133,4 +135,78 @@ fn looms_leaf_written_with_no_limit_has_the_default() -> Result<(), serde_json::
     assert!(error.contains("results"), "{error}");
     assert!(serde_json::from_str::<WrittenLeaf>(r#"{ "limit": "soon" }"#).is_err());
     Ok(())
+}
+
+/// **`LOOM-host`.** A key the document does not know is an error, with the
+/// key named and the keys there are listed: at the top, and in a leaf. A
+/// leaf of a kind there is not yet, `http`, is such a key. So is a value of
+/// the wrong kind, and a length of time that is not one.
+#[test]
+fn looms_host_document_unknown_keys_are_errors_that_name_them() {
+    let cases = [
+        (
+            r#"{ "loom": "dev", "prot": 3000 }"#,
+            "unknown field `prot`, expected one of `loom`, `port`, `listen`, `posted`, `upstreams`, `notify`, `data`, `poll`, `leaves`",
+        ),
+        (
+            r#"{ "loom": "dev", "upstream": {} }"#,
+            "unknown field `upstream`",
+        ),
+        // **`LOOM-entry`.** An upstream is an address with what it is asked
+        // for: a list of addresses binds nothing, and is not read.
+        (
+            r#"{ "loom": "dev", "upstreams": ["http://127.0.0.1:3001"] }"#,
+            "invalid type",
+        ),
+        (
+            r#"{ "upstreams": { "http://127.0.0.1:3001": "returned" } }"#,
+            "invalid type",
+        ),
+        (r#"{ "posted": ["work-item"] }"#, "invalid type"),
+        (
+            r#"{ "leaves": { "work": { "command": "cat", "timeout": "1m" } } }"#,
+            "unknown field `timeout`, expected one of `command`, `limit`, `results`",
+        ),
+        // A leaf's `done` and `failed` are gone, and the error says what
+        // stands in their place.
+        (
+            r#"{ "leaves": { "work": { "command": "cat", "done": "reported" } } }"#,
+            "unknown field `done`, expected one of `command`, `limit`, `results`",
+        ),
+        (
+            r#"{ "leaves": { "work": { "command": "cat", "failed": "failed" } } }"#,
+            "unknown field `failed`, expected one of `command`, `limit`, `results`",
+        ),
+        (
+            r#"{ "leaves": { "work": { "command": "cat", "results": ["worked"] } } }"#,
+            "invalid type",
+        ),
+        (
+            r#"{ "leaves": { "work": { "http": "http://127.0.0.1:9" } } }"#,
+            "unknown field `http`",
+        ),
+        (
+            r#"{ "leaves": { "work": "scripts/work" } }"#,
+            "invalid type",
+        ),
+        (r#"{ "port": "3000" }"#, "invalid type"),
+        (r#"{ "port": 70000 }"#, "invalid value"),
+        (r#"{ "poll": 1000 }"#, "invalid type"),
+        (r#"{ "poll": "often" }"#, "a length of time"),
+        (r#"{ "poll": "often" }"#, "or \"off\""),
+        (r#"{ "notify": "http://127.0.0.1:1" }"#, "invalid type"),
+        (
+            r#"{ "leaves": { "work": { "command": "cat", "limit": "10" } } }"#,
+            "a length of time",
+        ),
+        (r#"{ "loom": "dev""#, "EOF"),
+    ];
+
+    for (document, says) in cases {
+        let error = HostDocument::from_json(document)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(error.contains(says), "{document}: {error:?}");
+    }
 }

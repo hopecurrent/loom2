@@ -13,7 +13,9 @@ use std::time::Duration;
 use loom_engine::construct::Binding;
 use loom_server::command::{DEFAULT_LIMIT, Leaf};
 use loom_server::domains::BUILT_IN;
-use loom_server::host::{Bound, DEFAULT_LISTEN, DEFAULT_PORT, Host, HostDocument, WrittenLeaf};
+use loom_server::host::{
+    self, Bound, DEFAULT_LISTEN, DEFAULT_PORT, Host, HostDocument, WrittenLeaf,
+};
 use loom_server::weave::{DEFAULT_POLL, Poll};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
@@ -56,7 +58,7 @@ fn whole_bindings() -> [Binding; 2] {
 /// default one, thirty minutes, and one that says no `results` binds none.
 #[test]
 fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
-    let host = HostDocument::from_json(WHOLE)?.host()?;
+    let host = host::settle(HostDocument::from_json(WHOLE)?)?;
 
     assert_eq!(host.loom, "runner");
     assert_eq!(host.port, 3002);
@@ -93,7 +95,7 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
 /// refused, and the error says how to name one.
 #[test]
 fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
-    let host = HostDocument::from_json(r#"{ "loom": "dev" }"#)?.host()?;
+    let host = host::settle(HostDocument::from_json(r#"{ "loom": "dev" }"#)?)?;
 
     assert_eq!(
         host,
@@ -111,87 +113,12 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
     );
     assert_eq!(DEFAULT_PORT, 3000);
 
-    let error = HostDocument::from_json("{}")?
-        .host()
+    let error = host::settle(HostDocument::from_json("{}")?)
         .err()
         .unwrap_or_default();
     assert!(error.contains("no loom selected"), "{error}");
     assert!(error.contains("--loom"), "{error}");
     Ok(())
-}
-
-/// **`LOOM-host`.** A key the document does not know is an error, with the
-/// key named and the keys there are listed: at the top, and in a leaf. A
-/// leaf of a kind there is not yet, `http`, is such a key. So is a value of
-/// the wrong kind, and a length of time that is not one.
-#[test]
-fn looms_host_document_unknown_keys_are_errors_that_name_them() {
-    let cases = [
-        (
-            r#"{ "loom": "dev", "prot": 3000 }"#,
-            "unknown field `prot`, expected one of `loom`, `port`, `listen`, `posted`, `upstreams`, `notify`, `data`, `poll`, `leaves`",
-        ),
-        (
-            r#"{ "loom": "dev", "upstream": {} }"#,
-            "unknown field `upstream`",
-        ),
-        // **`LOOM-entry`.** An upstream is an address with what it is asked
-        // for: a list of addresses binds nothing, and is not read.
-        (
-            r#"{ "loom": "dev", "upstreams": ["http://127.0.0.1:3001"] }"#,
-            "invalid type",
-        ),
-        (
-            r#"{ "upstreams": { "http://127.0.0.1:3001": "returned" } }"#,
-            "invalid type",
-        ),
-        (r#"{ "posted": ["work-item"] }"#, "invalid type"),
-        (
-            r#"{ "leaves": { "work": { "command": "cat", "timeout": "1m" } } }"#,
-            "unknown field `timeout`, expected one of `command`, `limit`, `results`",
-        ),
-        // A leaf's `done` and `failed` are gone, and the error says what
-        // stands in their place.
-        (
-            r#"{ "leaves": { "work": { "command": "cat", "done": "reported" } } }"#,
-            "unknown field `done`, expected one of `command`, `limit`, `results`",
-        ),
-        (
-            r#"{ "leaves": { "work": { "command": "cat", "failed": "failed" } } }"#,
-            "unknown field `failed`, expected one of `command`, `limit`, `results`",
-        ),
-        (
-            r#"{ "leaves": { "work": { "command": "cat", "results": ["worked"] } } }"#,
-            "invalid type",
-        ),
-        (
-            r#"{ "leaves": { "work": { "http": "http://127.0.0.1:9" } } }"#,
-            "unknown field `http`",
-        ),
-        (
-            r#"{ "leaves": { "work": "scripts/work" } }"#,
-            "invalid type",
-        ),
-        (r#"{ "port": "3000" }"#, "invalid type"),
-        (r#"{ "port": 70000 }"#, "invalid value"),
-        (r#"{ "poll": 1000 }"#, "invalid type"),
-        (r#"{ "poll": "often" }"#, "a length of time"),
-        (r#"{ "poll": "often" }"#, "or \"off\""),
-        (r#"{ "notify": "http://127.0.0.1:1" }"#, "invalid type"),
-        (
-            r#"{ "leaves": { "work": { "command": "cat", "limit": "10" } } }"#,
-            "a length of time",
-        ),
-        (r#"{ "loom": "dev""#, "EOF"),
-    ];
-
-    for (document, says) in cases {
-        let error = HostDocument::from_json(document)
-            .err()
-            .map(|error| error.to_string())
-            .unwrap_or_default();
-        assert!(error.contains(says), "{document}: {error:?}");
-    }
 }
 
 /// **`LOOM-host`.** One document laid over another stands where it says
@@ -276,7 +203,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         port: Some(4002),
         ..HostDocument::default()
     };
-    let host = port_only.over(file.clone()).host()?;
+    let host = host::settle(port_only.over(file.clone()))?;
     assert_eq!(host.port, 4002);
     assert_eq!(host.loom, "runner");
     assert_eq!(host.bindings, whole_bindings());
@@ -287,10 +214,9 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
 /// timer, and `notify` the downstreams it tells, as they are written.
 #[test]
 fn looms_host_document_poll_may_be_off() -> TestResult {
-    let host = HostDocument::from_json(
+    let host = host::settle(HostDocument::from_json(
         r#"{ "loom": "ci", "poll": "off", "notify": ["http://127.0.0.1:3000"] }"#,
-    )?
-    .host()?;
+    )?)?;
 
     assert_eq!(host.poll, Poll::Off);
     assert_eq!(host.notify, ["http://127.0.0.1:3000"]);
@@ -305,11 +231,11 @@ fn looms_host_document_poll_may_be_off() -> TestResult {
 fn looms_host_document_is_read_from_a_file() -> TestResult {
     let path = std::env::temp_dir().join(format!("loom-host-document-{}.json", std::process::id()));
     std::fs::write(&path, WHOLE)?;
-    let read = HostDocument::read(&path);
+    let read = host::read(&path);
     std::fs::write(&path, r#"{ "lom": "dev" }"#)?;
-    let misspelt = HostDocument::read(&path);
+    let misspelt = host::read(&path);
     std::fs::remove_file(&path)?;
-    let absent = HostDocument::read(&path);
+    let absent = host::read(&path);
 
     let mut written = HostDocument::from_json(WHOLE)?;
     written.folder = Some(std::env::temp_dir());
@@ -330,7 +256,7 @@ fn example(name: &str) -> std::io::Result<HostDocument> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples")
         .join(format!("{name}.json"));
-    HostDocument::read(&path)
+    host::read(&path)
 }
 
 /// **`LOOM-host`.** The host documents checked in under `examples/` are the
@@ -359,7 +285,7 @@ async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
         vec![dev.clone()],
     ];
     for (name, notify) in BUILT_IN.iter().zip(notified) {
-        let host = example(name)?.host()?;
+        let host = host::settle(example(name)?)?;
         assert_eq!(host.notify, notify, "{name}");
         assert_eq!(host.poll, Poll::Every(Duration::from_secs(3_600)));
     }
@@ -389,7 +315,7 @@ async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
 
     for (name, port, bindings) in expected {
         let document = example(name)?;
-        let host = document.clone().host()?;
+        let host = host::settle(document.clone())?;
         assert_eq!(host.loom, name);
         assert_eq!(host.port, port);
         assert_eq!(host.bindings, bindings);
@@ -416,7 +342,7 @@ async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
 /// to: a host started on `127.0.0.1` is bound to loopback.
 #[tokio::test]
 async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
-    let host = HostDocument::from_json(r#"{ "loom": "dev", "port": 0 }"#)?.host()?;
+    let host = host::settle(HostDocument::from_json(r#"{ "loom": "dev", "port": 0 }"#)?)?;
     let loom = host.start().await?;
     assert!(loom.bound().ip().is_loopback(), "{}", loom.bound());
     assert_ne!(loom.bound().port(), 0);
@@ -429,12 +355,13 @@ async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
 /// `"listen": "0.0.0.0"` starts a loom bound to every interface.
 #[tokio::test]
 async fn looms_host_listens_on_loopback_unless_told() -> TestResult {
-    let untold = HostDocument::from_json(r#"{ "loom": "dev" }"#)?.host()?;
+    let untold = host::settle(HostDocument::from_json(r#"{ "loom": "dev" }"#)?)?;
     assert_eq!(untold.listen, "127.0.0.1");
     assert_eq!(DEFAULT_LISTEN, "127.0.0.1");
 
-    let told =
-        HostDocument::from_json(r#"{ "loom": "dev", "port": 0, "listen": "0.0.0.0" }"#)?.host()?;
+    let told = host::settle(HostDocument::from_json(
+        r#"{ "loom": "dev", "port": 0, "listen": "0.0.0.0" }"#,
+    )?)?;
     assert_eq!(told.listen, "0.0.0.0");
     let loom = told.start().await?;
     assert!(loom.bound().ip().is_unspecified(), "{}", loom.bound());

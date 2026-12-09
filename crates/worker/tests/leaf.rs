@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_engine::construct::Binding;
-use loom_server::host::HostDocument;
+use loom_server::host::{self, HostDocument};
 use loom_worker::host::{Config, Host};
 use loom_worker::http::{Request, Response};
 use loom_worker::leaf::{
@@ -606,7 +606,7 @@ fn looms_effects_with_no_command_named_run_the_leaves_folder_on_a_worker() -> Te
 /// and say nothing to a Worker.
 #[test]
 fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
-    let native = HostDocument::from_json(RUNNER)?.host()?;
+    let native = host::settle(HostDocument::from_json(RUNNER)?)?;
     let config = Config::document(RUNNER, ENDPOINT)?;
 
     assert_eq!(native.loom, "runner");

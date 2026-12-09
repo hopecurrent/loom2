@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use loom_engine::construct::Binding;
 use loom_server::domains;
-use loom_server::host::HostDocument;
+use loom_server::host::{self, HostDocument};
 use loom_server::weave::{HostConfig, Poll, RunningLoom};
 use loom_worker::host::{Alarm, Config, Host};
 use loom_worker::http::{Request, Response};
@@ -541,8 +541,7 @@ async fn looms_result_input_is_for_the_stay_that_ran_it_on_both_hosts() -> TestR
         first_run.path()
     );
     let document = desk_document(&definition.path(), &command);
-    let native = HostDocument::from_json(&document.to_string())?
-        .host()?
+    let native = host::settle(HostDocument::from_json(&document.to_string())?)?
         .start()
         .await?;
     let base = native.base_url().to_string();
@@ -618,8 +617,7 @@ async fn looms_failed_is_made_only_by_the_host_on_both_hosts() -> TestResult {
     std::fs::write(&definition.0, DESK)?;
     let command = "cat >/dev/null; sleep 0.5; exit 3";
     let document = desk_document(&definition.path(), command);
-    let native = HostDocument::from_json(&document.to_string())?
-        .host()?
+    let native = host::settle(HostDocument::from_json(&document.to_string())?)?
         .start()
         .await?;
     let base = native.base_url().to_string();
