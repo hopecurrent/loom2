@@ -560,6 +560,7 @@ fn looms_guard_expr_json_that_is_not_one_is_refused_in_words() {
 /// A record of `record_type` that arrived, carrying `record`.
 fn arriving(record_type: &str, record: Value) -> Envelope {
     Envelope {
+        input: None,
         id: "reply-1".to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,

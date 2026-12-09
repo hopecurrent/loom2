@@ -111,6 +111,7 @@ async fn start(document: &Value) -> Result<RunningLoom, Failure> {
 
 fn envelope(id: &str, record_type: &str, produced_by: &str, record: Value) -> Envelope {
     Envelope {
+        input: None,
         id: id.to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,
@@ -386,6 +387,7 @@ async fn post_work(client: &reqwest::Client, base: &str) -> TestResult {
         "allowed_paths": ["src/"]
     });
     let result = Envelope {
+        input: None,
         depends_on: vec!["wi-1".to_string()],
         ..envelope(
             "wi-1::result",

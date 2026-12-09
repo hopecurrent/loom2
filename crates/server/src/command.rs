@@ -12,11 +12,19 @@
 //!   the host's environment.
 //! - **stdin** is the effect envelope, as JSON: its `record` is the record
 //!   that moved, as it stood, unless the loom gives the effect a payload.
-//! - **stdout** is one JSON object, and nothing else. A command that has
-//!   more than one answer says which it gives with a top-level
-//!   `"answer": "<name>"` in it; one that says none gives `<effect>-done`.
-//! - **Exit status 0** says the effect was carried out. Anything else says
-//!   it was not, and the end of **stderr** says why.
+//!   When the way out that runs the effect was opened by an answer that
+//!   arrived, the envelope's top-level `input` holds that answer's fields:
+//!   a command reads `.record.x` and `.input.y`.
+//! - **What it answers** is one of the answers the run of the effect
+//!   declares, read as [`loom_engine::serve::answer_of`] says. It prints
+//!   one JSON object, and nothing else, and exits with status 0: the
+//!   object names its answer with a top-level `"answer": "<name>"`, or,
+//!   naming none, gives the first answer declared. Or it prints nothing,
+//!   and its **exit status** picks the answer: 0 the first, 1 the second,
+//!   and so on (decision 0017).
+//! - A command that printed something and exited with another status, or
+//!   a status that picks no answer, has failed, and the end of **stderr**
+//!   says why.
 //! - It has a **time limit**, the leaf's `limit`, [`DEFAULT_LIMIT`] when
 //!   none is written. A command still running when its limit passes is
 //!   killed, and so is everything it started: it is run in a process group
@@ -33,15 +41,17 @@
 //! | field | value |
 //! |---|---|
 //! | `id` | `<effect envelope id>::result` |
-//! | `type` | the answer the command named, `<effect>-done` when it named none; or `<effect>-failed` |
+//! | `type` | the answer the command gave; or `<effect>-failed` |
 //! | `producedBy` | [`SENDER`] |
 //! | `producedAt` | the effect envelope's `producedAt` |
 //! | `dependsOn` | the effect envelope's ID |
-//! | `record` | the object the command printed, less its `answer`. failed: `{"failure_reason": …}` |
+//! | `record` | the object the command printed, less its `answer`; `{}` when its status gave the answer. failed: `{"failure_reason": …}` |
 //!
 //! `<effect>-failed` is the host's to make: a command that names it, or any
-//! answer whose name ends in `-failed`, or names its answer with something
-//! that is not a name, has failed, and the reason says so.
+//! answer whose name ends in `-failed`, or an answer the run does not
+//! declare, or names its answer with something that is not a name, has
+//! failed, and the reason says so. An effect whose run declares no answer
+//! is not waited for: a command for it that ends well gives nothing.
 //!
 //! Every field of its identity is the effect envelope's, so the same effect
 //! envelope carried out twice gives the same arrival twice, and the second
@@ -50,15 +60,14 @@
 //! **`LOOM-entry`.** A leaf is a source like any other. Its `answers` bind
 //! an answer to an entry state of the definition where the answer has a way
 //! of its own to go: `{"work-done": "reported"}`. An answer bound to no
-//! state, the failure included, is still accepted: it is held under its own
-//! identity in [`loom_engine::KEPT`], where it never moves, and goes
-//! nowhere (decision 0016, point 6). The definition consumes every answer
-//! type.
+//! state, the failure included, is still accepted: it is the input to the
+//! record that ran the effect, and it is not kept. A declared answer is received whether
+//! or not the definition consumes it.
 //!
 //! **`LOOM-input`.** The arrival is held as a record of its own, bound or
 //! not. It names the effect envelope, and so the record that produced the
 //! effect: that record hears of it when a way out of its state listens,
-//! `.when(arrived("<effect>-done"))`. Nothing the command printed is copied
+//! `.when(arrived("<answer>"))`. Nothing the command printed is copied
 //! onto the record that asked.
 
 use std::collections::BTreeMap;
@@ -68,11 +77,10 @@ use std::time::Duration;
 use loom_core::Envelope;
 use loom_engine::construct::Binding;
 use loom_engine::serve::{
-    LEAF_SENDER, command_not_started, command_out_of_time, command_outcome, leaf_answer,
+    Exit, LEAF_SENDER, Said, command_not_started, command_out_of_time, command_outcome, leaf_answer,
 };
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
-use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
@@ -101,8 +109,8 @@ pub struct Leaf {
     pub limit: Duration,
     /// **`LOOM-entry`.** The entry state of each answer bound to one, by
     /// its record type: `<effect>-failed` among them when the failure has a
-    /// way of its own. An answer bound to none is kept and goes nowhere
-    /// ([`loom_engine::KEPT`]).
+    /// way of its own. An answer bound to none is the input to the record
+    /// that ran the effect, and is not kept.
     pub answers: Answers,
 }
 
@@ -220,8 +228,8 @@ pub fn parse(pair: &str) -> Result<(String, String), String> {
 /// that named its answer as only the host may, or that was still running
 /// when its limit passed and was killed, is an arrival of type
 /// `<effect>-failed` whose record gives the reason as `failure_reason`.
-pub async fn carry_out(leaf: &Leaf, effect: &Envelope) -> Envelope {
-    leaf_answer(effect, run(leaf, effect).await)
+pub async fn carry_out(leaf: &Leaf, answers: &[String], effect: &Envelope) -> Option<Envelope> {
+    leaf_answer(effect, answers, run(leaf, effect).await)
 }
 
 /// The process group a command was started in, killed when this is dropped
@@ -260,7 +268,7 @@ impl Drop for Group {
 /// The command leads a process group of its own. When `leaf`'s limit passes
 /// before the command is done, or this future is dropped, as it is when the
 /// host stops, the whole group is killed.
-async fn run(leaf: &Leaf, effect: &Envelope) -> Result<Value, String> {
+async fn run(leaf: &Leaf, effect: &Envelope) -> Result<Said, String> {
     // An envelope that was read from JSON is written as JSON.
     let input = serde_json::to_vec(effect).unwrap_or_default();
     let mut child = Command::new("sh")
@@ -297,8 +305,12 @@ async fn run(leaf: &Leaf, effect: &Envelope) -> Result<Value, String> {
     group.done();
     let output = output.map_err(|error| format!("the command could not be waited for: {error}"))?;
 
-    let ended = (!output.status.success()).then(|| output.status.to_string());
-    command_outcome(ended.as_deref(), &output.stdout, &output.stderr)
+    let words = output.status.to_string();
+    let exit = output
+        .status
+        .code()
+        .map_or(Exit::Otherwise(&words), Exit::Status);
+    command_outcome(exit, &output.stdout, &output.stderr)
 }
 
 #[cfg(test)]
@@ -309,6 +321,7 @@ mod tests {
 
     fn effect() -> Envelope {
         Envelope {
+            input: None,
             id: "r1::ask".to_string(),
             envelope_type: "ask".to_string(),
             schema_version: 1,
@@ -317,6 +330,18 @@ mod tests {
             depends_on: vec!["r1".to_string()],
             record: json!({ "text": "hello" }),
         }
+    }
+
+    /// The answers the run of `ask` declares in these tests.
+    fn answers() -> Vec<String> {
+        vec!["ask-done".to_string(), "ask-declined".to_string()]
+    }
+
+    /// What `leaf` answered for `effect`, the run of `ask` declaring
+    /// [`answers`]. Every run declares answers, so something arrives.
+    async fn carried(leaf: &Leaf, effect: &Envelope) -> Envelope {
+        let answer = carry_out(leaf, &answers(), effect).await;
+        answer.unwrap_or_else(|| effect.clone())
     }
 
     /// **`LOOM-host`.** `--run` reads `<effect>=<command>`: the first `=`
@@ -415,7 +440,7 @@ mod tests {
         let leaf = Leaf::command("sleep 30").limited(Duration::from_millis(200));
         let started = std::time::Instant::now();
 
-        let failed = carry_out(&leaf, &effect()).await;
+        let failed = carried(&leaf, &effect()).await;
 
         assert!(started.elapsed() < Duration::from_secs(10));
         assert_eq!(failed.id, "r1::ask::result");
@@ -441,7 +466,7 @@ mod tests {
         );
         let leaf = Leaf::command(command).limited(Duration::from_millis(400));
 
-        let running = tokio::spawn(async move { carry_out(&leaf, &effect()).await });
+        let running = tokio::spawn(async move { carried(&leaf, &effect()).await });
         let mut started = String::new();
         for _ in 0..2_000 {
             started = written(&ids.0).await;
@@ -475,7 +500,7 @@ mod tests {
         let command = format!("sleep 30 & echo $! >>{ids}; wait", ids = ids.0.display());
         let leaf = Leaf::command(command);
 
-        let running = tokio::spawn(async move { carry_out(&leaf, &effect()).await });
+        let running = tokio::spawn(async move { carried(&leaf, &effect()).await });
         let started = written(&ids.0).await;
         assert!(alive(&started), "{started:?}");
         running.abort();
@@ -494,7 +519,7 @@ mod tests {
         );
         let leaf = Leaf::command(command).limited(Duration::from_secs(20));
 
-        let done = carry_out(&leaf, &effect()).await;
+        let done = carried(&leaf, &effect()).await;
 
         assert_eq!(done.envelope_type, "ask-done");
         let started = written(&ids.0).await;
@@ -512,7 +537,7 @@ mod tests {
     async fn looms_effects_command_answer_is_an_arrival_named_for_the_effect() {
         let effect = effect();
 
-        let arrival = carry_out(&Leaf::command("cat"), &effect).await;
+        let arrival = carried(&Leaf::command("cat"), &effect).await;
 
         assert_eq!(arrival.id, "r1::ask::result");
         assert_eq!(arrival.envelope_type, "ask-done");
@@ -524,7 +549,7 @@ mod tests {
             serde_json::to_value(&effect).ok(),
             Some(arrival.record.clone())
         );
-        assert_eq!(carry_out(&Leaf::command("cat"), &effect).await, arrival);
+        assert_eq!(carried(&Leaf::command("cat"), &effect).await, arrival);
     }
 
     /// **`LOOM-effects`.** A command that ends with a status other than 0
@@ -533,7 +558,7 @@ mod tests {
     /// and one that does not read its stdin is judged by its status alone.
     #[tokio::test]
     async fn looms_effects_command_that_fails_is_an_arrival_that_says_why() {
-        let failed = carry_out(&Leaf::command("echo no such branch >&2; exit 3"), &effect()).await;
+        let failed = carried(&Leaf::command("echo no such branch >&2; exit 3"), &effect()).await;
         assert_eq!(failed.id, "r1::ask::result");
         assert_eq!(failed.envelope_type, "ask-failed");
         let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
@@ -543,15 +568,14 @@ mod tests {
         for (command, says) in [
             ("echo done", "no JSON record"),
             ("echo '[1, 2]'", "not an object"),
-            ("true", "no JSON record"),
         ] {
-            let failed = carry_out(&Leaf::command(command), &effect()).await;
+            let failed = carried(&Leaf::command(command), &effect()).await;
             assert_eq!(failed.envelope_type, "ask-failed", "{command}");
             let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
             assert!(reason.contains(says), "{command}: {reason}");
         }
 
-        let done = carry_out(&Leaf::command("echo '{\"reply\": 1}'"), &effect()).await;
+        let done = carried(&Leaf::command("echo '{\"reply\": 1}'"), &effect()).await;
         assert_eq!(done.envelope_type, "ask-done");
         assert_eq!(done.record, json!({ "reply": 1 }));
     }
@@ -559,22 +583,22 @@ mod tests {
     /// **`LOOM-effects`.** A command says which answer it gives with a
     /// top-level `answer`: the arrival has that type, under the same
     /// identity, and the key is not kept on the record. A command that names
-    /// none gives `<effect>-done`, as before.
+    /// none, having exited with status 0, gives the first answer declared.
     #[tokio::test]
     async fn looms_effects_command_names_its_answer() {
         let declined = r#"echo '{"answer": "ask-declined", "why": "closed"}'"#;
-        let arrival = carry_out(&Leaf::command(declined), &effect()).await;
+        let arrival = carried(&Leaf::command(declined), &effect()).await;
 
         assert_eq!(arrival.id, "r1::ask::result");
         assert_eq!(arrival.envelope_type, "ask-declined");
         assert_eq!(arrival.depends_on, ["r1::ask"]);
         assert_eq!(arrival.record, json!({ "why": "closed" }));
 
-        let plain = carry_out(&Leaf::command(r#"echo '{"why": "open"}'"#), &effect()).await;
+        let plain = carried(&Leaf::command(r#"echo '{"why": "open"}'"#), &effect()).await;
         assert_eq!(plain.envelope_type, "ask-done");
         assert_eq!(plain.record, json!({ "why": "open" }));
         let named_done = r#"echo '{"answer": "ask-done"}'"#;
-        let named_done = carry_out(&Leaf::command(named_done), &effect()).await;
+        let named_done = carried(&Leaf::command(named_done), &effect()).await;
         assert_eq!(named_done.envelope_type, "ask-done");
         assert_eq!(named_done.record, json!({}));
     }
@@ -595,7 +619,7 @@ mod tests {
             (r#"{"answer": null}"#, "not a name"),
         ] {
             let command = format!("echo '{printed}'");
-            let failed = carry_out(&Leaf::command(command), &effect()).await;
+            let failed = carried(&Leaf::command(command), &effect()).await;
 
             assert_eq!(failed.id, "r1::ask::result", "{printed}");
             assert_eq!(failed.envelope_type, "ask-failed", "{printed}");
@@ -611,7 +635,7 @@ mod tests {
         use loom_engine::serve::STDERR_TAIL;
 
         let long = format!("{}\nthe reason\n", "x".repeat(STDERR_TAIL * 2));
-        let reason = command_outcome(Some("exit status: 1"), b"", long.as_bytes());
+        let reason = command_outcome(Exit::Otherwise("signal: 9"), b"", long.as_bytes());
         let reason = reason.err().unwrap_or_default();
 
         assert!(reason.ends_with("the reason"), "{reason}");

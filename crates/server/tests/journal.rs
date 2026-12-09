@@ -74,6 +74,7 @@ fn dev(path: &Path) -> Result<Dev, Failure> {
 /// A work item as its author sends it.
 fn work_item(id: &str) -> Envelope {
     Envelope {
+        input: None,
         id: id.to_string(),
         envelope_type: "work-item".to_string(),
         schema_version: 1,

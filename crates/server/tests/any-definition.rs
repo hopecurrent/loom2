@@ -82,6 +82,7 @@ where
 
 fn parcel(id: &str, grams: u64) -> Envelope {
     Envelope {
+        input: None,
         id: id.to_string(),
         envelope_type: "parcel".to_string(),
         schema_version: 1,

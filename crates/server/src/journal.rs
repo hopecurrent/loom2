@@ -246,6 +246,7 @@ mod tests {
             kept: MemoryStore::new(),
         };
         let produced = Envelope {
+            input: None,
             id: "r1::note".to_string(),
             envelope_type: "note".to_string(),
             schema_version: 1,

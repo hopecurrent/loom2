@@ -14,7 +14,6 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::Envelope;
-use loom_engine::KEPT;
 use loom_engine::construct::Binding;
 use loom_server::host::HostDocument;
 use loom_worker::host::{Config, Host};
@@ -276,13 +275,9 @@ fn looms_effects_command_that_fails_arrives_as_the_leafs_failed_answer() -> Test
     assert_eq!(states(&mut host, "lease")?, ["answered", "answered"]);
     assert!(served(&mut host, "work-result")?.is_empty());
 
-    for (number, (stdout, says_this)) in [
-        ("done", "no JSON record"),
-        ("[1, 2]", "not an object"),
-        ("", "no JSON record"),
-    ]
-    .iter()
-    .enumerate()
+    for (number, (stdout, says_this)) in [("done", "no JSON record"), ("[1, 2]", "not an object")]
+        .iter()
+        .enumerate()
     {
         let start = leased(&mut host, &lease(&format!("p{number}")), 2_000)?;
         let ended = json!({ "ran": { "status": 0, "stdout": stdout, "stderr": "" } });
@@ -457,14 +452,13 @@ fn looms_host_answer_that_cannot_be_taken_says_why() -> TestResult {
 }
 
 /// **`LOOM-entry`** / **`LOOM-input`.** On a Worker as on the native host,
-/// an answer the leaf binds to no entry state is accepted and kept: held
-/// under its own identity in [`KEPT`], served like any record, and the
-/// input to the lease that ran the effect, which is `answered`. It goes
-/// nowhere: a `work-done` kept so produces no `work-result`. The failure
-/// with no binding is kept the same way. A leaf that writes no limit has
-/// the default one.
+/// an answer the leaf binds to no entry state is accepted and is not held:
+/// it is the input to the lease that ran the effect, which is `answered`,
+/// and nothing serves it. So is the failure with no binding. The same
+/// answer said again is accepted, and changes nothing. A leaf that writes
+/// no limit has the default one.
 #[test]
-fn looms_entry_unbound_answer_is_kept_on_a_worker() -> TestResult {
+fn looms_entry_unbound_answer_is_the_input_on_a_worker_and_is_not_held() -> TestResult {
     let unbound = json!({ "work": { "command": "scripts/work" } });
     let mut host = runner_over(&Sqlite::new()?, &unbound)?;
     let done = leased(&mut host, &lease("w1"), 2_000)?;
@@ -479,9 +473,10 @@ fn looms_entry_unbound_answer_is_kept_on_a_worker() -> TestResult {
             .status,
         204
     );
+    assert_eq!(host.answered(&body, 4_000).0.status, 204);
 
-    assert_eq!(states(&mut host, "work-done")?, [KEPT]);
-    assert_eq!(states(&mut host, "work-failed")?, [KEPT]);
+    assert!(served(&mut host, "work-done")?.is_empty());
+    assert!(served(&mut host, "work-failed")?.is_empty());
     assert_eq!(states(&mut host, "lease")?, ["answered", "answered"]);
     assert!(served(&mut host, "work-result")?.is_empty());
     Ok(())
@@ -530,18 +525,26 @@ fn looms_effects_named_answer_arrives_on_a_worker() -> TestResult {
     assert!(reason.contains("is the host's"), "{reason}");
     assert_eq!(served(&mut host, "work-result")?.len(), 1);
 
-    // An answer the definition does not consume is the loom's to refuse,
-    // and the container object is told why. Nothing is held for it.
+    // An answer the run of `work` does not declare is the host's failure,
+    // and its reason names the answer and the answers declared. Nothing of
+    // the name the command gave is held.
     let stranger = leased(&mut host, &lease("w3"), 2_000)?;
     let mut declining = report("w3", &[]);
     declining["answer"] = json!("work-declined");
     let (response, _) = host.answered(&says(&stranger, &printed(&declining)), 3_000);
-    assert_eq!(response.status, 422, "{}", response.body);
-    assert!(response.body.contains("work-declined"), "{}", response.body);
+    assert_eq!(response.status, 204, "{}", response.body);
     assert!(served(&mut host, "work-declined")?.is_empty());
+    let failed = served(&mut host, "work-failed")?;
+    let reason = failed
+        .iter()
+        .find(|envelope| envelope["id"] == format!("{}::result", stranger.effect.id))
+        .and_then(|envelope| envelope["record"]["failure_reason"].as_str())
+        .unwrap_or_default();
+    assert!(reason.contains("\"work-declined\""), "{reason}");
+    assert!(reason.contains(r#"["work-done"]"#), "{reason}");
     assert_eq!(
         states(&mut host, "lease")?,
-        ["answered", "answered", "working"]
+        ["answered", "answered", "answered"]
     );
     Ok(())
 }
@@ -677,13 +680,23 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     Ok(())
 }
 
+/// One ending of a command and what it is read as: what it printed on
+/// stdout and stderr, its status, the answers its run declares, and the
+/// type of what arrives, when anything does.
+type Ending<'a> = (&'a str, &'a str, i32, &'a [String], Option<&'a str>);
+
 /// **`LOOM-host`** / **`LOOM-effects`.** One reading of a command's ending,
 /// on both hosts: the same command, run by the native host in its shell
 /// and said by a container object to the Worker's host, is the same
-/// arrival. A command that names its answer arrives with that type, one
-/// that names none as `<effect>-done`, and one that tries to give the
-/// failure, or breaks, as the host's `<effect>-failed`, with the same
-/// reason.
+/// arrival, read against the answers its run declares. A command that
+/// names a declared answer arrives with that type; one that prints an
+/// object naming none exited with 0, which gives the first answer, the
+/// object its record; one that prints nothing answers by its status, 0 the
+/// first and 1 the second. One that names an answer its run does not
+/// declare, tries to give the failure, breaks, or exits with a status that
+/// picks no answer arrives as the host's `<effect>-failed`, with the same
+/// reason. With no answer declared, a command that ends well gives
+/// nothing on either host (decision 0017).
 #[tokio::test]
 async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
     let effect = carrying(
@@ -691,49 +704,129 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
         json!({ "id": "w1" }),
     );
     let ours: leaf::Leaf = serde_json::from_value(json!({ "command": "unused" }))?;
-    let endings = [
-        (r#"{"answer": "work-declined", "why": "busy"}"#, "", 0),
-        (r#"{"why": "done"}"#, "", 0),
-        (r#"{"answer": "work-done"}"#, "", 0),
-        (r#"{"answer": "work-failed", "why": "forged"}"#, "", 0),
-        (r#"{"answer": "dev-failed"}"#, "", 0),
-        (r#"{"answer": ["work-done"]}"#, "", 0),
-        (r#"{"answer": ""}"#, "", 0),
-        ("[1]", "", 0),
-        (r#"{"answer": "work-declined"}"#, "it broke", 3),
+    let declared = ["work-done".to_string(), "work-declined".to_string()];
+    let none: [String; 0] = [];
+    let endings: [Ending<'_>; 19] = [
+        (
+            r#"{"answer": "work-declined", "why": "busy"}"#,
+            "",
+            0,
+            &declared,
+            Some("work-declined"),
+        ),
+        (r#"{"why": "done"}"#, "", 0, &declared, Some("work-done")),
+        (
+            r#"{"answer": "work-done"}"#,
+            "",
+            0,
+            &declared,
+            Some("work-done"),
+        ),
+        (
+            r#"{"answer": "work-shrugged"}"#,
+            "",
+            0,
+            &declared,
+            Some("work-failed"),
+        ),
+        (
+            r#"{"answer": "work-failed", "why": "forged"}"#,
+            "",
+            0,
+            &declared,
+            Some("work-failed"),
+        ),
+        (
+            r#"{"answer": "dev-failed"}"#,
+            "",
+            0,
+            &declared,
+            Some("work-failed"),
+        ),
+        (
+            r#"{"answer": ["work-done"]}"#,
+            "",
+            0,
+            &declared,
+            Some("work-failed"),
+        ),
+        (r#"{"answer": ""}"#, "", 0, &declared, Some("work-failed")),
+        ("[1]", "", 0, &declared, Some("work-failed")),
+        (
+            r#"{"answer": "work-declined"}"#,
+            "it broke",
+            3,
+            &declared,
+            Some("work-failed"),
+        ),
+        (r#"{"why": "late"}"#, "", 1, &declared, Some("work-failed")),
+        ("", "", 0, &declared, Some("work-done")),
+        ("", "red", 1, &declared, Some("work-declined")),
+        ("  ", "", 1, &declared, Some("work-declined")),
+        ("", "", 2, &declared, Some("work-failed")),
+        ("", "", 0, &none, None),
+        (r#"{"why": "told"}"#, "", 0, &none, None),
+        ("", "", 1, &none, Some("work-failed")),
+        (
+            r#"{"answer": "work-done"}"#,
+            "",
+            0,
+            &none,
+            Some("work-failed"),
+        ),
     ];
-    let mut types = Vec::new();
 
-    for (stdout, stderr, status) in endings {
+    for (stdout, stderr, status, answers, expected) in endings {
         let command = format!("printf '%s' '{stdout}'; printf '%s' '{stderr}' >&2; exit {status}");
-        let native =
-            loom_server::command::carry_out(&loom_server::command::Leaf::command(command), &effect)
-                .await;
+        let leaf = loom_server::command::Leaf::command(command);
+        let native = loom_server::command::carry_out(&leaf, answers, &effect).await;
         let ended = Ended::Ran {
             status,
             stdout: stdout.to_string(),
             stderr: stderr.to_string(),
         };
-        let worker = loom_engine::serve::leaf_answer(&effect, ours.outcome(ended));
+        let worker = loom_engine::serve::leaf_answer(&effect, answers, ours.outcome(ended));
 
-        assert_eq!(worker, native, "{stdout} {status}");
-        assert_eq!(worker.id, "w1::lease::work::5::result");
-        types.push(worker.envelope_type);
+        assert_eq!(worker, native, "{stdout} {status} {answers:?}");
+        let typed = worker.as_ref().map(|answer| answer.envelope_type.as_str());
+        assert_eq!(typed, expected, "{stdout} {status} {answers:?}");
+        if let Some(worker) = &worker {
+            assert_eq!(worker.id, "w1::lease::work::5::result");
+        }
     }
-    assert_eq!(
-        types,
-        [
-            "work-declined",
-            "work-done",
-            "work-done",
-            "work-failed",
-            "work-failed",
-            "work-failed",
-            "work-failed",
-            "work-failed",
-            "work-failed",
-        ]
+    Ok(())
+}
+
+/// **`LOOM-effects`.** The reasons a command's answer is the host's
+/// failure say what was wrong: an answer not declared names itself and the
+/// declared list; a status that picks none says the status and how many
+/// answers are declared.
+#[test]
+fn looms_effects_answer_that_is_not_one_says_why() -> TestResult {
+    let effect = envelope("w1::work", "work", 1_000, &["w1"]);
+    let ours: leaf::Leaf = serde_json::from_value(json!({ "command": "unused" }))?;
+    let declared = ["work-done".to_string(), "work-declined".to_string()];
+    let reason = |stdout: &str, status: i32| {
+        let ended = Ended::Ran {
+            status,
+            stdout: stdout.to_string(),
+            stderr: String::new(),
+        };
+        let failed = loom_engine::serve::leaf_answer(&effect, &declared, ours.outcome(ended));
+        failed
+            .and_then(|failed| failed.record["failure_reason"].as_str().map(str::to_string))
+            .unwrap_or_default()
+    };
+
+    let named = reason(r#"{"answer": "work-shrugged"}"#, 0);
+    assert!(named.contains("\"work-shrugged\""), "{named}");
+    assert!(
+        named.contains(r#"["work-done", "work-declined"]"#),
+        "{named}"
     );
+    let status = reason("", 7);
+    assert!(status.contains("status 7"), "{status}");
+    assert!(status.contains("2 of them"), "{status}");
     Ok(())
 }
 

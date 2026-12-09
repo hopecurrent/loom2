@@ -46,8 +46,7 @@ use loom_core::{Envelope, Stateful};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::construct::Loom;
-use crate::record::Held;
+use crate::construct::{Loom, Source};
 use crate::record::{Arrival, RecordStep, Unreadable, place, step_record, wake_of};
 use crate::store::Store;
 
@@ -57,8 +56,8 @@ pub enum Answer {
     /// The arrival is held: it was placed as a record of its own, or a
     /// record of its ID was held already and nothing happened.
     Accepted,
-    /// The gate's error: the loom does not consume records of the arrival's
-    /// type, or the host binds its source and type to no entry state
+    /// The gate's error: the loom does not receive records of the arrival's
+    /// type from its source, or the host binds its source and type to no entry state
     /// (`LOOM-entry`). Nothing is held for it.
     Refused {
         /// Why the gate refused it.
@@ -120,12 +119,15 @@ where
     /// the loom's records; answer what was produced and when to wake next.
     ///
     /// Each arrival is answered, in order. One of a type the loom does not
-    /// consume is [`Answer::Refused`] with the gate's error; so is one
+    /// consume is [`Answer::Refused`] with the gate's error, unless it is a
+    /// leaf's answer that the run of its effect declares, or the failure of
+    /// that effect: a declared answer is received whether or not it is
+    /// consumed ([`Loom::answered_by`]). So is one
     /// posted or polled from a source the host binds, for that type, to no
     /// entry state: there is no default, and the reason names the source and
-    /// the type. A leaf's answer the host binds to no entry state is kept in
-    /// [`KEPT`](crate::record::KEPT), where it never moves, and is still the
-    /// input to the record it names (decision 0016, point 6). One whose
+    /// the type. A leaf's answer the host binds to no entry state is
+    /// accepted and is not held: it is the input to the record it names,
+    /// and nothing more. One whose
     /// record cannot be read is [`Answer::Unreadable`]. None costs the step
     /// the arrivals beside it (`LOOM-weave-reverify`).
     ///
@@ -135,6 +137,15 @@ where
     /// held record, that record's ways out are tried once with the arrival
     /// as the input (`LOOM-input`). An arrival whose ID is held already
     /// does none of this (`LOOM-arrival`).
+    ///
+    /// **A leaf's answer is the input once, and only in its own stay.** It
+    /// is shown to the record it names only when that record entered the
+    /// state it is in no later than the answer's `producedAt`, which is the
+    /// `producedAt` of the effect envelope it answers. A record that has
+    /// moved since, because of this answer or anything else, entered its
+    /// state later: a repeat of the answer, or an answer from an earlier
+    /// run of the effect that turns up after the record left and came back,
+    /// is accepted and shown to nothing. A bound answer is held either way.
     ///
     /// Then every record whose wake time has passed, and that has not
     /// arrived or moved in this step, takes its first open way out, with no
@@ -167,7 +178,11 @@ where
         for arrival in arrivals {
             let envelope = &arrival.envelope;
             let record_type = &envelope.envelope_type;
-            if !consumes.contains(record_type) {
+            let answered = match &arrival.source {
+                Source::Leaf(effect) => self.loom.answered_by(effect, record_type),
+                Source::Posted | Source::Upstream(_) => false,
+            };
+            if !answered && !consumes.contains(record_type) {
                 answers.push(Answer::Refused {
                     reason: format!("no transition from {record_type:?} on event {record_type:?}"),
                 });
@@ -177,7 +192,9 @@ where
                 answers.push(Answer::Accepted);
                 continue;
             }
-            let Some(state) = loom.entry_state(&arrival.source, record_type) else {
+            let state = loom.entry_state(&arrival.source, record_type);
+            let from_leaf = matches!(arrival.source, Source::Leaf(_));
+            if state.is_none() && !from_leaf {
                 answers.push(Answer::Refused {
                     reason: format!(
                         "no entry state is bound for {record_type:?} records from {}",
@@ -185,30 +202,40 @@ where
                     ),
                 });
                 continue;
-            };
+            }
             let named = self.store.named(envelope)?;
-            let names = named.as_ref().map(Held::id);
-            // Placed twice, which is reading it twice: once to be saved
-            // and once to be stepped.
-            let placed = || place(envelope, state, names, now);
-            let (as_placed, held) = match (placed(), placed()) {
-                (Ok(as_placed), Ok(held)) => (as_placed, held),
-                (Err(unreadable), _) | (_, Err(unreadable)) => {
-                    answers.push(Answer::Unreadable(unreadable));
-                    continue;
+            // A leaf's answer is the input only within the stay that ran
+            // its effect: produced at or after the named record entered its
+            // state. One that comes after the record has moved, a repeat or
+            // an answer from an earlier stay, is shown to nothing.
+            let names = named.as_ref().map(|held| held.id().to_string());
+            let input_to =
+                named.filter(|held| !from_leaf || held.entered_at <= envelope.produced_at);
+
+            if let Some(state) = state {
+                let names = names.as_deref();
+                // Placed twice, which is reading it twice: once to be saved
+                // and once to be stepped.
+                let placed = || place(envelope, state, names, now);
+                let (as_placed, held) = match (placed(), placed()) {
+                    (Ok(as_placed), Ok(held)) => (as_placed, held),
+                    (Err(unreadable), _) | (_, Err(unreadable)) => {
+                        answers.push(Answer::Unreadable(unreadable));
+                        continue;
+                    }
+                };
+                stepped.insert(envelope.id.clone());
+                // Held from here, as it was placed: stopped after this, the
+                // host finds the record in its entry state, entered at `now`.
+                let wake = wake_of(&loom, &as_placed, now);
+                self.store.save(as_placed, wake)?;
+                let step = step_record(&loom, held, None, now);
+                if step.moved {
+                    produced.extend(kept(&mut self.store, step)?);
                 }
-            };
-            stepped.insert(envelope.id.clone());
-            // Held from here, as it was placed: stopped after this, the
-            // host finds the record in its entry state, entered at `now`.
-            let wake = wake_of(&loom, &as_placed, now);
-            self.store.save(as_placed, wake)?;
-            let step = step_record(&loom, held, None, now);
-            if step.moved {
-                produced.extend(kept(&mut self.store, step)?);
             }
 
-            if let Some(named) = named {
+            if let Some(named) = input_to {
                 let step = step_record(&loom, named, Some(envelope), now);
                 // A record no input moved is as it was: there is nothing to
                 // save.
