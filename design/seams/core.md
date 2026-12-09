@@ -214,7 +214,3 @@ Core has no tests inside its source files: `cargo test -p loom-core --tests`
 runs all of them (`types` 3, `guard` 11, `way_out` 8, `expr` 28,
 `json_record` 2). Every required section above is complete; no placeholder
 text remains.
-
-One stale code comment, not an invariant failure: the doc comments of `all`,
-`any` and `not` in `guard.rs` still say "Stub — panics" above bodies that
-return values. It is doc debt in the crate, not a claim in this contract.

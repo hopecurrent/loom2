@@ -5,7 +5,8 @@ use crate::types::{Guard, Input, Times};
 /// **`LOOM-guard-all`.** Passes only when every guard passes.
 /// Short-circuits on the first error.
 ///
-/// Stub — panics. A worker will implement this.
+/// The guards are called in order; the first that fails gives its reason,
+/// and the rest are not called. An empty list passes.
 pub fn all<R: 'static, P: 'static>(guards: Vec<Guard<R, P>>) -> Guard<R, P> {
     Box::new(
         move |r: &R, input: Option<Input<'_>>, p: &P, at: Times| -> Option<String> {
@@ -22,7 +23,9 @@ pub fn all<R: 'static, P: 'static>(guards: Vec<Guard<R, P>>) -> Guard<R, P> {
 /// **`LOOM-guard-any`.** Passes when at least one guard passes.
 /// Short-circuits on the first pass.
 ///
-/// Stub — panics. A worker will implement this.
+/// The guards are called in order; the first that passes ends the call.
+/// When every one fails, the reason is the last one's. An empty list fails
+/// with `"no guard passed"`.
 pub fn any<R: 'static, P: 'static>(guards: Vec<Guard<R, P>>) -> Guard<R, P> {
     Box::new(
         move |r: &R, input: Option<Input<'_>>, p: &P, at: Times| -> Option<String> {
@@ -37,7 +40,8 @@ pub fn any<R: 'static, P: 'static>(guards: Vec<Guard<R, P>>) -> Guard<R, P> {
 
 /// **`LOOM-guard-not`.** Inverts a guard: pass becomes error, error becomes pass.
 ///
-/// Stub — panics. A worker will implement this.
+/// A guard that fails makes `not` pass; a guard that passes makes `not` fail
+/// with `"guard passed (negated)"`.
 pub fn not<R: 'static, P: 'static>(guard: Guard<R, P>) -> Guard<R, P> {
     Box::new(
         move |r: &R, input: Option<Input<'_>>, p: &P, at: Times| -> Option<String> {
