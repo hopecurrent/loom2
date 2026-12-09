@@ -33,8 +33,7 @@ const WHOLE: &str = r#"{
     "work": {
       "command": "scripts/work",
       "limit": "10m",
-      "done": "reported",
-      "failed": "failed"
+      "answers": { "work-done": "reported", "work-failed": "failed" }
     },
     "tell": { "command": "mail -s done" }
   }
@@ -52,8 +51,8 @@ fn whole_bindings() -> [Binding; 2] {
 /// settles into exactly that: the definition, the port, the data file, the
 /// poll, the entry state of each posted type and of each type each upstream
 /// is asked for, and each leaf with its command, its limit and the entry
-/// states of what it answers. A leaf that writes no limit has the default
-/// one, thirty minutes, and one that says no entry state binds none.
+/// states of the answers it binds. A leaf that writes no limit has the
+/// default one, thirty minutes, and one that says no `answers` binds none.
 #[test]
 fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     let host = HostDocument::from_json(WHOLE)?.host()?;
@@ -66,8 +65,8 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     assert_eq!(host.notify, ["http://127.0.0.1:3000/"]);
     let work = Leaf::command("scripts/work")
         .limited(Duration::from_secs(600))
-        .done("reported")
-        .failed("failed");
+        .answer("work-done", "reported")
+        .answer("work-failed", "failed");
     assert_eq!(
         host.leaves.bindings(),
         [
@@ -145,7 +144,21 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
         (r#"{ "posted": ["work-item"] }"#, "invalid type"),
         (
             r#"{ "leaves": { "work": { "command": "cat", "timeout": "1m" } } }"#,
-            "unknown field `timeout`, expected one of `command`, `limit`, `done`, `failed`",
+            "unknown field `timeout`, expected one of `command`, `limit`, `answers`",
+        ),
+        // A leaf's `done` and `failed` are gone, and the error says what
+        // stands in their place.
+        (
+            r#"{ "leaves": { "work": { "command": "cat", "done": "reported" } } }"#,
+            "unknown field `done`, expected one of `command`, `limit`, `answers`",
+        ),
+        (
+            r#"{ "leaves": { "work": { "command": "cat", "failed": "failed" } } }"#,
+            "unknown field `failed`, expected one of `command`, `limit`, `answers`",
+        ),
+        (
+            r#"{ "leaves": { "work": { "command": "cat", "answers": ["work-done"] } } }"#,
+            "invalid type",
         ),
         (
             r#"{ "leaves": { "work": { "http": "http://127.0.0.1:9" } } }"#,
@@ -182,16 +195,15 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
 /// something, and gives way where it does not. That is how a flag given
 /// beside a host document overrides it. What is posted is one thing said,
 /// and so are the upstreams. The leaves are said effect by effect, and a
-/// leaf that names only a command keeps the limit, and the entry states of
-/// its answers, that the document under it gave that effect.
+/// leaf that names only a command keeps the limit, and the `answers`, that
+/// the document under it gave that effect.
 #[test]
 fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult {
     let file = HostDocument::from_json(WHOLE)?;
     let said = |command: &str, limit: Option<Duration>| WrittenLeaf {
         command: command.to_string(),
         limit,
-        done: None,
-        failed: None,
+        answers: None,
     };
     let bound = |pairs: &[(&str, &str)]| -> Bound {
         let pairs = pairs.iter();
@@ -240,8 +252,10 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
             (
                 "work".to_string(),
                 WrittenLeaf {
-                    done: Some("reported".to_string()),
-                    failed: Some("failed".to_string()),
+                    answers: Some(bound(&[
+                        ("work-done", "reported"),
+                        ("work-failed", "failed")
+                    ])),
                     ..said("cat", Some(Duration::from_secs(600)))
                 }
             ),
@@ -332,8 +346,8 @@ async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
     let (dev, ci, runner) = (local(3000), local(3001), local(3002));
     let work = Leaf::command("scripts/work")
         .limited(Duration::from_secs(600))
-        .done("reported")
-        .failed("failed");
+        .answer("work-done", "reported")
+        .answer("work-failed", "failed");
     let notified = [
         vec![ci.clone(), runner.clone()],
         vec![dev.clone()],
