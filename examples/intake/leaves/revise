@@ -1,8 +1,8 @@
 #!/bin/sh
 # Stand-in reviser: given the idea and every comment on it, writes the next
-# version as a new record. It can answer one kind of comment.
+# version as a new record. It can deal with one kind of comment.
 jq -c '.record as $r | .input.comments as $c |
   if ($c | all(.angle == "testable"))
-  then { answer: "revised", id: "\($r.origin // $r.id).\(($r.round // 0) + 1)", title: $r.title, origin: ($r.origin // $r.id),
+  then { result: "revised", id: "\($r.origin // $r.id).\(($r.round // 0) + 1)", title: $r.title, origin: ($r.origin // $r.id),
          round: (($r.round // 0) + 1), text: ($r.text + " Done when: a test shows it.") }
-  else $r + { answer: "stuck" } end'
+  else $r + { result: "stuck" } end'

@@ -5,7 +5,7 @@
   "poll": "off",
   "data": "intake.journal",
   "leaves": {
-    "review": { "answers": { "conflict": "conflict" } },
-    "revise": { "answers": { "revised": "posted" } }
+    "review": { "results": { "conflict": "conflict" } },
+    "revise": { "results": { "revised": "posted" } }
   }
 }

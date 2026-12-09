@@ -4,11 +4,11 @@
   "entries": ["posted", "ruling", "conflict"],
   "states": {
     "posted": [
-      { "go": "checking", "run": [{ "effect": "check", "answers": ["ok", "malformed"] }] }
+      { "go": "checking", "run": [{ "effect": "check", "results": ["ok", "malformed"] }] }
     ],
     "checking": [
       { "when": { "arrived": "ok" }, "go": "reviewing",
-        "run": [{ "effect": "review", "answers": ["clean", "comments", "conflict", "settled"] }] },
+        "run": [{ "effect": "review", "results": ["clean", "comments", "conflict", "settled"] }] },
       { "when": { "arrived": "malformed" }, "go": "returned" },
       { "when": { "failed": "check" }, "go": "broken" }
     ],
@@ -18,7 +18,7 @@
       { "when": { "arrived": "conflict" }, "go": "asking" },
       { "when": { "all": [{ "arrived": "comments" }, { "ge": [{ "field": "round" }, { "value": 3 }] }] }, "go": "spent" },
       { "when": { "arrived": "comments" }, "go": "revising",
-        "run": [{ "effect": "revise", "answers": ["revised", "stuck"] }] },
+        "run": [{ "effect": "revise", "results": ["revised", "stuck"] }] },
       { "when": { "failed": "review" }, "go": "broken" }
     ],
     "revising": [
@@ -28,9 +28,9 @@
     ],
     "asking": [
       { "when": { "all": [{ "arrived": "ruling" }, { "input": "allow" }] }, "go": "accepted",
-        "run": [{ "effect": "remember", "answers": [] }] },
+        "run": [{ "effect": "remember", "results": [] }] },
       { "when": { "arrived": "ruling" }, "go": "declined",
-        "run": [{ "effect": "remember", "answers": [] }] }
+        "run": [{ "effect": "remember", "results": [] }] }
     ],
     "accepted": [], "declined": [], "returned": [], "superseded": [], "spent": [], "broken": [],
     "ruling": [], "conflict": []
