@@ -167,8 +167,14 @@ A binding to a state the definition does not name as an entry state stops
 the host starting. So the same definition runs anywhere: move a loom and only the
 addresses in the host documents change.
 
-Some flags say one of these things too (`--loom`, `--port`, `--data`,
-`--poll-ms`, `--run`), and a flag given beside `--host` stands over the
+A host listens on `127.0.0.1` unless it is told another address, with
+`"listen"` in the host document or `--listen`: anyone who can reach the
+port can post a record, and so have a command run. `--listen 0.0.0.0`
+listens on every interface; the container image passes it, because a
+container's loopback is not reachable from outside the container.
+
+Some flags say one of these things too (`--loom`, `--port`, `--listen`,
+`--data`, `--poll-ms`, `--run`), and a flag given beside `--host` stands over the
 document: `--port 4002` moves this runner and changes nothing else. No
 flag binds a source to an entry state, or lists whom to notify: that is
 said in a host document.
