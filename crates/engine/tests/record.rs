@@ -551,10 +551,9 @@ fn looms_effects_record_that_cannot_be_written_is_an_error_not_a_null_record() -
 #[test]
 fn looms_effects_payload_builds_the_record_of_what_is_produced() -> TestResult {
     let mut parts = parts()?;
-    parts.payloads = Payloads::new().with(
-        "receipt",
-        |parcel: &Parcel, entered_at| json!({ "grams": parcel.grams, "shelved_at": entered_at }),
-    );
+    parts.payloads = Payloads::new().with("receipt", |parcel: &Parcel, entered_at| {
+        Ok(json!({ "grams": parcel.grams, "shelved_at": entered_at }))
+    });
     let arrival = Arrival::handed(envelope("p1", "inbox", &[], json!({"grams": 9})));
 
     let placed = placed(&parts, &arrival, None, 400)?;
@@ -565,6 +564,22 @@ fn looms_effects_payload_builds_the_record_of_what_is_produced() -> TestResult {
     assert_eq!(receipt.record, json!({ "grams": 9, "shelved_at": 400 }));
     let weigh = step.produced.first().ok_or("nothing was produced")?;
     assert_eq!(weigh.record.get("state"), Some(&json!("shelved")));
+    Ok(())
+}
+
+/// **`LOOM-effects`.** A payload that cannot be built is the same error as
+/// a record that cannot be written, with the payload's reason.
+#[test]
+fn looms_effects_payload_that_fails_is_an_error_not_a_null_record() -> TestResult {
+    let mut parts = parts()?;
+    parts.payloads = Payloads::new().with("receipt", |_: &Parcel, _| Err("no scale".to_string()));
+    let placed = Held::starting("p1", parcel("sorting"), 400);
+
+    let Err(error) = step_record(&parts.defined(), placed, None, 400) else {
+        return Err("a payload that failed was produced".into());
+    };
+    assert_eq!(error.record, "p1");
+    assert_eq!(error.cause, "no scale");
     Ok(())
 }
 

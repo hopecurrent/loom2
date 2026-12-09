@@ -152,8 +152,9 @@ impl<R> Held<R> {
 }
 
 /// Builds the `record` of a produced envelope from the record that moved and
-/// the time, in Unix milliseconds, it entered the state that produces one.
-pub type Payload<R> = Box<dyn Fn(&R, u64) -> Value + Send + Sync>;
+/// the time, in Unix milliseconds, it entered the state that produces one;
+/// or why it cannot be built, as when the record cannot be written as JSON.
+pub type Payload<R> = Box<dyn Fn(&R, u64) -> Result<Value, String> + Send + Sync>;
 
 /// How the `record` of each produced record type is built. A payload is a
 /// pure function, so producing stays one.
@@ -181,7 +182,7 @@ impl<R> Payloads<R> {
     pub fn with(
         mut self,
         record_type: impl Into<String>,
-        payload: impl Fn(&R, u64) -> Value + Send + Sync + 'static,
+        payload: impl Fn(&R, u64) -> Result<Value, String> + Send + Sync + 'static,
     ) -> Self {
         self.0.push((record_type.into(), Box::new(payload)));
         self
@@ -454,7 +455,8 @@ pub struct RecordStep<R> {
 /// is read from the input and written only here: nothing of it is kept on
 /// `held`.
 ///
-/// [`Unwritable`] when `held`'s record cannot be written as JSON.
+/// [`Unwritable`] when `held`'s record cannot be written as JSON, or the
+/// payload for `record_type` cannot be built from it.
 fn envelope_of<R: Serialize, P>(
     loom: &Defined<'_, R, P>,
     record_type: &str,
@@ -463,12 +465,15 @@ fn envelope_of<R: Serialize, P>(
     (input, names): (Option<Input<'_>>, Option<&str>),
 ) -> Result<Envelope, Unwritable> {
     let payload = loom.payloads.and_then(|payloads| payloads.of(record_type));
+    let unwritable = |cause: String| Unwritable {
+        record: held.id().to_string(),
+        cause,
+    };
     let record = match payload {
-        Some(payload) => payload(held.record(), now),
-        None => serde_json::to_value(held.record()).map_err(|error| Unwritable {
-            record: held.id().to_string(),
-            cause: error.to_string(),
-        })?,
+        Some(payload) => payload(held.record(), now).map_err(unwritable)?,
+        None => {
+            serde_json::to_value(held.record()).map_err(|error| unwritable(error.to_string()))?
+        }
     };
     Ok(Envelope {
         input: input.map(|input| input.record.clone()),
