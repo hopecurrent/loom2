@@ -523,6 +523,7 @@ impl Definition {
             timeouts,
             payloads,
             runs,
+            commands: Vec::new(),
         })
     }
 
