@@ -66,8 +66,8 @@ pub struct Ended {
     /// The stay the command was started for: the `stay` of its
     /// [`Started`]. The exit counts for this stay only.
     pub stay: String,
-    /// How the command ended: passed on exit status 0, failed on any other
-    /// end.
+    /// How the command ended, as [`serve::exited`](crate::serve::exited)
+    /// reads its exit: passed on status 0, failed on any other end.
     pub exited: Exited,
     /// What the command printed on its standard output. Read by `take` and
     /// `query` only; it may be empty.

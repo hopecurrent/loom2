@@ -6,7 +6,8 @@
 
 use std::fmt;
 
-use loom_engine::serve::verdict;
+use loom_core::Exited;
+use loom_engine::serve::{Exit, exited, verdict};
 use loom_engine::{Outcome, Reply, StepError, SubmitError};
 use serde_json::json;
 
@@ -54,4 +55,20 @@ fn looms_http_submit_a_refusal_is_still_a_gate_error() {
         })
     );
     assert_eq!(Reply::submitted("p-1", &error).status, 422);
+}
+
+/// **`LOOM-exit`.** One reading of an exit for both hosts: status 0 is
+/// passed; any other status, a kill, and a command that could not be
+/// started or did not end in time are failed.
+#[test]
+fn looms_exit_status_zero_passes_and_every_other_end_fails() {
+    assert_eq!(exited(Some(Exit::Status(0))), Exited::Passed);
+    for status in [1, 2, -1] {
+        assert_eq!(exited(Some(Exit::Status(status))), Exited::Failed);
+    }
+    assert_eq!(
+        exited(Some(Exit::Otherwise("signal: 9 (SIGKILL)"))),
+        Exited::Failed
+    );
+    assert_eq!(exited(None), Exited::Failed);
 }

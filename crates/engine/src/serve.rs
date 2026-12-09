@@ -33,7 +33,7 @@
 use std::fmt::{self, Display};
 use std::time::Duration;
 
-use loom_core::{Envelope, LoomManifest, Stateful, failure_type};
+use loom_core::{Envelope, Exited, LoomManifest, Stateful, failure_type};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -350,6 +350,23 @@ pub fn command_outcome(exit: Exit<'_>, stdout: &[u8], stderr: &[u8]) -> Result<S
         Ok(record @ Value::Object(_)) => Ok(Said::Printed(record)),
         Ok(_) => Err("the command printed JSON that is not an object".to_string()),
         Err(error) => Err(format!("the command printed no JSON record: {error}")),
+    }
+}
+
+/// **`LOOM-exit`.** How a state's command ended, as a way out reads it: the
+/// one reading of an exit, for both hosts. `exit` is how it came to its end,
+/// or `None` for a command that could not be started or was still running
+/// at its time limit.
+///
+/// Status 0 is [`Exited::Passed`]. Any other status, a kill, no start and no
+/// end in time are [`Exited::Failed`]: a crash or a timeout is a non-zero
+/// exit like any other, and there is no other idea of a broken command
+/// (decision 0018, point 8).
+#[must_use]
+pub fn exited(exit: Option<Exit<'_>>) -> Exited {
+    match exit {
+        Some(Exit::Status(0)) => Exited::Passed,
+        Some(Exit::Status(_) | Exit::Otherwise(_)) | None => Exited::Failed,
     }
 }
 
