@@ -335,12 +335,14 @@ pub fn command_outcome(exit: Exit<'_>, stdout: &[u8], stderr: &[u8]) -> Result<S
     let printed = !stdout.iter().all(u8::is_ascii_whitespace);
     match exit {
         Exit::Status(status) if !printed => {
-            let stderr = tail(stderr);
+            let stderr = stderr_tail(stderr);
             return Ok(Said::Status { status, stderr });
         }
         Exit::Status(0) => {}
-        Exit::Status(status) => return Err(broke(&format!("exit status: {status}"), stderr)),
-        Exit::Otherwise(ended) => return Err(broke(ended, stderr)),
+        Exit::Status(status) => {
+            return Err(failure_reason(&format!("exit status: {status}"), stderr));
+        }
+        Exit::Otherwise(ended) => return Err(failure_reason(ended, stderr)),
     }
     match serde_json::from_slice(stdout) {
         Ok(record @ Value::Object(_)) => Ok(Said::Printed(record)),
@@ -350,12 +352,12 @@ pub fn command_outcome(exit: Exit<'_>, stdout: &[u8], stderr: &[u8]) -> Result<S
 }
 
 /// Why a command that ended as `ended` broke, with the end of its `stderr`.
-fn broke(ended: &str, stderr: &[u8]) -> String {
-    format!("the command ended with {ended}: {}", tail(stderr))
+fn failure_reason(ended: &str, stderr: &[u8]) -> String {
+    format!("the command ended with {ended}: {}", stderr_tail(stderr))
 }
 
 /// The end of `stderr`, [`STDERR_TAIL`] bytes at most, trimmed.
-fn tail(stderr: &[u8]) -> String {
+fn stderr_tail(stderr: &[u8]) -> String {
     let from = stderr.len().saturating_sub(STDERR_TAIL);
     let tail = String::from_utf8_lossy(stderr.get(from..).unwrap_or_default());
     tail.trim().to_string()

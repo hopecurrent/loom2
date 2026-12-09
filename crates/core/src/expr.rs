@@ -271,7 +271,7 @@ impl Expr {
             input,
             at: at.into(),
         };
-        flatten(self.verdict(seen))
+        verdict_to_reason(self.verdict(seen))
     }
 
     /// Whether the expression passes for `record` at the times `at`: the
@@ -348,14 +348,14 @@ impl Expr {
                 message,
             } => {
                 let of_value = of.value(seen)?;
-                let allowed = list(of, &of_value)?;
+                let allowed = as_list(of, &of_value)?;
                 let members_value = members.value(seen)?;
-                let missing: Vec<String> = list(members, &members_value)?
+                let missing: Vec<String> = as_list(members, &members_value)?
                     .iter()
                     .filter(|member| !allowed.contains(member))
-                    .map(show)
+                    .map(display_value)
                     .collect();
-                Ok(named(message, &missing))
+                Ok(reason_if_any(message, &missing))
             }
             Self::Prefixed {
                 members,
@@ -363,14 +363,14 @@ impl Expr {
                 message,
             } => {
                 let prefixes_value = prefixes.value(seen)?;
-                let allowed = strings(prefixes, &prefixes_value)?;
+                let allowed = as_strings(prefixes, &prefixes_value)?;
                 let members_value = members.value(seen)?;
-                let outside: Vec<String> = strings(members, &members_value)?
+                let outside: Vec<String> = as_strings(members, &members_value)?
                     .into_iter()
                     .filter(|member| !allowed.iter().any(|prefix| member.starts_with(prefix)))
                     .map(str::to_string)
                     .collect();
-                Ok(named(message, &outside))
+                Ok(reason_if_any(message, &outside))
             }
             Self::All(parts) => {
                 for part in parts {
@@ -447,7 +447,7 @@ const KEYS: [&str; 16] = [
 ];
 
 /// Write the JSON object `{key: value}`.
-fn one<S: Serializer, T: Serialize + ?Sized>(
+fn serialize_entry<S: Serializer, T: Serialize + ?Sized>(
     serializer: S,
     key: &str,
     value: &T,
@@ -476,14 +476,16 @@ impl Serialize for Expr {
     /// The expression as the JSON the type documents.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
-            Self::Field(name) => one(serializer, "field", name),
-            Self::Input(name) => one(serializer, "input", name),
-            Self::Arrived(record_type) => one(serializer, "arrived", record_type),
-            Self::Failed(effect) => one(serializer, "failed", effect),
-            Self::Literal(value) => one(serializer, "value", value),
+            Self::Field(name) => serialize_entry(serializer, "field", name),
+            Self::Input(name) => serialize_entry(serializer, "input", name),
+            Self::Arrived(record_type) => serialize_entry(serializer, "arrived", record_type),
+            Self::Failed(effect) => serialize_entry(serializer, "failed", effect),
+            Self::Literal(value) => serialize_entry(serializer, "value", value),
             Self::Now => serializer.serialize_str("now"),
             Self::SinceEntered => serializer.serialize_str("since_entered"),
-            Self::Compare { op, left, right } => one(serializer, op.word(), &[left, right]),
+            Self::Compare { op, left, right } => {
+                serialize_entry(serializer, op.word(), &[left, right])
+            }
             Self::Subset {
                 members,
                 of,
@@ -499,9 +501,9 @@ impl Serialize for Expr {
                 ("prefixes", prefixes),
                 message,
             ),
-            Self::All(parts) => one(serializer, "all", parts),
-            Self::Any(parts) => one(serializer, "any", parts),
-            Self::Not(inner) => one(serializer, "not", inner),
+            Self::All(parts) => serialize_entry(serializer, "all", parts),
+            Self::Any(parts) => serialize_entry(serializer, "any", parts),
+            Self::Not(inner) => serialize_entry(serializer, "not", inner),
         }
     }
 }
@@ -511,12 +513,12 @@ impl<'de> Deserialize<'de> for Expr {
     /// what was expected.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = Value::deserialize(deserializer)?;
-        read(&value).map_err(D::Error::custom)
+        parse_expr(&value).map_err(D::Error::custom)
     }
 }
 
 /// The expression `value` writes.
-fn read(value: &Value) -> Result<Expr, String> {
+fn parse_expr(value: &Value) -> Result<Expr, String> {
     match value {
         Value::String(word) if word == "now" => Ok(Expr::Now),
         Value::String(word) if word == "since_entered" => Ok(Expr::SinceEntered),
@@ -560,7 +562,7 @@ fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
         other => Err(format!("`message` is words, not {other}")),
     };
     let listed = || match inner {
-        Value::Array(parts) => parts.iter().map(read).collect::<Result<Vec<_>, _>>(),
+        Value::Array(parts) => parts.iter().map(parse_expr).collect::<Result<Vec<_>, _>>(),
         other => Err(format!("`{key}` is a list of expressions, not {other}")),
     };
 
@@ -589,16 +591,20 @@ fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
             other => Err(format!("`failed` is an effect's name, not {other}")),
         },
         "value" => Ok(Expr::Literal(inner.clone())),
-        "subset" => Ok(Expr::subset(read(inner)?, read(part("of")?)?, message()?)),
+        "subset" => Ok(Expr::subset(
+            parse_expr(inner)?,
+            parse_expr(part("of")?)?,
+            message()?,
+        )),
         "prefixed" => Ok(Expr::prefixed(
-            read(inner)?,
-            read(part("prefixes")?)?,
+            parse_expr(inner)?,
+            parse_expr(part("prefixes")?)?,
             message()?,
         )),
         "all" => Ok(Expr::All(listed()?)),
         "any" => Ok(Expr::Any(listed()?)),
         // The one key of `KEYS` left.
-        _ => Ok(Expr::negate(read(inner)?)),
+        _ => Ok(Expr::negate(parse_expr(inner)?)),
     }
 }
 
@@ -611,14 +617,14 @@ pub fn failure_type(effect: &str) -> String {
     format!("{effect}-failed")
 }
 
-fn flatten(verdict: Verdict) -> Option<String> {
+fn verdict_to_reason(verdict: Verdict) -> Option<String> {
     match verdict {
         Ok(result) => result,
         Err(message) => Some(message),
     }
 }
 
-fn named(message: &str, offenders: &[String]) -> Option<String> {
+fn reason_if_any(message: &str, offenders: &[String]) -> Option<String> {
     if offenders.is_empty() {
         None
     } else {
@@ -626,21 +632,21 @@ fn named(message: &str, offenders: &[String]) -> Option<String> {
     }
 }
 
-fn show(value: &Value) -> String {
+fn display_value(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         other => other.to_string(),
     }
 }
 
-fn list<'a>(source: &Expr, value: &'a Value) -> Result<&'a Vec<Value>, String> {
+fn as_list<'a>(source: &Expr, value: &'a Value) -> Result<&'a Vec<Value>, String> {
     value
         .as_array()
         .ok_or_else(|| format!("{} is {value}, not a list", source.describe()))
 }
 
-fn strings<'a>(source: &Expr, value: &'a Value) -> Result<Vec<&'a str>, String> {
-    list(source, value)?
+fn as_strings<'a>(source: &Expr, value: &'a Value) -> Result<Vec<&'a str>, String> {
+    as_list(source, value)?
         .iter()
         .map(|member| {
             member
@@ -652,33 +658,33 @@ fn strings<'a>(source: &Expr, value: &'a Value) -> Result<Vec<&'a str>, String> 
 
 fn compare(op: Op, left: &Value, right: &Value) -> Result<bool, String> {
     Ok(match op {
-        Op::Eq => same(left, right),
-        Op::Ne => !same(left, right),
-        Op::Lt => order(left, right)?.is_lt(),
-        Op::Le => order(left, right)?.is_le(),
-        Op::Gt => order(left, right)?.is_gt(),
-        Op::Ge => order(left, right)?.is_ge(),
+        Op::Eq => values_equal(left, right),
+        Op::Ne => !values_equal(left, right),
+        Op::Lt => compare_values(left, right)?.is_lt(),
+        Op::Le => compare_values(left, right)?.is_le(),
+        Op::Gt => compare_values(left, right)?.is_gt(),
+        Op::Ge => compare_values(left, right)?.is_ge(),
     })
 }
 
 /// Two numbers are the same when neither is greater, so `100` is `100.0`;
 /// any other two values are the same when their JSON is.
-fn same(left: &Value, right: &Value) -> bool {
+fn values_equal(left: &Value, right: &Value) -> bool {
     match (left, right) {
-        (Value::Number(a), Value::Number(b)) => numbers(a, b).is_eq(),
+        (Value::Number(a), Value::Number(b)) => compare_numbers(a, b).is_eq(),
         _ => left == right,
     }
 }
 
-fn order(left: &Value, right: &Value) -> Result<Ordering, String> {
+fn compare_values(left: &Value, right: &Value) -> Result<Ordering, String> {
     match (left, right) {
         (Value::String(a), Value::String(b)) => Ok(a.cmp(b)),
-        (Value::Number(a), Value::Number(b)) => Ok(numbers(a, b)),
+        (Value::Number(a), Value::Number(b)) => Ok(compare_numbers(a, b)),
         _ => Err(format!("{left} and {right} cannot be ordered")),
     }
 }
 
-fn numbers(left: &Number, right: &Number) -> Ordering {
+fn compare_numbers(left: &Number, right: &Number) -> Ordering {
     match (left.as_u64(), right.as_u64()) {
         (Some(a), Some(b)) => a.cmp(&b),
         // Without serde_json's `arbitrary_precision`, which this workspace

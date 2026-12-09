@@ -446,7 +446,7 @@ where
 /// A notification that fails is said on standard error and is not sent again: the
 /// downstream's own poll brings what it missed. Being told again while a
 /// notification is on its way is one more, however many times.
-fn notifies(
+fn spawn_notifier(
     endpoint: &str,
     downstream: &str,
     told: Arc<Notify>,
@@ -476,7 +476,7 @@ fn notifies(
 }
 
 /// Serve `app` on `listener` until `stopped` is told to stop.
-fn serve(
+fn spawn_server(
     listener: TcpListener,
     app: axum::Router,
     mut stopped: watch::Receiver<()>,
@@ -496,7 +496,7 @@ fn serve(
 /// With no wake time the task waits for a step to return one, and calls
 /// nothing. A step that returns a new wake time while the task sleeps
 /// changes what it sleeps until.
-fn wakes<R, S>(hosted: Arc<Hosted<R, S>>, mut stopped: watch::Receiver<()>) -> JoinHandle<()>
+fn spawn_waker<R, S>(hosted: Arc<Hosted<R, S>>, mut stopped: watch::Receiver<()>) -> JoinHandle<()>
 where
     R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Store<R> + Send + 'static,
@@ -582,7 +582,7 @@ async fn poll_and_step<R, S>(
 /// takes longer than a period delays the next; they do not pile up. A
 /// regular poll asks every upstream, so it is also the poll of each that
 /// had notified. With [`Poll::Off`] there is no regular poll.
-fn polls<R, S>(
+fn spawn_poller<R, S>(
     hosted: Arc<Hosted<R, S>>,
     mut upstreams: Vec<Polled>,
     poll: Poll,
@@ -742,12 +742,12 @@ where
 
     let app = http::router_with(manifest.clone(), Arc::clone(&hosted), http::ungated());
     let mut tasks = vec![
-        serve(listener, app, stop.subscribe()),
-        wakes(Arc::clone(&hosted), stop.subscribe()),
+        spawn_server(listener, app, stop.subscribe()),
+        spawn_waker(Arc::clone(&hosted), stop.subscribe()),
     ];
     let client = reqwest::Client::new();
     for (downstream, told) in config.notify.iter().zip(told) {
-        tasks.push(notifies(
+        tasks.push(spawn_notifier(
             &manifest.endpoint,
             downstream,
             told,
@@ -757,7 +757,7 @@ where
     }
     // A loom with no upstream polls nothing.
     if !upstreams.is_empty() {
-        tasks.push(polls(
+        tasks.push(spawn_poller(
             Arc::clone(&hosted),
             upstreams,
             config.poll,

@@ -201,11 +201,11 @@ where
         for arrival in arrivals {
             let envelope = &arrival.envelope;
             let record_type = &envelope.envelope_type;
-            let replied = match &arrival.source {
+            let declared_result = match &arrival.source {
                 Source::Leaf(effect) => self.loom.declares_result(effect, record_type),
                 Source::Posted | Source::Upstream(_) => false,
             };
-            if !replied && !consumes.contains(record_type) {
+            if !declared_result && !consumes.contains(record_type) {
                 outcomes.push(Outcome::Refused {
                     reason: format!("no transition from {record_type:?} on event {record_type:?}"),
                 });
@@ -255,7 +255,7 @@ where
                 self.store.save(as_placed, wake)?;
                 let step = step_record(&loom, held, None, now);
                 if step.moved {
-                    produced.extend(kept(&mut self.store, step)?);
+                    produced.extend(append_and_save(&mut self.store, step)?);
                 }
             }
 
@@ -271,7 +271,7 @@ where
                 // save.
                 if step.moved {
                     stepped.insert(step.held.id().to_string());
-                    produced.extend(kept(&mut self.store, step)?);
+                    produced.extend(append_and_save(&mut self.store, step)?);
                 }
             }
             outcomes.push(Outcome::Accepted);
@@ -281,7 +281,10 @@ where
             if stepped.contains(held.id()) {
                 continue;
             }
-            produced.extend(kept(&mut self.store, step_record(&loom, held, None, now))?);
+            produced.extend(append_and_save(
+                &mut self.store,
+                step_record(&loom, held, None, now),
+            )?);
         }
 
         Ok(Stepped {
@@ -294,7 +297,10 @@ where
 
 /// Append what `step` produced to `store`, then save its record with its
 /// wake time. Replies with the envelopes as they were appended.
-fn kept<R, S: Store<R>>(store: &mut S, step: RecordStep<R>) -> Result<Vec<Envelope>, S::Error> {
+fn append_and_save<R, S: Store<R>>(
+    store: &mut S,
+    step: RecordStep<R>,
+) -> Result<Vec<Envelope>, S::Error> {
     let produced = if step.produced.is_empty() {
         Vec::new()
     } else {

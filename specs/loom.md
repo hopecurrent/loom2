@@ -1,0 +1,264 @@
+# Loom specification
+
+> **Moved here on 2026-12-09.** This file was `loom.md` at the top of the
+> org's spec repository (`hopecurrent/spec`), last committed there at
+> `f5e51b2`. It specifies this repository's program and nothing else in the
+> org, so it now lives here, as `specs/loom.md`. Two things changed in the
+> move and nothing else: this note was added, and the requirement `LOOM-walk`
+> was removed at the owner's word the same day, because `walk()` is being
+> deleted (`design/work/20.1-delete-the-walk-generation.md`). The `spec`
+> submodule still holds the old copy until its pin moves past the commit that
+> deletes it there; this file is the current one.
+
+A loom is a mechanical gate: it consumes records, checks them against a
+declared set of rules, and produces records that become input for other looms.
+Several looms together form a weave — a directed graph with no central
+orchestrator. The graph may have cycles.
+
+## 1. Concepts
+
+| term | definition |
+|---|---|
+| loom | one state machine instance with a transition table |
+| weave | a directed graph of looms connected by record type matches |
+| record | a typed payload with a state |
+| envelope | a record wrapped for transport: id, type, producedBy, producedAt |
+| transition | a row in a DFA table: from, event, guard, to, effects. The event is the row's name |
+| entry state | a state a record may arrive in; the definition names them and the host binds each source and type to one |
+| input | the arriving record, as read for one step by the record it names |
+| guard | a pure predicate: `(record, input, params, now) → error string or pass` |
+| step | the one call into the engine: `(arrivals, now) → (produced, an outcome per arrival, next wake time)` |
+| host | what calls `step`, does the IO and keeps the records: a binary, a Worker |
+| definition | everything that makes one loom that loom: its states and their ways out, its entry states, what it consumes and produces. Data |
+| host document | what a host is told about where things are, as data |
+| effect | something a transition asks for, returned from `step` for the host to carry out |
+| leaf | where a loom touches something that is not a loom: the command that carries out an effect |
+| run | a transition's word that it has an effect carried out: `run(effect, [results])` |
+| result | what an effect's command gives back: a record of one of the types its run declares |
+| failure | the record that says an effect's command broke, `failed(effect)`; only the host makes it |
+| notification | a host telling a downstream loom that it has something to read; it carries no record |
+
+## 2. Requirements
+
+### 2.1 Engine
+
+**`LOOM-guard`.** A guard MUST be a pure function returning `Option<String>`.
+`None` means pass; `Some(reason)` means an error. A transition with no guard
+MUST always pass.
+
+**`LOOM-guard-all`.** The `all(...guards)` combinator MUST pass only when
+every guard passes, short-circuiting on the first error.
+
+**`LOOM-guard-any`.** The `any(...guards)` combinator MUST pass when at least
+one guard passes.
+
+**`LOOM-guard-not`.** The `not(guard)` combinator MUST invert: pass becomes
+an error, an error becomes pass.
+
+**`LOOM-effects`.** A transition MAY name effects. The engine MUST NOT
+perform an effect that reaches outside the loom; it MUST return it from `step`
+as something produced, in declaration order, for the host to carry out.
+
+### 2.2 Envelope
+
+**`LOOM-envelope-fields`.** Every envelope MUST carry: `id`, `type`,
+`schemaVersion`, `producedBy`, `producedAt`, `dependsOn`, `record`.
+
+**`LOOM-envelope-poll`.** A loom MUST serve, for a record type and a
+timestamp, the envelopes of that type it produced after the timestamp. What
+it serves to be polled MUST be only what it produced, and never a record it
+holds. A loom that reads another MUST be given only what the other produced.
+
+### 2.3 Manifest
+
+**`LOOM-manifest`.** Every loom MUST serve its manifest at
+`/.well-known/loom.json` with: `name`, `id`, `consumes`, `produces`, `gate`,
+`endpoint`.
+
+### 2.4 HTTP
+
+**`LOOM-http-manifest`.** `GET /.well-known/loom.json` MUST return the
+manifest.
+
+**`LOOM-http-poll`.** `GET /records/{type}?since=<ts>` MUST return the
+envelopes of that type the loom produced after the timestamp
+(`LOOM-envelope-poll`). It MUST NOT return a record the loom holds, also when
+the loom holds records of a type it produces.
+
+**`LOOM-http-held`.** `GET /held/{type}` MUST return each record of that type
+the loom holds, as it stands now, with its state and the time it entered
+that state. A downstream does not poll it.
+
+**`LOOM-http-submit`.** `POST /records` MUST ingest an envelope. Duplicate
+IDs MUST be idempotent.
+
+**`LOOM-http-notify`.** `POST /notify` with the body `{"from": <endpoint>}`
+MUST always be accepted, with the same reply whoever sent it and whatever the
+body, so the reply says nothing of what the loom polls (`LOOM-notify`).
+
+### 2.5 Step
+
+**`LOOM-step`.** The engine MUST offer one call, `step`: given the records
+that arrived and the time now, it returns the records produced, an outcome
+for each arrival, and the time at which it next needs to be called. The engine
+MUST NOT do IO and MUST NOT read a clock: polling upstreams, serving
+requests, keeping time and storing records belong to the host
+(`LOOM-host`).
+
+**`LOOM-step-record`.** For one record, a step MUST depend only on the record,
+the time it entered its state, the arrival about it if there is one, and the
+time now. It MUST NOT depend on any other record. The engine MAY ask the
+store for only two things: the record an arrival is about, and the records
+whose wake time has passed.
+
+**`LOOM-ladder`.** For each record it moves, a step MUST try the transitions
+out of the record's state in the order they are written and take the first
+whose guard passes. If none passes the record stays where it is, which is not
+an error. A step MUST NOT fail because two guards pass for the same record.
+The order in which states are written MUST NOT matter; only the order of the
+transitions out of one state does. A step MUST take at most one transition
+per record. A loom MUST NOT need any strategy beyond its table to choose which
+transitions to try.
+
+**`LOOM-timeout`.** A transition MAY be conditioned on how long the record has
+been in its state. The engine MUST record the time a record entered its
+state, and MUST include in the next wake time the earliest moment such a
+transition can open. A state MAY have no such transition; a record MAY stay
+in a state indefinitely. The engine MUST NOT treat any state differently
+because of its name.
+
+**`LOOM-arrival`.** An arrival MUST carry an identity. An arrival whose
+identity is already held MUST change nothing: no step is taken and it is
+shown to no record. A record is never changed by a later arrival of the same
+identity.
+
+**`LOOM-entry`.** A definition MUST name the states a record may arrive in.
+The host MUST bind each source of records, and each record type from it, to
+one of them. A definition MUST NOT name an upstream. A record posted or
+polled from a source and of a type with no binding MUST be refused. A result
+with no binding is not refused: it is an input and is not held
+(`LOOM-result-input`). Any other arriving record is held under its own
+identity in the state bound for it.
+
+**`LOOM-input`.** A record MAY name one existing record; naming something a
+record produced names that record. When a record arrives, the engine MUST try
+its own ways out when it is held, and, if the record it names is held, MUST
+try that record's ways out once with the arriving record as the input; a
+result is the input only to the stay that ran its effect
+(`LOOM-result-input`). A guard MAY read the input. The engine MUST NOT copy
+any part of one record onto another, MUST NOT replace a held record, and
+MUST NOT keep anything about an input on the record it was shown to.
+
+### 2.6 Host
+
+**`LOOM-host`.** A host calls `step` when a record arrives and when the wake
+time it was last given passes, and stores what `step` returns. A host MUST
+NOT hold loom logic: it MUST NOT choose transitions, evaluate guards or move
+a record from one state to another. Binding sources to entry states
+(`LOOM-entry`) and reading a command's result against its run
+(`LOOM-result`) are the host's. A host MAY call `step` more often than
+needed, and MAY lose a call; neither changes where records end up. After a
+crash a host MUST be able to resume from its store alone.
+
+**`LOOM-writer`.** At any moment at most one `step` MUST be writing a given
+record. A loom MAY run in more than one place provided that holds.
+
+**`LOOM-notify`.** A host MAY notify a downstream loom that it has something
+to read, when a step produced something the downstream could poll. A
+notification MUST carry no record: it says only who sent it, by its
+endpoint. A notified host MUST poll the upstream the notification is from,
+when that endpoint is one of its upstreams, and MUST do nothing otherwise.
+Records MUST travel only by the poll (`LOOM-envelope-poll`); a notification
+only asks for a poll sooner. A notification MAY be lost and is not sent
+again; a host MUST NOT depend on one arriving, and the regular poll is the
+floor that brings the record then.
+
+**`LOOM-start`.** A host MUST be able to start a loom from its definition
+alone. A host document is for where things are: the upstreams, the entry
+state each source's records arrive in (`LOOM-entry`), where the loom serves,
+where its records are kept, whom to notify, and a command for an effect when
+it names one (`LOOM-command`).
+
+### 2.7 Effects, leaves and results
+
+**`LOOM-leaf`.** Where a loom touches something that is not a loom, an
+effect MUST be carried out by a leaf, and a leaf is a command. Anything else
+that does work for a weave is a loom, reached as any loom is: by its
+endpoint, through records. The host MUST give the command the effect's record
+on its standard input, and MUST end it when its time limit passes. Where a
+command runs is the host's: a definition and a host document MUST NOT say
+it, and one host document MUST run unchanged on every host. A command
+MAY run more than once for one effect.
+
+**`LOOM-run`.** A transition that runs an effect MUST declare the results its
+command may give: `run(effect, [results])`. Each result is a record type the
+definition names. Two runs of one effect MUST declare the same results. A run
+that declares no result is not waited for. A result, and a failure, MUST
+reach the loom as an arrival, through `step`, as any record does.
+
+**`LOOM-failed`.** A command that broke MUST give its effect's failure,
+`failed(effect)`, and no result. A command has broken when it crashed, gave
+something that is not one of its run's results, or was still running when
+its time limit passed. A failure MUST be made only by the host: nothing a
+command gives, and no record posted or polled, MUST be read as one. A
+definition MUST NOT name a failure as a result.
+
+**`LOOM-construct`.** Building a loom MUST be refused when:
+
+- a transition runs an effect and the state it leads to does not wait for
+  every result the run declares;
+- a transition runs an effect and the state it leads to does not wait for
+  `failed(effect)`;
+- a condition waits for an arrival that no run declares and no entry state
+  receives;
+- two runs of one effect declare different results.
+
+The first two do not apply to a run that declares no result.
+
+**`LOOM-command`.** A host MUST take an effect's command from the first of
+these that has one: the host document, when it names a command for the
+effect; the definition, when the run carries its command (`sh`); the file
+named for the effect in the `leaves` folder beside the definition. A host
+MUST NOT look for an effect's command on the machine's command path.
+
+**`LOOM-result`.** What a command gives MUST be read as one of its run's
+results, or as the effect's failure (`LOOM-failed`). A command that prints a
+record MUST name its result in it with a top-level `"result"`; one whose run
+declares a single result need not. When a command prints nothing, its exit
+status MUST pick its result: status 0 is the first result its run declares,
+1 the second, and so on. A status with no result at its place is the effect's
+failure (`LOOM-failed`). A command whose run declares no result and that
+does not break gives nothing. The host MUST give the command the record that
+ran the effect, and, when an arrival opened the transition that runs it, that
+arrival as its input.
+
+**`LOOM-result-input`.** A result MUST be the input to the record that ran
+its effect (`LOOM-input`). A result the host binds to an entry state MUST
+also be held there as a record of its own, and goes its own way
+(`LOOM-entry`). A result with no entry state bound MUST NOT be kept: nothing
+is stored for it. A result MUST be the input only during the stay that ran
+its effect: from the moment the record entered the state the transition that
+ran the effect led to, until it leaves that state. A result that arrives
+after that, a repeat included, MUST be shown to no record; a bound result is
+still held.
+
+**`LOOM-trust`.** A definition is data, with or without commands in it. A
+host MUST run every definition it is given the same way, whatever the
+definition carries and wherever it came from. A definition is not made safe
+by leaving its commands out: it can run any command a host has for its
+effects, with records of its choosing.
+
+*Informative.* Running a loom runs commands. Do not run a loom you do not
+trust.
+
+### 2.8 Weave
+
+**`LOOM-weave-no-orchestrator`.** Looms MUST discover each other through
+manifests. No central orchestrator.
+
+**`LOOM-weave-cycle`.** A weave MAY have a cycle: looms MAY consume each
+other's records, directly or through others. A loom MUST start, and keep
+running, while an upstream cannot be reached.
+
+**`LOOM-weave-reverify`.** Every loom MUST re-verify every record it
+receives. No loom MUST trust an upstream's gate.

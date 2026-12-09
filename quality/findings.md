@@ -1,0 +1,83 @@
+# Findings
+
+Every problem found in this repository that is not yet fixed, and every one
+that was. One row each. A session that finds something while doing other work
+appends a row here and goes on with its own task.
+
+## How to add one
+
+- Append a row at the bottom of the table. Take the next number.
+- Change no other row, except to fill in `goes to` or `state` for a finding
+  your own commit settles.
+- **where** is a path and the item's name, not a line number.
+- **how known** is one of: `read` (you opened the file and read it), `ran`
+  (a command showed it; say which), `suspected` (you did not confirm it).
+- **goes to** is the plan item or task that fixes it, or `—` when none does
+  yet. A finding with `—` is what the next plan section is written from.
+- **state** is `open`, `fixed` with the commit, or `dismissed` with the
+  reason in one clause.
+- Before adding, search this file for the path: a finding already here gets
+  no second row.
+
+The smells named in **kind** are the ones in the org spec's
+`tools/REVIEW-BRIEF.md`.
+
+## The findings
+
+| # | found | kind | where | what is wrong | how known | goes to | state |
+|---|---|---|---|---|---|---|---|
+| 1 | 2026-12-09, review | survivor | `crates/core/src/walk.rs` `walk()`, `crates/core/src/types.rs` `WalkResult` | The gate from before `step` still compiles; outside tests only the envelope gate in `http.rs` and `FileStore` call it | read | 20.1.m | open |
+| 2 | 2026-12-09, review | survivor | `crates/server/src/http.rs` `EnvelopeView`, `ALLOW_ALL`, `ungated`, `store`, `store_with`, `Store`, `router` | An in-memory store gated by `walk()`; the real host implements `Records` over the engine and passes a table that allows everything | read | 20.1.b, 20.1.f | open |
+| 3 | 2026-12-09, review | survivor | `crates/server/src/store.rs` `FileStore` | Nothing outside its own tests uses it; `journal.rs` is the store that is used | read | 20.1.a | open |
+| 4 | 2026-12-09, review | survivor | `crates/server/src/weave.rs`, `Records::submit` | Takes a `_table` parameter it does not read | read | 20.1.c | open |
+| 5 | 2026-12-09, review | survivor | `crates/engine/src/failure.rs` `FailurePolicy`, `DefaultPolicy`, `Action`, `InputError` | Public and tested, called by nothing else | ran: `grep -rw` for each name over `crates/` | 20.1.g | open |
+| 6 | 2026-12-09, review | survivor | `crates/server/src/wiring.rs` `check_wiring`, `WiringManifest` | Public and tested, called by nothing else | ran: `grep -rw` over `crates/` | 20.1.h | open |
+| 7 | 2026-12-09, review | survivor | `crates/server/src/lib.rs` | Re-exports the engine's `construct`, `define` and `failure` "as they were before the engine was its own crate" | read | 20.1.l | open |
+| 8 | 2026-12-09, review | sentinel | `crates/core/src/types.rs` `Transition` | `"*"` is a wildcard and `to: None` means "this row is an error"; both exist for `walk()` | read | 20.1.n | open |
+| 9 | 2026-12-09, review | twin | `crates/server/src/command.rs` and `crates/worker/src/leaf.rs`: `Leaf`, `Leaves`, `DEFAULT_LIMIT` | Each host defines its own; one keeps a `Vec`, the other a `BTreeMap` | read | 20.2 | open |
+| 10 | 2026-12-09, review | twin | `crates/server/src/host.rs` `HostDocument`, `crates/worker/src/host.rs` `Document` | The host document is parsed twice; the Worker's copy keeps `_port` and `_data` only so the keys parse | read | 20.2.e, 20.2.f | open |
+| 11 | 2026-12-09, review | silent-default | `crates/server/src/domains/dev.rs` `DEV_TABLE` | A definition that does not build gives an empty table | read | 20.3, 20.1.k | open |
+| 12 | 2026-12-09, review | silent-default | `crates/engine/src/record.rs` `envelope_of` | A record that cannot be written as JSON is produced as `null` | read | 20.3 | open |
+| 13 | 2026-12-09, review | wrong-message | `crates/engine/src/step.rs` `Engine::step` | A type the loom does not consume is refused with "no transition from X on event X" | read | 20.4.a | open |
+| 14 | 2026-12-09, review | wrong-message | `crates/engine/src/serve.rs` `verdict` | A store that cannot write is returned as `SubmitError::Gate` with a `record store:` prefix; there is no variant for it | read | 20.4.b | open |
+| 15 | 2026-12-09, review | open-door | `crates/server/src/main.rs` `run` | The host listens on `0.0.0.0`; `POST /records` and `POST /notify` check no caller, and a host runs the commands a definition names | read; no check on the caller found by `grep -riE "authoriz\|bearer\|token"` over `crates/server/src` | 20.5; who may send is 18.2 | open |
+| 16 | 2026-12-09, review | house-rule | twelve files under `crates/*/src` (listed in the 20.6 brief) | Inline `#[cfg(test)] mod tests { … }` bodies, against `AGENTS.md`; `main.rs` is 222 lines of code and 546 of tests | ran: `grep -rn "cfg(test)" crates/*/src` | 20.6 | open |
+| 17 | 2026-12-09, review | stale-claim | `AGENTS.md` | Names `tools/start-worker.sh`, `tools/worker-status.sh` and `walk/tests.rs`, none of which exist; says the decisions README "says None yet" when it lists seventeen; says `main.rs` is at 0% coverage; lists crates that were planned and not made | ran: `ls`, read | 20.7 | open |
+| 18 | 2026-12-09, review | stale-claim | `README.md`, Quick start | "91 tests, all passing"; there are about 440 | ran: count of `#[test]` and `#[tokio::test]` | 20.7 | open |
+| 19 | 2026-12-09, review | stale-claim | `roadmap/a-working-loom.md`, `construction-and-errors.md`, `coverage.md` | `roadmap/loom.md` says it replaces them; they are still there and do not say so | read | 20.7 | open |
+| 20 | 2026-12-09, review | stale-claim | `design/seams/` | Holds `core.md` only; `AGENTS.md` says it says what each part owns | ran: `ls` | 20.7 | open |
+| 21 | 2026-12-09, review | rename-scar | `README.md`, `crates/core/src/walk.rs`, `crates/engine/src/construct.rs`, `crates/worker/src/leaf.rs` | Sentences broken by the rename of "answer": "An reply with no entry state", "each is replied to differently", "when docker replies", "which may result", "An result bound to none" | read | 20.8 | open |
+| 22 | 2026-12-09, review | essay | `crates/engine/src/step.rs` `Engine::step`, and the docs of `record.rs`, `store.rs`, `types.rs` | One rule (`LOOM-input` and others) is explained in many places; `Engine::step` carries seventy lines | read | 20.9 | open |
+| 23 | 2026-12-09, review | essay | `crates/engine/src/define.rs`, module header | A 112-line reference for the definition format sits in a doc comment | read (by the subagent) | 20.9.f, waits on the owner | open |
+| 24 | 2026-12-09, review | vague-name | private helpers in fourteen files under `crates/*/src` | Functions named `kept`, `sent`, `found`, `polls`, `same`, `one` and the like | read | renamed 2026-12-09, not yet committed | open |
+| 25 | 2026-12-09, review | vague-name | public API: `Arrival::handed`, `serve::news`, `serve::as_it_stands`, `weave::refused`, `Leaves::of`, `HostDocument::over`, the Worker host's `ended`, `finished`, `starts`, `polls` | The same naming, in public items the tests use; left for the owner to decide | read | — | open |
+| 26 | 2026-12-09, review | sentinel | `crates/core/src/types.rs` `Guard` | Returns `Option<String>` where `Some` is the failure; the specification requires that shape (`LOOM-guard`) | read | 20.10.a, waits on the owner | open |
+| 27 | 2026-12-09, review | confession | `crates/engine/src/step.rs` `Engine::step` | `place()` is called twice for each arrival, "once to be saved and once to be stepped" | read | 20.10 | open |
+| 28 | 2026-12-09, review | efficiency | `crates/engine/src/store.rs` `MemoryStore::append` | Scans every produced envelope for each one appended | read; not measured | 20.10 | open |
+| 29 | 2026-12-09, review | sentinel | `crates/engine/src/record.rs` `envelope_of` | Tuple parameters `(since, now)` and `(input, names)` group unrelated arguments | read | 20.10 | open |
+| 30 | 2026-12-09, review | duplication | `crates/engine/src/define/document.rs` `laid_out`, `read_node`, `write_node` | A hand-written JSON reader and printer | read | 20.10 | open |
+| 31 | 2026-12-09, review | sentinel | host code in `crates/server/src` and `crates/worker/src` | Many errors are `Result<_, String>` | read | 20.10 lists them; no item changes them | open |
+| 32 | 2026-12-09, subagent | silent-default | `crates/engine/src/serve.rs` `as_it_stands` | A held record that cannot be written as JSON is served as `null` | read | 20.3.d | open |
+| 33 | 2026-12-09, subagent | silent-default | `crates/worker/src/host.rs` `Host::polls` | `cursor(endpoint).unwrap_or(0)` hides a store error, and the upstream is then asked from 0 | read | 20.3.g | open |
+| 34 | 2026-12-09, subagent | silent-default | `crates/server/src/weave.rs`, the function that serves the router | `let _ = axum::serve(…)` drops a listener error; the loom would go on stepping and serve nothing | suspected; depends on what this axum version returns | — | open |
+| 35 | 2026-12-09, subagent | silent-default | `crates/worker/src/upstream.rs` | A failed manifest fetch or poll becomes an empty poll with no trace, against the README's "Nothing fails quietly" | read that the error is dropped; suspected that nothing else reports it | — | open |
+| 36 | 2026-12-09, subagent | silent-default | `crates/server/src/command.rs` `run` | `serde_json::to_vec(effect).unwrap_or_default()` would hand a command empty stdin; it cannot fail for an `Envelope` | read | 20.3 | open |
+| 37 | 2026-12-09, subagent | design | `crates/engine/src/step.rs`, after 20.3.b | A record that cannot be written stays due and fails every later step; it may want setting aside instead | suspected | — | open |
+| 38 | 2026-12-09, subagent | twin | `crates/worker/src/host.rs` `Document` | It denies unknown fields, so a host document with 20.5's new `listen` key is refused by the Worker | read | 20.5.b | open |
+| 39 | 2026-12-09, subagent | stale-claim | `AGENTS.md`, "The parts" | Says `crates/server` holds "wiring" and "the domain tables"; both go in 20.1 | read | 20.7.a | open |
+| 40 | 2026-12-09, subagent | stale-claim | `design/seams/core.md` | Names tests as `walk::tests::…` and quotes `walk()`'s message | read | 20.1.m, 20.6.c | open |
+| 41 | 2026-12-09, subagent | rename-scar | `design/glossary.md`, **names** and **failure kind** | Uses "reply", a word the same glossary retires for a result | read | — | open |
+| 42 | 2026-12-09, review | stale-claim | `specs/loom.md`, the concept table | A transition is "a row in a DFA table: from, event, guard, to, effects"; after 20.1.n a row always has a target and `"*"` means nothing | read | — | open |
+
+## Not yet looked at
+
+The review of 2026-12-09 read `crates/core` and `crates/engine` closely and
+`crates/server` and `crates/worker` in outline. Nobody has reviewed these, so
+the table says nothing about them:
+
+- the test suites under `crates/*/tests/`
+- `scripts/work`, `scripts/work-inside` and `containers/`
+- `crates/worker/runner/index.js`
+- what the journal and the SQL store do when the host stops mid-write
+- the tasks in `crates/server/src/weave.rs` running at once
+- the dependencies in `Cargo.lock`
