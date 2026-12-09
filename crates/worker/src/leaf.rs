@@ -8,7 +8,7 @@
 //!
 //! ```json
 //! { "work": { "command": "scripts/work", "limit": "10m",
-//!             "answers": { "work-done": "reported", "work-failed": "failed" } } }
+//!             "answers": { "worked": "reported", "work-failed": "failed" } } }
 //! ```
 //!
 //! The command for an effect is found as on the native host (decision

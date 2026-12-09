@@ -1,4 +1,5 @@
-//! The `loom` binary, run as a process: `loom --host <file>`.
+//! The `loom` binary, run as a process: `loom --host <file>`, and
+//! `loom <definition.json>`.
 //!
 //! **`LOOM-host`.** One host document tells the binary everything. The
 //! process here is the real one, started with that flag and nothing else,
@@ -175,5 +176,106 @@ async fn looms_host_binary_refuses_a_document_with_an_unknown_key() -> TestResul
     assert!(stderr.contains("loom: host document"), "{stderr}");
     assert!(stderr.contains("wrong.json"), "{stderr}");
     assert!(stderr.contains("unknown field `leafs`"), "{stderr}");
+    Ok(())
+}
+
+/// **`LOOM-host`** / **`LOOM-effects`.** `loom <definition.json>` runs a
+/// loom that is a definition and a folder of commands, and nothing else:
+/// no host document. What is posted enters the definition's one entry
+/// state. The command for `check` is `leaves/check` beside the definition,
+/// and it prints nothing: its exit status picks the answer, 0 `green` and
+/// 1 `red`. Run as a user would run it, as a process.
+#[tokio::test]
+async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = std::env::temp_dir().join(format!("loom-binary-{}-alone", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("leaves"))?;
+    let definition = folder.join("check.json");
+    std::fs::write(
+        &definition,
+        json!({
+            "loom": "check",
+            "entries": ["asked"],
+            "states": {
+                "asked": [{
+                    "go": "checking",
+                    "run": [{ "effect": "check", "answers": ["green", "red"] }]
+                }],
+                "checking": [
+                    { "when": { "arrived": "green" }, "go": "green" },
+                    { "when": { "arrived": "red" }, "go": "red" },
+                    { "when": { "failed": "check" }, "go": "broke" }
+                ],
+                "green": [], "red": [], "broke": []
+            },
+            "consumes": ["change"]
+        })
+        .to_string(),
+    )?;
+    let check = folder.join("leaves").join("check");
+    std::fs::write(&check, "#!/bin/sh\ngrep -q '\"ok\":true'\n")?;
+    std::fs::set_permissions(&check, std::fs::Permissions::from_mode(0o755))?;
+
+    let mut process = Command::new(env!("CARGO_BIN_EXE_loom"))
+        .arg(&definition)
+        .args(["--port", "0"])
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let stdout = process.stdout.take().ok_or("the process has no stdout")?;
+    let mut lines = BufReader::new(stdout).lines();
+    let base = loop {
+        let line = lines.next_line().await?.ok_or("the loom never listened")?;
+        if let Some((_, url)) = line.split_once(" listening on ") {
+            break url.to_string();
+        }
+    };
+
+    let client = reqwest::Client::new();
+    for (id, ok) in [("c-1", true), ("c-2", false)] {
+        let change = Envelope {
+            input: None,
+            id: id.to_string(),
+            envelope_type: "change".to_string(),
+            schema_version: 1,
+            produced_by: "me".to_string(),
+            produced_at: 1_000,
+            depends_on: Vec::new(),
+            record: json!({ "ok": ok }),
+        };
+        let posted = client
+            .post(format!("{base}{RECORDS_PATH}"))
+            .json(&change)
+            .send()
+            .await?;
+        assert_eq!(posted.status().as_u16(), 201);
+    }
+    let mut states = Vec::new();
+    for _ in 0..2_000 {
+        let held: Vec<Envelope> = client
+            .get(format!("{base}{RECORDS_PATH}/change?since=0"))
+            .send()
+            .await?
+            .json()
+            .await?;
+        states = held
+            .iter()
+            .map(|envelope| {
+                envelope.record["state"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string()
+            })
+            .collect();
+        if states.iter().all(|state| state != "checking") && states.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+
+    assert_eq!(states, ["green", "red"]);
     Ok(())
 }

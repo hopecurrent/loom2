@@ -307,7 +307,7 @@ when no definition names an answer it did not declare.
 | 19.4 | building refuses a loom that does not listen for a run's answers or its failure, or that waits for an arrival nothing can cause | S | done | 19.3 |
 | 19.5 | a command says which answer it gives, and the arrival has that type, on both hosts; with one answer it need not say | S | done | — |
 | 19.6 | a leaf in a host document binds answers to entry states only where an answer has a way of its own; `done` and `failed` go | S | done | 19.5 |
-| 19.7 | dev and runner written with `run`, and their example files | S | — | 19.4, 19.6 |
+| 19.7 | dev and runner written with `run`, and their example files | S | done | 19.4, 19.6 |
 | 19.8 | the spec, README and glossary say it | XS | — | 19.7 |
 | 19.9 | a command that prints nothing answers by its exit status: 0 the first answer in the list, 1 the second; any other is `failed` ([decision 0017](../design/decisions/0017-where-a-command-comes-from.md)) | S | done | 19.5 |
 | 19.10 | an effect with no command named runs `leaves/<effect>` beside the definition, on both hosts; a loom with no upstreams starts with no host document | S | done | 19.6 |

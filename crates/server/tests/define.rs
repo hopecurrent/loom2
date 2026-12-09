@@ -738,10 +738,10 @@ fn looms_construct_definition_faults_are_construction_failures() {
         (
             ConstructionError::NotAnEntryState {
                 source: Source::Leaf("work".to_string()),
-                record_type: "work-done".to_string(),
+                record_type: "worked".to_string(),
                 state: state(),
             },
-            "leaf \"work\": \"work-done\" records are bound to \"leased\", which the definition does not name as an entry state",
+            "leaf \"work\": \"worked\" records are bound to \"leased\", which the definition does not name as an entry state",
         ),
     ];
 

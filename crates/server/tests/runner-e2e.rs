@@ -179,7 +179,7 @@ async fn start_with(
         polling(downstream(&[&dev_url])),
     )?;
     let leaf = Leaf::command(work)
-        .answer("work-done", "reported")
+        .answer("worked", "reported")
         .answer("work-failed", "failed");
     let with_work = HostConfig {
         poll,
@@ -330,7 +330,7 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
     assert!(lease.starts_with("wi-local::lease::"), "{lease}");
     assert_eq!(leases[0].record["state"], "answered");
     assert_eq!(leases[0].record.get("head"), None);
-    let answers = poll(&client, looms.runner.base_url(), "work-done").await?;
+    let answers = poll(&client, looms.runner.base_url(), "worked").await?;
     assert_eq!(answers.len(), 1, "{answers:?}");
     let answer = answers[0].id.as_str();
     assert!(answer.starts_with(&format!("{lease}::work::")), "{answer}");
@@ -671,7 +671,7 @@ async fn looms_guard_runner_sends_no_result_while_a_red_test_is_red() -> TestRes
         &work_item("wi-red", &repository, &base),
     )
     .await?;
-    let unfinished = wait_for(&client, looms.runner.base_url(), "work-done", |answers| {
+    let unfinished = wait_for(&client, looms.runner.base_url(), "worked", |answers| {
         in_state(answers, "unfinished")
     })
     .await?;
