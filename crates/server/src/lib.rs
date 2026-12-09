@@ -19,6 +19,5 @@ pub mod http;
 pub mod journal;
 pub mod upstream;
 pub mod weave;
-pub mod wiring;
 
 pub use loom_engine::{construct, define, failure};
