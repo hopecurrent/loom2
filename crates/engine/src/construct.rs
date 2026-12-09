@@ -12,6 +12,7 @@
 use std::fmt;
 
 use loom_core::{LoomManifest, Transition};
+use serde::{Deserialize, Serialize};
 
 use crate::failure::FailureKind;
 use crate::record::{Defined, Payloads};
@@ -51,6 +52,9 @@ pub struct LoomParts<R, P = ()> {
     /// How the `record` of each produced envelope is built. A record type
     /// with no payload carries the record that produced it, as it stands.
     pub payloads: Payloads<R>,
+    /// Each effect a way out runs, with the answers its command may give,
+    /// in the order the ways out are written (decision 0016).
+    pub runs: Vec<Run>,
 }
 
 impl<R, P> LoomParts<R, P> {
@@ -179,6 +183,21 @@ pub struct Produced {
     pub on_entering: String,
 }
 
+/// An effect a way out runs, and the answers its command may give (decision
+/// 0016). Each answer is a record type that arrives naming the record that
+/// ran the effect. An effect with no answers is not waited for.
+///
+/// In a definition's JSON document it is written
+/// `{ "effect": "land", "answers": ["landed", "refused"] }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Run {
+    /// The effect's name. The host binds it to a leaf.
+    pub effect: String,
+    /// The record types the effect's command may answer with.
+    pub answers: Vec<String>,
+}
+
 /// A timeout: a way out of `state` that opens once a record has been in the
 /// state for `after` milliseconds (decision 0011).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -204,6 +223,7 @@ pub struct Loom<R, P = ()> {
     produces_on_entering: Vec<Produced>,
     timeouts: Vec<Timeout>,
     payloads: Payloads<R>,
+    runs: Vec<Run>,
 }
 
 impl<R, P> Loom<R, P> {
@@ -243,6 +263,7 @@ impl<R, P> Loom<R, P> {
             produces_on_entering,
             timeouts,
             payloads,
+            runs,
         } = parts;
 
         let mut errors = check_table(&table, &effects);
@@ -263,6 +284,7 @@ impl<R, P> Loom<R, P> {
             produces_on_entering,
             timeouts,
             payloads,
+            runs,
         })
     }
 
@@ -324,6 +346,13 @@ impl<R, P> Loom<R, P> {
     #[must_use]
     pub fn timeouts(&self) -> &[Timeout] {
         &self.timeouts
+    }
+
+    /// Each effect a way out runs, with the answers its command may give,
+    /// in the order the ways out are written.
+    #[must_use]
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
     }
 
     /// What a step reads of this loom.
@@ -574,6 +603,43 @@ pub enum ConstructionError {
         /// The entry state, as the definition gives it.
         state: String,
     },
+    /// A way out runs an effect into `state`, declaring `answer` as one of
+    /// its answers, and no way out of `state` waits for that answer to
+    /// arrive (decision 0016). A record there would never hear it.
+    AnswerNotWaitedFor {
+        /// The state the way out that runs the effect leads to.
+        state: String,
+        /// The effect run.
+        effect: String,
+        /// The answer no way out of `state` waits for.
+        answer: String,
+    },
+    /// A way out runs an effect into `state`, declaring answers, and no way
+    /// out of `state` waits for `failed` of the effect (decision 0016). A
+    /// record there would not move when the effect's command broke.
+    FailureNotHandled {
+        /// The state the way out that runs the effect leads to.
+        state: String,
+        /// The effect whose failure is not handled.
+        effect: String,
+    },
+    /// A way out of `state` waits for a record of `record_type` to arrive,
+    /// and nothing can cause one: no run declares it as an answer and the
+    /// definition does not consume it.
+    NothingCausesArrival {
+        /// The state the way out leaves.
+        state: String,
+        /// The record type waited for.
+        record_type: String,
+    },
+    /// A way out of `state` waits for `failed` of an effect no way out
+    /// runs, so it can never fail.
+    NoWayOutRunsEffect {
+        /// The state the way out leaves.
+        state: String,
+        /// The effect named.
+        effect: String,
+    },
     /// The host binds a source and record type to a state the definition
     /// does not name as an entry state.
     NotAnEntryState {
@@ -629,6 +695,26 @@ impl fmt::Display for ConstructionError {
             Self::UnknownEntryState { state } => {
                 write!(f, "entry state {state:?} is not a state the loom has")
             }
+            Self::AnswerNotWaitedFor {
+                state,
+                effect,
+                answer,
+            } => write!(
+                f,
+                "state {state:?}: a way out into it runs {effect:?}, which may answer {answer:?}, and no way out of {state:?} waits for it; add `when(arrived({answer:?}))` there, or take {answer:?} off the answers of {effect:?}"
+            ),
+            Self::FailureNotHandled { state, effect } => write!(
+                f,
+                "state {state:?}: a way out into it runs {effect:?}, and no way out of {state:?} waits for `failed({effect:?})`; add one there, so a record is not left waiting when the command of {effect:?} breaks"
+            ),
+            Self::NothingCausesArrival { state, record_type } => write!(
+                f,
+                "state {state:?}: a way out waits for {record_type:?} to arrive, and nothing can cause one; declare {record_type:?} as an answer of a run, or say the definition consumes it"
+            ),
+            Self::NoWayOutRunsEffect { state, effect } => write!(
+                f,
+                "state {state:?}: a way out waits for `failed({effect:?})`, and no way out runs {effect:?}; run it, or name the effect that is run"
+            ),
             Self::NotAnEntryState {
                 source,
                 record_type,

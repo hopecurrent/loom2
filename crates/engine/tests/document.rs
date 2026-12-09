@@ -48,7 +48,7 @@ fn code() -> Definition {
         .state("running")
             .after(Duration::from_millis(1_500)).go("lost").named("timeout")
         .state("returned")
-            .when(Expr::field("green")).go("candidate").effects(["tell", "log"])
+            .when(Expr::field("green")).go("candidate").run("tell", []).run("log", [])
             .unless(Expr::compare(Op::Lt, Expr::SinceEntered, Expr::literal(5))).go("lost")
         .state("candidate")
         .consumes("work-item")
@@ -149,7 +149,10 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
                     {
                         "when": { "field": "green" },
                         "go": "candidate",
-                        "effects": ["tell", "log"]
+                        "run": [
+                            { "effect": "tell", "answers": [] },
+                            { "effect": "log", "answers": [] }
+                        ]
                     },
                     {
                         "unless": { "lt": ["since_entered", { "value": 5 }] },
@@ -285,7 +288,9 @@ fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestR
         r#"{
             "loom": "post",
             "entries": ["sorting"],
-            "states": { "sorting": [{ "go": "shelved", "effects": ["weigh"] }] },
+            "states": {
+                "sorting": [{ "go": "shelved", "run": [{ "effect": "weigh", "answers": [] }] }]
+            },
             "consumes": ["parcel"]
         }"#,
     )?;
@@ -335,6 +340,15 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
         (way(r#"{ "after": 60, "go": "b" }"#), "expected a string"),
         (way(r#"{ "when": "green", "go": "b" }"#), "an expression is"),
         (way(r#"{ "when": { "field": "f" } }"#), "missing field `go`"),
+        (way(r#"{ "go": "b", "effects": ["tell"] }"#), "effects"),
+        (
+            way(r#"{ "go": "b", "run": [{ "effect": "tell" }] }"#),
+            "missing field `answers`",
+        ),
+        (
+            way(r#"{ "go": "b", "run": [{ "effect": "tell", "answers": [], "to": "x" }] }"#),
+            "unknown field `to`",
+        ),
         (r#"{ "loom": "x", "states": [] }"#.to_string(), "each state"),
         (
             r#"{ "loom": "x", "produces": [{ "record": "r", "on_entering": "a", "carries": { "copy": [] } }] }"#
