@@ -6,3 +6,5 @@
 /crates/worker/build
 /crates/worker/.wrangler
 /crates/worker/node_modules
+# Secrets for `wrangler dev`.
+/crates/worker/.dev.vars

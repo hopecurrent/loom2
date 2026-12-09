@@ -236,7 +236,7 @@ last by the owner's choice.
 
 Decision 0004. Ends when a work item posted to a loom comes back as a candidate
 naming a commit, first from one machine (15.9), then with that machine off
-(15.11).
+(15.11, once it is deployed).
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
@@ -250,7 +250,7 @@ naming a commit, first from one machine (15.9), then with that machine off
 | [15.8](../design/work/15.8-code-loom-definition.md) | the code loom: entry states `returned` for the runner, `admitted` and `rejected` for the ci loom | XS | — | 15.3, 15.7 |
 | [15.9](../design/work/15.9-local-runner.md) | the first runner is the queue on one machine: it polls for a `lease` and posts a `work-result` | S | done | 15.8 |
 | [15.10](../design/work/15.10-runner-loom-definition.md) | the runner as a private loom: consumes `lease`, produces `work-result`; effects named, not implemented | XS | done | 14.5, 15.5 |
-| [15.11](../design/work/15.11-runner-on-cloudflare.md) | the runner's effects in a Cloudflare sandbox. Cut again before work | M | — | 15.10, 13.8 |
+| [15.11](../design/work/15.11-runner-on-cloudflare.md) | the runner on a Worker: a leaf's command runs in a container that exists only while it runs, with the internet off and the model key and repository token added outside it. Proven under `wrangler dev`; the deploy is the owner's | M | done | 15.10, 13.8 |
 | [15.12](../design/work/15.12-ci-checks-from-a-result.md) | the ci loom's checks arrive as a `check-result` that places the candidate in `checked`; no hardcoded `true` | S | — | 12.8, 15.3 |
 
 15.9 is the first point the owner sees a
