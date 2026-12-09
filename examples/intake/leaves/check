@@ -1,0 +1,3 @@
+#!/bin/sh
+# Free, no model: an idea is at least three words. Exit 0 is "ok", 1 is "malformed".
+jq -e '(.record.text // "") | split(" ") | length >= 3' > /dev/null
