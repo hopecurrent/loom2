@@ -69,7 +69,11 @@
 //!     ],
 //!     "running": [{ "after": "1m", "go": "lost", "named": "timeout" }],
 //!     "returned": [
-//!       { "when": { "field": "green" }, "go": "candidate", "effects": ["tell"] }
+//!       {
+//!         "when": { "field": "green" },
+//!         "go": "candidate",
+//!         "run": [{ "effect": "tell", "answers": [] }]
+//!       }
 //!     ]
 //!   },
 //!   "consumes": ["work-item"],
@@ -89,9 +93,12 @@
 //!
 //! - `states` names each state and lists its ways out, top rung first. A way
 //!   out has `go`, at most one of `when`, `unless`, `after` and `otherwise`,
-//!   and may have `named` and `effects`. `when` and `unless` hold an
+//!   and may have `named` and `run`. `when` and `unless` hold an
 //!   expression, written as [`loom_core::Expr`] documents. `otherwise` is
 //!   written `true`; a way out with no condition is the same thing.
+//! - `run` lists the effects a way out runs, each with the answers its
+//!   command may give: `{ "effect": "check", "answers": ["checked"] }`.
+//!   Both keys are written, `"answers": []` for an effect not waited for.
 //! - A length of time is a whole number and a unit: `ms`, `s`, `m`, `h` or
 //!   `d`.
 //! - `entries` lists the entry states. A document names no upstream: the
@@ -109,7 +116,7 @@ use loom_core::{Expr, LoomManifest, Op, Transition};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::construct::{ConstructionError, Loom, LoomParts, Produced, Timeout};
+use crate::construct::{ConstructionError, Loom, LoomParts, Produced, Run, Timeout};
 use crate::record::Payloads;
 
 mod document;
@@ -279,7 +286,7 @@ struct WayOut {
     condition: Condition,
     to: String,
     event: Option<String>,
-    effects: Vec<String>,
+    runs: Vec<Run>,
 }
 
 impl WayOut {
@@ -416,7 +423,8 @@ impl Definition {
     /// its records come from are not part of what it is, and the caller
     /// fills them in. Each `after` is also one of
     /// the parts' timeouts (**`LOOM-timeout`**), and each [`Carries`] the
-    /// payload of its record type.
+    /// payload of its record type. Each [`State::run`] is one of the parts'
+    /// runs, with its answers, and its effect is one of its row's effects.
     ///
     /// # Errors
     ///
@@ -445,7 +453,7 @@ impl Definition {
                 event: way.event(),
                 guard: way.condition.open_when().map(Expr::into_guard),
                 to: Some(way.to.clone()),
-                effects: way.effects.clone(),
+                effects: way.runs.iter().map(|run| run.effect.clone()).collect(),
             })
             .collect();
         table.push(Transition {
@@ -477,6 +485,12 @@ impl Definition {
             }
         }
 
+        let runs = self
+            .ways
+            .iter()
+            .flat_map(|way| way.runs.iter().cloned())
+            .collect();
+
         let mut payloads = Payloads::new();
         for (record_type, carries) in self.carries {
             payloads = payloads.with(record_type, move |record: &R, entered_at| {
@@ -505,6 +519,7 @@ impl Definition {
             produces_on_entering: self.produces,
             timeouts,
             payloads,
+            runs,
         })
     }
 
@@ -544,8 +559,7 @@ impl Definition {
 /// A state of a [`Definition`], open: each way out written here leaves it.
 ///
 /// `WRITTEN` says whether a way out has just been written, which is when
-/// [`named`](State::named) and [`effects`](State::effects) have one to apply
-/// to. Everything a [`Definition`] offers is offered here too, and closes
+/// [`named`](State::named) and [`run`](State::run) have one to apply to. Everything a [`Definition`] offers is offered here too, and closes
 /// the state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State<const WRITTEN: bool> {
@@ -665,12 +679,26 @@ impl State<true> {
         self
     }
 
-    /// The effects of the way out just written, applied in this order after
-    /// it is taken. An effect names code an adapter carries.
+    /// The way out just written runs the effect `effect`, whose command may
+    /// answer with each of `answers` (decision 0016):
+    /// `.go("checking").run("check", ["checked"])`. Written again, the way
+    /// out runs each effect, in the order written, after it is taken.
+    ///
+    /// Each answer is a record type that arrives naming the record that ran
+    /// the effect, so the state the way out leads to listens for each, and
+    /// for [`failed`] of the effect. With no answers, `.run("tell", [])`,
+    /// the effect is not waited for.
     #[must_use]
-    pub fn effects<E: Into<String>>(mut self, effects: impl IntoIterator<Item = E>) -> Self {
+    pub fn run<'a>(
+        mut self,
+        effect: impl Into<String>,
+        answers: impl IntoIterator<Item = &'a str>,
+    ) -> Self {
         if let Some(way) = self.definition.ways.last_mut() {
-            way.effects = effects.into_iter().map(Into::into).collect();
+            way.runs.push(Run {
+                effect: effect.into(),
+                answers: answers.into_iter().map(str::to_string).collect(),
+            });
         }
         self
     }
@@ -702,7 +730,7 @@ impl Conditioned {
             condition: self.condition,
             to: target.into(),
             event: None,
-            effects: Vec::new(),
+            runs: Vec::new(),
         });
         State {
             definition: self.definition,

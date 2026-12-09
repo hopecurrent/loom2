@@ -61,7 +61,9 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
         r#"{
             "loom": "desk",
             "entries": ["new"],
-            "states": { "new": [{ "go": "asked", "effects": ["ask"] }] },
+            "states": {
+                "new": [{ "go": "asked", "run": [{ "effect": "ask", "answers": [] }] }]
+            },
             "consumes": ["question"]
         }"#,
     )?;

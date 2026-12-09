@@ -42,7 +42,7 @@ const CLUB: &str = r#"{
       {
         "when": { "ge": [{ "field": "votes" }, { "value": 3 }] },
         "go": "chosen",
-        "effects": ["announce"]
+        "run": [{ "effect": "announce", "answers": ["announce-done"] }]
       },
       { "after": "60ms", "go": "dropped" }
     ],

@@ -500,7 +500,8 @@ fn looms_construct_definition_rows_are_named_and_end_in_the_catch_all() -> TestR
             .entry("queued")
             .state("queued")
             .go("leased")
-            .effects(["stamp", "notify"])
+            .run("stamp", [])
+            .run("notify", [])
             .state("leased")
             .when(Expr::field("a"))
             .go("lost"),

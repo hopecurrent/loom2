@@ -41,7 +41,7 @@ fn desk() -> Definition {
         .entry("heard")
         .entry("unheard")
         .state("new")
-            .go("asked").effects(["ask"])
+            .go("asked").run("ask", ["ask-done"])
         .state("asked")
             .when(arrived("ask-done")).go("closed")
             .when(arrived("ask-failed")).go("unanswered")

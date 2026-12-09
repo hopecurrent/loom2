@@ -97,7 +97,7 @@ pub fn definition(patience: Duration) -> Definition {
         .entry("failed")
         // The lease.
         .state("queued")
-            .go("working").effects([WORK])
+            .go("working").run(WORK, ["work-done"])
         .state("working")
             .when(arrived("work-done")).go("answered")
             .when(arrived("work-failed")).go("answered")

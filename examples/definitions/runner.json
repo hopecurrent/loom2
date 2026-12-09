@@ -3,7 +3,12 @@
   "gate": "red tests reported green",
   "entries": ["queued", "reported", "failed"],
   "states": {
-    "queued": [{ "go": "working", "effects": ["work"] }],
+    "queued": [
+      {
+        "go": "working",
+        "run": [{ "effect": "work", "answers": ["work-done"] }]
+      }
+    ],
     "working": [
       { "when": { "arrived": "work-done" }, "go": "answered" },
       { "when": { "arrived": "work-failed" }, "go": "answered" },

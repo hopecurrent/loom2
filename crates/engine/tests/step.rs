@@ -53,7 +53,7 @@ fn post() -> Definition {
         .entry("returned")
         .entry("noted")
         .state("sorting")
-            .go("shelved").effects(["weigh", "label"])
+            .go("shelved").run("weigh", []).run("label", [])
         .state("shelved")
             .when(a("signature")).go("collected")
             .after(Duration::from_millis(50)).go("held")

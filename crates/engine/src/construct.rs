@@ -12,6 +12,7 @@
 use std::fmt;
 
 use loom_core::{LoomManifest, Transition};
+use serde::{Deserialize, Serialize};
 
 use crate::failure::FailureKind;
 use crate::record::{Defined, Payloads};
@@ -51,6 +52,9 @@ pub struct LoomParts<R, P = ()> {
     /// How the `record` of each produced envelope is built. A record type
     /// with no payload carries the record that produced it, as it stands.
     pub payloads: Payloads<R>,
+    /// Each effect a way out runs, with the answers its command may give,
+    /// in the order the ways out are written (decision 0016).
+    pub runs: Vec<Run>,
 }
 
 impl<R, P> LoomParts<R, P> {
@@ -179,6 +183,21 @@ pub struct Produced {
     pub on_entering: String,
 }
 
+/// An effect a way out runs, and the answers its command may give (decision
+/// 0016). Each answer is a record type that arrives naming the record that
+/// ran the effect. An effect with no answers is not waited for.
+///
+/// In a definition's JSON document it is written
+/// `{ "effect": "land", "answers": ["landed", "refused"] }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Run {
+    /// The effect's name. The host binds it to a leaf.
+    pub effect: String,
+    /// The record types the effect's command may answer with.
+    pub answers: Vec<String>,
+}
+
 /// A timeout: a way out of `state` that opens once a record has been in the
 /// state for `after` milliseconds (decision 0011).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -204,6 +223,7 @@ pub struct Loom<R, P = ()> {
     produces_on_entering: Vec<Produced>,
     timeouts: Vec<Timeout>,
     payloads: Payloads<R>,
+    runs: Vec<Run>,
 }
 
 impl<R, P> Loom<R, P> {
@@ -243,6 +263,7 @@ impl<R, P> Loom<R, P> {
             produces_on_entering,
             timeouts,
             payloads,
+            runs,
         } = parts;
 
         let mut errors = check_table(&table, &effects);
@@ -263,6 +284,7 @@ impl<R, P> Loom<R, P> {
             produces_on_entering,
             timeouts,
             payloads,
+            runs,
         })
     }
 
@@ -324,6 +346,13 @@ impl<R, P> Loom<R, P> {
     #[must_use]
     pub fn timeouts(&self) -> &[Timeout] {
         &self.timeouts
+    }
+
+    /// Each effect a way out runs, with the answers its command may give,
+    /// in the order the ways out are written.
+    #[must_use]
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
     }
 
     /// What a step reads of this loom.
