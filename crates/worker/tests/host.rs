@@ -15,9 +15,10 @@ use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_engine::construct::Binding;
+use loom_engine::host::DEFAULT_POLL;
 use loom_engine::serve::Poll;
 use loom_engine::{Served, Store};
-use loom_worker::host::{Alarm, Config, DEFAULT_POLL_MS, Host};
+use loom_worker::host::{Alarm, Config, Host};
 use loom_worker::http::{Request, Response};
 use loom_worker::upstream::{self, Fetch};
 use serde_json::{Value, json};
@@ -865,10 +866,7 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
 
     let bare = Config::read("runner", "https://r.test", "", "", "")?;
     assert!(bare.bindings.is_empty());
-    assert_eq!(
-        bare.poll,
-        Poll::Every(Duration::from_millis(DEFAULT_POLL_MS))
-    );
+    assert_eq!(bare.poll, Poll::Every(DEFAULT_POLL));
     assert!(bare.notify.is_empty());
     let mut unbound = Host::start(&Config::read("dev", ENDPOINT, " ", "", "")?, Sqlite::new()?)?;
     assert!(unbound.polls().is_empty());

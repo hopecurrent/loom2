@@ -56,29 +56,21 @@
 //! served, and the definition's timeout is the record's way out.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
 use loom_engine::define::Definition;
+use loom_engine::host::{DEFAULT_POLL, HostDocument, RETRY_MS};
 use loom_engine::serve::{self, NOTIFIED, Poll, Reply};
 use loom_engine::{Arrival, Engine, Outcome, Store};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::http::{Request, Response, Route, route};
-use crate::leaf::{Finished, Leaves, Start};
+use crate::leaf::{self, Finished, Leaves, Start};
 use crate::sql::Sql;
 use crate::store::SqlStore;
 use crate::upstream::{Notifications, Polled, Polling};
-
-/// How long between two polls of each upstream unless the host is told
-/// otherwise, in milliseconds: the native host's.
-pub const DEFAULT_POLL_MS: u64 = 1_000;
-
-/// How long the host waits before it calls `step` again after its store
-/// failed, in milliseconds.
-const RETRY_MS: u64 = 1_000;
 
 /// The definitions built into the Worker, by name: the documents in
 /// `examples/definitions`.
@@ -163,7 +155,7 @@ impl Config {
     ///
     /// Empty, it binds nothing: every record is refused and no upstream is
     /// polled. `poll` is a length of time as a definition writes one
-    /// (`10s`, `1m`), or `off`; empty is [`DEFAULT_POLL_MS`]. `notify` is
+    /// (`10s`, `1m`), or `off`; empty is [`DEFAULT_POLL`]. `notify` is
     /// the address of each downstream to notify, as a JSON array:
     ///
     /// ```json
@@ -191,7 +183,7 @@ impl Config {
                 format!("LOOM: no definition is called {loom:?}: there are {names:?}")
             })?;
         let poll = if poll.trim().is_empty() {
-            Poll::Every(Duration::from_millis(DEFAULT_POLL_MS))
+            Poll::Every(DEFAULT_POLL)
         } else {
             Poll::read(poll.trim()).map_err(|error| format!("POLL: {error}"))?
         };
@@ -238,10 +230,10 @@ impl Config {
     /// }
     /// ```
     ///
-    /// `loom` names a definition built in. `port` and `data` are read and
-    /// not used: a Worker is reached at its own address, and keeps its
-    /// records in its object's storage. `poll` left out is
-    /// [`DEFAULT_POLL_MS`]. A leaf's command is run in a container
+    /// `loom` names a definition built in. `port`, `listen` and `data` are
+    /// read and not used: a Worker is reached at its own address, and keeps
+    /// its records in its object's storage. `poll` left out is
+    /// [`DEFAULT_POLL`]. A leaf's command is run in a container
     /// ([`crate::leaf`]). A key the document does not know is an error, as
     /// it is on the native host.
     ///
@@ -249,62 +241,30 @@ impl Config {
     ///
     /// What is wrong with the document.
     pub fn document(json: &str, endpoint: &str) -> Result<Self, String> {
-        let document: Document =
-            serde_json::from_str(json).map_err(|error| format!("HOST: {error}"))?;
-        let sources = Sources {
-            posted: document.posted,
-            upstreams: document.upstreams,
+        let document = HostDocument::from_json(json).map_err(|error| format!("HOST: {error}"))?;
+        let Some(loom) = document.loom else {
+            return Err("HOST: the host document names no loom".to_string());
         };
-        let mut config = Self::read(
-            &document.loom,
-            endpoint,
-            "",
-            document.poll.as_deref().unwrap_or_default(),
-            "",
-        )?;
+        let sources = Sources {
+            posted: document.posted.unwrap_or_default(),
+            upstreams: document.upstreams.unwrap_or_default(),
+        };
+        let mut config = Self::read(&loom, endpoint, "", "", "")?;
         config.bindings = sources.bindings();
+        config.poll = document.poll.unwrap_or(Poll::Every(DEFAULT_POLL));
         config.notify = document
             .notify
+            .unwrap_or_default()
             .iter()
             .map(|address| address.trim().trim_end_matches('/').to_string())
             .collect();
-        config.leaves = document.leaves;
+        config.leaves = document
+            .leaves
+            .into_iter()
+            .map(|(effect, written)| (effect, written.leaf()))
+            .collect();
         Ok(config)
     }
-}
-
-/// A host document, as the native host reads one: the same keys, and a key
-/// it does not know is an error.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Document {
-    /// The definition, by its built-in name.
-    loom: String,
-    /// The port a native host serves on. Not used here.
-    #[serde(default, rename = "port")]
-    _port: Option<u16>,
-    /// The address a native host listens on. Not used here.
-    #[serde(default, rename = "listen")]
-    _listen: Option<String>,
-    /// The entry state of each record type that may be posted.
-    #[serde(default)]
-    posted: BTreeMap<String, String>,
-    /// For each upstream, by its address, the entry state of each record
-    /// type it is asked for.
-    #[serde(default)]
-    upstreams: BTreeMap<String, BTreeMap<String, String>>,
-    /// The address of each downstream to notify.
-    #[serde(default)]
-    notify: Vec<String>,
-    /// The file a native host keeps its records in. Not used here.
-    #[serde(default, rename = "data")]
-    _data: Option<String>,
-    /// How long between two polls of each upstream, or `off`.
-    #[serde(default)]
-    poll: Option<String>,
-    /// The leaf for each effect, by the effect's name.
-    #[serde(default)]
-    leaves: Leaves,
 }
 
 /// What the host wants of the object's alarm after an alarm has fired.
@@ -369,7 +329,10 @@ impl<Q: Sql> Host<Q> {
         parts.manifest.endpoint.clone_from(&config.endpoint);
         parts.upstreams = bound_upstreams(&config.bindings);
         parts.bindings.clone_from(&config.bindings);
-        let leaves = config.leaves.clone().completed(&parts.runs);
+        let leaves = config
+            .leaves
+            .clone()
+            .completed(&parts.runs, |effect| Ok(format!("leaves/{effect}")))?;
         parts.bindings.extend(leaves.bindings());
         let named: Vec<String> = parts
             .table
@@ -478,7 +441,7 @@ impl<Q: Sql> Host<Q> {
             .of(&name)
             .ok_or_else(|| (422, format!("no leaf carries out the effect {name:?}")))?;
         let results = self.engine.loom().results(&name);
-        let Some(result) = serve::leaf_result(&effect, results, leaf.outcome(ended)) else {
+        let Some(result) = serve::leaf_result(&effect, results, leaf::outcome(leaf, ended)) else {
             // The effect is not waited for, and its command did not break:
             // nothing arrives.
             return Ok(());

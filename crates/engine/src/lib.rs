@@ -13,10 +13,12 @@
 //! - [`step`]: the engine, a validated definition and a store.
 //! - [`serve`]: what a host replies over HTTP, decided with no HTTP in it.
 //! - [`failure`]: the kinds of failure a loom can meet.
+//! - [`host`]: what every host is told, whichever host it is.
 
 pub mod construct;
 pub mod define;
 pub mod failure;
+pub mod host;
 pub mod record;
 pub mod serve;
 pub mod step;
