@@ -204,7 +204,7 @@ fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> 
                     "repository": "git@example.test:r.git",
                     "allowed_paths": [],
                     "red_tests": ["login"],
-                    "lease_expiry": 61_000,
+                    "lease_expiry": 1_801_000,
                 })
             ),
             (
@@ -255,19 +255,19 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
 
     let leased = runner.step(
         &[Arrival::polled(
-            envelope("wi-1::lease", "lease", &["wi-1"], lease.clone()),
+            envelope("wi-1::lease::900", "lease", &["wi-1"], lease.clone()),
             DEV,
         )],
         1_000,
     )?;
     assert_eq!(leased.produced.len(), 1);
-    assert_eq!(leased.produced[0].id, "wi-1::lease::work");
+    assert_eq!(leased.produced[0].id, "wi-1::lease::900::work::1000");
     assert_eq!(leased.produced[0].envelope_type, "work");
 
     let answer = envelope(
-        "wi-1::lease::work::result",
+        "wi-1::lease::900::work::1000::result",
         "work-done",
-        &["wi-1::lease::work"],
+        &["wi-1::lease::900::work::1000"],
         json!({
             "id": "wi-1",
             "red_tests": ["login"],
@@ -284,12 +284,15 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
 
     assert_eq!(produced.len(), 1);
     assert_eq!(produced[0].envelope_type, "work-result");
-    assert_eq!(produced[0].id, "wi-1::lease::work::result::work-result");
+    assert_eq!(
+        produced[0].id,
+        "wi-1::lease::900::work::1000::result::work-result::2000"
+    );
     // The result names the answer it is made of, and the lease the answer
     // names: the dev loom finds its work item by the lease.
     assert_eq!(
         produced[0].depends_on,
-        ["wi-1::lease::work::result", "wi-1::lease"]
+        ["wi-1::lease::900::work::1000::result", "wi-1::lease::900"]
     );
     assert_eq!(
         produced[0].record,
@@ -306,9 +309,9 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
     let held = |id: &str| runner.store().get(id).map(|held| held.record().clone());
     let mut answered = lease;
     answered["state"] = json!("answered");
-    assert_eq!(held("wi-1::lease"), Some(answered));
+    assert_eq!(held("wi-1::lease::900"), Some(answered));
     assert_eq!(
-        held("wi-1::lease::work::result").map(|record| record["state"].clone()),
+        held("wi-1::lease::900::work::1000::result").map(|record| record["state"].clone()),
         Some(json!("finished"))
     );
     Ok(())

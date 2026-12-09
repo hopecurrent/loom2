@@ -97,14 +97,21 @@ fn item(state: &str) -> Result<Value, serde_json::Error> {
     serde_json::to_value(item)
 }
 
+/// The lease `wi-1` produces when it is claimed at the time 1000.
+const LEASE: &str = "wi-1::lease::1000";
+
+/// The candidate the work-result of `wi-1` produces when it arrives at the
+/// time 3000.
+const CANDIDATE: &str = "wi-1::result::candidate::3000";
+
 /// The dev loom holding `wi-1`, leased: the first step claimed it and
-/// produced `wi-1::lease`.
+/// produced [`LEASE`].
 fn leased() -> Result<Dev, Box<dyn Error>> {
     let mut dev = Engine::new(dev_loom()?, MemoryStore::new());
     let sent = envelope("wi-1", "work-item", "inbox", 1_000, &[], item("queued")?);
     let stepped = dev.step(&[Arrival::handed(sent)], 1_000)?;
     assert_eq!(stepped.produced.len(), 1);
-    assert_eq!(stepped.produced[0].id, "wi-1::lease");
+    assert_eq!(stepped.produced[0].id, LEASE);
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
     Ok(dev)
 }
@@ -117,7 +124,7 @@ fn work_result(produced_at: u64) -> Envelope {
         "work-result",
         "runner::host-7",
         produced_at,
-        &["wi-1::lease"],
+        &[LEASE],
         json!({
             "id": "wi-1",
             "state": "done",
@@ -134,11 +141,11 @@ fn work_result(produced_at: u64) -> Envelope {
 /// envelope, and on nothing else.
 fn ci_answer(record_type: &str, produced_at: u64) -> Envelope {
     envelope(
-        &format!("wi-1::result::candidate::{record_type}"),
+        &format!("{CANDIDATE}::{record_type}::3500"),
         record_type,
         "ci::http://127.0.0.1:3001",
         produced_at,
-        &["wi-1::result::candidate"],
+        &[CANDIDATE],
         json!({ "id": "wi-1", "state": record_type }),
     )
 }
@@ -184,7 +191,8 @@ fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
     assert!(stepped.moved);
     assert_eq!(stepped.held.record()["state"], "candidate");
     assert_eq!(stepped.produced.len(), 1);
-    assert_eq!(stepped.produced[0].id, "wi-1::result::candidate");
+    // Named by when the result entered the state it left, not by now.
+    assert_eq!(stepped.produced[0].id, "wi-1::result::candidate::2500");
     assert_eq!(stepped.produced[0].depends_on, ["wi-1::result", "wi-1"]);
     Ok(())
 }
@@ -363,14 +371,14 @@ fn with_a_candidate() -> Result<Dev, Box<dyn Error>> {
     let mut dev = leased()?;
     let stepped = dev.step(&[Arrival::polled(work_result(2_000), RUNNER)], 3_000)?;
     assert_eq!(stepped.produced.len(), 1);
-    assert_eq!(stepped.produced[0].id, "wi-1::result::candidate");
+    assert_eq!(stepped.produced[0].id, CANDIDATE);
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("answered"));
     Ok(dev)
 }
 
 /// **`LOOM-input`.** Each hop by which a reply finds the work item, one at a
 /// time. The work item produced its lease, so a `work-result` that depends
-/// on `wi-1::lease` names `wi-1`. The work-result names `wi-1` and produced
+/// on that lease names `wi-1`. The work-result names `wi-1` and produced
 /// the candidate, so an `admission` that depends on the candidate names
 /// `wi-1` too. Each is one read by key: the store wrote down, as it kept
 /// each envelope and each record, which held record naming it names.
@@ -382,10 +390,9 @@ fn looms_input_each_hop_from_a_reply_to_its_work_item_is_one_lookup() -> TestRes
         Ok(named.map(|held| held.id().to_string()))
     };
 
-    // Hop one: `wi-1` produced `wi-1::lease`; the result depends on the
-    // lease.
+    // Hop one: `wi-1` produced its lease; the result depends on the lease.
     let result = work_result(2_000);
-    assert_eq!(result.depends_on, ["wi-1::lease"]);
+    assert_eq!(result.depends_on, [LEASE]);
     assert_eq!(names(&dev, &result)?.as_deref(), Some("wi-1"));
 
     // The result is held as its own record, and keeps the name.
@@ -395,13 +402,13 @@ fn looms_input_each_hop_from_a_reply_to_its_work_item_is_one_lookup() -> TestRes
 
     // Hop two: the result produced the candidate, which depends on the
     // result and on what the result names.
-    assert_eq!(stepped.produced[0].id, "wi-1::result::candidate");
+    assert_eq!(stepped.produced[0].id, CANDIDATE);
     assert_eq!(stepped.produced[0].depends_on, ["wi-1::result", "wi-1"]);
 
     // Hop three: the ci loom's answer depends on the candidate alone, and
     // names the work item, not the result that produced the candidate.
     let admission = ci_answer("admission", 4_000);
-    assert_eq!(admission.depends_on, ["wi-1::result::candidate"]);
+    assert_eq!(admission.depends_on, [CANDIDATE]);
     assert_eq!(names(&dev, &admission)?.as_deref(), Some("wi-1"));
 
     // An envelope that depends on nothing held names nothing.
@@ -431,7 +438,7 @@ fn looms_input_admission_naming_a_candidate_ends_the_work_item() -> TestResult {
     assert!(stepped.produced.is_empty());
     assert_eq!(dev.store().len(), 3);
     assert_eq!(
-        state_of(&dev, "wi-1::result::candidate::admission").as_deref(),
+        state_of(&dev, &format!("{CANDIDATE}::admission::3500")).as_deref(),
         Some("admitted")
     );
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("done"));
@@ -470,7 +477,7 @@ fn looms_input_late_reply_to_a_done_work_item_leaves_it_done() -> TestResult {
         Some("candidate")
     );
     assert_eq!(
-        state_of(&dev, "wi-1::result::candidate::rejection").as_deref(),
+        state_of(&dev, &format!("{CANDIDATE}::rejection::3500")).as_deref(),
         Some("rejected")
     );
     Ok(())
@@ -487,7 +494,7 @@ fn looms_input_rejection_naming_a_candidate_sends_the_work_item_back_to_the_queu
     let stepped = dev.step(&[rejection], 5_000)?;
 
     assert_eq!(
-        state_of(&dev, "wi-1::result::candidate::rejection").as_deref(),
+        state_of(&dev, &format!("{CANDIDATE}::rejection::3500")).as_deref(),
         Some("rejected")
     );
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("queued"));
@@ -496,7 +503,8 @@ fn looms_input_rejection_naming_a_candidate_sends_the_work_item_back_to_the_queu
     let claimed = dev.step(&[], 5_000)?;
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
     assert_eq!(claimed.produced.len(), 1);
-    assert_eq!(claimed.produced[0].id, "wi-1::lease");
+    // A second lease, and a record of its own.
+    assert_eq!(claimed.produced[0].id, "wi-1::lease::5000");
     Ok(())
 }
 

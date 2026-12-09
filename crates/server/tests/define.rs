@@ -17,7 +17,7 @@ use loom_server::{
     define::{Definition, arrived, days, minutes},
     domains::{
         ci::{self, CI_TABLE, Candidate},
-        dev::{self, DEV_TABLE, LEASE, finish_expr},
+        dev::{self, DEV_TABLE, LEASE, finish_expr, passing_result},
     },
     failure::FailureKind,
 };
@@ -108,9 +108,9 @@ fn lease_ms() -> u64 {
 fn dev_table_by_hand() -> Vec<Transition<Value>> {
     let expired = || Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(lease_ms()));
     vec![
-        way("queued", Some(arrived("work-result")), "answered", &[]),
+        way("queued", Some(passing_result()), "answered", &[]),
         way("queued", None, "leased", &[]),
-        way("leased", Some(arrived("work-result")), "answered", &[]),
+        way("leased", Some(passing_result()), "answered", &[]),
         way("leased", Some(expired()), "queued", &[]),
         way("answered", Some(arrived("admission")), "done", &[]),
         way("answered", Some(arrived("rejection")), "queued", &[]),
@@ -164,22 +164,27 @@ fn times() -> [Times; 4] {
     [0, lease_ms() - 1, lease_ms(), u64::MAX].map(|now| Times::at(now).entered(0))
 }
 
-/// No input, and each record the dev loom is shown as one.
+/// No input, and each record the dev loom is shown as one: a work-result
+/// that passes for [`dev_items`], one that does not, an admission and a
+/// rejection.
 fn inputs() -> Vec<Option<Envelope>> {
-    let arriving = |record_type: &str| Envelope {
+    let arriving = |record_type: &str, record: Value| Envelope {
         id: format!("{record_type}-1"),
         envelope_type: record_type.to_string(),
         schema_version: 1,
         produced_by: "elsewhere".to_string(),
         produced_at: 1,
         depends_on: Vec::new(),
-        record: json!({}),
+        record,
     };
+    let green = json!({ "green_tests": ["login"], "changed_files": ["src/a.rs"] });
+    let red = json!({ "green_tests": [], "changed_files": ["src/a.rs"] });
     vec![
         None,
-        Some(arriving("work-result")),
-        Some(arriving("admission")),
-        Some(arriving("rejection")),
+        Some(arriving("work-result", green)),
+        Some(arriving("work-result", red)),
+        Some(arriving("admission", json!({}))),
+        Some(arriving("rejection", json!({}))),
     ]
 }
 
@@ -253,9 +258,9 @@ fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
         }
     }
     // Not vacuous: queued and returned always move; leased moves on a
-    // work-result, and otherwise once it has been leased for the lease
-    // length; answered moves on an admission and on a rejection.
-    assert_eq!(moved, 100);
+    // work-result that passes, and otherwise once it has been leased for
+    // the lease length; answered moves on an admission and on a rejection.
+    assert_eq!(moved, 120);
     Ok(())
 }
 
@@ -269,7 +274,7 @@ fn dev_states() -> Vec<WrittenState> {
     vec![
         |d| {
             d.state("queued")
-                .when(arrived("work-result"))
+                .when(passing_result())
                 .go("answered")
                 .otherwise()
                 .go("leased")
@@ -277,7 +282,7 @@ fn dev_states() -> Vec<WrittenState> {
         },
         |d| {
             d.state("leased")
-                .when(arrived("work-result"))
+                .when(passing_result())
                 .go("answered")
                 .after(LEASE)
                 .go("queued")

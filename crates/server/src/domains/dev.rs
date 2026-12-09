@@ -5,10 +5,15 @@
 //!
 //! - **A work item** is a task with red tests. It is claimed
 //!   (`queued -> leased`), which produces a `lease`, and waits to hear back.
-//!   A `work-result` that names it is its answer (`-> answered`); a lease
-//!   that runs out first puts it back in the queue. Once answered it waits
-//!   for the ci loom: an `admission` ends it (`-> done`), a `rejection`
-//!   sends it back to the queue.
+//!   A `work-result` that names it is its answer (`-> answered`) only when
+//!   it passes, read as the input against the item's own terms: the item's
+//!   red tests are among the tests the result says are green, and the files
+//!   the result says it changed lie under the item's allowed paths. Any
+//!   other reply does not move it. A lease that runs out with no answer
+//!   puts it back in the queue, and it is leased again: a new lease, which
+//!   is a new record. Once answered it waits for the ci loom: an
+//!   `admission` ends it (`-> done`), a `rejection` sends it back to the
+//!   queue.
 //! - **A work-result** is what a runner sends back. It is placed in
 //!   `returned` and checks itself, on its own fields: every red test it
 //!   names is green and every file it changed lies under a path it was
@@ -25,10 +30,11 @@
 //! again. The length is this loom's, a parameter of [`definition`]; the
 //! engine knows only when each record entered its state.
 //!
-//! A reply finds its work item by what it names. A work item produces its
-//! `lease`; a `work-result` names that lease, and so the work item. The
-//! work-result produces the `candidate`; an `admission` names that
-//! candidate, which names what the work-result names, and so the work item.
+//! A reply finds its work item by what it names. A work item produces a
+//! `lease` each time it is leased; a `work-result` names one of them, and
+//! so the work item. The work-result produces the `candidate`; an
+//! `admission` names that candidate, which names what the work-result
+//! names, and so the work item.
 //!
 //! The loom is written once, by state, in [`definition`]: each state, then
 //! each way out of it with its condition. [`DEV_TABLE`] is that definition's
@@ -45,8 +51,14 @@ use crate::construct::{Loom, LoomParts};
 use crate::define::{Carries, Definition, arrived, minutes};
 
 /// How long a lease on a work item lasts, unless [`definition`] is told
-/// otherwise.
-pub const LEASE: Duration = minutes(1);
+/// otherwise: thirty minutes.
+///
+/// A work item whose lease runs out is leased again, and the new lease is a
+/// new record, which a runner starts work on. So a lease is as long as the
+/// built-in runner waits for its work before it gives a lease up, and as
+/// long as a host lets a command run when its leaf writes no limit: work
+/// that is still being done is not started a second time beside itself.
+pub const LEASE: Duration = minutes(30);
 
 /// A task with red tests, as it is handed to the dev loom.
 ///
@@ -126,12 +138,40 @@ pub fn finish_expr() -> Expr {
     ])
 }
 
+/// **`LOOM-input`.** What answers a work item: a `work-result` arrived, and
+/// read as the input it passes on the item's own terms. The item's
+/// `red_tests` are all among the input's `green_tests`, and the input's
+/// `changed_files` all lie under the item's `allowed_paths`.
+///
+/// The terms are the held record's and the claims are the input's
+/// (decision 0014, point 7): what the result says its red tests or allowed
+/// paths were is not read, so a sender cannot answer an item by restating
+/// its terms. A result that says nothing of its green tests or changed
+/// files does not pass.
+pub fn passing_result() -> Expr {
+    Expr::All(vec![
+        arrived("work-result"),
+        Expr::subset(
+            Expr::field("red_tests"),
+            Expr::input("green_tests"),
+            "tests still red",
+        ),
+        Expr::prefixed(
+            Expr::input("changed_files"),
+            Expr::field("allowed_paths"),
+            "changed files outside allowed paths",
+        ),
+    ])
+}
+
 /// **`LOOM-construct`.** The dev loom's definition, written by state as its
 /// diagram is drawn.
 ///
 /// `lease` is how long a lease lasts ([`LEASE`], unless a test wants a short
-/// one). A `leased` work item listens for a `work-result`, and is `queued`
-/// again once it has been leased that long with none. A `queued` one is
+/// one). A `leased` work item listens for a `work-result` that passes
+/// ([`passing_result`]), and is `queued` again once it has been leased that
+/// long with none: a result that does not pass leaves it where it is, so
+/// its lease runs out and it is leased again. A `queued` one is
 /// claimed at once, and listens too, so a result that arrives in the moment
 /// between two leases is not missed. An `answered` one listens for the ci
 /// loom's `admission` or `rejection`, and has no timeout. `done` has no way
@@ -183,10 +223,10 @@ pub fn definition(lease: Duration) -> Definition {
         .entry("rejected")
         // The work item.
         .state("queued")
-            .when(arrived("work-result")).go("answered")
+            .when(passing_result()).go("answered")
             .otherwise().go("leased")
         .state("leased")
-            .when(arrived("work-result")).go("answered")
+            .when(passing_result()).go("answered")
             .after(lease).go("queued")
         .state("answered")
             .when(arrived("admission")).go("done")
@@ -236,19 +276,20 @@ mod tests {
         })
     }
 
-    /// A work item in `state`.
+    /// A work item in `state`, whose one red test is `login` and whose
+    /// work may change what is under `src/`.
     fn item_in(state: &str) -> Value {
         json!({
             "id": "work-1",
             "state": state,
             "kind": "fix",
-            "red_tests": [],
+            "red_tests": ["login"],
             "allowed_paths": ["src/"],
         })
     }
 
-    /// A record of `record_type` arriving, as an input.
-    fn arriving(record_type: &str) -> Envelope {
+    /// A record of `record_type` arriving, as an input that says `record`.
+    fn saying(record_type: &str, record: Value) -> Envelope {
         Envelope {
             id: format!("{record_type}-1"),
             envelope_type: record_type.to_string(),
@@ -256,8 +297,17 @@ mod tests {
             produced_by: "elsewhere".to_string(),
             produced_at: 1,
             depends_on: vec!["work-1".to_string()],
-            record: json!({}),
+            record,
         }
+    }
+
+    /// A record of `record_type` arriving, as an input. It says what a
+    /// result that passes for [`item_in`] says.
+    fn arriving(record_type: &str) -> Envelope {
+        saying(
+            record_type,
+            json!({ "green_tests": ["login"], "changed_files": ["src/login.rs"] }),
+        )
     }
 
     /// [`LEASE`] in milliseconds.
@@ -326,10 +376,10 @@ mod tests {
     }
 
     /// **`LOOM-input`.** A work item that is leased, or queued between two
-    /// leases, is answered when a `work-result` arrives for it, and by no
-    /// other record. An answered one is done on an `admission` and queued
-    /// again on a `rejection`, and is moved by nothing else, however long it
-    /// waits.
+    /// leases, is answered when a `work-result` that passes arrives for it,
+    /// and by no other record. An answered one is done on an `admission`
+    /// and queued again on a `rejection`, and is moved by nothing else,
+    /// however long it waits.
     #[test]
     fn looms_input_dev_work_item_listens_for_its_result_and_then_for_ci() {
         let result = arriving("work-result");
@@ -364,6 +414,84 @@ mod tests {
                 WayOut::Stays
             );
         }
+    }
+
+    /// **`LOOM-input`.** A work item counts only a reply that passes on the
+    /// item's own terms. A result whose green tests miss one of the item's
+    /// red tests, that changed a file outside the item's allowed paths, or
+    /// that says nothing of either, leaves a leased item leased: its lease
+    /// runs out as if nothing had arrived. What the result says its own red
+    /// tests and allowed paths were is not read.
+    #[test]
+    fn looms_input_dev_work_item_is_answered_only_by_a_result_that_passes() {
+        let leased = item_in("leased");
+        let way = |result: Value| {
+            let input = saying("work-result", result);
+            way_out(&DEV_TABLE, &leased, Some(&input), &(), after(1))
+        };
+
+        assert_eq!(
+            way(json!({ "green_tests": ["login", "more"], "changed_files": [] })),
+            moved("leased", "answered")
+        );
+        let red = json!({ "green_tests": [], "changed_files": ["src/login.rs"] });
+        let outside = json!({ "green_tests": ["login"], "changed_files": ["Cargo.toml"] });
+        let says_nothing = json!({});
+        // Its own copy of the terms is easier than the item's, and is not
+        // what is read.
+        let restated = json!({
+            "red_tests": [],
+            "allowed_paths": [""],
+            "green_tests": [],
+            "changed_files": ["Cargo.toml"],
+        });
+        for result in [red, outside, says_nothing, restated] {
+            assert_eq!(way(result.clone()), WayOut::Stays, "{result}");
+        }
+
+        // Between two leases a result that does not pass is no answer
+        // either: the item is leased, as it would have been.
+        let red = saying(
+            "work-result",
+            json!({ "green_tests": [], "changed_files": [] }),
+        );
+        assert_eq!(
+            way_out(&DEV_TABLE, &item_in("queued"), Some(&red), &(), 0),
+            moved("queued", "leased")
+        );
+        // And the lease of an item that heard only a red result runs out.
+        assert_eq!(
+            way_out(&DEV_TABLE, &leased, None, &(), after(lease_ms())),
+            moved("leased", "queued")
+        );
+    }
+
+    /// **`LOOM-guard`.** What answers a work item names what failed: the
+    /// item's tests the result does not say are green, or the files the
+    /// result changed outside the item's paths.
+    #[test]
+    fn looms_guard_passing_result_names_what_failed() {
+        let reason = |result: Value| {
+            let input = saying("work-result", result);
+            passing_result().check_with(&item_in("leased"), Some(&input), 0)
+        };
+
+        assert_eq!(
+            reason(json!({ "green_tests": [], "changed_files": [] })),
+            Some("tests still red: login".to_string())
+        );
+        assert_eq!(
+            reason(json!({ "green_tests": ["login"], "changed_files": ["docs/a.md"] })),
+            Some("changed files outside allowed paths: docs/a.md".to_string())
+        );
+        assert_eq!(
+            reason(json!({ "changed_files": [] })),
+            Some("the input has no field `green_tests`".to_string())
+        );
+        assert_eq!(
+            passing_result().check(&item_in("leased"), 0),
+            Some("no `work-result` arrived".to_string())
+        );
     }
 
     /// **`LOOM-input`.** `done` has no way out: a reply that arrives late

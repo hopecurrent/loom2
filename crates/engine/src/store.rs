@@ -40,8 +40,9 @@ pub trait Store<R> {
     ///
     /// An ID is known when it is a held record's, or that of an envelope a
     /// held record produced: naming something a record produced names that
-    /// record. A work item's `<id>::lease` was produced by the work item,
-    /// so a result that depends on `<id>::lease` names the work item.
+    /// record. A work item's `<id>::lease::<since>` was produced by the
+    /// work item, so a result that depends on it names the work item,
+    /// whichever of the item's leases it was.
     ///
     /// A held record that itself names one is a reply, and naming a reply,
     /// or something it produced, names the record the reply was to. The

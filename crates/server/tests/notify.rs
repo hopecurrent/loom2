@@ -71,7 +71,6 @@ fn envelope(id: &str, record_type: &str, depends_on: &[&str], record: Value) -> 
 /// Post the work item `id` to the dev loom at `dev`, and the result a
 /// runner would send back for it: the dev loom then has a candidate.
 async fn candidate_at(client: &reqwest::Client, dev: &str, id: &str) -> TestResult {
-    let lease = format!("{id}::lease");
     let sent = [
         envelope(
             id,
@@ -82,7 +81,7 @@ async fn candidate_at(client: &reqwest::Client, dev: &str, id: &str) -> TestResu
         envelope(
             &format!("{id}::result"),
             "work-result",
-            &[&lease],
+            &[id],
             json!({
                 "id": id,
                 "red_tests": [],
