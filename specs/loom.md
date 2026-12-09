@@ -9,6 +9,8 @@
 > deleted (`design/work/20.1-delete-the-walk-generation.md`). The `spec`
 > submodule still holds the old copy until its pin moves past the commit that
 > deletes it there; this file is the current one.
+>
+> 2026-12-09: §2.8 added for decision 0018 (item 22.2).
 
 A loom is a mechanical gate: it consumes records, checks them against a
 declared set of rules, and produces records that become input for other looms.
@@ -99,17 +101,18 @@ body, so the reply says nothing of what the loom polls (`LOOM-notify`).
 ### 2.5 Step
 
 **`LOOM-step`.** The engine MUST offer one call, `step`: given the records
-that arrived and the time now, it returns the records produced, an outcome
-for each arrival, and the time at which it next needs to be called. The engine
-MUST NOT do IO and MUST NOT read a clock: polling upstreams, serving
-requests, keeping time and storing records belong to the host
-(`LOOM-host`).
+that arrived and the time now, and how each command it started ended, it
+returns the records produced, an outcome for each arrival, and the time at
+which it next needs to be called. The engine MUST NOT do IO and MUST NOT
+read a clock: polling upstreams, serving requests, keeping time and storing
+records belong to the host (`LOOM-host`).
 
 **`LOOM-step-record`.** For one record, a step MUST depend only on the record,
-the time it entered its state, the arrival about it if there is one, and the
-time now. It MUST NOT depend on any other record. The engine MAY ask the
-store for only two things: the record an arrival is about, and the records
-whose wake time has passed.
+the time it entered its state, the arrival about it if there is one, how the
+record's command ended, when it has, and the time now. It MUST NOT depend on
+any other record. The engine MAY ask the store for only three things: the
+record an arrival is about, the record an exit is about, and the records whose
+wake time has passed.
 
 **`LOOM-ladder`.** For each record it moves, a step MUST try the transitions
 out of the record's state in the order they are written and take the first
@@ -146,8 +149,9 @@ its own ways out when it is held, and, if the record it names is held, MUST
 try that record's ways out once with the arriving record as the input; a
 result is the input only to the stay that ran its effect
 (`LOOM-result-input`). A guard MAY read the input. The engine MUST NOT copy
-any part of one record onto another, MUST NOT replace a held record, and
-MUST NOT keep anything about an input on the record it was shown to.
+any part of one record onto another, MUST NOT replace a held record, except
+as `LOOM-take` says, and MUST NOT keep anything about an input on the record
+it was shown to.
 
 ### 2.6 Host
 
@@ -196,12 +200,16 @@ definition names. Two runs of one effect MUST declare the same results. A run
 that declares no result is not waited for. A result, and a failure, MUST
 reach the loom as an arrival, through `step`, as any record does.
 
+Superseded by decision 0018; removed by item 22.25 once nothing cites it.
+
 **`LOOM-failed`.** A command that broke MUST give its effect's failure,
 `failed(effect)`, and no result. A command has broken when it crashed, gave
 something that is not one of its run's results, or was still running when
 its time limit passed. A failure MUST be made only by the host: nothing a
 command gives, and no record posted or polled, MUST be read as one. A
 definition MUST NOT name a failure as a result.
+
+Superseded by decision 0018; removed by item 22.25 once nothing cites it.
 
 **`LOOM-construct`.** Building a loom MUST be refused when:
 
@@ -232,6 +240,8 @@ does not break gives nothing. The host MUST give the command the record that
 ran the effect, and, when an arrival opened the transition that runs it, that
 arrival as its input.
 
+Superseded by decision 0018; removed by item 22.25 once nothing cites it.
+
 **`LOOM-result-input`.** A result MUST be the input to the record that ran
 its effect (`LOOM-input`). A result the host binds to an entry state MUST
 also be held there as a record of its own, and goes its own way
@@ -242,6 +252,8 @@ ran the effect led to, until it leaves that state. A result that arrives
 after that, a repeat included, MUST be shown to no record; a bound result is
 still held.
 
+Superseded by decision 0018; removed by item 22.25 once nothing cites it.
+
 **`LOOM-trust`.** A definition is data, with or without commands in it. A
 host MUST run every definition it is given the same way, whatever the
 definition carries and wherever it came from. A definition is not made safe
@@ -251,7 +263,37 @@ effects, with records of its choosing.
 *Informative.* Running a loom runs commands. Do not run a loom you do not
 trust.
 
-### 2.8 Weave
+### 2.8 Commands
+
+**`LOOM-verb`.** A state MAY have one command, and MUST NOT have more than
+one. A command is run with one of three verbs, which differ only in what is
+done with what comes back: with `run` the record is not changed, and the ways
+out may test the exit status; with `take` the record is replaced by what the
+command printed (`LOOM-take`), and the ways out may test the exit status and
+the new record; with `query` the record is not changed, and the ways out may
+test the exit status and what came back (`LOOM-query`). What a command hands
+back MUST NOT be stored, held in a state, or served: it is never a record.
+
+**`LOOM-exit`.** The ways out after a command are taken by how it ended:
+passed when its exit status is 0, failed for any other. A command that
+crashed, could not be started, or was still running when its time limit
+passed has a non-zero exit like any other; the engine has no other idea of a
+broken command. An exit MUST count only for the stay that started the
+command: once the record has left that stay, the exit is shown to nothing.
+
+**`LOOM-take`.** A `take` MUST replace the record only on exit status 0. On
+any other status the record is as it was. The loom does the replacing; the
+command only prints.
+
+**`LOOM-query`.** What a `query` brings back MUST be shown to the ways out of
+the record's state for the one try after the command ended, and then be gone:
+nothing of it is kept.
+
+**`LOOM-gone`.** When a command ends the way for which its state has no way
+out written, the record MUST NOT be held any longer, and nothing goes out for
+it. Nothing is assumed in place of the way out not written.
+
+### 2.9 Weave
 
 **`LOOM-weave-no-orchestrator`.** Looms MUST discover each other through
 manifests. No central orchestrator.
