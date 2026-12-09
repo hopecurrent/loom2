@@ -1,0 +1,57 @@
+# 0016 — A run declares its answers
+
+Date: 2026-12-08. Decided by the owner.
+
+## Decision
+
+1. **An effect is written with what comes back from it.** A way out that
+   runs an effect names the effect and the answers its command may give:
+
+   ```rust
+   .state("queued")
+       .go("checking").run("check", ["checked"])
+   .state("checking")
+       .when(arrived("checked").and(input("green"))).go("landing").run("land", ["landed", "refused"])
+       .when(arrived("checked")).go("rejected")
+       .when(failed("check")).go("queued")
+       .after(limit).go("queued")
+   ```
+
+2. **What we name is in a string; what is loom's is not.** The effect and its
+   answers are the definition's own words, so they are strings. That a
+   command broke (it crashed, printed something unreadable, or ran out of
+   time) is the host's to say and nobody's to name, so it is a directive:
+   `failed("check")`.
+3. **A command says which of its answers it is giving.** One with a single
+   answer need not say.
+4. **Building a loom is refused when:**
+   - a way out runs an effect and the state it leads to does not listen for
+     every answer in the list;
+   - that state does not handle `failed` for the effect;
+   - a condition waits for an arrival that no `run` declares and no entry
+     state receives.
+
+   An effect with an empty list of answers is not waited for, and none of
+   the three applies to it.
+5. **There is one way to write it.** `.effects([...])` with an answer's name
+   made up from the effect's goes.
+6. **An answer is a record like any other** (decision 0014): held under its
+   own identity, and the input to the record that ran the effect. The host
+   document may bind an answer to an entry state, when the answer has a way
+   of its own to go; an answer with no binding is kept and goes nowhere.
+
+## Why
+
+The owner, reading a definition: "for a second I didn't know how we got
+here." Nothing on the page joined `check` to `check-failed`; a reader had to
+know a naming rule. And a work item had been left waiting for ever earlier
+the same day because a failure had no way out. Written together, a reader
+sees where every arrival comes from, and a missing way out is caught when
+the loom is built.
+
+## Consequences
+
+- A command may have more than one answer that is not a failure: a landing
+  is `landed` or `refused`, and both are facts.
+- A leaf in a host document no longer says `done` and `failed`.
+- The three built-in definitions are rewritten.
