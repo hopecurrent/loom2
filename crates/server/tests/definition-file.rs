@@ -106,7 +106,7 @@ impl Drop for Scratch {
 /// Start what the host document `document` says, on localhost.
 async fn start(document: &Value) -> Result<RunningLoom, Failure> {
     let host = HostDocument::from_json(&document.to_string())?.host()?;
-    Ok(host.start("127.0.0.1").await?)
+    Ok(host.start().await?)
 }
 
 fn envelope(id: &str, record_type: &str, produced_by: &str, record: Value) -> Envelope {

@@ -95,7 +95,7 @@ async fn start(document: Option<&Value>, loom: &Path) -> Result<RunningLoom, Fai
     let mut document = document;
     document.loom = Some(loom.to_string_lossy().into_owned());
     document.port = Some(0);
-    Ok(document.host()?.start("127.0.0.1").await?)
+    Ok(document.host()?.start().await?)
 }
 
 /// The command the running loom found for `effect`.
@@ -235,7 +235,7 @@ async fn looms_effects_built_in_definition_finds_its_folder_beside_the_host_docu
     let document = folder.holding("runner.json", r#"{ "loom": "runner", "port": 0 }"#)?;
 
     let host = HostDocument::read(&document)?.host()?;
-    let loom = host.start("127.0.0.1").await?;
+    let loom = host.start().await?;
 
     assert_eq!(command_for(&loom, "work"), Some(quoted(&script).as_str()));
     loom.shutdown().await;

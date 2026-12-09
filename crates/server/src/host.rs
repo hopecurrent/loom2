@@ -8,6 +8,7 @@
 //! {
 //!   "loom": "runner",
 //!   "port": 3002,
+//!   "listen": "127.0.0.1",
 //!   "upstreams": {
 //!     "http://127.0.0.1:3000": { "lease": "queued" }
 //!   },
@@ -28,6 +29,7 @@
 //! |---|---|---|
 //! | `loom` | the definition: a built-in name (`dev`, `ci`, `runner`), or the path of a definition's JSON document | the host does not start |
 //! | `port` | the port to serve on; 0 lets the system pick one | [`DEFAULT_PORT`] |
+//! | `listen` | the address of the interface to listen on; `0.0.0.0` is every interface | [`DEFAULT_LISTEN`], loopback |
 //! | `posted` | for each record type that may be posted, its entry state | every posted record is refused |
 //! | `upstreams` | for the address of each loom to poll, each record type to ask it for and that type's entry state | none is polled |
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
@@ -76,6 +78,11 @@
 //!
 //! A key the document does not know is an error, here and in a leaf.
 //!
+//! **Loopback unless told.** A host listens on `127.0.0.1` unless `listen`
+//! or `--listen` names another address. Anyone who can reach the port can
+//! post a record, and so have a command run; who may send one is not
+//! checked yet.
+//!
 //! The command line builds this same document from its flags, and a flag
 //! given beside a document stands over what the document says
 //! ([`HostDocument::over`]). No flag binds a source: `posted`, `upstreams`
@@ -97,6 +104,10 @@ use crate::weave::{DEFAULT_POLL, HostConfig, Poll, RunningLoom};
 
 /// The port a host serves on when it is told none.
 pub const DEFAULT_PORT: u16 = 3000;
+
+/// The address a host listens on when it is told none: loopback, so only
+/// this machine can reach it.
+pub const DEFAULT_LISTEN: &str = "127.0.0.1";
 
 /// Read a length of time written as the document writes one, when it is
 /// there.
@@ -159,6 +170,9 @@ pub struct HostDocument {
     /// The port to serve on.
     #[serde(default)]
     pub port: Option<u16>,
+    /// The address to listen on; left out, loopback.
+    #[serde(default)]
+    pub listen: Option<String>,
     /// The entry state of each record type that may be posted.
     #[serde(default)]
     pub posted: Option<Bound>,
@@ -240,6 +254,7 @@ impl HostDocument {
         Self {
             loom: self.loom.or(under.loom),
             port: self.port.or(under.port),
+            listen: self.listen.or(under.listen),
             posted: self.posted.or(under.posted),
             upstreams: self.upstreams.or(under.upstreams),
             notify: self.notify.or(under.notify),
@@ -282,6 +297,7 @@ impl HostDocument {
         Ok(Host {
             loom,
             port: self.port.unwrap_or(DEFAULT_PORT),
+            listen: self.listen.unwrap_or_else(|| DEFAULT_LISTEN.to_string()),
             bindings,
             notify: self.notify.unwrap_or_default(),
             data: self.data,
@@ -300,6 +316,9 @@ pub struct Host {
     pub loom: String,
     /// The port to serve on; 0 lets the system pick one.
     pub port: u16,
+    /// The address to listen on: [`DEFAULT_LISTEN`] unless the host was
+    /// told another.
+    pub listen: String,
     /// **`LOOM-entry`.** The entry state of each record type that may be
     /// posted, then of each type each upstream is asked for. What a leaf
     /// results is bound by the leaf.
@@ -322,8 +341,9 @@ pub struct Host {
 }
 
 impl Host {
-    /// Start the loom on `interface`, at the host's port: the manifest
-    /// carries the address actually bound.
+    /// Start the loom on the address the host was told to listen on, at
+    /// its port: the manifest carries the address actually bound. A caller
+    /// cannot name an interface the host was not told.
     ///
     /// # Errors
     ///
@@ -333,7 +353,7 @@ impl Host {
     /// has no leaf, an upstream is not an address, the data file cannot be
     /// opened, a source is bound to a state the definition does not name as
     /// an entry state.
-    pub async fn start(self, interface: &str) -> io::Result<RunningLoom> {
+    pub async fn start(self) -> io::Result<RunningLoom> {
         let config = HostConfig {
             poll: self.poll,
             notify: self.notify,
@@ -343,7 +363,7 @@ impl Host {
         };
         domains::start_at(
             &self.loom,
-            (interface, self.port),
+            (self.listen.as_str(), self.port),
             self.data.as_deref(),
             &self.bindings,
             config,
