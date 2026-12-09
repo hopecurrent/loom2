@@ -453,20 +453,24 @@ pub struct RecordStep<R> {
 /// when one did, so the command is given the result beside the record. It
 /// is read from the input and written only here: nothing of it is kept on
 /// `held`.
+///
+/// [`Unwritable`] when `held`'s record cannot be written as JSON.
 fn envelope_of<R: Serialize, P>(
     loom: &Defined<'_, R, P>,
     record_type: &str,
     held: &Held<R>,
     (since, now): (u64, u64),
     (input, names): (Option<Input<'_>>, Option<&str>),
-) -> Envelope {
+) -> Result<Envelope, Unwritable> {
     let payload = loom.payloads.and_then(|payloads| payloads.of(record_type));
     let record = match payload {
         Some(payload) => payload(held.record(), now),
-        // A record that was read from JSON is written as JSON.
-        None => serde_json::to_value(held.record()).unwrap_or_default(),
+        None => serde_json::to_value(held.record()).map_err(|error| Unwritable {
+            record: held.id().to_string(),
+            cause: error.to_string(),
+        })?,
     };
-    Envelope {
+    Ok(Envelope {
         input: input.map(|input| input.record.clone()),
         id: format!("{}::{record_type}::{since}", held.id()),
         envelope_type: record_type.to_string(),
@@ -478,7 +482,7 @@ fn envelope_of<R: Serialize, P>(
             .map(str::to_string)
             .collect(),
         record,
-    }
+    })
 }
 
 /// **`LOOM-timeout`.** When `held` next needs looking at, seen from `now`.
@@ -530,12 +534,17 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 ///
 /// This function is strictly pure: the same four arguments give the same
 /// result, and nothing else is read or written.
+///
+/// # Errors
+///
+/// [`Unwritable`] when the record moved and cannot be written as JSON, so
+/// what it produces cannot be either. Nothing of the step is returned.
 pub fn step_record<R>(
     loom: &Defined<'_, R>,
     mut held: Held<R>,
     input: Option<Input<'_>>,
     now: u64,
-) -> RecordStep<R>
+) -> Result<RecordStep<R>, Unwritable>
 where
     R: Stateful + Serialize,
 {
@@ -545,12 +554,12 @@ where
         new_state, effects, ..
     } = way
     else {
-        return RecordStep {
+        return Ok(RecordStep {
             wake: wake_of(loom, &held, now),
             held,
             produced: Vec::new(),
             moved: false,
-        };
+        });
     };
 
     // When the record entered the state it is leaving: with its ID and a
@@ -565,25 +574,26 @@ where
         .map(|produced| produced.record_type.as_str());
     // An effect's envelope carries the input that opened its way out; what
     // is produced on entering the state is for other looms, and does not.
-    let ran: Vec<Envelope> = effects
+    let ran = effects
         .iter()
         .map(|effect| envelope_of(loom, effect, &held, (since, now), (input, None)))
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
     // The stay begun here is the one these effects were run for: a result
     // to any of them is its input, and a result to anything run before is
     // not.
     held.ran = ran.iter().map(|effect| effect.id.clone()).collect();
     let produced = ran
         .into_iter()
+        .map(Ok)
         .chain(entering.map(|record_type| {
             let names = held.names.as_deref();
             envelope_of(loom, record_type, &held, (since, now), (None, names))
         }))
-        .collect();
-    RecordStep {
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(RecordStep {
         wake: wake_of(loom, &held, now),
         held,
         produced,
         moved: true,
-    }
+    })
 }

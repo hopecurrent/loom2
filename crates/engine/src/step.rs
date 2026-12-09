@@ -210,8 +210,11 @@ where
     /// # Errors
     ///
     /// [`StepError::Store`], the store's error, when it could not be read
-    /// or written. What was saved before the failure stays saved; the rest
-    /// is as it was, and the next step takes it again.
+    /// or written. [`StepError::Unwritable`] when a record that moved
+    /// cannot be written as JSON: nothing of that record is saved or
+    /// appended, and an arrival that cannot be written is not held. What
+    /// was saved before the failure stays saved; the rest is as it was, and
+    /// the next step takes it again.
     pub fn step(&mut self, arrivals: &[Arrival], now: u64) -> Result<Stepped, StepError<S::Error>> {
         let loom = self.loom.defined();
         let consumes = &self.loom.manifest().consumes;
@@ -276,9 +279,11 @@ where
                 stepped.insert(envelope.id.clone());
                 // Held from here, as it was placed: stopped after this, the
                 // host finds the record in its entry state, entered at `now`.
+                // Stepped before it is saved, so a record that cannot be
+                // written is not held either.
+                let step = step_record(&loom, held, None, now).map_err(StepError::Unwritable)?;
                 let wake = wake_of(&loom, &as_placed, now);
                 self.store.save(as_placed, wake).map_err(StepError::Store)?;
-                let step = step_record(&loom, held, None, now);
                 if step.moved {
                     produced
                         .extend(append_and_save(&mut self.store, step).map_err(StepError::Store)?);
@@ -292,7 +297,8 @@ where
                     Source::Leaf(effect) => Input::from_leaf(envelope, effect),
                     Source::Posted | Source::Upstream(_) => Input::new(envelope),
                 };
-                let step = step_record(&loom, named, Some(input), now);
+                let step =
+                    step_record(&loom, named, Some(input), now).map_err(StepError::Unwritable)?;
                 // A record no input moved is as it was: there is nothing to
                 // save.
                 if step.moved {
@@ -309,8 +315,11 @@ where
                 continue;
             }
             produced.extend(
-                append_and_save(&mut self.store, step_record(&loom, held, None, now))
-                    .map_err(StepError::Store)?,
+                append_and_save(
+                    &mut self.store,
+                    step_record(&loom, held, None, now).map_err(StepError::Unwritable)?,
+                )
+                .map_err(StepError::Store)?,
             );
         }
 

@@ -12,7 +12,7 @@ use loom_core::{Envelope, Input, Stateful, Transition};
 use loom_engine::construct::{Binding, Loom, LoomParts, Source, Timeout};
 use loom_engine::define::{Definition, arrived};
 use loom_engine::failure::FailureKind;
-use loom_engine::{Arrival, Defined, Held, Payloads, place, step_record};
+use loom_engine::{Arrival, Defined, Held, Payloads, Unwritable, place, step_record};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -141,7 +141,7 @@ fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_return
     assert_eq!(placed.record().state, "sorting");
     assert_eq!(placed.entered_at, 1_000);
     assert_eq!(placed.names, None);
-    let step = step_record(&parts.defined(), placed, None, 1_000);
+    let step = step_record(&parts.defined(), placed, None, 1_000)?;
 
     assert!(step.moved);
     assert_eq!(step.held.id(), "p1");
@@ -181,25 +181,26 @@ fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_return
 #[test]
 fn looms_effects_produced_identity_is_the_entering_and_not_the_time_of_the_step() -> TestResult {
     let parts = parts()?;
-    let ids = |held: Held<Parcel>, now: u64| -> Vec<String> {
-        step_record(&parts.defined(), held, None, now)
+    let ids = |held: Held<Parcel>, now: u64| -> Result<Vec<String>, Unwritable> {
+        let step = step_record(&parts.defined(), held, None, now)?;
+        Ok(step
             .produced
             .into_iter()
             .map(|envelope| envelope.id)
-            .collect()
+            .collect())
     };
     let sorting = |entered_at: u64| Held::starting("p1", parcel("sorting"), entered_at);
 
-    let first = ids(sorting(1_000), 1_000);
+    let first = ids(sorting(1_000), 1_000)?;
     assert_eq!(
         first,
         ["p1::weigh::1000", "p1::label::1000", "p1::receipt::1000"]
     );
     // The same entering, stepped later: the same three records.
-    assert_eq!(ids(sorting(1_000), 1_700), first);
+    assert_eq!(ids(sorting(1_000), 1_700)?, first);
     // In `sorting` again, since a later time: three new ones.
     assert_eq!(
-        ids(sorting(2_000), 2_000),
+        ids(sorting(2_000), 2_000)?,
         ["p1::weigh::2000", "p1::label::2000", "p1::receipt::2000"]
     );
     Ok(())
@@ -237,7 +238,7 @@ fn looms_input_held_record_moves_on_the_input_and_its_data_is_unchanged() -> Tes
         shelved.clone(),
         Some(Input::new(&signed)),
         120,
-    );
+    )?;
 
     assert!(step.moved);
     assert_eq!(step.held.record().state, "collected");
@@ -269,7 +270,7 @@ fn looms_input_only_a_listening_way_out_is_opened_by_an_input() -> TestResult {
     let parcel_again = envelope("p9", "inbox", &["p1"], json!({}));
 
     for input in [None, Some(Input::new(&parcel_again))] {
-        let step = step_record(&parts.defined(), shelved.clone(), input, 120);
+        let step = step_record(&parts.defined(), shelved.clone(), input, 120)?;
         assert!(!step.moved);
         assert_eq!(step.held, shelved);
         assert_eq!(step.wake, Some(150));
@@ -282,7 +283,7 @@ fn looms_input_only_a_listening_way_out_is_opened_by_an_input() -> TestResult {
         held.clone(),
         Some(Input::new(&signed)),
         120,
-    );
+    )?;
     assert!(!step.moved);
     assert_eq!(step.held, held);
     assert!(step.produced.is_empty());
@@ -300,13 +301,13 @@ fn looms_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestRe
     let parts = parts()?;
     let shelved = Held::starting("p1", parcel("shelved"), 100);
 
-    let early = step_record(&parts.defined(), shelved.clone(), None, 149);
+    let early = step_record(&parts.defined(), shelved.clone(), None, 149)?;
     assert!(!early.moved);
     assert_eq!(early.held, shelved);
     assert!(early.produced.is_empty());
     assert_eq!(early.wake, Some(150));
 
-    let due = step_record(&parts.defined(), shelved, None, 150);
+    let due = step_record(&parts.defined(), shelved, None, 150)?;
     assert!(due.moved);
     assert_eq!(due.held.record().state, "held");
     assert_eq!(due.held.entered_at, 150);
@@ -324,7 +325,7 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
 
     let placed = placed(&parts, &back, None, 2_000)?;
     assert_eq!(placed.record().state, "returned");
-    let step = step_record(&parts.defined(), placed, None, 2_000);
+    let step = step_record(&parts.defined(), placed, None, 2_000)?;
 
     assert_eq!(step.held.record().state, "sorting");
     assert_eq!(step.held.entered_at, 2_000);
@@ -362,8 +363,8 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
     assert_eq!(placed.names.as_deref(), Some("p1"));
     assert_eq!(placed.envelope.depends_on, ["p1"]);
 
-    let sorting = step_record(&parts.defined(), placed, None, 900);
-    let shelved = step_record(&parts.defined(), sorting.held, None, 900);
+    let sorting = step_record(&parts.defined(), placed, None, 900)?;
+    let shelved = step_record(&parts.defined(), sorting.held, None, 900)?;
     assert_eq!(shelved.held.record().state, "shelved");
     let depends_on: Vec<(&str, Vec<&str>)> = shelved
         .produced
@@ -491,12 +492,56 @@ fn looms_step_record_same_arguments_same_step() -> TestResult {
         shelved.clone(),
         Some(Input::new(&signed)),
         30,
-    );
-    let other = step_record(&parts.defined(), shelved.clone(), None, 30);
-    let second = step_record(&parts.defined(), shelved, Some(Input::new(&signed)), 30);
+    )?;
+    let other = step_record(&parts.defined(), shelved.clone(), None, 30)?;
+    let second = step_record(&parts.defined(), shelved, Some(Input::new(&signed)), 30)?;
 
     assert_eq!(first, second);
     assert_ne!(first, other);
+    Ok(())
+}
+
+/// A parcel that cannot be written as JSON: its `Serialize` always fails.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Unprintable {
+    state: String,
+}
+
+impl Serialize for Unprintable {
+    fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("unwritable"))
+    }
+}
+
+impl Stateful for Unprintable {
+    fn state(&self) -> &str {
+        &self.state
+    }
+
+    fn set_state(&mut self, new_state: String) {
+        self.state = new_state;
+    }
+}
+
+/// **`LOOM-effects`.** A record that moves through a way out with an effect,
+/// and cannot be written as JSON, is an error naming the record: it is not
+/// produced as a `null` record, and nothing of the step is returned.
+#[test]
+fn looms_effects_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
+    let parts: LoomParts<Unprintable> = post().parts().map_err(|errors| format!("{errors:?}"))?;
+    let arrival = envelope("p1", "inbox", &[], json!({}));
+    let placed = place::<Unprintable>(&arrival, "sorting", None, 1_000)?;
+
+    let Err(error) = step_record(&parts.defined(), placed, None, 1_000) else {
+        return Err("a record that cannot be written was stepped".into());
+    };
+
+    assert_eq!(error.record, "p1");
+    assert_eq!(error.kind(), FailureKind::Local);
+    assert_eq!(
+        error.to_string(),
+        "record \"p1\" cannot be written as JSON: unwritable"
+    );
     Ok(())
 }
 
@@ -513,7 +558,7 @@ fn looms_effects_payload_builds_the_record_of_what_is_produced() -> TestResult {
     let arrival = Arrival::handed(envelope("p1", "inbox", &[], json!({"grams": 9})));
 
     let placed = placed(&parts, &arrival, None, 400)?;
-    let step = step_record(&parts.defined(), placed, None, 400);
+    let step = step_record(&parts.defined(), placed, None, 400)?;
 
     let receipt = step.produced.last().ok_or("nothing was produced")?;
     assert_eq!(receipt.envelope_type, "receipt");
@@ -546,9 +591,9 @@ fn looms_timeout_one_that_has_passed_with_no_way_out_open_gives_no_wake() -> Tes
     let loom = Defined::new(&table).timing(&timeouts);
     let held = Held::starting("p1", parcel("held"), 100);
 
-    let wake_at = |now| step_record(&loom, held.clone(), None, now).wake;
-    assert_eq!(wake_at(100), Some(110));
-    assert_eq!(wake_at(110), Some(600));
-    assert_eq!(wake_at(600), None);
+    let wake_at = |now| step_record(&loom, held.clone(), None, now).map(|step| step.wake);
+    assert_eq!(wake_at(100)?, Some(110));
+    assert_eq!(wake_at(110)?, Some(600));
+    assert_eq!(wake_at(600)?, None);
     Ok(())
 }

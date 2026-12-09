@@ -187,7 +187,7 @@ fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
     let result = Arrival::polled(work_result(2_000), RUNNER);
     let placed = placed(&loom, &result, Some("wi-1"), 2_500)?;
 
-    let stepped = step_record(&loom.defined(), placed, None, 3_000);
+    let stepped = step_record(&loom.defined(), placed, None, 3_000)?;
 
     assert!(stepped.moved);
     assert_eq!(stepped.held.record()["state"], "candidate");

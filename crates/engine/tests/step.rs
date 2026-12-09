@@ -9,7 +9,7 @@ use std::time::Duration;
 use loom_core::{Envelope, Stateful};
 use loom_engine::construct::{Binding, Loom, LoomParts};
 use loom_engine::define::{Definition, arrived as a, failed, input};
-use loom_engine::{Arrival, Engine, Held, MemoryStore, Outcome, Store};
+use loom_engine::{Arrival, Engine, Held, MemoryStore, Outcome, StepError, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -314,6 +314,71 @@ fn looms_step_store_that_fails_is_the_steps_error() -> TestResult {
     assert_eq!(error.to_string(), "record store: the store is broken");
     assert!(engine.step(&[], 1_000).is_err());
     assert!(engine.into_store().inner.is_empty());
+    Ok(())
+}
+
+/// A parcel that cannot be written as JSON: its `Serialize` always fails.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Unprintable {
+    state: String,
+}
+
+impl Serialize for Unprintable {
+    fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("unwritable"))
+    }
+}
+
+impl Stateful for Unprintable {
+    fn state(&self) -> &str {
+        &self.state
+    }
+
+    fn set_state(&mut self, new_state: String) {
+        self.state = new_state;
+    }
+}
+
+/// **`LOOM-step`.** A record that moves and cannot be written as JSON
+/// fails the step with [`StepError::Unwritable`] naming it, and the store
+/// holds what it held before: the record where it was, and nothing
+/// produced. One from the depot goes to `sorting` producing nothing; the
+/// way out of `sorting` runs effects, which cannot be written.
+#[test]
+fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -> TestResult {
+    let mut parts: LoomParts<Unprintable> =
+        post().parts().map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://post.test".to_string();
+    parts.effects = vec!["weigh".to_string(), "label".to_string()];
+    parts.upstreams = vec![DEPOT.to_string()];
+    parts.bindings = vec![
+        Binding::posted("parcel", "sorting"),
+        Binding::upstream(DEPOT, "parcel", "returned"),
+    ];
+    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let mut engine = Engine::new(loom, MemoryStore::new());
+    let back = Arrival::polled(envelope("p1", "parcel", 10, &[]), DEPOT);
+    let stepped = engine.step(&[back], 1_000)?;
+    assert!(stepped.produced.is_empty());
+    let before = engine.store().get("p1").cloned();
+    assert_eq!(
+        before.as_ref().map(|held| held.record().state.as_str()),
+        Some("sorting")
+    );
+
+    let Err(error) = engine.step(&[], 1_000) else {
+        return Err("a record that cannot be written was stepped".into());
+    };
+    let StepError::Unwritable(unwritable) = &error else {
+        return Err(format!("not an unwritable record: {error}").into());
+    };
+    assert_eq!(unwritable.record, "p1");
+    assert_eq!(engine.store().get("p1").cloned(), before);
+    assert!(engine.store().produced().is_empty());
+
+    // A posted one that cannot be written is not held.
+    assert!(engine.step(&[arrived("p2")], 1_000).is_err());
+    assert_eq!(engine.store().get("p2"), None);
     Ok(())
 }
 

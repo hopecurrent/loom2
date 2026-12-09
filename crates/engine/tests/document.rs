@@ -516,7 +516,7 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
         id: "wi-1".to_string(),
     };
 
-    let stepped = step_record(&parts.defined(), Held::starting("wi-1", item, 0), None, 500);
+    let stepped = step_record(&parts.defined(), Held::starting("wi-1", item, 0), None, 500)?;
 
     let records: Vec<&Value> = stepped.produced.iter().map(|e| &e.record).collect();
     assert_eq!(
