@@ -92,12 +92,10 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use loom_engine::define::read_duration;
 use serde::{Deserialize, Deserializer};
 
-use crate::command::{DEFAULT_LIMIT, Leaf, Leaves, Results};
+use crate::command::Leaves;
 use crate::domains;
 use crate::weave::{DEFAULT_POLL, HostConfig, Poll, RunningLoom};
 use loom_engine::construct::Binding;
@@ -109,17 +107,6 @@ pub const DEFAULT_PORT: u16 = 3000;
 /// this machine can reach it.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1";
 
-/// Read a length of time written as the document writes one, when it is
-/// there.
-fn deserialize_duration<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Duration>, D::Error> {
-    let text = String::deserialize(deserializer)?;
-    read_duration(&text)
-        .map(Some)
-        .map_err(serde::de::Error::custom)
-}
-
 /// Read how often upstreams are polled, when it is there: a length of time,
 /// or `"off"`.
 fn deserialize_poll<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Poll>, D::Error> {
@@ -129,27 +116,7 @@ fn deserialize_poll<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option
         .map_err(serde::de::Error::custom)
 }
 
-/// A leaf as it is written: a command, its time limit when it says one,
-/// and where its results are placed when it says.
-///
-/// A key it does not know is an error, and the error lists the keys it
-/// has: a leaf that still says `done` or `failed` is told `results`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WrittenLeaf {
-    /// The command line, when the leaf names one. With none, the command
-    /// is the `sh` the definition's run carries, or the file
-    /// `leaves/<effect>` (decision 0017).
-    #[serde(default)]
-    pub command: Option<String>,
-    /// How long the command may run, when the leaf says.
-    #[serde(default, deserialize_with = "deserialize_duration")]
-    pub limit: Option<Duration>,
-    /// The entry state of each result that has a way of its own, by the
-    /// result's record type, when the leaf says.
-    #[serde(default)]
-    pub results: Option<Results>,
-}
+pub use loom_engine::host::WrittenLeaf;
 
 /// An entry state for each record type, by the type's name.
 pub type Bound = BTreeMap<String, String>;
@@ -277,13 +244,10 @@ impl HostDocument {
                 domains::BUILT_IN
             ));
         };
-        let leaves = self.leaves.into_iter().map(|(effect, written)| {
-            let mut leaf = Leaf::unnamed();
-            leaf.command = written.command;
-            leaf.limit = written.limit.unwrap_or(DEFAULT_LIMIT);
-            leaf.results = written.results.unwrap_or_default();
-            (effect, leaf)
-        });
+        let leaves = self
+            .leaves
+            .into_iter()
+            .map(|(effect, written)| (effect, written.leaf()));
         let posted = self.posted.unwrap_or_default();
         let mut bindings: Vec<Binding> = posted
             .into_iter()

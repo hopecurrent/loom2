@@ -686,7 +686,7 @@ where
     let folder = config.folder.as_deref().unwrap_or_else(|| Path::new(""));
     let leaves = config
         .leaves
-        .completed(&parts.runs, folder)
+        .completed(&parts.runs, |effect| command::leaf_file(effect, folder))
         .map_err(std::io::Error::other)?;
     parts.bindings.extend(leaves.bindings());
     parts.effects.extend(leaves.effects().map(str::to_string));
