@@ -26,8 +26,17 @@
     // and no upstream; this binds each source and type to one. A record
     // from a source and of a type bound to nothing is refused.
     "SOURCES": "{ \"posted\": { \"work-item\": \"queued\" }, \"upstreams\": {} }",
-    // How long between two polls of each upstream. The object's alarm fires
-    // this often for as long as the loom has an upstream.
+    // The address of each downstream to notify, as a JSON array: the looms
+    // that have this one as an upstream. When a step produces records each
+    // is sent `POST /notify`, which says only that there is something new,
+    // and polls then. This loom polls an upstream at once when it is
+    // notified by one.
+    "NOTIFY": "[]",
+    // How long between two polls of each upstream: the fallback for a
+    // notification that was lost. The object's alarm fires this often for
+    // as long as the loom has an upstream. "off" is no regular poll: the
+    // alarm is set only when an upstream notifies or a record is due, so an
+    // idle loom has none.
     "POLL": "10s"
   },
 

@@ -7,6 +7,7 @@
 //! flag given beside a file stands over the file. No flag binds a source to
 //! an entry state (`LOOM-entry`): what is posted, each upstream and what a
 //! leaf answers are bound in a host document only, so `--upstream` is gone.
+//! The downstreams to notify are said there too.
 //! From
 //! there [`loom_server::domains`] finds the definition the document names,
 //! and the host in [`loom_server::weave`] owns the listener, the router, the
@@ -24,6 +25,7 @@ use loom_server::command;
 use loom_server::construct::{bound_upstreams, register_upstreams};
 use loom_server::define::write_duration;
 use loom_server::host::{HostDocument, WrittenLeaf};
+use loom_server::weave::Poll;
 use tokio::signal::unix::{SignalKind, signal};
 
 /// The command line.
@@ -33,7 +35,8 @@ struct Cli {
     /// A host document: one JSON file that says everything the flags below
     /// say, and what no flag says: the entry state of each record type that
     /// is posted, polled from each upstream or answered by a leaf, and each
-    /// leaf's time limit. A flag given too stands over it.
+    /// leaf's time limit, and the downstreams to notify. A flag given too
+    /// stands over it.
     #[arg(long = "host", value_name = "FILE")]
     host: Option<PathBuf>,
 
@@ -52,7 +55,8 @@ struct Cli {
 
     /// Milliseconds between two polls of each upstream. It paces nothing
     /// else: a posted record, and a record whose time has come, moves then.
-    /// 1000 when neither this nor the host document says.
+    /// 1000 when neither this nor the host document says. A host document
+    /// may say `"off"`.
     #[arg(long = "poll-ms", value_name = "MS")]
     poll_ms: Option<u64>,
 
@@ -79,8 +83,11 @@ impl Cli {
             port: self.port,
             posted: None,
             upstreams: None,
+            notify: None,
             data: self.data.clone(),
-            poll: self.poll_ms.map(Duration::from_millis),
+            poll: self
+                .poll_ms
+                .map(|ms| Poll::Every(Duration::from_millis(ms))),
             leaves: self
                 .run
                 .iter()
@@ -165,6 +172,13 @@ async fn run<F: Future>(
             binding.source, binding.record_type, binding.state
         );
     }
+    for downstream in &host.notify {
+        println!("notifying downstream {downstream}");
+    }
+    match host.poll {
+        Poll::Every(period) => println!("polling every {}", write_duration(period)),
+        Poll::Off => println!("polling only when notified"),
+    }
     for effect in host.leaves.effects() {
         if let Some(leaf) = host.leaves.of(effect) {
             let limit = write_duration(leaf.limit);
@@ -221,7 +235,8 @@ mod tests {
     /// A poll every few milliseconds, so a test does not wait a second for
     /// one: what [`cli`] asks for, too.
     const FAST: HostConfig = HostConfig {
-        poll: Duration::from_millis(5),
+        poll: Poll::Every(Duration::from_millis(5)),
+        notify: Vec::new(),
         leaves: Leaves::none(),
     };
 

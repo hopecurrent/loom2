@@ -12,7 +12,7 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use loom_core::Envelope;
 use loom_engine::MemoryStore;
@@ -20,7 +20,7 @@ use loom_server::command::{Leaf, Leaves};
 use loom_server::construct::Binding;
 use loom_server::domains::{self, dev};
 use loom_server::http::RECORDS_PATH;
-use loom_server::weave::{self, HostConfig, RunningLoom};
+use loom_server::weave::{self, HostConfig, Poll, RunningLoom};
 use serde_json::json;
 use tokio::net::TcpListener;
 
@@ -116,14 +116,31 @@ struct Weave {
 /// dev loom. Every address is bound before any loom starts, so each can be
 /// told the others'.
 async fn start(lease: Duration, work: String) -> Result<Weave, Failure> {
+    start_with(lease, work, Poll::Every(POLL), false).await
+}
+
+/// As [`start`], with each loom polling as `poll` says and, when `notified`
+/// is set, each notifying the looms that have it as an upstream: the dev
+/// loom the other two, and each of those the dev loom.
+async fn start_with(
+    lease: Duration,
+    work: String,
+    poll: Poll,
+    notified: bool,
+) -> Result<Weave, Failure> {
     let dev_listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let ci_listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let runner_listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let dev_url = format!("http://{}", dev_listener.local_addr()?);
     let ci_url = format!("http://{}", ci_listener.local_addr()?);
     let runner_url = format!("http://{}", runner_listener.local_addr()?);
-    let polling = || HostConfig {
-        poll: POLL,
+    let downstream = |of: &[&String]| -> Vec<String> {
+        let told = of.iter().map(|address| (*address).clone());
+        told.filter(|_| notified).collect()
+    };
+    let polling = |notify: Vec<String>| HostConfig {
+        poll,
+        notify,
         leaves: Leaves::none(),
     };
 
@@ -142,13 +159,20 @@ async fn start(lease: Duration, work: String) -> Result<Weave, Failure> {
         domains::dev_parts_with(lease)?,
         MemoryStore::new(),
         &to_dev,
-        polling(),
+        polling(downstream(&[&ci_url, &runner_url])),
     )?;
     let to_ci = [Binding::upstream(&dev_url, "candidate", "queued")];
-    let ci = domains::start_on("ci", ci_listener, None, &to_ci, polling())?;
+    let ci = domains::start_on(
+        "ci",
+        ci_listener,
+        None,
+        &to_ci,
+        polling(downstream(&[&dev_url])),
+    )?;
     let leaf = Leaf::command(work).done("reported").failed("failed");
     let with_work = HostConfig {
-        poll: POLL,
+        poll,
+        notify: downstream(&[&dev_url]),
         leaves: Leaves::none().bound("work", leaf),
     };
     let to_runner = [Binding::upstream(&dev_url, "lease", "queued")];
@@ -349,6 +373,50 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
         assert_eq!(items.len(), 1, "{items:?}");
         assert_eq!(items[0].record["state"], "done");
     }
+    Ok(())
+}
+
+/// **`LOOM-weave-cycle`** / **`LOOM-host`.** With each loom notifying its
+/// downstreams, the regular poll is not what moves the work: the looms here
+/// poll once an hour, and one work item still goes from posted to `done`
+/// across all three, the clone, the agent, the commit and the push
+/// included, in about the time the work command takes. Each record crosses
+/// when its upstream says it has something new. The bound is generous for
+/// a slow machine and far below any poll.
+#[tokio::test]
+async fn looms_weave_notified_looms_finish_the_work_long_before_any_poll() -> TestResult {
+    let scratch = Scratch::new("notified")?;
+    let (repository, base) = seeded_repository(&scratch.0)?;
+    let agent = "mkdir -p src && cat >src/answer.txt";
+    let hourly = Poll::Every(Duration::from_secs(3_600));
+    let work = work_command(&scratch.0, agent);
+    let looms = start_with(dev::LEASE, work, hourly, true).await?;
+    let client = reqwest::Client::new();
+    let item = work_item("wi-notified", &repository, &base);
+
+    let posted = Instant::now();
+    post(&client, looms.dev.base_url(), &item).await?;
+    let mut done = None;
+    for _ in 0..12_000 {
+        let items = poll(&client, looms.dev.base_url(), "work-item").await?;
+        done = in_state(&items, "done");
+        if done.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let took = posted.elapsed();
+
+    assert!(done.is_some(), "the work item was not done in {took:?}");
+    println!("posted to done, notified, polling hourly: {took:?}");
+    assert!(took < Duration::from_secs(30), "{took:?}");
+    // Each upstream was polled when it said so, and not on a timer: a
+    // handful of polls in all, where the ten-millisecond poll makes
+    // hundreds.
+    let polls = looms.dev.polls() + looms.ci.polls() + looms.runner.polls();
+    assert!((4..40).contains(&polls), "{polls} polls");
+    let admissions = poll(&client, looms.ci.base_url(), "admission").await?;
+    assert_eq!(admissions.len(), 1, "{admissions:?}");
     Ok(())
 }
 

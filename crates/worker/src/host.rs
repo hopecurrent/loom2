@@ -6,7 +6,7 @@
 //! transition and evaluates no guard: every one of those is the engine's
 //! `step`. A record is the JSON that arrived.
 //!
-//! The host calls `step` twice and no other:
+//! The host calls `step` on two occasions and no other:
 //!
 //! - **A record arrives.** [`Host::fetch`] given a `POST /records` calls
 //!   `step` with the envelope, at the time now, and answers with the step's
@@ -24,23 +24,39 @@
 //!
 //! **The alarm.** A Durable Object has one alarm. After every request and
 //! every alarm the host says when it next needs one: the wake time the step
-//! answered, or one poll interval from now when the loom has upstreams,
-//! whichever is sooner. A loom with no record due and no upstream needs
-//! none, and is idle until something arrives. Nothing but the store decides
-//! this, so a host that was stopped at any moment sets the right alarm on
-//! the next request (decision 0012: a poke may be lost).
+//! answered, or one poll interval from now when the loom has upstreams and
+//! polls them on a timer, whichever is sooner; or now, when an upstream has
+//! notified. A loom with no record due, and no upstream or a poll that is off,
+//! needs none, and is idle until something arrives. Nothing but the store
+//! decides the wake time, so a host that was stopped at any moment sets the
+//! right alarm on the next request.
+//!
+//! **A notification.** A `POST /notify` from one of the loom's upstreams marks that
+//! upstream and asks for the alarm now ([`Host::fetch`]); the alarm polls
+//! it. From any other address it does nothing, and the answer is the same.
+//! Which upstreams have notified is kept in memory: a host that is dropped
+//! before its alarm fires has lost those notifications (decision 0012: a notification may
+//! be lost), and the regular poll is what brings the records then. With
+//! [`Poll::Off`] there is no regular poll: the alarm polls only the
+//! upstreams that notified, and an idle loom has no alarm.
+//!
+//! When a step produced something a downstream could poll, the host says
+//! which downstreams to notify ([`Host::notifications`]), once for the step however
+//! many records it produced, and the Worker sends them
+//! ([`crate::upstream::notify`]).
 //!
 //! **Effects.** A step returns each effect a way out names as an envelope
 //! produced. This host has no leaf to carry one out, so an effect envelope
 //! is kept in the store, where an answer to it would find its record, and
 //! is not served. See [`Host::carry_out`] for where a leaf will go.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
-use loom_engine::define::{Definition, read_duration};
-use loom_engine::serve::{self, Reply};
+use loom_engine::define::Definition;
+use loom_engine::serve::{self, NOTIFIED, Poll, Reply};
 use loom_engine::{Arrival, Engine, Store};
 use serde::Deserialize;
 use serde_json::Value;
@@ -48,7 +64,7 @@ use serde_json::Value;
 use crate::http::{Request, Response, Route, route};
 use crate::sql::Sql;
 use crate::store::SqlStore;
-use crate::upstream::{Polled, Polling};
+use crate::upstream::{Notifications, Polled, Polling};
 
 /// How long between two polls of each upstream unless the host is told
 /// otherwise, in milliseconds: the native host's.
@@ -82,8 +98,12 @@ pub struct Config {
     /// **`LOOM-entry`.** The entry state of each record type that may be
     /// posted, and of each type each upstream is asked for.
     pub bindings: Vec<Binding>,
-    /// How long between two polls of each upstream, in milliseconds.
-    pub poll_ms: u64,
+    /// How long between two polls of each upstream, or that none is polled
+    /// on a timer.
+    pub poll: Poll,
+    /// The address of each downstream to notify when the loom has something
+    /// new.
+    pub notify: Vec<String>,
 }
 
 /// Where a loom's records come from, as a Worker's `SOURCES` variable
@@ -135,12 +155,25 @@ impl Config {
     ///
     /// Empty, it binds nothing: every record is refused and no upstream is
     /// polled. `poll` is a length of time as a definition writes one
-    /// (`10s`, `1m`); empty is [`DEFAULT_POLL_MS`].
+    /// (`10s`, `1m`), or `off`; empty is [`DEFAULT_POLL_MS`]. `notify` is
+    /// the address of each downstream to notify, as a JSON array:
+    ///
+    /// ```json
+    /// ["https://ci.example", "https://runner.example"]
+    /// ```
+    ///
+    /// Empty, none is notified.
     ///
     /// # Errors
     ///
     /// Which variable is wrong, and how.
-    pub fn read(loom: &str, endpoint: &str, sources: &str, poll: &str) -> Result<Self, String> {
+    pub fn read(
+        loom: &str,
+        endpoint: &str,
+        sources: &str,
+        poll: &str,
+        notify: &str,
+    ) -> Result<Self, String> {
         let definition = BUNDLED
             .iter()
             .find(|(name, _)| *name == loom)
@@ -149,11 +182,15 @@ impl Config {
                 let names: Vec<&str> = BUNDLED.iter().map(|(name, _)| *name).collect();
                 format!("LOOM: no definition is called {loom:?}: there are {names:?}")
             })?;
-        let poll_ms = if poll.trim().is_empty() {
-            DEFAULT_POLL_MS
+        let poll = if poll.trim().is_empty() {
+            Poll::Every(Duration::from_millis(DEFAULT_POLL_MS))
         } else {
-            let poll = read_duration(poll.trim()).map_err(|error| format!("POLL: {error}"))?;
-            u64::try_from(poll.as_millis()).unwrap_or(u64::MAX)
+            Poll::read(poll.trim()).map_err(|error| format!("POLL: {error}"))?
+        };
+        let notify: Vec<String> = if notify.trim().is_empty() {
+            Vec::new()
+        } else {
+            serde_json::from_str(notify).map_err(|error| format!("NOTIFY: {error}"))?
         };
         let sources = if sources.trim().is_empty() {
             Sources::default()
@@ -164,7 +201,11 @@ impl Config {
             definition,
             endpoint: endpoint.trim().trim_end_matches('/').to_string(),
             bindings: sources.bindings(),
-            poll_ms,
+            poll,
+            notify: notify
+                .iter()
+                .map(|address| address.trim().trim_end_matches('/').to_string())
+                .collect(),
         })
     }
 }
@@ -181,8 +222,17 @@ pub enum Alarm {
 /// A loom, hosted: its engine over a store in SQLite.
 pub struct Host<Q: Sql> {
     engine: Engine<Value, SqlStore<Q, Value>>,
-    /// How long between two polls of each upstream, in milliseconds.
-    poll_ms: u64,
+    /// How long between two polls of each upstream, or that none is polled
+    /// on a timer.
+    poll: Poll,
+    /// The address of each downstream to notify.
+    downstreams: Vec<String>,
+    /// Each upstream that has notified and has not been polled since. Kept in
+    /// memory: a host that starts again has lost them.
+    notified: BTreeSet<String>,
+    /// Whether a step has produced something a downstream could poll since
+    /// the notifications were last asked for.
+    news: bool,
     /// The manifest of each upstream that has answered with one, by its
     /// endpoint. Kept in memory: a host that starts again asks again.
     manifests: HashMap<String, LoomManifest>,
@@ -224,7 +274,10 @@ impl<Q: Sql> Host<Q> {
         let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
         Ok(Self {
             engine: Engine::new(loom, store),
-            poll_ms: config.poll_ms,
+            poll: config.poll,
+            downstreams: config.notify.clone(),
+            notified: BTreeSet::new(),
+            news: false,
             manifests: HashMap::new(),
             armed: None,
         })
@@ -244,7 +297,8 @@ impl<Q: Sql> Host<Q> {
     ///
     /// The second answer is the time to set the object's alarm to, when it
     /// needs setting: the host needs one sooner than the one it last set.
-    /// Otherwise the alarm is left as it is.
+    /// Otherwise the alarm is left as it is. A notification from an upstream needs
+    /// the alarm now.
     pub fn fetch(&mut self, request: &Request, now: u64) -> (Response, Option<u64>) {
         let response = match route(request) {
             Err(response) => response,
@@ -255,9 +309,15 @@ impl<Q: Sql> Host<Q> {
             Ok(Route::Submit(envelope)) => {
                 let (reply, stepped) = serve::submit(&mut self.engine, envelope, now);
                 if let Some(stepped) = stepped {
-                    Self::carry_out(&stepped.produced);
+                    self.produced(&stepped.produced);
                 }
                 reply.into()
+            }
+            Ok(Route::Notify(body)) => {
+                if let Some(upstream) = serve::notified(&self.engine, &body) {
+                    self.notified.insert(upstream);
+                }
+                Response::empty(NOTIFIED, None)
             }
         };
 
@@ -274,13 +334,18 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// The upstreams to poll when the alarm fires, each with the record
-    /// types bound for it and how far it has been polled. A cursor that
-    /// cannot be read is 0: what arrives a second time changes nothing
-    /// (`LOOM-arrival`).
-    pub fn polls(&self) -> Vec<Polling> {
+    /// types bound for it and how far it has been polled: every upstream
+    /// when the loom polls on a timer, and with [`Poll::Off`] the ones that
+    /// have notified. Asking takes the notifications: one that arrives after this is
+    /// for the next alarm. A cursor that cannot be read is 0: what arrives
+    /// a second time changes nothing (`LOOM-arrival`).
+    pub fn polls(&mut self) -> Vec<Polling> {
+        let notified = std::mem::take(&mut self.notified);
+        let every = matches!(self.poll, Poll::Every(_));
         let loom = self.engine.loom();
         loom.upstreams()
             .iter()
+            .filter(|endpoint| every || notified.contains(*endpoint))
             .map(|endpoint| {
                 let source = Source::Upstream(endpoint.clone());
                 Polling {
@@ -297,8 +362,9 @@ impl<Q: Sql> Host<Q> {
     /// each upstream handed over, and answer what the alarm is set to next.
     ///
     /// When the step kept what arrived, each upstream's cursor moves to
-    /// where its poll ended. When the store failed, no cursor moves, and
-    /// the alarm is set a second on, to try again.
+    /// where its poll ended. When the store failed, no cursor moves, the
+    /// alarm is set a second on, and that alarm polls the same upstreams
+    /// again.
     pub fn alarm(&mut self, polled: Vec<Polled>, now: u64) -> Alarm {
         let mut arrivals: Vec<Arrival> = Vec::new();
         let mut cursors = Vec::with_capacity(polled.len());
@@ -310,13 +376,22 @@ impl<Q: Sql> Host<Q> {
             cursors.push((upstream.endpoint, upstream.cursor));
         }
 
-        let wanted = match self.engine.step(&arrivals, now) {
+        let kept = match self.engine.step(&arrivals, now) {
             Ok(stepped) => {
-                Self::carry_out(&stepped.produced);
+                self.produced(&stepped.produced);
                 self.moved(&cursors)
-                    .map_or_else(|| Some(now.saturating_add(RETRY_MS)), |()| self.wanted(now))
             }
-            Err(_) => Some(now.saturating_add(RETRY_MS)),
+            Err(_) => None,
+        };
+        let wanted = if kept.is_some() {
+            self.wanted(now)
+        } else {
+            // With a regular poll the alarm asks every upstream anyway.
+            if self.poll == Poll::Off {
+                let again = cursors.into_iter().map(|(endpoint, _)| endpoint);
+                self.notified.extend(again);
+            }
+            Some(now.saturating_add(RETRY_MS))
         };
         self.armed = wanted;
         wanted.map_or(Alarm::None, Alarm::At)
@@ -334,17 +409,47 @@ impl<Q: Sql> Host<Q> {
         Some(())
     }
 
-    /// When the host next needs its alarm, as the store stands: the
-    /// earliest wake time among the records, or one poll interval from
-    /// `now` when there are upstreams, whichever is sooner. A store that
-    /// cannot be read is asked again in a second.
+    /// The downstreams to notify now, and the address the notifications are from:
+    /// every downstream the host was told, when a step has produced
+    /// something a downstream could poll since this was last asked. One
+    /// answer for however many records and steps that was.
+    pub fn notifications(&mut self) -> Option<Notifications> {
+        let news = std::mem::take(&mut self.news);
+        (news && !self.downstreams.is_empty()).then(|| Notifications {
+            from: self.manifest().endpoint.clone(),
+            to: self.downstreams.clone(),
+        })
+    }
+
+    /// What a step produced: note whether a downstream could poll any of
+    /// it, and carry out what is an effect.
+    fn produced(&mut self, produced: &[Envelope]) {
+        if serve::news(&self.engine, produced) {
+            self.news = true;
+        }
+        Self::carry_out(produced);
+    }
+
+    /// When the host next needs its alarm, as the store stands: now, when
+    /// an upstream has notified and has not been polled; else the earliest
+    /// wake time among the records, or one poll interval from `now` when
+    /// there are upstreams and they are polled on a timer, whichever is
+    /// sooner. A store that cannot be read is asked again in a second.
     fn wanted(&self, now: u64) -> Option<u64> {
+        if !self.notified.is_empty() {
+            return Some(now);
+        }
         let wake = match self.engine.store().next_wake() {
             Ok(wake) => wake,
             Err(_) => Some(now.saturating_add(RETRY_MS)),
         };
-        let poll = (!self.engine.loom().upstreams().is_empty())
-            .then(|| now.saturating_add(self.poll_ms.max(1)));
+        let poll = match self.poll {
+            Poll::Every(period) if !self.engine.loom().upstreams().is_empty() => {
+                let period = u64::try_from(period.as_millis()).unwrap_or(u64::MAX);
+                Some(now.saturating_add(period.max(1)))
+            }
+            Poll::Every(_) | Poll::Off => None,
+        };
         match (wake, poll) {
             (Some(wake), Some(poll)) => Some(wake.min(poll)),
             (wake, poll) => wake.or(poll),

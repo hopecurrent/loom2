@@ -1,7 +1,7 @@
 //! A request read, and a response to send, with no Worker type in either.
 //!
 //! [`route`] reads what a request asks of a loom: its manifest, a record
-//! posted, or a poll. What the loom answers is the engine's to decide
+//! posted, a poll, or a notification. What the loom answers is the engine's to decide
 //! ([`loom_engine::serve`]); what is decided here is only what the native
 //! host leaves to its HTTP library, so that the same request gets the same
 //! status from both: a path the loom does not serve is 404, a method a path
@@ -13,7 +13,7 @@
 
 use loom_core::Envelope;
 use loom_engine::Reply;
-use loom_engine::serve::{MANIFEST_PATH, RECORDS_PATH};
+use loom_engine::serve::{MANIFEST_PATH, NOTIFY_PATH, RECORDS_PATH};
 
 /// A request, as much of it as a loom reads.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -84,7 +84,7 @@ impl Response {
     }
 
     /// A status and nothing else.
-    fn empty(status: u16, allow: Option<&'static str>) -> Self {
+    pub(crate) fn empty(status: u16, allow: Option<&'static str>) -> Self {
         Self {
             status,
             content_type: None,
@@ -119,6 +119,8 @@ pub enum Route {
         /// The time the records asked for were produced after.
         since: u64,
     },
+    /// `POST /notify`, with the body sent, whatever it is.
+    Notify(Vec<u8>),
 }
 
 /// What `request` asks.
@@ -142,6 +144,13 @@ pub fn route(request: &Request) -> Result<Route, Response> {
     if path == RECORDS_PATH {
         return if method == "POST" {
             posted(request).map(Route::Submit)
+        } else {
+            Err(Response::empty(405, Some("POST")))
+        };
+    }
+    if path == NOTIFY_PATH {
+        return if method == "POST" {
+            Ok(Route::Notify(request.body.clone()))
         } else {
             Err(Response::empty(405, Some("POST")))
         };

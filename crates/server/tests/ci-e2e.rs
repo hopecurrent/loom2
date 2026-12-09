@@ -21,7 +21,7 @@ use loom_server::domains::ci::Candidate;
 use loom_server::domains::dev::WorkItem;
 use loom_server::domains::start_at;
 use loom_server::http::RECORDS_PATH;
-use loom_server::weave::{HostConfig, RunningLoom};
+use loom_server::weave::{HostConfig, Poll, RunningLoom};
 use serde::Serialize;
 use serde_json::json;
 
@@ -34,7 +34,8 @@ const REJECTION: &str = "rejection";
 
 /// A poll of each upstream every few milliseconds.
 const FAST: HostConfig = HostConfig {
-    poll: Duration::from_millis(5),
+    poll: Poll::Every(Duration::from_millis(5)),
+    notify: Vec::new(),
     leaves: Leaves::none(),
 };
 
