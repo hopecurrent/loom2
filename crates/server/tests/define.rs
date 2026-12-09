@@ -12,14 +12,14 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::{Envelope, Expr, Input, Op, Stateful, Times, Transition, WayOut, walk, way_out};
-use loom_server::{
+use loom_engine::{
     construct::{ConstructionError, Loom, LoomParts, Produced, Source, Timeout},
     define::{Definition, arrived, days, minutes},
-    domains::{
-        ci::{self, Candidate},
-        dev::{self, LEASE, finish_expr, passing_result},
-    },
     failure::FailureKind,
+};
+use loom_server::domains::{
+    ci::{self, Candidate},
+    dev::{self, LEASE, finish_expr, passing_result},
 };
 use serde::Serialize;
 use serde_json::{Value, json};

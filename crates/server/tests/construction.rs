@@ -8,14 +8,14 @@ use std::error::Error;
 
 use loom_core::{LoomManifest, Transition};
 use loom_engine::Payloads;
-use loom_server::{
+use loom_engine::{
     construct::{Binding, ConstructionError, Loom, LoomParts, Source, register_upstreams},
     define::Definition,
-    domains::{
-        ci::{self, Candidate},
-        dev::{self, WorkItem},
-    },
     failure::FailureKind,
+};
+use loom_server::domains::{
+    ci::{self, Candidate},
+    dev::{self, WorkItem},
 };
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;

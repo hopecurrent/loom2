@@ -13,8 +13,8 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::{Envelope, Stateful};
+use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::{Engine, MemoryStore, Stepped};
-use loom_server::construct::{Loom, LoomParts};
 use loom_server::domains::ci::{self, Candidate};
 use loom_server::domains::dev::{self, WorkItem};
 use loom_server::effects::Lease;

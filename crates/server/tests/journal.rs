@@ -15,9 +15,9 @@ use std::{
 };
 
 use loom_core::Envelope;
+use loom_engine::construct::{Binding, Loom};
 use loom_engine::{Arrival, Engine, Outcome, Store};
 use loom_server::{
-    construct::{Binding, Loom},
     domains,
     http::{HELD_PATH, RECORDS_PATH},
     journal::Journal,

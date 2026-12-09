@@ -15,10 +15,10 @@
 use std::error::Error;
 
 use loom_core::Envelope;
+use loom_engine::construct::{Binding, Loom, LoomParts, Source};
+use loom_engine::failure::FailureKind;
 use loom_engine::{Arrival, Engine, Held, MemoryStore, Outcome, Store, place, step_record};
-use loom_server::construct::{Binding, Loom, LoomParts, Source};
 use loom_server::domains::dev::{self, WorkItem};
-use loom_server::failure::FailureKind;
 use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn Error>>;

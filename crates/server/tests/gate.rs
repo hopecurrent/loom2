@@ -7,8 +7,8 @@
 use std::error::Error;
 
 use loom_core::Envelope;
+use loom_engine::construct::Binding;
 use loom_server::{
-    construct::Binding,
     domains::{self, dev::WorkItem},
     http::{HELD_PATH, RECORDS_PATH},
     weave::HostConfig,
