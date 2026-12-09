@@ -296,6 +296,8 @@ pub fn result_of(
     if results.is_empty() && status == 0 {
         return Ok(None);
     }
+    // A status below 0 or past the list names no result: that is the
+    // effect's failure, below, and not a default.
     let result = usize::try_from(status)
         .ok()
         .and_then(|position| results.get(position));
@@ -496,6 +498,7 @@ impl Reply {
     pub fn manifest(manifest: &LoomManifest) -> Self {
         Self {
             status: 200,
+            // A manifest is strings and lists of them, which are always written.
             body: serde_json::to_value(manifest).unwrap_or_default(),
         }
     }
@@ -526,6 +529,7 @@ impl Reply {
         match result {
             Ok(envelopes) => Self {
                 status: 200,
+                // Envelopes are strings, numbers and JSON values, which are always written.
                 body: serde_json::to_value(envelopes).unwrap_or_default(),
             },
             Err(error) => Self {
