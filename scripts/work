@@ -21,13 +21,17 @@
 #           red_tests      commands that fail now and must pass after
 #           allowed_paths  not read here: the dev loom's gate checks them
 #
-# stdout  One JSON object, and nothing else: the whole result of the work.
-#           {"id", "repository", "red_tests", "allowed_paths",
-#            "branch", "head", "tested_on", "changed_files", "green_tests"}
-#         The first four are the lease's, said again: the result is a record
-#         of its own, and nothing is copied onto it from the lease.
+# stdout  One JSON object, and nothing else: the whole result of the work,
+#         named as the answer the runner's run declares, `worked`.
+#           {"answer": "worked", "id", "repository", "red_tests",
+#            "allowed_paths", "branch", "head", "tested_on",
+#            "changed_files", "green_tests"}
+#         The id, repository, red_tests and allowed_paths are the lease's,
+#         said again: the result is a record of its own, and nothing is
+#         copied onto it from the lease.
 #         Or, when the work could not be done:
 #           {"failure_reason"}
+#         with exit status 1: the host then answers `work-failed`.
 #         Everything else this script, git, your agent and the tests print
 #         goes to stderr.
 #
@@ -203,7 +207,7 @@ jq -cn \
     --argjson lease "$lease" \
     --arg branch "$branch" --arg head "$head" --arg tested_on "$tested_on" \
     --argjson changed "$changed" --argjson green "$green" \
-    '{id: $lease.id, repository: $lease.repository,
+    '{answer: "worked", id: $lease.id, repository: $lease.repository,
       red_tests: ($lease.red_tests // []),
       allowed_paths: ($lease.allowed_paths // []),
       branch: $branch, head: $head, tested_on: $tested_on,

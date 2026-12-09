@@ -33,7 +33,7 @@ const WHOLE: &str = r#"{
     "work": {
       "command": "scripts/work",
       "limit": "10m",
-      "answers": { "work-done": "reported", "work-failed": "failed" }
+      "answers": { "worked": "reported", "work-failed": "failed" }
     },
     "tell": { "command": "mail -s done" }
   }
@@ -65,13 +65,13 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     assert_eq!(host.notify, ["http://127.0.0.1:3000/"]);
     let work = Leaf::command("scripts/work")
         .limited(Duration::from_secs(600))
-        .answer("work-done", "reported")
+        .answer("worked", "reported")
         .answer("work-failed", "failed");
     assert_eq!(
         host.leaves.bindings(),
         [
-            Binding::leaf("work", "work-done", "reported"),
             Binding::leaf("work", "work-failed", "failed"),
+            Binding::leaf("work", "worked", "reported"),
         ]
     );
     assert_eq!(host.leaves.of("work"), Some(&work));
@@ -158,7 +158,7 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
             "unknown field `failed`, expected one of `command`, `limit`, `answers`",
         ),
         (
-            r#"{ "leaves": { "work": { "command": "cat", "answers": ["work-done"] } } }"#,
+            r#"{ "leaves": { "work": { "command": "cat", "answers": ["worked"] } } }"#,
             "invalid type",
         ),
         (
@@ -253,10 +253,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
             (
                 "work".to_string(),
                 WrittenLeaf {
-                    answers: Some(bound(&[
-                        ("work-done", "reported"),
-                        ("work-failed", "failed")
-                    ])),
+                    answers: Some(bound(&[("worked", "reported"), ("work-failed", "failed")])),
                     ..said("cat", Some(Duration::from_secs(600)))
                 }
             ),
@@ -349,7 +346,7 @@ async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
     let (dev, ci, runner) = (local(3000), local(3001), local(3002));
     let work = Leaf::command("scripts/work")
         .limited(Duration::from_secs(600))
-        .answer("work-done", "reported")
+        .answer("worked", "reported")
         .answer("work-failed", "failed");
     let notified = [
         vec![ci.clone(), runner.clone()],

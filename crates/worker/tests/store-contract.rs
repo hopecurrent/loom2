@@ -167,7 +167,7 @@ fn names_follow_what_was_produced_and_what_a_reply_names<S: Served<Value>>(
 /// is, an arrival that depends on what it produced names it.
 fn produced_before_its_record_is_saved<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
     store.append(vec![envelope("new::lease", "lease", 10, &["new"])])?;
-    let answer = envelope("new::done", "work-done", 20, &["new::lease"]);
+    let answer = envelope("new::done", "worked", 20, &["new::lease"]);
 
     assert!(store.named(&answer)?.is_none());
 

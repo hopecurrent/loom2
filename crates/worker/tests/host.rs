@@ -638,7 +638,7 @@ async fn looms_host_alarm_polls_upstreams_and_steps_with_what_arrived() -> TestR
     // answer names the effect envelope, and so the lease that produced it.
     let work = host.store().produced_of("work", 0)?;
     assert_eq!(work.len(), 2);
-    let answer = envelope("an-answer", "work-done", 7_000, &[&work[0].id]);
+    let answer = envelope("an-answer", "worked", 7_000, &[&work[0].id]);
     assert_eq!(
         host.store()
             .named(&answer)?

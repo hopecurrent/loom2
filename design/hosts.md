@@ -25,7 +25,7 @@ The binary, on a machine or inside a container:
 2. Starts it and writes the effect's record to its standard input.
 3. Goes on serving; it does not wait.
 4. When the command ends, reads its standard output.
-5. Makes that the `<effect>-done` or `<effect>-failed` record and calls `step`
+5. Makes that the answer's record, or `<effect>-failed`, and calls `step`
    with it.
 6. If the time limit passes first, kills the command and everything it
    started, and calls `step` with `<effect>-failed`.
@@ -44,8 +44,8 @@ A Worker:
 6. When the command ends, the entry sends its output and how it ended to the
    container object, at an address that exists only inside the container.
 7. The container object hands that to the loom's object and destroys the
-   container. The loom's object makes it the same `<effect>-done` or
-   `<effect>-failed` record and calls `step` with it. An ending is taken once.
+   container. The loom's object makes it the same answer's record, or
+   `<effect>-failed`, and calls `step` with it. An ending is taken once.
 8. If the alarm fires first, the container object destroys the container and
    hands over "out of time" the same way, and `step` is called with
    `<effect>-failed`.

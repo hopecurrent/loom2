@@ -50,7 +50,7 @@ fn work() -> Value {
         "work": {
             "command": "scripts/work",
             "limit": "10m",
-            "answers": { "work-done": "reported", "work-failed": "failed" }
+            "answers": { "worked": "reported", "work-failed": "failed" }
         }
     })
 }
@@ -193,7 +193,7 @@ async fn looms_effects_effect_with_a_leaf_is_a_command_to_start() -> TestResult 
 }
 
 /// **`LOOM-effects`** / **`LOOM-entry`.** What a command that ended with
-/// status 0 printed is the `work-done` arrival, built as the native leaf
+/// status 0 printed is the `worked` arrival, built as the native leaf
 /// builds its own: held under `<effect envelope id>::result`, from the
 /// host, about the effect envelope, carrying the record printed. The
 /// leaf's `answers` place it in `reported`, where it passes the runner's gate
@@ -219,7 +219,7 @@ fn looms_effects_what_the_command_printed_arrives_as_the_leafs_done_answer() -> 
 
     assert_eq!(response.status, 204, "{}", response.body);
     assert_eq!(states(&mut host, "lease")?, ["answered"]);
-    let done = served(&mut host, "work-done")?;
+    let done = served(&mut host, "worked")?;
     assert_eq!(done.len(), 1);
     assert_eq!(done[0]["id"], format!("{}::result", start.effect.id));
     assert_eq!(done[0]["producedBy"], "host");
@@ -242,7 +242,7 @@ fn looms_effects_what_the_command_printed_arrives_as_the_leafs_done_answer() -> 
 /// stderr is the reason: that is the `work-failed` arrival, placed where
 /// the leaf's `answers` say. So has one that printed something other than
 /// one JSON object. One that printed a record whose red tests are not all
-/// green is still `work-done`: the runner's own gate, not the host, says it
+/// green is still `worked`: the runner's own gate, not the host, says it
 /// is `unfinished`. None produces a `work-result`.
 #[test]
 fn looms_effects_command_that_fails_arrives_as_the_leafs_failed_answer() -> TestResult {
@@ -271,7 +271,7 @@ fn looms_effects_command_that_fails_arrives_as_the_leafs_failed_answer() -> Test
         "{reason}"
     );
     assert!(reason.ends_with("the agent changed nothing"), "{reason}");
-    assert_eq!(states(&mut host, "work-done")?, ["unfinished"]);
+    assert_eq!(states(&mut host, "worked")?, ["unfinished"]);
     assert_eq!(states(&mut host, "lease")?, ["answered", "answered"]);
     assert!(served(&mut host, "work-result")?.is_empty());
 
@@ -357,7 +357,7 @@ fn looms_arrival_how_the_command_ended_is_taken_once() -> TestResult {
     assert_eq!(host.answered(&first, 3_000).0.status, 204);
     let before = (
         served(&mut host, "work-failed")?,
-        served(&mut host, "work-done")?,
+        served(&mut host, "worked")?,
         served(&mut host, "work-result")?,
     );
     assert_eq!(before.2.len(), 1);
@@ -372,7 +372,7 @@ fn looms_arrival_how_the_command_ended_is_taken_once() -> TestResult {
 
     let after = (
         served(&mut host, "work-failed")?,
-        served(&mut host, "work-done")?,
+        served(&mut host, "worked")?,
         served(&mut host, "work-result")?,
     );
     assert_eq!(after, before);
@@ -475,7 +475,7 @@ fn looms_entry_unbound_answer_is_the_input_on_a_worker_and_is_not_held() -> Test
     );
     assert_eq!(host.answered(&body, 4_000).0.status, 204);
 
-    assert!(served(&mut host, "work-done")?.is_empty());
+    assert!(served(&mut host, "worked")?.is_empty());
     assert!(served(&mut host, "work-failed")?.is_empty());
     assert_eq!(states(&mut host, "lease")?, ["answered", "answered"]);
     assert!(served(&mut host, "work-result")?.is_empty());
@@ -484,7 +484,7 @@ fn looms_entry_unbound_answer_is_the_input_on_a_worker_and_is_not_held() -> Test
 
 /// **`LOOM-effects`.** On a Worker, a command that names its answer gives
 /// that answer, and one that names the failure has failed by the host's
-/// word: the runner's `work-done`, named, is `reported` and finishes; a
+/// word: the runner's `worked`, named, is `reported` and finishes; a
 /// forged `work-failed` is the host's, with the reason, and the record the
 /// command printed is not kept.
 #[test]
@@ -494,7 +494,7 @@ fn looms_effects_named_answer_arrives_on_a_worker() -> TestResult {
     let forged = leased(&mut host, &lease("w2"), 2_000)?;
 
     let mut naming = report("w1", &["a"]);
-    naming["answer"] = json!("work-done");
+    naming["answer"] = json!("worked");
     assert_eq!(
         host.answered(&says(&named, &printed(&naming)), 3_000)
             .0
@@ -510,7 +510,7 @@ fn looms_effects_named_answer_arrives_on_a_worker() -> TestResult {
         204
     );
 
-    let done = served(&mut host, "work-done")?;
+    let done = served(&mut host, "worked")?;
     assert_eq!(done.len(), 1);
     assert_eq!(done[0]["record"]["state"], "finished");
     assert_eq!(done[0]["record"].get("answer"), None);
@@ -541,7 +541,7 @@ fn looms_effects_named_answer_arrives_on_a_worker() -> TestResult {
         .and_then(|envelope| envelope["record"]["failure_reason"].as_str())
         .unwrap_or_default();
     assert!(reason.contains("\"work-declined\""), "{reason}");
-    assert!(reason.contains(r#"["work-done"]"#), "{reason}");
+    assert!(reason.contains(r#"["worked"]"#), "{reason}");
     assert_eq!(
         states(&mut host, "lease")?,
         ["answered", "answered", "answered"]
@@ -618,8 +618,8 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
     assert_eq!(
         config.leaves.bindings(),
         [
-            Binding::leaf("work", "work-done", "reported"),
             Binding::leaf("work", "work-failed", "failed"),
+            Binding::leaf("work", "worked", "reported"),
         ]
     );
 
@@ -678,7 +678,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
         assert!(native.unwrap_or_default().contains(&says_this));
     }
 
-    let nowhere = json!({ "work": { "command": "c", "answers": { "work-done": "working" } } });
+    let nowhere = json!({ "work": { "command": "c", "answers": { "worked": "working" } } });
     let error = runner_over(&Sqlite::new()?, &nowhere)
         .err()
         .unwrap_or_default();
@@ -710,7 +710,7 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
         json!({ "id": "w1" }),
     );
     let ours: leaf::Leaf = serde_json::from_value(json!({ "command": "unused" }))?;
-    let declared = ["work-done".to_string(), "work-declined".to_string()];
+    let declared = ["worked".to_string(), "work-declined".to_string()];
     let none: [String; 0] = [];
     let endings: [Ending<'_>; 19] = [
         (
@@ -720,14 +720,8 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
             &declared,
             Some("work-declined"),
         ),
-        (r#"{"why": "done"}"#, "", 0, &declared, Some("work-done")),
-        (
-            r#"{"answer": "work-done"}"#,
-            "",
-            0,
-            &declared,
-            Some("work-done"),
-        ),
+        (r#"{"why": "done"}"#, "", 0, &declared, Some("worked")),
+        (r#"{"answer": "worked"}"#, "", 0, &declared, Some("worked")),
         (
             r#"{"answer": "work-shrugged"}"#,
             "",
@@ -750,7 +744,7 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
             Some("work-failed"),
         ),
         (
-            r#"{"answer": ["work-done"]}"#,
+            r#"{"answer": ["worked"]}"#,
             "",
             0,
             &declared,
@@ -766,20 +760,14 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
             Some("work-failed"),
         ),
         (r#"{"why": "late"}"#, "", 1, &declared, Some("work-failed")),
-        ("", "", 0, &declared, Some("work-done")),
+        ("", "", 0, &declared, Some("worked")),
         ("", "red", 1, &declared, Some("work-declined")),
         ("  ", "", 1, &declared, Some("work-declined")),
         ("", "", 2, &declared, Some("work-failed")),
         ("", "", 0, &none, None),
         (r#"{"why": "told"}"#, "", 0, &none, None),
         ("", "", 1, &none, Some("work-failed")),
-        (
-            r#"{"answer": "work-done"}"#,
-            "",
-            0,
-            &none,
-            Some("work-failed"),
-        ),
+        (r#"{"answer": "worked"}"#, "", 0, &none, Some("work-failed")),
     ];
 
     for (stdout, stderr, status, answers, expected) in endings {
@@ -811,7 +799,7 @@ async fn looms_host_both_hosts_read_a_command_alike() -> TestResult {
 fn looms_effects_answer_that_is_not_one_says_why() -> TestResult {
     let effect = envelope("w1::work", "work", 1_000, &["w1"]);
     let ours: leaf::Leaf = serde_json::from_value(json!({ "command": "unused" }))?;
-    let declared = ["work-done".to_string(), "work-declined".to_string()];
+    let declared = ["worked".to_string(), "work-declined".to_string()];
     let reason = |stdout: &str, status: i32| {
         let ended = Ended::Ran {
             status,
@@ -826,10 +814,7 @@ fn looms_effects_answer_that_is_not_one_says_why() -> TestResult {
 
     let named = reason(r#"{"answer": "work-shrugged"}"#, 0);
     assert!(named.contains("\"work-shrugged\""), "{named}");
-    assert!(
-        named.contains(r#"["work-done", "work-declined"]"#),
-        "{named}"
-    );
+    assert!(named.contains(r#"["worked", "work-declined"]"#), "{named}");
     let status = reason("", 7);
     assert!(status.contains("status 7"), "{status}");
     assert!(status.contains("2 of them"), "{status}");
