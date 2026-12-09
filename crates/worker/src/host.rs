@@ -62,7 +62,7 @@ use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
 use loom_engine::define::Definition;
 use loom_engine::host::{DEFAULT_POLL, HostDocument, RETRY_MS};
 use loom_engine::serve::{self, NOTIFIED, Poll, Reply};
-use loom_engine::{Arrival, Engine, Outcome, Store};
+use loom_engine::{Arrival, Engine, Outcome, StepError, Store};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -379,7 +379,12 @@ impl<Q: Sql> Host<Q> {
                 Reply::polled(serve::polled(&self.engine, &record_type, since)).into()
             }
             Ok(Route::Held(record_type)) => {
-                Reply::polled(serve::held(&self.engine, &record_type)).into()
+                // In the store's own words, as a poll is.
+                let held = serve::held(&self.engine, &record_type).map_err(|error| match error {
+                    StepError::Store(error) => error.to_string(),
+                    StepError::Unwritable(unwritable) => unwritable.to_string(),
+                });
+                Reply::polled(held).into()
             }
             Ok(Route::Submit(envelope)) => {
                 let (reply, stepped) = serve::submit(&mut self.engine, envelope, now);

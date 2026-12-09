@@ -12,7 +12,11 @@ use loom_core::{Envelope, Input, Stateful, Transition};
 use loom_engine::construct::{Binding, Loom, LoomParts, Source, Timeout};
 use loom_engine::define::{Definition, arrived};
 use loom_engine::failure::FailureKind;
-use loom_engine::{Arrival, Defined, Held, Payloads, Unwritable, place, step_record};
+use loom_engine::serve;
+use loom_engine::{
+    Arrival, Defined, Engine, Held, MemoryStore, Payloads, StepError, Store, Unwritable, place,
+    step_record,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -538,6 +542,42 @@ fn looms_effects_record_that_cannot_be_written_is_an_error_not_a_null_record() -
 
     assert_eq!(error.record, "p1");
     assert_eq!(error.kind(), FailureKind::Local);
+    assert_eq!(
+        error.to_string(),
+        "record \"p1\" cannot be written as JSON: unwritable"
+    );
+    Ok(())
+}
+
+/// **`LOOM-http-held`.** A held record that cannot be written as JSON is
+/// not served as `null`: `serve::held` is an error naming it.
+#[test]
+fn looms_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
+    let mut parts: LoomParts<Unprintable> =
+        post().parts().map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://post.test".to_string();
+    parts.effects = vec!["weigh".to_string(), "label".to_string()];
+    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let mut held = Held::starting(
+        "p1",
+        Unprintable {
+            state: "shelved".to_string(),
+        },
+        100,
+    );
+    held.envelope.envelope_type = "parcel".to_string();
+    held.envelope.produced_at = 10;
+    let mut store = MemoryStore::new();
+    let Ok(()) = store.save(held, None);
+    let engine = Engine::new(loom, store);
+
+    let Err(error) = serve::held(&engine, "parcel") else {
+        return Err("a record that cannot be written was served".into());
+    };
+    let StepError::Unwritable(unwritable) = &error else {
+        return Err(format!("not an unwritable record: {error}").into());
+    };
+    assert_eq!(unwritable.record, "p1");
     assert_eq!(
         error.to_string(),
         "record \"p1\" cannot be written as JSON: unwritable"

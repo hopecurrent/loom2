@@ -89,7 +89,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use loom_core::{Envelope, LoomManifest, Stateful};
 use loom_engine::serve;
-use loom_engine::{Arrival, Engine, Outcome, Store};
+use loom_engine::{Arrival, Engine, Outcome, StepError, Store};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -388,8 +388,13 @@ where
 
     fn held(&self, record_type: &str) -> Result<Vec<Envelope>, StoreError> {
         let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        serve::held(&engine, record_type).map_err(|error| StoreError::Unreadable {
-            cause: error.to_string(),
+        // The step's error says `record store:` itself, so the store's own
+        // words are what `StoreError` is given.
+        serve::held(&engine, record_type).map_err(|error| match error {
+            StepError::Store(error) => StoreError::Unreadable {
+                cause: error.to_string(),
+            },
+            StepError::Unwritable(unwritable) => StoreError::Unwritable(unwritable),
         })
     }
 
