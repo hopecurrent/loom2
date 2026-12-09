@@ -345,8 +345,10 @@ impl<Q: Sql> Host<Q> {
     ///
     /// The manifest's `id` is the loom's name and the address, and its
     /// `endpoint` the address. Every effect the definition names is
-    /// declared: none stops the loom starting, and one with no leaf is not
-    /// carried out. What each leaf answers is bound as the leaf says.
+    /// declared, and every effect a way out runs has a command: the host
+    /// document's, the run's `sh`, or `leaves/<effect>` in the container
+    /// ([`Leaves::completed`]). What each leaf answers is bound as the leaf
+    /// says.
     ///
     /// A database that already holds records is carried on with.
     ///
@@ -364,7 +366,8 @@ impl<Q: Sql> Host<Q> {
         parts.manifest.endpoint.clone_from(&config.endpoint);
         parts.upstreams = bound_upstreams(&config.bindings);
         parts.bindings.clone_from(&config.bindings);
-        parts.bindings.extend(config.leaves.bindings());
+        let leaves = config.leaves.clone().completed(&parts.runs);
+        parts.bindings.extend(leaves.bindings());
         let named: Vec<String> = parts
             .table
             .iter()
@@ -381,7 +384,7 @@ impl<Q: Sql> Host<Q> {
             news: false,
             manifests: HashMap::new(),
             armed: None,
-            leaves: config.leaves.clone(),
+            leaves,
             starts: Vec::new(),
         })
     }
@@ -606,9 +609,10 @@ impl<Q: Sql> Host<Q> {
             self.news = true;
         }
         for envelope in produced {
-            if let Some(leaf) = self.leaves.of(&envelope.envelope_type) {
+            let leaf = self.leaves.of(&envelope.envelope_type);
+            if let Some((leaf, command)) = leaf.and_then(|l| Some((l, l.command.clone()?))) {
                 self.starts.push(Start {
-                    command: leaf.command.clone(),
+                    command,
                     effect: envelope.clone(),
                     limit: leaf.limit,
                 });

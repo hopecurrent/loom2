@@ -188,14 +188,20 @@ pub struct Produced {
 /// ran the effect. An effect with no answers is not waited for.
 ///
 /// In a definition's JSON document it is written
-/// `{ "effect": "land", "answers": ["landed", "refused"] }`.
+/// `{ "effect": "land", "answers": ["landed", "refused"] }`, and a run that
+/// carries its command `{ "effect": "check", "answers": ["green", "red"],
+/// "sh": "./check" }` (decision 0017).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Run {
-    /// The effect's name. The host binds it to a leaf.
+    /// The effect's name.
     pub effect: String,
     /// The record types the effect's command may answer with.
     pub answers: Vec<String>,
+    /// The command the run carries, a shell command line: the effect's
+    /// command when the host document names none (decision 0017).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sh: Option<String>,
 }
 
 /// A timeout: a way out of `state` that opens once a record has been in the

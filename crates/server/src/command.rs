@@ -10,6 +10,12 @@
 //!
 //! - It is run as `sh -c <command>`, in the host's working directory, with
 //!   the host's environment.
+//! - **Where it comes from**, for each effect a way out runs: the command
+//!   the host document names for the effect; else the `sh` the run carries
+//!   in the definition; else the file `leaves/<effect>` in the leaves
+//!   folder, run by its path ([`Leaves::completed`]). The `PATH` is never
+//!   searched for an effect's name. A host with no command for an effect
+//!   from any of the three does not start (decision 0017).
 //! - **stdin** is the effect envelope, as JSON: its `record` is the record
 //!   that moved, as it stood, unless the loom gives the effect a payload.
 //!   When the way out that runs the effect was opened by an answer that
@@ -71,11 +77,12 @@
 //! onto the record that asked.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
 use loom_core::Envelope;
-use loom_engine::construct::Binding;
+use loom_engine::construct::{Binding, Run};
 use loom_engine::serve::{
     Exit, LEAF_SENDER, Said, command_not_started, command_out_of_time, command_outcome, leaf_answer,
 };
@@ -103,8 +110,10 @@ pub type Answers = BTreeMap<String, String>;
 /// that has a way of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Leaf {
-    /// The command line, run with `sh -c`.
-    pub command: String,
+    /// The command line, run with `sh -c`. None when the host document
+    /// names none: the run's `sh`, or the file in the leaves folder, is the
+    /// command then ([`Leaves::completed`]).
+    pub command: Option<String>,
     /// How long the command may run before it is killed.
     pub limit: Duration,
     /// **`LOOM-entry`.** The entry state of each answer bound to one, by
@@ -120,7 +129,19 @@ impl Leaf {
     #[must_use]
     pub fn command(command: impl Into<String>) -> Self {
         Self {
-            command: command.into(),
+            command: Some(command.into()),
+            limit: DEFAULT_LIMIT,
+            answers: Answers::new(),
+        }
+    }
+
+    /// The leaf that names no command, for no longer than
+    /// [`DEFAULT_LIMIT`], with no answer bound: its command is the one the
+    /// definition's run carries, or the file in the leaves folder.
+    #[must_use]
+    pub const fn unnamed() -> Self {
+        Self {
+            command: None,
             limit: DEFAULT_LIMIT,
             answers: Answers::new(),
         }
@@ -196,6 +217,64 @@ impl Leaves {
             .find(|(name, _)| name == effect)
             .map(|(_, leaf)| leaf)
     }
+
+    /// These leaves, with a command for every effect `runs` run and every
+    /// effect a leaf is given for (decision 0017). The command for an
+    /// effect is the first of:
+    ///
+    /// 1. the one its leaf here names, as the host document wrote it;
+    /// 2. the `sh` a run of it carries, as the definition wrote it;
+    /// 3. the file `leaves/<effect>` in `folder`, run by its path.
+    ///
+    /// No rule depends on where the definition came from. A leaf found so
+    /// has [`DEFAULT_LIMIT`] and binds no answer, unless the host document
+    /// gave a leaf for the effect that names no command: its limit and
+    /// answers stand.
+    ///
+    /// # Errors
+    ///
+    /// The first effect with no command from any of the three, naming the
+    /// effect and the three places looked.
+    pub fn completed(self, runs: &[Run], folder: &Path) -> Result<Self, String> {
+        let mut effects: Vec<String> = self.0.iter().map(|(effect, _)| effect.clone()).collect();
+        for run in runs {
+            if !effects.contains(&run.effect) {
+                effects.push(run.effect.clone());
+            }
+        }
+        effects
+            .into_iter()
+            .map(|effect| {
+                let mut leaf = self.of(&effect).cloned().unwrap_or_else(Leaf::unnamed);
+                if leaf.command.is_none() {
+                    leaf.command = Some(found(&effect, runs, folder)?);
+                }
+                Ok((effect, leaf))
+            })
+            .collect()
+    }
+}
+
+/// The command for `effect` when the host document names none: the `sh`
+/// a run of it carries, else the file `leaves/<effect>` in `folder`, as a
+/// quoted path.
+fn found(effect: &str, runs: &[Run], folder: &Path) -> Result<String, String> {
+    let carried = runs
+        .iter()
+        .filter(|run| run.effect == effect)
+        .find_map(|run| run.sh.clone());
+    if let Some(sh) = carried {
+        return Ok(sh);
+    }
+    let file = folder.join("leaves").join(effect);
+    if file.is_file() {
+        let path = file.to_string_lossy().replace('\'', "'\\''");
+        return Ok(format!("'{path}'"));
+    }
+    Err(format!(
+        "effect {effect:?} has no command: the host document names none for it, no run of it in the definition carries \"sh\", and there is no file {}",
+        file.display()
+    ))
 }
 
 impl FromIterator<(String, Leaf)> for Leaves {
@@ -271,9 +350,12 @@ impl Drop for Group {
 async fn run(leaf: &Leaf, effect: &Envelope) -> Result<Said, String> {
     // An envelope that was read from JSON is written as JSON.
     let input = serde_json::to_vec(effect).unwrap_or_default();
+    let Some(command) = &leaf.command else {
+        return Err(command_not_started("the leaf names no command"));
+    };
     let mut child = Command::new("sh")
         .arg("-c")
-        .arg(&leaf.command)
+        .arg(command)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

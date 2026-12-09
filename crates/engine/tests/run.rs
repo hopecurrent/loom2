@@ -45,6 +45,7 @@ fn run(effect: &str, answers: &[&str]) -> Run {
     Run {
         effect: effect.to_string(),
         answers: answers.iter().map(|answer| (*answer).to_string()).collect(),
+        sh: None,
     }
 }
 
@@ -375,5 +376,39 @@ fn looms_construct_runs_of_one_effect_that_disagree_are_refused() -> TestResult 
         "effect \"check\" is run declaring [\"green\", \"red\"], and run again declaring \
          [\"red\", \"green\"]; an effect's answers are the same wherever it is run"
     );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** A run may carry its command (decision 0017):
+/// `.run("check", ["green", "red"]).sh("./check")` is written
+/// `{ "effect": "check", "answers": ["green", "red"], "sh": "./check" }`,
+/// and read back the same. A run that carries none writes no `sh`, and an
+/// `sh` written on a way out that runs nothing says nothing.
+#[test]
+fn looms_construct_a_run_carries_its_command() -> TestResult {
+    #[rustfmt::skip]
+    let built = Loom::define("checker")
+        .entry("asked")
+        .state("asked")
+            .go("checking").run("check", ["green", "red"]).sh("./check")
+        .state("checking")
+            .when(arrived("green")).go("green")
+            .when(arrived("red")).go("red")
+            .when(failed("check")).go("asked").sh("ignored")
+        .consumes("question");
+    let written: Value = serde_json::from_str(&built.to_json())?;
+
+    assert_eq!(
+        written["states"]["asked"],
+        json!([{
+            "go": "checking",
+            "run": [{ "effect": "check", "answers": ["green", "red"], "sh": "./check" }]
+        }])
+    );
+    let read = Definition::from_json(&built.to_json())?;
+    assert_eq!(read, built);
+    let mut carried = run("check", &["green", "red"]);
+    carried.sh = Some("./check".to_string());
+    assert_eq!(parts(read)?.runs, [carried]);
     Ok(())
 }

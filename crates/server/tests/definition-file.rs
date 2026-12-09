@@ -333,9 +333,10 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     let definition = Scratch::holding("no-leaf.json", CLUB)?;
     let error = refused(json!({ "loom": definition.path(), "port": 0 })).await;
     assert!(
-        error.contains("no adapter declares effect \"announce\""),
+        error.contains("effect \"announce\" has no command"),
         "{error}"
     );
+    assert!(error.contains("leaves/announce"), "{error}");
     Ok(())
 }
 

@@ -56,6 +56,9 @@
 //! A leaf is what the host binds to an effect. Today there is one kind, a
 //! command: `command` is the command line, run as [`crate::command`] says,
 //! and `limit` how long it may run, [`DEFAULT_LIMIT`] when it is left out.
+//! A leaf with no `command` has the one the definition's run carries, or
+//! the file `leaves/<effect>` (decision 0017); an effect with no leaf here
+//! is found the same way. A document is no longer needed for a command.
 //! A leaf says its kind by the key it has, so another kind is another key.
 //! A leaf's answers are records that arrive. `answers` binds an answer to an
 //! entry state, by the answer's record type, where the answer has a way of
@@ -121,8 +124,11 @@ fn pace<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Poll>, D::E
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WrittenLeaf {
-    /// The command line.
-    pub command: String,
+    /// The command line, when the leaf names one. With none, the command
+    /// is the `sh` the definition's run carries, or the file
+    /// `leaves/<effect>` (decision 0017).
+    #[serde(default)]
+    pub command: Option<String>,
     /// How long the command may run, when the leaf says.
     #[serde(default, deserialize_with = "span")]
     pub limit: Option<Duration>,
@@ -171,6 +177,12 @@ pub struct HostDocument {
     /// The leaf for each effect, by the effect's name.
     #[serde(default)]
     pub leaves: BTreeMap<String, WrittenLeaf>,
+    /// The directory the document is read from: the directory of its
+    /// file, or, for a document not read from a file, the working
+    /// directory, an empty path. None when there is no document, only the
+    /// flags. A built-in definition's `leaves/` folder is here.
+    #[serde(skip)]
+    pub folder: Option<PathBuf>,
 }
 
 impl HostDocument {
@@ -182,7 +194,9 @@ impl HostDocument {
     /// does not know, a value of the wrong kind, a length of time that is
     /// not one.
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(json)
+        let mut document: Self = serde_json::from_str(json)?;
+        document.folder = Some(PathBuf::new());
+        Ok(document)
     }
 
     /// The document in the file at `path`.
@@ -196,7 +210,9 @@ impl HostDocument {
             io::Error::other(format!("host document {}: {error}", path.display()))
         };
         let json = std::fs::read_to_string(path).map_err(|error| named(&error))?;
-        Self::from_json(&json).map_err(|error| named(&error))
+        let mut document = Self::from_json(&json).map_err(|error| named(&error))?;
+        document.folder = Some(path.parent().map(Path::to_path_buf).unwrap_or_default());
+        Ok(document)
     }
 
     /// This document laid over `under`: what this one says stands, and what
@@ -213,6 +229,7 @@ impl HostDocument {
         let mut leaves = under.leaves;
         for (effect, mut leaf) in self.leaves {
             if let Some(under) = leaves.remove(&effect) {
+                leaf.command = leaf.command.or(under.command);
                 leaf.limit = leaf.limit.or(under.limit);
                 leaf.answers = leaf.answers.or(under.answers);
             }
@@ -227,6 +244,7 @@ impl HostDocument {
             data: self.data.or(under.data),
             poll: self.poll.or(under.poll),
             leaves,
+            folder: self.folder.or(under.folder),
         }
     }
 
@@ -243,7 +261,8 @@ impl HostDocument {
             ));
         };
         let leaves = self.leaves.into_iter().map(|(effect, written)| {
-            let mut leaf = Leaf::command(written.command);
+            let mut leaf = Leaf::unnamed();
+            leaf.command = written.command;
             leaf.limit = written.limit.unwrap_or(DEFAULT_LIMIT);
             leaf.answers = written.answers.unwrap_or_default();
             (effect, leaf)
@@ -266,6 +285,7 @@ impl HostDocument {
             data: self.data,
             poll: self.poll.unwrap_or(Poll::Every(DEFAULT_POLL)),
             leaves: leaves.collect(),
+            folder: self.folder,
         })
     }
 }
@@ -289,8 +309,14 @@ pub struct Host {
     /// How long between two polls of each upstream, or that there is no
     /// regular poll.
     pub poll: Poll,
-    /// The leaf for each effect the host carries out.
+    /// The leaf for each effect the host document gives one for.
     pub leaves: Leaves,
+    /// The directory of the host document the host was told this from;
+    /// none when it was told by flags alone. A built-in definition's
+    /// `leaves/` folder is here, and a host with none looks in the
+    /// directory it was started in; and a host with no host document places
+    /// what is posted in the definition's one entry state.
+    pub folder: Option<PathBuf>,
 }
 
 impl Host {
@@ -310,6 +336,8 @@ impl Host {
             poll: self.poll,
             notify: self.notify,
             leaves: self.leaves,
+            document: self.folder.is_some(),
+            folder: self.folder,
         };
         domains::start_at(
             &self.loom,

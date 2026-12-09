@@ -8,6 +8,13 @@
 //! an entry state (`LOOM-entry`): what is posted, each upstream and what a
 //! leaf answers are bound in a host document only, so `--upstream` is gone.
 //! The downstreams to notify are said there too.
+//!
+//! A definition alone is enough to start a loom: `loom <definition.json>`.
+//! Each effect's command is then the `sh` its run carries or the file
+//! `leaves/<effect>` beside the definition, and a posted record enters the
+//! definition's entry state when it names one; with several, a host
+//! document says which.
+//!
 //! From
 //! there [`loom_server::domains`] finds the definition the document names,
 //! and the host in [`loom_server::weave`] owns the listener, the router, the
@@ -53,6 +60,10 @@ struct Cli {
     #[arg(long = "loom", value_name = "DEFINITION")]
     loom: Option<String>,
 
+    /// The definition to serve, as `--loom` gives it: `loom looms/club.json`.
+    #[arg(value_name = "DEFINITION", conflicts_with = "loom")]
+    definition: Option<String>,
+
     /// Milliseconds between two polls of each upstream. It paces nothing
     /// else: a posted record, and a record whose time has come, moves then.
     /// 1000 when neither this nor the host document says. A host document
@@ -79,7 +90,7 @@ impl Cli {
     /// not given says nothing.
     fn document(&self) -> HostDocument {
         HostDocument {
-            loom: self.loom.clone(),
+            loom: self.loom.clone().or_else(|| self.definition.clone()),
             port: self.port,
             posted: None,
             upstreams: None,
@@ -93,13 +104,14 @@ impl Cli {
                 .iter()
                 .map(|(effect, command)| {
                     let leaf = WrittenLeaf {
-                        command: command.clone(),
+                        command: Some(command.clone()),
                         limit: None,
                         answers: None,
                     };
                     (effect.clone(), leaf)
                 })
                 .collect(),
+            folder: None,
         }
     }
 }
@@ -178,19 +190,19 @@ async fn run<F: Future>(
         Poll::Every(period) => println!("polling every {}", write_duration(period)),
         Poll::Off => println!("polling only when notified"),
     }
-    for effect in host.leaves.effects() {
-        if let Some(leaf) = host.leaves.of(effect) {
-            let limit = write_duration(leaf.limit);
-            println!(
-                "effect {effect} runs, for {limit} at most: {}",
-                leaf.command
-            );
-        }
-    }
 
     // Port 0 lets the OS pick one; the manifest then carries the port actually
     // bound, so the endpoint it advertises is true (`LOOM-http-manifest`).
     let loom = host.start("0.0.0.0").await?;
+
+    let leaves = loom.leaves();
+    for effect in leaves.effects() {
+        if let Some(leaf) = leaves.of(effect) {
+            let limit = write_duration(leaf.limit);
+            let command = leaf.command.as_deref().unwrap_or_default();
+            println!("effect {effect} runs, for {limit} at most: {command}");
+        }
+    }
 
     let manifest = loom.manifest();
     println!("{} listening on {}", cli.name, loom.base_url());
@@ -228,6 +240,7 @@ mod tests {
             poll_ms: Some(5),
             data: None,
             run: Vec::new(),
+            definition: None,
         }
     }
 
@@ -237,6 +250,8 @@ mod tests {
         poll: Poll::Every(Duration::from_millis(5)),
         notify: Vec::new(),
         leaves: Leaves::none(),
+        folder: None,
+        document: true,
     };
 
     /// An envelope from `produced_by`, about the envelopes in `depends_on`.
@@ -396,13 +411,20 @@ mod tests {
     }
 
     /// **`LOOM-construct`.** `--loom` takes a built-in name or a path, so
-    /// any word parses. The flags of the fixed tick are gone: `--table` and
+    /// any word parses. A definition given alone is `--loom` too, and
+    /// the two are not given together. The flags of the fixed tick are gone: `--table` and
     /// `--tick-ms` are not flags, and `--poll-ms` paces the upstream polls
     /// alone.
     #[test]
     fn cli_reads_its_flags() {
         assert!(Cli::try_parse_from(["loom", "--loom", "dev"]).is_ok());
         assert!(Cli::try_parse_from(["loom", "--loom", "looms/club.json"]).is_ok());
+        let alone = Cli::try_parse_from(["loom", "looms/club.json"]).map(|cli| cli.document());
+        assert_eq!(
+            alone.ok().and_then(|document| document.loom).as_deref(),
+            Some("looms/club.json")
+        );
+        assert!(Cli::try_parse_from(["loom", "--loom", "dev", "looms/club.json"]).is_err());
         assert!(Cli::try_parse_from(["loom", "--table", "dev"]).is_err());
         assert!(Cli::try_parse_from(["loom", "--loom", "dev", "--tick-ms", "5"]).is_err());
         let cli = Cli::try_parse_from(["loom", "--loom", "ci", "--poll-ms", "250"]);
@@ -447,7 +469,7 @@ mod tests {
             "--run",
             "work=scripts/work",
         ])?;
-        let written = HostDocument::from_json(
+        let mut written = HostDocument::from_json(
             r#"{
                 "loom": "runner",
                 "port": 3002,
@@ -456,6 +478,8 @@ mod tests {
                 "leaves": { "work": { "command": "scripts/work" } }
             }"#,
         )?;
+        // The flags are no document, so they say nothing of where one is.
+        written.folder = None;
         assert_eq!(all.document(), written);
 
         // **`LOOM-entry`.** No flag binds a source to an entry state.
@@ -733,10 +757,12 @@ mod tests {
             Ok::<_, Failure>((status, posted.json::<serde_json::Value>().await?))
         })??;
         assert_eq!(answered.0, 422, "{}", answered.1);
-        assert_eq!(
-            answered.1["error"],
-            "no entry state is bound for \"work-item\" records from posted"
+        let error = answered.1["error"].as_str().unwrap_or_default();
+        assert!(
+            error.starts_with("no entry state is bound for \"work-item\" records from posted"),
+            "{error}"
         );
+        assert!(error.contains("a host document is needed"), "{error}");
         Ok(())
     }
 }

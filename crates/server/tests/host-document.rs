@@ -103,6 +103,7 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
             data: None,
             poll: Poll::Every(DEFAULT_POLL),
             leaves: std::iter::empty().collect(),
+            folder: Some(PathBuf::new()),
         }
     );
     assert_eq!(DEFAULT_PORT, 3000);
@@ -164,7 +165,6 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
             r#"{ "leaves": { "work": { "http": "http://127.0.0.1:9" } } }"#,
             "unknown field `http`",
         ),
-        (r#"{ "leaves": { "work": {} } }"#, "missing field `command`"),
         (
             r#"{ "leaves": { "work": "scripts/work" } }"#,
             "invalid type",
@@ -201,7 +201,7 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
 fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult {
     let file = HostDocument::from_json(WHOLE)?;
     let said = |command: &str, limit: Option<Duration>| WrittenLeaf {
-        command: command.to_string(),
+        command: Some(command.to_string()),
         limit,
         answers: None,
     };
@@ -236,6 +236,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
             ),
         ]
         .into(),
+        folder: None,
     };
     let both = flags.over(file.clone());
 
@@ -308,7 +309,9 @@ fn looms_host_document_is_read_from_a_file() -> TestResult {
     std::fs::remove_file(&path)?;
     let absent = HostDocument::read(&path);
 
-    assert_eq!(read?, HostDocument::from_json(WHOLE)?);
+    let mut written = HostDocument::from_json(WHOLE)?;
+    written.folder = Some(std::env::temp_dir());
+    assert_eq!(read?, written);
     for (error, says) in [(misspelt, "unknown field `lom`"), (absent, "host document")] {
         let error = error
             .err()
