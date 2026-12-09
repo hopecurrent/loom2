@@ -24,7 +24,9 @@
 
 use std::fmt;
 
-use loom_core::{Envelope, Input, Stateful, Times, Transition, WayOut, way_out};
+use loom_core::{
+    Envelope, Exited, Input, Stateful, Times, Transition, WayOut, way_out, way_out_after,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -464,6 +466,13 @@ pub struct Started {
     pub held: Value,
 }
 
+/// **`LOOM-exit`.** The stay `held` is in: `<record id>::<time it entered
+/// the state>`. A command started on entering is for this stay, and its
+/// exit counts only while the record is still in it.
+pub(crate) fn stay_of<R>(held: &Held<R>) -> String {
+    format!("{}::{}", held.id(), held.entered_at)
+}
+
 impl Started {
     /// The command of `state`, when `loom` gives it one, started for the
     /// stay `held` began when it entered `state`.
@@ -486,7 +495,7 @@ impl Started {
         })?;
         Ok(Some(Self {
             record: held.id().to_string(),
-            stay: format!("{}::{}", held.id(), held.entered_at),
+            stay: stay_of(held),
             verb: command.verb,
             line: command.line.clone(),
             held: record,
@@ -616,7 +625,7 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// Nothing of the step is returned.
 pub fn step_record<R>(
     loom: &Defined<'_, R>,
-    mut held: Held<R>,
+    held: Held<R>,
     input: Option<Input<'_>>,
     now: u64,
 ) -> Result<RecordStep<R>, Unwritable>
@@ -625,6 +634,49 @@ where
 {
     let at = Times::at(now).entered(held.entered_at);
     let way = way_out(loom.table, held.record(), input, &(), at);
+    take(loom, held, way, input, now)
+}
+
+/// **`LOOM-exit`.** Step one record at the time `now` when its state's
+/// command ended as `exited`: as [`step_record`], with no input, but the
+/// way out is the first open one by [`way_out_after`], so a way out written
+/// for how the command ended may be taken. A record that moves produces and
+/// starts what any move does. A record that takes no way out stays as it
+/// is.
+///
+/// Whether the exit is for the record's present stay is not this
+/// function's to say: whoever holds the record checks it first.
+///
+/// # Errors
+///
+/// [`Unwritable`], as for [`step_record`].
+pub fn step_after<R>(
+    loom: &Defined<'_, R>,
+    held: Held<R>,
+    exited: Exited,
+    now: u64,
+) -> Result<RecordStep<R>, Unwritable>
+where
+    R: Stateful + Serialize,
+{
+    let at = Times::at(now).entered(held.entered_at);
+    let way = way_out_after(loom.table, held.record(), exited, &(), at);
+    take(loom, held, way, None, now)
+}
+
+/// `held` takes `way` at the time `now`, `input` being what opened it when
+/// something did: what [`step_record`] and [`step_after`] share once the way
+/// out is found.
+fn take<R>(
+    loom: &Defined<'_, R>,
+    mut held: Held<R>,
+    way: WayOut,
+    input: Option<Input<'_>>,
+    now: u64,
+) -> Result<RecordStep<R>, Unwritable>
+where
+    R: Stateful + Serialize,
+{
     let WayOut::Open {
         new_state, effects, ..
     } = way

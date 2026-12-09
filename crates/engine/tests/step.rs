@@ -6,10 +6,12 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-use loom_core::{Envelope, Stateful};
+use loom_core::{Envelope, Exited, Stateful, Transition};
 use loom_engine::construct::{Binding, Loom, LoomParts};
 use loom_engine::define::{Definition, arrived as a, failed, input};
-use loom_engine::{Arrival, Engine, Held, MemoryStore, Outcome, StepError, Store};
+use loom_engine::{
+    Arrival, Command, Ended, Engine, Held, MemoryStore, Outcome, StepError, Store, Verb,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -75,6 +77,11 @@ const DEPOT: &str = "http://depot.test";
 /// `sorting` and one from the depot in `returned`; a posted signature or
 /// recall is placed in `noted`.
 fn loom() -> Result<Loom<Parcel>, String> {
+    Loom::new(post_parts()?).map_err(|errors| format!("{errors:?}"))
+}
+
+/// The parts of [`loom`], before they are built.
+fn post_parts() -> Result<LoomParts<Parcel>, String> {
     let mut parts: LoomParts<Parcel> = post().parts().map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
     parts.manifest.endpoint = "http://post.test".to_string();
@@ -86,7 +93,7 @@ fn loom() -> Result<Loom<Parcel>, String> {
         Binding::posted("recall", "noted"),
         Binding::upstream(DEPOT, "parcel", "returned"),
     ];
-    Loom::new(parts).map_err(|errors| format!("{errors:?}"))
+    Ok(parts)
 }
 
 fn engine() -> Result<Engine<Parcel, MemoryStore<Parcel>>, String> {
@@ -142,7 +149,7 @@ fn looms_step_takes_arrivals_and_the_time_and_returns_what_was_produced_outcomes
 -> TestResult {
     let mut engine = engine()?;
 
-    let stepped = engine.step(&[arrived("p1")], 1_000)?;
+    let stepped = engine.step(&[arrived("p1")], &[], 1_000)?;
 
     assert_eq!(stepped.outcomes, [Outcome::Accepted]);
     assert_eq!(types(&stepped.produced), ["weigh", "label", "receipt"]);
@@ -163,9 +170,9 @@ fn looms_step_takes_arrivals_and_the_time_and_returns_what_was_produced_outcomes
 #[test]
 fn looms_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
     let mut engine = engine()?;
-    engine.step(&[arrived("p1")], 1_000)?;
+    engine.step(&[arrived("p1")], &[], 1_000)?;
 
-    let early = engine.step(&[], 1_049)?;
+    let early = engine.step(&[], &[], 1_049)?;
     assert!(early.produced.is_empty() && early.outcomes.is_empty());
     assert_eq!(early.wake, Some(1_050));
     assert_eq!(
@@ -173,7 +180,7 @@ fn looms_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
         Some(("shelved".to_string(), 1_000))
     );
 
-    let due = engine.step(&[], 1_050)?;
+    let due = engine.step(&[], &[], 1_050)?;
     assert_eq!(due.wake, None);
     assert_eq!(
         stands(engine.store(), "p1"),
@@ -188,10 +195,16 @@ fn looms_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
 fn looms_timeout_wake_is_the_earliest_among_the_records() -> TestResult {
     let mut engine = engine()?;
 
-    assert_eq!(engine.step(&[arrived("late")], 1_030)?.wake, Some(1_080));
-    assert_eq!(engine.step(&[arrived("early")], 1_040)?.wake, Some(1_080));
+    assert_eq!(
+        engine.step(&[arrived("late")], &[], 1_030)?.wake,
+        Some(1_080)
+    );
+    assert_eq!(
+        engine.step(&[arrived("early")], &[], 1_040)?.wake,
+        Some(1_080)
+    );
 
-    let first = engine.step(&[], 1_080)?;
+    let first = engine.step(&[], &[], 1_080)?;
     assert_eq!(first.wake, Some(1_090));
     assert_eq!(
         stands(engine.store(), "late"),
@@ -201,7 +214,7 @@ fn looms_timeout_wake_is_the_earliest_among_the_records() -> TestResult {
         stands(engine.store(), "early"),
         Some(("shelved".to_string(), 1_040))
     );
-    assert_eq!(engine.step(&[], 1_090)?.wake, None);
+    assert_eq!(engine.step(&[], &[], 1_090)?.wake, None);
     Ok(())
 }
 
@@ -247,6 +260,13 @@ impl Store<Parcel> for Watched {
         Ok(held)
     }
 
+    fn held(&self, id: &str) -> Result<Option<Held<Parcel>>, Broken> {
+        self.check()?;
+        let Ok(held) = self.inner.held(id);
+        self.read.set(self.read.get() + usize::from(held.is_some()));
+        Ok(held)
+    }
+
     fn due(&self, now: u64) -> Result<Vec<Held<Parcel>>, Broken> {
         self.check()?;
         let Ok(due) = self.inner.due(now);
@@ -280,8 +300,8 @@ impl Store<Parcel> for Watched {
 fn looms_step_record_parked_loom_needs_no_wake_and_stepping_it_reads_no_record() -> TestResult {
     let mut engine = Engine::new(loom()?, Watched::default());
     let parcels: Vec<Arrival> = (0..100).map(|n| arrived(&format!("p{n}"))).collect();
-    engine.step(&parcels, 1_000)?;
-    assert_eq!(engine.step(&[], 1_050)?.wake, None);
+    engine.step(&parcels, &[], 1_000)?;
+    assert_eq!(engine.step(&[], &[], 1_050)?.wake, None);
 
     let store = engine.store();
     assert_eq!(store.inner.len(), 100);
@@ -290,7 +310,7 @@ fn looms_step_record_parked_loom_needs_no_wake_and_stepping_it_reads_no_record()
 
     // A day later, a year later, and at the end of time.
     for now in [86_400_000, 31_536_000_000, u64::MAX] {
-        let stepped = engine.step(&[], now)?;
+        let stepped = engine.step(&[], &[], now)?;
         assert_eq!(stepped.wake, None, "at {now}");
         assert!(stepped.produced.is_empty(), "at {now}");
     }
@@ -308,11 +328,11 @@ fn looms_step_store_that_fails_is_the_steps_error() -> TestResult {
     };
     let mut engine = Engine::new(loom()?, broken);
 
-    let Err(error) = engine.step(&[arrived("p1")], 1_000) else {
+    let Err(error) = engine.step(&[arrived("p1")], &[], 1_000) else {
         return Err("a step over a broken store replied".into());
     };
     assert_eq!(error.to_string(), "record store: the store is broken");
-    assert!(engine.step(&[], 1_000).is_err());
+    assert!(engine.step(&[], &[], 1_000).is_err());
     assert!(engine.into_store().inner.is_empty());
     Ok(())
 }
@@ -358,7 +378,7 @@ fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let mut engine = Engine::new(loom, MemoryStore::new());
     let back = Arrival::polled(envelope("p1", "parcel", 10, &[]), DEPOT);
-    let stepped = engine.step(&[back], 1_000)?;
+    let stepped = engine.step(&[back], &[], 1_000)?;
     assert!(stepped.produced.is_empty());
     let before = engine.store().get("p1").cloned();
     assert_eq!(
@@ -366,7 +386,7 @@ fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -
         Some("sorting")
     );
 
-    let Err(error) = engine.step(&[], 1_000) else {
+    let Err(error) = engine.step(&[], &[], 1_000) else {
         return Err("a record that cannot be written was stepped".into());
     };
     let StepError::Unwritable(unwritable) = &error else {
@@ -377,7 +397,7 @@ fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -
     assert!(engine.store().produced().is_empty());
 
     // A posted one that cannot be written is not held.
-    assert!(engine.step(&[arrived("p2")], 1_000).is_err());
+    assert!(engine.step(&[arrived("p2")], &[], 1_000).is_err());
     assert_eq!(engine.store().get("p2"), None);
     Ok(())
 }
@@ -400,7 +420,7 @@ fn looms_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> 
         Arrival::polled(envelope("s9", "signature", 10, &["p1"]), DEPOT),
     ];
 
-    let stepped = engine.step(&arrivals, 1_000)?;
+    let stepped = engine.step(&arrivals, &[], 1_000)?;
 
     assert_eq!(stepped.outcomes.len(), 4);
     assert_eq!(
@@ -436,21 +456,21 @@ fn looms_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> 
 #[test]
 fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResult {
     let mut once = engine()?;
-    once.step(&[arrived("p1")], 1_000)?;
-    once.step(&[], 1_050)?;
+    once.step(&[arrived("p1")], &[], 1_000)?;
+    once.step(&[], &[], 1_050)?;
 
     let mut often = engine()?;
-    let first = often.step(&[arrived("p1"), arrived("p1")], 1_000)?;
+    let first = often.step(&[arrived("p1"), arrived("p1")], &[], 1_000)?;
     assert_eq!(first.outcomes, [Outcome::Accepted, Outcome::Accepted]);
     assert_eq!(types(&first.produced), ["weigh", "label", "receipt"]);
     for now in [1_000, 1_001, 1_020] {
-        let again = often.step(&[arrived("p1")], now)?;
+        let again = often.step(&[arrived("p1")], &[], now)?;
         assert_eq!(again.outcomes, [Outcome::Accepted]);
         assert!(again.produced.is_empty(), "at {now}");
-        often.step(&[], now)?;
+        often.step(&[], &[], now)?;
     }
-    often.step(&[], 1_050)?;
-    often.step(&[], 1_050)?;
+    often.step(&[], &[], 1_050)?;
+    often.step(&[], &[], 1_050)?;
 
     assert_eq!(often.store().len(), 1);
     assert_eq!(stands(often.store(), "p1"), stands(once.store(), "p1"));
@@ -467,7 +487,7 @@ fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
     let mut engine = engine()?;
     let back = Arrival::polled(envelope("p1", "parcel", 20, &[]), DEPOT);
 
-    let stepped = engine.step(&[back], 2_000)?;
+    let stepped = engine.step(&[back], &[], 2_000)?;
     assert_eq!(stepped.wake, Some(2_000));
     assert!(stepped.produced.is_empty());
     assert_eq!(
@@ -475,7 +495,7 @@ fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
         Some(("sorting".to_string(), 2_000))
     );
 
-    let next = engine.step(&[], 2_000)?;
+    let next = engine.step(&[], &[], 2_000)?;
     assert_eq!(types(&next.produced), ["weigh", "label", "receipt"]);
     assert_eq!(next.wake, Some(2_050));
     Ok(())
@@ -501,11 +521,11 @@ fn looms_input_arrival_moves_the_record_it_names_and_is_held_as_its_own() -> Tes
     let mut engine = engine()?;
     let mut parcel = envelope("p1", "parcel", 10, &[]);
     parcel.record = json!({ "grams": 7 });
-    engine.step(&[Arrival::handed(parcel)], 1_000)?;
+    engine.step(&[Arrival::handed(parcel)], &[], 1_000)?;
     let before = data(engine.store(), "p1")?;
     assert_eq!(before, r#"{"grams":7}"#);
 
-    let stepped = engine.step(&[from_desk("s1", "signature", &["p1"])], 1_020)?;
+    let stepped = engine.step(&[from_desk("s1", "signature", &["p1"])], &[], 1_020)?;
 
     assert_eq!(stepped.outcomes, [Outcome::Accepted]);
     assert!(stepped.produced.is_empty());
@@ -537,13 +557,13 @@ fn looms_input_arrival_moves_the_record_it_names_and_is_held_as_its_own() -> Tes
 fn looms_input_arrival_for_a_record_that_is_not_listening_moves_nothing_and_is_held() -> TestResult
 {
     let mut engine = engine()?;
-    engine.step(&[arrived("p1")], 1_000)?;
-    engine.step(&[], 1_050)?;
+    engine.step(&[arrived("p1")], &[], 1_000)?;
+    engine.step(&[], &[], 1_050)?;
     let held = stands(engine.store(), "p1");
     assert_eq!(held, Some(("held".to_string(), 1_050)));
 
     // `held` listens for a recall, not for a signature.
-    let stepped = engine.step(&[from_desk("s1", "signature", &["p1"])], 1_060)?;
+    let stepped = engine.step(&[from_desk("s1", "signature", &["p1"])], &[], 1_060)?;
 
     assert_eq!(stepped.outcomes, [Outcome::Accepted]);
     assert_eq!(stands(engine.store(), "p1"), held);
@@ -554,13 +574,13 @@ fn looms_input_arrival_for_a_record_that_is_not_listening_moves_nothing_and_is_h
 
     // A recall puts the parcel back on the shelf, where a signature would
     // move it; the one that came too early stays where it is.
-    engine.step(&[from_desk("r1", "recall", &["p1"])], 1_070)?;
-    engine.step(&[], 1_070)?;
+    engine.step(&[from_desk("r1", "recall", &["p1"])], &[], 1_070)?;
+    engine.step(&[], &[], 1_070)?;
     assert_eq!(
         stands(engine.store(), "p1"),
         Some(("shelved".to_string(), 1_070))
     );
-    engine.step(&[], 1_080)?;
+    engine.step(&[], &[], 1_080)?;
     assert_eq!(
         stands(engine.store(), "p1"),
         Some(("shelved".to_string(), 1_070))
@@ -578,12 +598,12 @@ fn looms_input_arrival_for_a_record_that_is_not_listening_moves_nothing_and_is_h
 #[test]
 fn looms_arrival_same_identity_again_is_shown_to_nothing_and_no_list_is_kept() -> TestResult {
     let mut engine = engine()?;
-    engine.step(&[arrived("p1")], 1_000)?;
-    engine.step(&[], 1_050)?;
+    engine.step(&[arrived("p1")], &[], 1_000)?;
+    engine.step(&[], &[], 1_050)?;
     let signature = from_desk("s1", "signature", &["p1"]);
-    engine.step(std::slice::from_ref(&signature), 1_060)?;
-    engine.step(&[from_desk("r1", "recall", &["p1"])], 1_070)?;
-    engine.step(&[], 1_070)?;
+    engine.step(std::slice::from_ref(&signature), &[], 1_060)?;
+    engine.step(&[from_desk("r1", "recall", &["p1"])], &[], 1_070)?;
+    engine.step(&[], &[], 1_070)?;
     assert_eq!(
         stands(engine.store(), "p1"),
         Some(("shelved".to_string(), 1_070))
@@ -595,7 +615,7 @@ fn looms_arrival_same_identity_again_is_shown_to_nothing_and_no_list_is_kept() -
     let mut changed = signature.clone();
     changed.envelope.produced_at = 99;
     changed.envelope.record = json!({ "grams": 1 });
-    let again = engine.step(&[signature, changed], 1_080)?;
+    let again = engine.step(&[signature, changed], &[], 1_080)?;
 
     assert_eq!(again.outcomes, [Outcome::Accepted, Outcome::Accepted]);
     assert!(again.produced.is_empty());
@@ -617,7 +637,7 @@ fn looms_arrival_same_identity_again_is_shown_to_nothing_and_no_list_is_kept() -
     }
 
     // A signature under a new ID is another record, and does move it.
-    engine.step(&[from_desk("s2", "signature", &["p1"])], 1_090)?;
+    engine.step(&[from_desk("s2", "signature", &["p1"])], &[], 1_090)?;
     assert_eq!(
         stands(engine.store(), "p1"),
         Some(("collected".to_string(), 1_090))
@@ -634,7 +654,7 @@ fn looms_arrival_same_identity_again_is_shown_to_nothing_and_no_list_is_kept() -
 #[test]
 fn looms_input_naming_what_a_record_produced_names_the_record() -> TestResult {
     let mut engine = engine()?;
-    engine.step(&[arrived("p1"), arrived("p2")], 1_000)?;
+    engine.step(&[arrived("p1"), arrived("p2")], &[], 1_000)?;
     let names = |engine: &Engine<Parcel, MemoryStore<Parcel>>, id: &str| {
         engine.store().get(id).and_then(|held| held.names.clone())
     };
@@ -642,6 +662,7 @@ fn looms_input_naming_what_a_record_produced_names_the_record() -> TestResult {
     // One hop: the receipt was produced by `p1`.
     engine.step(
         &[from_desk("s1", "signature", &["p1::receipt::1000"])],
+        &[],
         1_010,
     )?;
     assert_eq!(names(&engine, "s1").as_deref(), Some("p1"));
@@ -655,12 +676,12 @@ fn looms_input_naming_what_a_record_produced_names_the_record() -> TestResult {
     );
 
     // A reply to a reply: `s1` names `p1`, so naming `s1` names `p1`.
-    engine.step(&[from_desk("s2", "signature", &["s1"])], 1_020)?;
+    engine.step(&[from_desk("s2", "signature", &["s1"])], &[], 1_020)?;
     assert_eq!(names(&engine, "s2").as_deref(), Some("p1"));
 
     // The first of `dependsOn` the loom knows is the one named.
     let both = from_desk("s3", "signature", &["elsewhere", "p2::receipt::1000", "p1"]);
-    engine.step(&[both], 1_030)?;
+    engine.step(&[both], &[], 1_030)?;
     assert_eq!(names(&engine, "s3").as_deref(), Some("p2"));
     assert_eq!(
         stands(engine.store(), "p2"),
@@ -673,6 +694,7 @@ fn looms_input_naming_what_a_record_produced_names_the_record() -> TestResult {
             from_desk("s4", "signature", &["nobody"]),
             from_desk("s5", "signature", &["s5"]),
         ],
+        &[],
         1_040,
     )?;
     assert_eq!(names(&engine, "s4"), None);
@@ -688,18 +710,18 @@ fn looms_input_naming_what_a_record_produced_names_the_record() -> TestResult {
 #[test]
 fn looms_input_two_arrivals_naming_one_record_are_each_shown_to_it() -> TestResult {
     let mut engine = engine()?;
-    engine.step(&[arrived("p1")], 1_000)?;
-    engine.step(&[], 1_050)?;
+    engine.step(&[arrived("p1")], &[], 1_000)?;
+    engine.step(&[], &[], 1_050)?;
 
     // A recall, then a parcel: `p1` is recalled into `sorting`, which has
     // an open way out, and is not moved on by this step's timer.
-    let stepped = engine.step(&[from_desk("r1", "recall", &["p1"])], 1_060)?;
+    let stepped = engine.step(&[from_desk("r1", "recall", &["p1"])], &[], 1_060)?;
     assert_eq!(
         stands(engine.store(), "p1"),
         Some(("sorting".to_string(), 1_060))
     );
     assert_eq!(stepped.wake, Some(1_060));
-    engine.step(&[], 1_060)?;
+    engine.step(&[], &[], 1_060)?;
 
     // A signature and a recall together: the signature collects it, and the
     // recall finds it in a state that does not listen for one.
@@ -708,6 +730,7 @@ fn looms_input_two_arrivals_naming_one_record_are_each_shown_to_it() -> TestResu
             from_desk("s1", "signature", &["p1"]),
             from_desk("r2", "recall", &["p1"]),
         ],
+        &[],
         1_070,
     )?;
     assert_eq!(
@@ -728,16 +751,16 @@ fn looms_envelope_produced_at_only_goes_up() -> TestResult {
     let mut engine = engine()?;
     let mut stamps = Vec::new();
     for (id, now) in [("a", 5_000), ("b", 5_000), ("c", 1_000)] {
-        let stepped = engine.step(&[arrived(id)], now)?;
+        let stepped = engine.step(&[arrived(id)], &[], now)?;
         stamps.extend(stepped.produced.iter().map(|envelope| envelope.produced_at));
     }
     assert_eq!(stamps, (5_000..5_009).collect::<Vec<u64>>());
     assert_eq!(engine.store().produced().len(), 9);
 
     // `a` is held after its timeout, recalled, and sorted again.
-    engine.step(&[], 5_100)?;
-    engine.step(&[from_desk("a::back", "recall", &["a"])], 9_000)?;
-    engine.step(&[], 9_000)?;
+    engine.step(&[], &[], 5_100)?;
+    engine.step(&[from_desk("a::back", "recall", &["a"])], &[], 9_000)?;
+    engine.step(&[], &[], 9_000)?;
     let produced = engine.store().produced();
     assert_eq!(produced.len(), 12);
     let stamp = |id: &str| {
@@ -766,7 +789,7 @@ fn looms_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> Te
     assert_eq!(store.wake("nobody"), None);
 
     let mut engine = Engine::new(loom()?, store);
-    assert_eq!(engine.step(&[], 4_010)?.wake, Some(4_050));
+    assert_eq!(engine.step(&[], &[], 4_010)?.wake, Some(4_050));
     assert_eq!(engine.store().wake("p1"), Some(4_050));
 
     let path = std::env::temp_dir().join(format!("loom-store-{}.json", std::process::id()));
@@ -780,8 +803,8 @@ fn looms_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> Te
     );
 
     let mut engine = Engine::new(loom()?, reopened);
-    assert_eq!(engine.step(&[], 4_049)?.wake, Some(4_050));
-    assert_eq!(engine.step(&[], 4_050)?.wake, None);
+    assert_eq!(engine.step(&[], &[], 4_049)?.wake, Some(4_050));
+    assert_eq!(engine.step(&[], &[], 4_050)?.wake, None);
     assert_eq!(
         stands(engine.store(), "p1"),
         Some(("held".to_string(), 4_050))
@@ -829,12 +852,13 @@ fn asked_twice(bindings: Vec<Binding>) -> Result<(PostEngine, Envelope, Envelope
 
     let asked = engine.step(
         &[Arrival::handed(envelope("q1", "question", 10, &[]))],
+        &[],
         1_000,
     )?;
     let first = asked.produced.first().ok_or("not asked")?.clone();
-    let back = engine.step(&[], 1_060)?;
+    let back = engine.step(&[], &[], 1_060)?;
     assert!(back.produced.is_empty());
-    let again = engine.step(&[], 1_060)?;
+    let again = engine.step(&[], &[], 1_060)?;
     let second = again.produced.first().ok_or("not asked again")?.clone();
     assert_ne!(first.id, second.id);
     assert_eq!(
@@ -865,7 +889,7 @@ fn looms_entry_unbound_result_is_the_input_and_is_not_held() -> TestResult {
     let (mut engine, first, second) = asked_twice(Vec::new())?;
     let held = engine.store().len();
 
-    let stale = engine.step(&[done(&first)], 1_100)?;
+    let stale = engine.step(&[done(&first)], &[], 1_100)?;
     assert_eq!(stale.outcomes, [Outcome::Accepted]);
     assert!(stale.produced.is_empty());
     assert_eq!(
@@ -873,7 +897,7 @@ fn looms_entry_unbound_result_is_the_input_and_is_not_held() -> TestResult {
         Some(("asked".to_string(), 1_060))
     );
 
-    let replied = engine.step(&[done(&second)], 1_200)?;
+    let replied = engine.step(&[done(&second)], &[], 1_200)?;
     assert_eq!(replied.outcomes, [Outcome::Accepted]);
     assert_eq!(
         stands(engine.store(), "q1"),
@@ -881,7 +905,7 @@ fn looms_entry_unbound_result_is_the_input_and_is_not_held() -> TestResult {
     );
     assert_eq!(replied.wake, None);
 
-    let repeat = engine.step(&[done(&second)], 1_300)?;
+    let repeat = engine.step(&[done(&second)], &[], 1_300)?;
     assert_eq!(repeat.outcomes, [Outcome::Accepted]);
     assert_eq!(
         stands(engine.store(), "q1"),
@@ -895,6 +919,7 @@ fn looms_entry_unbound_result_is_the_input_and_is_not_held() -> TestResult {
 
     let unbound = engine.step(
         &[Arrival::handed(envelope("d1", "ask-done", 10, &[]))],
+        &[],
         1_400,
     )?;
     assert!(
@@ -915,7 +940,7 @@ fn looms_entry_bound_result_is_held_and_is_the_input_in_its_own_stay() -> TestRe
     let bound = vec![Binding::leaf("ask", "ask-done", "noted")];
     let (mut engine, first, second) = asked_twice(bound)?;
 
-    engine.step(&[done(&first)], 1_100)?;
+    engine.step(&[done(&first)], &[], 1_100)?;
     let late = format!("{}::result", first.id);
     assert_eq!(
         stands(engine.store(), &late),
@@ -926,7 +951,7 @@ fn looms_entry_bound_result_is_held_and_is_the_input_in_its_own_stay() -> TestRe
         Some(("asked".to_string(), 1_060))
     );
 
-    engine.step(&[done(&second)], 1_200)?;
+    engine.step(&[done(&second)], &[], 1_200)?;
     let result = format!("{}::result", second.id);
     assert_eq!(
         stands(engine.store(), &result),
@@ -937,7 +962,7 @@ fn looms_entry_bound_result_is_held_and_is_the_input_in_its_own_stay() -> TestRe
         Some(("closed".to_string(), 1_200))
     );
 
-    let again = engine.step(&[done(&second)], 1_300)?;
+    let again = engine.step(&[done(&second)], &[], 1_300)?;
     assert_eq!(again.outcomes, [Outcome::Accepted]);
     assert!(again.produced.is_empty());
     assert_eq!(
@@ -994,9 +1019,10 @@ fn nudged() -> Result<(Desk, Envelope), Box<dyn Error>> {
     let mut engine = Engine::new(loom, MemoryStore::new());
     engine.step(
         &[Arrival::handed(envelope("q1", "question", 10, &[]))],
+        &[],
         1_000,
     )?;
-    let asked = engine.step(&[], 1_010)?;
+    let asked = engine.step(&[], &[], 1_010)?;
     let effect = asked.produced.first().ok_or("not asked")?.clone();
     Ok((engine, effect))
 }
@@ -1020,9 +1046,9 @@ fn looms_result_input_is_for_the_stay_that_ran_it_also_within_one_millisecond() 
     assert_eq!(first.id, "q1::ask::1000");
 
     let nudge = envelope("n1", "nudge", 10, &["q1"]);
-    let nudged = engine.step(&[Arrival::handed(nudge)], 1_010)?;
+    let nudged = engine.step(&[Arrival::handed(nudge)], &[], 1_010)?;
     assert!(nudged.produced.is_empty());
-    let again = engine.step(&[], 1_010)?;
+    let again = engine.step(&[], &[], 1_010)?;
     let second = again.produced.first().ok_or("not asked again")?.clone();
     assert_eq!(second.id, "q1::ask::1010");
     assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_010)));
@@ -1034,13 +1060,14 @@ fn looms_result_input_is_for_the_stay_that_ran_it_also_within_one_millisecond() 
             replying(&first, "ask-done", green.clone()),
             "ask",
         )],
+        &[],
         1_010,
     )?;
     assert_eq!(stale.outcomes, [Outcome::Accepted]);
     assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_010)));
 
     let current = Arrival::leaf(replying(&second, "ask-done", green), "ask");
-    engine.step(&[current], 1_010)?;
+    engine.step(&[current], &[], 1_010)?;
     assert_eq!(
         question_stands(&engine),
         Some(("closed".to_string(), 1_010))
@@ -1065,7 +1092,7 @@ fn looms_result_input_that_opens_no_way_out_changes_nothing_again() -> TestResul
     };
 
     for now in [1_020, 1_030] {
-        let stepped = engine.step(&[red()], now)?;
+        let stepped = engine.step(&[red()], &[], now)?;
         assert_eq!(stepped.outcomes, [Outcome::Accepted]);
         assert!(stepped.produced.is_empty());
         assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_010)));
@@ -1074,11 +1101,12 @@ fn looms_result_input_that_opens_no_way_out_changes_nothing_again() -> TestResul
 
     engine.step(
         &[Arrival::handed(envelope("n1", "nudge", 10, &["q1"]))],
+        &[],
         1_040,
     )?;
-    engine.step(&[], 1_040)?;
+    engine.step(&[], &[], 1_040)?;
     let broke = replying(&effect, "ask-failed", json!({ "failure_reason": "late" }));
-    engine.step(&[Arrival::leaf(broke, "ask")], 1_050)?;
+    engine.step(&[Arrival::leaf(broke, "ask")], &[], 1_050)?;
     assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_040)));
     Ok(())
 }
@@ -1104,6 +1132,7 @@ fn looms_failed_is_made_only_by_the_host() -> TestResult {
             Arrival::handed(forged("f1")),
             Arrival::polled(forged("f2"), COUNTER),
         ],
+        &[],
         1_020,
     )?;
     assert_eq!(stepped.outcomes, [Outcome::Accepted, Outcome::Accepted]);
@@ -1116,7 +1145,7 @@ fn looms_failed_is_made_only_by_the_host() -> TestResult {
     }
 
     let broke = replying(&effect, "ask-failed", json!({ "failure_reason": "exit 3" }));
-    engine.step(&[Arrival::leaf(broke, "ask")], 1_030)?;
+    engine.step(&[Arrival::leaf(broke, "ask")], &[], 1_030)?;
     assert_eq!(
         question_stands(&engine),
         Some(("unresolved".to_string(), 1_030))
@@ -1159,7 +1188,7 @@ fn telling() -> Result<(Desk, Envelope), Box<dyn Error>> {
     let mut engine = Engine::new(loom, MemoryStore::new());
     let mut question = envelope("q1", "question", 10, &[]);
     question.record = json!({ "text": "is it open?", "asked_by": "ana" });
-    let asked = engine.step(&[Arrival::handed(question)], 1_000)?;
+    let asked = engine.step(&[Arrival::handed(question)], &[], 1_000)?;
     let effect = asked.produced.first().ok_or("nothing produced")?.clone();
     Ok((engine, effect))
 }
@@ -1197,6 +1226,7 @@ fn looms_entry_declared_result_is_received_without_being_consumed() -> TestResul
             Arrival::handed(replying(&effect, "ask-done", json!({}))),
             Arrival::leaf(replying(&effect, "ask-done", json!({})), "shout"),
         ],
+        &[],
         1_500,
     )?;
     for result in &refused.outcomes {
@@ -1204,13 +1234,13 @@ fn looms_entry_declared_result_is_received_without_being_consumed() -> TestResul
     }
 
     let done = replying(&effect, "ask-done", json!({ "verdict": "open" }));
-    let accepted = engine.step(&[Arrival::leaf(done, "ask")], 2_000)?;
+    let accepted = engine.step(&[Arrival::leaf(done, "ask")], &[], 2_000)?;
     assert_eq!(accepted.outcomes, [Outcome::Accepted]);
     assert_eq!(types(&accepted.produced), ["tell"]);
 
     let (mut engine, effect) = telling()?;
     let failed = replying(&effect, "ask-failed", json!({ "failure_reason": "no" }));
-    let accepted = engine.step(&[Arrival::leaf(failed, "ask")], 2_000)?;
+    let accepted = engine.step(&[Arrival::leaf(failed, "ask")], &[], 2_000)?;
     assert_eq!(accepted.outcomes, [Outcome::Accepted]);
     let question = engine.store().get("q1").ok_or("no question")?;
     assert_eq!(question.record()["state"], "unresolved");
@@ -1250,7 +1280,7 @@ fn looms_input_effect_is_given_the_result_that_opened_its_way_out() -> TestResul
         "ask-done",
         json!({ "verdict": "open", "by": "desk" }),
     );
-    let stepped = engine.step(&[Arrival::leaf(done, "ask")], 2_000)?;
+    let stepped = engine.step(&[Arrival::leaf(done, "ask")], &[], 2_000)?;
 
     let tell = stepped.produced.first().ok_or("nothing produced")?;
     assert_eq!(tell.envelope_type, "tell");
@@ -1264,5 +1294,65 @@ fn looms_input_effect_is_given_the_result_that_opened_its_way_out() -> TestResul
     let question = engine.store().get("q1").ok_or("no question")?;
     assert_eq!(question.record().get("input"), None);
     assert_eq!(question.envelope.input, None);
+    Ok(())
+}
+
+/// **`LOOM-step`** / **`LOOM-exit`.** In one step, beside an arrival, the
+/// host tells of four commands that ended: one for a record not held, one
+/// for a stay its record has left, one that ended a way no way out is
+/// written for, and one that passed. Only the last moves its record, and
+/// the rest change nothing.
+#[test]
+fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
+    let mut parts = post_parts()?;
+    parts.commands.push(Command {
+        state: "shelved".to_string(),
+        verb: Verb::Run,
+        line: "./ring-the-bell".to_string(),
+    });
+    parts.table.push(Transition {
+        from: "shelved".to_string(),
+        event: "rang".to_string(),
+        guard: None,
+        to: "collected".to_string(),
+        effects: Vec::new(),
+        exited: Some(Exited::Passed),
+    });
+    let mut engine = Engine::new(
+        Loom::new(parts).map_err(|e| format!("{e:?}"))?,
+        MemoryStore::new(),
+    );
+    let first = engine.step(&[arrived("p1"), arrived("p2")], &[], 1_000)?;
+    let stays: Vec<&str> = first.started.iter().map(|s| s.stay.as_str()).collect();
+    assert_eq!(stays, ["p1::1000", "p2::1000"]);
+    let ended = |record: &str, stay: &str, exited: Exited| Ended {
+        record: record.to_string(),
+        stay: stay.to_string(),
+        exited,
+        printed: Vec::new(),
+    };
+
+    let second = engine.step(
+        &[arrived("p3")],
+        &[
+            ended("p9", "p9::1000", Exited::Passed),
+            ended("p1", "p1::999", Exited::Passed),
+            ended("p2", "p2::1000", Exited::Failed),
+            ended("p1", "p1::1000", Exited::Passed),
+        ],
+        1_010,
+    )?;
+
+    assert_eq!(
+        stands(engine.store(), "p1"),
+        Some(("collected".to_string(), 1_010))
+    );
+    assert_eq!(
+        stands(engine.store(), "p2"),
+        Some(("shelved".to_string(), 1_000))
+    );
+    assert_eq!(stands(engine.store(), "p9"), None);
+    let stays: Vec<&str> = second.started.iter().map(|s| s.stay.as_str()).collect();
+    assert_eq!(stays, ["p3::1010"]);
     Ok(())
 }

@@ -1,8 +1,9 @@
 //! The one call into the engine: `step` (decision 0013).
 //!
-//! **`LOOM-step`.** [`Engine::step`] is given what arrived and the time now.
-//! It returns what was produced, an outcome for each arrival, and the time at
-//! which it next needs to be called. It does no input or output and reads no
+//! **`LOOM-step`.** [`Engine::step`] is given what arrived, how each command
+//! it started ended, and the time now. It returns what was produced, the
+//! commands to start, an outcome for each arrival, and the time at which it
+//! next needs to be called. It does no input or output and reads no
 //! clock: polling upstreams, serving requests, keeping time and carrying out
 //! what was produced belong to the host. It reads and writes records only
 //! through the [`Store`] it was built with.
@@ -43,15 +44,35 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use loom_core::{Envelope, Input, Stateful};
+use loom_core::{Envelope, Exited, Input, Stateful};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::construct::{Loom, Source};
-use crate::record::{Arrival, RecordStep, Unreadable, Unwritable, place, step_record, wake_of};
+use crate::record::{
+    Arrival, RecordStep, Unreadable, Unwritable, place, stay_of, step_after, step_record, wake_of,
+};
 use crate::store::Store;
 
 pub use crate::record::Started;
+
+/// **`LOOM-exit`.** What the host says of a command it started: which one,
+/// and how it ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    /// The record that started the command: the `record` of its
+    /// [`Started`].
+    pub record: String,
+    /// The stay the command was started for: the `stay` of its
+    /// [`Started`]. The exit counts for this stay only.
+    pub stay: String,
+    /// How the command ended, as [`serve::exited`](crate::serve::exited)
+    /// reads its exit: passed on status 0, failed on any other end.
+    pub exited: Exited,
+    /// What the command printed on its standard output. Read by `take` and
+    /// `query` only; it may be empty.
+    pub printed: Vec<u8>,
+}
 
 /// What the engine made of one arrival.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,6 +237,17 @@ where
     /// move or by being placed, starts it: [`Stepped::started`] says which,
     /// for the host to run. Nothing is run here, and nothing of it is kept.
     ///
+    /// `ended` is what the host says of each command a step started that
+    /// has ended since (`LOOM-exit`). After the arrivals, each, in order, is
+    /// shown to the record it names, when that record is held, is still in
+    /// the stay the command was started for, and its state has a command:
+    /// the record takes its first open way out by
+    /// [`way_out_after`](loom_core::way_out_after), and moves, produces and
+    /// starts as any move does. With `run` the record is otherwise as it
+    /// was; `take` and `query` are read as `run` is for now. An exit for a
+    /// record not held, or for a stay it has left, is shown to nothing and
+    /// changes nothing. A record that takes no way out stays as it is.
+    ///
     /// `arrivals` may be empty: that is a timer.
     ///
     /// # Errors
@@ -226,14 +258,19 @@ where
     /// appended, and an arrival that cannot be written is not held. What
     /// was saved before the failure stays saved; the rest is as it was, and
     /// the next step takes it again.
-    pub fn step(&mut self, arrivals: &[Arrival], now: u64) -> Result<Stepped, StepError<S::Error>> {
+    pub fn step(
+        &mut self,
+        arrivals: &[Arrival],
+        ended: &[Ended],
+        now: u64,
+    ) -> Result<Stepped, StepError<S::Error>> {
         let loom = self.loom.defined();
         let consumes = &self.loom.manifest().consumes;
         let mut produced = Vec::new();
         let mut started = Vec::new();
         let mut outcomes = Vec::with_capacity(arrivals.len());
-        // The records that arrived or moved in this step: the timer does
-        // not try them again.
+        // The records that arrived, moved, or were told their command
+        // ended in this step: the timer does not try them again.
         let mut stepped: HashSet<String> = HashSet::new();
 
         for arrival in arrivals {
@@ -328,6 +365,28 @@ where
                 }
             }
             outcomes.push(Outcome::Accepted);
+        }
+
+        for end in ended {
+            // An exit counts only for the stay that started the command: a
+            // record not held, or one that has left that stay, is shown
+            // nothing.
+            let Some(held) = self.store.held(&end.record).map_err(StepError::Store)? else {
+                continue;
+            };
+            let commanded = self.loom.command(held.record().state()).is_some();
+            if !commanded || stay_of(&held) != end.stay {
+                continue;
+            }
+            stepped.insert(held.id().to_string());
+            let step = step_after(&loom, held, end.exited, now).map_err(StepError::Unwritable)?;
+            // A record no exit moved is as it was: there is nothing to save.
+            if step.moved {
+                let (envelopes, began) =
+                    append_and_save(&mut self.store, step).map_err(StepError::Store)?;
+                produced.extend(envelopes);
+                started.extend(began);
+            }
         }
 
         for held in self.store.due(now).map_err(StepError::Store)? {

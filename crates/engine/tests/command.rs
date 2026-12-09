@@ -5,7 +5,7 @@
 use loom_core::{Envelope, Exited, Stateful, Transition};
 use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts};
 use loom_engine::define::Definition;
-use loom_engine::{Arrival, Command, Engine, Held, MemoryStore, Started, Verb, step_record};
+use loom_engine::{Arrival, Command, Ended, Engine, Held, MemoryStore, Started, Verb, step_record};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -326,7 +326,7 @@ fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
     let mut engine = engine(bound(parts)?);
 
     let stepped = engine
-        .step(&[change("c1")], 10)
+        .step(&[change("c1")], &[], 10)
         .map_err(|error| error.to_string())?;
 
     assert_eq!(
@@ -352,7 +352,7 @@ fn looms_verb_step_starts_nothing_for_a_state_with_no_command() -> Result<(), St
     let mut engine = engine(bound(parts()?)?);
 
     let stepped = engine
-        .step(&[change("c1")], 10)
+        .step(&[change("c1")], &[], 10)
         .map_err(|error| error.to_string())?;
 
     assert!(stepped.started.is_empty());
@@ -373,7 +373,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
     let mut engine = engine(bound(parts)?);
 
     let stepped = engine
-        .step(&[change("c1")], 10)
+        .step(&[change("c1")], &[], 10)
         .map_err(|error| error.to_string())?;
 
     assert_eq!(
@@ -412,7 +412,9 @@ fn looms_verb_a_record_the_timer_moves_starts_its_command() -> Result<(), String
     store.insert("w1", json!({ "state": "queued" }), 5);
     let mut engine = Engine::new(bound(parts)?, store);
 
-    let stepped = engine.step(&[], 10).map_err(|error| error.to_string())?;
+    let stepped = engine
+        .step(&[], &[], 10)
+        .map_err(|error| error.to_string())?;
 
     let stays: Vec<&str> = stepped
         .started
@@ -420,5 +422,177 @@ fn looms_verb_a_record_the_timer_moves_starts_its_command() -> Result<(), String
         .map(|started| started.stay.as_str())
         .collect();
     assert_eq!(stays, ["w1::10"]);
+    Ok(())
+}
+
+/// An engine for [`commanded`], with a change `c1` posted at 10: it is in
+/// `checking`, in the stay `c1::10`, with `./check` started.
+fn checking() -> Result<Engine<Value, MemoryStore<Value>>, String> {
+    let mut parts = parts()?;
+    parts
+        .commands
+        .push(command("checking", Verb::Run, "./check"));
+    parts
+        .table
+        .push(after(Exited::Passed, "checking", "landing"));
+    parts
+        .table
+        .push(after(Exited::Failed, "checking", "queued"));
+    let mut engine = engine(bound(parts)?);
+    engine
+        .step(&[change("c1")], &[], 10)
+        .map_err(|error| error.to_string())?;
+    Ok(engine)
+}
+
+/// What the host says of the command started for the stay `stay` of `c1`.
+fn ended(stay: &str, exited: Exited) -> Ended {
+    Ended {
+        record: "c1".to_string(),
+        stay: stay.to_string(),
+        exited,
+        printed: Vec::new(),
+    }
+}
+
+/// Where `c1` is held, as its fields stand, and since when.
+fn where_is(engine: &Engine<Value, MemoryStore<Value>>) -> Option<(Value, u64)> {
+    let held = engine.store().get("c1")?;
+    Some((held.record().clone(), held.entered_at))
+}
+
+/// **`LOOM-exit`** / **`LOOM-verb`.** A `run` command that passed takes the
+/// record by the way out written for a pass, and one that failed by the way
+/// out written for a failure. With `run` the record's fields are as they
+/// were.
+#[test]
+fn looms_exit_a_run_command_moves_its_record_by_how_it_ended() -> Result<(), String> {
+    let mut passed = checking()?;
+    let mut failed = checking()?;
+
+    passed
+        .step(&[], &[ended("c1::10", Exited::Passed)], 20)
+        .map_err(|error| error.to_string())?;
+    failed
+        .step(&[], &[ended("c1::10", Exited::Failed)], 20)
+        .map_err(|error| error.to_string())?;
+
+    assert_eq!(
+        where_is(&passed),
+        Some((json!({ "state": "landing", "sha": "abc" }), 20))
+    );
+    assert_eq!(
+        where_is(&failed),
+        Some((json!({ "state": "queued", "sha": "abc" }), 20))
+    );
+    Ok(())
+}
+
+/// **`LOOM-exit`.** An exit counts only for the stay that started the
+/// command: once the record has left that stay and come back, the exit of
+/// the first command is shown to nothing, and the record waits for its
+/// new one.
+#[test]
+fn looms_exit_an_exit_for_an_earlier_stay_changes_nothing() -> Result<(), String> {
+    let mut engine = checking()?;
+    engine
+        .step(&[], &[ended("c1::10", Exited::Failed)], 20)
+        .map_err(|error| error.to_string())?;
+    let again = engine
+        .step(&[], &[], 30)
+        .map_err(|error| error.to_string())?;
+    assert_eq!(
+        again
+            .started
+            .iter()
+            .map(|s| s.stay.as_str())
+            .collect::<Vec<_>>(),
+        ["c1::30"]
+    );
+
+    let late = engine
+        .step(&[], &[ended("c1::10", Exited::Passed)], 40)
+        .map_err(|error| error.to_string())?;
+
+    assert!(late.produced.is_empty() && late.started.is_empty());
+    assert_eq!(
+        where_is(&engine),
+        Some((json!({ "state": "checking", "sha": "abc" }), 30))
+    );
+    Ok(())
+}
+
+/// **`LOOM-exit`.** An exit for a record that is not held is shown to
+/// nothing and changes nothing.
+#[test]
+fn looms_exit_an_exit_for_a_record_not_held_changes_nothing() -> Result<(), String> {
+    let mut engine = checking()?;
+    let stranger = Ended {
+        record: "c9".to_string(),
+        ..ended("c9::10", Exited::Passed)
+    };
+
+    let stepped = engine
+        .step(&[], &[stranger], 20)
+        .map_err(|error| error.to_string())?;
+
+    assert!(stepped.produced.is_empty() && stepped.started.is_empty());
+    assert_eq!(
+        where_is(&engine),
+        Some((json!({ "state": "checking", "sha": "abc" }), 10))
+    );
+    assert_eq!(engine.store().len(), 1);
+    Ok(())
+}
+
+/// **`LOOM-exit`.** The same exit told twice moves the record once: after
+/// the first it has left the stay the command was for.
+#[test]
+fn looms_exit_the_same_exit_twice_moves_the_record_once() -> Result<(), String> {
+    let mut engine = checking()?;
+    let passed = ended("c1::10", Exited::Passed);
+
+    let twice = engine
+        .step(&[], &[passed.clone(), passed.clone()], 20)
+        .map_err(|error| error.to_string())?;
+    let once = where_is(&engine);
+    let again = engine
+        .step(&[], &[passed], 30)
+        .map_err(|error| error.to_string())?;
+
+    assert_eq!(
+        once,
+        Some((json!({ "state": "landing", "sha": "abc" }), 20))
+    );
+    assert_eq!(where_is(&engine), once);
+    assert!(twice.started.is_empty() && again.started.is_empty());
+    Ok(())
+}
+
+/// **`LOOM-exit`.** A record told its command ended, with no way out written
+/// for that ending, stays where it is, in the same stay.
+#[test]
+fn looms_exit_a_record_with_no_way_out_for_the_ending_stays() -> Result<(), String> {
+    let mut parts = parts()?;
+    parts
+        .commands
+        .push(command("checking", Verb::Run, "./check"));
+    parts
+        .table
+        .push(after(Exited::Passed, "checking", "landing"));
+    let mut engine = engine(bound(parts)?);
+    engine
+        .step(&[change("c1")], &[], 10)
+        .map_err(|error| error.to_string())?;
+
+    let stepped = engine
+        .step(&[], &[ended("c1::10", Exited::Failed)], 20)
+        .map_err(|error| error.to_string())?;
+
+    assert!(stepped.produced.is_empty() && stepped.started.is_empty());
+    assert_eq!(
+        where_is(&engine),
+        Some((json!({ "state": "checking", "sha": "abc" }), 10))
+    );
     Ok(())
 }
