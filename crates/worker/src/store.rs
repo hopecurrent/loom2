@@ -283,20 +283,19 @@ where
             produced_at = envelope.produced_at.max(produced_at.saturating_add(1));
             envelope.produced_at = produced_at;
             // Naming the envelope names the record it came from, or the one
-            // that record names. A record that has just arrived is saved
-            // after what it produced is appended, so it may not be held
-            // yet: then the record it names is found first, and failing
-            // that the envelope's first `dependsOn` is the ID the record
-            // will be held under.
-            let mut from = None;
-            for id in &envelope.depends_on {
-                from = self.resolve(id)?;
-                if from.is_some() {
-                    break;
-                }
-            }
-            if let Some(from) = from.or_else(|| envelope.depends_on.first().cloned()) {
-                self.is_about(&envelope.id, &from)?;
+            // that record names when the envelope carries that ID: its last
+            // `dependsOn`. That is a held record's ID; one that is not is
+            // followed to the record naming it names.
+            if let Some(last) = envelope.depends_on.last() {
+                let from = self.one(
+                    "SELECT COALESCE(
+                        (SELECT id FROM records WHERE id = ?),
+                        (SELECT record FROM about WHERE id = ?)
+                    )",
+                    vec![last.as_str().into(), last.as_str().into()],
+                )?;
+                let from = from.and_then(SqlValue::into_text);
+                self.is_about(&envelope.id, from.as_deref().unwrap_or(last))?;
             }
             self.run(
                 "INSERT INTO produced (id, type, produced_at, envelope) VALUES (?, ?, ?, ?)

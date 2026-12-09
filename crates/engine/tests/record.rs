@@ -326,8 +326,9 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
 /// **`LOOM-entry`** / **`LOOM-input`.** An arrival that names a held record
 /// is still a record of its own: its fields are the ones it carries and no
 /// other, the state its sender wrote is not read, and the ID of the record
-/// it names is kept with it. What it produces then names both: its own ID,
-/// then the record it names.
+/// it names is kept with it. What it produces on entering a state then
+/// names both: its own ID, then the record it names. An effect's envelope
+/// names only the record that ran the effect, which its answer is for.
 #[test]
 fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name() -> TestResult {
     let parts = parts()?;
@@ -354,9 +355,22 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
     let sorting = step_record(&parts.defined(), placed, None, 900);
     let shelved = step_record(&parts.defined(), sorting.held, None, 900);
     assert_eq!(shelved.held.record().state, "shelved");
-    for envelope in &shelved.produced {
-        assert_eq!(envelope.depends_on, ["p1::back", "p1"]);
-    }
+    let depends_on: Vec<(&str, Vec<&str>)> = shelved
+        .produced
+        .iter()
+        .map(|envelope| {
+            let ids = envelope.depends_on.iter().map(String::as_str).collect();
+            (envelope.envelope_type.as_str(), ids)
+        })
+        .collect();
+    assert_eq!(
+        depends_on,
+        [
+            ("weigh", vec!["p1::back"]),
+            ("label", vec!["p1::back"]),
+            ("receipt", vec!["p1::back", "p1"]),
+        ]
+    );
     Ok(())
 }
 
