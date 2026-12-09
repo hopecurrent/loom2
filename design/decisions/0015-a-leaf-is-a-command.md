@@ -1,7 +1,7 @@
 # 0015 — A leaf is a command, and where it runs is the host's business
 
-Date: 2026-12-08. Decided by the owner. Superseded in part by decisions 0016
-and 0017.
+Date: 2026-12-08. Decided by the owner. Superseded in part by decisions 0016,
+0017 and 0018.
 
 ## Decision
 
