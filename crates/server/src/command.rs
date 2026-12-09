@@ -152,6 +152,7 @@ impl Group {
     /// The group led by the process `id`. A process that has been waited
     /// for has no ID, and then there is no group to kill.
     fn led_by(id: Option<u32>) -> Self {
+        // A process ID past `i32::MAX` is none this system hands out.
         Self(id.and_then(|id| i32::try_from(id).ok()).map(Pid::from_raw))
     }
 

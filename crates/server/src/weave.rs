@@ -222,6 +222,7 @@ impl RunningLoom {
         // Nothing listens only when every task has already ended.
         let _ = self.stop.send(());
         for task in self.tasks {
+            // A task that panicked has stopped, which is what is waited for.
             let _ = task.await;
         }
     }
@@ -292,8 +293,11 @@ where
     ///
     /// # Errors
     ///
-    /// The store's error, as words, when the step could not keep what it
-    /// did. The host then calls again in a second.
+    /// The step's error, as words: the store could not keep what it did,
+    /// or a record that moved cannot be written as JSON. The host then
+    /// calls again in a second. Nothing else is done with it here: a
+    /// result handed in with a step that failed is not kept, and is lost
+    /// ([`Self::carry_out`]).
     fn step(self: &Arc<Self>, arrivals: &[Arrival]) -> Result<Vec<Outcome>, String> {
         let (stepped, news) = {
             // A poisoned lock is taken anyway: a step changes the store only
@@ -368,6 +372,8 @@ where
                 .remove(&produced.id);
             if let Some(result) = replied {
                 let effect = produced.envelope_type.as_str();
+                // A step that failed has set its retry, and its error is the
+                // step's: the result it could not keep is lost, as `step` says.
                 let _ = hosted.step(&[Arrival::leaf(result, effect)]);
             }
         });
@@ -486,8 +492,12 @@ fn spawn_server(
     mut stopped: watch::Receiver<()>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
+        // axum 0.8 never returns an error here: a connection it cannot
+        // accept is waited on and tried again, and it returns once
+        // `stopped` says stop, which `shutdown` waits for.
         let _ = axum::serve(listener, app)
             .with_graceful_shutdown(async move {
+                // A sender that was dropped is a stop too.
                 let _ = stopped.changed().await;
             })
             .await;
@@ -522,6 +532,7 @@ where
             tokio::select! {
                 // A store that failed is asked again: `step` set the time.
                 () = slept => {
+                    // Its error is the step's: it has set the time to try again.
                     let _ = hosted.step(&[]);
                 }
                 _ = wake.changed() => {}
