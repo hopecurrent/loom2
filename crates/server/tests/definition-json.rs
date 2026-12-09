@@ -57,7 +57,7 @@ fn looms_construct_built_in_definitions_are_their_checked_in_documents() -> Test
 }
 
 /// What a table says of each row, guards aside.
-fn rows(parts: &LoomParts<Value>) -> Vec<(&str, &str, Option<&str>, &[String])> {
+fn rows(parts: &LoomParts<Value>) -> Vec<(&str, &str, &str, &[String])> {
     parts
         .table
         .iter()
@@ -65,7 +65,7 @@ fn rows(parts: &LoomParts<Value>) -> Vec<(&str, &str, Option<&str>, &[String])> 
             (
                 row.from.as_str(),
                 row.event.as_str(),
-                row.to.as_deref(),
+                row.to.as_str(),
                 row.effects.as_slice(),
             )
         })

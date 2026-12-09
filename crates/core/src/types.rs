@@ -131,15 +131,14 @@ pub type Guard<R, P = ()> =
 /// A row owns its names, so a table may be built as well as written: the
 /// name of an unnamed way out is computed.
 pub struct Transition<R, P = ()> {
-    /// The state this row leaves, or `"*"` for the catch-all row.
+    /// The state this row leaves.
     pub from: String,
-    /// The row's name, or `"*"` for the catch-all row. A step takes a row
-    /// without being told its event.
+    /// The row's name. A step takes a row without being told its event.
     pub event: String,
     /// Optional guard function. `None` means always pass.
     pub guard: Option<Guard<R, P>>,
-    /// Target state. `None` is the catch-all row, which is never taken.
-    pub to: Option<String>,
+    /// The state this row goes to.
+    pub to: String,
     /// Effect names the adapter must handle after a successful transition.
     pub effects: Vec<String>,
 }

@@ -17,9 +17,6 @@ use serde::{Deserialize, Serialize};
 use crate::failure::FailureKind;
 use crate::record::{Defined, Payloads};
 
-/// The row field that matches every state or every event.
-const ANY: &str = "*";
-
 /// Everything a loom is built from, as plain data.
 ///
 /// Nothing here is checked: any value can be written down. [`Loom::new`] is
@@ -412,12 +409,12 @@ fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<Cons
 
     for (row, transition) in table.iter().enumerate() {
         let fields = [
-            ("from", Some(transition.from.as_str())),
-            ("event", Some(transition.event.as_str())),
-            ("to", transition.to.as_deref()),
+            ("from", transition.from.as_str()),
+            ("event", transition.event.as_str()),
+            ("to", transition.to.as_str()),
         ];
         for (field, value) in fields {
-            if value == Some("") {
+            if value.is_empty() {
                 errors.push(ConstructionError::EmptyField { row, field });
             }
         }
@@ -440,10 +437,10 @@ fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<Cons
 }
 
 /// The earliest row that always wins over row `row`, if there is one: the same
-/// `from` and `event`, neither `"*"`, and no guard on either row.
+/// `from` and `event`, and no guard on either row.
 fn winning_row<R, P>(table: &[Transition<R, P>], row: usize) -> Option<usize> {
     let dead = table.get(row)?;
-    if dead.guard.is_some() || dead.from == ANY || dead.event == ANY {
+    if dead.guard.is_some() {
         return None;
     }
 
@@ -568,9 +565,6 @@ pub enum ConstructionError {
     /// The table has no rows, so no record could ever move.
     EmptyTable,
     /// A row's `from`, `event` or `to` is the empty string.
-    ///
-    /// `to: None` is the catch-all row that replies with an error, and is
-    /// legal; an empty `to` is `Some("")`.
     EmptyField {
         /// The row's index in the table.
         row: usize,
@@ -578,7 +572,7 @@ pub enum ConstructionError {
         field: &'static str,
     },
     /// A row that can never match: an earlier row has the same `from` and
-    /// `event`, neither is `"*"`, and neither row has a guard. The first match
+    /// `event`, and neither row has a guard. The first match
     /// wins, so this row is dead.
     DeadRow {
         /// The dead row's index in the table.

@@ -23,8 +23,8 @@ use crate::types::{Input, Stateful, Times, Transition, WayOut};
 /// Only the order of the rows out of one state matters: where the rows of
 /// one state stand among the rows of another decides nothing.
 ///
-/// A row with no target state is never tried. At most one transition is
-/// returned, so a step that calls this once for each record always ends.
+/// At most one transition is returned, so a step that calls this once for
+/// each record always ends.
 pub fn way_out<R: Stateful, P>(
     table: &[Transition<R, P>],
     record: &R,
@@ -34,9 +34,6 @@ pub fn way_out<R: Stateful, P>(
 ) -> WayOut {
     let at = at.into();
     for row in table {
-        let Some(new_state) = &row.to else {
-            continue;
-        };
         if row.from != record.state() {
             continue;
         }
@@ -47,7 +44,7 @@ pub fn way_out<R: Stateful, P>(
         if open {
             return WayOut::Open {
                 event: row.event.clone(),
-                new_state: new_state.clone(),
+                new_state: row.to.clone(),
                 effects: row.effects.clone(),
             };
         }

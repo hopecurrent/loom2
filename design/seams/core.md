@@ -106,8 +106,8 @@ definitions. They are compile-time facts, not runtime checks.
 | A `WayOut` that both moves and stays, or an `Open` with no target/effects | `WayOut` is an enum with two exclusive variants; `Open` has required `event: String`, `new_state: String` and `effects: Vec<String>` fields | `crates/core/src/types.rs` |
 | An `Open` carrying a `&'static str` where a `String` is required (or vice versa) | The fields are concrete `String`/`Vec<String>`, not generic over `AsRef<str>` | `crates/core/src/types.rs` |
 | A `way_out` call that calls `Stateful::set_state` or takes `&mut R` | `way_out` takes `record: &R`; `Stateful::set_state` requires `&mut self`, so `way_out` cannot call it | `crates/core/src/walk.rs`, `crates/core/src/types.rs` |
-| A `Transition` row missing `guard`, `to`, or `effects` | `Transition` has no `Default` and no `Option<Option<..>>` trick; all five fields are required in a struct literal, and `guard`/`to` are the only optional fields | `crates/core/src/types.rs` |
-| A transition name that borrows data it does not own | `from` and `event` are `String`, `to` is `Option<String>`, `effects` is `Vec<String>`: a row owns its names, so a table can be built at run time from a definition | `crates/core/src/types.rs` |
+| A `Transition` row missing `guard`, `to`, or `effects` | `Transition` has no `Default` and no `Option<Option<..>>` trick; all five fields are required in a struct literal, and `guard` is the only optional field | `crates/core/src/types.rs` |
+| A transition name that borrows data it does not own | `from`, `event` and `to` are `String`, `effects` is `Vec<String>`: a row owns its names, so a table can be built at run time from a definition | `crates/core/src/types.rs` |
 | A guard, table, record, and params with mismatched types | `Guard<R, P>` is the field type in `Transition<R, P>`, and `way_out<R: Stateful, P>` takes `&[Transition<R, P>]` with `record: &R` and `params: &P`; one call admits only one `R` and one `P` | `crates/core/src/types.rs`, `crates/core/src/walk.rs` |
 | A guard that writes through `&mut` to the record, the input or params | The guard is `Fn(&R, Option<&Envelope>, &P, Times) -> Option<String> + Send + Sync`; safe code cannot obtain `&mut` from a shared reference, so direct writes do not compile (interior mutability is a failure class, not prevented) | `crates/core/src/types.rs` |
 | A guard closure that needs `FnMut` or `FnOnce` state | The bound is `Fn`, not `FnMut` or `FnOnce` | `crates/core/src/types.rs` |
@@ -126,9 +126,7 @@ classes for detection):
   illegal-looking state the type system does not cover.)
 - `from`, `event`, or `to` typos, duplicate matching rows, an empty table, a
   table with dead rows, and a table with no path out of a state.
-- An `effects` name that no leaf carries out, or an effect declared on a row
-  whose `to` is `None` (never returned, because `way_out` passes over that
-  row).
+- An `effects` name that no leaf carries out.
 - A `Stateful::state()` value that does not appear in any `from`.
 - An unsupported `Envelope::schema_version`.
 - A guard that panics, blocks, or is impure through interior mutability or a
