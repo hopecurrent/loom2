@@ -51,6 +51,8 @@ use crate::construct::{Loom, Source};
 use crate::record::{Arrival, RecordStep, Unreadable, Unwritable, place, step_record, wake_of};
 use crate::store::Store;
 
+pub use crate::record::Started;
+
 /// What the engine made of one arrival.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -76,6 +78,11 @@ pub struct Stepped {
     /// that moved, one for each effect its way out names, then one for each
     /// record type the definition produces on entering the new state.
     pub produced: Vec<Envelope>,
+    /// **`LOOM-verb`** / **`LOOM-effects`.** The commands the host is to
+    /// start, in the order the records entered their states: one for each
+    /// record that moved into a state with a command, or was placed in one.
+    /// None is a record, and none is kept.
+    pub started: Vec<Started>,
     /// An outcome for each arrival, in the order the arrivals were given.
     pub outcomes: Vec<Outcome>,
     /// When `step` next needs to be called, in Unix milliseconds: the
@@ -205,6 +212,10 @@ where
     /// one ID, which is made of the record's ID and the time it entered the
     /// state it left, and not of the time now.
     ///
+    /// **`LOOM-verb`.** A record that enters a state with a command, by a
+    /// move or by being placed, starts it: [`Stepped::started`] says which,
+    /// for the host to run. Nothing is run here, and nothing of it is kept.
+    ///
     /// `arrivals` may be empty: that is a timer.
     ///
     /// # Errors
@@ -219,6 +230,7 @@ where
         let loom = self.loom.defined();
         let consumes = &self.loom.manifest().consumes;
         let mut produced = Vec::new();
+        let mut started = Vec::new();
         let mut outcomes = Vec::with_capacity(arrivals.len());
         // The records that arrived or moved in this step: the timer does
         // not try them again.
@@ -277,6 +289,10 @@ where
                     }
                 };
                 stepped.insert(envelope.id.clone());
+                // Being placed is entering: an entry state with a command
+                // starts it, whether or not the record moves on at once.
+                started
+                    .extend(Started::of(&loom, state, &as_placed).map_err(StepError::Unwritable)?);
                 // Held from here, as it was placed: stopped after this, the
                 // host finds the record in its entry state, entered at `now`.
                 // Stepped before it is saved, so a record that cannot be
@@ -285,8 +301,10 @@ where
                 let wake = wake_of(&loom, &as_placed, now);
                 self.store.save(as_placed, wake).map_err(StepError::Store)?;
                 if step.moved {
-                    produced
-                        .extend(append_and_save(&mut self.store, step).map_err(StepError::Store)?);
+                    let (envelopes, began) =
+                        append_and_save(&mut self.store, step).map_err(StepError::Store)?;
+                    produced.extend(envelopes);
+                    started.extend(began);
                 }
             }
 
@@ -303,8 +321,10 @@ where
                 // save.
                 if step.moved {
                     stepped.insert(step.held.id().to_string());
-                    produced
-                        .extend(append_and_save(&mut self.store, step).map_err(StepError::Store)?);
+                    let (envelopes, began) =
+                        append_and_save(&mut self.store, step).map_err(StepError::Store)?;
+                    produced.extend(envelopes);
+                    started.extend(began);
                 }
             }
             outcomes.push(Outcome::Accepted);
@@ -314,17 +334,18 @@ where
             if stepped.contains(held.id()) {
                 continue;
             }
-            produced.extend(
-                append_and_save(
-                    &mut self.store,
-                    step_record(&loom, held, None, now).map_err(StepError::Unwritable)?,
-                )
-                .map_err(StepError::Store)?,
-            );
+            let (envelopes, began) = append_and_save(
+                &mut self.store,
+                step_record(&loom, held, None, now).map_err(StepError::Unwritable)?,
+            )
+            .map_err(StepError::Store)?;
+            produced.extend(envelopes);
+            started.extend(began);
         }
 
         Ok(Stepped {
             produced,
+            started,
             outcomes,
             wake: self.store.next_wake().map_err(StepError::Store)?,
         })
@@ -332,16 +353,17 @@ where
 }
 
 /// Append what `step` produced to `store`, then save its record with its
-/// wake time. Replies with the envelopes as they were appended.
+/// wake time. Replies with the envelopes as they were appended, and the
+/// command the step started, which is not appended.
 fn append_and_save<R, S: Store<R>>(
     store: &mut S,
     step: RecordStep<R>,
-) -> Result<Vec<Envelope>, S::Error> {
+) -> Result<(Vec<Envelope>, Option<Started>), S::Error> {
     let produced = if step.produced.is_empty() {
         Vec::new()
     } else {
         store.append(step.produced)?
     };
     store.save(step.held, step.wake)?;
-    Ok(produced)
+    Ok((produced, step.started))
 }
