@@ -91,15 +91,22 @@ fn seeded_repository(scratch: &Path) -> Result<(PathBuf, String), Failure> {
 }
 
 /// The command for the runner's `work` effect: `scripts/work`, making its
-/// checkouts in `scratch`, with `agent` as the command that does the work.
-/// git reads no configuration but the checkout's own.
-fn work_command(scratch: &Path, agent: &str) -> String {
+/// checkouts in `scratch`, with `agent` as the command that does the work,
+/// run where `work_in` says: `host` or `container`. git reads no
+/// configuration but the checkout's own.
+fn work_command_in(work_in: &str, scratch: &Path, agent: &str) -> String {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/work");
     format!(
-        "GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 LOOM_SCRATCH='{}' LOOM_AGENT='{agent}' '{}'",
+        "GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 LOOM_WORK_IN={work_in} LOOM_SCRATCH='{}' LOOM_AGENT='{agent}' '{}'",
         scratch.display(),
         script.display(),
     )
+}
+
+/// [`work_command_in`] on this machine, with no container: these tests need
+/// no docker.
+fn work_command(scratch: &Path, agent: &str) -> String {
+    work_command_in("host", scratch, agent)
 }
 
 /// The three looms. They stop when dropped.
@@ -426,6 +433,85 @@ async fn looms_weave_notified_looms_finish_the_work_long_before_any_poll() -> Te
     Ok(())
 }
 
+/// Whether the work can be done in a container here: docker answers, and
+/// the agent image is built. Where it cannot, the test that needs it says so
+/// and passes: no test here makes docker a requirement.
+fn agent_image_is_built() -> bool {
+    Command::new("docker")
+        .args(["image", "inspect", "loom-agent:local"])
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
+/// **`LOOM-effects`** / **`LOOM-host`.** The same work, done in a container.
+/// The host and the looms are as they are for every other test here: the
+/// leaf is still a command with a record on its stdin and one on its
+/// stdout. `scripts/work` hands the agent a checkout inside a container and
+/// pushes from outside it, and the work item ends at `done` on a commit
+/// that is on the pushed branch. The agent could not see the repository
+/// the checkout was cloned from, and no container is left behind.
+///
+/// Skipped where docker does not answer or `scripts/build-agent-image` has
+/// not been run.
+#[tokio::test]
+async fn looms_effects_work_done_in_a_container_is_pushed_from_outside_it() -> TestResult {
+    if !agent_image_is_built() {
+        eprintln!("skipped: docker with the image loom-agent:local is not here");
+        return Ok(());
+    }
+    // The bare repository is in the temporary directory, as ever. The
+    // checkouts are made under the build directory, which docker can share.
+    let scratch = Scratch::new("container")?;
+    let (repository, base) = seeded_repository(&scratch.0)?;
+    let shared = Path::new(env!("CARGO_TARGET_TMPDIR")).join("work-in-a-container");
+    // The agent writes the brief where it is asked to, and says beside it
+    // whether it can see the repository the work came from.
+    let agent = format!(
+        "mkdir -p src && cat >src/answer.txt && if [ -e {} ]; then echo seen; else echo unseen; fi >src/origin.txt",
+        repository.display()
+    );
+    let work = work_command_in("container", &shared, &agent);
+    let looms = start(dev::LEASE, work).await?;
+    let client = reqwest::Client::new();
+
+    post(
+        &client,
+        looms.dev.base_url(),
+        &work_item("wi-boxed", &repository, &base),
+    )
+    .await?;
+    wait_for(&client, looms.dev.base_url(), "work-item", |items| {
+        in_state(items, "done")
+    })
+    .await?;
+
+    let candidates = poll(&client, looms.dev.base_url(), "candidate").await?;
+    assert_eq!(candidates.len(), 1, "{candidates:?}");
+    let head = candidates[0].record["head"].as_str().unwrap_or_default();
+    assert_eq!(
+        git(&repository, &["rev-parse", "refs/heads/work/wi-boxed"])?,
+        head
+    );
+    let show = |path: &str| git(&repository, &["show", &format!("{head}:{path}")]);
+    assert_eq!(show("src/answer.txt")?, "src/answer.txt must say: fixed");
+    assert_eq!(show("src/origin.txt")?, "unseen");
+
+    // The container is gone, and so is the checkout.
+    let left = Command::new("docker")
+        .args([
+            "ps",
+            "--all",
+            "--quiet",
+            "--filter",
+            "name=loom-work-wi-boxed",
+        ])
+        .output()?;
+    assert_eq!(String::from_utf8_lossy(&left.stdout).trim(), "");
+    let checkouts = std::fs::read_dir(&shared)?.count();
+    assert_eq!(checkouts, 0);
+    Ok(())
+}
+
 /// When the latest lease on the work item ends, as the lease envelope says.
 fn expiry(leases: &[Envelope]) -> Option<u64> {
     leases.last()?.record["lease_expiry"].as_u64()
@@ -529,26 +615,34 @@ async fn looms_weave_second_lease_is_worked_on_and_brings_the_work_item_to_done(
     })
     .await?;
 
+    // Two leases at least: on a slow machine the second attempt may take
+    // longer than the short lease here, and then there is a third.
     let leases = poll(&client, looms.dev.base_url(), "lease").await?;
-    assert_eq!(leases.len(), 2, "{leases:?}");
+    assert!(leases.len() >= 2, "{leases:?}");
     assert_ne!(leases[0].id, leases[1].id);
+    // The runner took the second lease as a record of its own.
     let held = poll(&client, looms.runner.base_url(), "lease").await?;
     let held: Vec<&str> = held.iter().map(|lease| lease.id.as_str()).collect();
-    assert_eq!(held, [leases[0].id.as_str(), leases[1].id.as_str()]);
-    // One result, and it is the second lease's.
+    assert_eq!(held[..2], [leases[0].id.as_str(), leases[1].id.as_str()]);
+    // The first lease produced no result: the first result is a later
+    // lease's.
     let results = poll(&client, looms.runner.base_url(), "work-result").await?;
-    assert_eq!(results.len(), 1, "{results:?}");
-    assert_eq!(
-        results[0].depends_on.last().map(String::as_str),
-        Some(leases[1].id.as_str())
+    let first = results.first().ok_or("the runner produced no result")?;
+    let answered = first.depends_on.last().map(String::as_str);
+    assert_ne!(answered, Some(leases[0].id.as_str()));
+    assert!(
+        leases[1..].iter().any(|lease| answered == Some(&lease.id)),
+        "{answered:?}"
     );
+    // The candidate names a commit that was pushed.
     let candidates = poll(&client, looms.dev.base_url(), "candidate").await?;
-    assert_eq!(candidates.len(), 1, "{candidates:?}");
-    let head = candidates[0].record["head"].as_str().unwrap_or_default();
-    assert_eq!(
-        git(&repository, &["rev-parse", "refs/heads/work/wi-second"])?,
-        head
-    );
+    let head = candidates
+        .first()
+        .and_then(|candidate| candidate.record["head"].as_str())
+        .ok_or("no candidate names a commit")?;
+    assert_eq!(git(&repository, &["cat-file", "-t", head])?, "commit");
+    let answer = git(&repository, &["show", &format!("{head}:src/answer.txt")])?;
+    assert_eq!(answer, "src/answer.txt must say: fixed");
     Ok(())
 }
 

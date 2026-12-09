@@ -1,0 +1,73 @@
+#!/bin/sh
+# scripts/work-inside — the part of scripts/work that runs your agent.
+#
+# scripts/work runs this in a fresh checkout of the work branch: inside the
+# agent container, or on your machine when LOOM_WORK_IN=host. It runs the
+# agent, commits what the agent changed, and runs the red tests. It never
+# pushes, and needs no credential for the repository.
+#
+# cwd     The checkout, on the work branch.
+#
+# stdin   The lease, as JSON: brief_path and red_tests are read.
+#
+# stdout  One JSON object, and nothing else: the report.
+#           {"head", "changed_files", "green_tests"}
+#         Or, when the work could not be done:
+#           {"failure_reason"}
+#         Everything else goes to stderr.
+#
+# exit    0 when the work was committed, whether or not the tests pass:
+#         green_tests says which do. 1 otherwise.
+#
+# env     LOOM_AGENT  The command that does the work, run with `sh -c`. It
+#                     is given the brief's text on stdin and its path as
+#                     $LOOM_BRIEF. Whatever it leaves changed is the work.
+#
+# needs   git, jq
+set -eu
+
+# Keep stdout for the one record: everything else goes to stderr.
+exec 3>&1 1>&2
+
+fail() {
+    jq -cn --arg reason "$1" '{failure_reason: $reason}' >&3
+    echo "$1"
+    exit 1
+}
+
+[ -n "${LOOM_AGENT:-}" ] ||
+    fail "LOOM_AGENT is not set: set it to the command that does the work"
+[ -d .git ] ||
+    fail "there is no checkout here: docker could not mount the scratch directory. Set LOOM_SCRATCH to a directory docker can share."
+
+lease=$(cat)
+brief_path=$(printf '%s' "$lease" | jq -r '.brief_path // empty')
+start=$(git rev-parse HEAD)
+
+# The agent does the work.
+brief=/dev/null
+if [ -n "$brief_path" ] && [ -f "$brief_path" ]; then brief=$brief_path; fi
+LOOM_BRIEF=$brief_path sh -c "$LOOM_AGENT" <"$brief" || fail "the agent command failed"
+
+git add --all
+if ! git diff --cached --quiet; then
+    git commit --quiet -m "work: $(printf '%s' "$lease" | jq -r .id)" ||
+        fail "could not commit the work"
+fi
+head=$(git rev-parse HEAD)
+[ "$head" != "$start" ] || fail "the agent changed nothing"
+changed=$(git diff --name-only "$start" "$head" | jq -R . | jq -cs .)
+
+# Each red test is a command. The ones that pass now are green.
+green='[]'
+while IFS= read -r red_test; do
+    [ -n "$red_test" ] || continue
+    if sh -c "$red_test" </dev/null; then
+        green=$(printf '%s' "$green" | jq -c --arg t "$red_test" '. + [$t]')
+    fi
+done <<EOF
+$(printf '%s' "$lease" | jq -r '.red_tests // [] | .[]')
+EOF
+
+jq -cn --arg head "$head" --argjson changed "$changed" --argjson green "$green" \
+    '{head: $head, changed_files: $changed, green_tests: $green}' >&3
