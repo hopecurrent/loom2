@@ -283,6 +283,9 @@ struct Document {
     /// The port a native host serves on. Not used here.
     #[serde(default, rename = "port")]
     _port: Option<u16>,
+    /// The address a native host listens on. Not used here.
+    #[serde(default, rename = "listen")]
+    _listen: Option<String>,
     /// The entry state of each record type that may be posted.
     #[serde(default)]
     posted: BTreeMap<String, String>,

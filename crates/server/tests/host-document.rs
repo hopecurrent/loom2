@@ -1,6 +1,6 @@
 //! The host document: what a host is told, as one JSON document.
 //!
-//! **`LOOM-host`.** Which definition, the port, the data file, how often to
+//! **`LOOM-host`.** Which definition, the port, the address to listen on, the data file, how often to
 //! poll, the leaf for each effect, and the entry state of each record type
 //! from each source (`LOOM-entry`) are all said in one place, as data. Nothing here starts a process: the document is read,
 //! laid over another, and settled.
@@ -13,7 +13,7 @@ use std::time::Duration;
 use loom_server::command::{DEFAULT_LIMIT, Leaf};
 use loom_server::construct::Binding;
 use loom_server::domains::BUILT_IN;
-use loom_server::host::{Bound, DEFAULT_PORT, Host, HostDocument, WrittenLeaf};
+use loom_server::host::{Bound, DEFAULT_LISTEN, DEFAULT_PORT, Host, HostDocument, WrittenLeaf};
 use loom_server::weave::{DEFAULT_POLL, Poll};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
@@ -22,6 +22,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 const WHOLE: &str = r#"{
   "loom": "runner",
   "port": 3002,
+  "listen": "127.0.0.1",
   "posted": { "note": "queued" },
   "upstreams": {
     "http://127.0.0.1:3000/": { "lease": "queued" }
@@ -59,6 +60,7 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
 
     assert_eq!(host.loom, "runner");
     assert_eq!(host.port, 3002);
+    assert_eq!(host.listen, "127.0.0.1");
     assert_eq!(host.bindings, whole_bindings());
     assert_eq!(host.data, Some(PathBuf::from("runner.journal")));
     assert_eq!(host.poll, Poll::Every(Duration::from_millis(250)));
@@ -98,6 +100,7 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
         Host {
             loom: "dev".to_string(),
             port: DEFAULT_PORT,
+            listen: DEFAULT_LISTEN.to_string(),
             bindings: Vec::new(),
             notify: Vec::new(),
             data: None,
@@ -126,7 +129,7 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
     let cases = [
         (
             r#"{ "loom": "dev", "prot": 3000 }"#,
-            "unknown field `prot`, expected one of `loom`, `port`, `posted`, `upstreams`, `notify`, `data`, `poll`, `leaves`",
+            "unknown field `prot`, expected one of `loom`, `port`, `listen`, `posted`, `upstreams`, `notify`, `data`, `poll`, `leaves`",
         ),
         (
             r#"{ "loom": "dev", "upstream": {} }"#,
@@ -223,6 +226,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     let flags = HostDocument {
         loom: Some("ci".to_string()),
         port: Some(0),
+        listen: Some("0.0.0.0".to_string()),
         posted: Some(bound(&[("candidate", "queued")])),
         upstreams: Some(elsewhere.clone()),
         notify: Some(vec!["http://127.0.0.1:4001".to_string()]),
@@ -242,6 +246,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
 
     assert_eq!(both.loom.as_deref(), Some("ci"));
     assert_eq!(both.port, Some(0));
+    assert_eq!(both.listen.as_deref(), Some("0.0.0.0"));
     assert_eq!(both.posted, Some(bound(&[("candidate", "queued")])));
     assert_eq!(both.upstreams, Some(elsewhere));
     assert_eq!(both.data, Some(PathBuf::from("other.journal")));
@@ -400,9 +405,39 @@ async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
             data: None,
             ..host
         };
-        let loom = here.start("127.0.0.1").await?;
+        let loom = here.start().await?;
         assert_eq!(loom.manifest().name, name);
         loom.shutdown().await;
     }
+    Ok(())
+}
+
+/// **`LOOM-host`.** A running loom says the address its listener is bound
+/// to: a host started on `127.0.0.1` is bound to loopback.
+#[tokio::test]
+async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
+    let host = HostDocument::from_json(r#"{ "loom": "dev", "port": 0 }"#)?.host()?;
+    let loom = host.start().await?;
+    assert!(loom.bound().ip().is_loopback(), "{}", loom.bound());
+    assert_ne!(loom.bound().port(), 0);
+    loom.shutdown().await;
+    Ok(())
+}
+
+/// **`LOOM-host`.** A host listens on loopback unless it is told: a
+/// document with no `listen` settles to `127.0.0.1`, and one that says
+/// `"listen": "0.0.0.0"` starts a loom bound to every interface.
+#[tokio::test]
+async fn looms_host_listens_on_loopback_unless_told() -> TestResult {
+    let untold = HostDocument::from_json(r#"{ "loom": "dev" }"#)?.host()?;
+    assert_eq!(untold.listen, "127.0.0.1");
+    assert_eq!(DEFAULT_LISTEN, "127.0.0.1");
+
+    let told =
+        HostDocument::from_json(r#"{ "loom": "dev", "port": 0, "listen": "0.0.0.0" }"#)?.host()?;
+    assert_eq!(told.listen, "0.0.0.0");
+    let loom = told.start().await?;
+    assert!(loom.bound().ip().is_unspecified(), "{}", loom.bound());
+    loom.shutdown().await;
     Ok(())
 }

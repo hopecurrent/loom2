@@ -51,6 +51,11 @@ struct Cli {
     #[arg(short = 'p', long = "port", value_name = "PORT")]
     port: Option<u16>,
 
+    /// The address to listen on; the unspecified address is every interface.
+    /// 127.0.0.1, loopback, when neither this nor the host document says.
+    #[arg(long = "listen", value_name = "ADDRESS")]
+    listen: Option<String>,
+
     /// Loom name, e.g. dev-loom.
     #[arg(long = "name", value_name = "NAME", default_value = "loom")]
     name: String,
@@ -92,6 +97,7 @@ impl Cli {
         HostDocument {
             loom: self.loom.clone().or_else(|| self.definition.clone()),
             port: self.port,
+            listen: self.listen.clone(),
             posted: None,
             upstreams: None,
             notify: None,
@@ -193,7 +199,7 @@ async fn run<F: Future>(
 
     // Port 0 lets the OS pick one; the manifest then carries the port actually
     // bound, so the endpoint it advertises is true (`LOOM-http-manifest`).
-    let loom = host.start("0.0.0.0").await?;
+    let loom = host.start().await?;
 
     let leaves = loom.leaves();
     for effect in leaves.effects() {
@@ -205,6 +211,7 @@ async fn run<F: Future>(
     }
 
     let manifest = loom.manifest();
+    println!("bound to {}", loom.bound());
     println!("{} listening on {}", cli.name, loom.base_url());
     println!(
         "manifest: {name} consumes {consumes:?}, produces {produces:?}, gate {gate:?}",
@@ -235,6 +242,7 @@ mod tests {
         Cli {
             host: None,
             port: Some(0),
+            listen: None,
             name: "test".to_string(),
             loom: loom.map(str::to_string),
             poll_ms: Some(5),
@@ -462,6 +470,8 @@ mod tests {
             "runner",
             "--port",
             "3002",
+            "--listen",
+            "0.0.0.0",
             "--data",
             "runner.journal",
             "--poll-ms",
@@ -473,6 +483,7 @@ mod tests {
             r#"{
                 "loom": "runner",
                 "port": 3002,
+                "listen": "0.0.0.0",
                 "data": "runner.journal",
                 "poll": "250ms",
                 "leaves": { "work": { "command": "scripts/work" } }
@@ -484,6 +495,20 @@ mod tests {
 
         // **`LOOM-entry`.** No flag binds a source to an entry state.
         assert!(Cli::try_parse_from(["loom", "--upstream", "http://127.0.0.1:1"]).is_err());
+        Ok(())
+    }
+
+    /// **`LOOM-host`.** `--listen` names the address to listen on, and
+    /// stands over a document's `listen`; with neither, the host listens on
+    /// loopback.
+    #[test]
+    fn listen_flag_stands_over_the_documents_listen() -> Result<(), Failure> {
+        let document = HostDocument::from_json(r#"{ "loom": "dev", "listen": "127.0.0.1" }"#)?;
+        let flags = Cli::try_parse_from(["loom", "--listen", "0.0.0.0"])?.document();
+        assert_eq!(flags.over(document).host()?.listen, "0.0.0.0");
+
+        let untold = Cli::try_parse_from(["loom", "--loom", "dev"])?.document();
+        assert_eq!(untold.host()?.listen, "127.0.0.1");
         Ok(())
     }
 

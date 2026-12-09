@@ -33,4 +33,6 @@ USER nonroot:nonroot
 EXPOSE 3000
 
 # Exec form: PID 1 is the server itself, never a shell.
-ENTRYPOINT ["/usr/local/bin/loom"]
+# --listen 0.0.0.0: a container's loopback is not reachable from outside the
+# container, and the host listens on loopback unless it is told.
+ENTRYPOINT ["/usr/local/bin/loom", "--listen", "0.0.0.0"]

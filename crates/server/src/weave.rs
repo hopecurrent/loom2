@@ -167,6 +167,7 @@ pub use loom_engine::serve::{ENTERED_AT, Poll, Served};
 /// The loom runs until it is shut down or dropped: either stops its tasks.
 pub struct RunningLoom {
     base_url: String,
+    bound: SocketAddr,
     manifest: LoomManifest,
     /// How many times the host has called `step`.
     steps: Arc<dyn Fn() -> u64 + Send + Sync>,
@@ -183,6 +184,13 @@ impl RunningLoom {
     /// The base URL the loom listens on, with no trailing slash.
     pub fn base_url(&self) -> &str {
         &self.base_url
+    }
+
+    /// The address and port the listener is bound to, which may be every
+    /// interface. [`base_url`](Self::base_url) is the address to reach it
+    /// at.
+    pub fn bound(&self) -> SocketAddr {
+        self.bound
     }
 
     /// The manifest the loom serves at `/.well-known/loom.json`.
@@ -673,6 +681,7 @@ where
     R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Served<R> + Send + 'static,
 {
+    let bound = listener.local_addr()?;
     let base_url = base_url(&listener)?;
     parts.manifest.id = format!("{}::{base_url}", parts.manifest.name);
     parts.manifest.endpoint = base_url;
@@ -768,6 +777,7 @@ where
     let counted = Arc::clone(&hosted);
     Ok(RunningLoom {
         base_url: manifest.endpoint.clone(),
+        bound,
         manifest,
         steps: Arc::new(move || hosted.steps.load(Ordering::Relaxed)),
         polls: Arc::new(move || counted.polls.load(Ordering::Relaxed)),
