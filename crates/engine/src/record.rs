@@ -29,7 +29,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::construct::{Binding, Produced, Source, Timeout};
+use crate::construct::{Binding, Command, Produced, Source, Timeout};
 use crate::failure::FailureKind;
 
 /// The `schemaVersion` of every envelope produced here.
@@ -197,12 +197,15 @@ impl<R> Payloads<R> {
     }
 }
 
-/// What a step reads of a loom's definition: its table, where an arriving
+/// What a step reads of a loom's definition: its table, each state's
+/// command, where an arriving
 /// record is placed, what it produces on entering which state, its timeouts,
 /// and the name its envelopes are produced by.
 pub struct Defined<'a, R, P = ()> {
     /// The transitions the loom allows.
     pub table: &'a [Transition<R, P>],
+    /// **`LOOM-verb`.** Each state's command, at most one for a state.
+    pub commands: &'a [Command],
     /// Where the host places what arrives: an entry state for each source
     /// and record type it binds.
     pub bindings: &'a [Binding],
@@ -220,18 +223,26 @@ pub struct Defined<'a, R, P = ()> {
 }
 
 impl<'a, R, P> Defined<'a, R, P> {
-    /// A loom that is `table`, has no source bound to an entry state,
-    /// produces nothing and has no timeout.
+    /// A loom that is `table`, has no command, has no source bound to an
+    /// entry state, produces nothing and has no timeout.
     #[must_use]
     pub fn new(table: &'a [Transition<R, P>]) -> Self {
         Self {
             table,
+            commands: &[],
             bindings: &[],
             produces_on_entering: &[],
             timeouts: &[],
             payloads: None,
             loom_id: "",
         }
+    }
+
+    /// The same loom, its states carrying the commands `commands`.
+    #[must_use]
+    pub fn commanding(mut self, commands: &'a [Command]) -> Self {
+        self.commands = commands;
+        self
     }
 
     /// The same loom, placing what arrives as `bindings` say.
