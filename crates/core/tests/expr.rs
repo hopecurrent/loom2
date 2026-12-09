@@ -2,7 +2,7 @@
 //! from, evaluated against a record read as JSON, the time now and the time
 //! the record entered its state.
 
-use loom_core::{Envelope, Expr, Guard, Op, Times};
+use loom_core::{Envelope, Expr, Guard, Op, Times, failure_type};
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 
@@ -490,7 +490,10 @@ fn looms_guard_expr_json_that_is_not_one_is_refused_in_words() {
     let cases = [
         (json!("soon"), "an expression is \"now\", \"since_entered\""),
         (json!(7), "not 7"),
-        (json!({}), "exactly one of field, input, arrived, value"),
+        (
+            json!({}),
+            "exactly one of field, input, arrived, failed, value",
+        ),
         (json!({ "field": "a", "value": 1 }), "exactly one of"),
         (json!({ "feild": "a" }), "exactly one of"),
         (
@@ -505,6 +508,14 @@ fn looms_guard_expr_json_that_is_not_one_is_refused_in_words() {
         ),
         (
             json!({ "arrived": "reply", "input": "a" }),
+            "exactly one of",
+        ),
+        (
+            json!({ "failed": 3 }),
+            "`failed` is an effect's name, not 3",
+        ),
+        (
+            json!({ "failed": "check", "arrived": "checked" }),
             "exactly one of",
         ),
         (
@@ -650,4 +661,65 @@ fn looms_input_guard_is_handed_the_input_and_the_blocks_are_written_by_their_wor
     assert_eq!(serde_json::to_value(&listening)?, written);
     assert_eq!(serde_json::from_value::<Expr>(written)?, listening);
     Ok(())
+}
+
+/// **`LOOM-input`.** "The command of this effect broke" passes when the
+/// input is the host's record of that, and only then: an answer of the
+/// effect does not pass, nor the failure of another effect, and with no
+/// input nothing broke. It is written `{"failed": "<effect>"}`.
+#[test]
+fn looms_input_failed_passes_only_for_the_failure_of_that_effect() -> Result<(), serde_json::Error>
+{
+    let failed = Expr::failed("check");
+    let broke = arriving(
+        &failure_type("check"),
+        json!({ "failure_reason": "exit 3" }),
+    );
+    let answered = arriving("checked", json!({}));
+    let other = arriving(&failure_type("land"), json!({}));
+
+    assert_eq!(failure_type("check"), "check-failed");
+    assert_eq!(failed.check_with(&record(), Some(&broke), 0), None);
+    assert_eq!(
+        failed.check_with(&record(), Some(&answered), 0),
+        Some("a `checked` arrived, not the failure of `check`".to_string())
+    );
+    assert!(failed.check_with(&record(), Some(&other), 0).is_some());
+    assert_eq!(
+        failed.check(&record(), 0),
+        Some("nothing arrived, so `check` has not failed".to_string())
+    );
+
+    let written = json!({ "failed": "check" });
+    assert_eq!(serde_json::to_value(&failed)?, written);
+    assert_eq!(serde_json::from_value::<Expr>(written)?, failed);
+    Ok(())
+}
+
+/// `and` joins two conditions into one [`Expr::All`], and a chain of them
+/// stays one list in the order written. A field of the input that is true
+/// is a condition by itself.
+#[test]
+fn looms_guard_and_is_all_of_both_in_the_order_written() {
+    let both = Expr::arrived("checked").and(Expr::input("green"));
+    assert_eq!(
+        both,
+        Expr::All(vec![Expr::arrived("checked"), Expr::input("green")])
+    );
+    assert_eq!(
+        both.clone().and(Expr::field("ready")),
+        Expr::All(vec![
+            Expr::arrived("checked"),
+            Expr::input("green"),
+            Expr::field("ready"),
+        ])
+    );
+
+    let green = arriving("checked", json!({ "green": true }));
+    let red = arriving("checked", json!({ "green": false }));
+    assert_eq!(both.check_with(&record(), Some(&green), 0), None);
+    assert_eq!(
+        both.check_with(&record(), Some(&red), 0),
+        Some("the input's `green` is false".to_string())
+    );
 }

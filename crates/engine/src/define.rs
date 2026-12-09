@@ -69,7 +69,11 @@
 //!     ],
 //!     "running": [{ "after": "1m", "go": "lost", "named": "timeout" }],
 //!     "returned": [
-//!       { "when": { "field": "green" }, "go": "candidate", "effects": ["tell"] }
+//!       {
+//!         "when": { "field": "green" },
+//!         "go": "candidate",
+//!         "run": [{ "effect": "tell", "answers": [] }]
+//!       }
 //!     ]
 //!   },
 //!   "consumes": ["work-item"],
@@ -89,9 +93,12 @@
 //!
 //! - `states` names each state and lists its ways out, top rung first. A way
 //!   out has `go`, at most one of `when`, `unless`, `after` and `otherwise`,
-//!   and may have `named` and `effects`. `when` and `unless` hold an
+//!   and may have `named` and `run`. `when` and `unless` hold an
 //!   expression, written as [`loom_core::Expr`] documents. `otherwise` is
 //!   written `true`; a way out with no condition is the same thing.
+//! - `run` lists the effects a way out runs, each with the answers its
+//!   command may give: `{ "effect": "check", "answers": ["checked"] }`.
+//!   Both keys are written, `"answers": []` for an effect not waited for.
 //! - A length of time is a whole number and a unit: `ms`, `s`, `m`, `h` or
 //!   `d`.
 //! - `entries` lists the entry states. A document names no upstream: the
@@ -109,7 +116,7 @@ use loom_core::{Expr, LoomManifest, Op, Transition};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::construct::{ConstructionError, Loom, LoomParts, Produced, Timeout};
+use crate::construct::{ConstructionError, Loom, LoomParts, Produced, Run, Timeout};
 use crate::record::Payloads;
 
 mod document;
@@ -205,6 +212,25 @@ pub fn arrived(record_type: impl Into<String>) -> Expr {
     Expr::arrived(record_type)
 }
 
+/// **`LOOM-input`.** The condition that the command of the effect `effect`
+/// broke: it crashed, printed something unreadable or ran out of time, and
+/// the host's record of that arrived, naming this one:
+/// `.when(failed("check")).go("queued")` (decision 0016).
+///
+/// Like [`arrived`], a way out with this condition listens.
+#[must_use]
+pub fn failed(effect: impl Into<String>) -> Expr {
+    Expr::failed(effect)
+}
+
+/// **`LOOM-input`.** The input's field `name`. As a condition by itself it
+/// holds when the field is `true`:
+/// `.when(arrived("checked").and(input("green")))`.
+#[must_use]
+pub fn input(name: impl Into<String>) -> Expr {
+    Expr::input(name)
+}
+
 /// `n` minutes, for [`State::after`]: `.after(minutes(1)).go("lost")`.
 #[must_use]
 pub const fn minutes(n: u64) -> Duration {
@@ -260,7 +286,7 @@ struct WayOut {
     condition: Condition,
     to: String,
     event: Option<String>,
-    effects: Vec<String>,
+    runs: Vec<Run>,
 }
 
 impl WayOut {
@@ -397,14 +423,27 @@ impl Definition {
     /// its records come from are not part of what it is, and the caller
     /// fills them in. Each `after` is also one of
     /// the parts' timeouts (**`LOOM-timeout`**), and each [`Carries`] the
-    /// payload of its record type.
+    /// payload of its record type. Each [`State::run`] is one of the parts'
+    /// runs, with its answers, and its effect is one of its row's effects.
     ///
     /// # Errors
     ///
     /// Every fault in the definition, not only the first: no entry state;
     /// then each way out written after an unconditioned one of its state,
     /// in the order written; then each entry state the definition never
-    /// mentions, in the order named.
+    /// mentions, in the order named; then, for each run that declares
+    /// answers, in the order written, each answer the state it leads to
+    /// does not wait for and a failure of its effect that state does not
+    /// handle (decision 0016); then each arrival a condition waits for that
+    /// nothing can cause, in the order written. A fault said twice is
+    /// reported once.
+    ///
+    /// A way out waits for what a `when` condition holds on: an
+    /// [`arrived`] or a [`failed`] by itself or inside `all` or `any`. One
+    /// under a `not`, or an `unless`, does not wait for it. Something can
+    /// cause an arrival of a record type when a run declares it as an
+    /// answer or the definition consumes it, and a failure of an effect
+    /// when a way out runs the effect.
     pub fn parts<R, P>(self) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
@@ -426,7 +465,7 @@ impl Definition {
                 event: way.event(),
                 guard: way.condition.open_when().map(Expr::into_guard),
                 to: Some(way.to.clone()),
-                effects: way.effects.clone(),
+                effects: way.runs.iter().map(|run| run.effect.clone()).collect(),
             })
             .collect();
         table.push(Transition {
@@ -458,6 +497,12 @@ impl Definition {
             }
         }
 
+        let runs = self
+            .ways
+            .iter()
+            .flat_map(|way| way.runs.iter().cloned())
+            .collect();
+
         let mut payloads = Payloads::new();
         for (record_type, carries) in self.carries {
             payloads = payloads.with(record_type, move |record: &R, entered_at| {
@@ -486,6 +531,7 @@ impl Definition {
             produces_on_entering: self.produces,
             timeouts,
             payloads,
+            runs,
         })
     }
 
@@ -518,15 +564,106 @@ impl Definition {
             }
         }
 
+        let mut once = |error: ConstructionError| {
+            if !errors.contains(&error) {
+                errors.push(error);
+            }
+        };
+        for way in &self.ways {
+            for run in way.runs.iter().filter(|run| !run.answers.is_empty()) {
+                let waited = self.waited_for(&way.to);
+                for answer in &run.answers {
+                    if !waited.arrivals.contains(&answer.as_str()) {
+                        once(ConstructionError::AnswerNotWaitedFor {
+                            state: way.to.clone(),
+                            effect: run.effect.clone(),
+                            answer: answer.clone(),
+                        });
+                    }
+                }
+                if !waited.failures.contains(&run.effect.as_str()) {
+                    once(ConstructionError::FailureNotHandled {
+                        state: way.to.clone(),
+                        effect: run.effect.clone(),
+                    });
+                }
+            }
+        }
+
+        let runs = || self.ways.iter().flat_map(|way| way.runs.iter());
+        for way in &self.ways {
+            let mut named = Waits::default();
+            match &way.condition {
+                Condition::When(expr) | Condition::Unless(expr) => named.add(expr, false),
+                Condition::Always | Condition::After(_) => {}
+            }
+            for record_type in named.arrivals {
+                let caused = self.consumes.iter().any(|consumed| consumed == record_type)
+                    || runs().any(|run| run.answers.iter().any(|answer| answer == record_type));
+                if !caused {
+                    once(ConstructionError::NothingCausesArrival {
+                        state: way.from.clone(),
+                        record_type: record_type.to_string(),
+                    });
+                }
+            }
+            for effect in named.failures {
+                if !runs().any(|run| run.effect == effect) {
+                    once(ConstructionError::NoWayOutRunsEffect {
+                        state: way.from.clone(),
+                        effect: effect.to_string(),
+                    });
+                }
+            }
+        }
+
         errors
+    }
+
+    /// What the ways out of `state` wait for: what each `when` holds on.
+    fn waited_for(&self, state: &str) -> Waits<'_> {
+        let mut waits = Waits::default();
+        for way in self.ways.iter().filter(|way| way.from == state) {
+            if let Condition::When(expr) = &way.condition {
+                waits.add(expr, true);
+            }
+        }
+        waits
+    }
+}
+
+/// The arrivals a condition names: the record types of its `arrived` and
+/// the effects of its `failed`.
+#[derive(Default)]
+struct Waits<'a> {
+    arrivals: Vec<&'a str>,
+    failures: Vec<&'a str>,
+}
+
+impl<'a> Waits<'a> {
+    /// Add what `expr` names. With `holding`, only what it holds on: by
+    /// itself or inside `all` or `any`, and not under a `not`.
+    fn add(&mut self, expr: &'a Expr, holding: bool) {
+        match expr {
+            Expr::Arrived(record_type) => self.arrivals.push(record_type),
+            Expr::Failed(effect) => self.failures.push(effect),
+            Expr::All(parts) | Expr::Any(parts) => {
+                for part in parts {
+                    self.add(part, holding);
+                }
+            }
+            Expr::Not(inner) if !holding => self.add(inner, holding),
+            // A value, a comparison of values, or a `not` that is not held
+            // on: no arrival is waited for here.
+            _ => {}
+        }
     }
 }
 
 /// A state of a [`Definition`], open: each way out written here leaves it.
 ///
 /// `WRITTEN` says whether a way out has just been written, which is when
-/// [`named`](State::named) and [`effects`](State::effects) have one to apply
-/// to. Everything a [`Definition`] offers is offered here too, and closes
+/// [`named`](State::named) and [`run`](State::run) have one to apply to. Everything a [`Definition`] offers is offered here too, and closes
 /// the state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State<const WRITTEN: bool> {
@@ -646,12 +783,26 @@ impl State<true> {
         self
     }
 
-    /// The effects of the way out just written, applied in this order after
-    /// it is taken. An effect names code an adapter carries.
+    /// The way out just written runs the effect `effect`, whose command may
+    /// answer with each of `answers` (decision 0016):
+    /// `.go("checking").run("check", ["checked"])`. Written again, the way
+    /// out runs each effect, in the order written, after it is taken.
+    ///
+    /// Each answer is a record type that arrives naming the record that ran
+    /// the effect, so the state the way out leads to listens for each, and
+    /// for [`failed`] of the effect. With no answers, `.run("tell", [])`,
+    /// the effect is not waited for.
     #[must_use]
-    pub fn effects<E: Into<String>>(mut self, effects: impl IntoIterator<Item = E>) -> Self {
+    pub fn run<'a>(
+        mut self,
+        effect: impl Into<String>,
+        answers: impl IntoIterator<Item = &'a str>,
+    ) -> Self {
         if let Some(way) = self.definition.ways.last_mut() {
-            way.effects = effects.into_iter().map(Into::into).collect();
+            way.runs.push(Run {
+                effect: effect.into(),
+                answers: answers.into_iter().map(str::to_string).collect(),
+            });
         }
         self
     }
@@ -683,7 +834,7 @@ impl Conditioned {
             condition: self.condition,
             to: target.into(),
             event: None,
-            effects: Vec::new(),
+            runs: Vec::new(),
         });
         State {
             definition: self.definition,

@@ -14,7 +14,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{Carries, Condition, Definition, WayOut};
-use crate::construct::Produced;
+use crate::construct::{Produced, Run};
 
 /// The units a length of time is written in, longest first, each with its
 /// length in milliseconds.
@@ -153,7 +153,7 @@ struct Way {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     named: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    effects: Vec<String>,
+    run: Vec<Run>,
 }
 
 impl Way {
@@ -167,7 +167,7 @@ impl Way {
             otherwise: None,
             go: way.to.clone(),
             named: way.event.clone(),
-            effects: way.effects.clone(),
+            run: way.runs.clone(),
         };
         match &way.condition {
             Condition::Always if first => {}
@@ -200,7 +200,7 @@ impl Way {
             condition,
             to: self.go,
             event: self.named,
-            effects: self.effects,
+            runs: self.run,
         })
     }
 }

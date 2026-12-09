@@ -8,6 +8,10 @@
 //! Decision 0014: an expression may also ask about the input, the record
 //! that arrived for this one step, when there is one. It reads the input and
 //! never writes it.
+//!
+//! Decision 0016: an expression may ask whether the input is the host's
+//! record that an effect's command broke, [`Expr::Failed`]. Which record
+//! type that is, is said in one place, [`failure_type`].
 
 use std::cmp::Ordering;
 
@@ -84,6 +88,7 @@ impl Op {
 /// | [`Expr::Field`] | `{"field": "red_tests"}` |
 /// | [`Expr::Input`] | `{"input": "green_tests"}` |
 /// | [`Expr::Arrived`] | `{"arrived": "work-result"}` |
+/// | [`Expr::Failed`] | `{"failed": "check"}` |
 /// | [`Expr::Literal`] | `{"value": 3}` |
 /// | [`Expr::Now`] | `"now"` |
 /// | [`Expr::SinceEntered`] | `"since_entered"` |
@@ -106,6 +111,11 @@ pub enum Expr {
     /// **`LOOM-input`.** Passes when a record of this type arrived: the
     /// input is one. With no input it does not pass.
     Arrived(String),
+    /// **`LOOM-input`.** Passes when the input is the host's record that the
+    /// command of the effect of this name broke: it crashed, printed
+    /// something unreadable or ran out of time (decision 0016). With no
+    /// input it does not pass.
+    Failed(String),
     /// A fixed value.
     Literal(Value),
     /// The time now, in Unix milliseconds.
@@ -176,6 +186,24 @@ impl Expr {
     /// A record of type `record_type` arrived.
     pub fn arrived(record_type: impl Into<String>) -> Self {
         Self::Arrived(record_type.into())
+    }
+
+    /// The command of the effect `effect` broke.
+    pub fn failed(effect: impl Into<String>) -> Self {
+        Self::Failed(effect.into())
+    }
+
+    /// This expression and `other`: passes only when both do. A chain of
+    /// `and` is one [`Expr::All`], in the order written.
+    #[must_use]
+    pub fn and(self, other: Self) -> Self {
+        match self {
+            Self::All(mut parts) => {
+                parts.push(other);
+                Self::All(parts)
+            }
+            first => Self::All(vec![first, other]),
+        }
     }
 
     /// The fixed value `value`.
@@ -278,6 +306,14 @@ impl Expr {
                     input.envelope_type
                 )),
                 None => Some(format!("no `{record_type}` arrived")),
+            }),
+            Self::Failed(effect) => Ok(match seen.input {
+                Some(input) if input.envelope_type == failure_type(effect) => None,
+                Some(input) => Some(format!(
+                    "a `{}` arrived, not the failure of `{effect}`",
+                    input.envelope_type
+                )),
+                None => Some(format!("nothing arrived, so `{effect}` has not failed")),
             }),
             Self::Field(_) | Self::Input(_) | Self::Literal(_) | Self::Now | Self::SinceEntered => {
                 match self.value(seen)? {
@@ -398,9 +434,9 @@ struct Seen<'a> {
 }
 
 /// The keys an expression written as a JSON object is known by.
-const KEYS: [&str; 15] = [
-    "field", "input", "arrived", "value", "eq", "ne", "lt", "le", "gt", "ge", "subset", "prefixed",
-    "all", "any", "not",
+const KEYS: [&str; 16] = [
+    "field", "input", "arrived", "failed", "value", "eq", "ne", "lt", "le", "gt", "ge", "subset",
+    "prefixed", "all", "any", "not",
 ];
 
 /// Write the JSON object `{key: value}`.
@@ -436,6 +472,7 @@ impl Serialize for Expr {
             Self::Field(name) => one(serializer, "field", name),
             Self::Input(name) => one(serializer, "input", name),
             Self::Arrived(record_type) => one(serializer, "arrived", record_type),
+            Self::Failed(effect) => one(serializer, "failed", effect),
             Self::Literal(value) => one(serializer, "value", value),
             Self::Now => serializer.serialize_str("now"),
             Self::SinceEntered => serializer.serialize_str("since_entered"),
@@ -540,6 +577,10 @@ fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
             Value::String(record_type) => Ok(Expr::arrived(record_type.clone())),
             other => Err(format!("`arrived` is a record type, not {other}")),
         },
+        "failed" => match inner {
+            Value::String(effect) => Ok(Expr::failed(effect.clone())),
+            other => Err(format!("`failed` is an effect's name, not {other}")),
+        },
         "value" => Ok(Expr::Literal(inner.clone())),
         "subset" => Ok(Expr::subset(read(inner)?, read(part("of")?)?, message()?)),
         "prefixed" => Ok(Expr::prefixed(
@@ -552,6 +593,14 @@ fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
         // The one key of `KEYS` left.
         _ => Ok(Expr::negate(read(inner)?)),
     }
+}
+
+/// **`LOOM-input`.** The record type of the host's record that the command
+/// of `effect` broke: `<effect>-failed`. This is the one place the name is
+/// made; [`Expr::Failed`] asks about it.
+#[must_use]
+pub fn failure_type(effect: &str) -> String {
+    format!("{effect}-failed")
 }
 
 fn flatten(verdict: Verdict) -> Option<String> {
