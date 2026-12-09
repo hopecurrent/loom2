@@ -20,7 +20,7 @@ use loom_server::{
     command::Leaves,
     construct::Binding,
     domains::{self, ci::Candidate, dev::WorkItem},
-    http::{MANIFEST_PATH, RECORDS_PATH},
+    http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH},
     weave::{HostConfig, Poll, RunningLoom},
 };
 use serde_json::{Value, json};
@@ -158,6 +158,20 @@ async fn poll(
         .await?)
 }
 
+/// The records of `record_type` the loom at the address holds, as they stand.
+async fn holds(
+    client: &reqwest::Client,
+    base_url: &str,
+    record_type: &str,
+) -> Result<Vec<Envelope>, Failure> {
+    Ok(client
+        .get(format!("{base_url}{HELD_PATH}/{record_type}"))
+        .send()
+        .await?
+        .json()
+        .await?)
+}
+
 /// The one lease the dev loom at `base_url` has produced.
 async fn the_lease(client: &reqwest::Client, base_url: &str) -> Result<Envelope, Failure> {
     let mut leases = poll(client, base_url, "lease").await?;
@@ -184,7 +198,7 @@ async fn wait_for(
 
 /// The one work item the dev loom at `base_url` holds, as it stands now.
 async fn the_work_item(client: &reqwest::Client, base_url: &str) -> Result<WorkItem, Failure> {
-    let held = poll(client, base_url, "work-item").await?;
+    let held = holds(client, base_url, "work-item").await?;
     assert_eq!(held.len(), 1, "{held:?}");
     Ok(serde_json::from_value(held[0].record.clone())?)
 }
@@ -285,12 +299,16 @@ async fn looms_weave_cycle_work_item_reaches_done_through_both_looms() -> TestRe
         ("work-result", "wi-happy::result", "candidate"),
         ("admission", admission, "admitted"),
     ] {
-        let held = poll(&client, dev.base_url(), record_type).await?;
+        let held = holds(&client, dev.base_url(), record_type).await?;
         assert_eq!(held.len(), 1, "{record_type}: {held:?}");
         assert_eq!(held[0].id, id);
         assert_eq!(held[0].record["state"], state);
     }
-    assert!(poll(&client, dev.base_url(), "rejection").await?.is_empty());
+    assert!(
+        holds(&client, dev.base_url(), "rejection")
+            .await?
+            .is_empty()
+    );
 
     // `done` is where it stays, and a reply that arrives late does not move
     // it: the same result under a new ID is held, and names a work item
@@ -302,7 +320,10 @@ async fn looms_weave_cycle_work_item_reaches_done_through_both_looms() -> TestRe
         tokio::time::sleep(PAUSE).await;
         assert_eq!(the_work_item(&client, dev.base_url()).await?.state, "done");
     }
-    assert_eq!(poll(&client, dev.base_url(), "work-result").await?.len(), 2);
+    assert_eq!(
+        holds(&client, dev.base_url(), "work-result").await?.len(),
+        2
+    );
 
     Ok(())
 }
@@ -364,7 +385,7 @@ async fn looms_weave_cycle_rejected_work_item_goes_back_to_the_queue() -> TestRe
     assert_eq!(item.id, "wi-reject");
     assert_eq!(item.red_tests, ["weave-login"]);
     // The rejection is a record of the dev loom, held where it was placed.
-    let held = poll(&client, dev.base_url(), "rejection").await?;
+    let held = holds(&client, dev.base_url(), "rejection").await?;
     assert_eq!(held.len(), 1, "{held:?}");
     assert_eq!(held[0].record["state"], "rejected");
     // The second claim produced a second lease, beside the first: a record

@@ -14,7 +14,7 @@ use loom_core::{Envelope, LoomManifest, Times, Transition};
 use loom_server::{
     construct::Binding,
     domains::{self, dev::WorkItem},
-    http::{self, EnvelopeView, RECORDS_PATH},
+    http::{self, EnvelopeView, HELD_PATH, RECORDS_PATH},
     weave::HostConfig,
 };
 
@@ -157,10 +157,7 @@ async fn loom_submit_poll_admits_a_queued_work_item_and_returns_it() -> TestResu
     assert_eq!(response.status().as_u16(), 201);
 
     let poll = client
-        .get(format!(
-            "{}{RECORDS_PATH}/work-item?since=0",
-            loom.base_url()
-        ))
+        .get(format!("{}{HELD_PATH}/work-item", loom.base_url()))
         .send()
         .await?;
     assert_eq!(poll.status().as_u16(), 200);

@@ -124,9 +124,16 @@ fn served(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<
     Ok(serde_json::from_str(&response.body)?)
 }
 
-/// The state of each record of `record_type` the host serves.
+/// The records of `record_type` the host holds.
+fn held(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<dyn Error>> {
+    let (response, _) = host.fetch(&Request::get(&format!("/held/{record_type}")), 0);
+    assert_eq!(response.status, 200);
+    Ok(serde_json::from_str(&response.body)?)
+}
+
+/// The state of each record of `record_type` the host holds.
 fn states(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<String>, Box<dyn Error>> {
-    Ok(served(host, record_type)?
+    Ok(held(host, record_type)?
         .iter()
         .filter_map(|envelope| envelope["record"]["state"].as_str())
         .map(str::to_string)
@@ -219,7 +226,7 @@ fn looms_effects_what_the_command_printed_arrives_as_the_leafs_done_answer() -> 
 
     assert_eq!(response.status, 204, "{}", response.body);
     assert_eq!(states(&mut host, "lease")?, ["answered"]);
-    let done = served(&mut host, "worked")?;
+    let done = held(&mut host, "worked")?;
     assert_eq!(done.len(), 1);
     assert_eq!(done[0]["id"], format!("{}::result", start.effect.id));
     assert_eq!(done[0]["producedBy"], "host");
@@ -259,7 +266,7 @@ fn looms_effects_command_that_fails_arrives_as_the_leafs_failed_answer() -> Test
     let body = says(&red, &printed(&report("w2", &[])));
     assert_eq!(host.answered(&body, 3_000).0.status, 204);
 
-    let arrived = served(&mut host, "work-failed")?;
+    let arrived = held(&mut host, "work-failed")?;
     assert_eq!(arrived.len(), 1);
     assert_eq!(arrived[0]["id"], format!("{}::result", failed.effect.id));
     assert_eq!(arrived[0]["record"]["state"], "failed");
@@ -282,7 +289,7 @@ fn looms_effects_command_that_fails_arrives_as_the_leafs_failed_answer() -> Test
         let start = leased(&mut host, &lease(&format!("p{number}")), 2_000)?;
         let ended = json!({ "ran": { "status": 0, "stdout": stdout, "stderr": "" } });
         assert_eq!(host.answered(&says(&start, &ended), 3_000).0.status, 204);
-        let arrived = served(&mut host, "work-failed")?;
+        let arrived = held(&mut host, "work-failed")?;
         let id = format!("{}::result", start.effect.id);
         let mine = arrived
             .iter()
@@ -325,7 +332,7 @@ fn looms_effects_command_past_its_limit_has_failed() -> TestResult {
         let (response, _) = host.answered(&says(&start, ended), 3_000);
         assert_eq!(response.status, 204, "{ended}: {}", response.body);
 
-        let failed = served(&mut host, "work-failed")?;
+        let failed = held(&mut host, "work-failed")?;
         let id = format!("{}::result", start.effect.id);
         let mine = failed.iter().find(|envelope| envelope["id"] == id.as_str());
         let reason = mine
@@ -356,8 +363,8 @@ fn looms_arrival_how_the_command_ended_is_taken_once() -> TestResult {
     let first = says(&twice, &printed(&report("w2", &["a"])));
     assert_eq!(host.answered(&first, 3_000).0.status, 204);
     let before = (
-        served(&mut host, "work-failed")?,
-        served(&mut host, "worked")?,
+        held(&mut host, "work-failed")?,
+        held(&mut host, "worked")?,
         served(&mut host, "work-result")?,
     );
     assert_eq!(before.2.len(), 1);
@@ -371,8 +378,8 @@ fn looms_arrival_how_the_command_ended_is_taken_once() -> TestResult {
     assert_eq!(host.answered(&first, 5_000).0.status, 204);
 
     let after = (
-        served(&mut host, "work-failed")?,
-        served(&mut host, "worked")?,
+        held(&mut host, "work-failed")?,
+        held(&mut host, "worked")?,
         served(&mut host, "work-result")?,
     );
     assert_eq!(after, before);
@@ -400,7 +407,7 @@ async fn looms_effects_command_that_cannot_be_started_has_failed() -> TestResult
     assert_eq!(lost[0].ended, Ended::NotStarted("status 500".to_string()));
     let (response, _) = host.ended(lost.remove(0), 3_000);
     assert_eq!(response.status, 204);
-    let failed = served(&mut host, "work-failed")?;
+    let failed = held(&mut host, "work-failed")?;
     let reason = failed[0]["record"]["failure_reason"]
         .as_str()
         .unwrap_or_default();
@@ -434,20 +441,20 @@ fn looms_host_answer_that_cannot_be_taken_says_why() -> TestResult {
     stranger.effect.envelope_type = "shout".to_string();
     let (response, _) = host.answered(&says(&stranger, &json!("limit")), 3_000);
     refused(&response, 422, "no leaf carries out the effect \"shout\"");
-    assert!(served(&mut host, "work-failed")?.is_empty());
+    assert!(held(&mut host, "work-failed")?.is_empty());
 
     sql.fail_after(0);
     let (response, _) = host.answered(&says(&start, &json!("limit")), 3_000);
     refused(&response, 503, "record store");
     sql.mend();
-    assert!(served(&mut host, "work-failed")?.is_empty());
+    assert!(held(&mut host, "work-failed")?.is_empty());
     assert_eq!(
         host.answered(&says(&start, &json!("limit")), 3_000)
             .0
             .status,
         204
     );
-    assert_eq!(served(&mut host, "work-failed")?.len(), 1);
+    assert_eq!(held(&mut host, "work-failed")?.len(), 1);
     Ok(())
 }
 
@@ -475,8 +482,8 @@ fn looms_entry_unbound_answer_is_the_input_on_a_worker_and_is_not_held() -> Test
     );
     assert_eq!(host.answered(&body, 4_000).0.status, 204);
 
-    assert!(served(&mut host, "worked")?.is_empty());
-    assert!(served(&mut host, "work-failed")?.is_empty());
+    assert!(held(&mut host, "worked")?.is_empty());
+    assert!(held(&mut host, "work-failed")?.is_empty());
     assert_eq!(states(&mut host, "lease")?, ["answered", "answered"]);
     assert!(served(&mut host, "work-result")?.is_empty());
     Ok(())
@@ -510,11 +517,11 @@ fn looms_effects_named_answer_arrives_on_a_worker() -> TestResult {
         204
     );
 
-    let done = served(&mut host, "worked")?;
+    let done = held(&mut host, "worked")?;
     assert_eq!(done.len(), 1);
     assert_eq!(done[0]["record"]["state"], "finished");
     assert_eq!(done[0]["record"].get("answer"), None);
-    let failed = served(&mut host, "work-failed")?;
+    let failed = held(&mut host, "work-failed")?;
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0]["id"], format!("{}::result", forged.effect.id));
     assert_eq!(failed[0]["record"]["state"], "failed");
@@ -533,8 +540,8 @@ fn looms_effects_named_answer_arrives_on_a_worker() -> TestResult {
     declining["answer"] = json!("work-declined");
     let (response, _) = host.answered(&says(&stranger, &printed(&declining)), 3_000);
     assert_eq!(response.status, 204, "{}", response.body);
-    assert!(served(&mut host, "work-declined")?.is_empty());
-    let failed = served(&mut host, "work-failed")?;
+    assert!(held(&mut host, "work-declined")?.is_empty());
+    let failed = held(&mut host, "work-failed")?;
     let reason = failed
         .iter()
         .find(|envelope| envelope["id"] == format!("{}::result", stranger.effect.id))

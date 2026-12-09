@@ -412,6 +412,9 @@ impl<Q: Sql> Host<Q> {
             Ok(Route::Poll { record_type, since }) => {
                 Reply::polled(serve::polled(&self.engine, &record_type, since)).into()
             }
+            Ok(Route::Held(record_type)) => {
+                Reply::polled(serve::held(&self.engine, &record_type)).into()
+            }
             Ok(Route::Submit(envelope)) => {
                 let (reply, stepped) = serve::submit(&mut self.engine, envelope, now);
                 if let Some(stepped) = stepped {

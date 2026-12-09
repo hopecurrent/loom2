@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use loom_core::Envelope;
-use loom_server::http::RECORDS_PATH;
+use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::json;
@@ -120,7 +120,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
         .await?;
     assert_eq!(posted.status().as_u16(), 201);
     let held: Vec<Envelope> = client
-        .get(format!("{base}{RECORDS_PATH}/question?since=0"))
+        .get(format!("{base}{HELD_PATH}/question"))
         .send()
         .await?
         .json()
@@ -255,7 +255,7 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
     let mut states = Vec::new();
     for _ in 0..2_000 {
         let held: Vec<Envelope> = client
-            .get(format!("{base}{RECORDS_PATH}/change?since=0"))
+            .get(format!("{base}{HELD_PATH}/change"))
             .send()
             .await?
             .json()

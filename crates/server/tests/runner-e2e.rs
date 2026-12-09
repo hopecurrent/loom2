@@ -19,7 +19,7 @@ use loom_engine::MemoryStore;
 use loom_server::command::{Leaf, Leaves};
 use loom_server::construct::Binding;
 use loom_server::domains::{self, dev};
-use loom_server::http::RECORDS_PATH;
+use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::{self, HostConfig, Poll, RunningLoom};
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -240,16 +240,33 @@ async fn poll(
         .await
 }
 
+/// The records of `record_type` the loom at the address holds, as they stand.
+async fn holds(
+    client: &reqwest::Client,
+    base: &str,
+    record_type: &str,
+) -> Result<Vec<Envelope>, reqwest::Error> {
+    client
+        .get(format!("{base}{HELD_PATH}/{record_type}"))
+        .send()
+        .await?
+        .json()
+        .await
+}
+
 /// Poll the loom at `base` for records of `record_type` until `found`
 /// answers for what came back.
 async fn wait_for<T>(
     client: &reqwest::Client,
     base: &str,
+    path: &str,
     record_type: &str,
     found: impl Fn(&[Envelope]) -> Option<T>,
 ) -> Result<T, Failure> {
     for _ in 0..TRIES {
-        if let Some(value) = found(&poll(client, base, record_type).await?) {
+        let url = format!("{base}{path}/{record_type}");
+        let envelopes: Vec<Envelope> = client.get(url).send().await?.json().await?;
+        if let Some(value) = found(&envelopes) {
             return Ok(value);
         }
         tokio::time::sleep(PAUSE).await;
@@ -294,9 +311,13 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
         &work_item("wi-local", &repository, &base),
     )
     .await?;
-    let done = wait_for(&client, looms.dev.base_url(), "work-item", |items| {
-        in_state(items, "done")
-    })
+    let done = wait_for(
+        &client,
+        looms.dev.base_url(),
+        HELD_PATH,
+        "work-item",
+        |items| in_state(items, "done"),
+    )
     .await?;
 
     let candidates = poll(&client, looms.dev.base_url(), "candidate").await?;
@@ -324,13 +345,13 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
     // `work` effect; the command's answer names the effect, and so the
     // lease record. The result the answer produced names the answer and
     // the lease, and by the lease the dev loom finds its work item.
-    let leases = poll(&client, looms.runner.base_url(), "lease").await?;
+    let leases = holds(&client, looms.runner.base_url(), "lease").await?;
     assert_eq!(leases.len(), 1, "{leases:?}");
     let lease = leases[0].id.as_str();
     assert!(lease.starts_with("wi-local::lease::"), "{lease}");
     assert_eq!(leases[0].record["state"], "answered");
     assert_eq!(leases[0].record.get("head"), None);
-    let answers = poll(&client, looms.runner.base_url(), "worked").await?;
+    let answers = holds(&client, looms.runner.base_url(), "worked").await?;
     assert_eq!(answers.len(), 1, "{answers:?}");
     let answer = answers[0].id.as_str();
     assert!(answer.starts_with(&format!("{lease}::work::")), "{answer}");
@@ -352,7 +373,7 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
 
     // What the runner reported is what the dev loom holds as the result,
     // and what its gate read.
-    let held = poll(&client, looms.dev.base_url(), "work-result").await?;
+    let held = holds(&client, looms.dev.base_url(), "work-result").await?;
     assert_eq!(held.len(), 1, "{held:?}");
     assert_eq!(held[0].id, results[0].id);
     let result = &held[0].record;
@@ -374,7 +395,7 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
     let admissions = poll(&client, looms.ci.base_url(), "admission").await?;
     assert_eq!(admissions.len(), 1, "{admissions:?}");
     assert_eq!(admissions[0].depends_on, [candidates[0].id.as_str()]);
-    let held = poll(&client, looms.dev.base_url(), "admission").await?;
+    let held = holds(&client, looms.dev.base_url(), "admission").await?;
     assert_eq!(held.len(), 1, "{held:?}");
     assert_eq!(held[0].record["state"], "admitted");
 
@@ -383,13 +404,17 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
     let mut late = results[0].clone();
     late.id = "wi-local::late-result".to_string();
     post(&client, looms.dev.base_url(), &late).await?;
-    wait_for(&client, looms.dev.base_url(), "work-result", |held| {
-        (held.len() == 2).then_some(())
-    })
+    wait_for(
+        &client,
+        looms.dev.base_url(),
+        HELD_PATH,
+        "work-result",
+        |held| (held.len() == 2).then_some(()),
+    )
     .await?;
     for _ in 0..10 {
         tokio::time::sleep(PAUSE).await;
-        let items = poll(&client, looms.dev.base_url(), "work-item").await?;
+        let items = holds(&client, looms.dev.base_url(), "work-item").await?;
         assert_eq!(items.len(), 1, "{items:?}");
         assert_eq!(items[0].record["state"], "done");
     }
@@ -418,7 +443,7 @@ async fn looms_weave_notified_looms_finish_the_work_long_before_any_poll() -> Te
     post(&client, looms.dev.base_url(), &item).await?;
     let mut done = None;
     for _ in 0..12_000 {
-        let items = poll(&client, looms.dev.base_url(), "work-item").await?;
+        let items = holds(&client, looms.dev.base_url(), "work-item").await?;
         done = in_state(&items, "done");
         if done.is_some() {
             break;
@@ -487,9 +512,13 @@ async fn looms_effects_work_done_in_a_container_is_pushed_from_outside_it() -> T
         &work_item("wi-boxed", &repository, &base),
     )
     .await?;
-    wait_for(&client, looms.dev.base_url(), "work-item", |items| {
-        in_state(items, "done")
-    })
+    wait_for(
+        &client,
+        looms.dev.base_url(),
+        HELD_PATH,
+        "work-item",
+        |items| in_state(items, "done"),
+    )
     .await?;
 
     let candidates = poll(&client, looms.dev.base_url(), "candidate").await?;
@@ -545,34 +574,54 @@ async fn looms_timeout_unanswered_lease_runs_out_and_the_work_is_claimed_again()
         &work_item("wi-again", &repository, &base),
     )
     .await?;
-    let first = wait_for(&client, looms.dev.base_url(), "lease", expiry).await?;
+    let first = wait_for(&client, looms.dev.base_url(), RECORDS_PATH, "lease", expiry).await?;
 
-    let failed = wait_for(&client, looms.runner.base_url(), "work-failed", |answers| {
-        in_state(answers, "failed")
-    })
+    let failed = wait_for(
+        &client,
+        looms.runner.base_url(),
+        HELD_PATH,
+        "work-failed",
+        |answers| in_state(answers, "failed"),
+    )
     .await?;
     let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
     assert!(reason.contains("LOOM_AGENT is not set"), "{reason}");
-    wait_for(&client, looms.runner.base_url(), "lease", |leases| {
-        in_state(leases, "answered")
-    })
+    wait_for(
+        &client,
+        looms.runner.base_url(),
+        HELD_PATH,
+        "lease",
+        |leases| in_state(leases, "answered"),
+    )
     .await?;
 
     // The same work item, leased again: a second lease, that ends later.
-    let second = wait_for(&client, looms.dev.base_url(), "lease", |leases| {
-        expiry(leases).filter(|expiry| *expiry > first)
-    })
+    let second = wait_for(
+        &client,
+        looms.dev.base_url(),
+        RECORDS_PATH,
+        "lease",
+        |leases| expiry(leases).filter(|expiry| *expiry > first),
+    )
     .await?;
     assert!(second >= first + 400, "{first} then {second}");
     // The runner takes the second lease as a record of its own, and its
     // host runs the command for it: a second answer.
-    wait_for(&client, looms.runner.base_url(), "lease", |leases| {
-        (leases.len() >= 2).then_some(())
-    })
+    wait_for(
+        &client,
+        looms.runner.base_url(),
+        HELD_PATH,
+        "lease",
+        |leases| (leases.len() >= 2).then_some(()),
+    )
     .await?;
-    wait_for(&client, looms.runner.base_url(), "work-failed", |answers| {
-        (answers.len() >= 2).then_some(())
-    })
+    wait_for(
+        &client,
+        looms.runner.base_url(),
+        HELD_PATH,
+        "work-failed",
+        |answers| (answers.len() >= 2).then_some(()),
+    )
     .await?;
 
     let results = poll(&client, looms.runner.base_url(), "work-result").await?;
@@ -610,16 +659,24 @@ async fn looms_weave_second_lease_is_worked_on_and_brings_the_work_item_to_done(
         &work_item("wi-second", &repository, &base),
     )
     .await?;
-    let failed = wait_for(&client, looms.runner.base_url(), "work-failed", |answers| {
-        in_state(answers, "failed")
-    })
+    let failed = wait_for(
+        &client,
+        looms.runner.base_url(),
+        HELD_PATH,
+        "work-failed",
+        |answers| in_state(answers, "failed"),
+    )
     .await?;
     let reason = failed.record["failure_reason"].as_str().unwrap_or_default();
     assert!(reason.contains("the agent command failed"), "{reason}");
 
-    wait_for(&client, looms.dev.base_url(), "work-item", |items| {
-        in_state(items, "done")
-    })
+    wait_for(
+        &client,
+        looms.dev.base_url(),
+        HELD_PATH,
+        "work-item",
+        |items| in_state(items, "done"),
+    )
     .await?;
 
     // Two leases at least: on a slow machine the second attempt may take
@@ -628,7 +685,7 @@ async fn looms_weave_second_lease_is_worked_on_and_brings_the_work_item_to_done(
     assert!(leases.len() >= 2, "{leases:?}");
     assert_ne!(leases[0].id, leases[1].id);
     // The runner took the second lease as a record of its own.
-    let held = poll(&client, looms.runner.base_url(), "lease").await?;
+    let held = holds(&client, looms.runner.base_url(), "lease").await?;
     let held: Vec<&str> = held.iter().map(|lease| lease.id.as_str()).collect();
     assert_eq!(held[..2], [leases[0].id.as_str(), leases[1].id.as_str()]);
     // The first lease produced no result: the first result is a later
@@ -671,9 +728,13 @@ async fn looms_guard_runner_sends_no_result_while_a_red_test_is_red() -> TestRes
         &work_item("wi-red", &repository, &base),
     )
     .await?;
-    let unfinished = wait_for(&client, looms.runner.base_url(), "worked", |answers| {
-        in_state(answers, "unfinished")
-    })
+    let unfinished = wait_for(
+        &client,
+        looms.runner.base_url(),
+        HELD_PATH,
+        "worked",
+        |answers| in_state(answers, "unfinished"),
+    )
     .await?;
 
     assert_eq!(unfinished.record["green_tests"], json!([]));

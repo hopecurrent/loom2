@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest};
 use loom_server::host::HostDocument;
-use loom_server::http::{MANIFEST_PATH, RECORDS_PATH};
+use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use loom_server::weave::RunningLoom;
 use serde_json::{Value, json};
 
@@ -144,6 +144,20 @@ async fn poll(
         .await?)
 }
 
+/// The records of `record_type` the loom at the address holds, as they stand.
+async fn holds(
+    client: &reqwest::Client,
+    base: &str,
+    record_type: &str,
+) -> Result<Vec<Envelope>, Failure> {
+    Ok(client
+        .get(format!("{base}{HELD_PATH}/{record_type}"))
+        .send()
+        .await?
+        .json()
+        .await?)
+}
+
 /// Poll `record_type` at `base` until the record under `id` is in `state`,
 /// and answer with it: a bounded wait.
 async fn wait_for(
@@ -155,7 +169,7 @@ async fn wait_for(
 ) -> Result<Value, Failure> {
     let mut last = Value::Null;
     for _ in 0..TRIES {
-        let held = poll(client, base, record_type).await?;
+        let held = holds(client, base, record_type).await?;
         if let Some(found) = held.into_iter().find(|envelope| envelope.id == id) {
             if found.record["state"] == state {
                 return Ok(found.record);
@@ -237,7 +251,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     assert_eq!(read.get("announced_to"), None);
     // The book is reading because the answer arrived: it is held, under
     // the ID of the effect it answers and `::result`.
-    let answers = poll(&client, &base, "announce-done").await?;
+    let answers = holds(&client, &base, "announce-done").await?;
     assert_eq!(answers.len(), 1);
     let answer = answers[0].id.clone();
     assert!(answer.starts_with("b-1::announce::"), "{answer}");
@@ -272,7 +286,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
 
     loom.shutdown().await;
     let again = start(&document).await?;
-    let held = poll(&client, again.base_url(), "book").await?;
+    let held = holds(&client, again.base_url(), "book").await?;
     let states: Vec<(&str, &Value)> = held
         .iter()
         .map(|envelope| (envelope.id.as_str(), &envelope.record["state"]))
@@ -286,7 +300,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         ]
     );
     assert_eq!(poll(&client, again.base_url(), "pick").await?.len(), 1);
-    let told = poll(&client, again.base_url(), "announce-done").await?;
+    let told = holds(&client, again.base_url(), "announce-done").await?;
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].record["state"], "told");
     Ok(())
@@ -453,7 +467,7 @@ async fn looms_entry_one_definition_file_runs_under_two_host_documents() -> Test
         wait_for(&client, dev.base_url(), "work-item", "wi-1", "done").await?;
         let admissions = poll(&client, ci.base_url(), "admission").await?;
         assert_eq!(admissions.len(), 1);
-        let held = poll(&client, dev.base_url(), "admission").await?;
+        let held = holds(&client, dev.base_url(), "admission").await?;
         assert_eq!(held.len(), 1);
         assert_eq!(held[0].produced_by, admissions[0].produced_by);
         assert_eq!(held[0].record["state"], "admitted");
@@ -485,7 +499,7 @@ async fn looms_entry_one_definition_file_runs_under_two_host_documents() -> Test
         "no entry state is bound for \"work-item\" records from posted"
     );
     assert!(
-        poll(&client, unbound.base_url(), "work-item")
+        holds(&client, unbound.base_url(), "work-item")
             .await?
             .is_empty()
     );

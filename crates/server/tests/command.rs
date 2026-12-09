@@ -17,7 +17,7 @@ use loom_engine::MemoryStore;
 use loom_server::command::{Leaf, Leaves};
 use loom_server::construct::{Binding, Loom, LoomParts};
 use loom_server::define::{Definition, arrived, failed, minutes};
-use loom_server::http::RECORDS_PATH;
+use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::{self, HostConfig, RunningLoom};
 use serde_json::{Value, json};
 
@@ -113,15 +113,29 @@ async fn poll(
         .await
 }
 
+/// The records of `record_type` the loom at `base` holds, as they stand.
+async fn holds(
+    client: &reqwest::Client,
+    base: &str,
+    record_type: &str,
+) -> Result<Vec<Envelope>, reqwest::Error> {
+    client
+        .get(format!("{base}{HELD_PATH}/{record_type}"))
+        .send()
+        .await?
+        .json()
+        .await
+}
+
 /// The one record of `record_type` the loom at `base` holds, as it stands.
 async fn the_one(
     client: &reqwest::Client,
     base: &str,
     record_type: &str,
 ) -> Result<Envelope, Failure> {
-    let mut held = poll(client, base, record_type).await?;
-    assert_eq!(held.len(), 1, "{held:?}");
-    held.pop().ok_or_else(|| "nothing held".into())
+    let mut one = holds(client, base, record_type).await?;
+    assert_eq!(one.len(), 1, "{one:?}");
+    one.pop().ok_or_else(|| "nothing held".into())
 }
 
 /// The state of the one question the loom at `base` holds.
@@ -348,7 +362,11 @@ async fn looms_entry_unbound_answer_is_the_input_and_is_not_held() -> TestResult
     post(&client, loom.base_url(), &question("q-6", 1_000)).await?;
     wait_for_state(&client, loom.base_url(), "closed").await?;
 
-    assert!(poll(&client, loom.base_url(), "ask-done").await?.is_empty());
+    assert!(
+        holds(&client, loom.base_url(), "ask-done")
+            .await?
+            .is_empty()
+    );
     assert_eq!(poll(&client, loom.base_url(), "answer").await?.len(), 1);
 
     let failing = Leaf::command("exit 9");
@@ -356,7 +374,7 @@ async fn looms_entry_unbound_answer_is_the_input_and_is_not_held() -> TestResult
     post(&client, loom.base_url(), &question("q-7", 1_000)).await?;
     wait_for_state(&client, loom.base_url(), "unanswered").await?;
     assert!(
-        poll(&client, loom.base_url(), "ask-failed")
+        holds(&client, loom.base_url(), "ask-failed")
             .await?
             .is_empty()
     );
@@ -382,7 +400,11 @@ async fn looms_effects_named_answer_walks_its_own_way() -> TestResult {
     assert_eq!(declined.record["state"], "filed");
     assert_eq!(declined.record["why"], "closed");
     assert_eq!(declined.record.get("answer"), None);
-    assert!(poll(&client, loom.base_url(), "ask-done").await?.is_empty());
+    assert!(
+        holds(&client, loom.base_url(), "ask-done")
+            .await?
+            .is_empty()
+    );
     assert!(poll(&client, loom.base_url(), "answer").await?.is_empty());
 
     let forges = r#"cat >/dev/null; echo '{"answer": "ask-failed", "why": "forged"}'"#;

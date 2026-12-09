@@ -80,9 +80,17 @@ fn served(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<
     Ok(serde_json::from_str(&response.body)?)
 }
 
-/// The state of each record of `record_type` the host serves.
+/// The records of `record_type` the host holds, as `GET /held/{type}` gives
+/// them.
+fn held(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<dyn Error>> {
+    let (response, _) = host.fetch(&Request::get(&format!("/held/{record_type}")), 0);
+    assert_eq!(response.status, 200);
+    Ok(serde_json::from_str(&response.body)?)
+}
+
+/// The state of each record of `record_type` the host holds.
 fn states(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<String>, Box<dyn Error>> {
-    let records = served(host, record_type)?;
+    let records = held(host, record_type)?;
     Ok(records
         .iter()
         .filter_map(|envelope| envelope["record"]["state"].as_str())
@@ -140,7 +148,7 @@ fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
 
     assert_eq!(response.status, 201);
     assert_eq!(body(&response)?, json!({ "id": "w1" }));
-    let held = served(&mut host, "work-item")?;
+    let held = held(&mut host, "work-item")?;
     assert_eq!(held.len(), 1);
     assert_eq!(held[0]["record"]["state"], "leased");
     assert_eq!(held[0]["record"]["entered_at"], 2_000);
@@ -185,11 +193,13 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
             json!("no transition from \"weather\" on event \"weather\"")
         )
     );
-    assert!(served(&mut host, "work-item")?.is_empty());
+    assert!(held(&mut host, "work-item")?.is_empty());
     Ok(())
 }
 
-/// **`LOOM-http-poll`.** A poll is by type and strictly after `since`.
+/// **`LOOM-http-poll`.** A poll is by type and strictly after `since`, and
+/// answers with what the loom produced: what it holds is read at
+/// `/held/{type}`, with no `since`.
 #[test]
 fn looms_http_poll_is_by_type_and_since() -> TestResult {
     let (mut host, _) = host("dev")?;
@@ -204,14 +214,20 @@ fn looms_http_poll_is_by_type_and_since() -> TestResult {
         Ok(envelopes.into_iter().map(|envelope| envelope.id).collect())
     };
 
-    assert_eq!(ids(&mut host, "/records/work-item")?, ["w1", "w2"]);
-    assert_eq!(ids(&mut host, "/records/work-item?since=1000")?, ["w2"]);
-    assert!(ids(&mut host, "/records/work-item?since=3000")?.is_empty());
+    assert_eq!(
+        ids(&mut host, "/records/lease")?,
+        ["w1::lease::2000", "w2::lease::4000"]
+    );
     assert_eq!(
         ids(&mut host, "/records/lease?since=2000")?,
         ["w2::lease::4000"]
     );
+    assert!(ids(&mut host, "/records/lease?since=4000")?.is_empty());
+    assert!(ids(&mut host, "/records/work-item")?.is_empty());
     assert!(ids(&mut host, "/records/weather")?.is_empty());
+    assert_eq!(ids(&mut host, "/held/work-item")?, ["w1", "w2"]);
+    assert_eq!(ids(&mut host, "/held/work-item?since=3000")?, ["w1", "w2"]);
+    assert!(ids(&mut host, "/held/lease")?.is_empty());
     Ok(())
 }
 
@@ -232,13 +248,13 @@ fn looms_host_three_posted_are_polled_after_the_object_is_dropped() -> TestResul
     }
     // One more step moves nothing: all three wait out a lease.
     before.alarm(Vec::new(), 2_000);
-    let held_before = served(&mut before, "work-item")?;
+    let held_before = held(&mut before, "work-item")?;
     let leases_before = served(&mut before, "lease")?;
     drop(before);
 
     let mut after = host_over("dev", &[], &sql)?;
 
-    assert_eq!(served(&mut after, "work-item")?, held_before);
+    assert_eq!(held(&mut after, "work-item")?, held_before);
     assert_eq!(served(&mut after, "lease")?, leases_before);
     assert_eq!(held_before.len(), 3);
     assert_eq!(leases_before.len(), 3);
@@ -246,7 +262,7 @@ fn looms_host_three_posted_are_polled_after_the_object_is_dropped() -> TestResul
     let (again, _) = after.fetch(&post(&work_item("w2"))?, 2_500);
 
     assert_eq!(again.status, 201);
-    assert_eq!(served(&mut after, "work-item")?, held_before);
+    assert_eq!(held(&mut after, "work-item")?, held_before);
     assert_eq!(served(&mut after, "lease")?, leases_before);
     Ok(())
 }
@@ -688,7 +704,7 @@ async fn looms_host_upstream_that_cannot_be_asked_is_asked_again() -> TestResult
     // The manifest answers; the records do not.
     dev.serve("http://dev.test/.well-known/loom.json", &dev_manifest());
     assert_eq!(fire(&mut host, &dev, 6_000).await, Alarm::At(11_000));
-    assert!(served(&mut host, "lease")?.is_empty());
+    assert!(held(&mut host, "lease")?.is_empty());
     assert_eq!(host.store().cursor(DEV)?, 0);
 
     // A body that is not envelopes is no answer either.
@@ -721,7 +737,8 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
     sql.fail_after(0);
 
     let (posted, alarm) = host.fetch(&post(&work_item("w1"))?, 2_000);
-    let (polled, _) = host.fetch(&Request::get("/records/work-item"), 2_000);
+    let (polled, _) = host.fetch(&Request::get("/records/lease"), 2_000);
+    let (read, _) = host.fetch(&Request::get("/held/work-item"), 2_000);
 
     assert_eq!(posted.status, 422);
     assert_eq!(
@@ -731,10 +748,12 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
     assert_eq!(alarm, Some(3_000));
     assert_eq!(polled.status, 500);
     assert_eq!(body(&polled)?, json!({ "error": "sql: the disk is gone" }));
+    assert_eq!(read.status, 500);
+    assert_eq!(body(&read)?, json!({ "error": "sql: the disk is gone" }));
     assert_eq!(host.alarm(Vec::new(), 2_500), Alarm::At(3_500));
 
     sql.mend();
-    assert!(served(&mut host, "work-item")?.is_empty());
+    assert!(held(&mut host, "work-item")?.is_empty());
     assert_eq!(host.alarm(Vec::new(), 3_500), Alarm::None);
     Ok(())
 }
