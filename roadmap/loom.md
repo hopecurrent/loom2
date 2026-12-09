@@ -301,7 +301,7 @@ line for this plan.
 | 18.3 | a result that fails is tried again at once, not when the lease runs out | S | — | — |
 | 18.4 | a Worker lets a container reach the hosts a build downloads from, named in the deployment | S | — | — |
 | 18.5 | the Worker's JavaScript has tests, and `./check` runs them | S | — | — |
-| 18.6 | the spec says what decisions 0012 (notification) and 0015 (a leaf is a command) say | XS | — | — |
+| 18.6 | the spec says what decisions 0012 (notification) and 0015 (a leaf is a command) say | XS | done | — |
 | 18.7 | dev, ci and the runner deployed to Cloudflare, with 13.8. The owner's account | S | — | 18.1, 18.2 |
 | 18.8 | a piece of work on a real repository, end to end, the owner's machine off | S | — | 18.7 |
 
@@ -319,7 +319,7 @@ when no definition names a result it did not declare.
 | 19.5 | a command says which result it gives, and the arrival has that type, on both hosts; with one result it need not say | S | done | — |
 | 19.6 | a leaf in a host document binds results to entry states only where a result has a way of its own; `done` and `failed` go | S | done | 19.5 |
 | 19.7 | dev and runner written with `run`, and their example files | S | done | 19.4, 19.6 |
-| 19.8 | the spec, README and glossary say it | XS | — | 19.7 |
+| 19.8 | the spec, README and glossary say it | XS | done | 19.7 |
 | 19.9 | a command that prints nothing names its result by its exit status: 0 the first result in the list, 1 the second; any other is `failed` ([decision 0017](../design/decisions/0017-where-a-command-comes-from.md)) | S | done | 19.5 |
 | 19.10 | an effect with no command named runs `leaves/<effect>` beside the definition, on both hosts; a loom with no upstreams starts with no host document | S | done | 19.6 |
 | 19.11 | a run may carry its command, `.sh("...")`, in the builder and in JSON; the host document still stands over it | S | done | 19.3, 19.10 |
