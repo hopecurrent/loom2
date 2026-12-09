@@ -319,7 +319,7 @@ fn looms_step_store_that_fails_is_the_steps_error() -> TestResult {
 
 /// **`LOOM-step`** / **`LOOM-weave-reverify`** / **`LOOM-entry`.** Every
 /// arrival gets an outcome, in order. One of a type the loom does not consume is
-/// the gate's error; one whose source and type are bound to no entry state
+/// refused with a reason that says so and lists what it consumes; one whose source and type are bound to no entry state
 /// is refused with a reason that names both; one whose record cannot be read
 /// is unreadable. None is held, and none costs the step the arrival beside
 /// it.
@@ -350,7 +350,8 @@ fn looms_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> 
     assert_eq!(
         stepped.outcomes[0],
         Outcome::Refused {
-            reason: "no transition from \"letter\" on event \"letter\"".to_string()
+            reason: "this loom does not consume \"letter\" records: it consumes [\"parcel\", \"signature\", \"recall\"]"
+                .to_string()
         }
     );
     assert!(

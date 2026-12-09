@@ -215,11 +215,16 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(loom.steps(), steps);
 
-    // What the loom does not consume is refused by the gate.
+    // What the loom does not consume is refused, and the refusal says so.
     let mut letter = parcel("l-1", 20);
     letter.envelope_type = "letter".to_string();
     let result = post_to(&client, loom.base_url(), &letter).await?;
     assert_eq!(result.status().as_u16(), 422);
+    let body: Value = result.json().await?;
+    assert_eq!(
+        body.get("error").and_then(Value::as_str),
+        Some("this loom does not consume \"letter\" records: it consumes [\"parcel\"]")
+    );
     Ok(())
 }
 
@@ -284,9 +289,9 @@ impl Served<Parcel> for NoRoom {
 }
 
 /// **`LOOM-host`** / **`LOOM-http-submit`.** The store is the host's, and
-/// any store will do. A post the store could not keep is not replied to with 201,
-/// so a sender is never told a record is held when it is not: the result
-/// carries the store's own words, and the loom holds no parcel.
+/// any store will do. A post the store could not keep is a 500, the loom's own
+/// failure, so a sender is never told a record is held when it is not: the
+/// result carries the store's own words, and the loom holds no parcel.
 #[tokio::test]
 async fn looms_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResult {
     let loom = serve(NoRoom::default()).await?;
@@ -294,7 +299,7 @@ async fn looms_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResul
 
     let result = post_to(&client, loom.base_url(), &parcel("p-1", 250)).await?;
 
-    assert_eq!(result.status().as_u16(), 422);
+    assert_eq!(result.status().as_u16(), 500);
     let body: Value = result.json().await?;
     assert_eq!(
         body.get("error").and_then(Value::as_str),
