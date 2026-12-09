@@ -52,6 +52,8 @@ pub struct LoomParts<R, P = ()> {
     /// Each effect a way out runs, with the results its command may give,
     /// in the order the ways out are written (decision 0016).
     pub runs: Vec<Run>,
+    /// Each state's command, at most one for a state (`LOOM-verb`).
+    pub commands: Vec<Command>,
 }
 
 impl<R, P> LoomParts<R, P> {
@@ -59,6 +61,7 @@ impl<R, P> LoomParts<R, P> {
     #[must_use]
     pub fn defined(&self) -> Defined<'_, R, P> {
         Defined::new(&self.table)
+            .commanding(&self.commands)
             .bound(&self.bindings)
             .producing(&self.produces_on_entering)
             .timing(&self.timeouts)
@@ -201,6 +204,35 @@ pub struct Run {
     pub sh: Option<String>,
 }
 
+/// **`LOOM-verb`.** How a state's command is run: the three verbs differ only
+/// in what is done with what comes back. What comes back is never a record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verb {
+    /// The record is left as it was; the ways out may test how the command
+    /// ended.
+    Run,
+    /// The record is replaced by what the command printed, on exit status 0
+    /// only (`LOOM-take`); the ways out may test how the command ended and
+    /// the new record.
+    Take,
+    /// The record is left as it was; the ways out may test how the command
+    /// ended and what it printed, for one try only (`LOOM-query`).
+    Query,
+}
+
+/// **`LOOM-verb`.** A state's command: the state it is run in, its verb, and
+/// its line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    /// The state whose command this is. A record that enters it starts it.
+    pub state: String,
+    /// How the command is run.
+    pub verb: Verb,
+    /// The string the definition gives, kept as written. What a host does
+    /// with it is the host's: the engine never reads it.
+    pub line: String,
+}
+
 /// A timeout: a way out of `state` that opens once a record has been in the
 /// state for `after` milliseconds (decision 0011).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -227,6 +259,7 @@ pub struct Loom<R, P = ()> {
     timeouts: Vec<Timeout>,
     payloads: Payloads<R>,
     runs: Vec<Run>,
+    commands: Vec<Command>,
 }
 
 impl<R, P> Loom<R, P> {
@@ -267,6 +300,7 @@ impl<R, P> Loom<R, P> {
             timeouts,
             payloads,
             runs,
+            commands,
         } = parts;
 
         let mut errors = check_table(&table, &effects);
@@ -288,6 +322,7 @@ impl<R, P> Loom<R, P> {
             timeouts,
             payloads,
             runs,
+            commands,
         })
     }
 
@@ -386,10 +421,23 @@ impl<R, P> Loom<R, P> {
                 || record_type == failure_type(effect))
     }
 
+    /// **`LOOM-verb`.** Each state's command, at most one for a state.
+    #[must_use]
+    pub fn commands(&self) -> &[Command] {
+        &self.commands
+    }
+
+    /// **`LOOM-verb`.** The command of `state`, when it has one.
+    #[must_use]
+    pub fn command(&self, state: &str) -> Option<&Command> {
+        self.commands.iter().find(|command| command.state == state)
+    }
+
     /// What a step reads of this loom.
     #[must_use]
     pub fn defined(&self) -> Defined<'_, R, P> {
         Defined::new(&self.table)
+            .commanding(&self.commands)
             .bound(&self.bindings)
             .producing(&self.produces_on_entering)
             .timing(&self.timeouts)
