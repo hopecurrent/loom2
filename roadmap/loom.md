@@ -325,6 +325,21 @@ when no definition names a result it did not declare.
 | 19.11 | a run may carry its command, `.sh("...")`, in the builder and in JSON; the host document still stands over it | S | done | 19.3, 19.10 |
 | 19.12 | a command is given the result that opened its way out, with the record | S | done | 19.5 |
 
+## 20. What the review found (seven items)
+
+From checking the decisions and the spec against the code on 2026-12-09.
+Ends when no row is open.
+
+| # | item | size | state | blocks |
+|---|---|---|---|---|
+| 20.1 | naming a record that another record produced names the producer, as decision 0014 point 5 says; today, when the producer itself names a record, it names that one | S | — | — |
+| 20.2 | an effect run twice out of one state in the same millisecond gets one identity; give each stay its own | S | — | — |
+| 20.3 | decide and write down: with no host document, a posted record enters the only entry state (decision 0014 says there is no default) | XS | — | — |
+| 20.4 | decide and write down: `"poll": "off"` leaves a lost notification never made up for | XS | — | — |
+| 20.5 | write down what is built and in no decision: a result is for the stay that ran its effect; a command is given its input; `/held`; two runs of one effect agree | XS | — | — |
+| 20.6 | remove the failure-policy type nothing uses; check 5.5 is already done and mark it | XS | — | — |
+| 20.7 | records saved before 2026-12-09 that wait on a result rely on their timeout; say so where a host is upgraded | XS | — | — |
+
 ## Dependency graph
 
 ```
