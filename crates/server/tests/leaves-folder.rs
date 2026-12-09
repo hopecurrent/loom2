@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_server::host::HostDocument;
-use loom_server::http::RECORDS_PATH;
+use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::RunningLoom;
 use serde_json::{Value, json};
 
@@ -183,7 +183,7 @@ async fn asked(url: &str) -> Result<String, Failure> {
     assert_eq!(posted.status().as_u16(), 201);
     for _ in 0..2_000 {
         let held: Vec<Envelope> = client
-            .get(format!("{url}{RECORDS_PATH}/question?since=0"))
+            .get(format!("{url}{HELD_PATH}/question"))
             .send()
             .await?
             .json()

@@ -20,7 +20,7 @@ use loom_server::construct::Binding;
 use loom_server::domains::ci::Candidate;
 use loom_server::domains::dev::WorkItem;
 use loom_server::domains::start_at;
-use loom_server::http::RECORDS_PATH;
+use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::{HostConfig, Poll, RunningLoom};
 use serde::Serialize;
 use serde_json::json;
@@ -106,6 +106,20 @@ async fn poll(
         .await
 }
 
+/// The records of `record_type` the loom at the address holds, as they stand.
+async fn holds(
+    client: &reqwest::Client,
+    base: &str,
+    record_type: &str,
+) -> Result<Vec<Envelope<Candidate>>, reqwest::Error> {
+    client
+        .get(format!("{base}{HELD_PATH}/{record_type}"))
+        .send()
+        .await?
+        .json()
+        .await
+}
+
 /// Poll until the loom's steps have produced an envelope of `record_type`.
 async fn await_outcome(
     client: &reqwest::Client,
@@ -152,7 +166,7 @@ async fn ci_loom_admits_candidate_when_all_checks_are_green() -> TestResult {
     assert_eq!(admission.record.state, "admitted");
     assert!(poll(&client, loom.base_url(), REJECTION).await?.is_empty());
     // The candidate itself is served as it now stands.
-    let held = poll(&client, loom.base_url(), CANDIDATE).await?;
+    let held = holds(&client, loom.base_url(), CANDIDATE).await?;
     assert_eq!(held.len(), 1);
     assert_eq!(
         (held[0].id.as_str(), held[0].record.state.as_str()),
@@ -206,7 +220,7 @@ async fn looms_http_submit_steps_the_candidate_before_it_answers() -> TestResult
 
     post(&client, loom.base_url(), &posted).await?;
 
-    let held = poll(&client, loom.base_url(), CANDIDATE).await?;
+    let held = holds(&client, loom.base_url(), CANDIDATE).await?;
     assert_eq!(held.len(), 1);
     let mut as_posted = held[0].record.clone();
     as_posted.state = posted.record.state.clone();
@@ -280,7 +294,7 @@ async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds
     assert_eq!(admissions[0].produced_by, loom.manifest().id);
     assert_eq!(admissions[0].record.state, "admitted");
     // The polled candidate is held by the ci loom, and served as it stands.
-    let held = poll(&client, loom.base_url(), CANDIDATE).await?;
+    let held = holds(&client, loom.base_url(), CANDIDATE).await?;
     assert_eq!(held.len(), 1);
     assert_eq!(held[0].produced_by, dev.manifest().id);
     assert_eq!(held[0].record.state, "admitted");

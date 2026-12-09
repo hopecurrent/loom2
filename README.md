@@ -189,12 +189,14 @@ curl -X POST http://localhost:3000/records -H 'content-type: application/json' -
 }'
 ```
 
-`curl http://localhost:3000/records/work-item` shows where it stands, and
+`curl http://localhost:3000/held/work-item` shows where it stands, and
 `curl http://localhost:3000/records/candidate` shows the commit once the
-work has passed the gate. What the runner sends back is a record of its
-own on the dev loom, at `/records/work-result`, and so is the ci loom's
-answer, at `/records/admission`: the work item hears of each, and nothing
-is copied onto it. Each loom keeps its records in a `.journal` file
+work has passed the gate. A loom serves what it holds at `/held/{type}`,
+each record with its state, and what it produced at
+`/records/{type}?since=`, which is what a downstream polls. What the runner
+sends back is a record of its own on the dev loom, at `/held/work-result`,
+and so is the ci loom's answer, at `/held/admission`: the work item hears
+of each, and nothing is copied onto it. Each loom keeps its records in a `.journal` file
 in this directory, so stopping one loses nothing; delete the three files
 to start again from nothing.
 

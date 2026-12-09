@@ -18,7 +18,7 @@ use loom_server::command::Leaves;
 use loom_server::construct::Binding;
 use loom_server::domains::dev::{LEASE, WorkItem};
 use loom_server::domains::start_at;
-use loom_server::http::{self, MANIFEST_PATH, RECORDS_PATH};
+use loom_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use loom_server::weave::{ENTERED_AT, HostConfig, Poll, RunningLoom};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -122,9 +122,23 @@ async fn poll(
         .await
 }
 
+/// The records of `record_type` the loom at the address holds, as they stand.
+async fn holds(
+    client: &reqwest::Client,
+    base: &str,
+    record_type: &str,
+) -> Result<Vec<Envelope>, reqwest::Error> {
+    client
+        .get(format!("{base}{HELD_PATH}/{record_type}"))
+        .send()
+        .await?
+        .json()
+        .await
+}
+
 /// The one work item the loom at `base` holds, as it stands now.
 async fn the_work_item(client: &reqwest::Client, base: &str) -> Result<WorkItem, Failure> {
-    let held = poll(client, base, "work-item").await?;
+    let held = holds(client, base, "work-item").await?;
     assert_eq!(held.len(), 1, "{held:?}");
     Ok(serde_json::from_value(held[0].record.clone())?)
 }
@@ -276,7 +290,7 @@ async fn looms_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestR
         assert_eq!(answer.status().as_u16(), 201, "{}", posted.id);
     }
 
-    let held = poll(&client, loom.base_url(), "work-item").await?;
+    let held = holds(&client, loom.base_url(), "work-item").await?;
     let ids: Vec<&str> = held.iter().map(|held| held.id.as_str()).collect();
     assert_eq!(ids, ["wi-says-done", "wi-says-nothing"]);
     for held in &held {
@@ -394,7 +408,7 @@ async fn looms_http_submit_unreadable_record_answers_400_and_names_record() -> T
         Some("invalid record")
     );
     assert!(
-        poll(&client, loom.base_url(), "work-item")
+        holds(&client, loom.base_url(), "work-item")
             .await?
             .is_empty()
     );
@@ -438,7 +452,7 @@ async fn looms_envelope_poll_dev_loom_takes_work_items_from_its_upstream() -> Te
     let client = reqwest::Client::new();
     let mut held = Vec::new();
     for _ in 0..TRIES {
-        held = poll(&client, loom.base_url(), "work-item").await?;
+        held = holds(&client, loom.base_url(), "work-item").await?;
         if held
             .iter()
             .any(|held| held.record.get("state") == Some(&json!("leased")))
@@ -554,7 +568,7 @@ async fn looms_host_poll_that_returns_nothing_makes_no_step_call() -> TestResult
         .push(work_item("wi-late", "queued")?);
     let mut held = Vec::new();
     for _ in 0..TRIES {
-        held = poll(&client, loom.base_url(), "work-item").await?;
+        held = holds(&client, loom.base_url(), "work-item").await?;
         if !held.is_empty() {
             break;
         }
@@ -605,7 +619,7 @@ async fn looms_host_shutdown_stops_the_stepping_and_the_server() -> TestResult {
 /// When the one work item the loom at `base` holds entered its state, as
 /// the loom serves it.
 async fn served_entry(client: &reqwest::Client, base: &str) -> Result<(String, u64), Failure> {
-    let held = poll(client, base, "work-item").await?;
+    let held = holds(client, base, "work-item").await?;
     assert_eq!(held.len(), 1, "{held:?}");
     let state = held[0].record.get("state").and_then(Value::as_str);
     let entered_at = held[0].record.get(ENTERED_AT).and_then(Value::as_u64);

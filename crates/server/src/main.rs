@@ -223,7 +223,7 @@ async fn run<F: Future>(
 mod tests {
     use loom_core::Envelope;
     use loom_server::construct::Binding;
-    use loom_server::http::RECORDS_PATH;
+    use loom_server::http::{HELD_PATH, RECORDS_PATH};
     use loom_server::weave::HostConfig;
     use loom_server::{command::Leaves, domains, domains::dev::WorkItem};
 
@@ -640,7 +640,7 @@ mod tests {
     /// The ID of each work item the loom at `url` serves.
     async fn work_items(url: String) -> Result<Vec<String>, Failure> {
         let held: Vec<Envelope> = reqwest::Client::new()
-            .get(format!("{url}{RECORDS_PATH}/work-item?since=0"))
+            .get(format!("{url}{HELD_PATH}/work-item"))
             .send()
             .await?
             .json()

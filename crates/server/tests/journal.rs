@@ -19,7 +19,7 @@ use loom_engine::{Answer, Arrival, Engine, Store};
 use loom_server::{
     construct::{Binding, Loom},
     domains,
-    http::RECORDS_PATH,
+    http::{HELD_PATH, RECORDS_PATH},
     journal::Journal,
     weave::HostConfig,
 };
@@ -243,10 +243,24 @@ async fn poll(
         .await
 }
 
+/// The records of `record_type` the loom at the address holds, as they stand.
+async fn holds(
+    client: &reqwest::Client,
+    base: &str,
+    record_type: &str,
+) -> Result<Vec<Envelope>, reqwest::Error> {
+    client
+        .get(format!("{base}{HELD_PATH}/{record_type}"))
+        .send()
+        .await?
+        .json()
+        .await
+}
+
 /// Poll until the one work item the loom at `base` holds is `leased`.
 async fn leased(client: &reqwest::Client, base: &str) -> Result<Envelope, Failure> {
     for _ in 0..1_000 {
-        let held = poll(client, base, "work-item").await?;
+        let held = holds(client, base, "work-item").await?;
         assert_eq!(held.len(), 1, "{held:?}");
         if held[0].record.get("state") == Some(&json!("leased")) {
             return Ok(held[0].clone());

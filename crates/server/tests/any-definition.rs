@@ -15,7 +15,7 @@ use loom_core::{Envelope, LoomManifest, Stateful};
 use loom_engine::{Held, MemoryStore, Store};
 use loom_server::construct::{Binding, Loom, LoomParts};
 use loom_server::define::Definition;
-use loom_server::http::{MANIFEST_PATH, RECORDS_PATH};
+use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use loom_server::weave::{self, ENTERED_AT, HostConfig, RunningLoom, Served};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -119,6 +119,20 @@ async fn poll(
         .await
 }
 
+/// The records of `record_type` the loom at the address holds, as they stand.
+async fn holds(
+    client: &reqwest::Client,
+    base: &str,
+    record_type: &str,
+) -> Result<Vec<Envelope>, reqwest::Error> {
+    client
+        .get(format!("{base}{HELD_PATH}/{record_type}"))
+        .send()
+        .await?
+        .json()
+        .await
+}
+
 fn state_of(envelope: &Envelope) -> Option<&str> {
     envelope.record.get("state").and_then(Value::as_str)
 }
@@ -151,7 +165,7 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
 
     // Placed in `sorting`, whatever the sender wrote, and shelved by the
     // step the post was.
-    let held = poll(&client, loom.base_url(), "parcel").await?;
+    let held = holds(&client, loom.base_url(), "parcel").await?;
     assert_eq!(held.len(), 1, "{held:?}");
     assert_eq!(held[0].id, "p-1");
     assert_eq!(held[0].produced_by, "counter");
@@ -171,7 +185,7 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     // The shelf's timeout is a way out: the host wakes for it.
     let mut held = Vec::new();
     for _ in 0..TRIES {
-        held = poll(&client, loom.base_url(), "parcel").await?;
+        held = holds(&client, loom.base_url(), "parcel").await?;
         if held.first().and_then(state_of) == Some("held") {
             break;
         }
@@ -286,7 +300,7 @@ async fn looms_host_post_the_store_cannot_keep_is_not_answered_201() -> TestResu
         body.get("error").and_then(Value::as_str),
         Some("record store: the shelf is full")
     );
-    assert!(poll(&client, loom.base_url(), "parcel").await?.is_empty());
+    assert!(holds(&client, loom.base_url(), "parcel").await?.is_empty());
     assert_eq!(loom.steps(), 1);
     Ok(())
 }

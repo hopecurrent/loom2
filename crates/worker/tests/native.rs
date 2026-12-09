@@ -165,7 +165,7 @@ const WORK_ITEM: &str = r#"{"id":"w1","type":"work-item","schemaVersion":1,"prod
     "producedAt":1000,"dependsOn":[],"record":{"id":"w1","repository":"loom2","red_tests":["a"]}}"#;
 
 /// The requests: each route, asked rightly and wrongly.
-const ASKED: [Asked; 31] = [
+const ASKED: [Asked; 40] = [
     get("/.well-known/loom.json"),
     get("/records/work-item"),
     post(WORK_ITEM),
@@ -214,6 +214,12 @@ const ASKED: [Asked; 31] = [
     get("/records/lease"),
     get("/records/weather"),
     get("/records/work-item?since=soon"),
+    // What the loom holds, beside what it produced.
+    get("/held/work-item"),
+    get("/held/work-item?since=5000"),
+    get("/held/lease"),
+    get("/held/weather"),
+    get("/held/work%2Ditem"),
     // A notification: from nobody's upstream, and one that is not one.
     Asked {
         method: "POST",
@@ -239,6 +245,15 @@ const ASKED: [Asked; 31] = [
     get("/records"),
     get("/records/"),
     get("/records/work-item/w1"),
+    get("/held"),
+    get("/held/"),
+    get("/held/work-item/w1"),
+    Asked {
+        method: "POST",
+        target: "/held/work-item",
+        content_type: Some("application/json"),
+        body: WORK_ITEM,
+    },
     Asked {
         method: "DELETE",
         target: "/records/work-item",
@@ -332,7 +347,7 @@ async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
     let polled = upstream::poll(&fetch, runner.polls()).await;
     let alarm = runner.alarm(polled, now());
 
-    let (leases, _) = runner.fetch(&Request::get("/records/lease"), now());
+    let (leases, _) = runner.fetch(&Request::get("/held/lease"), now());
     let leases: Vec<Value> = serde_json::from_str(&leases.body)?;
     assert_eq!(leases.len(), 1);
     let id = leases[0]["id"].as_str().unwrap_or_default();
