@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use loom_core::{Envelope, Stateful};
 use loom_engine::construct::{Binding, Loom, LoomParts};
-use loom_engine::define::{Definition, arrived as a, failed};
+use loom_engine::define::{Definition, arrived as a, failed, input};
 use loom_engine::{Arrival, Engine, Held, MemoryStore, Outcome, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -505,8 +505,10 @@ fn looms_input_arrival_for_a_record_that_is_not_listening_moves_nothing_and_is_h
 /// **`LOOM-arrival`.** The same arrival twice moves nothing the second
 /// time: its ID is held, so no step is taken and it is shown to no record,
 /// though the record it names is listening again. No list of what arrived
-/// is kept on any record: a held record is its envelope, its time of entry
-/// and, when it names one, the record it names.
+/// is kept on any record: a held record is its envelope, its time of entry,
+/// when it names one the record it names, and when its stay was begun by a
+/// way out that runs an effect, the effect envelopes that way out produced
+/// (`LOOM-result-input`).
 #[test]
 fn looms_arrival_same_identity_again_is_shown_to_nothing_and_no_list_is_kept() -> TestResult {
     let mut engine = engine()?;
@@ -538,11 +540,13 @@ fn looms_arrival_same_identity_again_is_shown_to_nothing_and_no_list_is_kept() -
             .as_object()
             .map(|held| held.keys().map(String::as_str).collect())
             .unwrap_or_default();
-        let expected: &[&str] = if held.names.is_some() {
-            &["entered_at", "envelope", "names"]
-        } else {
-            &["entered_at", "envelope"]
-        };
+        let mut expected = vec!["entered_at", "envelope"];
+        if held.names.is_some() {
+            expected.push("names");
+        }
+        if !held.ran.is_empty() {
+            expected.push("ran");
+        }
         assert_eq!(keys, expected, "{}", held.id());
     }
 
@@ -874,6 +878,134 @@ fn looms_entry_bound_result_is_held_and_is_the_input_in_its_own_stay() -> TestRe
         stands(engine.store(), "q1"),
         Some(("closed".to_string(), 1_200))
     );
+    Ok(())
+}
+
+/// A question waits 10 milliseconds and is asked, by `ask`. A nudge that
+/// names an asked question sends it to `nudged`, from where it is asked
+/// again at once, by a second run of `ask`. A result that is green closes
+/// the question; one that is not opens no way out. A nudge is a record of
+/// its own, placed in `nudges`.
+#[rustfmt::skip]
+fn nudged_desk() -> Definition {
+    Loom::define("desk")
+        .entry("new")
+        .entry("nudges")
+        .state("new")
+            .after(Duration::from_millis(10)).go("asked").run("ask", ["ask-done"])
+        .state("asked")
+            .when(a("ask-done").and(input("green"))).go("closed")
+            .when(failed("ask")).go("unresolved")
+            .when(a("nudge")).go("nudged")
+        .state("nudged")
+            .go("asked").run("ask", ["ask-done"])
+        .state("nudges")
+        .consumes("question")
+        .consumes("nudge")
+}
+
+/// An engine for [`nudged_desk`], and the `ask` envelope of the question
+/// `q1`, posted at `1_000` and asked at `1_010`.
+fn nudged() -> Result<(Desk, Envelope), Box<dyn Error>> {
+    let mut parts: LoomParts<Value> = nudged_desk()
+        .parts()
+        .map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://desk.test".to_string();
+    parts.effects = vec!["ask".to_string()];
+    parts.bindings = vec![
+        Binding::posted("question", "new"),
+        Binding::posted("nudge", "nudges"),
+    ];
+    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let mut engine = Engine::new(loom, MemoryStore::new());
+    engine.step(
+        &[Arrival::handed(envelope("q1", "question", 10, &[]))],
+        1_000,
+    )?;
+    let asked = engine.step(&[], 1_010)?;
+    let effect = asked.produced.first().ok_or("not asked")?.clone();
+    Ok((engine, effect))
+}
+
+/// Where the question `q1` of a desk is, and since when.
+fn question_stands(engine: &Desk) -> Option<(String, u64)> {
+    let held = engine.store().get("q1")?;
+    let state = held.record()["state"].as_str()?.to_string();
+    Some((state, held.entered_at))
+}
+
+/// **`LOOM-result-input`.** A result is the input only to the stay that
+/// ran its effect, which the effect envelope's ID says, and no time is
+/// compared. The question is asked at `1_010`, nudged at `1_010` and asked
+/// again at once, so its second stay in `asked` began in the millisecond the
+/// first run's envelope was produced. The result to the first run, green,
+/// is accepted and moves nothing; the result to the second closes it.
+#[test]
+fn looms_result_input_is_for_the_stay_that_ran_it_also_within_one_millisecond() -> TestResult {
+    let (mut engine, first) = nudged()?;
+    assert_eq!(first.id, "q1::ask::1000");
+
+    let nudge = envelope("n1", "nudge", 10, &["q1"]);
+    let nudged = engine.step(&[Arrival::handed(nudge)], 1_010)?;
+    assert!(nudged.produced.is_empty());
+    let again = engine.step(&[], 1_010)?;
+    let second = again.produced.first().ok_or("not asked again")?.clone();
+    assert_eq!(second.id, "q1::ask::1010");
+    assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_010)));
+    assert!(first.produced_at >= 1_010);
+
+    let green = json!({ "green": true });
+    let stale = engine.step(
+        &[Arrival::leaf(
+            replying(&first, "ask-done", green.clone()),
+            "ask",
+        )],
+        1_010,
+    )?;
+    assert_eq!(stale.outcomes, [Outcome::Accepted]);
+    assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_010)));
+
+    let current = Arrival::leaf(replying(&second, "ask-done", green), "ask");
+    engine.step(&[current], 1_010)?;
+    assert_eq!(
+        question_stands(&engine),
+        Some(("closed".to_string(), 1_010))
+    );
+    Ok(())
+}
+
+/// **`LOOM-result-input`.** A result that opens no way out leaves the
+/// record in the same stay, and nothing about it is kept. Unbound, it is
+/// not held, so the same result again is shown again: to the same record,
+/// in the same state, with the same input, and it changes nothing. A
+/// failure to an effect the record ran in a stay it has left is shown to
+/// nothing.
+#[test]
+fn looms_result_input_that_opens_no_way_out_changes_nothing_again() -> TestResult {
+    let (mut engine, effect) = nudged()?;
+    let red = || {
+        Arrival::leaf(
+            replying(&effect, "ask-done", json!({ "green": false })),
+            "ask",
+        )
+    };
+
+    for now in [1_020, 1_030] {
+        let stepped = engine.step(&[red()], now)?;
+        assert_eq!(stepped.outcomes, [Outcome::Accepted]);
+        assert!(stepped.produced.is_empty());
+        assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_010)));
+        assert!(!engine.store().holds(&format!("{}::result", effect.id))?);
+    }
+
+    engine.step(
+        &[Arrival::handed(envelope("n1", "nudge", 10, &["q1"]))],
+        1_040,
+    )?;
+    engine.step(&[], 1_040)?;
+    let broke = replying(&effect, "ask-failed", json!({ "failure_reason": "late" }));
+    engine.step(&[Arrival::leaf(broke, "ask")], 1_050)?;
+    assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_040)));
     Ok(())
 }
 
