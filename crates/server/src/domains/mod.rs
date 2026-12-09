@@ -102,7 +102,7 @@ pub fn ci_parts() -> io::Result<LoomParts<ci::Candidate>> {
 
 /// Start the loom `parts` make, keeping its records in the file at `journal`
 /// or, with none, in memory.
-fn kept<R>(
+fn start_with_store<R>(
     listener: TcpListener,
     parts: LoomParts<R>,
     journal: Option<&Path>,
@@ -172,11 +172,11 @@ pub fn start_on(
     mut config: HostConfig,
 ) -> io::Result<RunningLoom> {
     match name {
-        "dev" => kept(listener, dev_parts()?, journal, bindings, config),
-        "ci" => kept(listener, ci_parts()?, journal, bindings, config),
+        "dev" => start_with_store(listener, dev_parts()?, journal, bindings, config),
+        "ci" => start_with_store(listener, ci_parts()?, journal, bindings, config),
         "runner" => {
             let parts = runner_parts(runner::PATIENCE)?;
-            kept(listener, parts, journal, bindings, config)
+            start_with_store(listener, parts, journal, bindings, config)
         }
         path => {
             let definition = read_definition(Path::new(path)).map_err(|error| {
@@ -185,7 +185,7 @@ pub fn start_on(
                 ))
             })?;
             config.folder = Path::new(path).parent().map(Path::to_path_buf);
-            kept(listener, parts_of(definition)?, journal, bindings, config)
+            start_with_store(listener, parts_of(definition)?, journal, bindings, config)
         }
     }
 }

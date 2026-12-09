@@ -260,13 +260,13 @@ async fn poll(
     Path(record_type): Path<String>,
     Query(query): Query<PollQuery>,
 ) -> Response {
-    sent(Reply::polled(state.records.poll(&record_type, query.since)))
+    to_response(Reply::polled(state.records.poll(&record_type, query.since)))
 }
 
 /// **`LOOM-http-held`.** `GET /held/:type` — return the records of `record_type` this loom holds,
 /// each with its state and the time it entered that state.
 async fn held(State(state): State<AppState>, Path(record_type): Path<String>) -> Response {
-    sent(Reply::polled(state.records.held(&record_type)))
+    to_response(Reply::polled(state.records.held(&record_type)))
 }
 
 /// `POST /notify` — an upstream says it has something new. The result is the
@@ -277,7 +277,7 @@ async fn notified(State(state): State<AppState>, body: Bytes) -> StatusCode {
 }
 
 /// The reply as axum sends it: its status, and its body as JSON.
-fn sent(reply: Reply) -> Response {
+fn to_response(reply: Reply) -> Response {
     let status = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     (status, Json(reply.body)).into_response()
 }
@@ -292,7 +292,7 @@ fn sent(reply: Reply) -> Response {
 async fn submit(State(state): State<AppState>, Json(envelope): Json<Envelope>) -> Response {
     let id = envelope.id.clone();
     let result = serve::shape(&envelope).and_then(|()| state.records.submit(state.table, envelope));
-    sent(Reply::submitted(&id, &result))
+    to_response(Reply::submitted(&id, &result))
 }
 
 #[cfg(test)]

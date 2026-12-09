@@ -325,20 +325,42 @@ when no definition names a result it did not declare.
 | 19.11 | a run may carry its command, `.sh("...")`, in the builder and in JSON; the host document still stands over it | S | done | 19.3, 19.10 |
 | 19.12 | a command is given the result that opened its way out, with the record | S | done | 19.5 |
 
-## 20. What the review found (seven items)
+## 20. What the review found (ten items)
+
+The architecture review of 2026-12-09, read against the tree that day. Each
+item has a brief in `design/work/`, and each brief lists its tasks, none
+larger than S. Every finding, with the task that fixes it, is a row in
+`quality/findings.md`; a session that finds another appends it there. Ends
+when the code from before `step` is gone and no document says what the tree
+does not hold.
+
+| # | item | size | state | blocks |
+|---|---|---|---|---|
+| 20.1 | the code from before `step` goes: `walk()`, the envelope gate in `http.rs`, `FileStore`, the failure policy, `check_wiring`, the table statics | M | — | 20.2, 20.6, 20.9, 20.10 |
+| 20.2 | what both hosts are told is written once, in the engine: `Leaf`, `Leaves`, the host document, the default limit | M | — | — |
+| 20.3 | a failure is returned, never defaulted: no `unwrap_or_default()` over an error that means something | S | — | — |
+| 20.4 | each cause has its own error: a type not consumed says so, and a store that cannot write is not a gate error | S | — | — |
+| 20.5 | a host listens on loopback unless it is told. Who may send a record is 18.2 | XS | — | — |
+| 20.6 | a source file is the code: the twelve inline test modules move out | M | — | — |
+| 20.7 | `AGENTS.md`, `README.md`, `roadmap/` and `design/seams/` say what the tree holds | S | — | — |
+| 20.8 | the sentences the rename to "result" broke read again | XS | — | — |
+| 20.9 | a rule is explained in one place, and no doc comment retells the design | S | — | — |
+| 20.10 | smaller things in the Rust: a guard returns a `Result`, an arrival is read once, appending does not scan, named arguments, the JSON printer | M | — | — |
+
+## 21. What checking the decisions found (seven items)
 
 From checking the decisions and the spec against the code on 2026-12-09.
 Ends when no row is open.
 
 | # | item | size | state | blocks |
 |---|---|---|---|---|
-| 20.1 | naming a record that another record produced names the producer, as decision 0014 point 5 says; today, when the producer itself names a record, it names that one | S | — | — |
-| 20.2 | an effect run twice out of one state in the same millisecond gets one identity; give each stay its own | S | — | — |
-| 20.3 | decide and write down: with no host document, a posted record enters the only entry state (decision 0014 says there is no default) | XS | — | — |
-| 20.4 | decide and write down: `"poll": "off"` leaves a lost notification never made up for | XS | — | — |
-| 20.5 | write down what is built and in no decision: a result is for the stay that ran its effect; a command is given its input; `/held`; two runs of one effect agree | XS | — | — |
-| 20.6 | remove the failure-policy type nothing uses; check 5.5 is already done and mark it | XS | — | — |
-| 20.7 | records saved before 2026-12-09 that wait on a result rely on their timeout; say so where a host is upgraded | XS | — | — |
+| 21.1 | naming a record that another record produced names the producer, as decision 0014 point 5 says; today, when the producer itself names a record, it names that one | S | — | — |
+| 21.2 | an effect run twice out of one state in the same millisecond gets one identity; give each stay its own | S | — | — |
+| 21.3 | decide and write down: with no host document, a posted record enters the only entry state (decision 0014 says there is no default) | XS | — | — |
+| 21.4 | decide and write down: `"poll": "off"` leaves a lost notification never made up for | XS | — | — |
+| 21.5 | write down what is built and in no decision: a result is for the stay that ran its effect; a command is given its input; `/held`; two runs of one effect agree | XS | — | — |
+| 21.6 | remove the failure-policy type nothing uses; check 5.5 is already done and mark it | XS | — | — |
+| 21.7 | records saved before 2026-12-09 that wait on a result rely on their timeout; say so where a host is upgraded | XS | — | — |
 
 ## Dependency graph
 
@@ -383,6 +405,8 @@ Ends when no row is open.
 14.4 → 15.3 → 15.8 → 15.9           15.6 → 15.8
 12.4 → 15.4 → 15.5 → 15.10 → 15.11  12.6 → 15.7 → 15.8
 12.8, 15.3 → 15.12
+
+20.1 → 20.2, 20.6, 20.9, 20.10      20.3, 20.4, 20.5, 20.7, 20.8 (anytime)
 ```
 
 **Parallel lanes.** §2 and §3 share no files: two workers can run them at once.

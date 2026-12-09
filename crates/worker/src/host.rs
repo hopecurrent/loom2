@@ -361,7 +361,7 @@ impl<Q: Sql> Host<Q> {
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
         let definition = Definition::from_json(&config.definition)
             .map_err(|error| format!("definition: {error}"))?;
-        let mut parts = definition.parts::<Value, ()>().map_err(reasons)?;
+        let mut parts = definition.parts::<Value, ()>().map_err(join_reasons)?;
         parts.manifest.id = format!("{}::{}", parts.manifest.name, config.endpoint);
         parts.manifest.endpoint.clone_from(&config.endpoint);
         parts.upstreams = bound_upstreams(&config.bindings);
@@ -374,7 +374,7 @@ impl<Q: Sql> Host<Q> {
             .flat_map(|row| row.effects.iter().cloned())
             .collect();
         parts.effects.extend(named);
-        let loom = Loom::new(parts).map_err(reasons)?;
+        let loom = Loom::new(parts).map_err(join_reasons)?;
         let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
         Ok(Self {
             engine: Engine::new(loom, store),
@@ -651,7 +651,7 @@ impl<Q: Sql> Host<Q> {
 }
 
 /// Each reason a definition is not a loom, on one line.
-fn reasons<E: ToString>(errors: Vec<E>) -> String {
+fn join_reasons<E: ToString>(errors: Vec<E>) -> String {
     let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
     reasons.join("; ")
 }

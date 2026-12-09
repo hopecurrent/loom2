@@ -145,7 +145,7 @@ pub fn route(request: &Request) -> Result<Route, Response> {
     }
     if path == RECORDS_PATH {
         return if method == "POST" {
-            posted(request).map(Route::Submit)
+            read_posted_envelope(request).map(Route::Submit)
         } else {
             Err(Response::empty(405, Some("POST")))
         };
@@ -157,18 +157,18 @@ pub fn route(request: &Request) -> Result<Route, Response> {
             Err(Response::empty(405, Some("POST")))
         };
     }
-    if let Some(segment) = typed(path, HELD_PATH) {
+    if let Some(segment) = record_type_segment(path, HELD_PATH) {
         return if reading {
-            Ok(Route::Held(decoded(segment)))
+            Ok(Route::Held(percent_decode(segment)))
         } else {
             Err(Response::empty(405, Some("GET,HEAD")))
         };
     }
-    match typed(path, RECORDS_PATH) {
+    match record_type_segment(path, RECORDS_PATH) {
         Some(_) if !reading => Err(Response::empty(405, Some("GET,HEAD"))),
         Some(segment) => Ok(Route::Poll {
-            record_type: decoded(segment),
-            since: since(request.query.as_deref())?,
+            record_type: percent_decode(segment),
+            since: read_since(request.query.as_deref())?,
         }),
         None => Err(Response::empty(404, None)),
     }
@@ -176,14 +176,14 @@ pub fn route(request: &Request) -> Result<Route, Response> {
 
 /// The record type segment of `path` under `prefix`, as sent: one segment,
 /// not empty.
-fn typed<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+fn record_type_segment<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
     path.strip_prefix(prefix)
         .and_then(|rest| rest.strip_prefix('/'))
         .filter(|segment| !segment.is_empty() && !segment.contains('/'))
 }
 
 /// The envelope a `POST /records` carries.
-fn posted(request: &Request) -> Result<Envelope, Response> {
+fn read_posted_envelope(request: &Request) -> Result<Envelope, Response> {
     if !is_json(request.content_type.as_deref()) {
         return Err(Response::text(
             415,
@@ -217,7 +217,7 @@ fn is_json(content_type: Option<&str>) -> bool {
 }
 
 /// The `since` of a query string: 0 when it has none.
-fn since(query: Option<&str>) -> Result<u64, Response> {
+fn read_since(query: Option<&str>) -> Result<u64, Response> {
     let value = query
         .unwrap_or_default()
         .split('&')
@@ -238,7 +238,7 @@ fn since(query: Option<&str>) -> Result<u64, Response> {
 
 /// A path segment with its `%XX` escapes read. An escape that is not one,
 /// or bytes that are not UTF-8, are left as they were sent.
-fn decoded(segment: &str) -> String {
+fn percent_decode(segment: &str) -> String {
     let bytes = segment.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
