@@ -569,18 +569,28 @@ fn looms_step_answer_asks_for_no_alarm_it_does_not_need() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** An effect with no leaf is not carried out: there is
-/// nothing to start, and the record waits for its timeout.
+/// **`LOOM-effects`.** On a Worker, an effect the host document gives no
+/// command for, and whose run carries none, is carried out by
+/// `leaves/<effect>`, run in the working directory of the container's
+/// image, with the default limit. A leaf that names no command keeps its
+/// own limit, and the command is found the same way.
 #[test]
-fn looms_host_effect_with_no_leaf_starts_nothing() -> TestResult {
+fn looms_effects_with_no_command_named_run_the_leaves_folder_on_a_worker() -> TestResult {
     let mut host = runner_over(&Sqlite::new()?, &json!({}))?;
-
     let request = Request::post("/records", serde_json::to_vec(&lease("w1"))?);
     let (response, _) = host.fetch(&request, 2_000);
-
     assert_eq!(response.status, 201);
-    assert!(host.starts().is_empty());
+    let start = host.starts().remove(0);
+    assert_eq!(start.command, "leaves/work");
+    assert_eq!(start.limit, DEFAULT_LIMIT);
     assert_eq!(states(&mut host, "lease")?, ["working"]);
+
+    let limited = json!({ "work": { "limit": "10m" } });
+    let mut host = runner_over(&Sqlite::new()?, &limited)?;
+    host.fetch(&request, 2_000);
+    let start = host.starts().remove(0);
+    assert_eq!(start.command, "leaves/work");
+    assert_eq!(start.limit, Duration::from_secs(600));
     Ok(())
 }
 
@@ -636,10 +646,6 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
         (
             json!({ "loom": "runner", "leaves": { "work": { "container": "C" } } }),
             "unknown field",
-        ),
-        (
-            json!({ "loom": "runner", "leaves": { "work": { "limit": "10m" } } }),
-            "command",
         ),
         (
             json!({ "loom": "runner", "leaves": { "work": { "command": "c", "limit": "soon" } } }),

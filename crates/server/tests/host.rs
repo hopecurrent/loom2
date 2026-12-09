@@ -32,6 +32,8 @@ const FAST: HostConfig = HostConfig {
     poll: Poll::Every(Duration::from_millis(5)),
     notify: Vec::new(),
     leaves: Leaves::none(),
+    folder: None,
+    document: true,
 };
 
 /// No poll within the life of a test: the first is an hour after the start.
@@ -40,6 +42,8 @@ const STILL: HostConfig = HostConfig {
     poll: Poll::Every(Duration::from_secs(3_600)),
     notify: Vec::new(),
     leaves: Leaves::none(),
+    folder: None,
+    document: true,
 };
 
 /// How long the dev loom's lease lasts, in milliseconds.

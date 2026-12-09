@@ -37,6 +37,8 @@ const FAST: HostConfig = HostConfig {
     poll: Poll::Every(Duration::from_millis(5)),
     notify: Vec::new(),
     leaves: Leaves::none(),
+    folder: None,
+    document: true,
 };
 
 /// How many times a wait asks before it gives up, [`PAUSE`] apart.

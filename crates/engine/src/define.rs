@@ -99,6 +99,8 @@
 //! - `run` lists the effects a way out runs, each with the answers its
 //!   command may give: `{ "effect": "check", "answers": ["checked"] }`.
 //!   Both keys are written, `"answers": []` for an effect not waited for.
+//!   A run may carry its command as a shell command line,
+//!   `"sh": "./check"` (decision 0017).
 //! - A length of time is a whole number and a unit: `ms`, `s`, `m`, `h` or
 //!   `d`.
 //! - `entries` lists the entry states. A document names no upstream: the
@@ -813,7 +815,26 @@ impl State<true> {
             way.runs.push(Run {
                 effect: effect.into(),
                 answers: answers.into_iter().map(str::to_string).collect(),
+                sh: None,
             });
+        }
+        self
+    }
+
+    /// The run just written carries its command, a shell command line:
+    /// `.run("check", ["green", "red"]).sh("./check")` (decision 0017).
+    /// The host runs it for the effect when its host document names no
+    /// command; one the host document names stands over this. Written with
+    /// no run before it on the way out, it says nothing.
+    #[must_use]
+    pub fn sh(mut self, command: impl Into<String>) -> Self {
+        if let Some(run) = self
+            .definition
+            .ways
+            .last_mut()
+            .and_then(|way| way.runs.last_mut())
+        {
+            run.sh = Some(command.into());
         }
         self
     }
