@@ -1,0 +1,20 @@
+#!/bin/sh
+# entry — what the agent container runs: scripts/work-inside, for as long as
+# whoever started the container is still there.
+#
+# stdin   The lease, as one line of JSON. Then nothing, and it stays open:
+#         scripts/work holds it for as long as it runs. When it closes, the
+#         script outside has ended or been killed, and so the work is given
+#         up and the container ends.
+# stdout  What work-inside prints: the report.
+set -eu
+
+IFS= read -r lease || { echo "no lease arrived on stdin" >&2; exit 1; }
+
+# Wait for stdin to close, then end the work. Ending this script ends the
+# container, and everything in it. A background command is not given stdin,
+# so it is handed over as 5.
+exec 5<&0
+(cat <&5 >/dev/null; kill -TERM "$$" 2>/dev/null) &
+
+printf '%s' "$lease" | work-inside 5<&-

@@ -190,7 +190,9 @@ what it changed, runs each red test, and pushes the branch. What it prints
 is the whole result: the branch, the commit, the tests that are green, the
 files that changed, and the work item's ID, repository, red tests and
 allowed paths said again. It needs `git` and `jq`, and the repository must
-be one you can push to.
+be one you can push to. When docker is running, the agent and the tests
+run in a container, which needs an image built once:
+[the agent runs in a container](#the-agent-runs-in-a-container).
 
 The agent is whatever command you set `LOOM_AGENT` to. It is run with
 `sh -c` in the checkout, with the brief's text on stdin and its path in
@@ -208,6 +210,93 @@ agent hangs, the leaf's `limit` ends it: after ten minutes
 the host kills the command and everything it started, and the runner hears
 that the work failed because it ran out of time. A leaf that writes no
 limit has thirty minutes.
+
+## The agent runs in a container
+
+The agent that does the work, and the building and testing of what it
+wrote, run in a container on your machine and not directly on it. Nothing
+else changes: to the runner's host the leaf is still a command with a
+record on its stdin and one on its stdout.
+
+Build the image once. It takes a few minutes and about 2 GB:
+
+```bash
+scripts/build-agent-image
+```
+
+It is `loom-agent:local`, from
+[`containers/agent/Dockerfile`](containers/agent/Dockerfile): Debian with
+git, jq, curl, a C toolchain, Node, the [pi](https://pi.dev) coding agent
+and Rust (stable, with clippy and rustfmt). Build it again when
+[`scripts/work-inside`](scripts/work-inside) changes: the image holds a
+copy.
+
+The work is in two parts. [`scripts/work`](scripts/work) runs on your
+machine: it clones the repository into a fresh scratch directory, starts
+one container, and when the container ends it takes the branch out of the
+checkout and pushes it. [`scripts/work-inside`](scripts/work-inside) runs
+in the container: it runs the agent, commits, and runs each red test.
+
+What the container can see:
+
+- the checkout, mounted to write: a copy of the repository at `base`, with
+  no remote, sharing no file with the repository it came from;
+- the lease, on its stdin, and the brief, which is in the checkout;
+- one variable of yours, the agent's model key;
+- the network, outbound. It is not restricted yet: the agent has to reach
+  its model, and so far anything inside can reach anything else too.
+
+What it cannot see: your home directory, any other file of your machine,
+the repository the checkout was cloned from, any git credential, the
+docker socket. It never pushes. It runs as you and not as root, with every
+capability dropped, no new privileges, and a limit on memory, CPUs and
+processes. It is removed when it ends, and it ends when the script outside
+does, however that ends: the leaf's `limit` reaching it included.
+
+Out here, nothing in the checkout is run after the container has had it:
+the branch is fetched from it into a clone the container never saw, and
+pushed from there.
+
+`scripts/work` reads these from the environment of the runner's host:
+
+| variable | what it says | when it is left out |
+|---|---|---|
+| `LOOM_WORK_IN` | where the agent runs: `container` or `host` | `container` when docker answers, else `host` |
+| `LOOM_AGENT` | the command that does the work | in a container, the image's: pi, below. On the host it is required |
+| `LOOM_AGENT_KEY_VAR` | the name of the variable that holds the agent's model key; it is handed to the container with its value | `OPENROUTER_API_KEY` |
+| `LOOM_AGENT_IMAGE` | the image | `loom-agent:local` |
+| `LOOM_WORK_MEMORY`, `LOOM_WORK_CPUS`, `LOOM_WORK_PIDS` | what the container may use | `4g`, `2`, `512` |
+| `LOOM_SCRATCH` | where checkouts are made, and removed afterwards | `~/.cache/loom-work` for a container, `$TMPDIR` on the host |
+
+Docker must be able to share the scratch directory with the container.
+Under your home directory it can, on Docker Desktop and on colima alike.
+
+The agent the image runs, unless you set `LOOM_AGENT`, is pi with a small
+model, given the brief as its prompt:
+
+```bash
+pi -p --no-session --no-approve --model openrouter/deepseek/deepseek-v4.1-flash-1017 "$(cat)"
+```
+
+pi reads its OpenRouter key from `OPENROUTER_API_KEY`, so with that set in
+the terminal the runner is started from, this is all it takes:
+
+```bash
+cargo run --bin loom -- --host examples/runner.json
+```
+
+That agent costs money: each piece of work is a request to a model you pay
+for. For another agent, set `LOOM_AGENT`, add what it needs to the
+Dockerfile, and name its key in `LOOM_AGENT_KEY_VAR`.
+
+To run on your machine instead, with no container and no image:
+
+```bash
+LOOM_WORK_IN=host LOOM_AGENT='your-agent-command' cargo run --bin loom -- --host examples/runner.json
+```
+
+Then the agent runs as you, in a checkout under `$TMPDIR`, and can see
+what you can.
 
 ## A loom is data
 

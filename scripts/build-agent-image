@@ -1,0 +1,26 @@
+#!/bin/sh
+# scripts/build-agent-image — build the image the work is done in.
+#
+#     scripts/build-agent-image
+#
+# Builds containers/agent/Dockerfile as loom-agent:local, or as the name in
+# LOOM_AGENT_IMAGE. The first build downloads Debian packages, Node, pi and
+# Rust, and takes several minutes; after that only what changed is built.
+# Build it again when scripts/work-inside changes: the image holds a copy.
+#
+# needs   docker
+set -eu
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+image=${LOOM_AGENT_IMAGE:-loom-agent:local}
+
+command -v docker >/dev/null 2>&1 || { echo "docker is not installed" >&2; exit 1; }
+
+# The build is handed only these files, not the whole repository.
+context=$(mktemp -d "${TMPDIR:-/tmp}/agent-image.XXXXXX")
+trap 'rm -rf "$context"' EXIT
+cp "$here/containers/agent/Dockerfile" "$here/containers/agent/entry" \
+    "$here/containers/agent/models.json" "$here/scripts/work-inside" "$context/"
+
+docker build --tag "$image" "$context"
+echo "Built $image. scripts/work runs the work in it."
