@@ -134,6 +134,14 @@ mod tests {
     use super::*;
     use loom_core::{WalkResult, WayOut, walk, way_out};
 
+    /// The ci loom's table.
+    fn table() -> Result<Vec<Transition<Candidate>>, String> {
+        definition()
+            .parts()
+            .map(|parts: LoomParts<Candidate>| parts.table)
+            .map_err(|errors| format!("{errors:?}"))
+    }
+
     fn testing_candidate(id: &str, merge_ok: bool, type_ok: bool, lint_ok: bool) -> Candidate {
         let mut candidate = Candidate::new(id);
         candidate.state = "testing".to_string();
@@ -145,10 +153,11 @@ mod tests {
 
     /// **`LOOM-walk`.** A queued candidate is tested into the testing state.
     #[test]
-    fn looms_walk_test_moves_queued_to_testing() {
+    fn looms_walk_test_moves_queued_to_testing() -> Result<(), String> {
+        let table = table()?;
         let candidate = Candidate::new("cand-1");
 
-        let result = walk(&CI_TABLE, &candidate, "queued->testing", &(), 0);
+        let result = walk(&table, &candidate, "queued->testing", &(), 0);
 
         assert_eq!(
             result,
@@ -157,15 +166,17 @@ mod tests {
                 effects: Vec::new(),
             }
         );
+        Ok(())
     }
 
     /// **`LOOM-guard`.** Admission passes when merge, type, and lint are all
     /// green.
     #[test]
-    fn looms_guard_admit_passes_when_all_checks_green() {
+    fn looms_guard_admit_passes_when_all_checks_green() -> Result<(), String> {
+        let table = table()?;
         let candidate = testing_candidate("cand-2", true, true, true);
 
-        let result = walk(&CI_TABLE, &candidate, "testing->admitted", &(), 0);
+        let result = walk(&table, &candidate, "testing->admitted", &(), 0);
 
         assert_eq!(
             result,
@@ -174,29 +185,33 @@ mod tests {
                 effects: Vec::new(),
             }
         );
+        Ok(())
     }
 
     /// **`LOOM-guard`.** Admission errors when the lint check fails.
     #[test]
-    fn looms_guard_admit_errors_when_lint_fails() {
+    fn looms_guard_admit_errors_when_lint_fails() -> Result<(), String> {
+        let table = table()?;
         let candidate = testing_candidate("cand-3", true, true, false);
 
-        let result = walk(&CI_TABLE, &candidate, "testing->admitted", &(), 0);
+        let result = walk(&table, &candidate, "testing->admitted", &(), 0);
 
         let reason = match result {
             WalkResult::Error { reason } => reason,
             allowed => format!("expected error, got {allowed:?}"),
         };
         assert!(reason.contains("lint"));
+        Ok(())
     }
 
     /// **`LOOM-walk`.** A testing candidate is rejected into the rejected
     /// state.
     #[test]
-    fn looms_walk_reject_moves_testing_to_rejected() {
+    fn looms_walk_reject_moves_testing_to_rejected() -> Result<(), String> {
+        let table = table()?;
         let candidate = testing_candidate("cand-4", false, true, true);
 
-        let result = walk(&CI_TABLE, &candidate, "testing->rejected", &(), 0);
+        let result = walk(&table, &candidate, "testing->rejected", &(), 0);
 
         assert_eq!(
             result,
@@ -205,16 +220,19 @@ mod tests {
                 effects: Vec::new(),
             }
         );
+        Ok(())
     }
 
     /// **`LOOM-walk`.** The catch-all row errors a move with no concrete row.
     #[test]
-    fn looms_walk_unknown_move_is_error() {
+    fn looms_walk_unknown_move_is_error() -> Result<(), String> {
+        let table = table()?;
         let candidate = Candidate::new("cand-5");
 
-        let result = walk(&CI_TABLE, &candidate, "testing->admitted", &(), 0);
+        let result = walk(&table, &candidate, "testing->admitted", &(), 0);
 
         assert!(matches!(result, WalkResult::Error { .. }));
+        Ok(())
     }
 
     /// A move by the way out from `from` to `to`, which names no effect.
@@ -229,20 +247,23 @@ mod tests {
     /// **`LOOM-ladder`.** A queued candidate is tested, with nothing naming
     /// the move.
     #[test]
-    fn looms_ladder_ci_queued_is_tested() {
+    fn looms_ladder_ci_queued_is_tested() -> Result<(), String> {
+        let table = table()?;
         assert_eq!(
-            way_out(&CI_TABLE, &Candidate::new("cand-6"), None, &(), 0),
+            way_out(&table, &Candidate::new("cand-6"), None, &(), 0),
             moved("queued", "testing")
         );
+        Ok(())
     }
 
     /// **`LOOM-ladder`.** A testing candidate is admitted when every check is
     /// green, and rejected when any one is not.
     #[test]
-    fn looms_ladder_ci_testing_is_admitted_or_rejected_by_the_gate() {
+    fn looms_ladder_ci_testing_is_admitted_or_rejected_by_the_gate() -> Result<(), String> {
+        let table = table()?;
         assert_eq!(
             way_out(
-                &CI_TABLE,
+                &table,
                 &testing_candidate("cand-g", true, true, true),
                 None,
                 &(),
@@ -257,7 +278,7 @@ mod tests {
         ] {
             assert_eq!(
                 way_out(
-                    &CI_TABLE,
+                    &table,
                     &testing_candidate("cand-7", merge_ok, type_ok, lint_ok),
                     None,
                     &(),
@@ -266,21 +287,24 @@ mod tests {
                 moved("testing", "rejected")
             );
         }
+        Ok(())
     }
 
     /// **`LOOM-ladder`.** `admitted` and `rejected` have no way out: a rejected
     /// candidate is not put back in the queue by this table.
     #[test]
-    fn looms_ladder_ci_admitted_and_rejected_have_no_way_out() {
+    fn looms_ladder_ci_admitted_and_rejected_have_no_way_out() -> Result<(), String> {
+        let table = table()?;
         for state in ["admitted", "rejected"] {
             let mut candidate = testing_candidate("cand-end", true, true, true);
             candidate.state = state.to_string();
 
             assert_eq!(
-                way_out(&CI_TABLE, &candidate, None, &(), 0),
+                way_out(&table, &candidate, None, &(), 0),
                 WayOut::Stays,
                 "state {state}"
             );
         }
+        Ok(())
     }
 }
