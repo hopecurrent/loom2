@@ -406,3 +406,15 @@ async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
     }
     Ok(())
 }
+
+/// **`LOOM-host`.** A running loom says the address its listener is bound
+/// to: a host started on `127.0.0.1` is bound to loopback.
+#[tokio::test]
+async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
+    let host = HostDocument::from_json(r#"{ "loom": "dev", "port": 0 }"#)?.host()?;
+    let loom = host.start("127.0.0.1").await?;
+    assert!(loom.bound().ip().is_loopback(), "{}", loom.bound());
+    assert_ne!(loom.bound().port(), 0);
+    loom.shutdown().await;
+    Ok(())
+}
