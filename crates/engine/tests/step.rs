@@ -1312,7 +1312,7 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
     });
     parts.table.push(Transition {
         from: "shelved".to_string(),
-        event: "answered".to_string(),
+        event: "rang".to_string(),
         guard: None,
         to: "collected".to_string(),
         effects: Vec::new(),
