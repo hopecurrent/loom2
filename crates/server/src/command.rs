@@ -24,8 +24,8 @@
 //! - **What it gives** is one of the results the run of the effect
 //!   declares, read as [`loom_engine::serve::result_of`] says. It prints
 //!   one JSON object, and nothing else, and exits with status 0: the
-//!   object names its result with a top-level `"result": "<name>"`, or,
-//!   naming none, gives the first result declared. Or it prints nothing,
+//!   object names its result with a top-level `"result": "<name>"`, which
+//!   it may leave out only when the run declares one result. Or it prints nothing,
 //!   and its **exit status** picks the result: 0 the first, 1 the second,
 //!   and so on (decision 0017).
 //! - A command that printed something and exited with another status, or
@@ -414,6 +414,10 @@ mod tests {
         }
     }
 
+    /// A command that prints the effect envelope it is handed, as `cat`
+    /// does, naming its result `ask-done`.
+    const ECHO_DONE: &str = r#"sed 's/^{/{"result": "ask-done", /'"#;
+
     /// The results the run of `ask` declares in these tests.
     fn results() -> Vec<String> {
         vec!["ask-done".to_string(), "ask-declined".to_string()]
@@ -596,7 +600,7 @@ mod tests {
     async fn looms_effects_command_done_in_time_leaves_its_background_alone() {
         let ids = Scratch::new("background");
         let command = format!(
-            "sleep 30 >/dev/null 2>&1 & echo $! >>{ids}; echo '{{}}'",
+            "sleep 30 >/dev/null 2>&1 & echo $! >>{ids}; echo '{{\"result\": \"ask-done\"}}'",
             ids = ids.0.display()
         );
         let leaf = Leaf::command(command).limited(Duration::from_secs(20));
@@ -619,19 +623,20 @@ mod tests {
     async fn looms_effects_command_result_is_an_arrival_named_for_the_effect() {
         let effect = effect();
 
-        let arrival = carried(&Leaf::command("cat"), &effect).await;
+        let arrival = carried(&Leaf::command(ECHO_DONE), &effect).await;
 
         assert_eq!(arrival.id, "r1::ask::result");
         assert_eq!(arrival.envelope_type, "ask-done");
         assert_eq!(arrival.produced_by, SENDER);
         assert_eq!(arrival.produced_at, 4_200);
         assert_eq!(arrival.depends_on, ["r1::ask"]);
-        // `cat` printed what it was handed: the effect envelope.
+        // It printed what it was handed, the effect envelope, naming its
+        // result: the name is not kept.
         assert_eq!(
             serde_json::to_value(&effect).ok(),
             Some(arrival.record.clone())
         );
-        assert_eq!(carried(&Leaf::command("cat"), &effect).await, arrival);
+        assert_eq!(carried(&Leaf::command(ECHO_DONE), &effect).await, arrival);
     }
 
     /// **`LOOM-effects`.** A command that ends with a status other than 0
@@ -657,15 +662,18 @@ mod tests {
             assert!(reason.contains(says), "{command}: {reason}");
         }
 
-        let done = carried(&Leaf::command("echo '{\"reply\": 1}'"), &effect()).await;
+        let done = r#"echo '{"result": "ask-done", "reply": 1}'"#;
+        let done = carried(&Leaf::command(done), &effect()).await;
         assert_eq!(done.envelope_type, "ask-done");
         assert_eq!(done.record, json!({ "reply": 1 }));
     }
 
-    /// **`LOOM-effects`.** A command says which result it gives with a
+    /// **`LOOM-result`.** A command says which result it gives with a
     /// top-level `result`: the arrival has that type, under the same
-    /// identity, and the key is not kept on the record. A command that names
-    /// none, having exited with status 0, gives the first result declared.
+    /// identity, and the key is not kept on the record. A command that
+    /// prints a record naming none, when its run declares more than one
+    /// result, has failed, and the reason lists the results declared; when
+    /// its run declares one, it gives that one.
     #[tokio::test]
     async fn looms_effects_command_names_its_result() {
         let declined = r#"echo '{"result": "ask-declined", "why": "closed"}'"#;
@@ -676,9 +684,22 @@ mod tests {
         assert_eq!(arrival.depends_on, ["r1::ask"]);
         assert_eq!(arrival.record, json!({ "why": "closed" }));
 
-        let plain = carried(&Leaf::command(r#"echo '{"why": "open"}'"#), &effect()).await;
-        assert_eq!(plain.envelope_type, "ask-done");
-        assert_eq!(plain.record, json!({ "why": "open" }));
+        let plain = Leaf::command(r#"echo '{"why": "open"}'"#);
+        let unnamed = carried(&plain, &effect()).await;
+        assert_eq!(unnamed.envelope_type, "ask-failed");
+        let reason = unnamed.record["failure_reason"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(reason.contains("does not name its result"), "{reason}");
+        assert!(
+            reason.contains(r#"["ask-done", "ask-declined"]"#),
+            "{reason}"
+        );
+        let one = ["ask-done".to_string()];
+        let only = carry_out(&plain, &one, &effect()).await;
+        let only = only.unwrap_or_else(effect);
+        assert_eq!(only.envelope_type, "ask-done");
+        assert_eq!(only.record, json!({ "why": "open" }));
         let named_done = r#"echo '{"result": "ask-done"}'"#;
         let named_done = carried(&Leaf::command(named_done), &effect()).await;
         assert_eq!(named_done.envelope_type, "ask-done");
