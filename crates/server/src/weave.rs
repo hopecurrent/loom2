@@ -87,7 +87,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use loom_core::{Envelope, LoomManifest, Stateful, Transition};
+use loom_core::{Envelope, LoomManifest, Stateful};
 use loom_engine::serve;
 use loom_engine::{Arrival, Engine, Outcome, Store};
 use serde::Serialize;
@@ -104,7 +104,7 @@ use crate::{
     command::{self, Leaves},
     construct::{Binding, ConstructionError, Loom, LoomParts, Source, bound_upstreams},
     failure::StoreError,
-    http::{self, EnvelopeView, NOTIFY_PATH, Records, SubmitError, unix_ms},
+    http::{self, NOTIFY_PATH, Records, SubmitError, unix_ms},
     upstream::HttpUpstream,
 };
 
@@ -397,17 +397,12 @@ where
     }
 
     /// Call `step` with the envelope, at the time now, and reply with the
-    /// step's outcome (`LOOM-host`). The gate is the engine's: the table
-    /// handed in here is not walked.
+    /// step's outcome (`LOOM-host`).
     ///
     /// A record this loom cannot read is a shape error, and nothing is held
     /// for it. The same envelope again changes nothing. A store that could
     /// not write is [`SubmitError::Local`], replied with 500.
-    fn submit(
-        &self,
-        _table: &[Transition<EnvelopeView, ()>],
-        envelope: Envelope,
-    ) -> Result<(), SubmitError> {
+    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError> {
         if let Some(entries) = &self.undecided {
             let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
             let loom = engine.loom();
@@ -748,7 +743,7 @@ where
         undecided,
     });
 
-    let app = http::router_with(manifest.clone(), Arc::clone(&hosted), http::ungated());
+    let app = http::router(manifest.clone(), Arc::clone(&hosted));
     let mut tasks = vec![
         spawn_server(listener, app, stop.subscribe()),
         spawn_waker(Arc::clone(&hosted), stop.subscribe()),

@@ -5,7 +5,7 @@
 //! memory; this adapter owns no database.
 
 use std::{
-    sync::{Arc, LazyLock, LockResult, Mutex, MutexGuard},
+    sync::{Arc, LockResult, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -17,13 +17,13 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use loom_core::{Envelope, LoomManifest, Stateful, Transition, WalkResult, walk};
+use loom_core::{Envelope, LoomManifest};
 use loom_engine::serve::{self, Reply};
 use serde::Deserialize;
 
 use crate::failure::StoreError;
 
-/// The time now, in Unix milliseconds: what a submit hands its gate's guards.
+/// The time now, in Unix milliseconds.
 ///
 /// A clock set before 1970 reads as zero, and one past the range of `u64`
 /// as its largest value.
@@ -46,15 +46,8 @@ pub const RECORDS_BY_TYPE_PATH: &str = "/records/{type}";
 pub const HELD_BY_TYPE_PATH: &str = "/held/{type}";
 
 /// The records this process holds, in production order.
-///
-/// Every envelope offered to a store is walked against the table passed to
-/// [`Records::submit`] before it is stored, so the table's guard decides what
-/// is accepted. A [`Store`] also carries the table it was built over, which is
-/// the table [`router`] walks; [`store`] builds one over a table that allows
-/// every envelope.
 #[derive(Clone)]
 pub struct Store {
-    table: &'static [Transition<EnvelopeView, ()>],
     records: Arc<Mutex<Vec<Envelope>>>,
 }
 
@@ -63,56 +56,16 @@ impl Store {
     ///
     /// The lock is public because a caller may seed or read the vector
     /// directly; an envelope that arrives over the wire goes through
-    /// [`Records::submit`], and so through the table.
+    /// [`Records::submit`].
     pub fn lock(&self) -> LockResult<MutexGuard<'_, Vec<Envelope>>> {
         self.records.lock()
     }
 }
 
-/// An envelope as `walk()` sees it.
-///
-/// An envelope carries no state of its own and `walk()` matches rows on state.
-/// An envelope's type is the axis a table names, so this view reports the type
-/// as its state, and [`Store::submit`] passes the same type as the event. A
-/// row can name the type in `from`, in `event`, or in both; `"*"` on either
-/// side matches every type.
-pub struct EnvelopeView(pub Envelope);
-
-impl Stateful for EnvelopeView {
-    fn state(&self) -> &str {
-        &self.0.envelope_type
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        self.0.envelope_type = new_state;
-    }
-}
-
-/// The table a plain [`store`] uses: one catch-all row with no guard.
-///
-/// A store built this way gates nothing, which is what a caller holding no
-/// loom table needs; a loom passes its own table to [`router_with`].
-static ALLOW_ALL: LazyLock<Vec<Transition<EnvelopeView>>> = LazyLock::new(|| {
-    vec![Transition {
-        from: "*".to_string(),
-        event: "*".to_string(),
-        guard: None,
-        to: Some("stored".to_string()),
-        effects: Vec::new(),
-    }]
-});
-
-/// The table that allows every envelope, for a loom whose gate is not a
-/// table walked here: the engine's `step` replies to each arrival itself.
-pub(crate) fn ungated() -> &'static [Transition<EnvelopeView, ()>] {
-    &ALLOW_ALL
-}
-
-/// An empty in-memory record store that gates nothing.
+/// An empty in-memory record store.
 #[must_use]
 pub fn store() -> Store {
     Store {
-        table: &ALLOW_ALL,
         records: Arc::new(Mutex::new(Vec::new())),
     }
 }
@@ -135,17 +88,8 @@ pub trait Records: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Ingest one envelope, walking `table` first.
-    ///
-    /// The table is the loom's gate, passed on every submit so no
-    /// implementation can store without walking one. An error stores nothing
-    /// and returns [`SubmitError::Gate`] carrying the guard's message. A
-    /// duplicate ID is idempotent.
-    fn submit(
-        &self,
-        table: &[Transition<EnvelopeView, ()>],
-        envelope: Envelope,
-    ) -> Result<(), SubmitError>;
+    /// Ingest one envelope. A duplicate ID is idempotent.
+    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError>;
 
     /// A notification arrived, with `body`: something upstream may be new
     /// ([`loom_engine::serve`]). What polls no upstream does nothing, and
@@ -166,53 +110,24 @@ impl Records for Store {
             .collect())
     }
 
-    fn submit(
-        &self,
-        table: &[Transition<EnvelopeView, ()>],
-        envelope: Envelope,
-    ) -> Result<(), SubmitError> {
-        let view = EnvelopeView(envelope);
-
-        match walk(table, &view, &view.0.envelope_type, &(), unix_ms()) {
-            WalkResult::Allowed { .. } => {}
-            WalkResult::Error { reason } => return Err(SubmitError::Gate { message: reason }),
-        }
-
+    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError> {
         let Ok(mut records) = self.lock() else {
             return Ok(());
         };
 
-        if !records.iter().any(|existing| existing.id == view.0.id) {
-            records.push(view.0);
+        if !records.iter().any(|existing| existing.id == envelope.id) {
+            records.push(envelope);
         }
 
         Ok(())
     }
 }
 
-/// Build the router for a loom with `manifest`, reading and writing `records`.
-///
-/// The store carries the table it was built over, and that is the table every
-/// submit through this router walks.
-pub fn router(manifest: LoomManifest, records: Store) -> Router {
-    let table = records.table;
-    router_with(manifest, records, table)
-}
-
-/// Build the router for a loom with `manifest`, backed by any [`Records`] and
-/// gating every submit through `table`.
-pub fn router_with<S>(
-    manifest: LoomManifest,
-    records: S,
-    table: &'static [Transition<EnvelopeView, ()>],
-) -> Router
-where
-    S: Records + 'static,
-{
+/// Build the router for a loom with `manifest`, backed by any [`Records`].
+pub fn router<S: Records + 'static>(manifest: LoomManifest, records: S) -> Router {
     let state = AppState {
         manifest: Arc::new(manifest),
         records: Arc::new(records),
-        table,
     };
 
     Router::new()
@@ -228,7 +143,6 @@ where
 struct AppState {
     manifest: Arc<LoomManifest>,
     records: Arc<dyn Records>,
-    table: &'static [Transition<EnvelopeView, ()>],
 }
 
 /// `GET /.well-known/loom.json` — return this loom's manifest.
@@ -284,7 +198,7 @@ fn to_response(reply: Reply) -> Response {
 /// the records; it is refused as a shape error before the gate is asked.
 async fn submit(State(state): State<AppState>, Json(envelope): Json<Envelope>) -> Response {
     let id = envelope.id.clone();
-    let result = serve::shape(&envelope).and_then(|()| state.records.submit(state.table, envelope));
+    let result = serve::shape(&envelope).and_then(|()| state.records.submit(envelope));
     to_response(Reply::submitted(&id, &result))
 }
 
