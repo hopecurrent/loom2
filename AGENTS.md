@@ -8,7 +8,8 @@ Three documents, three jobs, and they do not overlap:
 | `roadmap/loom.md` | the plan: the items, their order, and their state. **It wins over any brief** |
 | `design/glossary.md` | the words, one meaning each, and what is retired |
 
-`spec/loom.md` is a submodule holding the requirement ids every test cites.
+`specs/loom.md` holds the requirement ids every test cites. `spec/` is a
+submodule: the org's spec, which says how every repository here is built.
 `design/seams/` says what each part owns; `design/work/` holds the briefs.
 
 ## The parts
@@ -66,6 +67,11 @@ Three documents, three jobs, and they do not overlap:
 - **A worker touches only source.** The brief names the files in `touches`. Do
   not edit design docs, the roadmap, other briefs, or any file outside that
   list. A design change is a separate task with its own brief.
+- **What you find, you write down.** A problem you notice that is not your
+  task goes in `quality/findings.md` as one new row, in the commit you are
+  already making, and you go on with your task. The top of that file says
+  how. This is the one file outside `touches` every worker may append to. Do
+  not fix the problem, and do not leave it only in your report.
 - A change lands when its box in the plan is ticked, and the box is ticked only
   when the commit is on `main` and `./check` has run.
 - A red check is the next step, not a reason to stop.
