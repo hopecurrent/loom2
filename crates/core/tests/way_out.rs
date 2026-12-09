@@ -2,7 +2,10 @@
 //! without anything naming an event. The rows out of one state are a ladder,
 //! and the order in which states are written decides nothing.
 
-use loom_core::{Envelope, Guard, Input, Stateful, Times, Transition, WayOut, not, way_out};
+use loom_core::{
+    Envelope, Exited, Guard, Input, Stateful, Times, Transition, WayOut, not, way_out,
+    way_out_after,
+};
 
 /// A record with a state and one number a guard can read.
 #[derive(Debug, PartialEq)]
@@ -45,6 +48,7 @@ fn row(from: &str, event: &str, guard: Option<Guard<Lease>>, to: &str) -> Transi
         guard,
         to: to.to_string(),
         effects: vec!["write".to_string()],
+        exited: None,
     }
 }
 
@@ -236,4 +240,123 @@ fn looms_input_way_out_hands_the_guard_the_input() {
         moved("reply", "replied")
     );
     assert_eq!(waiting, lease("waiting", 0));
+}
+
+/// [`row`], made a way out after the state's command: open only when the
+/// command ended as `exited`.
+fn after(exited: Exited, row: Transition<Lease>) -> Transition<Lease> {
+    Transition {
+        exited: Some(exited),
+        ..row
+    }
+}
+
+/// **`LOOM-exit`.** `way_out()` never opens a way out after a command, even
+/// one with no guard: no command has ended in a try it makes, so the record
+/// stays.
+#[test]
+fn looms_exit_way_out_never_opens_a_way_out_after_a_command() {
+    let table = vec![after(
+        Exited::Passed,
+        row("checking", "passed", None, "landing"),
+    )];
+
+    assert_eq!(
+        way_out(&table, &lease("checking", 0), None, &(), 0),
+        WayOut::Stays
+    );
+}
+
+/// A state with a command, with a way out after it passed to `landing` and
+/// one after it failed to `queued`.
+fn checking() -> Vec<Transition<Lease>> {
+    vec![
+        after(Exited::Passed, row("checking", "passed", None, "landing")),
+        after(Exited::Failed, row("checking", "failed", None, "queued")),
+    ]
+}
+
+/// **`LOOM-exit`.** `way_out_after()` takes the way out written for how the
+/// command ended: passed goes to one state, failed to the other.
+#[test]
+fn looms_exit_way_out_after_takes_the_way_written_for_how_the_command_ended() {
+    let record = lease("checking", 0);
+
+    assert_eq!(
+        way_out_after(&checking(), &record, Exited::Passed, &(), 0),
+        moved("passed", "landing")
+    );
+    assert_eq!(
+        way_out_after(&checking(), &record, Exited::Failed, &(), 0),
+        moved("failed", "queued")
+    );
+}
+
+/// **`LOOM-exit`.** A way out after a pass is shut when the command failed,
+/// and when no command has ended; a way out after a failure the reverse.
+#[test]
+fn looms_exit_a_way_out_opens_only_for_the_ending_it_is_written_for() {
+    let record = lease("checking", 0);
+    let passed = vec![after(
+        Exited::Passed,
+        row("checking", "passed", None, "landing"),
+    )];
+    let failed = vec![after(
+        Exited::Failed,
+        row("checking", "failed", None, "queued"),
+    )];
+
+    assert_eq!(
+        way_out_after(&passed, &record, Exited::Failed, &(), 0),
+        WayOut::Stays
+    );
+    assert_eq!(way_out(&passed, &record, None, &(), 0), WayOut::Stays);
+    assert_eq!(
+        way_out_after(&failed, &record, Exited::Passed, &(), 0),
+        WayOut::Stays
+    );
+    assert_eq!(way_out(&failed, &record, None, &(), 0), WayOut::Stays);
+    assert_eq!(
+        way_out_after(&failed, &record, Exited::Failed, &(), 0),
+        moved("failed", "queued")
+    );
+}
+
+/// **`LOOM-exit`** / **`LOOM-ladder`.** Two ways out after a pass are a
+/// ladder: the first is taken while its guard passes, and when its guard
+/// errors the second is taken.
+#[test]
+fn looms_exit_two_ways_out_after_a_pass_are_tried_in_order() {
+    let table = vec![
+        after(
+            Exited::Passed,
+            row("checking", "early", Some(expired()), "lost"),
+        ),
+        after(Exited::Passed, row("checking", "passed", None, "landing")),
+    ];
+
+    assert_eq!(
+        way_out_after(&table, &lease("checking", 100), Exited::Passed, &(), 100),
+        moved("passed", "landing")
+    );
+    assert_eq!(
+        way_out_after(&table, &lease("checking", 100), Exited::Passed, &(), 101),
+        moved("early", "lost")
+    );
+}
+
+/// **`LOOM-exit`** / **`LOOM-ladder`.** The ladder is read in the order
+/// written: a way out with no guard, written before the way out after a
+/// pass, is taken first even though the command passed.
+#[test]
+fn looms_exit_a_row_written_before_the_way_out_after_a_command_is_taken_first() {
+    let table = vec![
+        row("checking", "abandon", None, "lost"),
+        after(Exited::Passed, row("checking", "passed", None, "landing")),
+    ];
+
+    assert_eq!(
+        way_out_after(&table, &lease("checking", 0), Exited::Passed, &(), 0),
+        moved("abandon", "lost")
+    );
 }

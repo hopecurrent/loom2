@@ -465,6 +465,7 @@ impl Definition {
                 guard: way.condition.open_when().map(Expr::into_guard),
                 to: way.to.clone(),
                 effects: way.runs.iter().map(|run| run.effect.clone()).collect(),
+                exited: None,
             })
             .collect();
 

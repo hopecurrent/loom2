@@ -124,6 +124,18 @@ impl Deref for Input<'_> {
 pub type Guard<R, P = ()> =
     Box<dyn Fn(&R, Option<Input<'_>>, &P, Times) -> Option<String> + Send + Sync>;
 
+/// **`LOOM-exit`.** How a command ended, as a way out reads it: passed or
+/// failed, and nothing else. A command that crashed, could not be started,
+/// or was still running when its time limit passed has failed, as any
+/// non-zero exit has. Which exit is which is the host's to read (22.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exited {
+    /// The command's exit status was 0.
+    Passed,
+    /// Any other end: a non-zero status, a crash, no start, or no end in time.
+    Failed,
+}
+
 /// One row in a DFA table: a way out of one state. `way_out()` tries the rows
 /// from a record's state in the order they are written and takes the first
 /// that is open.
@@ -141,6 +153,9 @@ pub struct Transition<R, P = ()> {
     pub to: String,
     /// Effect names the adapter must handle after a successful transition.
     pub effects: Vec<String>,
+    /// `Some` for a way out after the state's command: open only when the
+    /// command ended so (`LOOM-exit`). `None` for every other row.
+    pub exited: Option<Exited>,
 }
 
 /// Result of `way_out()` for one record: what a step does with it.
