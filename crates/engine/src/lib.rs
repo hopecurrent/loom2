@@ -26,7 +26,7 @@ pub mod store;
 
 pub use construct::{Command, Verb};
 pub use record::{Arrival, Defined, Held, Payloads, RecordStep, Started, Unreadable, Unwritable};
-pub use record::{place, step_record};
+pub use record::{place, step_after, step_record};
 pub use serve::{Reply, Served, SubmitError};
 pub use step::{Ended, Engine, Outcome, StepError, Stepped};
 pub use store::{MemoryStore, Store};

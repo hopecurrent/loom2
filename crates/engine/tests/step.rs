@@ -253,6 +253,13 @@ impl Store<Parcel> for Watched {
         Ok(held)
     }
 
+    fn held(&self, id: &str) -> Result<Option<Held<Parcel>>, Broken> {
+        self.check()?;
+        let Ok(held) = self.inner.held(id);
+        self.read.set(self.read.get() + usize::from(held.is_some()));
+        Ok(held)
+    }
+
     fn due(&self, now: u64) -> Result<Vec<Held<Parcel>>, Broken> {
         self.check()?;
         let Ok(due) = self.inner.due(now);

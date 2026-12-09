@@ -1,8 +1,9 @@
 //! The store a loom's records live in, as the engine sees it.
 //!
-//! **`LOOM-step-record`.** The engine asks a store for two things: the
+//! **`LOOM-step-record`.** The engine asks a store for three things: the
 //! record an arrival is about, which is whether its ID is held already and
-//! which held record it names, and the records whose wake time has passed.
+//! which held record it names; the record a command's exit is about; and
+//! the records whose wake time has passed.
 //! It never asks for every record, so a loom with a great many parked
 //! records costs nothing to step. It saves each record it stepped with the
 //! time the record next needs looking at, appends what was produced, and
@@ -58,6 +59,14 @@ pub trait Store<R> {
     ///
     /// When the store cannot be read.
     fn named(&self, arrival: &Envelope) -> Result<Option<Held<R>>, Self::Error>;
+
+    /// **`LOOM-exit`.** The record held under `id`, when one is: the record
+    /// a command's exit is about.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    fn held(&self, id: &str) -> Result<Option<Held<R>>, Self::Error>;
 
     /// The records whose wake time is `now` or earlier, earliest first.
     ///
@@ -258,6 +267,10 @@ impl<R: Clone> Store<R> for MemoryStore<R> {
             .find_map(|id| self.resolve(id))
             .filter(|id| *id != arrival.id);
         Ok(id.and_then(|id| self.get(id)).cloned())
+    }
+
+    fn held(&self, id: &str) -> Result<Option<Held<R>>, Infallible> {
+        Ok(self.get(id).cloned())
     }
 
     fn due(&self, now: u64) -> Result<Vec<Held<R>>, Infallible> {
