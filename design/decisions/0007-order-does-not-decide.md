@@ -1,7 +1,8 @@
 # 0007 — The order of rows does not decide; a condition reads either way
 
 Date: 2026-12-08. Decided by the owner. Supersedes "in table order … the first
-whose guard passes" in decision 0006, point 3.
+whose guard passes" in decision 0006, point 3. Superseded in part by decisions
+0008, 0013 and 0014.
 
 ## Decision
 
@@ -15,6 +16,7 @@ whose guard passes" in decision 0006, point 3.
    If exactly one is open, the record takes it. If none is, it stays. If more
    than one is, the table is ambiguous for that record: it does not move, and
    the loom reports an error naming the edges.
+   Replaced by decision 0008: the ways out of one state are a ladder.
 4. **A definition is written by state**, as the diagram is drawn: a state,
    then each way out of it with its condition. The edge's name is optional.
 
@@ -50,11 +52,17 @@ Loom::define("code")
     .enters_as("ci", "rejection", "rejected")
 ```
 
+`enters_at`, `enters` and `enters_as` are replaced by decision 0014, point 8:
+the definition names its entry states (`.entry("queued")`) and the host binds
+sources to them.
+
 ## Consequences
 
 - Construction rejects what it can see: two unconditioned ways out of one
   state, or two `otherwise`. What it cannot see, the pass reports.
+  Replaced by decision 0008, points 1 and 5: nothing is reported at run time.
 - `LOOM-loop` in the spec says the order of rows must not decide.
 - The older `walk()`, which matches a named event by first row, is unchanged;
   it is what a `POST` uses to gate an envelope.
+  No longer so since decision 0013, point 1: a `POST` calls `step`.
 - Plan item 14.5 builds this form.

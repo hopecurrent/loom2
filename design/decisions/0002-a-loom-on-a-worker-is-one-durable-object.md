@@ -1,12 +1,16 @@
 # 0002 — A loom on a Worker is one Durable Object
 
-Date: 2026-12-08. Decided by the owner. Settles plan item 13.3.
+Date: 2026-12-08. Decided by the owner. Settles plan item 13.3. Superseded in
+part by decision 0013.
 
 ## Decision
 
 On Cloudflare, one loom is one Durable Object. Its fetch handler is the spec's
-HTTP surface (manifest, `POST /records`, `GET /records/:type`). Its SQLite
-storage is the store. Its alarm is the loop pass.
+HTTP surface (manifest, `POST /records`, `GET /records/{type}?since=`,
+`GET /held/{type}`, and `POST /notify` for a notification, decision 0012). Its
+SQLite storage is the store. Its alarm is the loop pass.
+
+The loop pass is replaced by decision 0013, point 1: the alarm calls `step`.
 
 The host is written in Rust and reuses `loom-core` and the engine, built for
 WebAssembly.

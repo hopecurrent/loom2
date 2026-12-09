@@ -2,14 +2,20 @@
 
 **Question.** What are the pure pieces, and what must always be true of them?
 
-**Reply.** Core is the pure engine with zero IO dependencies. It defines
-types (`Transition`, `Guard`, `WalkResult`, `Envelope`, `LoomManifest`, `Event`,
-`Stateful`), the `walk()` interpreter, and the standard guard combinators
-(`all`, `any`, `not`). Nothing in core touches the network, the filesystem, or
-a clock.
+**Reply.** Core is the pure part of loom with zero IO dependencies. It defines
+types (`Transition`, `Guard`, `WalkResult`, `WayOut`, `Times`, `Envelope`,
+`LoomManifest`, `Stateful`), the table's two readers, `walk()` and
+`way_out()`, the standard guard combinators (`all`, `any`, `not`), and the
+expressions a definition's conditions are written in (`expr`). Nothing in core
+touches the network, the filesystem, or a clock: the times a guard reads are
+handed to it. `step`, the store and construction are `loom-engine`'s.
+
+This contract covers `walk()` and the combinators. `way_out()` (the ladder,
+decision 0008) and `expr` are covered by the tests in `crates/core/tests/`
+(`way_out.rs`, `expr.rs`, `json_record.rs`), not by the invariants below.
 
 **Requirement sources.** Invariants below quote `LOOM-*` IDs from
-`spec/loom.md` §2.1–2.3; that file is present in this repository. The same IDs
+`spec/loom.md` §2.1–2.3, in the `spec` submodule. The same IDs
 head the test groups in `crates/core/src/types.rs`, `walk.rs`, and `guard.rs`.
 
 ## Invariants
@@ -21,7 +27,7 @@ head the test groups in `crates/core/src/types.rs`, `walk.rs`, and `guard.rs`.
    `leased` and a second, failing row to `lost` both match `queued/claim`;
    the result is `Allowed { new_state: "leased", effects: [] }`, the first
    row's target. The test observes the result, not the call count; the body
-   returns the first matching row at `walk.rs:32-44`, before reaching the
+   returns the first matching row at `walk.rs`, before reaching the
    second row).
 
 2. **`LOOM-walk` — `"*"` matches any value in its column.** A row with
@@ -35,7 +41,7 @@ head the test groups in `crates/core/src/types.rs`, `walk.rs`, and `guard.rs`.
    `WalkResult::Allowed`. Test: `walk::tests::looms_walk_no_row_matches_error`
    (table has only `queued/claim`; record is `queued`; event is `admit`; the
    result is asserted to be `Error`). Reason string:
-   `no transition from "queued" on event "admit"` (`walk.rs:47-53`).
+   `no transition from "queued" on event "admit"` (`walk.rs`).
 
 4. **`LOOM-walk` — a matching row with no target errors.** A row that matches
    but has `to: None` returns `WalkResult::Error` even when its guard passes.
@@ -57,7 +63,7 @@ head the test groups in `crates/core/src/types.rs`, `walk.rs`, and `guard.rs`.
 
 7. **`LOOM-guard-all` — `all` short-circuits on the first error.** `all`
    returns the first `Some(reason)`; the loop returns immediately at the first
-   error (`guard.rs:11-16`), so later guards are not called. It returns
+   error (`guard.rs`), so later guards are not called. It returns
    `None` when every guard returns `None`; an empty list returns `None`. Tests:
    `guard::tests::looms_guard_all_errors_on_first_failure` (`[error_a,
    error_b]` returns `Some("a")`; the test asserts which reason wins, not the
@@ -65,26 +71,26 @@ head the test groups in `crates/core/src/types.rs`, `walk.rs`, and `guard.rs`.
    `guard::tests::looms_guard_all_passes_when_all_pass`,
    `guard::tests::looms_guard_all_errors_when_one_fails`, and
    `guard::tests::looms_guard_all_empty_passes` (4 tests; body at
-   `guard.rs:9-18`).
+   `guard.rs`).
 
 8. **`LOOM-guard-any` — `any` passes on the first pass.** `any` returns `None`
-   as soon as one guard returns `None` (`guard.rs:28-29`); if every guard
+   as soon as one guard returns `None` (`guard.rs`); if every guard
    errors, it returns the last error reason; an empty list returns
-   `Some("no guard passed")` (`guard.rs:33`). Tests:
+   `Some("no guard passed")` (`guard.rs`). Tests:
    `guard::tests::looms_guard_any_passes_when_one_passes`,
    `guard::tests::looms_guard_any_short_circuits_on_first_pass`,
    `guard::tests::looms_guard_any_errors_when_all_error`, and
    `guard::tests::looms_guard_any_empty_errors` (4 tests; the empty-list test
-   asserts only `is_some()`, not the message; body at `guard.rs:24-35`).
+   asserts only `is_some()`, not the message; body at `guard.rs`).
 
 9. **`LOOM-guard-not` — `not` inverts both outcomes.** `not(pass)` returns
-   `Some("guard passed (negated)")` (message at `guard.rs:43`; the test asserts
+   `Some("guard passed (negated)")` (message at `guard.rs`; the test asserts
    only `is_some()`); `not(error)` returns `None`; `not(not(pass))` returns
    `None`, because the inner negation yields `Some` and the outer maps `Some` to
    `None`. Tests: `guard::tests::looms_guard_not_inverts_pass_to_error`,
    `guard::tests::looms_guard_not_inverts_error_to_pass`, and
    `guard::tests::looms_guard_not_not_passes_when_original_passes` (3 tests;
-   body at `guard.rs:40-47`).
+   body at `guard.rs`).
 
 10. **`LOOM-effects` — effect names preserve declaration order.** For an
     allowed row, `WalkResult::Allowed::effects` is the row's `effects` slice
@@ -95,21 +101,21 @@ head the test groups in `crates/core/src/types.rs`, `walk.rs`, and `guard.rs`.
     `["stamp_fence", "notify_worker"]`).
 
     Core's part of `LOOM-effects` stops at ordering and returning the names.
-    The spec sentence "the engine MUST call the adapter's `apply()`" is not
-    satisfied by `walk`, which has no adapter parameter (`walk.rs:12-17`);
-    that call belongs to the server loop, which is a non-goal here.
+    `step` in `loom-engine` returns each as an envelope produced, and a host
+    carries it out (decision 0013); both are non-goals here.
 
 11. **`LOOM-envelope-fields` — all seven required fields are present; six
     survive JSON.** `Envelope` declares `id`, `envelope_type`,
     `schema_version`, `produced_by`, `produced_at`, `depends_on`, and `record`
-    as non-`Option` fields (`types.rs:41-61`).
+    as non-`Option` fields, and an eighth, `input`, as an optional one (on an
+    effect's envelope, the fields of the record that opened its way out) (`types.rs`).
     `types::tests::looms_envelope_round_trips_through_json` constructs all seven
     and asserts that `id`, `envelope_type`, `schema_version`, `produced_by`,
     `produced_at`, and `depends_on` are unchanged after serialize/deserialize;
     it does not assert the round-tripped `record`.
     `types::tests::looms_envelope_uses_wire_field_names` decodes JSON member
     names `type`, `schemaVersion`, `producedBy`, `producedAt`, and `dependsOn`
-    into the renamed Rust fields (`#[serde(rename = ...)]` at `types.rs:45-58`)
+    into the renamed Rust fields (`#[serde(rename = ...)]` at `types.rs`)
     and asserts four of them (`envelope_type`, `produced_by`,
     `schema_version`, `produced_at`). Both tests are required for this
     invariant: the first fixes the field set, the second fixes the wire names.
@@ -126,59 +132,56 @@ definitions. They are compile-time facts, not runtime checks.
 
 | Illegal state | How the type system prevents it | Evidence |
 |---|---|---|
-| A `WalkResult` that is both allowed and errored, or an `Allowed` with no target/effects | `WalkResult` is an enum with two exclusive variants; `Allowed` has required `new_state: String` and `effects: Vec<String>` fields, `Error` has a required `reason: String` | `crates/core/src/types.rs:24-37` |
-| An `Allowed` carrying a `&'static str` where a `String` is required (or vice versa) | The fields are concrete `String`/`Vec<String>`, not generic over `AsRef<str>` | `crates/core/src/types.rs:26-31` |
-| A `walk` call that calls `Stateful::set_state` or takes `&mut R` | `walk` takes `record: &R`; `Stateful::set_state` requires `&mut self`, so `walk` cannot call it | `crates/core/src/walk.rs:12-17`, `crates/core/src/types.rs:92-97` |
-| A `Transition` row missing `guard`, `to`, or `effects` | `Transition` has no `Default` and no `Option<Option<..>>` trick; all five fields are required in a struct literal, and `guard`/`to` are the only optional fields | `crates/core/src/types.rs:9-20` |
-| A transition name that points at runtime-built or dangling data | `from`, `event`, and `to` are `&'static str`; `effects` is `&'static [&'static str]` | `crates/core/src/types.rs:11-19` |
-| A guard, table, record, and params with mismatched types | `Guard<R, P>` is the field type in `Transition<R, P>`, and `walk<R: Stateful, P>` takes `&[Transition<R, P>]` with `record: &R` and `params: &P`; one `walk` call admits only one `R` and one `P` | `crates/core/src/types.rs:6`, `crates/core/src/types.rs:9`, `crates/core/src/walk.rs:12-17` |
-| A guard that writes through `&mut` to the record or params | The guard is `Fn(&R, &P) -> Option<String>`; safe code cannot obtain `&mut` from a shared reference, so direct writes do not compile (interior mutability is a failure class, not prevented) | `crates/core/src/types.rs:6` |
-| A guard closure that needs `FnMut` or `FnOnce` state | The bound is `Fn`, not `FnMut` or `FnOnce` | `crates/core/src/types.rs:6` |
-| A guard that is not `'static` (borrows the caller's stack) | `Guard` is `Box<dyn Fn(..)>`, which defaults to `+ 'static`; combinators also state `R: 'static, P: 'static` | `crates/core/src/types.rs:6`, `crates/core/src/guard.rs:9,24,40` |
-| Calling a guard, or reading `guard`/`to`, without a matching record type | `Transition::guard` and `Transition::to` are only reachable through a `Transition<R, P>` produced for the same `R` that `walk` is given | `crates/core/src/types.rs:9-17` |
-| An `Envelope` with a missing required field | None of its seven fields is `Option` or has `#[serde(default)]`; struct literals must supply all fields and serde decoding rejects missing ones | `crates/core/src/types.rs:41-61` |
-| A `LoomManifest` with a missing field | All six fields are required `String`/`Vec<String>` values | `crates/core/src/types.rs:65-78` |
-| A record passed to `walk` that has no state at all | `walk<R: Stateful>` requires `R: Stateful`, hence a `state(&self) -> &str` implementation | `crates/core/src/walk.rs:12`, `crates/core/src/types.rs:92-97` |
+| A `WalkResult` that is both allowed and errored, or an `Allowed` with no target/effects | `WalkResult` is an enum with two exclusive variants; `Allowed` has required `new_state: String` and `effects: Vec<String>` fields, `Error` has a required `reason: String` | `crates/core/src/types.rs` |
+| An `Allowed` carrying a `&'static str` where a `String` is required (or vice versa) | The fields are concrete `String`/`Vec<String>`, not generic over `AsRef<str>` | `crates/core/src/types.rs` |
+| A `walk` call that calls `Stateful::set_state` or takes `&mut R` | `walk` takes `record: &R`; `Stateful::set_state` requires `&mut self`, so `walk` cannot call it | `crates/core/src/walk.rs`, `crates/core/src/types.rs` |
+| A `Transition` row missing `guard`, `to`, or `effects` | `Transition` has no `Default` and no `Option<Option<..>>` trick; all five fields are required in a struct literal, and `guard`/`to` are the only optional fields | `crates/core/src/types.rs` |
+| A transition name that borrows data it does not own | `from` and `event` are `String`, `to` is `Option<String>`, `effects` is `Vec<String>`: a row owns its names, so a table can be built at run time from a definition | `crates/core/src/types.rs` |
+| A guard, table, record, and params with mismatched types | `Guard<R, P>` is the field type in `Transition<R, P>`, and `walk<R: Stateful, P>` and `way_out<R: Stateful, P>` take `&[Transition<R, P>]` with `record: &R` and `params: &P`; one call admits only one `R` and one `P` | `crates/core/src/types.rs`, `crates/core/src/types.rs`, `crates/core/src/walk.rs` |
+| A guard that writes through `&mut` to the record, the input or params | The guard is `Fn(&R, Option<&Envelope>, &P, Times) -> Option<String> + Send + Sync`; safe code cannot obtain `&mut` from a shared reference, so direct writes do not compile (interior mutability is a failure class, not prevented) | `crates/core/src/types.rs` |
+| A guard closure that needs `FnMut` or `FnOnce` state | The bound is `Fn`, not `FnMut` or `FnOnce` | `crates/core/src/types.rs` |
+| A guard that is not `'static` (borrows the caller's stack) | `Guard` is `Box<dyn Fn(..)>`, which defaults to `+ 'static`; combinators also state `R: 'static, P: 'static` | `crates/core/src/types.rs`, `crates/core/src/guard.rs` |
+| Calling a guard, or reading `guard`/`to`, without a matching record type | `Transition::guard` and `Transition::to` are only reachable through a `Transition<R, P>` produced for the same `R` that `walk` is given | `crates/core/src/types.rs` |
+| An `Envelope` with a missing required field | None of its seven required fields is `Option` or has `#[serde(default)]`; struct literals must supply all fields and serde decoding rejects missing ones. `input` is optional and defaults to none | `crates/core/src/types.rs` |
+| A `LoomManifest` with a missing field | All six fields are required `String`/`Vec<String>` values | `crates/core/src/types.rs` |
+| A record passed to `walk` that has no state at all | `walk<R: Stateful>` requires `R: Stateful`, hence a `state(&self) -> &str` implementation | `crates/core/src/walk.rs`, `crates/core/src/types.rs` |
 
 What the types do **not** prevent (these are legal values; see the failure
 classes for detection):
 
 - **`Transition::to` naming a state that no row's `from` matches.** `to` is an
-  arbitrary `&'static str`; core has no state registry, so this compiles and
+  arbitrary `String`; core has no state registry, so this compiles and
   `walk` may return `Allowed` toward a state nothing leaves. (This is the one
   illegal-looking state the type system does not cover.)
 - `from`, `event`, or `to` typos, duplicate matching rows, an empty table, a
   table with dead rows, and a table with no path out of a state.
-- An `effects` name that no adapter handles, or an effect declared on a row
+- An `effects` name that no leaf carries out, or an effect declared on a row
   whose `to` is `None` (ignored, because the error arm never reads
   `row.effects`).
 - A `Stateful::state()` value that does not appear in any `from`.
-- An `Event<P>` whose `kind` or `params` does not correspond to any row: `walk`
-  takes `event: &str` and `params: &P` separately and never accepts an
-  `Event<P>`, so nothing ties `Event::kind` to `row.event` at compile time.
 - An unsupported `Envelope::schema_version`.
 - A guard that panics, blocks, or is impure through interior mutability or a
   global.
 - Extra JSON fields on an `Envelope`: serde ignores unknown fields by default
-  (no `deny_unknown_fields` attribute at `types.rs:41-61`).
+  (no `deny_unknown_fields` attribute at `types.rs`).
 
 ## Failure classes
 
 | Class | Symptom | Where/how it is detected | Evidence |
 |---|---|---|---|
-| Guard error | `WalkResult::Error { reason }` carrying the guard's own string | Caller matches `Error`; check C5 asserts `"nope"` is preserved verbatim | `crates/core/src/walk.rs:26-30` |
-| No matching row | `WalkResult::Error` with `reason` `no transition from "<state>" on event "<event>"` (both values debug-quoted) | Caller matches `Error`; check C3 asserts the variant | `crates/core/src/walk.rs:47-53` |
-| Event-name typo | Same no-matching-row error as above; the `"*"`-event row, if any, still matches | Caller reads the reason string; check C3 covers the no-row path | `crates/core/src/walk.rs:20,47-53` |
-| Matching row with `to: None` | `WalkResult::Error` with the same `no transition from ...` reason; the row's `effects` are not returned | Caller matches `Error`; check C4 asserts the variant; the error arm never reads `row.effects` | `crates/core/src/walk.rs:32-44` |
-| State typo / dead end | One `walk` may return `Allowed` to a state no row leaves; the next `walk` returns the no-matching-row error | Detected only on the next `walk`, as C3's error; core has no graph validator | `crates/core/src/types.rs:11-17`, `crates/core/src/walk.rs:18-53` |
-| Row shadowing | An earlier broad row (`*/*` or `*` in one column) wins and a later specific row is unreachable; the result looks like a valid transition | Detected only by asserting the intended target; C1 proves first-match behavior, not that the row order is correct | `crates/core/src/walk.rs:18-32` |
-| Forgotten state write | `Allowed` is returned but the caller never calls `set_state`; the same event can be allowed again and effects can be requested again | Caller's responsibility; `walk` never calls `set_state` (it only has `&R`) | `crates/core/src/walk.rs:12-17`, `crates/core/src/types.rs:92-97` |
-| Unknown effect | `Allowed::effects` contains a name the adapter cannot apply | Adapter responsibility; core only copies the names (`row.effects.iter().map(|e| e.to_string())`) | `crates/core/src/walk.rs:33-36` |
-| Guard panic | The panic unwinds out through `walk` from the guard call; core has no `catch_unwind` | Caller/test harness sees the panic. The workspace `clippy::panic = "deny"` lint covers core's own source, not a caller-supplied `Box<dyn Fn>` | `crates/core/src/walk.rs:26-30`, `Cargo.toml` |
-| Guard non-termination | `walk` never returns; there is no timeout, deadline, or cancellation | Caller observes a hang; core has no time APIs (no `std::time`) | `crates/core/src/walk.rs:18-53` |
-| Guard impurity | The same `(record, params)` can produce different outcomes across calls via `RefCell`, atomics, or globals | Not detected; the `Fn(&R, &P)` signature only blocks direct `&mut` writes | `crates/core/src/types.rs:6` |
-| Envelope decode failure | Missing required field or wrong JSON type produces `serde_json::Error` at the parse site | Caller's parse boundary; core tests cover only successful round trips | `crates/core/src/types.rs:41-61` |
-| Schema-version mismatch | Any `u32` is accepted; no compatibility check exists | Consumer policy, not core; `schema_version` is carried but never compared | `crates/core/src/types.rs:47-49` |
+| Guard error | `WalkResult::Error { reason }` carrying the guard's own string | Caller matches `Error`; check C5 asserts `"nope"` is preserved verbatim | `crates/core/src/walk.rs` |
+| No matching row | `WalkResult::Error` with `reason` `no transition from "<state>" on event "<event>"` (both values debug-quoted) | Caller matches `Error`; check C3 asserts the variant | `crates/core/src/walk.rs` |
+| Event-name typo | Same no-matching-row error as above; the `"*"`-event row, if any, still matches | Caller reads the reason string; check C3 covers the no-row path | `crates/core/src/walk.rs` |
+| Matching row with `to: None` | `WalkResult::Error` with the same `no transition from ...` reason; the row's `effects` are not returned | Caller matches `Error`; check C4 asserts the variant; the error arm never reads `row.effects` | `crates/core/src/walk.rs` |
+| State typo / dead end | One `walk` may return `Allowed` to a state no row leaves; the next `walk` returns the no-matching-row error | Detected only on the next `walk`, as C3's error; core has no graph validator | `crates/core/src/types.rs`, `crates/core/src/walk.rs` |
+| Row shadowing | An earlier broad row (`*/*` or `*` in one column) wins and a later specific row is unreachable; the result looks like a valid transition | Detected only by asserting the intended target; C1 proves first-match behavior, not that the row order is correct | `crates/core/src/walk.rs` |
+| Forgotten state write | `Allowed` is returned but the caller never calls `set_state`; the same event can be allowed again and effects can be requested again | Caller's responsibility; `walk` never calls `set_state` (it only has `&R`) | `crates/core/src/walk.rs`, `crates/core/src/types.rs` |
+| Unknown effect | `Allowed::effects` contains a name no leaf carries out | Construction's and the host's responsibility (`loom-engine`, decisions 0015 and 0017); core only copies the names (`row.effects.iter().map(|e| e.to_string())`) | `crates/core/src/walk.rs` |
+| Guard panic | The panic unwinds out through `walk` from the guard call; core has no `catch_unwind` | Caller/test harness sees the panic. The workspace `clippy::panic = "deny"` lint covers core's own source, not a caller-supplied `Box<dyn Fn>` | `crates/core/src/walk.rs`, `Cargo.toml` |
+| Guard non-termination | `walk` never returns; there is no timeout, deadline, or cancellation | Caller observes a hang; core has no time APIs (no `std::time`) | `crates/core/src/walk.rs` |
+| Guard impurity | The same `(record, input, params, times)` can produce different outcomes across calls via `RefCell`, atomics, or globals | Not detected; the `Fn` signature only blocks direct `&mut` writes | `crates/core/src/types.rs` |
+| Envelope decode failure | Missing required field or wrong JSON type produces `serde_json::Error` at the parse site | Caller's parse boundary; core tests cover only successful round trips | `crates/core/src/types.rs` |
+| Schema-version mismatch | Any `u32` is accepted; no compatibility check exists | Consumer policy, not core; `schema_version` is carried but never compared | `crates/core/src/types.rs` |
 
 ## Non-goals
 
@@ -187,7 +190,9 @@ classes for detection):
   `new_state` itself. Evidence: `grep -rn "std::fs" crates/core/src` returns
   nothing, and `walk` takes `record: &R`.
 - **Scheduling and clocks.** Core has no `std::time`, timer, deadline, or
-  `now()`. `Envelope::produced_at` is a stored `u64` cursor, not a clock read.
+  `now()`. A guard is handed `Times` (the time now and when the record entered
+  its state) and reads no clock. `Envelope::produced_at` is a stored `u64`
+  cursor, not a clock read.
   Evidence: `grep -rn "std::time\|Instant\|SystemTime" crates/core/src` returns
   nothing.
 - **Network and HTTP.** Core has no socket, client, or server (`grep -rn
@@ -195,11 +200,11 @@ classes for detection):
   string, not a listener. Serving `/.well-known/loom.json` and the HTTP
   endpoints is server work (`LOOM-http-*`). Evidence: `cargo tree -p
   loom-core --edges normal --depth 1` lists exactly `serde` and `serde_json`.
-- **Effect application.** Core orders and returns effect names; it does not
-  call an adapter's `apply()`. The `LOOM-effects` requirement's adapter call is
-  server work (`crates/server`), not core.
-- **`decide()` and the main loop.** Core defines `Event<P>` but does not build
-  views, call `decide()`, poll upstreams, or run the `LOOM-loop` pass.
+- **Effect application.** Core orders and returns effect names. `step` in
+  `loom-engine` returns each as an envelope produced, and a host carries it out
+  (decision 0013).
+- **`step`.** Core does not place arrivals, keep records, poll upstreams or
+  decide when to wake: that is `loom-engine`'s `step` and the hosts'.
 - **Envelope production, polling, and ingestion.** `LOOM-envelope-poll`'s
   timestamp filter, `LOOM-http-submit`, and duplicate-ID idempotence are server
   behavior; core only defines the envelope shape.
@@ -208,8 +213,9 @@ classes for detection):
   records (`LOOM-weave-*`).
 - **Transition-table validation.** Core does not check that `to`/`from` names
   exist, that rows are reachable, that states have exits, or that effects are
-  known. See the "does not prevent" list above.
-- **Guard purity and termination enforcement.** The `Fn(&R, &P)` signature
+  known. Construction in `loom-engine` does. See the "does not prevent" list
+  above.
+- **Guard purity and termination enforcement.** The guard's `Fn` signature
   blocks direct mutation of its arguments but does not block interior
   mutability, globals, panics, or infinite loops.
 - **Concurrency, locking, and deduplication.** Core has no locks, atomics, or
@@ -221,8 +227,8 @@ classes for detection):
 ## Checks
 
 Each command is run from the repository root. `--lib` restricts the run to the
-core unit tests; `crates/core` has no integration tests, and
-`cargo test -p loom-core` reports `running 0 tests` for `Doc-tests loom_core`.
+core unit tests; the integration tests in `crates/core/tests/` cover
+`way_out()` and `expr`, not these invariants.
 
 | # | Invariant | Exact command | Expected |
 |---|---|---|---|
@@ -243,8 +249,8 @@ The full core unit suite is `cargo test -p loom-core --lib` (25 tests: 5 in
 `types`, 9 in `walk`, 11 in `guard`). Every required section above is complete;
 no placeholder text remains.
 
-Two stale code comments, not invariant failures: `guard.rs:8`, `guard.rs:23`,
-and `guard.rs:39` still say "Stub — panics" above bodies that return values,
+Two stale code comments, not invariant failures: the doc comments of `all`,
+`any` and `not` in `guard.rs` still say "Stub — panics" above bodies that return values,
 and `guard.rs` `all`/`any`/`not` cite `LOOM-guard-all`/`-any`/`-not` in
 doc-comments while `types.rs` and `walk.rs` carry the tests. Both are doc debt
 in the crate, not claims in this contract.

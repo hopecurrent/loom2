@@ -1,6 +1,7 @@
 # 0015 — A leaf is a command, and where it runs is the host's business
 
-Date: 2026-12-08. Decided by the owner.
+Date: 2026-12-08. Decided by the owner. Superseded in part by decisions 0016
+and 0017.
 
 ## Decision
 
@@ -10,13 +11,20 @@ Date: 2026-12-08. Decided by the owner.
 2. **A leaf is where a loom touches something that is not a loom.** The
    definition names an effect; the host binds that name to a leaf. A leaf is
    a command, with a time limit and the entry states its results arrive in.
+   Narrowed by decisions 0016, point 6, and 0017, point 1: the host need not
+   bind it, the command may be the run's `sh` or `leaves/<effect>`, and the
+   entry states of its results (`results`) are optional.
 3. **A leaf's contract is one record in, one record out.** The effect's
    record is given to the command on standard input. What the command writes
    on standard output is its result. Any other ending is a failure with a
    reason. A leaf may run twice; its result is a claim (decision 0010).
+   Narrowed by decision 0017, point 3: a command that prints nothing gives the
+   result its exit status picks.
 4. **The result comes back as an arrival**, through the same `step` as any
    other record. It is a record of its own (decision 0014), and failure is a
    different record type that arrives in a different entry state.
+   Narrowed by decision 0016, points 2 and 6: a condition reads it as
+   `failed(effect)`, and with no entry state bound it is the input, not kept.
 5. **Nothing in loom's syntax says where a command runs.** There is no
    container kind of leaf and no image named in a host document. The same
    host document runs on every host.
