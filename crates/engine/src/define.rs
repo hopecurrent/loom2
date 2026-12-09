@@ -205,6 +205,25 @@ pub fn arrived(record_type: impl Into<String>) -> Expr {
     Expr::arrived(record_type)
 }
 
+/// **`LOOM-input`.** The condition that the command of the effect `effect`
+/// broke: it crashed, printed something unreadable or ran out of time, and
+/// the host's record of that arrived, naming this one:
+/// `.when(failed("check")).go("queued")` (decision 0016).
+///
+/// Like [`arrived`], a way out with this condition listens.
+#[must_use]
+pub fn failed(effect: impl Into<String>) -> Expr {
+    Expr::failed(effect)
+}
+
+/// **`LOOM-input`.** The input's field `name`. As a condition by itself it
+/// holds when the field is `true`:
+/// `.when(arrived("checked").and(input("green")))`.
+#[must_use]
+pub fn input(name: impl Into<String>) -> Expr {
+    Expr::input(name)
+}
+
 /// `n` minutes, for [`State::after`]: `.after(minutes(1)).go("lost")`.
 #[must_use]
 pub const fn minutes(n: u64) -> Duration {
