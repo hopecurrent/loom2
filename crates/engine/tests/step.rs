@@ -1307,10 +1307,14 @@ fn looms_input_effect_is_given_the_result_that_opened_its_way_out() -> TestResul
 /// host tells of four endings, by number: one no record holds, one that
 /// ended a way no way out is written for, one that passed, and the same
 /// again, for a stay its record has just left. Only the third moves its
-/// record, and the rest change nothing.
+/// record, and the rest change nothing. `shelved` keeps its timeout, and
+/// loses its way out on a signature: beside a command only `after` stands.
 #[test]
 fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
     let mut parts = post_parts()?;
+    parts
+        .table
+        .retain(|row| !(row.from == "shelved" && row.to == "collected"));
     parts.commands.push(Command {
         state: "shelved".to_string(),
         verb: Verb::Run,
