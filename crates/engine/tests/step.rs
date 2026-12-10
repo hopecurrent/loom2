@@ -42,8 +42,7 @@ fn parcel(state: &str) -> Parcel {
     }
 }
 
-/// A parcel is sorted at once, which names two effects and produces a
-/// receipt, and waits on the shelf: it is collected when a signature for it
+/// A parcel is sorted at once, which produces a receipt, and waits on the shelf: it is collected when a signature for it
 /// arrives, and held after 50 milliseconds otherwise. A held parcel is
 /// sorted again when a recall for it arrives. A parcel placed in `returned`
 /// goes through `sorting`. A signature or a recall is a record of its own,
@@ -53,7 +52,7 @@ fn post() -> Definition {
     Definition::new()
         .start("sorting")
         .state("sorting")
-            .go("shelved").run("weigh", []).run("label", [])
+            .go("shelved")
         .state("shelved")
             .when(a("signature")).go("collected")
             .after(Duration::from_millis(50)).go("held")
@@ -140,8 +139,8 @@ fn types(produced: &[Envelope]) -> Vec<&str> {
 /// **`LOOM-step`** / **`LOOM-effects`.** One call: what arrived and the time
 /// now go in; what was produced, a result for the arrival and the next wake
 /// time come out. The record is placed and moved in that step, what it
-/// produces on entering its new state is returned, nothing is returned for
-/// the effects its way out names, and what was produced is in the store.
+/// produces on entering its new state is returned, and what was produced is
+/// in the store.
 #[test]
 fn looms_step_takes_arrivals_and_the_time_and_returns_what_was_produced_outcomes_and_wake()
 -> TestResult {
@@ -372,8 +371,8 @@ impl Stateful for Unprintable {
 /// **`LOOM-step`.** A record that moves and cannot be written as JSON
 /// fails the step with [`StepError::Unwritable`] naming it, and the store
 /// holds what it held before: the record where it was, and nothing
-/// produced. One from the depot goes to `sorting` producing nothing; the
-/// way out of `sorting` runs effects, which cannot be written.
+/// produced. One from the depot goes to `sorting` producing nothing, and on
+/// to `shelved`, which produces a receipt that cannot be written.
 #[test]
 fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -> TestResult {
     let mut parts: LoomParts<Unprintable> = post()

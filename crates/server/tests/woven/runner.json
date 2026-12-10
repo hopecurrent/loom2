@@ -2,21 +2,8 @@
   "start": "queued",
   "gate": "red tests reported green",
   "state": {
-    "queued": {
-      "move": [
-        {
-          "go": "working",
-          "run": [{ "effect": "work", "results": ["worked"] }]
-        }
-      ]
-    },
-    "working": {
-      "move": [
-        { "when": { "arrived": "worked" }, "go": "ended" },
-        { "when": { "failed": "work" }, "go": "ended" },
-        { "after": "30m", "go": "abandoned" }
-      ]
-    },
+    "queued": { "move": [{ "go": "working" }] },
+    "working": { "move": [{ "after": "30m", "go": "abandoned" }] },
     "reported": {
       "move": [
         {

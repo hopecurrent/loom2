@@ -510,9 +510,8 @@ fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult
     Ok(())
 }
 
-/// **`LOOM-construct`.** A way out with no condition has no guard, an
-/// unnamed way out is named `from->to`, and effects stay in the order
-/// written.
+/// **`LOOM-construct`.** A way out with no condition has no guard, and an
+/// unnamed way out is named `from->to`.
 #[test]
 fn looms_construct_definition_rows_are_named() -> TestResult {
     let table = parts::<Ticket>(
@@ -520,8 +519,6 @@ fn looms_construct_definition_rows_are_named() -> TestResult {
             .start("queued")
             .state("queued")
             .go("leased")
-            .run("stamp", [])
-            .run("notify", [])
             .state("leased")
             .when(Expr::field("a"))
             .go("lost"),
@@ -536,22 +533,14 @@ fn looms_construct_definition_rows_are_named() -> TestResult {
                 row.event.as_str(),
                 row.guard.is_some(),
                 row.to.as_str(),
-                row.effects.clone(),
             )
         })
         .collect();
-    let none: Vec<String> = Vec::new();
     assert_eq!(
         rows,
         vec![
-            (
-                "queued",
-                "queued->leased",
-                false,
-                "leased",
-                vec!["stamp".to_string(), "notify".to_string()]
-            ),
-            ("leased", "leased->lost", true, "lost", none),
+            ("queued", "queued->leased", false, "leased"),
+            ("leased", "leased->lost", true, "lost"),
         ]
     );
     Ok(())
