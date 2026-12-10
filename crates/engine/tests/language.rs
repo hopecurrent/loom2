@@ -267,7 +267,8 @@ fn looms_words_the_json_form_writes_exactly_the_words() -> TestResult {
 }
 
 /// **`LOOM-words`** / **`LOOM-guard`.** The keys the reader reads, at each
-/// place a key is written, are exactly the words. A key it knows only to
+/// place a key is written, are exactly the words, and `weavecode` at the
+/// top, which says the version and is no word. A key it knows only to
 /// refuse, as written before decision 0018 or 0020, is not read.
 #[test]
 fn looms_words_the_reader_reads_exactly_the_words() -> TestResult {
@@ -302,6 +303,13 @@ fn looms_words_the_reader_reads_exactly_the_words() -> TestResult {
         }
         reads.extend(here);
     }
+    // The version line at the top is read, and is not a word of the
+    // language (decision 0025, point 12).
+    assert!(reads.remove("weavecode"), "weavecode is not listed");
+    assert!(
+        read(r#"{ "weavecode": 1, "start": "a" }"#),
+        "weavecode is not read"
+    );
 
     let words: BTreeSet<String> = words().into_iter().map(str::to_string).collect();
     assert_eq!(reads, words);
