@@ -9,6 +9,7 @@ mod support;
 
 use std::error::Error;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use loom_core::Envelope;
 use loom_engine::{Held, MemoryStore, Served};
@@ -385,6 +386,10 @@ fn looms_exit_store_in_memory_keeps_numbers_across_a_reopen() -> TestResult {
     })
 }
 
+/// Journal files named so far in this process. Tests run on threads of one
+/// process, so each file takes a number no other test's file has.
+static NAMED: AtomicUsize = AtomicUsize::new(0);
+
 /// Journal files in the system's temporary directory, removed when dropped.
 struct Files(Vec<PathBuf>);
 
@@ -393,7 +398,7 @@ impl Files {
         let name = format!(
             "loom-store-contract-{}-{}.jsonl",
             std::process::id(),
-            self.0.len()
+            NAMED.fetch_add(1, Ordering::Relaxed)
         );
         let path = std::env::temp_dir().join(name);
         let _ = std::fs::remove_file(&path);
