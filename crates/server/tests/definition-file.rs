@@ -4,8 +4,8 @@
 //! **`LOOM-host`** / **`LOOM-construct`.** The loom here exists only as a
 //! JSON document in a file. No struct in this file or any other describes
 //! its record, and nothing but the host document names it: the host is told
-//! the file, a port, where to keep the records and the leaf for one effect,
-//! and serves the loom. Its record is the JSON that arrived.
+//! the file, a port, where to keep the records and the leaf for one
+//! command, and serves the loom. Its record is the JSON that arrived.
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -24,43 +24,35 @@ type TestResult = Result<(), Failure>;
 const TRIES: usize = 2_000;
 const PAUSE: Duration = Duration::from_millis(5);
 
-/// A book club: a book proposed with enough votes is chosen, which has the
-/// host announce it, and waits to hear. What the host replies is a record
-/// of its own: an announcement is told, which produces the pick. The book
-/// it names is then being read, when the announcement reached anyone. A
-/// book that does not get the votes in time is dropped.
+/// A book club: a book proposed with enough votes is chosen, and is
+/// announced by the command `announce`, which takes it: what the command
+/// printed is the book now. A book announced to anyone is being read, and
+/// produces a pick; one announced to no one is unread. A book that does not
+/// get the votes in time, or whose announcement failed, is dropped.
 const CLUB: &str = r#"{
   "gate": "three votes, in time",
   "start": "proposed",
   "state": {
     "proposed": { "move": [
-      {
-        "when": { "ge": ["votes", 3] },
-        "go": "chosen",
-        "run": [{ "effect": "announce", "results": ["announce-done"] }]
-      },
+      { "when": { "ge": ["votes", 3] }, "go": "chosen" },
       { "after": "60ms", "go": "dropped" }
     ] },
-    "chosen": { "move": [
-      {
-        "when": {
-          "all": [
-            { "arrived": "announce-done" },
-            { "ge": [{ "input": "announced_to" }, 1] }
-          ]
-        },
-        "go": "reading"
-      },
-      { "when": { "failed": "announce" }, "go": "dropped" }
-    ] },
-    "announced": { "move": [{ "go": "told" }] },
-    "unannounced": {}
+    "chosen": {
+      "take": "announce",
+      "move": [
+        { "passed": "reading", "when": { "ge": ["announced_to", 1] } },
+        { "passed": "unread" },
+        { "failed": "dropped" }
+      ]
+    },
+    "reading": {},
+    "unread": {}
   },
-  "consumes": ["book", "announce-done"],
+  "consumes": ["book"],
   "produces": [
     {
       "record": "pick",
-      "on_entering": "told",
+      "on_entering": "reading",
       "carries": {
         "fields": ["title", "announced_to"],
         "set": { "club": "tuesday" },
@@ -179,12 +171,12 @@ async fn wait_for(
 /// **`LOOM-host`.** A loom is served from a definition file with no Rust
 /// type for it. The host document names the file; the manifest is the
 /// definition's. A book with the votes passes the guard, the host runs the
-/// leaf for the effect the way out names, and what the command printed is
-/// held as a record of its own (`LOOM-input`): it produces a pick that
-/// carries what the definition says, and the book it names, which reads a
-/// field of it as its input, is being read. A book without the votes, and
-/// one that does not say, wait for the timeout and are dropped. Stopped and
-/// started again from the same data file, the loom still holds all of them.
+/// leaf for the command of the state it enters, and what the command
+/// printed is the book now (`LOOM-verb`): it is being read, and produces a
+/// pick that carries what the definition says. A book without the votes,
+/// and one that does not say, wait for the timeout and are dropped. Stopped
+/// and started again from the same data file, the loom still holds all of
+/// them.
 #[tokio::test]
 async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> TestResult {
     let definition = Scratch::holding("club.json", CLUB)?;
@@ -196,12 +188,8 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         "posted": { "book": "proposed" },
         "leaves": {
             "announce": {
-                "command": "cat >/dev/null; echo '{\"title\": \"Middlemarch\", \"announced_to\": 12}'",
-                "limit": "20s",
-                "results": {
-                    "announce-done": "announced",
-                    "announce-failed": "unannounced"
-                }
+                "command": "sed 's/^{/{\"announced_to\": 12, /'",
+                "limit": "20s"
             }
         }
     });
@@ -219,7 +207,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     let file = format!("loom-definition-file-{}-club", std::process::id());
     assert_eq!(manifest.name, file);
     assert_eq!(manifest.gate, "three votes, in time");
-    assert_eq!(manifest.consumes, ["book", "announce-done"]);
+    assert_eq!(manifest.consumes, ["book"]);
     assert_eq!(manifest.produces, ["pick"]);
 
     // The state a sender writes is not read: every book is proposed.
@@ -241,27 +229,13 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     let read = wait_for(&client, &base, "book", "b-1", "reading").await?;
     assert_eq!(read["title"], "Middlemarch");
     assert_eq!(read["votes"], 5);
-    // Nothing of the announcement was copied onto the book.
-    assert_eq!(read.get("announced_to"), None);
-    // The book is reading because the result arrived: it is held, under
-    // the ID of the effect it replies to and `::result`.
-    let results = holds(&client, &base, "announce-done").await?;
-    assert_eq!(results.len(), 1);
-    let result = results[0].id.clone();
-    assert!(result.starts_with("b-1::announce::"), "{result}");
-    assert!(result.ends_with("::result"), "{result}");
-    let told = wait_for(&client, &base, "announce-done", &result, "told").await?;
-    assert_eq!(told["announced_to"], 12);
-    let entered_at = told["entered_at"].as_u64().ok_or("no time of entry")?;
+    assert_eq!(read["announced_to"], 12);
+    let entered_at = read["entered_at"].as_u64().ok_or("no time of entry")?;
 
     let picks = poll(&client, &base, "pick").await?;
     assert_eq!(picks.len(), 1);
-    assert!(
-        picks[0].id.starts_with(&format!("{result}::pick::")),
-        "{}",
-        picks[0].id
-    );
-    assert_eq!(picks[0].depends_on, [result.as_str(), "b-1"]);
+    assert!(picks[0].id.starts_with("b-1::pick::"), "{}", picks[0].id);
+    assert_eq!(picks[0].depends_on, ["b-1"]);
     assert_eq!(
         picks[0].record,
         json!({
@@ -271,8 +245,6 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
             "return_by": entered_at + 7 * 86_400_000,
         })
     );
-    // The effect is the host's instruction, not a record served.
-    assert!(poll(&client, &base, "announce").await?.is_empty());
 
     for id in ["b-2", "b-3"] {
         wait_for(&client, &base, "book", id, "dropped").await?;
@@ -294,17 +266,14 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         ]
     );
     assert_eq!(poll(&client, again.base_url(), "pick").await?.len(), 1);
-    let told = holds(&client, again.base_url(), "announce-done").await?;
-    assert_eq!(told.len(), 1);
-    assert_eq!(told[0].record["state"], "told");
     Ok(())
 }
 
 /// **`LOOM-construct`.** A definition file is validated as a definition
 /// built in Rust is, and a host that is told one that is not a loom does
 /// not start: a file that is not there, a document with a key it does not
-/// know, a way out that can never be taken, and an effect the host has no
-/// leaf for are each refused, in words that say which.
+/// know, and a way out that can never be taken are each refused, in words
+/// that say which.
 #[tokio::test]
 async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> TestResult {
     let refused = |document: Value| async move {
@@ -328,8 +297,8 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     assert!(error.contains("unknown field `starts_at`"), "{error}");
 
     let dead = CLUB.replace(
-        r#""announced": { "move": [{ "go": "told" }] }"#,
-        r#""announced": { "move": [{ "go": "told" }, { "after": "1s", "go": "dropped" }] }"#,
+        r#""unread": {}"#,
+        r#""unread": { "move": [{ "go": "told" }, { "after": "1s", "go": "dropped" }] }"#,
     );
     let dead = Scratch::holding("dead.json", &dead)?;
     let error = refused(json!({
@@ -343,12 +312,5 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
         "{error}"
     );
 
-    let definition = Scratch::holding("no-leaf.json", CLUB)?;
-    let error = refused(json!({ "loom": definition.path(), "port": 0 })).await;
-    assert!(
-        error.contains("effect \"announce\" has no command"),
-        "{error}"
-    );
-    assert!(error.contains("leaves/announce"), "{error}");
     Ok(())
 }

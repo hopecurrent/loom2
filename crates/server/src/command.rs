@@ -1,124 +1,48 @@
-//! The host's one leaf: an effect carried out by running a command.
+//! The host's commands: a state's command, run in a process group of its
+//! own, within its limit.
 //!
-//! **`LOOM-effects`** / **`LOOM-host`.** The engine performs nothing: an
-//! effect a way out names comes back from `step` as a produced envelope
-//! whose type is the effect's name (decision 0013). A host is told, by
-//! configuration, which command carries out which effect, and knows nothing
-//! else about it: no table, no state, no record type.
+//! **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-command`.** A step returns
+//! each command it started, with its number. The host finds the command for
+//! its line ([`for_line`], [`for_list`]): the host document's leaf of that
+//! name, else the file `leaves/<line>` beside the definition, else the line
+//! itself, run with `sh -c`. A list is the program and each argument, and
+//! is never handed to a shell. The command is handed the record as JSON on
+//! its standard input, and how it ended goes back to `step` by its number,
+//! with what it printed ([`Ran`]): passed on status 0, failed on any other
+//! end.
 //!
-//! The contract with a command:
-//!
-//! - It is run as `sh -c <command>`, in the host's working directory, with
-//!   the host's environment.
-//! - **Where it comes from**, for each effect a way out runs: the command
-//!   the host document names for the effect; else the `sh` the run carries
-//!   in the definition; else the file `leaves/<effect>` in the leaves
-//!   folder, run by its path ([`Leaves::completed`]). The `PATH` is never
-//!   searched for an effect's name. A host with no command for an effect
-//!   from any of the three does not start (decision 0017).
-//! - **stdin** is the effect envelope, as JSON: its `record` is the record
-//!   that moved, as it stood, unless the loom gives the effect a payload.
-//!   When the way out that runs the effect was opened by a result that
-//!   arrived, the envelope's top-level `input` holds that result's fields:
-//!   a command reads `.record.x` and `.input.y`.
-//! - **What it gives** is one of the results the run of the effect
-//!   declares, read as [`loom_engine::serve::result_of`] says. It prints
-//!   one JSON object, and nothing else, and exits with status 0: the
-//!   object names its result with a top-level `"result": "<name>"`, which
-//!   it may leave out only when the run declares one result. Or it prints nothing,
-//!   and its **exit status** picks the result: 0 the first, 1 the second,
-//!   and so on (decision 0017).
-//! - A command that printed something and exited with another status, or
-//!   a status that picks no result, has failed, and the end of **stderr**
-//!   says why.
 //! - It has a **time limit**, the leaf's `limit`, [`DEFAULT_LIMIT`] when
 //!   none is written. A command still running when its limit passes is
 //!   killed, and so is everything it started: it is run in a process group
-//!   of its own, and the whole group is sent `SIGKILL`, with no warning. The
-//!   effect has then failed, and the reason says it ran out of time. The
-//!   limit counts until the command's stdout and stderr are closed, so a
-//!   command that ends and leaves something holding them is still running.
+//!   of its own, and the whole group is sent `SIGKILL`, with no warning. It
+//!   has then failed. The limit counts until the command's stdout and
+//!   stderr are closed, so a command that ends and leaves something holding
+//!   them is still running.
 //! - A command still running when its host stops is killed the same way.
 //!   One that ends in time leaves what it started in the background alone.
-//!
-//! What the command gave as its result comes back to the loom as an arrival, built by
-//! [`carry_out`] as every kind of leaf's is ([`leaf_result`]):
-//!
-//! | field | value |
-//! |---|---|
-//! | `id` | `<effect envelope id>::result` |
-//! | `type` | the result the command gave; or `<effect>-failed` |
-//! | `producedBy` | [`SENDER`] |
-//! | `producedAt` | the effect envelope's `producedAt` |
-//! | `dependsOn` | the effect envelope's ID |
-//! | `record` | the object the command printed, less its `result`; `{}` when its status gave the result. failed: `{"failure_reason": …}` |
-//!
-//! `<effect>-failed` is the host's to make: a command that names it, or any
-//! result whose name ends in `-failed`, or a result the run does not
-//! declare, or names its result with something that is not a name, has
-//! failed, and the reason says so. An effect whose run declares no result
-//! is not waited for: a command for it that ends well gives nothing.
-//!
-//! Every field of its identity is the effect envelope's, so the same effect
-//! envelope carried out twice gives the same arrival twice, and the second
-//! changes nothing (`LOOM-arrival`).
-//!
-//! **`LOOM-entry`.** A leaf is a source like any other. Its `results` bind
-//! a result to an entry state of the definition where the result has a way
-//! of its own to go: `{"worked": "reported"}`. A result bound to no
-//! state, the failure included, is still accepted: it is the input to the
-//! record that ran the effect, and it is not kept. A declared result is received whether
-//! or not the definition consumes it.
-//!
-//! **`LOOM-input`.** The arrival is held as a record of its own, bound or
-//! not. It names the effect envelope, and so the record that produced the
-//! effect: that record hears of it when a way out of its state listens,
-//! `.when(arrived("<result>"))`. Nothing the command printed is copied
-//! onto the record that asked.
 
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
-use loom_core::{Envelope, Exited};
-use loom_engine::serve::{
-    self, Exit, LEAF_SENDER, STDERR_TAIL, Said, command_not_started, command_out_of_time,
-    command_outcome, leaf_result,
-};
+use loom_core::Exited;
+use loom_engine::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-/// The `producedBy` of what a command gave as its result.
-pub const SENDER: &str = LEAF_SENDER;
-
 pub use loom_engine::host::{DEFAULT_LIMIT, Leaf, Leaves, Results};
-
-/// The command for `effect` when neither the host document nor a run of it
-/// names one: the file `leaves/<effect>` in `folder`, as a quoted path.
-///
-/// # Errors
-///
-/// There is no such file: the error names the effect and the three places
-/// looked.
-pub(crate) fn leaf_file(effect: &str, folder: &Path) -> Result<String, String> {
-    let file = folder.join("leaves").join(effect);
-    if file.is_file() {
-        let path = file.to_string_lossy().replace('\'', "'\\''");
-        return Ok(format!("'{path}'"));
-    }
-    Err(format!(
-        "effect {effect:?} has no command: the host document names none for it, no run of it in the definition carries \"sh\", and there is no file {}",
-        file.display()
-    ))
-}
 
 /// **`LOOM-command`.** The leaf that runs the state's command `line`, as
 /// [`Leaves::for_line`] finds it: the host's leaf named `line`, else the
-/// file `leaves/<line>` in `folder` ([`leaf_file`]), else `line` itself.
+/// file `leaves/<line>` in `folder`, as a quoted path, else `line` itself.
 pub(crate) fn for_line(leaves: &Leaves, line: &str, folder: &Path) -> Leaf {
-    leaves.for_line(line, |name| leaf_file(name, folder).ok())
+    leaves.for_line(line, |name| {
+        let file = folder.join("leaves").join(name);
+        let path = file.to_string_lossy().replace('\'', "'\\''");
+        file.is_file().then(|| format!("'{path}'"))
+    })
 }
 
 /// **`LOOM-command`.** The state's command `list`, the program and each
@@ -165,18 +89,6 @@ pub fn parse(pair: &str) -> Result<(String, String), String> {
         }
         _ => Err(format!("expected <effect>=<command>, got {pair:?}")),
     }
-}
-
-/// Carry out `effect` by running `leaf`'s command, and reply with the
-/// arrival that says how it went: see the module for its fields.
-///
-/// This never fails: a command that could not be started, that ended with a
-/// status other than 0, that printed something other than one JSON object,
-/// that named its result as only the host may, or that was still running
-/// when its limit passed and was killed, is an arrival of type
-/// `<effect>-failed` whose record gives the reason as `failure_reason`.
-pub async fn carry_out(leaf: &Leaf, results: &[String], effect: &Envelope) -> Option<Envelope> {
-    leaf_result(effect, results, run(leaf, effect).await)
 }
 
 /// The process group a command was started in, killed when this is dropped
@@ -339,22 +251,4 @@ async fn run_command(mut command: Command, limit: Duration, input: Vec<u8>) -> R
         },
         Err(error) => Ran::none(format!("the command could not be waited for: {error}")),
     }
-}
-
-/// Run `leaf`'s command with `effect` on its stdin, and read the object it
-/// printed.
-///
-/// The command leads a process group of its own. When `leaf`'s limit passes
-/// before the command is done, or this future is dropped, as it is when the
-/// host stops, the whole group is killed.
-async fn run(leaf: &Leaf, effect: &Envelope) -> Result<Said, String> {
-    // An envelope that was read from JSON is written as JSON.
-    let input = serde_json::to_vec(effect).unwrap_or_default();
-    let Some(command) = &leaf.command else {
-        return Err(command_not_started("the leaf names no command"));
-    };
-    let ran = run_line(command, leaf.limit, input).await;
-    let status = ran.exit?;
-    let words = status.to_string();
-    command_outcome(exit_of(status, &words), &ran.stdout, &ran.stderr)
 }
