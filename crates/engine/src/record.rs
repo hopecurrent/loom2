@@ -479,9 +479,9 @@ fn one_object(printed: &[u8]) -> Option<Map<String, Value>> {
 pub struct RecordStep<R> {
     /// The record after the step, with its time of entry.
     pub held: Held<R>,
-    /// What the record produced, in order: an envelope for each effect the
-    /// way out names, then one for each record type the definition produces
-    /// on entering the new state. Empty when the record did not move.
+    /// What the record produced, in order: one envelope for each record
+    /// type the definition produces on entering the new state. Empty when
+    /// the record did not move.
     pub produced: Vec<Envelope>,
     /// When the record next needs looking at, in Unix milliseconds: `now`
     /// when a way out of its state is open already, else the earliest moment

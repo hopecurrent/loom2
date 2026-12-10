@@ -93,15 +93,7 @@
 //!       ]
 //!     },
 //!     "running": { "move": [{ "after": "1m", "go": "lost", "named": "timeout" }] },
-//!     "returned": {
-//!       "move": [
-//!         {
-//!           "when": { "field": "green" },
-//!           "go": "candidate",
-//!           "run": [{ "effect": "tell", "results": [] }]
-//!         }
-//!       ]
-//!     }
+//!     "returned": { "move": [{ "when": { "field": "green" }, "go": "candidate" }] }
 //!   },
 //!   "consumes": ["work-item"],
 //!   "produces": [
@@ -123,7 +115,7 @@
 //!   none is written `{}`. A way out has `go`, the state it goes to, and at
 //!   most one of `when`, `unless` and `after`, or else it is `otherwise`,
 //!   which holds the state it goes to in place of `go` (decision 0021). It
-//!   may have `named` and `run`. `when` and `unless` hold an expression,
+//!   may have `named`. `when` and `unless` hold an expression,
 //!   written as [`loom_core::Expr`] documents. A way out with no condition
 //!   is the same as `otherwise`.
 //! - A state may have one command, a key of the state beside `move`:
@@ -149,11 +141,8 @@
 //!     ]
 //!   }
 //!   ```
-//! - `run` in a way out lists the effects it runs, each with the results its
-//!   command may give: `{ "effect": "check", "results": ["checked"] }`.
-//!   Both keys are written, `"results": []` for an effect not waited for.
-//!   A run may carry its command as a shell command line,
-//!   `"sh": "./check"` (decision 0017).
+//! - A way out runs nothing: `run` written on a way out is an error that
+//!   says so, and that a state has a command (decision 0018).
 //! - A length of time is a whole number and a unit: `ms`, `s`, `m`, `h` or
 //!   `d`.
 //! - `start` names the start, at the top of the document (decision 0020,
@@ -176,7 +165,7 @@ use loom_core::{Exited, Expr, LoomManifest, Op, Transition};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::construct::{Command, ConstructionError, Line, LoomParts, Produced, Run, Timeout, Verb};
+use crate::construct::{Command, ConstructionError, Line, LoomParts, Produced, Timeout, Verb};
 use crate::record::Payloads;
 
 mod document;
@@ -269,17 +258,6 @@ pub fn arrived(record_type: impl Into<String>) -> Expr {
     Expr::arrived(record_type)
 }
 
-/// **`LOOM-input`.** The condition that the command of the effect `effect`
-/// broke: it crashed, printed something unreadable or ran out of time, and
-/// the host's record of that arrived, naming this one:
-/// `.when(failed("check")).go("queued")` (decision 0016).
-///
-/// Like [`arrived`], a way out with this condition listens.
-#[must_use]
-pub fn failed(effect: impl Into<String>) -> Expr {
-    Expr::failed(effect)
-}
-
 /// **`LOOM-input`.** The input's field `name`. As a condition by itself it
 /// holds when the field is `true`:
 /// `.when(arrived("checked").and(input("green")))`.
@@ -356,7 +334,6 @@ struct WayOut {
     condition: Condition,
     to: String,
     event: Option<String>,
-    runs: Vec<Run>,
 }
 
 impl WayOut {
@@ -491,29 +468,19 @@ impl Definition {
     /// where a loom runs, what it is wired to and where its records come
     /// from are not part of what it is, and the caller fills them in. Each `after` is also one of
     /// the parts' timeouts (**`LOOM-timeout`**), and each [`Carries`] the
-    /// payload of its record type. Each [`State::run`] is one of the parts'
-    /// runs, with its results, and its effect is one of its row's effects.
-    /// Each state's command is one of the parts' commands (**`LOOM-verb`**).
+    /// payload of its record type. Each state's command is one of the parts' commands (**`LOOM-verb`**).
     ///
     /// # Errors
     ///
     /// Every fault in the definition, not only the first: no start;
     /// then each way out written after an unconditioned one of its state,
     /// in the order written, ways out after a command aside; then a start
-    /// that is not a state the definition opens or a way out goes to; then, for each run that declares
-    /// results, in the order written, each result the state it leads to
-    /// does not wait for and a failure of its effect that state does not
-    /// handle (decision 0016); then each run of an effect that declares
-    /// results other than the first run of the same effect does; then each
-    /// arrival a condition waits for that nothing can cause, in the order
-    /// written. A fault said twice is reported once.
+    /// that is not a state the definition opens or a way out goes to; then
+    /// each arrival a condition waits for that nothing can cause, in the
+    /// order written. A fault said twice is reported once.
     ///
-    /// A way out waits for what a `when` condition holds on: an
-    /// [`arrived`] or a [`failed`] by itself or inside `all` or `any`. One
-    /// under a `not`, or an `unless`, does not wait for it. Something can
-    /// cause an arrival of a record type when a run declares it as an
-    /// result or the definition consumes it, and a failure of an effect
-    /// when a way out runs the effect.
+    /// A condition waits for each [`arrived`] in it, under a `not` too, and
+    /// only the definition consuming a record type can cause its arrival.
     pub fn parts<R, P>(self, name: &str) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
@@ -535,7 +502,6 @@ impl Definition {
                 event: way.event(),
                 guard: way.condition.open_when().map(Expr::into_guard),
                 to: way.to.clone(),
-                effects: way.runs.iter().map(|run| run.effect.clone()).collect(),
                 exited: way.condition.exited(),
             })
             .collect();
@@ -560,12 +526,6 @@ impl Definition {
                 produces.push(produced.record_type.clone());
             }
         }
-
-        let runs = self
-            .ways
-            .iter()
-            .flat_map(|way| way.runs.iter().cloned())
-            .collect();
 
         let mut states: Vec<String> = Vec::new();
         let named = std::iter::once(&self.start).chain(&self.states);
@@ -601,7 +561,6 @@ impl Definition {
             produces_on_entering: self.produces,
             timeouts,
             payloads,
-            runs,
             commands: self.commands,
         })
     }
@@ -644,60 +603,18 @@ impl Definition {
             }
         };
         for way in &self.ways {
-            for run in way.runs.iter().filter(|run| !run.results.is_empty()) {
-                let waited = self.waited_for(&way.to);
-                for result in &run.results {
-                    if !waited.arrivals.contains(&result.as_str()) {
-                        once(ConstructionError::ResultNotWaitedFor {
-                            state: way.to.clone(),
-                            effect: run.effect.clone(),
-                            result: result.clone(),
-                        });
-                    }
-                }
-                if !waited.failures.contains(&run.effect.as_str()) {
-                    once(ConstructionError::FailureNotHandled {
-                        state: way.to.clone(),
-                        effect: run.effect.clone(),
-                    });
-                }
-            }
-        }
-
-        let runs = || self.ways.iter().flat_map(|way| way.runs.iter());
-        for (index, run) in runs().enumerate() {
-            let first = runs().take(index).find(|first| first.effect == run.effect);
-            if let Some(first) = first.filter(|first| first.results != run.results) {
-                once(ConstructionError::RunsDisagree {
-                    effect: run.effect.clone(),
-                    first: first.results.clone(),
-                    other: run.results.clone(),
-                });
-            }
-        }
-        for way in &self.ways {
             let mut named = Waits::default();
             match &way.condition {
                 Condition::When(expr)
                 | Condition::Unless(expr)
-                | Condition::Exit(_, Some(expr)) => named.add(expr, false),
+                | Condition::Exit(_, Some(expr)) => named.add(expr),
                 Condition::Always | Condition::After(_) | Condition::Exit(_, None) => {}
             }
             for record_type in named.arrivals {
-                let caused = self.consumes.iter().any(|consumed| consumed == record_type)
-                    || runs().any(|run| run.results.iter().any(|result| result == record_type));
-                if !caused {
+                if !self.consumes.iter().any(|consumed| consumed == record_type) {
                     once(ConstructionError::NothingCausesArrival {
                         state: way.from.clone(),
                         record_type: record_type.to_string(),
-                    });
-                }
-            }
-            for effect in named.failures {
-                if !runs().any(|run| run.effect == effect) {
-                    once(ConstructionError::NoWayOutRunsEffect {
-                        state: way.from.clone(),
-                        effect: effect.to_string(),
                     });
                 }
             }
@@ -705,42 +622,26 @@ impl Definition {
 
         errors
     }
-
-    /// What the ways out of `state` wait for: what each `when` holds on.
-    fn waited_for(&self, state: &str) -> Waits<'_> {
-        let mut waits = Waits::default();
-        for way in self.ways.iter().filter(|way| way.from == state) {
-            if let Condition::When(expr) = &way.condition {
-                waits.add(expr, true);
-            }
-        }
-        waits
-    }
 }
 
-/// The arrivals a condition names: the record types of its `arrived` and
-/// the effects of its `failed`.
+/// The arrivals a condition names: the record types of its `arrived`.
 #[derive(Default)]
 struct Waits<'a> {
     arrivals: Vec<&'a str>,
-    failures: Vec<&'a str>,
 }
 
 impl<'a> Waits<'a> {
-    /// Add what `expr` names. With `holding`, only what it holds on: by
-    /// itself or inside `all` or `any`, and not under a `not`.
-    fn add(&mut self, expr: &'a Expr, holding: bool) {
+    /// Add what `expr` names, by itself or inside `all`, `any` or `not`.
+    fn add(&mut self, expr: &'a Expr) {
         match expr {
             Expr::Arrived(record_type) => self.arrivals.push(record_type),
-            Expr::Failed(effect) => self.failures.push(effect),
             Expr::All(parts) | Expr::Any(parts) => {
                 for part in parts {
-                    self.add(part, holding);
+                    self.add(part);
                 }
             }
-            Expr::Not(inner) if !holding => self.add(inner, holding),
-            // A value, a comparison of values, or a `not` that is not held
-            // on: no arrival is waited for here.
+            Expr::Not(inner) => self.add(inner),
+            // A value, or a comparison of values: no arrival is named here.
             _ => {}
         }
     }
@@ -749,7 +650,7 @@ impl<'a> Waits<'a> {
 /// A state of a [`Definition`], open: each way out written here leaves it.
 ///
 /// `WRITTEN` says whether a way out has just been written, which is when
-/// [`named`](State::named) and [`run`](State::run) have one to apply to. Everything a [`Definition`] offers is offered here too, and closes
+/// [`named`](State::named) has one to apply to. Everything a [`Definition`] offers is offered here too, and closes
 /// the state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State<const WRITTEN: bool> {
@@ -881,8 +782,7 @@ impl<const WRITTEN: bool> State<WRITTEN> {
 impl State<false> {
     /// **`LOOM-verb`.** `"run": line`: the state's command, run with the
     /// record left as it was. `line` is a string, the line to run, or a
-    /// list, the program and each argument. This is the state's command;
-    /// the way out's run, `.go(…).run(effect, [results])`, is another call.
+    /// list, the program and each argument.
     #[must_use]
     pub fn run(self, line: impl Into<Line>) -> Self {
         self.command(Verb::Run, line.into())
@@ -930,49 +830,6 @@ impl State<true> {
     pub fn named(mut self, event: impl Into<String>) -> Self {
         if let Some(way) = self.definition.ways.last_mut() {
             way.event = Some(event.into());
-        }
-        self
-    }
-
-    /// The way out just written runs the effect `effect`, whose command may
-    /// reply with each of `results` (decision 0016):
-    /// `.go("checking").run("check", ["checked"])`. Written again, the way
-    /// out runs each effect, in the order written, after it is taken.
-    ///
-    /// Each result is a record type that arrives naming the record that ran
-    /// the effect, so the state the way out leads to listens for each, and
-    /// for [`failed`] of the effect. With no results, `.run("tell", [])`,
-    /// the effect is not waited for.
-    #[must_use]
-    pub fn run<'a>(
-        mut self,
-        effect: impl Into<String>,
-        results: impl IntoIterator<Item = &'a str>,
-    ) -> Self {
-        if let Some(way) = self.definition.ways.last_mut() {
-            way.runs.push(Run {
-                effect: effect.into(),
-                results: results.into_iter().map(str::to_string).collect(),
-                sh: None,
-            });
-        }
-        self
-    }
-
-    /// The run just written carries its command, a shell command line:
-    /// `.run("check", ["green", "red"]).sh("./check")` (decision 0017).
-    /// The host runs it for the effect when its host document names no
-    /// command; one the host document names stands over this. Written with
-    /// no run before it on the way out, it says nothing.
-    #[must_use]
-    pub fn sh(mut self, command: impl Into<String>) -> Self {
-        if let Some(run) = self
-            .definition
-            .ways
-            .last_mut()
-            .and_then(|way| way.runs.last_mut())
-        {
-            run.sh = Some(command.into());
         }
         self
     }
@@ -1063,7 +920,6 @@ impl Conditioned {
             condition: self.condition,
             to: target.into(),
             event: None,
-            runs: Vec::new(),
         });
         State {
             definition: self.definition,

@@ -50,8 +50,7 @@ fn parcel(state: &str) -> Parcel {
     }
 }
 
-/// A parcel is sorted at once, which names two effects and produces a
-/// receipt, and waits on the shelf: it is collected when a signature for it
+/// A parcel is sorted at once, which produces a receipt, and waits on the shelf: it is collected when a signature for it
 /// arrives, and held after 50 milliseconds otherwise. `sorting` is the
 /// start; a parcel placed in `returned` goes straight through `sorting`.
 #[rustfmt::skip]
@@ -59,7 +58,7 @@ fn post() -> Definition {
     Definition::new()
         .start("sorting")
         .state("sorting")
-            .go("shelved").run("weigh", []).run("label", [])
+            .go("shelved")
         .state("shelved")
             .when(arrived("signature")).go("collected")
             .after(Duration::from_millis(50)).go("held")
@@ -126,9 +125,8 @@ fn signature(id: &str, depends_on: &[&str], record: Value) -> Envelope {
 /// arriving record is a record of its own: placed in its entry state, held
 /// under the ID of its envelope, and then moved by the one open way out.
 /// What that produced is returned and nothing is performed: the one the
-/// definition produces on entering the new state, and nothing for the
-/// effects the way out names. The next look is when the shelf's timeout
-/// opens.
+/// definition produces on entering the new state. The next look is when
+/// the shelf's timeout opens.
 #[test]
 fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_returned() -> TestResult {
     let parts = parts()?;
@@ -502,7 +500,7 @@ impl Stateful for Unprintable {
     }
 }
 
-/// **`LOOM-effects`.** A record that moves through a way out with an effect,
+/// **`LOOM-effects`.** A record that moves into a state that produces,
 /// and cannot be written as JSON, is an error naming the record: it is not
 /// produced as a `null` record, and nothing of the step is returned.
 #[test]

@@ -282,7 +282,7 @@ fn posted_item() -> Result<Arrival, serde_json::Error> {
 /// entered a second time, so what it produces is a new record: the runner,
 /// which holds the first lease, takes the second as a record of its own and
 /// goes to work on it too. The first lease handed over a second time is the
-/// same record, and nothing happens. A way out's effect produces nothing.
+/// same record, and nothing happens.
 #[test]
 fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started() -> TestResult {
     const T: u64 = 1_700_000_000_000;

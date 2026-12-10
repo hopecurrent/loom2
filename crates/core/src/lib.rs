@@ -5,7 +5,7 @@ mod guard;
 mod types;
 mod walk;
 
-pub use expr::{Expr, Op, failure_type};
+pub use expr::{Expr, Op};
 pub use guard::{all, any, not};
 pub use types::{
     Envelope, Exited, Guard, Input, LoomManifest, Stateful, Times, Transition, WayOut,

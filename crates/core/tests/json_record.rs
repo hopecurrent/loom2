@@ -42,7 +42,6 @@ fn looms_ladder_json_record_takes_its_way_out() {
             event: "choose".to_string(),
             guard: Some(enough.into_guard()),
             to: "chosen".to_string(),
-            effects: Vec::new(),
             exited: None,
         },
         Transition {
@@ -50,7 +49,6 @@ fn looms_ladder_json_record_takes_its_way_out() {
             event: "drop".to_string(),
             guard: None,
             to: "dropped".to_string(),
-            effects: Vec::new(),
             exited: None,
         },
     ];

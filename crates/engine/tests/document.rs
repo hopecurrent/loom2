@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use loom_core::{Exited, Expr, Op, Stateful, Times, WayOut, way_out};
 use loom_engine::construct::{ConstructionError, Loom, LoomParts};
-use loom_engine::define::{Carries, Definition, days, minutes, read_duration, write_duration};
+use loom_engine::define::{
+    Carries, Definition, arrived, days, minutes, read_duration, write_duration,
+};
 use loom_engine::{Command, Line, Verb};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -47,7 +49,7 @@ fn code() -> Definition {
         .state("running")
             .after(Duration::from_millis(1_500)).go("lost").named("timeout")
         .state("returned")
-            .when(Expr::field("green")).go("candidate").run("tell", []).run("log", [])
+            .when(Expr::field("green")).go("candidate")
             .unless(Expr::compare(Op::Lt, Expr::SinceEntered, Expr::literal(5))).go("lost")
         .state("candidate")
         .consumes("work-item")
@@ -68,18 +70,11 @@ fn parts(definition: Definition) -> Result<LoomParts<Ticket>, Vec<ConstructionEr
 }
 
 /// What a table says of each row, guards aside.
-fn rows(parts: &LoomParts<Ticket>) -> Vec<(&str, &str, &str, &[String])> {
+fn rows(parts: &LoomParts<Ticket>) -> Vec<(&str, &str, &str)> {
     parts
         .table
         .iter()
-        .map(|row| {
-            (
-                row.from.as_str(),
-                row.event.as_str(),
-                row.to.as_str(),
-                row.effects.as_slice(),
-            )
-        })
+        .map(|row| (row.from.as_str(), row.event.as_str(), row.to.as_str()))
         .collect()
 }
 
@@ -151,14 +146,7 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
                 },
                 "returned": {
                     "move": [
-                        {
-                            "when": { "field": "green" },
-                            "go": "candidate",
-                            "run": [
-                                { "effect": "tell", "results": [] },
-                                { "effect": "log", "results": [] }
-                            ]
-                        },
+                        { "when": { "field": "green" }, "go": "candidate" },
                         {
                             "unless": { "lt": [{ "since_entered": true }, 5] },
                             "go": "lost"
@@ -360,7 +348,7 @@ fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestR
             "start": "sorting",
             "state": {
                 "sorting": {
-                    "move": [{ "go": "shelved", "run": [{ "effect": "weigh", "results": [] }] }]
+                    "move": [{ "go": "shelved" }]
                 }
             },
             "consumes": ["parcel"]
@@ -423,14 +411,6 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
             "state \"a\": a way out has no `go`",
         ),
         (way(r#"{ "go": "b", "effects": ["tell"] }"#), "effects"),
-        (
-            way(r#"{ "go": "b", "run": [{ "effect": "tell" }] }"#),
-            "missing field `results`",
-        ),
-        (
-            way(r#"{ "go": "b", "run": [{ "effect": "tell", "results": [], "to": "x" }] }"#),
-            "unknown field `to`",
-        ),
         (r#"{ "state": [] }"#.to_string(), "each state"),
         (
             r#"{ "state": { "a": { "moves": [] } } }"#.to_string(),
@@ -628,7 +608,9 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
 /// place: `"states"` is written `"state"`; a state written as a list is one
 /// object, its ways out under `move`; `"otherwise": true` beside `go` is
 /// `otherwise` holding the state; `go` beside `otherwise` is not written;
-/// and `"loom"` is not written, for the host names the loom.
+/// `"loom"` is not written, for the host names the loom; and `run` on a way
+/// out is not written, for a way out runs nothing and a state has a command
+/// (decision 0018).
 #[test]
 fn looms_construct_definition_old_form_is_refused_in_words() {
     let cases = [
@@ -651,6 +633,10 @@ fn looms_construct_definition_old_form_is_refused_in_words() {
         (
             r#"{ "state": { "a": { "move": [{ "otherwise": "c", "go": "c" }] } } }"#,
             "state \"a\": `go` \"c\" beside `otherwise` \"c\"; `otherwise` holds the state it goes to: write { \"otherwise\": \"c\" }",
+        ),
+        (
+            r#"{ "state": { "a": { "move": [{ "go": "b", "run": [{ "effect": "tell", "results": [] }] }] } } }"#,
+            "state \"a\": `run` on a way out is not read: a way out runs nothing, and a state has a command, as in { \"run\": \"./check\", \"move\": [...] }",
         ),
     ];
 
@@ -1044,4 +1030,44 @@ fn looms_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult 
   "produces": []
 }"#;
     mirrors(&built.into(), json)
+}
+
+/// **`LOOM-construct`.** A condition that waits for an arrival nothing can
+/// cause is refused: a record type the definition does not consume, under
+/// a `not` or in an `unless` too. A consumed type may be waited for. Built
+/// or read from JSON, the faults are the same.
+#[test]
+fn looms_construct_an_arrival_nothing_causes_is_refused() -> TestResult {
+    #[rustfmt::skip]
+    let hoping = Definition::new()
+        .start("waiting")
+        .state("waiting")
+            .when(arrived("letter")).go("read")
+            .when(arrived("parcel")).go("opened")
+            .unless(arrived("postcard")).go("waiting")
+        .state("read")
+            .when(Expr::negate(arrived("card"))).go("waiting")
+        .consumes("parcel");
+
+    let read = Definition::from_json(&hoping.to_json())?;
+    let errors = parts(hoping).err().unwrap_or_default();
+    assert_eq!(parts(read).err().unwrap_or_default(), errors);
+    let nothing = |state: &str, record_type: &str| ConstructionError::NothingCausesArrival {
+        state: state.to_string(),
+        record_type: record_type.to_string(),
+    };
+    assert_eq!(
+        errors,
+        [
+            nothing("waiting", "letter"),
+            nothing("waiting", "postcard"),
+            nothing("read", "card"),
+        ]
+    );
+    assert_eq!(
+        errors[0].to_string(),
+        "state \"waiting\": a way out waits for \"letter\" to arrive, and nothing can cause \
+         one; say the definition consumes it"
+    );
+    Ok(())
 }

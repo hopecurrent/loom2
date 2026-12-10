@@ -15,7 +15,6 @@ use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_engine::Line;
-use loom_engine::Served;
 use loom_engine::construct::Binding;
 use loom_engine::host::{DEFAULT_LIMIT, DEFAULT_POLL};
 use loom_engine::serve::Poll;
@@ -603,35 +602,12 @@ async fn looms_host_step_that_produced_notifies_each_downstream_once() -> TestRe
     let (mut alone, _) = host("dev")?;
     alone.fetch(&post(&work_item("w1"))?, 2_000);
     assert_eq!(alone.notifications(), None);
-
-    // A way out's effect produces nothing: the runner's `work` is no news.
-    let mut runner = Host::start(
-        &Config::read(
-            woven("runner"),
-            ENDPOINT,
-            &sources("runner", &[]),
-            "",
-            downstreams,
-        )?,
-        Sqlite::new()?,
-    )?;
-    let (taken, _) = runner.fetch(
-        &post(&carrying(
-            envelope("w1::lease", "lease", 1_000, &[]),
-            json!({ "id": "w1::lease", "red_tests": ["a"] }),
-        ))?,
-        2_000,
-    );
-    assert_eq!(taken.status, 201);
-    assert!(runner.store().produced_of("work", 0)?.is_empty());
-    assert_eq!(runner.notifications(), None);
     Ok(())
 }
 
-/// **`LOOM-envelope-poll`** / **`LOOM-effects`** / **`LOOM-entry`.** The
+/// **`LOOM-envelope-poll`** / **`LOOM-entry`.** The
 /// alarm polls each upstream for the types bound for it and steps with what
-/// arrived, each placed in the entry state bound for that upstream. A way
-/// out's effect produces nothing, so nothing of it is kept or served.
+/// arrived, each placed in the entry state bound for that upstream.
 #[tokio::test]
 async fn looms_host_alarm_polls_upstreams_and_steps_with_what_arrived() -> TestResult {
     let sql = Sqlite::new()?;
@@ -660,8 +636,6 @@ async fn looms_host_alarm_polls_upstreams_and_steps_with_what_arrived() -> TestR
     );
     assert_eq!(states(&mut host, "lease")?, ["working", "working"]);
     assert_eq!(next, Alarm::At(11_000));
-    assert!(host.store().produced_of("work", 0)?.is_empty());
-    assert!(served(&mut host, "work")?.is_empty());
 
     // The manifest is not asked for twice, and the poll carries on from
     // the highest `producedAt` handed over.

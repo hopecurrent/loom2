@@ -14,7 +14,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{Carries, Condition, Definition, WayOut};
-use crate::construct::{Command, Line, Produced, Run, Verb};
+use crate::construct::{Command, Line, Produced, Verb};
 
 /// The units a length of time is written in, longest first, each with its
 /// length in milliseconds.
@@ -266,8 +266,10 @@ struct Way {
     go: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     named: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    run: Vec<Run>,
+    /// The key a way out's runs were written under before decision 0018:
+    /// known, so that it is refused in words.
+    #[serde(default, skip_serializing)]
+    run: Option<IgnoredAny>,
 }
 
 impl Way {
@@ -283,7 +285,7 @@ impl Way {
             otherwise: None,
             go: Some(way.to.clone()),
             named: way.event.clone(),
-            run: way.runs.clone(),
+            run: None,
         };
         match &way.condition {
             Condition::Always if first => {}
@@ -309,6 +311,11 @@ impl Way {
 
     /// The way out this writes, leaving `state`.
     fn way_out(self, state: &str) -> Result<WayOut, String> {
+        if self.run.is_some() {
+            return Err(format!(
+                "state {state:?}: `run` on a way out is not read: a way out runs nothing, and a state has a command, as in {{ \"run\": \"./check\", \"move\": [...] }}"
+            ));
+        }
         let held: Vec<(&str, GoesTo)> = [
             ("otherwise", self.otherwise),
             ("passed", self.passed),
@@ -356,7 +363,6 @@ impl Way {
             condition,
             to,
             event: self.named,
-            runs: self.run,
         })
     }
 }
