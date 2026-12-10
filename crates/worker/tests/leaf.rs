@@ -14,7 +14,6 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_engine::construct::Binding;
-use loom_engine::serve::Poll;
 use loom_engine::{Line, Started, Verb};
 use loom_server::host::{self, HostDocument};
 use loom_worker::host::{Config, Host};
@@ -72,9 +71,7 @@ const EVERY_KEY: &str = r#"{
     "port": 3002,
     "listen": "0.0.0.0",
     "posted": { "work-item": "queued" },
-    "upstreams": { "http://127.0.0.1:3000": { "work-item": "queued" } },
     "data": "dev.journal",
-    "poll": "1h",
     "leaves": {
         "work": { "command": "scripts/work", "limit": "10m" }
     }
@@ -82,7 +79,7 @@ const EVERY_KEY: &str = r#"{
 
 /// **`LOOM-host`.** One host document is read by both hosts. A document
 /// with every key starts a Worker host unchanged: the same loom, the same
-/// sources bound to the same entry states, the same poll, and the same leaf, a command with its limit. `port`,
+/// sources bound to the same entry states, and the same leaf, a command with its limit. `port`,
 /// `listen` and `data` are read and say nothing to a Worker. So does the
 /// dev example's, as it is checked in for the native host: the same
 /// sources, and the same command for each of `work` and `check`, with its
@@ -105,8 +102,6 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
 
     assert!(native.loom.ends_with("dev.json"));
     assert_eq!(config.bindings, native.bindings);
-    assert_eq!(config.poll, native.poll);
-    assert_eq!(config.poll, Poll::Every(Duration::from_secs(3_600)));
     assert_eq!(
         config.leaves.effects().collect::<Vec<_>>(),
         native.leaves.effects().collect::<Vec<_>>()
@@ -131,13 +126,7 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
         native.data.as_deref(),
         Some(std::path::Path::new("dev.journal"))
     );
-    assert_eq!(
-        native.bindings,
-        [
-            Binding::posted("work-item", "queued"),
-            Binding::upstream("http://127.0.0.1:3000", "work-item", "queued"),
-        ]
-    );
+    assert_eq!(native.bindings, [Binding::posted("work-item", "queued")]);
     Ok(())
 }
 
@@ -177,7 +166,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
         .unwrap_or_default();
     assert!(error.starts_with("definition: "), "{error}");
     let error = Config::document(
-        r#"{ "loom": "dev", "poll": "soon" }"#,
+        r#"{ "loom": "dev", "leaves": { "work": { "limit": "soon" } } }"#,
         DEV_DEFINITION,
         ENDPOINT,
     );
@@ -334,7 +323,7 @@ const CHECKS: &str = r#"{
 /// that as how command N ended, and the record goes by `failed`.
 #[tokio::test]
 async fn looms_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> TestResult {
-    let document = json!({ "posted": { "change": "checking" }, "poll": "off" });
+    let document = json!({ "posted": { "change": "checking" } });
     let config = Config::document(&document.to_string(), CHECKS, ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let change = carrying(envelope("c1", "change", 1_000, &[]), json!({ "id": "c1" }));

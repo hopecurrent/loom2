@@ -6,22 +6,17 @@
 //! transition and evaluates no guard: every one of those is the engine's
 //! `step`.
 //!
-//! The host calls `step` on four occasions and no other:
+//! The host calls `step` on three occasions and no other:
 //!
 //! - **A record arrives.** `POST /records` calls `step` with the envelope,
 //!   at the time now, and replies with the step's outcome: accepted, the
 //!   gate's error, or a record the loom cannot read. The record is placed
 //!   in its entry state (`LOOM-entry`) and takes its first open way out in
 //!   that same step, so it does not wait to move.
-//! - **An upstream poll returns records.** Each upstream is polled over
-//!   HTTP through [`HttpUpstream`] every [`HostConfig::poll`], and `step` is
-//!   called with what came back. A poll that returns nothing calls nothing.
-//!   An upstream that cannot be reached costs nothing but that poll, and is
-//!   asked again on the next one.
 //! - **The wake time passes.** Every `step` returns the next time a record
 //!   needs looking at, or none. The host sleeps until the time the last
 //!   step returned and calls `step` with nothing. With no wake time it does
-//!   not call at all: a loom with nothing to do and no upstream is idle.
+//!   not call at all: a loom with nothing to do is idle.
 //! - **A state's command ends.** The host calls `step` with how it ended,
 //!   by its number: see below.
 //!
@@ -46,24 +41,19 @@
 //! not run again when the host starts: the state's `after` is the record's
 //! way out.
 //!
-//! **`LOOM-entry`.** The host knows where each record arrived from: it was
-//! posted, or polled from the upstream at an address. It may be told a
-//! state for each of those and each record type ([`Binding`]), and tells
-//! the engine the source of every arrival. **`LOOM-start`.** A posted or
-//! polled record of a type it was told nothing for is placed at the start,
-//! host document or none (decision 0020, point 8). An upstream
-//! is polled for the types bound for it and no other. Nothing checks that
-//! a sender is who it says it is: authenticating senders is not done
-//! here.
+//! **`LOOM-entry`.** Every record the host is handed was posted. It may
+//! be told a state for each record type ([`Binding`]), and tells the engine
+//! the source of every arrival. **`LOOM-start`.** A posted record of a type
+//! it was told nothing for is placed at the start, host document or none
+//! (decision 0020, point 8). No upstream is polled (decision 0019). Nothing
+//! checks that a sender is who it says it is: authenticating senders is
+//! not done here.
 //!
 //! What the loom produced is served at `GET /records/{type}?since=` under
-//! the type produced, and that is what a downstream polls. A record a loom
+//! the type produced. A record a loom
 //! holds is served at `GET /held/{type}` under the type it arrived as, as
 //! it stands now, with the state the last step left it in and, as
 //! `entered_at`, when it entered that state.
-//!
-//! Two looms may be each other's upstream (`LOOM-weave-cycle`): each polls
-//! the other for what it consumes.
 
 use std::collections::HashSet;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -76,34 +66,25 @@ use loom_engine::serve;
 use loom_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError, Store};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
     sync::watch,
     task::JoinHandle,
-    time::{Duration, Instant, MissedTickBehavior, interval_at},
+    time::Duration,
 };
 
 use crate::{
     command::{self, Leaves},
     http::{self, Records, SubmitError, unix_ms},
-    upstream::HttpUpstream,
 };
 use loom_engine::{
-    construct::{Binding, ConstructionError, Loom, LoomParts, Source, bound_upstreams},
+    construct::{Binding, ConstructionError, Loom, LoomParts},
     failure::StoreError,
 };
 
-pub use loom_engine::host::DEFAULT_POLL;
-
 /// What a host is told when it starts.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HostConfig {
-    /// How long the host waits between two polls of each upstream, or
-    /// that it polls none on a timer. The first is one such wait after the
-    /// loom starts. It paces nothing else: a record that arrives, or one
-    /// whose wake time passes, is stepped then.
-    pub poll: Poll,
     /// The leaf for each name a state's command line may be, as the host
     /// document gives it: the command it names, and its limit
     /// ([`Leaves::for_line`]).
@@ -113,19 +94,7 @@ pub struct HostConfig {
     pub folder: Option<PathBuf>,
 }
 
-impl Default for HostConfig {
-    /// A poll every [`DEFAULT_POLL`], no leaf, and `leaves/` looked for in
-    /// the working directory.
-    fn default() -> Self {
-        Self {
-            poll: Poll::Every(DEFAULT_POLL),
-            leaves: Leaves::none(),
-            folder: None,
-        }
-    }
-}
-
-pub use loom_engine::serve::{ENTERED_AT, Poll, Served};
+pub use loom_engine::serve::{ENTERED_AT, Served};
 
 /// A loom serving its manifest and records, with a host calling its `step`.
 ///
@@ -136,8 +105,6 @@ pub struct RunningLoom {
     manifest: LoomManifest,
     /// How many times the host has called `step`.
     steps: Arc<dyn Fn() -> u64 + Send + Sync>,
-    /// How many times the host has polled an upstream.
-    polls: Arc<dyn Fn() -> u64 + Send + Sync>,
     /// The leaf for each name a state's command line may be.
     leaves: Leaves,
     /// Tells every task of this loom to stop, when sent on or dropped.
@@ -175,13 +142,6 @@ impl RunningLoom {
     /// this stands still while the loom is idle.
     pub fn steps(&self) -> u64 {
         (self.steps)()
-    }
-
-    /// How many times the host has polled an upstream since the loom
-    /// started: one for each upstream each time it is asked, whether or
-    /// not it replied.
-    pub fn polls(&self) -> u64 {
-        (self.polls)()
     }
 
     /// Stop the loom and wait until it has stopped: no further step runs, and
@@ -234,8 +194,6 @@ struct Hosted<R, S> {
     folder: PathBuf,
     /// Told to stop when the loom is: a command still running is killed.
     stopped: watch::Receiver<()>,
-    /// How many times an upstream has been polled.
-    polls: AtomicU64,
 }
 
 impl<R, S> Hosted<R, S>
@@ -458,114 +416,18 @@ where
     })
 }
 
-/// An upstream, and how far it has been polled: the highest `producedAt` it
-/// has handed over. A host that starts again polls from the epoch, and what
-/// arrives a second time changes nothing (`LOOM-arrival`).
-struct Polled {
-    upstream: HttpUpstream,
-    cursor: u64,
-}
-
-/// Poll each of `upstreams` from its cursor, and, when anything came back,
-/// call `step` with it.
-///
-/// An upstream that could not be asked gives nothing and keeps its cursor,
-/// so the next poll asks again from the same point. So does every upstream
-/// when the step could not keep what arrived.
-async fn poll_and_step<R, S>(hosted: &Arc<Hosted<R, S>>, upstreams: &mut [Polled])
-where
-    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Store<R> + Send + 'static,
-{
-    let mut arrivals = Vec::new();
-    let mut cursors = Vec::with_capacity(upstreams.len());
-    for (at, polled) in upstreams.iter().enumerate() {
-        hosted.polls.fetch_add(1, Ordering::Relaxed);
-        let mut cursor = polled.cursor;
-        if let Ok(envelopes) = polled.upstream.poll::<Value>(polled.cursor).await {
-            for envelope in envelopes {
-                cursor = cursor.max(envelope.produced_at);
-                arrivals.push(Arrival::polled(envelope, polled.upstream.endpoint()));
-            }
-        }
-        cursors.push((at, cursor));
-    }
-
-    if !arrivals.is_empty() && hosted.step(&arrivals, &[]).is_ok() {
-        for (at, cursor) in cursors {
-            if let Some(polled) = upstreams.get_mut(at) {
-                polled.cursor = cursor;
-            }
-        }
-    }
-}
-
-/// Poll `upstreams` as `poll` says, until `stopped` is told to stop.
-///
-/// The first poll is one period after the loom starts. One that takes
-/// longer than a period delays the next; they do not pile up. With
-/// [`Poll::Off`] there is no poll.
-fn spawn_poller<R, S>(
-    hosted: Arc<Hosted<R, S>>,
-    mut upstreams: Vec<Polled>,
-    poll: Poll,
-    mut stopped: watch::Receiver<()>,
-) -> JoinHandle<()>
-where
-    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Store<R> + Send + 'static,
-{
-    let mut ticker = match poll {
-        Poll::Every(period) => {
-            // An interval of no length is refused by tokio; a millisecond is
-            // as often as an upstream is asked.
-            let period = period.max(Duration::from_millis(1));
-            let mut ticker = interval_at(Instant::now() + period, period);
-            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
-            Some(ticker)
-        }
-        Poll::Off => None,
-    };
-
-    tokio::spawn(async move {
-        loop {
-            let ticked = async {
-                match &mut ticker {
-                    Some(ticker) => {
-                        ticker.tick().await;
-                    }
-                    None => std::future::pending().await,
-                }
-            };
-            tokio::select! {
-                () = ticked => {}
-                _ = stopped.changed() => break,
-            }
-            tokio::select! {
-                () = poll_and_step(&hosted, &mut upstreams) => {}
-                _ = stopped.changed() => break,
-            }
-        }
-    })
-}
-
 /// Start the loom `parts` make on `listener`, which is already bound: keep
 /// its records in `store`, serve its routes over them, place what arrives as
-/// `bindings` say, poll each upstream they name for the types bound for it,
-/// and call `step` as the module says.
+/// `bindings` say, and call `step` as the module says.
 ///
 /// This is the one way a loom is started, whatever its definition. The
 /// parts are a definition's, with whatever payloads and gate words its
 /// author gave them. Where the loom runs is filled in here: the manifest's
-/// `id` is the loom's name and the address, its `endpoint` the address, the
-/// loom's upstreams are the ones `bindings` name, and its bindings are
-/// `bindings`.
+/// `id` is the loom's name and the address, its `endpoint` the address,
+/// and its bindings are `bindings`.
 ///
 /// A store that already holds records is carried on with: what is due is
 /// stepped at once.
-///
-/// Two looms that are each other's upstream need each other's address before
-/// either runs; binding both listeners first gives both.
 ///
 /// # Errors
 ///
@@ -587,24 +449,12 @@ where
     let base_url = base_url(&listener)?;
     parts.manifest.id = format!("{}::{base_url}", parts.manifest.name);
     parts.manifest.endpoint = base_url;
-    parts.upstreams = bound_upstreams(bindings);
     parts.bindings = bindings.to_vec();
     let folder = config.folder.clone().unwrap_or_default();
     let leaves = config.leaves;
     let loom = Loom::new(parts).map_err(|errors| refused(&errors))?;
 
     let manifest = loom.manifest().clone();
-    let upstreams: Vec<Polled> = loom
-        .upstreams()
-        .iter()
-        .map(|endpoint| {
-            let source = Source::Upstream(endpoint.clone());
-            Polled {
-                upstream: HttpUpstream::new(endpoint.as_str(), loom.bound_types(&source)),
-                cursor: 0,
-            }
-        })
-        .collect();
     let due = store
         .next_wake()
         .map_err(|error| std::io::Error::other(error.to_string()))?;
@@ -617,31 +467,19 @@ where
         commands: Mutex::new(HashSet::new()),
         folder,
         stopped: stop.subscribe(),
-        polls: AtomicU64::new(0),
     });
 
     let app = http::router(manifest.clone(), Arc::clone(&hosted));
-    let mut tasks = vec![
+    let tasks = vec![
         spawn_server(listener, app, stop.subscribe()),
         spawn_waker(Arc::clone(&hosted), stop.subscribe()),
     ];
-    // A loom with no upstream polls nothing.
-    if !upstreams.is_empty() {
-        tasks.push(spawn_poller(
-            Arc::clone(&hosted),
-            upstreams,
-            config.poll,
-            stop.subscribe(),
-        ));
-    }
 
-    let counted = Arc::clone(&hosted);
     Ok(RunningLoom {
         base_url: manifest.endpoint.clone(),
         bound,
         manifest,
         steps: Arc::new(move || hosted.steps.load(Ordering::Relaxed)),
-        polls: Arc::new(move || counted.polls.load(Ordering::Relaxed)),
         leaves,
         stop,
         tasks,

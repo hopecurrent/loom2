@@ -24,20 +24,15 @@
 //! | `port` | the port to serve on; 0 lets the system pick one | [`DEFAULT_PORT`] |
 //! | `listen` | the address of the interface to listen on; `0.0.0.0` is every interface | [`DEFAULT_LISTEN`], loopback |
 //! | `posted` | for each record type that may be posted, the state it is placed in | every posted record is placed at the start |
-//! | `upstreams` | for the address of each loom to poll, each record type to ask it for and the state that type is placed in | none is polled |
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
-//! | `poll` | how long between two polls of each upstream, or `"off"`: none is polled on a timer | [`DEFAULT_POLL`] |
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
 //!
-//! **`LOOM-entry`.** A definition names its start and no upstream. This
-//! document may bind each source and record type to any state the loom
-//! has: what is posted, what each upstream hands over, and what each leaf
-//! gives as its result. **`LOOM-start`.** A posted or polled record of a
-//! type the document binds to nothing is placed at the start when it
-//! arrives, and a binding to a state the loom does not have stops the host
-//! starting. An upstream is asked for the types bound for it and no other.
-//! So one definition runs under two documents that differ only in their
-//! addresses.
+//! **`LOOM-entry`.** A definition names its start. This document may bind
+//! each record type that is posted to any state the loom has.
+//! **`LOOM-start`.** A posted record of a type the document binds to
+//! nothing is placed at the start when it arrives, and a binding to a state
+//! the loom does not have stops the host starting. No upstream is polled
+//! (decision 0019).
 //!
 //! A leaf is what the host binds to a name a state's command line may be:
 //! `command` is the command line, run as [`crate::command`] says, and
@@ -67,8 +62,8 @@
 //!
 //! The command line builds this same document from its flags, and a flag
 //! given beside a document stands over what the document says
-//! ([`HostDocument::over`]). No flag binds a source: `posted` and
-//! `upstreams` are said in a document only. So is a `poll` that is off.
+//! ([`HostDocument::over`]). No flag binds a source: `posted` is said in a
+//! document only.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -81,7 +76,7 @@ use tokio::net::{TcpListener, ToSocketAddrs};
 
 use crate::command::Leaves;
 use crate::journal::Journal;
-use crate::weave::{self, DEFAULT_POLL, HostConfig, Poll, RunningLoom};
+use crate::weave::{self, HostConfig, RunningLoom};
 pub use loom_engine::host::{Bound, HostDocument, WrittenLeaf};
 
 /// The port a host serves on when it is told none.
@@ -124,15 +119,10 @@ pub fn settle(document: HostDocument) -> Result<Host, String> {
         .into_iter()
         .map(|(effect, written)| (effect, written.leaf()));
     let posted = document.posted.unwrap_or_default();
-    let mut bindings: Vec<Binding> = posted
+    let bindings: Vec<Binding> = posted
         .into_iter()
         .map(|(record_type, state)| Binding::posted(record_type, state))
         .collect();
-    for (address, bound) in document.upstreams.unwrap_or_default() {
-        for (record_type, state) in bound {
-            bindings.push(Binding::upstream(&address, record_type, state));
-        }
-    }
     Ok(Host {
         loom,
         name: None,
@@ -142,7 +132,6 @@ pub fn settle(document: HostDocument) -> Result<Host, String> {
             .unwrap_or_else(|| DEFAULT_LISTEN.to_string()),
         bindings,
         data: document.data,
-        poll: document.poll.unwrap_or(Poll::Every(DEFAULT_POLL)),
         leaves: leaves.collect(),
         folder: document.folder,
     })
@@ -162,13 +151,10 @@ pub struct Host {
     /// told another.
     pub listen: String,
     /// **`LOOM-entry`.** The state each record type that may be posted is
-    /// placed in, then each type each upstream is asked for.
+    /// placed in.
     pub bindings: Vec<Binding>,
     /// The file the loom's records are kept in; none keeps them in memory.
     pub data: Option<PathBuf>,
-    /// How long between two polls of each upstream, or that there is no
-    /// regular poll.
-    pub poll: Poll,
     /// The leaf for each effect the host document gives one for.
     pub leaves: Leaves,
     /// The directory of the host document the host was told this from;
@@ -186,11 +172,10 @@ impl Host {
     /// An [`io::Error`] when the address cannot be bound, when the
     /// definition is not a document that can be read, and
     /// as [`crate::weave::start`]: the definition is not a loom, an effect
-    /// has no leaf, an upstream is not an address, the data file cannot be
+    /// has no leaf, the data file cannot be
     /// opened, a source is bound to a state the loom does not have.
     pub async fn start(self) -> io::Result<RunningLoom> {
         let config = HostConfig {
-            poll: self.poll,
             leaves: self.leaves,
             folder: self.folder,
         };
@@ -236,7 +221,7 @@ fn read_definition(path: &Path) -> io::Result<Definition> {
 
 /// Start the loom whose definition is the JSON document at `path` on
 /// `listener`, which is already bound, placing what arrives as `bindings`
-/// say and polling every upstream they name. The loom is named after its
+/// say. The loom is named after its
 /// definition's file ([`name_of`]).
 ///
 /// The loom's records are JSON: each is the JSON that arrived, a

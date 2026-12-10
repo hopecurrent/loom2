@@ -1,13 +1,13 @@
-//! The four kinds of failure a loom can meet, and the error types that reach
+//! The three kinds of failure a loom can meet, and the error types that reach
 //! one.
 //!
 //! A loom does not report a failure of one kind as another. A record it
 //! cannot read ([`Unreadable`](crate::Unreadable)) and a gate's error are
-//! input; an unreachable upstream is upstream; a store that fails is local; a
+//! input; a store that fails is local; a
 //! loom that cannot be built is construction. A failure reaches exactly one
 //! kind.
 //!
-//! `FailureKind` is `#[non_exhaustive]` on purpose: a fifth kind is a minor
+//! `FailureKind` is `#[non_exhaustive]` on purpose: a fourth kind is a minor
 //! version bump for code outside this workspace, while every `match` in it
 //! stays exhaustive and fails to compile until it is taught the new kind.
 
@@ -15,7 +15,7 @@ use std::fmt;
 
 use crate::record::Unwritable;
 
-/// What went wrong, in one of four kinds.
+/// What went wrong, in one of three kinds.
 ///
 /// The kind carries no data. The message travels beside it, for the caller
 /// and the log.
@@ -25,9 +25,6 @@ pub enum FailureKind {
     /// A record reached this loom and failed its own gate. It goes back to the
     /// caller; nothing is stored.
     Input,
-    /// An upstream could not be polled. The cursor has not moved, so the next
-    /// pass tries again.
-    Upstream,
     /// The store or an effect failed. The pass aborts and the transition is not
     /// committed.
     Local,

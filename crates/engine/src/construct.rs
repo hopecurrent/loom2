@@ -27,8 +27,6 @@ pub struct LoomParts<R, P = ()> {
     pub manifest: LoomManifest,
     /// The transitions the loom allows, in order; first match wins.
     pub table: Vec<Transition<R, P>>,
-    /// The address of each upstream the loom polls.
-    pub upstreams: Vec<String>,
     /// **`LOOM-start`.** The start: the state a record that comes in is
     /// placed in when nothing places it elsewhere (decision 0018, point 2).
     pub start: String,
@@ -38,8 +36,8 @@ pub struct LoomParts<R, P = ()> {
     /// **`LOOM-entry`.** Where the host places what arrives: one state for
     /// each source and record type it binds. A definition gives none: where
     /// a loom's records come from is not part of what it is, and the host
-    /// fills these in. A posted or polled record bound to no state is
-    /// placed at the start.
+    /// fills these in. A posted record bound to no state is placed at the
+    /// start.
     pub bindings: Vec<Binding>,
     /// The record types the loom produces, each with the state a record
     /// enters to produce it.
@@ -75,24 +73,12 @@ impl<R, P> LoomParts<R, P> {
 pub enum Source {
     /// It was posted to the loom: handed in by whoever sent it.
     Posted,
-    /// It was polled from the upstream at this address, with no trailing
-    /// slash.
-    Upstream(String),
-}
-
-impl Source {
-    /// The upstream at `address`, without its trailing slash.
-    #[must_use]
-    pub fn upstream(address: &str) -> Self {
-        Self::Upstream(address.trim_end_matches('/').to_string())
-    }
 }
 
 impl fmt::Display for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Posted => write!(f, "posted"),
-            Self::Upstream(address) => write!(f, "upstream {address:?}"),
         }
     }
 }
@@ -100,8 +86,8 @@ impl fmt::Display for Source {
 /// **`LOOM-entry`.** One thing a host says about where records are placed:
 /// a record of `record_type` arriving from `source` is placed in `state`.
 ///
-/// A posted or polled record of a type no binding names is placed at the
-/// start (decision 0020, point 8).
+/// A posted record of a type no binding names is placed at the start
+/// (decision 0020, point 8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
     /// Where the record arrives from.
@@ -122,36 +108,6 @@ impl Binding {
             state: state.into(),
         }
     }
-
-    /// A record of `record_type` polled from the upstream at `address` is
-    /// placed in `state`.
-    #[must_use]
-    pub fn upstream(
-        address: &str,
-        record_type: impl Into<String>,
-        state: impl Into<String>,
-    ) -> Self {
-        Self {
-            source: Source::upstream(address),
-            record_type: record_type.into(),
-            state: state.into(),
-        }
-    }
-}
-
-/// The address of each upstream `bindings` name, once each, in the order
-/// first named.
-#[must_use]
-pub fn bound_upstreams(bindings: &[Binding]) -> Vec<String> {
-    let mut upstreams: Vec<String> = Vec::new();
-    for binding in bindings {
-        if let Source::Upstream(address) = &binding.source
-            && !upstreams.contains(address)
-        {
-            upstreams.push(address.clone());
-        }
-    }
-    upstreams
 }
 
 /// A record type the loom produces, and the state a record enters to produce
@@ -281,7 +237,6 @@ pub struct Timeout {
 pub struct Loom<R, P = ()> {
     manifest: LoomManifest,
     table: Vec<Transition<R, P>>,
-    upstreams: Vec<String>,
     start: String,
     states: Vec<String>,
     bindings: Vec<Binding>,
@@ -300,12 +255,8 @@ impl<R, P> Loom<R, P> {
     /// (`LOOM-verb`), then each way out after a command that can never be
     /// taken (`LOOM-exit`), in row order, then each way out of a state with
     /// a command that is neither after it nor its timeout, in row order,
-    /// then the manifest's name and endpoint,
-    /// then the upstreams in the order given, then the bindings in the
+    /// then the manifest's name and endpoint, then the bindings in the
     /// order given. Construction does no IO: no clock, no socket, no fetch.
-    /// An upstream's own manifest is not read here.
-    ///
-    /// The loom keeps each upstream without its trailing slash.
     ///
     /// **`LOOM-entry`.** A binding places what arrives in a state, and that
     /// state must be one the loom has, the start or one of its states: a
@@ -316,9 +267,6 @@ impl<R, P> Loom<R, P> {
     /// [`Definition::parts`](crate::define::Definition::parts). What is
     /// produced on entering a state is kept as given.
     ///
-    /// The loom keeps an upstream a binding names without its trailing
-    /// slash, as it keeps each upstream.
-    ///
     /// # Errors
     ///
     /// One [`ConstructionError`] for each fault found, in the order above.
@@ -326,7 +274,6 @@ impl<R, P> Loom<R, P> {
         let LoomParts {
             manifest,
             table,
-            upstreams,
             start,
             states,
             bindings,
@@ -340,8 +287,7 @@ impl<R, P> Loom<R, P> {
         check_commands(&commands, &table, &mut errors);
         check_beside_commands(&commands, &table, &timeouts, &mut errors);
         check_manifest(&manifest, &mut errors);
-        let upstreams = check_upstreams(&upstreams, &manifest, &mut errors);
-        let bindings = check_bindings(bindings, &start, &states, &mut errors);
+        check_bindings(&bindings, &start, &states, &mut errors);
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -349,7 +295,6 @@ impl<R, P> Loom<R, P> {
         Ok(Self {
             manifest,
             table,
-            upstreams,
             start,
             states,
             bindings,
@@ -372,12 +317,6 @@ impl<R, P> Loom<R, P> {
         &self.table
     }
 
-    /// The address of each upstream the loom polls.
-    #[must_use]
-    pub fn upstreams(&self) -> &[String] {
-        &self.upstreams
-    }
-
     /// **`LOOM-start`.** The start: where a record that comes in is placed
     /// when nothing places it elsewhere.
     #[must_use]
@@ -398,8 +337,7 @@ impl<R, P> Loom<R, P> {
         &self.bindings
     }
 
-    /// The record types bound for `source`, in the order bound: for an
-    /// upstream, the types it is polled for.
+    /// The record types bound for `source`, in the order bound.
     pub fn bound_types<'a>(&'a self, source: &'a Source) -> impl Iterator<Item = &'a str> {
         self.bindings
             .iter()
@@ -613,87 +551,22 @@ fn check_manifest(manifest: &LoomManifest, errors: &mut Vec<ConstructionError>) 
     }
 }
 
-/// Add the upstreams' faults to `errors`, in the order the upstreams are
-/// given, and return the endpoints that are sound, without a trailing slash.
-///
-/// A loom that consumes a type and has no upstream is sound: the first loom in
-/// a weave takes its records by `POST /records`.
-fn check_upstreams(
-    upstreams: &[String],
-    manifest: &LoomManifest,
-    errors: &mut Vec<ConstructionError>,
-) -> Vec<String> {
-    let mut endpoints: Vec<String> = Vec::with_capacity(upstreams.len());
-
-    for url in upstreams {
-        match upstream_endpoint(url) {
-            Ok(endpoint) if endpoints.contains(&endpoint) => {
-                errors.push(ConstructionError::DuplicateUpstream { url: endpoint });
-            }
-            Ok(endpoint) => endpoints.push(endpoint),
-            Err(error) => errors.push(error),
-        }
-    }
-
-    if let (Some(upstream), true) = (upstreams.first(), manifest.consumes.is_empty()) {
-        errors.push(ConstructionError::UpstreamWithoutConsumes {
-            upstream: upstream.clone(),
-        });
-    }
-
-    endpoints
-}
-
 /// Add to `errors` each binding to a state that is neither `start` nor one
-/// of `states`, in the order the bindings are given, and return the
-/// bindings with each upstream's address without a trailing slash.
+/// of `states`, in the order the bindings are given.
 fn check_bindings(
-    bindings: Vec<Binding>,
+    bindings: &[Binding],
     start: &str,
     states: &[String],
     errors: &mut Vec<ConstructionError>,
-) -> Vec<Binding> {
-    bindings
-        .into_iter()
-        .map(|mut binding| {
-            if let Source::Upstream(address) = &binding.source {
-                binding.source = Source::upstream(address);
-            }
-            if binding.state != start && !states.contains(&binding.state) {
-                errors.push(ConstructionError::NotAnEntryState {
-                    source: binding.source.clone(),
-                    record_type: binding.record_type.clone(),
-                    state: binding.state.clone(),
-                });
-            }
-            binding
-        })
-        .collect()
-}
-
-/// Register the endpoints this loom polls.
-///
-/// An upstream is an http(s) endpoint; its manifest is read from
-/// `<endpoint>/.well-known/loom.json`, so discovery needs no central list
-/// (`LOOM-weave-no-orchestrator`). Returns the endpoints in argument order,
-/// without a trailing slash.
-///
-/// # Errors
-///
-/// [`ConstructionError::InvalidUpstream`] for the first URL that is not
-/// http(s).
-pub fn register_upstreams(urls: &[String]) -> Result<Vec<String>, ConstructionError> {
-    urls.iter().map(|url| upstream_endpoint(url)).collect()
-}
-
-/// One upstream's endpoint, without a trailing slash.
-fn upstream_endpoint(url: &str) -> Result<String, ConstructionError> {
-    if is_http(url) {
-        Ok(url.trim_end_matches('/').to_string())
-    } else {
-        Err(ConstructionError::InvalidUpstream {
-            url: url.to_string(),
-        })
+) {
+    for binding in bindings {
+        if binding.state != start && !states.contains(&binding.state) {
+            errors.push(ConstructionError::NotAnEntryState {
+                source: binding.source.clone(),
+                record_type: binding.record_type.clone(),
+                state: binding.state.clone(),
+            });
+        }
     }
 }
 
@@ -735,22 +608,6 @@ pub enum ConstructionError {
     InvalidEndpoint {
         /// The endpoint, as the manifest gives it.
         endpoint: String,
-    },
-    /// An upstream is not an http(s) URL, so no manifest can be read from it.
-    InvalidUpstream {
-        /// The upstream, as it was given.
-        url: String,
-    },
-    /// The same upstream is registered twice.
-    DuplicateUpstream {
-        /// The repeated upstream, without a trailing slash.
-        url: String,
-    },
-    /// An upstream is registered, and the manifest consumes nothing, so there
-    /// is nothing to poll it for.
-    UpstreamWithoutConsumes {
-        /// The first upstream registered.
-        upstream: String,
     },
     /// **`LOOM-start`.** The definition names no start, so a record that
     /// comes in has nowhere to be placed.
@@ -850,14 +707,6 @@ impl fmt::Display for ConstructionError {
             Self::InvalidEndpoint { endpoint } => write!(
                 f,
                 "manifest endpoint {endpoint:?} is not an http or https URL, or ends in `/`"
-            ),
-            Self::InvalidUpstream { url } => {
-                write!(f, "upstream {url:?} is not an http or https URL")
-            }
-            Self::DuplicateUpstream { url } => write!(f, "upstream {url:?} is registered twice"),
-            Self::UpstreamWithoutConsumes { upstream } => write!(
-                f,
-                "upstream {upstream:?} is registered but the manifest consumes nothing"
             ),
             Self::NoStart => write!(f, "the definition names no start"),
             Self::DeadWayOut { state, to } => write!(

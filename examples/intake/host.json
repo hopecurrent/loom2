@@ -1,6 +1,5 @@
 {
   "loom": "intake.json",
   "port": 4250,
-  "poll": "off",
   "data": "intake.journal"
 }

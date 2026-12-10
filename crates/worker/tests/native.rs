@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use loom_engine::construct::Binding;
 use loom_server::host;
-use loom_server::weave::{HostConfig, Poll, RunningLoom};
+use loom_server::weave::{HostConfig, RunningLoom};
 use loom_worker::host::{Config, Host};
 use loom_worker::http::{Request, Response};
 use serde_json::Value;
@@ -38,10 +38,7 @@ const POSTED: &str = r#"{ "posted": { "work-item": "queued" } }"#;
 /// The native host serving the definition `name` on a free local port,
 /// told what [`POSTED`] says.
 async fn native(name: &str) -> std::io::Result<RunningLoom> {
-    let config = HostConfig {
-        poll: Poll::Every(Duration::from_millis(20)),
-        ..HostConfig::default()
-    };
+    let config = HostConfig::default();
     let posted = [Binding::posted("work-item", "queued")];
     let path = definition(name);
     host::start_at(
@@ -262,7 +259,7 @@ const ASKED: [Asked; 37] = [
 async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
     let native = native("dev").await?;
     let client = reqwest::Client::new();
-    let mut config = Config::read(woven("dev"), native.base_url(), POSTED, "")?;
+    let mut config = Config::read(woven("dev"), native.base_url(), POSTED)?;
     // Both hosts serve the loom `dev`: the native one names it after its
     // definition's file, and the Worker is told the name.
     config.name = "dev".to_string();
@@ -273,7 +270,7 @@ async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
         let (response, alarm) = ask_worker(&mut worker, asked);
         // The native host steps a record on by itself; here the alarm does.
         if alarm.is_some() {
-            worker.alarm(Vec::new(), now());
+            worker.alarm(now());
             // And the native host is given the moment to.
             tokio::time::sleep(Duration::from_millis(100)).await;
         }

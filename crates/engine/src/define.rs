@@ -464,7 +464,7 @@ impl Definition {
     /// The manifest is derived: its `name` and `id` are `name`, the name the
     /// loom is started with, its `consumes` and `produces` what the definition says. Its
     /// `gate` is the definition's words, or empty when it gives none. Its
-    /// `endpoint` is empty, and so are the parts' upstreams and bindings:
+    /// `endpoint` is empty, and so are the parts' bindings:
     /// where a loom runs, what it is wired to and where its records come
     /// from are not part of what it is, and the caller fills them in. Each `after` is also one of
     /// the parts' timeouts (**`LOOM-timeout`**), and each [`Carries`] the
@@ -554,7 +554,6 @@ impl Definition {
                 endpoint: String::new(),
             },
             table,
-            upstreams: Vec::new(),
             start: self.start,
             states,
             bindings: Vec::new(),

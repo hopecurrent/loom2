@@ -22,8 +22,7 @@ fn held(id: &str) -> Held<Value> {
 
 /// Nothing is kept in memory: a store opened again over the same database
 /// holds each record with its time of entry and its wake time, what was
-/// produced, which record naming each envelope names, and each upstream's
-/// cursor.
+/// produced, and which record naming each envelope names.
 #[test]
 fn looms_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
     let sql = Sqlite::new()?;
@@ -31,8 +30,6 @@ fn looms_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
     before.save(held("a"), Some(700))?;
     before.save(held("b"), None)?;
     let produced = before.append(vec![envelope("a::note", "note", 1_000, &["a"])])?;
-    before.set_cursor("http://dev.test", 40)?;
-    before.set_cursor("http://dev.test", 50)?;
     drop(before);
 
     let mut after: SqlStore<Sqlite, Value> = SqlStore::open(sql)?;
@@ -43,8 +40,6 @@ fn looms_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
     let result = envelope("a::result", "result", 2_000, &["a::note"]);
     assert!(after.holds("a")?);
     assert_eq!(after.named(&result)?, Some(held("a")));
-    assert_eq!(after.cursor("http://dev.test")?, 50);
-    assert_eq!(after.cursor("http://other.test")?, 0);
     // `producedAt` goes on up from what the database holds.
     let next = after.append(vec![envelope("b::note", "note", 10, &["b"])])?;
     assert_eq!(next[0].produced_at, 1_001);
@@ -130,12 +125,12 @@ fn looms_host_sqlite_store_does_not_guess_past_a_row_it_did_not_write() -> TestR
 #[test]
 fn looms_host_sqlite_store_schema_is_made_once() -> TestResult {
     let sql = Sqlite::new()?;
-    let store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
-    store.set_cursor("http://dev.test", 9)?;
+    let mut store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
+    store.save(held("a"), Some(9))?;
 
     let again: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
 
-    assert_eq!(again.cursor("http://dev.test")?, 9);
+    assert_eq!(again.next_wake()?, Some(9));
     let tables = sql.exec(
         "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%'",
         Vec::new(),

@@ -4,7 +4,7 @@
 //! it started ended, and the time now. It returns what was produced, the
 //! commands to start, an outcome for each arrival, and the time at which it
 //! next needs to be called. It does no input or output and reads no
-//! clock: polling upstreams, serving requests, keeping time and carrying out
+//! clock: serving requests, keeping time and carrying out
 //! what was produced belong to the host. It reads and writes records only
 //! through the [`Store`] it was built with.
 //!
