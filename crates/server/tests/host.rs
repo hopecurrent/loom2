@@ -32,12 +32,6 @@ const CONFIG: HostConfig = HostConfig {
     folder: None,
 };
 
-/// How long the dev loom's lease lasts, in milliseconds: the weave's
-/// thirty minutes.
-fn lease_ms() -> Result<u64, Failure> {
-    Ok(u64::try_from(woven::THIRTY_MINUTES.as_millis())?)
-}
-
 /// What these tests read of a work item the dev loom holds.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 struct WorkItem {
@@ -85,19 +79,6 @@ async fn post(
         .await
 }
 
-async fn poll(
-    client: &reqwest::Client,
-    base: &str,
-    record_type: &str,
-) -> Result<Vec<Envelope>, reqwest::Error> {
-    client
-        .get(format!("{base}{RECORDS_PATH}/{record_type}?since=0"))
-        .send()
-        .await?
-        .json()
-        .await
-}
-
 /// The records of `record_type` the loom at the address holds, as they stand:
 /// of what `GET /held` serves, those that arrived as that type.
 async fn holds(
@@ -135,8 +116,7 @@ const CLAIMED: [&str; 1] = ["leased"];
 
 /// **`LOOM-http-submit`** / **`LOOM-host`.** `POST /records` on the dev loom
 /// is one call to `step`: by the time it replies, the work item has been
-/// placed in `queued` and has taken the one way out open there. A poll
-/// returns the item claimed, its lease, and no candidate.
+/// placed in `queued` and has taken the one way out open there.
 #[tokio::test]
 async fn looms_http_submit_steps_the_work_item_before_it_replies() -> TestResult {
     let loom = dev(CONFIG).await?;
@@ -147,30 +127,17 @@ async fn looms_http_submit_steps_the_work_item_before_it_replies() -> TestResult
     assert_eq!(result.status().as_u16(), 201);
     let item = the_work_item(&client, loom.base_url()).await?;
     assert!(CLAIMED.contains(&item.state.as_str()), "{}", item.state);
-    let leases = poll(&client, loom.base_url(), "lease").await?;
-    assert_eq!(leases.len(), 1, "{leases:?}");
-    assert!(
-        leases[0].id.starts_with("wi-still::lease::"),
-        "{}",
-        leases[0].id
-    );
-    assert!(
-        poll(&client, loom.base_url(), "candidate")
-            .await?
-            .is_empty()
-    );
 
     Ok(())
 }
 
-/// **`LOOM-ladder`** / **`LOOM-effects`.** After the dev loom's steps have
-/// run, a posted work item has moved by the one row open from each state it
-/// was in, and by nothing else: `queued`, `leased`, never out of that order,
-/// with a lease produced that ends a lease length after the claim.
+/// **`LOOM-ladder`.** After the dev loom's steps have run, a posted work
+/// item has moved by the one row open from each state it was in, and by
+/// nothing else: `queued`, `leased`, never out of that order, and it
+/// entered `leased` when it was claimed.
 ///
-/// The item stops at `leased`, and that is expected: until a runner sends a
-/// `work-result` that names it, no step takes it further while its lease
-/// stands, and the loom produces no candidate.
+/// The item stops at `leased`, and that is expected: no step takes it
+/// further while its lease stands.
 #[tokio::test]
 async fn looms_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further() -> TestResult {
     const ORDER: [&str; 2] = ["queued", "leased"];
@@ -198,13 +165,10 @@ async fn looms_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further
     assert_eq!(ORDER[reached], "leased");
 
     let item = the_work_item(&client, loom.base_url()).await?;
-    let leases = poll(&client, loom.base_url(), "lease").await?;
-    assert_eq!(leases.len(), 1, "{leases:?}");
-    let expiry = leases[0].record.get("lease_expiry").and_then(Value::as_u64);
-    let expiry = expiry.ok_or("the lease has no expiry")?;
+    let (_, entered) = served_entry(&client, loom.base_url()).await?;
     assert!(
-        (before + lease_ms()?..=after + lease_ms()?).contains(&expiry),
-        "expiry {expiry} not a lease after a claim between {before} and {after}"
+        (before..=after).contains(&entered),
+        "entered {entered}, not between {before} and {after}"
     );
 
     // Several more steps leave it where it is.
@@ -212,11 +176,6 @@ async fn looms_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further
         tokio::time::sleep(PAUSE).await;
         assert_eq!(the_work_item(&client, loom.base_url()).await?, item);
     }
-    assert!(
-        poll(&client, loom.base_url(), "candidate")
-            .await?
-            .is_empty()
-    );
 
     Ok(())
 }
@@ -236,7 +195,6 @@ async fn looms_http_submit_same_envelope_twice_holds_one_work_item() -> TestResu
 
     let item = the_work_item(&client, loom.base_url()).await?;
     assert!(CLAIMED.contains(&item.state.as_str()), "{}", item.state);
-    assert_eq!(poll(&client, loom.base_url(), "lease").await?.len(), 1);
 
     Ok(())
 }
@@ -282,67 +240,6 @@ async fn looms_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestR
             held.id
         );
     }
-    // Claimed out of `queued`: a lease was produced for each.
-    let leases = poll(&client, loom.base_url(), "lease").await?;
-    let leased: Vec<&str> = leases
-        .iter()
-        .filter_map(|lease| lease.depends_on.first())
-        .map(String::as_str)
-        .collect();
-    assert_eq!(leased, ["wi-says-done", "wi-says-nothing"]);
-
-    Ok(())
-}
-
-/// **`LOOM-effects`** / **`LOOM-http-poll`.** A work item the dev loom has
-/// claimed is leased out over HTTP: a poll for `lease` returns one envelope,
-/// whose `dependsOn` names the work item and whose expiry is a lease length
-/// after the claim.
-#[tokio::test]
-async fn looms_effects_claimed_work_item_is_polled_as_one_lease() -> TestResult {
-    let loom = dev(CONFIG).await?;
-    let client = reqwest::Client::new();
-    let before = unix_ms()?;
-    let result = post(&client, loom.base_url(), &work_item("wi-leased", "queued")?).await?;
-    assert_eq!(result.status().as_u16(), 201);
-
-    let mut leases = Vec::new();
-    for _ in 0..TRIES {
-        leases = poll(&client, loom.base_url(), "lease").await?;
-        if !leases.is_empty() {
-            break;
-        }
-        tokio::time::sleep(PAUSE).await;
-    }
-
-    assert_eq!(leases.len(), 1, "{leases:?}");
-    assert!(
-        leases[0].id.starts_with("wi-leased::lease::"),
-        "{}",
-        leases[0].id
-    );
-    assert_eq!(leases[0].depends_on, ["wi-leased"]);
-    assert_eq!(leases[0].produced_by, loom.manifest().id);
-    let after = unix_ms()?;
-    let expiry = leases[0].record.get("lease_expiry").and_then(Value::as_u64);
-    let expiry = expiry.ok_or("the lease has no expiry")?;
-    assert!(
-        (before + lease_ms()?..=after + lease_ms()?).contains(&expiry),
-        "expiry {expiry} not a lease after a claim between {before} and {after}"
-    );
-    assert_eq!(
-        leases[0].record,
-        json!({
-            "id": "wi-leased",
-            "repository": null,
-            "base": null,
-            "brief_path": null,
-            "allowed_paths": ["src/"],
-            "red_tests": [],
-            "lease_expiry": expiry,
-        })
-    );
-
     Ok(())
 }
 

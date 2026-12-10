@@ -3,8 +3,7 @@
 //! **`LOOM-construct`.** The dev example, `examples/definitions/dev.json`,
 //! is written whole as one JSON document. So are the three looms of the
 //! weave the examples were before decision 0019, `dev`, `ci` and `runner`
-//! (`tests/woven/`): every guard is an expression, and what each produced
-//! record carries is said in the definition. No host knows any of them by
+//! (`tests/woven/`): every guard is an expression. No host knows any of them by
 //! name, and nothing of them is written in Rust.
 
 mod example;
@@ -14,9 +13,8 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::{Times, WayOut, way_out};
-use loom_engine::construct::{ConstructionError, Loom, LoomParts};
+use loom_engine::construct::{ConstructionError, LoomParts};
 use loom_engine::define::Definition;
-use loom_engine::{Engine, MemoryStore};
 use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -27,15 +25,15 @@ const WOVEN: [&str; 3] = ["dev", "ci", "runner"];
 /// How long a lease lasts in the dev loom of the weave.
 const LEASE: Duration = woven::THIRTY_MINUTES;
 
-/// **`LOOM-construct`.** The dev example round-trips through JSON: the
-/// document the definition it reads as writes reads as that definition.
-/// Each loom of the weave round-trips too, and its document is the one the
-/// definition it reads as writes: those files are written as the JSON form
-/// writes a definition, to the letter.
+/// **`LOOM-construct`.** The dev example round-trips through JSON, and its
+/// document is the one the definition it reads as writes, to the letter: a
+/// definition that produces nothing writes no `produces` (finding 61). Each
+/// loom of the weave round-trips too, and is written the same way.
 #[test]
 fn looms_construct_definitions_are_written_as_the_json_form_writes_them() -> TestResult {
     let dev = example::definition("dev")?;
     assert_eq!(Definition::from_json(&dev.to_json())?, dev);
+    assert_eq!(example::json("dev")?, dev.to_json() + "\n");
 
     for name in WOVEN {
         let document = woven::json(name)?;
@@ -107,88 +105,6 @@ fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> Test
         }
     }
     assert!(moved > 0);
-    Ok(())
-}
-
-/// A loom from `parts`, located so that it can be built.
-fn located<R>(mut parts: LoomParts<R>) -> Result<Loom<R>, String> {
-    parts.manifest.endpoint = "http://loom.test".to_string();
-    Loom::new(parts).map_err(|errors| format!("{errors:?}"))
-}
-
-/// **`LOOM-effects`.** What the dev loom's `lease` and `candidate` carry is
-/// said by its definition, as data, and survives the trip through JSON: a
-/// work item claimed produces a lease with what a runner needs, as far as
-/// the item says it, and when it runs out, and a work-result that passes the finish gate produces a queued
-/// candidate, made of its own fields, with its three checks set.
-#[test]
-fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> TestResult {
-    let read = Definition::from_json(&woven::json("dev")?)?;
-    let parts: LoomParts<Value> = read.parts("dev").map_err(|errors| format!("{errors:?}"))?;
-    let mut store = MemoryStore::new();
-    store.insert(
-        "wi-1",
-        json!({
-            "id": "wi-1",
-            "state": "queued",
-            "kind": "fix",
-            "red_tests": ["login"],
-            "allowed_paths": [],
-            "repository": "git@example.test:r.git",
-        }),
-        0,
-    );
-    store.insert(
-        "wr-1",
-        json!({
-            "id": "wi-1",
-            "state": "returned",
-            "red_tests": ["login"],
-            "allowed_paths": [],
-            "green_tests": ["login"],
-            "changed_files": [],
-            "repository": "git@example.test:r.git",
-            "branch": "work/wi-1",
-            "head": "abc1234",
-        }),
-        0,
-    );
-    let mut dev = Engine::new(located(parts)?, store);
-
-    let produced = dev.step(&[], &[], 1_000)?.produced;
-
-    let records: Vec<(&str, &Value)> = produced
-        .iter()
-        .map(|envelope| (envelope.envelope_type.as_str(), &envelope.record))
-        .collect();
-    assert_eq!(
-        records,
-        [
-            (
-                "lease",
-                &json!({
-                    "id": "wi-1",
-                    "repository": "git@example.test:r.git",
-                    "allowed_paths": [],
-                    "red_tests": ["login"],
-                    "lease_expiry": 1_801_000,
-                })
-            ),
-            (
-                "candidate",
-                &json!({
-                    "id": "wi-1",
-                    "repository": "git@example.test:r.git",
-                    "branch": "work/wi-1",
-                    "head": "abc1234",
-                    "state": "queued",
-                    "merge_ok": true,
-                    "type_ok": true,
-                    "lint_ok": true,
-                })
-            ),
-        ]
-    );
     Ok(())
 }
 

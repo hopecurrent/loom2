@@ -13,8 +13,8 @@ use serde::de::{Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::{Carries, Condition, Definition, WayOut};
-use crate::construct::{Command, Line, Produced, Verb};
+use super::{Condition, Definition, WayOut};
+use crate::construct::{Command, Line, Verb};
 
 /// The units a length of time is written in, longest first, each with its
 /// length in milliseconds.
@@ -64,7 +64,7 @@ pub fn write_duration(duration: Duration) -> String {
 
 /// A length of time, written as [`write_duration`] writes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Span(pub(super) Duration);
+struct Span(Duration);
 
 impl Serialize for Span {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -102,8 +102,6 @@ pub(super) struct Document {
     /// so that it is refused in words.
     #[serde(default, skip_serializing)]
     states: Option<IgnoredAny>,
-    #[serde(default)]
-    produces: Vec<Produces>,
 }
 
 /// Each state, its command and its ways out, in the order written.
@@ -401,20 +399,9 @@ impl<'de> Deserialize<'de> for GoesTo {
     }
 }
 
-/// A record type produced on entering a state, and what it carries.
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Produces {
-    record: String,
-    on_entering: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    carries: Option<Carries>,
-}
-
 impl From<Definition> for Document {
     /// The document of `definition`: each state once, where it was first
-    /// opened, with every way out of it in the order written. What a record
-    /// type carries is written where the type is first produced.
+    /// opened, with every way out of it in the order written.
     fn from(definition: Definition) -> Self {
         let mut states: Vec<(String, Body)> = Vec::new();
         for state in &definition.states {
@@ -436,25 +423,6 @@ impl From<Definition> for Document {
             }
         }
 
-        let mut carries = definition.carries;
-        let produces = definition
-            .produces
-            .into_iter()
-            .map(|produced| {
-                let said = carries
-                    .iter()
-                    .position(|(record_type, _)| *record_type == produced.record_type)
-                    .map(|index| carries.remove(index).1);
-                // What is left for the type was said again: the first stands.
-                carries.retain(|(record_type, _)| *record_type != produced.record_type);
-                Produces {
-                    record: produced.record_type,
-                    on_entering: produced.on_entering,
-                    carries: said,
-                }
-            })
-            .collect();
-
         Self {
             loom: None,
             start: definition.start,
@@ -462,7 +430,6 @@ impl From<Definition> for Document {
             entries: None,
             state: States(states),
             states: None,
-            produces,
         }
     }
 }
@@ -511,15 +478,6 @@ impl TryFrom<Document> for Definition {
                 });
             }
             definition.states.push(state);
-        }
-        for produced in document.produces {
-            if let Some(carries) = produced.carries {
-                definition.carries.push((produced.record.clone(), carries));
-            }
-            definition.produces.push(Produced {
-                record_type: produced.record,
-                on_entering: produced.on_entering,
-            });
         }
         Ok(definition)
     }

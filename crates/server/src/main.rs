@@ -176,9 +176,8 @@ async fn run<F: Future>(
     println!("bound to {}", loom.bound());
     println!("{} listening on {}", manifest.name, loom.base_url());
     println!(
-        "manifest: {name} produces {produces:?}, gate {gate:?}",
+        "manifest: {name}, gate {gate:?}",
         name = manifest.name,
-        produces = manifest.produces,
         gate = manifest.gate,
     );
 

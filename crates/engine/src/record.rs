@@ -13,9 +13,8 @@
 //! **`LOOM-ladder`.** A record takes the first way out of its state that is
 //! open, and at most one.
 //!
-//! **`LOOM-effects`.** Nothing is performed here. Each record type the
-//! definition produces on entering the new state is returned as an
-//! envelope produced, for another loom to poll.
+//! Nothing is performed here, and nothing is produced
+//! (**`LOOM-no-produce`**).
 
 use std::fmt;
 
@@ -24,10 +23,10 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::construct::{Command, Line, Produced, Timeout, Verb};
+use crate::construct::{Command, Line, Timeout, Verb};
 use crate::failure::FailureKind;
 
-/// The `schemaVersion` of every envelope produced here.
+/// The `schemaVersion` of the envelope of a record a loom starts with.
 const SCHEMA_VERSION: u32 = 1;
 
 /// Something that arrived for a loom: an envelope, and the state it is sent
@@ -125,55 +124,8 @@ impl<R> Held<R> {
     }
 }
 
-/// Builds the `record` of a produced envelope from the record that moved and
-/// the time, in Unix milliseconds, it entered the state that produces one;
-/// or why it cannot be built, as when the record cannot be written as JSON.
-pub type Payload<R> = Box<dyn Fn(&R, u64) -> Result<Value, String> + Send + Sync>;
-
-/// How the `record` of each produced record type is built. A payload is a
-/// pure function, so producing stays one.
-pub struct Payloads<R>(Vec<(String, Payload<R>)>);
-
-impl<R> Default for Payloads<R> {
-    fn default() -> Self {
-        Self(Vec::new())
-    }
-}
-
-impl<R> Payloads<R> {
-    /// No payload: every produced envelope carries the record that produced
-    /// it, as it stands.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// The same payloads, and `payload` for envelopes of `record_type`.
-    ///
-    /// When a record produces one is the definition's to say
-    /// (`produces(type).on_entering(state)`), not the payload's.
-    #[must_use]
-    pub fn with(
-        mut self,
-        record_type: impl Into<String>,
-        payload: impl Fn(&R, u64) -> Result<Value, String> + Send + Sync + 'static,
-    ) -> Self {
-        self.0.push((record_type.into(), Box::new(payload)));
-        self
-    }
-
-    /// The payload for `record_type`, when one was given.
-    fn of(&self, record_type: &str) -> Option<&Payload<R>> {
-        self.0
-            .iter()
-            .find(|(name, _)| name == record_type)
-            .map(|(_, payload)| payload)
-    }
-}
-
 /// What a step reads of a loom's definition: its table, each state's
-/// command, its start, what it produces on entering which state, its timeouts,
-/// and the name its envelopes are produced by.
+/// command, its start and its timeouts.
 pub struct Defined<'a, R, P = ()> {
     /// The transitions the loom allows.
     pub table: &'a [Transition<R, P>],
@@ -182,31 +134,20 @@ pub struct Defined<'a, R, P = ()> {
     /// **`LOOM-start`.** The start, where a record sent to no state is
     /// placed, when the loom has one.
     pub start: Option<&'a str>,
-    /// The record types the loom produces, each with the state a record
-    /// enters to produce it.
-    pub produces_on_entering: &'a [Produced],
     /// Each timeout of the table.
     pub timeouts: &'a [Timeout],
-    /// How the `record` of each produced envelope is built, when the loom
-    /// says.
-    pub payloads: Option<&'a Payloads<R>>,
-    /// The loom's ID, as its manifest names it: the `producedBy` of what it
-    /// produces.
-    pub loom_id: &'a str,
 }
 
 impl<'a, R, P> Defined<'a, R, P> {
-    /// A loom that is `table`, has no command and no start, produces nothing and has no timeout.
+    /// A loom that is `table`, has no command and no start, and has no
+    /// timeout.
     #[must_use]
     pub fn new(table: &'a [Transition<R, P>]) -> Self {
         Self {
             table,
             commands: &[],
             start: None,
-            produces_on_entering: &[],
             timeouts: &[],
-            payloads: None,
-            loom_id: "",
         }
     }
 
@@ -224,31 +165,10 @@ impl<'a, R, P> Defined<'a, R, P> {
         self
     }
 
-    /// The same loom, producing what `produces_on_entering` says.
-    #[must_use]
-    pub fn producing(mut self, produces_on_entering: &'a [Produced]) -> Self {
-        self.produces_on_entering = produces_on_entering;
-        self
-    }
-
     /// The same loom, with the timeouts `timeouts`.
     #[must_use]
     pub fn timing(mut self, timeouts: &'a [Timeout]) -> Self {
         self.timeouts = timeouts;
-        self
-    }
-
-    /// The same loom, building what it produces with `payloads`.
-    #[must_use]
-    pub fn carrying(mut self, payloads: &'a Payloads<R>) -> Self {
-        self.payloads = Some(payloads);
-        self
-    }
-
-    /// The same loom, producing its envelopes as `loom_id`.
-    #[must_use]
-    pub fn produced_by(mut self, loom_id: &'a str) -> Self {
-        self.loom_id = loom_id;
         self
     }
 }
@@ -286,8 +206,8 @@ impl fmt::Display for Unreadable {
 
 impl std::error::Error for Unreadable {}
 
-/// A held record that cannot be written as JSON, so nothing it would
-/// produce can be: its `Serialize` failed, or a payload built from it did.
+/// A held record that cannot be written as JSON, so the command of the
+/// state it entered cannot be handed it: its `Serialize` failed.
 ///
 /// `FailureKind::Local`: the loom's own failure, not the sender's.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -410,10 +330,6 @@ fn one_object(printed: &[u8]) -> Option<Map<String, Value>> {
 pub struct RecordStep<R> {
     /// The record after the step, with its time of entry.
     pub held: Held<R>,
-    /// What the record produced, in order: one envelope for each record
-    /// type the definition produces on entering the new state. Empty when
-    /// the record did not move.
-    pub produced: Vec<Envelope>,
     /// When the record next needs looking at, in Unix milliseconds: `now`
     /// when a way out of its state is open already, else the earliest moment
     /// a timeout of its state opens, else never.
@@ -422,12 +338,11 @@ pub struct RecordStep<R> {
     pub moved: bool,
     /// **`LOOM-gone`.** Whether the record is gone: its state's command
     /// ended a way for which no way out is written, or none is open. It
-    /// did not move, produced nothing and started nothing, and is not to
-    /// be held any longer.
+    /// did not move and started nothing, and is not to be held any longer.
     pub gone: bool,
     /// **`LOOM-verb`.** The command the record's move started: set when it
     /// moved into a state that has one. Not a record: nothing of it is
-    /// produced or kept. A record's step has no store, so its
+    /// kept. A record's step has no store, so its
     /// [`number`](Started::number) is 0 here, and [`Held::command`] is
     /// `None`: [`Engine::step`](crate::Engine::step) takes a number from
     /// the store and sets it on both.
@@ -436,8 +351,8 @@ pub struct RecordStep<R> {
 
 /// **`LOOM-verb`** / **`LOOM-effects`.** A command for the host to start: a
 /// record entered a state that has one. The engine performs nothing; this
-/// says what the host is to do. It is not a record: it is not appended to
-/// the store, not produced, and not served.
+/// says what the host is to do. It is not a record: it is not kept, and
+/// not served.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Started {
     /// **`LOOM-exit`.** The command's number. The loom hands it out and
@@ -486,53 +401,6 @@ impl Started {
     }
 }
 
-/// The envelope of type `record_type` that `held` produces at `now`, having
-/// been since `since` in the state it left.
-///
-/// **`LOOM-effects`.** Its ID is `<record id>::<type>::<since>`.
-/// A record is in one state at a time, so the state it left and the time it
-/// entered that one say which entering of the new state this is. Entering
-/// the state again is leaving another stay, and what that produces is a new
-/// record: a work item leased a second time produces a second lease. The
-/// time now is not part of the ID, so the same entering stepped twice, as
-/// by a host stopped between appending and saving, produces the same record
-/// twice.
-///
-/// Its `producedAt` is `now`. Its `dependsOn` is the record's own ID, so
-/// whoever receives the envelope finds its own record by it. Its `record` is the loom's
-/// payload for the type, of the record as it stands and of `now`, or the
-/// record itself when the loom gives none.
-///
-/// [`Unwritable`] when `held`'s record cannot be written as JSON, or the
-/// payload for `record_type` cannot be built from it.
-fn envelope_of<R: Serialize, P>(
-    loom: &Defined<'_, R, P>,
-    record_type: &str,
-    held: &Held<R>,
-    (since, now): (u64, u64),
-) -> Result<Envelope, Unwritable> {
-    let payload = loom.payloads.and_then(|payloads| payloads.of(record_type));
-    let unwritable = |cause: String| Unwritable {
-        record: held.id().to_string(),
-        cause,
-    };
-    let record = match payload {
-        Some(payload) => payload(held.record(), now).map_err(unwritable)?,
-        None => {
-            serde_json::to_value(held.record()).map_err(|error| unwritable(error.to_string()))?
-        }
-    };
-    Ok(Envelope {
-        id: format!("{}::{record_type}::{since}", held.id()),
-        envelope_type: record_type.to_string(),
-        schema_version: SCHEMA_VERSION,
-        produced_by: loom.loom_id.to_string(),
-        produced_at: now,
-        depends_on: vec![held.id().to_string()],
-        record,
-    })
-}
-
 /// **`LOOM-timeout`.** When `held` next needs looking at, seen from `now`.
 ///
 /// `now` when a way out of its state is open already: the record moves on
@@ -560,9 +428,7 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// out of the state `held` is in and take the first that is open; at most
 /// one (`LOOM-ladder`).
 ///
-/// A record that moves has entered its new state at `now`, and produces an
-/// envelope for each record type the definition produces on entering that
-/// state.
+/// A record that moves has entered its new state at `now`.
 /// A record with no way out open stays as it is, time of entry included,
 /// which is not an error.
 ///
@@ -570,16 +436,16 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// it: the step says so as [`RecordStep::started`], for the stay begun at
 /// `now`. Nothing is run here.
 ///
-/// The result is the record after, what it produced, the command it
-/// started, and when it next needs looking at.
+/// The result is the record after, the command it started, and when it
+/// next needs looking at.
 ///
 /// This function is strictly pure: the same three arguments give the same
 /// result, and nothing else is read or written.
 ///
 /// # Errors
 ///
-/// [`Unwritable`] when the record moved and cannot be written as JSON, so
-/// what it produces, or the record its command is handed, cannot be either.
+/// [`Unwritable`] when the record moved into a state with a command and
+/// cannot be written as JSON, so its command cannot be handed it.
 /// Nothing of the step is returned.
 pub fn step_record<R>(
     loom: &Defined<'_, R>,
@@ -597,8 +463,8 @@ where
 /// **`LOOM-exit`.** Step one record at the time `now` when its state's
 /// command ended as `exited`: as [`step_record`], but the
 /// way out is the first open one by [`way_out_after`], so a way out written
-/// for how the command ended may be taken. A record that moves produces and
-/// starts what any move does.
+/// for how the command ended may be taken. A record that moves starts what
+/// any move does.
 ///
 /// **`LOOM-gone`.** A record that takes no way out has nowhere to go: no
 /// way out is written for how its command ended, or none written is open
@@ -650,33 +516,22 @@ where
         return Ok(RecordStep {
             wake: wake_of(loom, &held, now),
             held,
-            produced: Vec::new(),
             moved: false,
             gone: false,
             started: None,
         });
     };
 
-    // When the record entered the state it is leaving: with its ID and a
-    // type, the identity of what this entering produces.
-    let since = held.entered_at;
     held.envelope.record.set_state(new_state.clone());
     held.entered_at = now;
     // The command of the stay left is done with: an ending reported for it
     // finds no record.
     held.command = None;
-    let produced = loom
-        .produces_on_entering
-        .iter()
-        .filter(|produced| produced.on_entering == new_state)
-        .map(|produced| envelope_of(loom, &produced.record_type, &held, (since, now)))
-        .collect::<Result<Vec<_>, _>>()?;
     // Entering a state with a command starts it, for the stay begun here.
     let started = Started::of(loom, &new_state, &held)?;
     Ok(RecordStep {
         wake: wake_of(loom, &held, now),
         held,
-        produced,
         moved: true,
         gone: false,
         started,

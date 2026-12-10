@@ -47,7 +47,6 @@
     // container, in the image's working directory. Keep the limit of
     // `work` no longer than the 30 minutes `queued` waits for it.
     "HOST": {
-      "poll": "off",
       "leaves": {
         "work": { "command": "scripts/work", "limit": "10m" },
         "check": { "command": "scripts/check", "limit": "10m" }

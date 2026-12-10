@@ -26,8 +26,8 @@ const PAUSE: Duration = Duration::from_millis(5);
 
 /// A book club: a book proposed with enough votes is chosen, and is
 /// announced by the command `announce`, which takes it: what the command
-/// printed is the book now. A book announced to anyone is being read, and
-/// produces a pick; one announced to no one is unread. A book that does not
+/// printed is the book now. A book announced to anyone is being read; one
+/// announced to no one is unread. A book that does not
 /// get the votes in time, or whose announcement failed, is dropped.
 const CLUB: &str = r#"{
   "gate": "three votes, in time",
@@ -47,18 +47,7 @@ const CLUB: &str = r#"{
     },
     "reading": {},
     "unread": {}
-  },
-  "produces": [
-    {
-      "record": "pick",
-      "on_entering": "reading",
-      "carries": {
-        "fields": ["title", "announced_to"],
-        "set": { "club": "tuesday" },
-        "entered_at_plus": { "return_by": "7d" }
-      }
-    }
-  ]
+  }
 }"#;
 
 /// A file in the temporary directory, removed when dropped.
@@ -116,19 +105,6 @@ async fn post(client: &reqwest::Client, base: &str, envelope: &Envelope) -> Resu
     Ok(posted.status().as_u16())
 }
 
-async fn poll(
-    client: &reqwest::Client,
-    base: &str,
-    record_type: &str,
-) -> Result<Vec<Envelope>, Failure> {
-    Ok(client
-        .get(format!("{base}{RECORDS_PATH}/{record_type}?since=0"))
-        .send()
-        .await?
-        .json()
-        .await?)
-}
-
 /// The records of `record_type` the loom at the address holds, as they stand:
 /// of what `GET /held` serves, those that arrived as that type.
 async fn holds(
@@ -175,8 +151,7 @@ async fn wait_for(
 /// type for it. The host document names the file; the manifest is the
 /// definition's. A book with the votes passes the guard, the host runs the
 /// leaf for the command of the state it enters, and what the command
-/// printed is the book now (`LOOM-verb`): it is being read, and produces a
-/// pick that carries what the definition says. A book without the votes,
+/// printed is the book now (`LOOM-verb`): it is being read. A book without the votes,
 /// and one that does not say, wait for the timeout and are dropped. Stopped
 /// and started again from the same data file, the loom still holds all of
 /// them.
@@ -209,7 +184,6 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     let file = format!("loom-definition-file-{}-club", std::process::id());
     assert_eq!(manifest.name, file);
     assert_eq!(manifest.gate, "three votes, in time");
-    assert_eq!(manifest.produces, ["pick"]);
 
     // The state a sender writes is not read: every book is proposed.
     let books = [
@@ -229,21 +203,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     assert_eq!(read["title"], "Middlemarch");
     assert_eq!(read["votes"], 5);
     assert_eq!(read["announced_to"], 12);
-    let entered_at = read["entered_at"].as_u64().ok_or("no time of entry")?;
-
-    let picks = poll(&client, &base, "pick").await?;
-    assert_eq!(picks.len(), 1);
-    assert!(picks[0].id.starts_with("b-1::pick::"), "{}", picks[0].id);
-    assert_eq!(picks[0].depends_on, ["b-1"]);
-    assert_eq!(
-        picks[0].record,
-        json!({
-            "title": "Middlemarch",
-            "announced_to": 12,
-            "club": "tuesday",
-            "return_by": entered_at + 7 * 86_400_000,
-        })
-    );
+    assert!(read["entered_at"].is_u64(), "{read}");
 
     for id in ["b-2", "b-3"] {
         wait_for(&client, &base, "book", id, "dropped").await?;
@@ -264,7 +224,6 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
             ("b-3", &json!("dropped")),
         ]
     );
-    assert_eq!(poll(&client, again.base_url(), "pick").await?.len(), 1);
     Ok(())
 }
 

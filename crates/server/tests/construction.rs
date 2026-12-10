@@ -7,7 +7,6 @@
 use std::error::Error;
 
 use loom_core::{Exited, LoomManifest, Transition};
-use loom_engine::Payloads;
 use loom_engine::{
     construct::{ConstructionError, Loom, LoomParts},
     failure::FailureKind,
@@ -38,7 +37,6 @@ fn manifest(name: &str) -> LoomManifest {
     LoomManifest {
         name: name.to_string(),
         id: format!("{name}::test"),
-        produces: vec!["candidate".to_string()],
         gate: "none".to_string(),
         endpoint: "http://127.0.0.1:3000".to_string(),
     }
@@ -57,9 +55,7 @@ fn parts<R>(table: Vec<Transition<R>>) -> LoomParts<R> {
         table,
         start: "queued".to_string(),
         states,
-        produces_on_entering: Vec::new(),
         timeouts: Vec::new(),
-        payloads: Payloads::new(),
         commands: Vec::new(),
     }
 }

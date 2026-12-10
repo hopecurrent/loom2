@@ -148,8 +148,6 @@ pub struct LoomManifest {
     pub name: String,
     /// Unique instance ID, e.g. "dev-loom::dawn-macbook".
     pub id: String,
-    /// Record types this loom writes.
-    pub produces: Vec<String>,
     /// Human-readable description of the gate.
     pub gate: String,
     /// URL where this loom is reachable.
