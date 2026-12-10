@@ -129,9 +129,8 @@ async fn asked(url: &str) -> Result<String, Failure> {
 /// **`LOOM-host`** / **`LOOM-command`.** A definition alone starts a loom,
 /// with no host document: what is posted is placed at its start, and the
 /// command for its line is the file beside it, which exits with status 0:
-/// it passed, and the question is `green`. With no such file, the line is
-/// run as it is, and `sh` finds no command `check`: it failed, and the
-/// question is `red`.
+/// it passed, and the question is `green`. With no such file, the loom
+/// does not start: the command is missing.
 #[tokio::test]
 async fn looms_host_a_definition_alone_runs_with_its_leaves_folder() -> TestResult {
     let folder = Folder::new("alone")?;
@@ -143,17 +142,16 @@ async fn looms_host_a_definition_alone_runs_with_its_leaves_folder() -> TestResu
 
     let empty = Folder::new("empty")?;
     let bare = empty.holding("bare.json", &checker().to_string())?;
-    let loom = start(None, &bare).await?;
-    assert_eq!(asked(loom.base_url()).await?, "red");
-    loom.shutdown().await;
+    assert!(start(None, &bare).await.is_err());
     Ok(())
 }
 
 /// **`LOOM-command`.** A leaf in the host document that writes only a
 /// `limit` for a line names no command: the loom starts, and the command is
-/// found as if the leaf were not there, the file beside the definition,
-/// or, with none, the line itself; the leaf's limit stands. Here the file
-/// sleeps past the limit, and is killed: the question is `red`.
+/// found as if the leaf were not there, the file beside the definition;
+/// the leaf's limit stands. Here the file sleeps past the limit, and is
+/// killed: the question is `red`. With no file, the loom does not start:
+/// the limit names no command.
 #[tokio::test]
 async fn looms_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult {
     let limited = json!({ "leaves": { "check": { "limit": "200ms" } } });
@@ -169,9 +167,7 @@ async fn looms_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult 
 
     let empty = Folder::new("limited-alone")?;
     let bare = empty.holding("bare.json", &checker().to_string())?;
-    let loom = start(Some(&limited), &bare).await?;
-    assert_eq!(asked(loom.base_url()).await?, "red");
-    loom.shutdown().await;
+    assert!(start(Some(&limited), &bare).await.is_err());
     Ok(())
 }
 
@@ -195,5 +191,113 @@ async fn looms_command_definition_finds_its_folder_beside_its_file_not_the_host_
 
     assert_eq!(asked(loom.base_url()).await?, "green");
     loom.shutdown().await;
+    Ok(())
+}
+
+/// Why a loom whose definition `definition` writes, in `folder`, with
+/// `document` as its host document, was not started; empty when it
+/// started.
+async fn refusal(folder: &Folder, document: Option<&Value>, definition: &Value) -> String {
+    let Ok(file) = folder.holding("draft.json", &definition.to_string()) else {
+        return "the definition could not be written".to_string();
+    };
+    match start(document, &file).await {
+        Ok(loom) => {
+            loom.shutdown().await;
+            String::new()
+        }
+        Err(error) => error.to_string(),
+    }
+}
+
+/// The checker, its command `run` written as `command`.
+fn checking(command: &Value) -> Value {
+    let mut definition = checker();
+    definition["state"]["checking"]["run"] = command.clone();
+    definition
+}
+
+/// **`LOOM-command`** (decision 0025, item 23.8). At start the host finds
+/// what each command the definition names would run: the host document's
+/// leaf, then the `leaves` folder. A name in neither is missing, and the
+/// loom does not start: the error names the state, the command and the
+/// path looked at.
+#[tokio::test]
+async fn looms_command_a_missing_command_refuses_the_start() -> TestResult {
+    let folder = Folder::new("missing")?;
+    let error = refusal(&folder, None, &checker()).await;
+    let looked = folder.0.join("leaves").join("check");
+    assert!(error.contains("state \"checking\""), "{error}");
+    assert!(error.contains("command \"check\""), "{error}");
+    assert!(error.contains(&looked.display().to_string()), "{error}");
+    assert!(error.contains("there is no such file"), "{error}");
+
+    // A list's first item is looked up the same way.
+    let error = refusal(&folder, None, &checking(&json!(["check", "--strict"]))).await;
+    assert!(error.contains(&looked.display().to_string()), "{error}");
+    Ok(())
+}
+
+/// **`LOOM-command`** (decision 0025, item 23.8). A command that resolves
+/// to a file that cannot be run, one that is not executable or is not a
+/// file, refuses the start, and the error says which.
+#[tokio::test]
+async fn looms_command_a_file_that_cannot_be_run_refuses_the_start() -> TestResult {
+    let folder = Folder::new("unrunnable")?;
+    folder.holding("leaves/check", "#!/bin/sh\nexit 0\n")?;
+    let error = refusal(&folder, None, &checker()).await;
+    assert!(error.contains("command \"check\""), "{error}");
+    assert!(error.contains("it is not executable"), "{error}");
+
+    let folder = Folder::new("a-folder")?;
+    std::fs::create_dir_all(folder.0.join("leaves").join("check"))?;
+    let error = refusal(&folder, None, &checker()).await;
+    assert!(error.contains("it is not a file"), "{error}");
+    Ok(())
+}
+
+/// **`LOOM-command`** (decision 0025, item 23.8). A list whose first item
+/// is a path runs that file: when it is not there, the start is refused,
+/// and the error names the path. When it is there and can be run, the
+/// loom starts.
+#[tokio::test]
+async fn looms_command_a_list_naming_a_missing_path_refuses_the_start() -> TestResult {
+    let folder = Folder::new("list-path")?;
+    let path = folder.0.join("bin").join("check");
+    let list = json!([path.to_string_lossy(), "--strict"]);
+    let error = refusal(&folder, None, &checking(&list)).await;
+    assert!(
+        error.contains(&format!("{}: there is no such file", path.display())),
+        "{error}"
+    );
+
+    std::fs::create_dir_all(folder.0.join("bin"))?;
+    folder.leaf("check", "exit 0")?;
+    std::fs::rename(folder.0.join("leaves").join("check"), &path)?;
+    assert_eq!(refusal(&folder, None, &checking(&list)).await, "");
+    Ok(())
+}
+
+/// **`LOOM-command`** (decision 0025, item 23.8). A command line run by
+/// `sh -c` is not checked: the host document's command for a name, and a
+/// line that is not a name, start whatever they say, and a name the host
+/// document gives a command for is not looked for in the folder.
+#[tokio::test]
+async fn looms_command_a_line_run_by_sh_is_not_checked() -> TestResult {
+    let folder = Folder::new("unchecked")?;
+    let named = json!({ "leaves": { "check": { "command": "./no/such/check" } } });
+    assert_eq!(refusal(&folder, Some(&named), &checker()).await, "");
+    assert_eq!(
+        refusal(&folder, Some(&named), &checking(&json!(["check"]))).await,
+        ""
+    );
+    assert_eq!(
+        refusal(&folder, None, &checking(&json!("./no/such/check"))).await,
+        ""
+    );
+    assert_eq!(
+        refusal(&folder, None, &checking(&json!("no such check"))).await,
+        ""
+    );
     Ok(())
 }
