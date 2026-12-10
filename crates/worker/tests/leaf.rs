@@ -39,7 +39,7 @@ fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
     let body: Vec<Value> = serde_json::from_str(&host.fetch(&request, 0).0.body)?;
     Ok(body
         .iter()
-        .filter_map(|one| one["record"]["state"].as_str())
+        .filter_map(|one| one["state"].as_str())
         .map(str::to_string)
         .collect())
 }

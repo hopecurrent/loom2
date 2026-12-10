@@ -21,7 +21,6 @@ use loom_engine::define::Definition;
 use loom_server::command::Leaves;
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use loom_server::weave::{self, HostConfig, RunningLoom};
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -36,10 +35,10 @@ const CONFIG: HostConfig = HostConfig {
     draft_sha256: None,
 };
 
-/// What these tests read of a work item the dev loom holds.
-#[derive(Debug, PartialEq, Eq, Deserialize)]
+/// What these tests read of a work item the dev loom holds: the state it
+/// is in, served beside it.
+#[derive(Debug, PartialEq, Eq)]
 struct WorkItem {
-    id: String,
     state: String,
 }
 
@@ -98,7 +97,9 @@ async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, 
 async fn the_work_item(client: &reqwest::Client, base: &str) -> Result<WorkItem, Failure> {
     let held = holds(client, base).await?;
     assert_eq!(held.len(), 1, "{held:?}");
-    Ok(serde_json::from_value(held[0].record.clone())?)
+    Ok(WorkItem {
+        state: held[0].state.clone(),
+    })
 }
 
 fn unix_ms() -> Result<u64, Failure> {
@@ -237,13 +238,17 @@ async fn looms_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestR
     let ids: Vec<&str> = held.iter().map(|held| held.id.as_str()).collect();
     assert_eq!(ids, ["1", "2"]);
     for held in &held {
-        let state = held.record.get("state").and_then(Value::as_str);
         assert!(
-            state.is_some_and(|state| CLAIMED.contains(&state)),
-            "{}: {state:?}",
-            held.id
+            CLAIMED.contains(&held.state.as_str()),
+            "{}: {}",
+            held.id,
+            held.state
         );
     }
+    // The `state` the sender wrote is a field like any other, kept as sent
+    // (decision 0025, point 8); the one that wrote none is served with none.
+    assert_eq!(held[0].record.get("state"), Some(&json!("done")));
+    assert_eq!(held[1].record.get("state"), None);
     Ok(())
 }
 
@@ -363,13 +368,12 @@ async fn looms_host_shutdown_stops_the_stepping_and_the_server() -> TestResult {
 async fn served_entry(client: &reqwest::Client, base: &str) -> Result<(String, u64), Failure> {
     let held = holds(client, base).await?;
     assert_eq!(held.len(), 1, "{held:?}");
-    let state = held[0].record.get("state").and_then(Value::as_str);
     // The record is served as it is held: the time is beside it.
     assert_eq!(held[0].record.get("entered_at"), None, "{held:?}");
     assert_eq!(held[0].record.get("since"), None, "{held:?}");
     let since = support::millis_of(&held[0].since);
     Ok((
-        state.ok_or("the served record has no state")?.to_string(),
+        held[0].state.clone(),
         since.ok_or("the served `since` is not RFC 3339 to the millisecond")?,
     ))
 }

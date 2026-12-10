@@ -382,7 +382,7 @@ fn decision_0025_a_post_stops_nothing_and_a_failed_one_is_one_line() -> TestResu
         assert_eq!(status(host.finished(&ran(number, 1, ""), 2_500)), 204);
         let held = host.fetch(&Request::get("/held"), 3_000).0;
         let held: Value = serde_json::from_str(&held.body)?;
-        assert_eq!(held[0]["record"]["state"], "parked");
+        assert_eq!(held[0]["state"], "parked");
     }
     assert!(!told.posts().is_empty());
     assert!(quiet.posts().is_empty(), "no address, no post");

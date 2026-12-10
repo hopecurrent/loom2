@@ -622,9 +622,8 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
 /// **`LOOM-step`.** The engine assumes nothing of a record (decision 0019,
 /// point 3; decision 0025, point 8): the state it is in is kept beside it.
 /// A record of no field at all is placed, moved by `after`, and moved by
-/// how its state's command ended, and is a record of no field throughout.
-/// The command is handed it with its state written in as `state`, as before
-/// the state was kept beside it, until 23.6b.
+/// how its state's command ended, and is a record of no field throughout:
+/// the command is handed it so, with its state beside it.
 #[test]
 fn looms_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending() -> TestResult {
     #[rustfmt::skip]
@@ -666,7 +665,10 @@ fn looms_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending
     let [started] = after.started.as_slice() else {
         return Err(format!("not one command: {:?}", after.started).into());
     };
-    assert_eq!(started.record, json!({ "state": "checking" }));
+    assert_eq!(
+        (started.state.as_str(), &started.record),
+        ("checking", &json!({}))
+    );
     assert_eq!(record(&engine, id), stands("checking"));
 
     let ended = Ended {
