@@ -55,7 +55,7 @@ fn sources(loom: &str, upstreams: &[&str]) -> String {
 /// Worker is told the loom's name: the definition's own.
 fn host_over(loom: &str, upstreams: &[&str], sql: &Sqlite) -> Result<Host<Sqlite>, String> {
     let sources = sources(loom, upstreams);
-    let mut config = Config::read(woven(loom), ENDPOINT, &sources, "5s", "")?;
+    let mut config = Config::read(woven(loom), ENDPOINT, &sources, "5s")?;
     config.name = loom.to_string();
     Host::start(&config, sql.clone())
 }
@@ -399,12 +399,6 @@ impl Fetch for Canned {
         let page = self.pages.borrow().get(url).cloned();
         page.ok_or_else(|| "status 404".to_string())
     }
-
-    async fn post(&self, url: &str, body: String) -> Result<(), String> {
-        self.asked.borrow_mut().push(format!("POST {url} {body}"));
-        let taken = self.pages.borrow().contains_key(url);
-        taken.then_some(()).ok_or_else(|| "status 404".to_string())
-    }
 }
 
 const DEV: &str = "http://dev.test";
@@ -439,169 +433,32 @@ async fn fire(host: &mut Host<Sqlite>, upstream: &Canned, now: u64) -> Alarm {
 }
 
 // ---------------------------------------------------------------------------
-// 17.4: a notification
+// A poll that is off
 // ---------------------------------------------------------------------------
-
-/// A `POST /notify` saying it is from `from`.
-fn notify(from: &str) -> Request {
-    Request::post("/notify", json!({ "from": from }).to_string())
-}
 
 /// A runner loom with the dev loom at [`DEV`] as its upstream and no
 /// regular poll.
-fn notified_runner(sql: &Sqlite) -> Result<Host<Sqlite>, String> {
+fn idle_runner(sql: &Sqlite) -> Result<Host<Sqlite>, String> {
     let sources = sources("runner", &[DEV]);
-    let config = Config::read(woven("runner"), ENDPOINT, &sources, "off", "")?;
+    let config = Config::read(woven("runner"), ENDPOINT, &sources, "off")?;
     assert_eq!(config.poll, Poll::Off);
     Host::start(&config, sql.clone())
 }
 
 /// **`LOOM-host`.** A loom whose poll is off sets no alarm to poll by: idle,
-/// it has none, before a request and after an alarm. A notification from
-/// its upstream sets the alarm to now, and that alarm polls the upstream
-/// and steps with what arrived. Then nothing is left to poll.
+/// it has none, before a request and after an alarm, and an alarm that
+/// fires anyway asks no upstream.
 #[tokio::test]
-async fn looms_host_notification_sets_the_alarm_to_now_and_idle_has_none() -> TestResult {
-    let mut host = notified_runner(&Sqlite::new()?)?;
+async fn looms_host_poll_off_sets_no_alarm_and_idle_has_none() -> TestResult {
+    let mut host = idle_runner(&Sqlite::new()?)?;
     let dev = Canned::default();
     dev.serve("http://dev.test/.well-known/loom.json", &dev_manifest());
-    dev.serve(
-        "http://dev.test/records/lease?since=0",
-        &json!([lease("w1::lease", 5_000)]),
-    );
 
-    // Idle: no alarm, and an alarm that fires anyway asks no upstream.
     let (_, idle) = host.fetch(&Request::get("/records/lease"), 1_000);
     assert_eq!(idle, None);
     assert!(host.polls().is_empty());
     assert_eq!(fire(&mut host, &dev, 1_500).await, Alarm::None);
     assert_eq!(dev.asked(), [""; 0]);
-
-    // The address is the upstream's with or without its trailing slash.
-    let (result, alarm) = host.fetch(&notify("http://dev.test/"), 2_000);
-    assert_eq!(result.status, 204);
-    assert_eq!(result.content_type, None);
-    assert_eq!(result.body, "");
-    assert_eq!(alarm, Some(2_000));
-
-    let next = fire(&mut host, &dev, 2_001).await;
-    assert_eq!(
-        dev.asked(),
-        [
-            "http://dev.test/.well-known/loom.json",
-            "http://dev.test/records/lease?since=0"
-        ]
-    );
-    assert_eq!(states(&mut host, "lease")?, ["working"]);
-    // The alarm is for the lease's own time limit, half an hour on, and
-    // for no poll: nothing is left to ask.
-    assert_eq!(next, Alarm::At(2_001 + 30 * 60 * 1_000));
-    assert!(host.polls().is_empty());
-    Ok(())
-}
-
-/// **`LOOM-host`.** A notification from an address that is not one of the
-/// loom's upstreams does nothing: no alarm is asked for and no upstream is
-/// polled. So does a body that is no notification. Each is replied to as one
-/// from an upstream is. Any other method is refused as the path's.
-#[test]
-fn looms_host_notification_from_a_stranger_does_nothing() -> TestResult {
-    let mut host = notified_runner(&Sqlite::new()?)?;
-    let (from_upstream, _) = host.fetch(&notify(DEV), 1_000);
-    assert_eq!(host.polls().len(), 1);
-
-    let strangers = [
-        notify("http://stranger.test"),
-        notify(ENDPOINT),
-        Request::post("/notify", "{"),
-        Request::post("/notify", r#"{ "from": 7 }"#),
-        Request::post("/notify", ""),
-    ];
-    for request in &strangers {
-        let (result, alarm) = host.fetch(request, 2_000);
-        assert_eq!(result, from_upstream);
-        assert_eq!(alarm, None);
-        assert!(host.polls().is_empty());
-        assert_eq!(host.alarm(Vec::new(), 2_000), Alarm::None);
-    }
-
-    let (wrong, _) = host.fetch(&Request::get("/notify"), 3_000);
-    assert_eq!(wrong.status, 405);
-    assert_eq!(wrong.allow, Some("POST"));
-    Ok(())
-}
-
-/// **`LOOM-host`.** A notification that arrives while the alarm is polling
-/// is not lost with it: the alarm asks to fire again at once, and polls the
-/// upstream then. An alarm whose step the store could not keep polls the
-/// same upstreams again, though the poll is off.
-#[tokio::test]
-async fn looms_host_notification_during_an_alarm_is_for_the_next() -> TestResult {
-    let sql = Sqlite::new()?;
-    let mut host = notified_runner(&sql)?;
-    let dev = Canned::default();
-    host.fetch(&notify(DEV), 1_000);
-
-    let polled = upstream::poll(&dev, host.polls()).await;
-    let (_, during) = host.fetch(&notify(DEV), 1_001);
-    assert_eq!(during, Some(1_001));
-    assert_eq!(host.alarm(polled, 1_002), Alarm::At(1_002));
-
-    let polled = upstream::poll(&dev, host.polls()).await;
-    assert_eq!(polled.len(), 1);
-    sql.fail_after(0);
-    assert_eq!(host.alarm(polled, 1_003), Alarm::At(2_003));
-    sql.mend();
-    assert_eq!(host.polls().len(), 1);
-    assert_eq!(host.alarm(Vec::new(), 2_003), Alarm::None);
-    Ok(())
-}
-
-/// **`LOOM-host`.** A step that produced something a downstream could poll
-/// is one notification to each downstream the host was told, however many
-/// records it produced, saying where the loom is reached and carrying no
-/// record. One that is not taken is a line for the log and is not sent
-/// again. A step that produced nothing to poll notifies nobody.
-#[tokio::test]
-async fn looms_host_step_that_produced_notifies_each_downstream_once() -> TestResult {
-    let bound = sources("dev", &[]);
-    let downstreams = r#"["http://ci.test", "http://runner.test/"]"#;
-    let config = Config::read(woven("dev"), ENDPOINT, &bound, "off", downstreams)?;
-    let mut dev = Host::start(&config, Sqlite::new()?)?;
-    assert_eq!(dev.notifications(), None);
-
-    // Two records leased, and so two leases produced, before anyone asks.
-    dev.fetch(&post(&work_item("w1"))?, 2_000);
-    dev.fetch(&post(&work_item("w2"))?, 2_000);
-    let notifications = dev.notifications().ok_or("nothing to notify")?;
-    assert_eq!(notifications.from, ENDPOINT);
-    assert_eq!(notifications.to, ["http://ci.test", "http://runner.test"]);
-    assert_eq!(dev.notifications(), None);
-
-    let network = Canned::default();
-    network.serve("http://ci.test/notify", &json!(null));
-    let lost = upstream::notify(&network, &notifications).await;
-    assert_eq!(
-        network.asked(),
-        [
-            r#"POST http://ci.test/notify {"from":"https://loom.test"}"#,
-            r#"POST http://runner.test/notify {"from":"https://loom.test"}"#,
-        ]
-    );
-    assert_eq!(
-        lost,
-        ["a notification to http://runner.test was lost: status 404"]
-    );
-
-    // The same record again is no step, and a poll produces nothing.
-    dev.fetch(&post(&work_item("w1"))?, 3_000);
-    dev.fetch(&Request::get("/records/lease"), 3_000);
-    assert_eq!(dev.notifications(), None);
-
-    // A host told no downstream has nobody to notify.
-    let (mut alone, _) = host("dev")?;
-    alone.fetch(&post(&work_item("w1"))?, 2_000);
-    assert_eq!(alone.notifications(), None);
     Ok(())
 }
 
@@ -807,7 +664,6 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
             }
         }"#,
         " 2m ",
-        r#"["https://dev.test/", " https://runner.test "]"#,
     )?;
 
     assert!(config.definition.contains("\"admitted\""));
@@ -823,7 +679,6 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
         ]
     );
     assert_eq!(config.poll, Poll::Every(Duration::from_secs(120)));
-    assert_eq!(config.notify, ["https://dev.test", "https://runner.test"]);
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let asked: Vec<(String, Vec<String>)> = host
         .polls()
@@ -841,12 +696,11 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
         ]
     );
 
-    let bare = Config::read(woven("runner"), "https://r.test", "", "", "")?;
+    let bare = Config::read(woven("runner"), "https://r.test", "", "")?;
     assert!(bare.bindings.is_empty());
     assert_eq!(bare.poll, Poll::Every(DEFAULT_POLL));
-    assert!(bare.notify.is_empty());
     let mut unbound = Host::start(
-        &Config::read(woven("dev"), ENDPOINT, " ", "", "")?,
+        &Config::read(woven("dev"), ENDPOINT, " ", "")?,
         Sqlite::new()?,
     )?;
     assert!(unbound.polls().is_empty());
@@ -856,21 +710,21 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
     // timeout sets the alarm.
     assert!(alarm.is_some());
 
-    let misspelt = Config::read(woven("dev"), ENDPOINT, r#"{ "post": {} }"#, "", "");
+    let misspelt = Config::read(woven("dev"), ENDPOINT, r#"{ "post": {} }"#, "");
     assert!(misspelt.is_err_and(|error| error.starts_with("SOURCES: unknown field `post`")),);
 
     // A Worker knows no definition by name: a name is no definition, and
     // the host does not start.
-    let named = Config::read("dev", ENDPOINT, "", "", "")?;
+    let named = Config::read("dev", ENDPOINT, "", "")?;
     let refused = Host::start(&named, Sqlite::new()?)
         .err()
         .unwrap_or_default();
     assert!(refused.starts_with("definition: "), "{refused}");
     let unreadable =
-        Config::read(woven("dev"), ENDPOINT, "", "soon", "").map_err(|error| error.len() > 6);
+        Config::read(woven("dev"), ENDPOINT, "", "soon").map_err(|error| error.len() > 6);
     assert_eq!(unreadable, Err(true));
     assert!(
-        Config::read(woven("dev"), ENDPOINT, "", "soon", "")
+        Config::read(woven("dev"), ENDPOINT, "", "soon")
             .is_err_and(|error| error.starts_with("POLL: "))
     );
     Ok(())
@@ -881,7 +735,7 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
 fn looms_host_that_cannot_start_says_why() -> TestResult {
     let sql = Sqlite::new()?;
     let reason = |config: &Config| Host::start(config, sql.clone()).err().unwrap_or_default();
-    let config = Config::read(woven("dev"), ENDPOINT, "", "", "")?;
+    let config = Config::read(woven("dev"), ENDPOINT, "", "")?;
 
     let not_json = Config {
         definition: "{".to_string(),
@@ -935,13 +789,7 @@ fn looms_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
     assert_eq!(name_of("http://runner:8787/"), "runner");
     assert_eq!(name_of("desk.test"), "desk");
 
-    let config = Config::read(
-        woven("dev"),
-        "https://loom-dev.example.workers.dev",
-        "",
-        "",
-        "",
-    )?;
+    let config = Config::read(woven("dev"), "https://loom-dev.example.workers.dev", "", "")?;
     assert_eq!(config.name, "loom-dev");
     let host = Host::start(&config, Sqlite::new()?)?;
     assert_eq!(host.manifest().name, "loom-dev");

@@ -7,7 +7,6 @@
 //! flag given beside a file stands over the file. No flag binds a source to
 //! a state (`LOOM-entry`): what is posted, each upstream and what a
 //! leaf gives as its result are bound in a host document only, so `--upstream` is gone.
-//! The downstreams to notify are said there too.
 //!
 //! A definition alone is enough to start a loom: `loom <definition.json>`.
 //! Each effect's command is then the `sh` its run carries or the file
@@ -40,8 +39,7 @@ struct Cli {
     /// A host document: one JSON file that says everything the flags below
     /// say, and what no flag says: the entry state of each record type that
     /// is posted, polled from each upstream or given by a leaf, and each
-    /// leaf's time limit, and the downstreams to notify. A flag given too
-    /// stands over it.
+    /// leaf's time limit. A flag given too stands over it.
     #[arg(long = "host", value_name = "FILE")]
     host: Option<PathBuf>,
 
@@ -99,7 +97,6 @@ impl Cli {
             listen: self.listen.clone(),
             posted: None,
             upstreams: None,
-            notify: None,
             data: self.data.clone(),
             poll: self
                 .poll_ms
@@ -188,12 +185,9 @@ async fn run<F: Future>(
             binding.source, binding.record_type, binding.state
         );
     }
-    for downstream in &host.notify {
-        println!("notifying downstream {downstream}");
-    }
     match host.poll {
         Poll::Every(period) => println!("polling every {}", write_duration(period)),
-        Poll::Off => println!("polling only when notified"),
+        Poll::Off => println!("polling never"),
     }
 
     // Port 0 lets the OS pick one; the manifest then carries the port actually

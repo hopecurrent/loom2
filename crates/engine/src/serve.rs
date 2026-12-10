@@ -15,20 +15,9 @@
 //!   asks for those records and no others. This is what a downstream polls.
 //! - [`held`]: the records of one type the loom holds, each as it stands
 //!   now, at [`HELD_PATH`]. A downstream does not poll them.
-//! - [`notification`], [`notified`] and [`news`]: a notification, as it is
-//!   sent, as it is read, and when a step is a reason to send one.
 //!
-//! **A notification.** A host may be told downstreams to notify. When a
-//! step produced something a downstream could poll, the host sends each
-//! `POST /notify` with
-//! the body `{"from": "<its own endpoint>"}`. That says "I have something
-//! new" and nothing more: it carries no record, and the records still
-//! travel by the poll, from an address the notified host chose itself. A notified
-//! host polls the upstream the notification is from now, when that address is one
-//! of its upstreams; otherwise it does nothing. Either way, and whatever
-//! the body, it replies with [`NOTIFIED`], so the reply says nothing of what the
-//! host polls. A notification may be lost (decision 0012): the regular poll is the
-//! fallback, and [`Poll`] says how often that is, or that there is none.
+//! [`Poll`] says how often a host polls its upstreams, or that it polls
+//! none.
 
 use std::fmt::{self, Display};
 use std::time::Duration;
@@ -54,24 +43,15 @@ pub const RECORDS_PATH: &str = "/records";
 /// (`LOOM-http-held`).
 pub const HELD_PATH: &str = "/held";
 
-/// Where a loom is notified.
-pub const NOTIFY_PATH: &str = "/notify";
-
-/// The status every notification is replied with, with no body: the same for a
-/// notification from an upstream, from anywhere else, and for one that cannot be
-/// read.
-pub const NOTIFIED: u16 = 204;
-
 /// How a host is told that it polls no upstream on a timer.
 const OFF: &str = "off";
 
-/// How often a host polls its upstreams when nothing notifies it.
+/// How often a host polls its upstreams.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Poll {
     /// Each upstream is polled this often.
     Every(Duration),
-    /// No upstream is polled on a timer: one is polled when it notifies, and
-    /// a notification that is lost is not made up for.
+    /// No upstream is polled.
     Off,
 }
 
@@ -90,34 +70,6 @@ impl Poll {
             .map(Self::Every)
             .map_err(|error| format!("{error}, or {OFF:?}"))
     }
-}
-
-/// The body of a notification from the loom served at `endpoint`: who is notifying,
-/// and nothing else.
-#[must_use]
-pub fn notification(endpoint: &str) -> Value {
-    json!({ "from": endpoint })
-}
-
-/// Which of the loom's upstreams the notification with `body` is from: the one to
-/// poll now. `None` when the body is not a notification, or names an address that
-/// is not one of the loom's upstreams, and then nothing is to be done.
-pub fn notified<R, S>(engine: &Engine<R, S>, body: &[u8]) -> Option<String>
-where
-    R: Stateful + Serialize + DeserializeOwned,
-    S: Store<R>,
-{
-    let body: Value = serde_json::from_slice(body).ok()?;
-    let from = body.get("from")?.as_str()?.trim().trim_end_matches('/');
-    let upstreams = engine.loom().upstreams();
-    upstreams.iter().find(|upstream| *upstream == from).cloned()
-}
-
-/// Whether `produced`, what a step produced, holds anything a downstream
-/// could poll: that is when a host notifies.
-#[must_use]
-pub fn news(produced: &[Envelope]) -> bool {
-    !produced.is_empty()
 }
 
 /// How a command that ran came to its end.

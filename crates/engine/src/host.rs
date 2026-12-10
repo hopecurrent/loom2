@@ -236,9 +236,6 @@ pub struct HostDocument {
     /// asked for is placed in.
     #[serde(default)]
     pub upstreams: Option<BTreeMap<String, Bound>>,
-    /// The address of each downstream to notify.
-    #[serde(default)]
-    pub notify: Option<Vec<String>>,
     /// The file the loom's records are kept in.
     #[serde(default)]
     pub data: Option<PathBuf>,
@@ -274,9 +271,8 @@ impl HostDocument {
     /// This document laid over `under`: what this one says stands, and what
     /// it does not say is `under`'s.
     ///
-    /// What is posted is one thing said, and so are the upstreams and the
-    /// downstreams to notify: this document's, when it has them, are the
-    /// whole of them. The leaves are said name by name: a leaf here stands
+    /// What is posted is one thing said, and so are the upstreams: this
+    /// document's, when it has them, are the whole of them. The leaves are said name by name: a leaf here stands
     /// over `under`'s leaf for the same name, and keeps that leaf's command
     /// and limit when it says none of its own.
     #[must_use]
@@ -295,7 +291,6 @@ impl HostDocument {
             listen: self.listen.or(under.listen),
             posted: self.posted.or(under.posted),
             upstreams: self.upstreams.or(under.upstreams),
-            notify: self.notify.or(under.notify),
             data: self.data.or(under.data),
             poll: self.poll.or(under.poll),
             leaves,
