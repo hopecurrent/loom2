@@ -30,7 +30,7 @@ use crate::failure::FailureKind;
 use crate::step::Reason;
 
 /// Something that arrived for a loom: a record, and the state it is sent
-/// to. Nothing of the envelope it came in reaches the engine (decision
+/// to. Nothing of the post it came in reaches the engine (decision
 /// 0019, point 3).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arrival {
@@ -72,7 +72,7 @@ impl Arrival {
 ///
 /// What is beside the record is not a field of it, so no record type
 /// declares it, and a command handed the record is not handed it. Nothing
-/// is kept of the envelope it arrived in.
+/// is kept of the post it arrived in.
 ///
 /// What is kept of the record's own stay
 /// is the number of the command it started ([`Held::command`]), so an

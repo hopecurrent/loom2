@@ -22,7 +22,7 @@ use loom_worker::leaf::{
 };
 use serde_json::{Value, json};
 
-use support::{Sqlite, carrying, envelope};
+use support::{Post, Sqlite, carrying};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -39,7 +39,7 @@ fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
     let body: Vec<Value> = serde_json::from_str(&host.fetch(&request, 0).0.body)?;
     Ok(body
         .iter()
-        .filter_map(|envelope| envelope["record"]["state"].as_str())
+        .filter_map(|one| one["record"]["state"].as_str())
         .map(str::to_string)
         .collect())
 }
@@ -373,9 +373,8 @@ const CHECKS: &str = r#"{
 async fn looms_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> TestResult {
     let config = Config::document("{}", CHECKS, ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
-    let change = carrying(envelope("c1", "change", 1_000, &[]), json!({ "id": "c1" }));
-    let request = Request::post("/records", serde_json::to_vec(&change)?);
-    assert_eq!(host.fetch(&request, 2_000).0.status, 201);
+    let change = carrying(Post::new("c1"), json!({ "id": "c1" }));
+    assert_eq!(host.fetch(&change.request(), 2_000).0.status, 201);
     let commands = host.commands();
     let number = commands[0].number;
 

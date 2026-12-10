@@ -19,10 +19,15 @@ cargo run --bin loom -- --host examples/issues/threading.json
 Post an issue, post one that will fail, and see where each is held:
 
 ```sh
-curl -X POST localhost:3000/records -H 'content-type: application/json' -d '{"id":"issue-1","type":"issue","schemaVersion":1,"producedBy":"me","producedAt":1,"dependsOn":[],"record":{"title":"The login page is slow"}}'
-curl -X POST localhost:3000/records -H 'content-type: application/json' -d '{"id":"issue-2","type":"issue","schemaVersion":1,"producedBy":"me","producedAt":1,"dependsOn":[],"record":{"title":"Make it purple","wontfix":true}}'
+curl -X POST localhost:3000/records -H 'content-type: application/json' -H 'Idempotency-Key: "issue-1"' -d '{"title":"The login page is slow"}'
+curl -X POST localhost:3000/records -H 'content-type: application/json' -H 'Idempotency-Key: "issue-2"' -d '{"title":"Make it purple","wontfix":true}'
 curl localhost:3000/held
 ```
+
+The body is the issue itself: any JSON object. `Idempotency-Key` is the
+post's own ID, a string in double quotes: sent again with the same key, a
+post is answered as it was the first time and no second issue is held. It
+may be left out, and then every post is a new issue.
 
 The first two answer `{"id":"1"}` and `{"id":"2"}`, the IDs the loom gave
 them. The last answers the first issue in `done` and the second in `failed`.

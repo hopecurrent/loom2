@@ -16,7 +16,6 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use loom_core::Envelope;
 use loom_engine::AsItStands;
 use loom_engine::MemoryStore;
 use loom_engine::define::Definition;
@@ -66,20 +65,12 @@ async fn serve(definition: Definition, work: &str, check: &str) -> Result<Runnin
 
 /// A piece of work of ID `id`, posted: its one red test is `login`, and
 /// it may change what is under `src/`.
-fn work_item(id: &str) -> Envelope {
+fn work_item(id: &str) -> Value {
     let mut record = example::work_item(id, "fix", &["login"], &["src/"]);
     if let Some(fields) = record.as_object_mut() {
         fields.remove("state");
     }
-    Envelope {
-        id: id.to_string(),
-        envelope_type: "work-item".to_string(),
-        schema_version: 1,
-        produced_by: "owner".to_string(),
-        produced_at: 1_000,
-        depends_on: Vec::new(),
-        record,
-    }
+    record
 }
 
 /// The records the loom at `base` holds.
@@ -90,7 +81,7 @@ async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<Value>, Failur
         .await?
         .json()
         .await?;
-    Ok(held.into_iter().map(|envelope| envelope.record).collect())
+    Ok(held.into_iter().map(|one| one.record).collect())
 }
 
 /// Ask until `done` holds of what `ask` gives.
