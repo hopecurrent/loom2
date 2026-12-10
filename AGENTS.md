@@ -44,10 +44,19 @@ submodule: the org's spec, which says how every repository here is built.
 - **A test cites the requirement id it checks**, in its name or its doc comment
   — `LOOM-ladder`, `LOOM-construct`, whatever the spec says. An id no test names is
   a claim nothing holds.
-- **A test lives by what it needs.** Behaviour goes in `crates/<crate>/tests/`,
-  where each file is its own crate using the public API; a test that must reach a
-  private item goes inline with its body in a sibling file (`journal/tests.rs`). A
-  source file is the code, not the code plus its tests.
+- **The Rust is internal.** What loom offers outside itself is the JSON
+  definition, HTTP for records, and commands handed a record (decision 0019).
+  Nothing in the crates is offered as a library.
+- **A test lives by what it needs.** Behaviour is tested through what loom
+  offers outside, where it can be: a JSON definition, HTTP, commands. A test of
+  an internal part may reach a `pub(crate)` item, inline with its body in a
+  sibling file (`journal/tests.rs`). A source file is the code, not the code
+  plus its tests.
+- **An item is `pub` only when another crate uses it.** One that no other crate
+  uses may become `pub(crate)` when its file is next touched, its tests moving
+  beside it. No sweep. An item that is `pub` still has a doc comment.
+- **`#[must_use]` and `# Errors` sections are not asked of new code.** Those
+  already written stay until their file is touched for another reason.
 - **One commit, one kind.** A rename is not a behaviour change; a behaviour
   change is not a rename. Each gets its own commit and its own check.
 - **Documents live in this repository.** The plan, the briefs, the seams, the
