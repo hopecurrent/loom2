@@ -497,6 +497,7 @@ fn ended(number: u64, exited: Exited) -> Ended {
         number,
         exited,
         printed: Vec::new(),
+        ending: loom_engine::step::Ending::default(),
     }
 }
 

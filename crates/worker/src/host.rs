@@ -46,6 +46,7 @@ use loom_engine::construct::Loom;
 use loom_engine::define::Definition;
 use loom_engine::host::{CHALLENGE, HostDocument, RETRY_MS, Token, allows};
 use loom_engine::serve::{self, Draft, Reply, SubmitError};
+use loom_engine::step::Ending;
 use loom_engine::{Arrival, Ended, Engine, StepError, Stepped, Store};
 use serde_json::Value;
 
@@ -368,6 +369,11 @@ impl<Q: Sql> Host<Q> {
             number,
             exited: ended.exited(),
             printed: ended.printed(),
+            // 23.7b: what the record's log is told of this ending, its
+            // exit, the kept end of its stderr (`Ending::stderr` with the
+            // threading's `log_keep`) and `timed_out`. Nothing yet: its
+            // entry carries what the engine knows.
+            ending: Ending::default(),
         };
         let stepped = self
             .engine

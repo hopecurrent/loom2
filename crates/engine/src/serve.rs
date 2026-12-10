@@ -13,6 +13,9 @@
 //! - [`held`] and [`Reply::held`]: every record the loom holds, each as it
 //!   stands now, at [`HELD_PATH`]. It reads the store through [`Served`].
 //!
+//! - [`record`] and [`Reply::record`]: one record with its log, at
+//!   `GET /records/{id}` ([`WithLog`]). It reads the store through
+//!   [`Served::held_under`].
 //! - [`Reply::health`]: that the loom is running, and what it is, at
 //!   [`HEALTH_PATH`].
 //!
@@ -27,8 +30,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::record::{Held, Unwritable, with_state};
-use crate::step::{Engine, Outcome, StepError};
+use crate::record::{Entry, Held, Unwritable, with_state};
+use crate::step::{Engine, Outcome, Reason, StepError};
 use crate::store::{MemoryStore, Store};
 
 /// Where a loom serves its manifest (`LOOM-http-manifest`).
@@ -212,12 +215,127 @@ pub trait Served<R>: Store<R> {
     ///
     /// When the store cannot be read.
     fn every_held(&self) -> Result<Vec<Held<R>>, Self::Error>;
+
+    /// The record held under `id`, with its log, when one is: what
+    /// `GET /records/{id}` serves. Found among [`Served::every_held`]
+    /// unless the store has a quicker way.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    fn held_under(&self, id: &str) -> Result<Option<Held<R>>, Self::Error> {
+        Ok(self.every_held()?.into_iter().find(|held| held.id() == id))
+    }
 }
 
 impl<R: Clone> Served<R> for MemoryStore<R> {
     fn every_held(&self) -> Result<Vec<Held<R>>, Self::Error> {
         Ok(self.iter().cloned().collect())
     }
+
+    fn held_under(&self, id: &str) -> Result<Option<Held<R>>, Self::Error> {
+        Ok(self.get(id).cloned())
+    }
+}
+
+/// One record with its log, as `GET /records/{id}` shows it (decision
+/// 0025, points 7 and 8): `{"id", "state", "since", "log", "record"}`. The
+/// loom's own facts of the record sit beside it, and the record is as it
+/// stands now, with no `state` written into it. `GET /held` serves no log.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WithLog {
+    /// The ID the record is held under.
+    pub id: String,
+    /// The state the record is in.
+    pub state: String,
+    /// Since when the record has been in that state, written as
+    /// [`AsItStands::since`] is.
+    pub since: String,
+    /// Every move the record made, in order, being placed the first.
+    pub log: Vec<LogEntry>,
+    /// The record as it stands.
+    pub record: Value,
+}
+
+/// One entry of a record's log as it is served: an
+/// [`Entry`](crate::record::Entry) with its time written as
+/// [`AsItStands::since`] is, a field that does not apply left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogEntry {
+    /// The time of the step that made the move.
+    pub at: String,
+    /// The state the record left; none for being placed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The state the record entered.
+    pub to: String,
+    /// Why.
+    pub reason: Reason,
+    /// The command line of the state left, when the move came after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The command's exit status, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit: Option<i32>,
+    /// The kept end of the command's stderr.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stderr: Option<String>,
+    /// Whether more was written on the stderr than was kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+}
+
+impl From<&Entry> for LogEntry {
+    fn from(entry: &Entry) -> Self {
+        Self {
+            at: rfc3339(entry.at),
+            from: entry.from.clone(),
+            to: entry.to.clone(),
+            reason: entry.reason,
+            command: entry.command.clone(),
+            exit: entry.exit,
+            stderr: entry.stderr.clone(),
+            cut: entry.cut,
+        }
+    }
+}
+
+/// `held` with its log, as `GET /records/{id}` serves it ([`WithLog`]).
+///
+/// # Errors
+///
+/// [`Unwritable`] when the record cannot be written as JSON: it is not
+/// served as `null`.
+pub fn with_log<R: Serialize>(held: &Held<R>) -> Result<WithLog, Unwritable> {
+    let record = serde_json::to_value(held.record()).map_err(|error| Unwritable {
+        record: held.id().to_string(),
+        cause: error.to_string(),
+    })?;
+    Ok(WithLog {
+        id: held.id().to_string(),
+        state: held.state.clone(),
+        since: rfc3339(held.since),
+        log: held.log.iter().map(LogEntry::from).collect(),
+        record,
+    })
+}
+
+/// `GET /records/{id}`: the record held under `id`, with its log
+/// ([`with_log`]); `None` when no record is held under it.
+///
+/// # Errors
+///
+/// [`StepError::Store`], the store's error, when it could not be read;
+/// [`StepError::Unwritable`] when the record cannot be written as JSON.
+pub fn record<R, S>(engine: &Engine<R, S>, id: &str) -> Result<Option<WithLog>, StepError<S::Error>>
+where
+    R: Serialize + DeserializeOwned,
+    S: Served<R>,
+{
+    let Some(held) = engine.store().held_under(id).map_err(StepError::Store)? else {
+        return Ok(None);
+    };
+    with_log(&held).map(Some).map_err(StepError::Unwritable)
 }
 
 /// **`LOOM-http-held`.** A held record as `GET /held` shows it:
@@ -300,6 +418,28 @@ impl Reply {
                 status: 200,
                 // An ID and a JSON value, which are always written.
                 body: serde_json::to_value(held).unwrap_or_default(),
+            },
+            Err(error) => Self {
+                status: 500,
+                body: json!({ "error": error.to_string() }),
+            },
+        }
+    }
+
+    /// `GET /records/{id}`, as replied to: 200 and the record with its log;
+    /// 404 with a JSON error body when no record is held under `id`; 500 as
+    /// [`Reply::held`] when the store could not be read.
+    #[must_use]
+    pub fn record<E: Display>(id: &str, result: Result<Option<WithLog>, E>) -> Self {
+        match result {
+            Ok(Some(record)) => Self {
+                status: 200,
+                // Strings, numbers and a JSON value, which are always written.
+                body: serde_json::to_value(record).unwrap_or_default(),
+            },
+            Ok(None) => Self {
+                status: 404,
+                body: json!({ "error": format!("no record is held under {id:?}") }),
             },
             Err(error) => Self {
                 status: 500,

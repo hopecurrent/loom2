@@ -42,10 +42,11 @@ use loom_core::{Exited, Opened};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::construct::{Loom, Verb};
+use crate::construct::{Line, Loom, Verb};
+use crate::event::kept_end;
 use crate::record::{
-    Arrival, Held, RecordStep, Unreadable, Unwritable, came_back, place, step_after, step_record,
-    taken, wake_of,
+    Arrival, Entry, Held, RecordStep, Unreadable, Unwritable, came_back, place, step_after,
+    step_record, taken, wake_of,
 };
 use crate::store::Store;
 
@@ -66,6 +67,39 @@ pub struct Ended {
     /// What the command printed on its standard output. Read by `take` and
     /// `query` only; it may be empty.
     pub printed: Vec<u8>,
+    /// What the host says of how the command ended, for the record's log:
+    /// nothing of it moves a record.
+    pub ending: Ending,
+}
+
+/// What a host says of how a command ended, for the record's log
+/// (decisions 0024 and 0025, point 5). The engine has no stderr and keeps
+/// no time limit: what it knows of these, it is told. [`Ending::default`]
+/// says nothing: no exit, no stderr, not cut, not timed out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ending {
+    /// The command's exit status, when it exited with one.
+    pub exit: Option<i32>,
+    /// The kept end of what the command wrote on its stderr, as the host
+    /// cut it ([`Ending::stderr`]); none when the host has none to say.
+    pub stderr: Option<String>,
+    /// Whether the command wrote more on its stderr than was kept.
+    pub cut: bool,
+    /// Whether the host killed the command at its time limit: the log
+    /// says `TimedOut` where the way out taken is the one for `Failed`.
+    pub timed_out: bool,
+}
+
+impl Ending {
+    /// The same ending, with the end of `stderr` kept, `keep` bytes at
+    /// most, cut as the host's events cut it ([`kept_end`]): the log and
+    /// the events say the same thing.
+    #[must_use]
+    pub fn stderr(mut self, stderr: &[u8], keep: usize) -> Self {
+        self.stderr = Some(kept_end(stderr, keep));
+        self.cut = stderr.len() > keep;
+        self
+    }
 }
 
 /// What the engine made of one arrival.
@@ -94,11 +128,12 @@ pub enum Outcome {
 /// `Otherwise` and `After`; `Posted` and `Refused` are an arrival's, and
 /// `Gone` is a record's that is let go.
 ///
-/// The engine never says `TimedOut`: a command's time limit is the host's
-/// to keep, and the host reports a command that ran out of time as
-/// [`Exited::Failed`], so its move is [`Reason::Failed`]. A host that knows
-/// the command it ended ran out of time says `TimedOut` in place of the
-/// `Failed` of that record's move.
+/// A command's time limit is the host's to keep, and the host reports a
+/// command that ran out of time as [`Exited::Failed`], so its move is
+/// [`Reason::Failed`] in [`Stepped::moved`]. A host that knows the command
+/// it ended ran out of time says `TimedOut` in place of the `Failed` of
+/// that record's move; told so in [`Ending::timed_out`], the engine says
+/// it in the record's log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Reason {
     /// A record arrived and is held.
@@ -110,7 +145,8 @@ pub enum Reason {
     Completed,
     /// The state's command failed, and a way out after it was taken.
     Failed,
-    /// The state's command ran out of time. Said by the host only.
+    /// The state's command ran out of time. Said by the host, and in a
+    /// record's log when the host told the engine so.
     TimedOut,
     /// A way out written `when` was taken: its condition held.
     When,
@@ -322,6 +358,16 @@ where
     /// open (decision 0025). Being placed is not a move, and neither is a
     /// `take` that replaced a record that stays.
     ///
+    /// **The record's log** (decisions 0024 and 0025, points 5 and 6).
+    /// Being placed and every move are also written, in order, in the log
+    /// of the record ([`Held::log`](crate::Held::log)), each with the time
+    /// of the step: being placed as `Posted` with no `from`, a move with
+    /// its `from`, `to` and reason. A move after a command ended also
+    /// carries that command's line and what the host said of its ending
+    /// ([`Ended::ending`]): its exit, the kept end of its stderr and
+    /// whether that was cut; and `TimedOut` in place of `Failed` when the
+    /// host killed it at its limit. A record let go takes its log with it.
+    ///
     /// `arrivals` may be empty: that is a timer.
     ///
     /// # Errors
@@ -374,6 +420,10 @@ where
             let id = self.store.id().map_err(StepError::Store)?;
             let mut as_placed = Held::new(id.clone(), state, as_placed, now);
             let mut held = Held::new(id.clone(), state, held, now);
+            // Being placed is the log's first entry, on both: the one
+            // saved as placed, and the one stepped and saved after it.
+            as_placed.log.push(Entry::posted(state, now));
+            held.log.push(Entry::posted(state, now));
             stepped.insert(id.clone());
             // Being placed is entering: an entry state with a command
             // starts it, whether or not the record moves on at once.
@@ -388,11 +438,11 @@ where
             // host finds the record in its entry state, entered at `now`.
             // Stepped before it is saved, so a record that cannot be
             // written is not held either.
-            let step = step_record(&loom, held, now).map_err(StepError::Unwritable)?;
+            let mut step = step_record(&loom, held, now).map_err(StepError::Unwritable)?;
             let wake = wake_of(&loom, &as_placed, now);
             self.store.save(as_placed, wake).map_err(StepError::Store)?;
             if step.moved {
-                moved.extend(Moved::of(state, &step));
+                moved.extend(Moved::logged(state, &mut step, now, None));
                 started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
             }
             outcomes.push(Outcome::Accepted(id));
@@ -408,11 +458,12 @@ where
             stepped.insert(held.id().to_string());
             let from = held.state.clone();
             let mut exited = end.exited;
-            let verb = loom
+            let command = loom
                 .commands
                 .iter()
-                .find(|command| command.state == held.state)
-                .map(|command| command.verb);
+                .find(|command| command.state == held.state);
+            let verb = command.map(|command| command.verb);
+            let line = command.map(|command| written(&command.line));
             let mut replaced = false;
             // What a `query` brought back, for this one try only.
             let mut brought = None;
@@ -432,10 +483,11 @@ where
                     Some(Verb::Run) | None => {}
                 }
             }
-            let step = step_after(&loom, held, exited, brought.as_ref(), now)
+            let mut step = step_after(&loom, held, exited, brought.as_ref(), now)
                 .map_err(StepError::Unwritable)?;
             // Nowhere to go: the record is let go, and nothing of it is
-            // kept, the record `take` printed included.
+            // kept, the record `take` printed and its log included: the log
+            // goes when the record goes (decision 0024).
             if step.gone {
                 self.store
                     .forget(step.held.id())
@@ -446,7 +498,11 @@ where
                 });
                 continue;
             }
-            moved.extend(Moved::of(&from, &step));
+            let ran = Ran {
+                line,
+                ending: &end.ending,
+            };
+            moved.extend(Moved::logged(&from, &mut step, now, Some(ran)));
             // A record no exit moved or replaced is as it was: there is
             // nothing to save.
             if step.moved || replaced {
@@ -459,8 +515,8 @@ where
                 continue;
             }
             let from = held.state.clone();
-            let step = step_record(&loom, held, now).map_err(StepError::Unwritable)?;
-            moved.extend(Moved::of(&from, &step));
+            let mut step = step_record(&loom, held, now).map_err(StepError::Unwritable)?;
+            moved.extend(Moved::logged(&from, &mut step, now, None));
             started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
         }
 
@@ -474,16 +530,60 @@ where
     }
 }
 
+/// The command whose ending a move came after: its line as written, when
+/// the state left has one, and what the host said of how it ended.
+struct Ran<'a> {
+    line: Option<String>,
+    ending: &'a Ending,
+}
+
 impl Moved {
-    /// The move `step` made out of `from`, when it made one.
-    fn of<R>(from: &str, step: &RecordStep<R>) -> Option<Self> {
-        let reason = step.reason?;
-        Some(Self {
+    /// The move `step` made out of `from` at `now`, when it made one, also
+    /// written in the log of the record it moved (decision 0025, point 6),
+    /// with the command it came after, when it `ran` one.
+    fn logged<R>(
+        from: &str,
+        step: &mut RecordStep<R>,
+        now: u64,
+        ran: Option<Ran<'_>>,
+    ) -> Option<Self> {
+        let reason = Reason::from(step.reason?);
+        let moved = Self {
             id: step.held.id().to_string(),
             from: from.to_string(),
             to: step.held.state.clone(),
-            reason: reason.into(),
-        })
+            reason,
+        };
+        let mut entry = Entry {
+            at: now,
+            from: Some(moved.from.clone()),
+            to: moved.to.clone(),
+            reason,
+            command: None,
+            exit: None,
+            stderr: None,
+            cut: false,
+        };
+        if let Some(Ran { line, ending }) = ran {
+            if ending.timed_out && reason == Reason::Failed {
+                entry.reason = Reason::TimedOut;
+            }
+            entry.command = line;
+            entry.exit = ending.exit;
+            entry.stderr.clone_from(&ending.stderr);
+            entry.cut = ending.cut;
+        }
+        step.held.log.push(entry);
+        Some(moved)
+    }
+}
+
+/// A command line as one string, as the host's events write it: a line as
+/// it is written, a list its items with a space between.
+fn written(line: &Line) -> String {
+    match line {
+        Line::String(line) => line.clone(),
+        Line::List(list) => list.join(" "),
     }
 }
 

@@ -17,6 +17,7 @@ use std::{
 use loom_core::Envelope;
 use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::define::Definition;
+use loom_engine::record::Entry;
 use loom_engine::{Arrival, AsItStands, Engine, Outcome, Store};
 use loom_server::{
     host,
@@ -298,7 +299,7 @@ fn looms_host_journal_saved_before_since_is_not_read() -> TestResult {
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert!(error.to_string().starts_with("line 2: "), "{error}");
 
-    let now = r#"{"Saved":[{"id":"1","state":"queued","since":5,"record":{}},null]}"#;
+    let now = r#"{"Saved":[{"id":"1","state":"queued","since":5,"log":[],"record":{}},null]}"#;
     fs::write(file.path(), format!("\"Identified\"\n{now}\n"))?;
     let journal = Journal::<Value>::open(file.path())?;
     assert_eq!(journal.held().first().map(|held| held.since), Some(5));
@@ -321,13 +322,41 @@ fn looms_host_journal_saved_before_state_is_not_read() -> TestResult {
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert!(error.to_string().starts_with("line 2: "), "{error}");
 
-    let now = r#"{"Saved":[{"id":"1","state":"queued","since":5,"record":{"state":"x"}},null]}"#;
+    let now =
+        r#"{"Saved":[{"id":"1","state":"queued","since":5,"log":[],"record":{"state":"x"}},null]}"#;
     fs::write(file.path(), format!("\"Identified\"\n{now}\n"))?;
     let journal = Journal::<Value>::open(file.path())?;
     let held = journal.held();
     let first = held.first().ok_or("nothing held")?;
     assert_eq!(first.state, "queued");
     assert_eq!(first.record, json!({ "state": "x" }));
+    Ok(())
+}
+
+/// **`LOOM-host`.** A journal saved before a record's log was kept beside
+/// it is not read: it does not open, and says which line (decisions 0024
+/// and 0025, point 8; as 22.24). One saved with `log` opens, and holds each
+/// entry.
+#[test]
+fn looms_host_journal_saved_before_log_is_not_read() -> TestResult {
+    let file = JournalFile::new("before-log");
+    let before = r#"{"Saved":[{"id":"1","state":"queued","since":5,"record":{}},null]}"#;
+    fs::write(file.path(), format!("\"Identified\"\n{before}\n"))?;
+    let Err(error) = Journal::<Value>::open(file.path()) else {
+        return Err("a journal saved before log opened".into());
+    };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(error.to_string().starts_with("line 2: "), "{error}");
+
+    let entry = r#"{"at":5,"to":"queued","reason":"Posted"}"#;
+    let now = format!(
+        r#"{{"Saved":[{{"id":"1","state":"queued","since":5,"log":[{entry}],"record":{{}}}},null]}}"#
+    );
+    fs::write(file.path(), format!("\"Identified\"\n{now}\n"))?;
+    let journal = Journal::<Value>::open(file.path())?;
+    let held = journal.held();
+    let first = held.first().ok_or("nothing held")?;
+    assert_eq!(first.log, [Entry::posted("queued", 5)]);
     Ok(())
 }
 
