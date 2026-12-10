@@ -22,7 +22,7 @@ use loom_server::{
     host,
     http::{HELD_PATH, RECORDS_PATH},
     journal::Journal,
-    weave::HostConfig,
+    weave::{HostConfig, Sent},
 };
 use serde_json::{Value, json};
 
@@ -212,6 +212,45 @@ fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
     Ok(())
 }
 
+/// **`LOOM-arrival`** / **`LOOM-host`.** A step's writes held and written
+/// with the envelope its record arrived in are one line: a file cut at any
+/// byte of that line holds the record and the envelope's ID, or neither,
+/// and what was before it. A cut line is dropped on opening.
+#[test]
+fn looms_arrival_journal_cut_anywhere_holds_the_record_and_its_envelope_or_neither() -> TestResult {
+    const T: u64 = 1_700_000_000_000;
+    let file = JournalFile::new("one-write");
+
+    let mut before = dev(file.path())?;
+    for (n, envelope) in ["wi-0", "wi-1"].into_iter().enumerate() {
+        before.store_mut().hold();
+        let stepped = before.step(&[Arrival::handed(work_item(envelope).record)], &[], T)?;
+        let id = (n + 1).to_string();
+        assert_eq!(stepped.outcomes, [Outcome::Accepted(id.clone())]);
+        before.store_mut().write_held(Some((envelope, &id)))?;
+    }
+    drop(before);
+    let whole = fs::read(file.path())?;
+    let text = String::from_utf8(whole.clone())?;
+    assert_eq!(text.lines().count(), 2, "{text}");
+    let last = text.lines().next().map_or(0, |line| line.len() + 1);
+
+    for cut in last..=whole.len() {
+        fs::write(file.path(), &whole[..cut])?;
+        let after = dev(file.path())?;
+        let both = cut == whole.len();
+        let mut sent = vec![("wi-0".to_string(), "1".to_string())];
+        if both {
+            sent.push(("wi-1".to_string(), "2".to_string()));
+        }
+        assert_eq!(after.store().sent(), sent, "cut at {cut}");
+        assert_eq!(after.store().held().len(), sent.len(), "cut at {cut}");
+        assert_eq!(stands(&after, "1"), Some(("leased".to_string(), T)));
+        assert_eq!(stands(&after, "2").is_some(), both, "cut at {cut}");
+    }
+    Ok(())
+}
+
 /// **`LOOM-host`.** A whole line that is not one the journal wrote is
 /// damage, not a crash: the journal does not open, and says which line. A
 /// path that is not a file does not open either. **`LOOM-no-produce`.** A
@@ -326,6 +365,12 @@ async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestRes
     assert_eq!(reply, json!({ "id": "1" }));
     // Stopped the moment the post is replied to: the work item is claimed.
     first.shutdown().await;
+    // `LOOM-arrival`: the record and its envelope's ID are one line.
+    let journal = fs::read_to_string(file.path())?;
+    let line = journal.lines().next().ok_or("the journal is empty")?;
+    assert!(line.starts_with(r#"{"Step":["#), "{line}");
+    assert!(line.contains("Saved"), "{line}");
+    assert!(line.contains(r#"{"Sent":["wi-kept","1"]}"#), "{line}");
 
     let second = start().await?;
     let item = leased(&client, second.base_url()).await?;
