@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use loom_core::{Exited, Expr, Op, Stateful, Times, WayOut, way_out};
 use loom_engine::construct::{ConstructionError, Loom, LoomParts};
-use loom_engine::define::{Carries, Definition, days, minutes, read_duration, write_duration};
+use loom_engine::define::{Definition, days, minutes, read_duration, write_duration};
 use loom_engine::{Command, Line, Verb};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -50,14 +50,7 @@ fn code() -> Definition {
             .when(Expr::field("green")).go("candidate")
             .unless(Expr::compare(Op::Lt, Expr::SinceEntered, Expr::literal(5))).go("lost")
         .state("candidate")
-        .produces("lease")
-            .carrying(
-                Carries::fields(["id"])
-                    .set("kind", "lease")
-                    .entered_at_plus("lease_expiry", minutes(1)),
-            )
-            .on_entering("leased")
-        .produces("candidate").on_entering("candidate")
+        .into()
 }
 
 /// The parts of `definition` for a [`Ticket`], or its faults.
@@ -93,7 +86,6 @@ fn looms_construct_definition_round_trips_through_json() -> TestResult {
     assert_eq!(read.manifest.gate, "tests green");
     assert_eq!(read.start, "queued");
     assert_eq!((&read.start, &read.states), (&built.start, &built.states));
-    assert_eq!(read.produces_on_entering, built.produces_on_entering);
     assert_eq!(read.timeouts, built.timeouts);
     for state in ["queued", "leased", "running", "returned", "candidate"] {
         for green in [true, false] {
@@ -149,19 +141,7 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
                     ]
                 },
                 "candidate": {}
-            },
-            "produces": [
-                {
-                    "record": "lease",
-                    "on_entering": "leased",
-                    "carries": {
-                        "fields": ["id"],
-                        "set": { "kind": "lease" },
-                        "entered_at_plus": { "lease_expiry": "1m" }
-                    }
-                },
-                { "record": "candidate", "on_entering": "candidate" }
-            ]
+            }
         })
     );
     Ok(())
@@ -298,7 +278,30 @@ fn looms_entry_a_definition_that_says_what_it_consumes_is_not_read() {
         "{error}"
     );
     assert!(
-        error.contains("`state`") && error.contains("`produces`"),
+        error.contains("`state`") && error.contains("`states`"),
+        "{error}"
+    );
+}
+
+/// **`LOOM-no-produce`** / **`LOOM-words`.** A definition says nothing of
+/// producing: a document that writes `produces`, with what a produced
+/// record carries, is not read, and the error lists the keys a definition
+/// has, none of which is `produces`.
+#[test]
+fn looms_no_produce_a_definition_that_says_what_it_produces_is_not_read() {
+    let producing = r#"{
+        "start": "queued",
+        "state": { "queued": {} },
+        "produces": [{ "record": "lease", "on_entering": "queued", "carries": { "fields": ["id"] } }]
+    }"#;
+    let error = Definition::from_json(producing)
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(
+        error.starts_with(
+            "unknown field `produces`, expected one of `loom`, `start`, `gate`, `entries`, `state`, `states`"
+        ),
         "{error}"
     );
 }
@@ -432,11 +435,6 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
             r#"{ "state": { "a": "b" } }"#.to_string(),
             "a state: one object, its command under `run`, `take` or `query`, its ways out a list under `move`",
         ),
-        (
-            r#"{ "produces": [{ "record": "r", "on_entering": "a", "carries": { "copy": [] } }] }"#
-                .to_string(),
-            "copy",
-        ),
         ("{ not json".to_string(), "key must be a string"),
     ];
 
@@ -487,23 +485,6 @@ fn looms_construct_definition_document_has_one_spelling() -> TestResult {
             "b": { "move": [{ "go": "a" }] }
         })
     );
-
-    // What a type carries is said once: said again, the first stands.
-    let said_twice = Definition::new()
-        .produces("note")
-        .carrying(Carries::fields(["a"]))
-        .on_entering("b")
-        .produces("note")
-        .carrying(Carries::fields(["b"]))
-        .on_entering("c");
-    let written: Value = serde_json::from_str(&said_twice.to_json())?;
-    assert_eq!(
-        written["produces"],
-        json!([
-            { "record": "note", "on_entering": "b", "carries": { "fields": ["a"] } },
-            { "record": "note", "on_entering": "c" }
-        ])
-    );
     Ok(())
 }
 
@@ -530,88 +511,6 @@ fn looms_construct_lengths_of_time_are_read_and_written() {
         let error = read_duration(wrong).err().unwrap_or_default();
         assert!(error.contains("a length of time"), "{wrong:?}: {error}");
     }
-}
-
-/// **`LOOM-effects`.** What a produced record carries is data: fields of the
-/// record that produced it, where it has them; fixed values, which stand
-/// over a field; and times counted from when the record entered the state.
-#[test]
-fn looms_effects_carries_builds_a_produced_record_from_data() {
-    let record = json!({ "id": "wi-1", "branch": null, "kind": "fix", "secret": 1 });
-
-    let carries = Carries::fields(["id", "branch", "kind", "absent"])
-        .set("kind", "lease")
-        .set("ok", true)
-        .entered_at_plus("expires", minutes(1))
-        .entered_at_plus("never", Duration::MAX);
-
-    assert_eq!(
-        carries.of(&record, 1_000),
-        json!({
-            "id": "wi-1",
-            "branch": null,
-            "kind": "lease",
-            "ok": true,
-            "expires": 61_000,
-            "never": u64::MAX,
-        })
-    );
-    assert_eq!(Carries::default().of(&record, 0), json!({}));
-    assert_eq!(Carries::fields(["id"]).of(&json!(3), 0), json!({}));
-}
-
-/// **`LOOM-effects`.** A definition's `carries` is the payload of its parts:
-/// a record entering the state produces an envelope whose record is what
-/// the definition says, and a type that says nothing carries the record.
-#[test]
-fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
-    use loom_engine::{Held, step_record};
-
-    #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
-    struct Item {
-        state: String,
-        id: String,
-    }
-    impl Stateful for Item {
-        fn state(&self) -> &str {
-            &self.state
-        }
-        fn set_state(&mut self, new_state: String) {
-            self.state = new_state;
-        }
-    }
-
-    let read = Definition::from_json(
-        r#"{
-            "start": "queued",
-            "state": { "queued": { "move": [{ "go": "leased" }] } },
-            "produces": [
-                {
-                    "record": "lease",
-                    "on_entering": "leased",
-                    "carries": { "fields": ["id"], "entered_at_plus": { "lease_expiry": "1m" } }
-                },
-                { "record": "copy", "on_entering": "leased" }
-            ]
-        }"#,
-    )?;
-    let parts: LoomParts<Item> = read.parts("dev").map_err(|errors| format!("{errors:?}"))?;
-    let item = Item {
-        state: "queued".to_string(),
-        id: "wi-1".to_string(),
-    };
-
-    let stepped = step_record(&parts.defined(), Held::starting("wi-1", item, 0), 500)?;
-
-    let records: Vec<&Value> = stepped.produced.iter().map(|e| &e.record).collect();
-    assert_eq!(
-        records,
-        [
-            &json!({ "id": "wi-1", "lease_expiry": 60_500 }),
-            &json!({ "id": "wi-1", "state": "leased" }),
-        ]
-    );
-    Ok(())
 }
 
 /// **`LOOM-construct`.** The form written before decisions 0020 and 0021 is
@@ -893,9 +792,7 @@ fn mirrors(built: &Definition, json: &str) -> TestResult {
 #[test]
 fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
     let document = |command: &str| {
-        format!(
-            "{{\n  \"start\": \"checking\",\n  \"state\": {{ \"checking\": {{ {command} }} }},\n  \"produces\": []\n}}"
-        )
+        format!("{{ \"start\": \"checking\", \"state\": {{ \"checking\": {{ {command} }} }} }}")
     };
     for word in ["run", "take", "query"] {
         let state = Definition::new().start("checking").state("checking");
@@ -913,8 +810,8 @@ fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
     let built = Definition::new()
         .start("checking")
         .state("checking")
-        .run(["./check", "--strict"]);
-    let json = document(r#""run": ["./check", "--strict"]"#);
+        .run(["./check", "-s"]);
+    let json = document(r#""run": ["./check", "-s"]"#);
     mirrors(&built.into(), &json)
 }
 
@@ -949,8 +846,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
     },
     "landing": {},
     "queued": {}
-  },
-  "produces": []
+  }
 }"#;
     mirrors(&built.into(), json)?;
 
@@ -972,8 +868,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
         { "passed": "landing" }
       ]
     }
-  },
-  "produces": []
+  }
 }"#;
     mirrors(&built.into(), json)?;
 
@@ -985,8 +880,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
         .state("b");
     let json = r#"{
   "start": "a",
-  "state": { "a": { "run": "./a", "move": [{ "passed": "b" }] }, "b": {} },
-  "produces": []
+  "state": { "a": { "run": "./a", "move": [{ "passed": "b" }] }, "b": {} }
 }"#;
     mirrors(&built.into(), json)
 }
@@ -998,7 +892,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
 /// that JSON.
 #[test]
 fn looms_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
-    let json = "{\n  \"start\": \"checking\",\n  \"state\": { \"checking\": { \"move\": [{ \"go\": \"done\" }] } },\n  \"produces\": []\n}";
+    let json = "{\n  \"start\": \"checking\",\n  \"state\": { \"checking\": { \"move\": [{ \"go\": \"done\" }] } }\n}";
     let built = Definition::new()
         .start("checking")
         .state("checking")
@@ -1033,8 +927,7 @@ fn looms_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult 
         { "otherwise": "parked" }
       ]
     }
-  },
-  "produces": []
+  }
 }"#;
     mirrors(&built.into(), json)
 }

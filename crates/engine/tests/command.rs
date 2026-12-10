@@ -273,7 +273,6 @@ fn looms_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(
         })
     );
     assert_eq!(step.held.command, None);
-    assert!(step.produced.is_empty());
     Ok(())
 }
 
@@ -372,7 +371,7 @@ fn change(id: &str) -> Arrival {
 /// **`LOOM-verb`** / **`LOOM-effects`** / **`LOOM-exit`.** `step` returns
 /// the command a record started by moving into a state with one, for the
 /// host to start, with a number the store handed out and the record keeps.
-/// It is not a record: nothing of it is in what the step produced.
+/// It is not a record: nothing of it is kept but its number.
 #[test]
 fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
     let mut parts = parts()?;
@@ -394,8 +393,6 @@ fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
             record: json!({ "state": "checking", "sha": "abc" }),
         }]
     );
-    assert!(stepped.produced.is_empty());
-    assert!(engine.store().produced().is_empty());
     assert_eq!(engine.store().len(), 1);
     let held = engine.store().get("c1").ok_or("c1 is not held")?;
     assert_eq!(held.command, Some(1));
@@ -459,8 +456,6 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
             record: json!({ "state": "checking", "sha": "abc" }),
         }]
     );
-    assert!(placed.produced.is_empty() && moved.produced.is_empty());
-    assert!(engine.store().produced().is_empty());
     Ok(())
 }
 
@@ -572,7 +567,7 @@ fn looms_exit_an_exit_for_an_earlier_stay_changes_nothing() -> Result<(), String
         .step(&[], &[ended(1, Exited::Passed)], 40)
         .map_err(|error| error.to_string())?;
 
-    assert!(late.produced.is_empty() && late.started.is_empty());
+    assert!(late.started.is_empty());
     assert_eq!(
         where_is(&engine),
         Some((json!({ "state": "checking", "sha": "abc" }), 30))
@@ -590,7 +585,7 @@ fn looms_exit_an_exit_for_a_record_not_held_changes_nothing() -> Result<(), Stri
         .step(&[], &[ended(99, Exited::Passed)], 20)
         .map_err(|error| error.to_string())?;
 
-    assert!(stepped.produced.is_empty() && stepped.started.is_empty());
+    assert!(stepped.started.is_empty());
     assert_eq!(
         where_is(&engine),
         Some((json!({ "state": "checking", "sha": "abc" }), 10))
@@ -661,7 +656,7 @@ fn looms_gone_a_failure_with_only_a_passed_way_out_lets_the_record_go() -> Resul
         .step(&[], &[ended(1, Exited::Failed)], 20)
         .map_err(|error| error.to_string())?;
 
-    assert!(stepped.produced.is_empty() && stepped.started.is_empty());
+    assert!(stepped.started.is_empty());
     assert_eq!(stepped.gone, ["checking"]);
     assert_eq!(stepped.wake, None);
     is_gone(&engine)
@@ -677,7 +672,7 @@ fn looms_gone_a_pass_with_only_a_failed_way_out_lets_the_record_go() -> Result<(
         .step(&[], &[ended(1, Exited::Passed)], 20)
         .map_err(|error| error.to_string())?;
 
-    assert!(stepped.produced.is_empty() && stepped.started.is_empty());
+    assert!(stepped.started.is_empty());
     assert_eq!(stepped.gone, ["checking"]);
     is_gone(&engine)
 }
@@ -694,7 +689,7 @@ fn looms_gone_a_command_with_no_way_out_lets_the_record_go_either_way() -> Resul
             .step(&[], &[ended(1, exited)], 20)
             .map_err(|error| error.to_string())?;
 
-        assert!(stepped.produced.is_empty() && stepped.started.is_empty());
+        assert!(stepped.started.is_empty());
         assert_eq!(stepped.gone, ["checking"], "{exited:?}");
         is_gone(&engine)?;
     }
@@ -830,7 +825,7 @@ fn looms_exit_a_record_back_in_the_same_millisecond_has_a_new_number() -> Result
         .step(&[], &[ended(1, Exited::Passed)], 10)
         .map_err(|error| error.to_string())?;
 
-    assert!(late.produced.is_empty() && late.started.is_empty());
+    assert!(late.started.is_empty());
     assert_eq!(where_is(&engine), checking);
 
     engine
@@ -1193,7 +1188,7 @@ fn looms_query_a_way_out_reading_what_came_back_opens_when_it_holds() -> Result<
 
 /// **`LOOM-query`.** What came back lasts for one decision: after the step
 /// it was handed to, the record, the store, what is served and the command
-/// started again hold no field of it, and nothing is produced of it. The
+/// started again hold no field of it. The
 /// next step, by the timer, does not see it: the timeout's way out, which
 /// opens a minute in when two came back open, stays shut, and the record
 /// waits.
@@ -1222,8 +1217,6 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
             record: json!({ "state": "checking", "sha": "abc" }),
         }]
     );
-    assert!(stepped.produced.is_empty());
-    assert!(engine.store().produced().is_empty());
     assert_eq!(
         where_is(&engine),
         Some((json!({ "state": "checking", "sha": "abc" }), 20))

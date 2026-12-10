@@ -3,8 +3,8 @@
 //!
 //! Each test builds the loom from its file in `tests/woven/`, keeps its records in a
 //! store in memory, and calls `Engine::step` at times the test chooses. No
-//! test here sleeps, sets a timer or speaks HTTP: what another loom
-//! produced is handed in as an arrival, and the clock is a number.
+//! test here sleeps, sets a timer or speaks HTTP: what arrives is handed in
+//! as an arrival, and the clock is a number.
 //!
 //! A record a test wants in a given state is held there from the time 0, as
 //! a loom holds the records it starts with; the steps do the rest.
@@ -168,12 +168,6 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
     )?;
     assert_eq!(arrived.outcomes, [Outcome::Accepted]);
     assert_eq!(state(&dev, "wi-1").as_deref(), Some("leased"));
-    assert_eq!(arrived.produced.len(), 1);
-    assert_eq!(arrived.produced[0].id, format!("wi-1::lease::{T}"));
-    assert_eq!(
-        arrived.produced[0].record["lease_expiry"].as_u64(),
-        Some(T + lease_ms())
-    );
     // One leased record: the loom returns the moment its lease ends.
     let lease_ends = T + lease_ms();
     assert_eq!(arrived.wake, Some(lease_ends));
@@ -188,7 +182,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
         "wi-1::result",
         "work-result",
         "runner::host-7",
-        &[&arrived.produced[0].id],
+        &["wi-1"],
         json!({
             "id": "wi-1",
             "red_tests": ["login"],
@@ -198,98 +192,12 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
         }),
     );
     let returned = dev.step(&[Arrival::sent(result, "returned")], &[], T + 40_000)?;
-    let candidate = format!("wi-1::result::candidate::{}", T + 40_000);
     assert_eq!(state(&dev, "wi-1::result").as_deref(), Some("candidate"));
     assert_eq!(state(&dev, "wi-1").as_deref(), Some("leased"));
-    assert_eq!(returned.produced.len(), 1);
-    assert_eq!(returned.produced[0].id, candidate);
     // The candidate is parked; the work item still waits on its lease.
     assert_eq!(returned.wake, Some(lease_ends));
     // The work item and its result: two records.
     assert_eq!(dev.store().len(), 2);
-    Ok(())
-}
-
-/// The runner loom with nothing held, a posted `lease` placed at the
-/// start, `queued`.
-fn runner_engine() -> Result<Dev, Box<dyn Error>> {
-    let mut parts: LoomParts<Value> = woven::definition("runner")?
-        .parts("runner")
-        .map_err(|errors| format!("{errors:?}"))?;
-    parts.manifest.id = "runner::stepped-test".to_string();
-    parts.manifest.endpoint = "http://runner.test".to_string();
-    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    Ok(Engine::new(loom, MemoryStore::new()))
-}
-
-/// The state of the record a loom holds under `id`.
-fn state_of(loom: &Dev, id: &str) -> Option<String> {
-    let held = loom.store().get(id)?;
-    Some(held.record().state().to_string())
-}
-
-/// The work item `wi-1`, whose red test is `login` and whose work may
-/// change what is under `src/`, as it is posted.
-fn posted_item() -> Result<Arrival, serde_json::Error> {
-    let item = woven::work_item("wi-1", "fix", &["login"], &["src/"]);
-    Ok(Arrival::handed(envelope(
-        "wi-1",
-        "work-item",
-        "inbox",
-        &[],
-        item,
-    )))
-}
-
-/// **`LOOM-effects`** / **`LOOM-timeout`** / **`LOOM-arrival`.** A second
-/// lease of the same work item reaches the runner. The dev loom leases the
-/// item and the runner goes to work on it; nothing comes back, the lease
-/// runs out, and the item is leased again. That is the state `leased`
-/// entered a second time, so what it produces is a new record: the runner,
-/// which holds the first lease, takes the second as a record of its own and
-/// goes to work on it too. The first lease handed over a second time is the
-/// same record, and nothing happens.
-#[test]
-fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started() -> TestResult {
-    const T: u64 = 1_700_000_000_000;
-    let mut dev = dev_engine()?;
-    let mut runner = runner_engine()?;
-    let hand_over = |runner: &mut Dev, lease: &Envelope, now: u64| {
-        runner.step(&[Arrival::handed(lease.clone())], &[], now)
-    };
-
-    let first = dev.step(&[posted_item()?], &[], T)?.produced;
-    assert_eq!(first.len(), 1);
-    let started = hand_over(&mut runner, &first[0], T + 10)?;
-    assert_eq!(started.outcomes, [Outcome::Accepted]);
-    assert!(started.produced.is_empty());
-    assert_eq!(state_of(&runner, &first[0].id).as_deref(), Some("working"));
-
-    // Nothing comes back. The lease runs out, and the item is leased again.
-    let lease_ends = T + lease_ms();
-    assert!(dev.step(&[], &[], lease_ends)?.produced.is_empty());
-    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("queued"));
-    let second = dev.step(&[], &[], lease_ends)?.produced;
-    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
-    assert_eq!(second.len(), 1);
-    assert_eq!(second[0].envelope_type, "lease");
-    assert_ne!(second[0].id, first[0].id);
-    assert_eq!(second[0].depends_on, ["wi-1"]);
-
-    // The runner is handed both: the first
-    // is the record it holds, and the second is new and is worked on.
-    let again = runner.step(
-        &[
-            Arrival::handed(first[0].clone()),
-            Arrival::handed(second[0].clone()),
-        ],
-        &[],
-        lease_ends + 10,
-    )?;
-    assert_eq!(again.outcomes, [Outcome::Accepted, Outcome::Accepted]);
-    assert!(again.produced.is_empty());
-    assert_eq!(state_of(&runner, &second[0].id).as_deref(), Some("working"));
-    assert_eq!(runner.store().len(), 2);
     Ok(())
 }
 
@@ -312,8 +220,7 @@ fn looms_ladder_a_step_takes_a_queued_work_item_to_leased() -> TestResult {
 }
 
 /// **`LOOM-timeout`.** A leased work item inside its lease does not move,
-/// however many steps run, and a step that moves nothing produces nothing:
-/// staying is not an error. The loom returns the moment the lease ends, and
+/// however many steps run: staying is not an error. The loom returns the moment the lease ends, and
 /// once the item has been leased for the lease length it is queued again:
 /// the lease running out is a timeout, and no one has to report it.
 #[test]
@@ -323,7 +230,6 @@ fn looms_timeout_leased_item_is_queued_after_the_lease_length_and_not_before() -
     for now in [0, 1, 500, lease_ms() - 1] {
         let (state, stepped) = step(&mut dev, now)?;
         assert_eq!(state, "leased", "at {now}");
-        assert!(stepped.produced.is_empty(), "at {now}");
         assert_eq!(stepped.wake, Some(lease_ms()), "at {now}");
         assert_eq!(entered_at(&dev), Some(0), "at {now}");
     }
@@ -386,7 +292,6 @@ fn looms_timeout_record_parked_in_a_state_with_no_timeout_never_moves() -> TestR
         for now in days.chain([u64::MAX]) {
             let (stands, stepped) = step(&mut dev, now)?;
             assert_eq!(stands, state, "at {now}");
-            assert!(stepped.produced.is_empty(), "{state} at {now}");
             assert_eq!(stepped.wake, None, "{state} at {now}");
         }
         assert_eq!(entered_at(&dev), Some(0), "{state}");
@@ -406,26 +311,23 @@ fn looms_ladder_returned_result_with_every_red_test_green_becomes_a_candidate() 
 
     let (first, stepped) = step(&mut dev, 100)?;
     assert_eq!(first, "candidate");
-    assert_eq!(stepped.produced.len(), 1);
-    assert_eq!(stepped.produced[0].envelope_type, "candidate");
+    assert_eq!(stepped.wake, None);
 
-    let (second, stepped) = step(&mut dev, lease_ms() + 1)?;
+    let (second, _) = step(&mut dev, lease_ms() + 1)?;
     assert_eq!(second, "candidate");
-    assert!(stepped.produced.is_empty());
     Ok(())
 }
 
 /// **`LOOM-ladder`.** A returned work-result with a red test still red is
-/// `refused`, with no error and nothing produced: the finish gate is a guard
+/// `refused`, with no error: the finish gate is a guard
 /// that has not passed, and the way out under it is taken.
 #[test]
 fn looms_ladder_returned_result_with_a_red_test_still_red_is_refused() -> TestResult {
     let mut dev = dev_holding(record("returned", &["login", "signup"], &["login"]))?;
 
     for now in [100, 200, lease_ms() + 1] {
-        let (state, stepped) = step(&mut dev, now)?;
+        let (state, _) = step(&mut dev, now)?;
         assert_eq!(state, "refused", "at {now}");
-        assert!(stepped.produced.is_empty(), "at {now}");
     }
     assert_eq!(entered_at(&dev), Some(100));
     Ok(())
@@ -448,12 +350,9 @@ fn looms_ladder_testing_candidate_with_a_red_check_is_rejected() -> TestResult {
 
     let (first, stepped) = step(&mut ci, 100)?;
     assert_eq!(first, "rejected");
-    // With no payload of its own, a rejection carries the candidate.
-    assert_eq!(stepped.produced.len(), 1);
-    assert_eq!(stepped.produced[0].envelope_type, "rejection");
+    assert_eq!(stepped.wake, None);
 
-    let (second, stepped) = step(&mut ci, 200)?;
+    let (second, _) = step(&mut ci, 200)?;
     assert_eq!(second, "rejected");
-    assert!(stepped.produced.is_empty());
     Ok(())
 }

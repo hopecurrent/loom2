@@ -4,7 +4,7 @@
 //! examples: its record type and its definition are written in this
 //! file, and nothing outside this file knows them. It is started by the same
 //! `weave::start_at` every loom is started by, with a store and no upstream,
-//! and it is posted to and polled over real HTTP. No engine file and no host
+//! and it is posted to and read over real HTTP. No engine file and no host
 //! file was changed to serve it.
 
 use std::error::Error;
@@ -48,8 +48,8 @@ impl Stateful for Parcel {
     }
 }
 
-/// A parcel is shelved at once, which produces a receipt, waits on the
-/// shelf, and is then held for collection, which produces a notice.
+/// A parcel is shelved at once, waits on the shelf, and is then held for
+/// collection.
 #[rustfmt::skip]
 fn post() -> Definition {
     Definition::new()
@@ -58,8 +58,7 @@ fn post() -> Definition {
             .go("shelved")
         .state("shelved")
             .after(SHELVED_FOR).go("held")
-        .produces("receipt").on_entering("shelved")
-        .produces("notice").on_entering("held")
+        .into()
 }
 
 /// The parts of [`post`], with its gate in words.
@@ -105,19 +104,6 @@ async fn post_to(
         .await
 }
 
-async fn poll(
-    client: &reqwest::Client,
-    base: &str,
-    record_type: &str,
-) -> Result<Vec<Envelope>, reqwest::Error> {
-    client
-        .get(format!("{base}{RECORDS_PATH}/{record_type}?since=0"))
-        .send()
-        .await?
-        .json()
-        .await
-}
-
 /// The records of `record_type` the loom at the address holds, as they stand:
 /// of what `GET /held` serves, those that arrived as that type.
 async fn holds(
@@ -144,7 +130,7 @@ fn state_of(envelope: &Envelope) -> Option<&str> {
 /// **`LOOM-host`.** A third loom, defined in this file, is served by the
 /// generic start: its manifest is its definition's, a posted parcel is
 /// placed in the definition's entry state and moved by its first way out
-/// before the post is replied to, and the receipt that produced is polled.
+/// before the post is replied to.
 /// The host then sleeps until the shelf's timeout and steps the parcel to
 /// `held` on its own: no interval, and no upstream, brought that step.
 #[tokio::test]
@@ -160,7 +146,6 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
         .await?;
     assert_eq!(manifest.name, "post");
     assert_eq!(manifest.id, format!("post::{}", loom.base_url()));
-    assert_eq!(manifest.produces, ["receipt", "notice"]);
     assert_eq!(manifest.endpoint, loom.base_url());
 
     let result = post_to(&client, loom.base_url(), &parcel("p-1", 250)).await?;
@@ -175,15 +160,6 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     assert_eq!(held[0].record.get("grams"), Some(&json!(250)));
     let shelved_at = held[0].record.get(ENTERED_AT).and_then(Value::as_u64);
     let shelved_at = shelved_at.ok_or("the parcel does not say when it was shelved")?;
-    let receipts = poll(&client, loom.base_url(), "receipt").await?;
-    assert_eq!(receipts.len(), 1, "{receipts:?}");
-    assert!(
-        receipts[0].id.starts_with("p-1::receipt::"),
-        "{}",
-        receipts[0].id
-    );
-    assert_eq!(receipts[0].depends_on, ["p-1"]);
-    assert_eq!(receipts[0].produced_by, manifest.id);
 
     // The shelf's timeout is a way out: the host wakes for it.
     let mut held = Vec::new();
@@ -201,13 +177,6 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     assert!(
         held_at >= shelved_at + waited,
         "held at {held_at}, shelved at {shelved_at}"
-    );
-    let notices = poll(&client, loom.base_url(), "notice").await?;
-    assert_eq!(notices.len(), 1, "{notices:?}");
-    assert!(
-        notices[0].id.starts_with("p-1::notice::"),
-        "{}",
-        notices[0].id
     );
 
     // The post, and the wake at the timeout: the host called `step` twice

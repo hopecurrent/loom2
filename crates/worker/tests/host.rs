@@ -46,13 +46,6 @@ fn body(response: &Response) -> Result<Value, serde_json::Error> {
     serde_json::from_str(&response.body)
 }
 
-/// The records of `record_type` the host serves, as `GET` gives them.
-fn served(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<dyn Error>> {
-    let (response, _) = host.fetch(&Request::get(&format!("/records/{record_type}")), 0);
-    assert_eq!(response.status, 200);
-    Ok(serde_json::from_str(&response.body)?)
-}
-
 /// The records of `record_type` the host holds: of what `GET /held`
 /// serves, the envelopes that arrived as that type.
 fn held(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<dyn Error>> {
@@ -109,7 +102,6 @@ fn looms_http_manifest_names_the_loom_and_where_it_is() -> TestResult {
     assert_eq!(manifest["endpoint"], ENDPOINT);
     // **`LOOM-manifest`.** A loom says nothing of what it consumes.
     assert_eq!(manifest.get("consumes"), None);
-    assert_eq!(manifest["produces"], json!(["lease", "candidate"]));
     Ok(())
 }
 
@@ -128,11 +120,6 @@ fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
     assert_eq!(held[0]["record"]["state"], "leased");
     assert_eq!(held[0]["record"]["entered_at"], 2_000);
     assert_eq!(held[0]["producedAt"], 1_000);
-    let leases = served(&mut host, "lease")?;
-    assert_eq!(leases.len(), 1);
-    assert_eq!(leases[0]["id"], "w1::lease::2000");
-    assert_eq!(leases[0]["producedBy"], "dev::https://loom.test");
-    assert_eq!(leases[0]["record"]["lease_expiry"], 1_802_000);
     Ok(())
 }
 
@@ -181,12 +168,12 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-http-poll`.** A poll is by type and strictly after `since`, and
-/// replies with what the loom produced. **`LOOM-http-held`.** What it holds
-/// is read whole at `/held`, each record with its ID, with no `since`;
-/// `/held/{type}` is not served.
+/// **`LOOM-http-held`.** What a loom holds is read whole at `/held`, each
+/// record with its ID, with no `since`; `/held/{type}` is not served.
+/// **`LOOM-no-produce`.** Nothing is produced: a poll of a type finds
+/// nothing.
 #[test]
-fn looms_http_poll_is_by_type_and_since() -> TestResult {
+fn looms_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
     let (mut host, _) = host("dev")?;
     host.fetch(&post(&work_item("w1"))?, 2_000);
     let mut later = work_item("w2");
@@ -199,15 +186,7 @@ fn looms_http_poll_is_by_type_and_since() -> TestResult {
         Ok(envelopes.into_iter().map(|envelope| envelope.id).collect())
     };
 
-    assert_eq!(
-        ids(&mut host, "/records/lease")?,
-        ["w1::lease::2000", "w2::lease::4000"]
-    );
-    assert_eq!(
-        ids(&mut host, "/records/lease?since=2000")?,
-        ["w2::lease::4000"]
-    );
-    assert!(ids(&mut host, "/records/lease?since=4000")?.is_empty());
+    assert!(ids(&mut host, "/records/lease")?.is_empty());
     assert!(ids(&mut host, "/records/work-item")?.is_empty());
     assert!(ids(&mut host, "/records/weather")?.is_empty());
     assert_eq!(ids(&mut host, "/held")?, ["w1", "w2"]);
@@ -223,11 +202,11 @@ fn looms_http_poll_is_by_type_and_since() -> TestResult {
 // 13.6: the store survives the object
 // ---------------------------------------------------------------------------
 
-/// **`LOOM-host`.** Three records posted are polled back after everything
+/// **`LOOM-host`.** Three records posted are read back after everything
 /// the host held in memory is gone, and the same record posted again is
 /// the same record.
 #[test]
-fn looms_host_three_posted_are_polled_after_the_object_is_dropped() -> TestResult {
+fn looms_host_three_posted_are_held_after_the_object_is_dropped() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before = host_over("dev", &sql)?;
     for id in ["w1", "w2", "w3"] {
@@ -237,21 +216,17 @@ fn looms_host_three_posted_are_polled_after_the_object_is_dropped() -> TestResul
     // One more step moves nothing: all three wait out a lease.
     before.alarm(2_000);
     let held_before = held(&mut before, "work-item")?;
-    let leases_before = served(&mut before, "lease")?;
     drop(before);
 
     let mut after = host_over("dev", &sql)?;
 
     assert_eq!(held(&mut after, "work-item")?, held_before);
-    assert_eq!(served(&mut after, "lease")?, leases_before);
     assert_eq!(held_before.len(), 3);
-    assert_eq!(leases_before.len(), 3);
 
     let (again, _) = after.fetch(&post(&work_item("w2"))?, 2_500);
 
     assert_eq!(again.status, 201);
     assert_eq!(held(&mut after, "work-item")?, held_before);
-    assert_eq!(served(&mut after, "lease")?, leases_before);
     Ok(())
 }
 
@@ -325,7 +300,6 @@ fn looms_step_idle_loom_leaves_no_alarm_set() -> TestResult {
     let after = host.alarm(2_001);
 
     assert_eq!(states(&mut host, "candidate")?, ["admitted"]);
-    assert_eq!(served(&mut host, "admission")?.len(), 1);
     assert_eq!(after, Alarm::None);
     let (_, later) = host.fetch(&Request::get("/records/candidate"), 9_000);
     assert_eq!(later, None);
@@ -508,8 +482,7 @@ fn checks(command: &Value) -> String {
             },
             "landing": {},
             "queued": {}
-        },
-        "produces": []
+        }
     })
     .to_string()
 }

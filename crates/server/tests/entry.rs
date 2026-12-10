@@ -71,21 +71,17 @@ fn item(state: &str) -> Result<Value, serde_json::Error> {
     Ok(item)
 }
 
-/// The lease `wi-1` produces when it is claimed at the time 1000.
+/// The ID the runner's work for `wi-1` names.
 const LEASE: &str = "wi-1::lease::1000";
 
-/// The candidate the work-result of `wi-1` produces when it arrives at the
-/// time 3000.
+/// The ID of the candidate the work-result of `wi-1` became.
 const CANDIDATE: &str = "wi-1::result::candidate::3000";
 
-/// The dev loom holding `wi-1`, leased: the first step claimed it and
-/// produced [`LEASE`].
+/// The dev loom holding `wi-1`, leased: the first step claimed it.
 fn leased() -> Result<Dev, Box<dyn Error>> {
     let mut dev = Engine::new(dev_loom()?, MemoryStore::new());
     let sent = envelope("wi-1", "work-item", "inbox", 1_000, &[], item("queued")?);
-    let stepped = dev.step(&[Arrival::handed(sent)], &[], 1_000)?;
-    assert_eq!(stepped.produced.len(), 1);
-    assert_eq!(stepped.produced[0].id, LEASE);
+    dev.step(&[Arrival::handed(sent)], &[], 1_000)?;
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
     Ok(dev)
 }
@@ -111,7 +107,7 @@ fn work_result(produced_at: u64) -> Envelope {
 }
 
 /// What the ci loom sends about the candidate the work-result of `wi-1`
-/// produced: an envelope of `record_type` that depends on the candidate's
+/// became: an envelope of `record_type` that depends on the candidate's
 /// envelope, and on nothing else.
 fn ci_reply(record_type: &str, produced_at: u64) -> Envelope {
     envelope(
@@ -150,8 +146,7 @@ fn looms_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> Te
 
 /// **`LOOM-entry`** / **`LOOM-ladder`.** The result placed in `returned`
 /// takes its own way out, through the finish gate on its own fields: it
-/// becomes the `candidate`, and produces the candidate envelope, which
-/// depends on the result alone.
+/// becomes the `candidate`, and is still held under its own ID.
 #[test]
 fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
     let loom = dev_loom()?;
@@ -162,16 +157,14 @@ fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
 
     assert!(stepped.moved);
     assert_eq!(stepped.held.record()["state"], "candidate");
-    assert_eq!(stepped.produced.len(), 1);
-    // Named by when the result entered the state it left, not by now.
-    assert_eq!(stepped.produced[0].id, "wi-1::result::candidate::2500");
-    assert_eq!(stepped.produced[0].depends_on, ["wi-1::result"]);
+    assert_eq!(stepped.held.id(), "wi-1::result");
+    assert_eq!(stepped.held.entered_at, 3_000);
     Ok(())
 }
 
 /// **`LOOM-arrival`.** The same envelope arriving twice is held once: twice
 /// in one step and again in the next, it leaves the work item as it was,
-/// one result, which took one transition, and one candidate produced.
+/// one result, which took one transition.
 #[test]
 fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult {
     let mut dev = leased()?;
@@ -188,10 +181,6 @@ fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult
     assert_eq!(second.outcomes, [Outcome::Accepted, Outcome::Accepted]);
     assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
     assert_eq!(state_of(&dev, "wi-1::result").as_deref(), Some("candidate"));
-    assert_eq!(first.produced.len(), 1);
-    assert!(second.produced.is_empty());
-    // The lease and the candidate.
-    assert_eq!(dev.store().produced().len(), 2);
     let entered = |id: &str| dev.store().get(id).map(|held| held.entered_at);
     assert_eq!(entered("wi-1"), Some(1_000));
     assert_eq!(entered("wi-1::result"), Some(3_000));

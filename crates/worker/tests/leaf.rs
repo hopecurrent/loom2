@@ -126,6 +126,32 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
     Ok(())
 }
 
+/// The Worker's own configuration, as it is checked in.
+const WRANGLER: &str = include_str!("../wrangler.jsonc");
+
+/// **`LOOM-host`.** The host document the Worker is configured with, the
+/// variable `HOST` in `wrangler.jsonc`, reads as a host document, and says
+/// for `work` and `check` what the dev example's says. The file is JSON
+/// with comments; a comment there is a line of its own.
+#[test]
+fn looms_host_worker_configuration_holds_a_host_document() -> TestResult {
+    let json: String = WRANGLER
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let configured: Value = serde_json::from_str(&json)?;
+    let document = configured["vars"]["HOST"].to_string();
+    let config = Config::document(&document, DEV_DEFINITION, ENDPOINT)?;
+    let dev = Config::document(DEV, DEV_DEFINITION, ENDPOINT)?;
+    for name in ["work", "check"] {
+        assert_eq!(config.leaves.of(name), dev.leaves.of(name), "{name}");
+        assert!(config.leaves.of(name).is_some(), "{name}");
+    }
+    assert!(Host::start(&config, Sqlite::new()?).is_ok());
+    Ok(())
+}
+
 /// **`LOOM-host`.** What is wrong with a host document is wrong on both
 /// hosts: a key the document or a leaf does not know, `posted`, which
 /// bound a record type to a state and is gone (**`LOOM-entry`**), a leaf's
@@ -313,8 +339,7 @@ const CHECKS: &str = r#"{
     "state": {
         "checking": { "run": "./check", "move": [{ "passed": "landing" }, { "failed": "queued" }] },
         "landing": {}, "queued": {}
-    },
-    "produces": []
+    }
 }"#;
 
 /// **`LOOM-verb`** / **`LOOM-exit`.** A state's command is told to the
