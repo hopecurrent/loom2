@@ -234,9 +234,79 @@ pub struct Command {
     pub state: String,
     /// How the command is run.
     pub verb: Verb,
-    /// The string the definition gives, kept as written. What a host does
+    /// The line the definition gives, kept as written. What a host does
     /// with it is the host's: the engine never reads it.
-    pub line: String,
+    pub line: Line,
+}
+
+/// **`LOOM-verb`.** A command as the definition writes it (decision 0020,
+/// point 7): a string, the line to run, or a list, the program and each
+/// argument. Written in a document as itself: `"./check --strict"` or
+/// `["./check", "--strict"]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum Line {
+    /// A string: the line to run, as a command line.
+    String(String),
+    /// A list: the program, then each argument. Its first item is looked
+    /// up as a name is, and it is never handed to `sh -c`: nothing in it is
+    /// split or quoted. It is never empty when read from a document.
+    List(Vec<String>),
+}
+
+impl From<&str> for Line {
+    fn from(line: &str) -> Self {
+        Self::String(line.to_string())
+    }
+}
+
+impl From<String> for Line {
+    fn from(line: String) -> Self {
+        Self::String(line)
+    }
+}
+
+impl<'de> Deserialize<'de> for Line {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::{Error, SeqAccess, Visitor};
+
+        struct StringOrList;
+
+        impl<'de> Visitor<'de> for StringOrList {
+            type Value = Line;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(
+                    f,
+                    "a command: a string, the line to run, or a list of strings, the program and each argument"
+                )
+            }
+
+            fn visit_str<E: Error>(self, line: &str) -> Result<Line, E> {
+                Ok(Line::String(line.to_string()))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Line, A::Error> {
+                let mut list = Vec::new();
+                while let Some(item) = seq.next_element::<serde_json::Value>()? {
+                    let serde_json::Value::String(item) = item else {
+                        return Err(A::Error::custom(format!(
+                            "a command's list holds strings, the program and each argument, not {item}"
+                        )));
+                    };
+                    list.push(item);
+                }
+                if list.is_empty() {
+                    return Err(A::Error::custom(
+                        "a command's list is empty: it holds the program, then each argument",
+                    ));
+                }
+                Ok(Line::List(list))
+            }
+        }
+
+        deserializer.deserialize_any(StringOrList)
+    }
 }
 
 /// A timeout: a way out of `state` that opens once a record has been in the

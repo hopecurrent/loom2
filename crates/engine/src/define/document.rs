@@ -8,13 +8,13 @@
 use std::fmt;
 use std::time::Duration;
 
-use loom_core::Expr;
+use loom_core::{Exited, Expr};
 use serde::de::{Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{Carries, Condition, Definition, WayOut};
-use crate::construct::{Produced, Run};
+use crate::construct::{Command, Line, Produced, Run, Verb};
 
 /// The units a length of time is written in, longest first, each with its
 /// length in milliseconds.
@@ -103,69 +103,107 @@ pub(super) struct Document {
     produces: Vec<Produces>,
 }
 
-/// Each state and its ways out, in the order written.
+/// Each state, its command and its ways out, in the order written.
 ///
 /// A JSON object, read and written in the document's own order, which a map
 /// would not keep.
 #[derive(Debug, Default)]
-struct States(Vec<(String, Vec<Way>)>);
+struct States(Vec<(String, Body)>);
+
+/// What one state holds: its command, if it has one, and its ways out.
+#[derive(Debug, Default)]
+struct Body {
+    command: Option<(Verb, Line)>,
+    ways: Vec<Way>,
+}
+
+/// **`LOOM-verb`.** The key `verb` is written under.
+fn word(verb: Verb) -> &'static str {
+    match verb {
+        Verb::Run => "run",
+        Verb::Take => "take",
+        Verb::Query => "query",
+    }
+}
 
 impl Serialize for States {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(Some(self.0.len()))?;
-        for (state, ways) in &self.0 {
-            map.serialize_entry(state, &Moves(ways))?;
+        for (state, body) in &self.0 {
+            map.serialize_entry(state, body)?;
         }
         map.end()
     }
 }
 
-/// A state as it is written: one object, its ways out a list under `move`,
-/// and `{}` when it has none.
-struct Moves<'a>(&'a [Way]);
-
-impl Serialize for Moves<'_> {
+/// A state as it is written: one object, its command first, under its
+/// verb, then its ways out, a list under `move`; `{}` when it has neither.
+impl Serialize for Body {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
-        if !self.0.is_empty() {
-            map.serialize_entry("move", self.0)?;
+        if let Some((verb, line)) = &self.command {
+            map.serialize_entry(word(*verb), line)?;
+        }
+        if !self.ways.is_empty() {
+            map.serialize_entry("move", &self.ways)?;
         }
         map.end()
     }
 }
 
-/// The ways out of one state, read from its object.
-struct Ways(Vec<Way>);
-
-impl<'de> Deserialize<'de> for Ways {
+impl<'de> Deserialize<'de> for Body {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct OneState;
 
         impl<'de> Visitor<'de> for OneState {
-            type Value = Ways;
+            type Value = Body;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                write!(f, "a state: one object, its ways out a list under `move`")
+                write!(
+                    f,
+                    "a state: one object, its command under `run`, `take` or `query`, its ways out a list under `move`"
+                )
             }
 
-            fn visit_seq<A: SeqAccess<'de>>(self, _seq: A) -> Result<Ways, A::Error> {
+            fn visit_seq<A: SeqAccess<'de>>(self, _seq: A) -> Result<Body, A::Error> {
                 Err(A::Error::custom(
                     "a state is one object, not a list: write its ways out under `move`, as in { \"move\": [{ \"go\": \"b\" }] }",
                 ))
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Ways, A::Error> {
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Body, A::Error> {
+                const KEYS: [&str; 4] = ["run", "take", "query", "move"];
                 let mut ways = None;
+                let mut command: Option<(Verb, Line)> = None;
                 while let Some(key) = map.next_key::<String>()? {
-                    if key != "move" {
-                        return Err(A::Error::unknown_field(&key, &["move"]));
+                    if key == "move" {
+                        if ways.is_some() {
+                            return Err(A::Error::duplicate_field("move"));
+                        }
+                        ways = Some(map.next_value()?);
+                        continue;
                     }
-                    if ways.is_some() {
-                        return Err(A::Error::duplicate_field("move"));
+                    let verb = match key.as_str() {
+                        "run" => Verb::Run,
+                        "take" => Verb::Take,
+                        "query" => Verb::Query,
+                        _ => return Err(A::Error::unknown_field(&key, &KEYS)),
+                    };
+                    if let Some((first, _)) = command {
+                        return Err(A::Error::custom(format!(
+                            "`{}` and `{key}`: a state has at most one command, under one of `run`, `take` and `query`",
+                            word(first)
+                        )));
                     }
-                    ways = Some(map.next_value()?);
+                    let line = map
+                        .next_value()
+                        .map_err(|error| A::Error::custom(format!("`{key}`: {error}")))?;
+                    command = Some((verb, line));
                 }
-                Ok(Ways(ways.unwrap_or_default()))
+                Ok(Body {
+                    command,
+                    ways: ways.unwrap_or_default(),
+                })
             }
         }
 
@@ -181,16 +219,19 @@ impl<'de> Deserialize<'de> for States {
             type Value = States;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                write!(f, "each state with the list of its ways out")
+                write!(
+                    f,
+                    "each state with its command and the list of its ways out"
+                )
             }
 
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<States, A::Error> {
                 let mut states = Vec::new();
                 while let Some(state) = map.next_key::<String>()? {
-                    let Ways(ways) = map
+                    let body = map
                         .next_value()
                         .map_err(|error| A::Error::custom(format!("state {state:?}: {error}")))?;
-                    states.push((state, ways));
+                    states.push((state, body));
                 }
                 Ok(States(states))
             }
@@ -205,13 +246,17 @@ impl<'de> Deserialize<'de> for States {
 #[serde(deny_unknown_fields)]
 struct Way {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    passed: Option<GoesTo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    failed: Option<GoesTo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     when: Option<Expr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unless: Option<Expr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     after: Option<Span>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    otherwise: Option<Otherwise>,
+    otherwise: Option<GoesTo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     go: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -225,6 +270,8 @@ impl Way {
     /// unconditioned way out that follows another is written `otherwise`.
     fn of(way: &WayOut, first: bool) -> Self {
         let mut written = Self {
+            passed: None,
+            failed: None,
             when: None,
             unless: None,
             after: None,
@@ -236,48 +283,68 @@ impl Way {
         match &way.condition {
             Condition::Always if first => {}
             Condition::Always => {
-                written.otherwise = Some(Otherwise::State(way.to.clone()));
+                written.otherwise = Some(GoesTo::State(way.to.clone()));
                 written.go = None;
             }
             Condition::When(expr) => written.when = Some(expr.clone()),
             Condition::Unless(expr) => written.unless = Some(expr.clone()),
             Condition::After(duration) => written.after = Some(Span(*duration)),
+            Condition::Exit(exited, guard) => {
+                let to = Some(GoesTo::State(way.to.clone()));
+                match exited {
+                    Exited::Passed => written.passed = to,
+                    Exited::Failed => written.failed = to,
+                }
+                written.when.clone_from(guard);
+                written.go = None;
+            }
         }
         written
     }
 
     /// The way out this writes, leaving `state`.
     fn way_out(self, state: &str) -> Result<WayOut, String> {
-        let (to, otherwise) = match (self.otherwise, self.go) {
-            (Some(Otherwise::State(to)), None) => (to, true),
-            (Some(Otherwise::State(to)), Some(go)) => {
+        let held: Vec<(&str, GoesTo)> = [
+            ("otherwise", self.otherwise),
+            ("passed", self.passed),
+            ("failed", self.failed),
+        ]
+        .into_iter()
+        .filter_map(|(key, goes)| goes.map(|goes| (key, goes)))
+        .collect();
+        let mut held = held.into_iter();
+        let (key, to) = match (held.next(), self.go) {
+            (Some((key, GoesTo::State(to))), None) => (Some(key), to),
+            (Some((key, GoesTo::State(to))), Some(go)) => {
                 return Err(format!(
-                    "state {state:?}: `go` {go:?} beside `otherwise` {to:?}; `otherwise` holds the state it goes to: write {{ \"otherwise\": {to:?} }}"
+                    "state {state:?}: `go` {go:?} beside `{key}` {to:?}; `{key}` holds the state it goes to: write {{ \"{key}\": {to:?} }}"
                 ));
             }
-            (Some(Otherwise::Flag(flag)), go) => {
+            (Some((key, GoesTo::Flag(flag))), go) => {
                 let to = go.unwrap_or_else(|| "<state>".to_string());
                 return Err(format!(
-                    "state {state:?}: `otherwise` is {flag}; it holds the state it goes to: write {{ \"otherwise\": {to:?} }} in place of `otherwise` and `go`"
+                    "state {state:?}: `{key}` is {flag}; it holds the state it goes to: write {{ \"{key}\": {to:?} }} in place of `{key}` and `go`"
                 ));
             }
-            (None, Some(go)) => (go, false),
+            (None, Some(go)) => (None, go),
             (None, None) => {
                 return Err(format!(
                     "state {state:?}: a way out has no `go`, the state it goes to"
                 ));
             }
         };
-        let condition = match (self.when, self.unless, self.after, otherwise) {
-            (None, None, None, _) => Condition::Always,
-            (Some(expr), None, None, false) => Condition::When(expr),
-            (None, Some(expr), None, false) => Condition::Unless(expr),
-            (None, None, Some(span), false) => Condition::After(span.0),
-            _ => {
-                return Err(format!(
-                    "state {state:?}: the way out to {to:?} has more than one condition"
-                ));
-            }
+        let two = || format!("state {state:?}: the way out to {to:?} has more than one condition");
+        if held.next().is_some() {
+            return Err(two());
+        }
+        let condition = match (key, self.when, self.unless, self.after) {
+            (None | Some("otherwise"), None, None, None) => Condition::Always,
+            (Some("passed"), when, None, None) => Condition::Exit(Exited::Passed, when),
+            (Some("failed"), when, None, None) => Condition::Exit(Exited::Failed, when),
+            (None, Some(expr), None, None) => Condition::When(expr),
+            (None, None, Some(expr), None) => Condition::Unless(expr),
+            (None, None, None, Some(span)) => Condition::After(span.0),
+            _ => return Err(two()),
         };
         Ok(WayOut {
             from: state.to_string(),
@@ -289,35 +356,35 @@ impl Way {
     }
 }
 
-/// What `otherwise` holds: the state the way out goes to (decision 0021).
-/// `true` or `false`, as it was written before, is read only to be refused
-/// in words, and is never written.
+/// What `otherwise`, `passed` and `failed` hold: the state the way out
+/// goes to (decision 0021). `true` or `false`, as it was written before, is
+/// read only to be refused in words, and is never written.
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
-enum Otherwise {
+enum GoesTo {
     /// The state the way out goes to.
     State(String),
     /// `true` or `false`, as written before decision 0021.
     Flag(bool),
 }
 
-impl<'de> Deserialize<'de> for Otherwise {
+impl<'de> Deserialize<'de> for GoesTo {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct StateOrFlag;
 
         impl Visitor<'_> for StateOrFlag {
-            type Value = Otherwise;
+            type Value = GoesTo;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 write!(f, "the state the way out goes to")
             }
 
-            fn visit_str<E: serde::de::Error>(self, to: &str) -> Result<Otherwise, E> {
-                Ok(Otherwise::State(to.to_string()))
+            fn visit_str<E: serde::de::Error>(self, to: &str) -> Result<GoesTo, E> {
+                Ok(GoesTo::State(to.to_string()))
             }
 
-            fn visit_bool<E: serde::de::Error>(self, flag: bool) -> Result<Otherwise, E> {
-                Ok(Otherwise::Flag(flag))
+            fn visit_bool<E: serde::de::Error>(self, flag: bool) -> Result<GoesTo, E> {
+                Ok(GoesTo::Flag(flag))
             }
         }
 
@@ -340,16 +407,23 @@ impl From<Definition> for Document {
     /// opened, with every way out of it in the order written. What a record
     /// type carries is written where the type is first produced.
     fn from(definition: Definition) -> Self {
-        let mut states: Vec<(String, Vec<Way>)> = Vec::new();
+        let mut states: Vec<(String, Body)> = Vec::new();
         for state in &definition.states {
             if !states.iter().any(|(name, _)| name == state) {
-                states.push((state.clone(), Vec::new()));
+                states.push((state.clone(), Body::default()));
             }
         }
         for way in &definition.ways {
             // The builder writes a way out only from a state it has opened.
-            if let Some((_, ways)) = states.iter_mut().find(|(name, _)| *name == way.from) {
-                ways.push(Way::of(way, ways.is_empty()));
+            if let Some((_, body)) = states.iter_mut().find(|(name, _)| *name == way.from) {
+                body.ways.push(Way::of(way, body.ways.is_empty()));
+            }
+        }
+        for command in definition.commands {
+            // A command is read only into a state the document opens; the
+            // first one given a state is written.
+            if let Some((_, body)) = states.iter_mut().find(|(name, _)| *name == command.state) {
+                body.command.get_or_insert((command.verb, command.line));
             }
         }
 
@@ -411,9 +485,16 @@ impl TryFrom<Document> for Definition {
                     .to_string(),
             );
         }
-        for (state, ways) in document.state.0 {
-            for way in ways {
+        for (state, body) in document.state.0 {
+            for way in body.ways {
                 definition.ways.push(way.way_out(&state)?);
+            }
+            if let Some((verb, line)) = body.command {
+                definition.commands.push(Command {
+                    state: state.clone(),
+                    verb,
+                    line,
+                });
             }
             definition.states.push(state);
         }

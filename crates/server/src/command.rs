@@ -121,6 +121,36 @@ pub(crate) fn for_line(leaves: &Leaves, line: &str, folder: &Path) -> Leaf {
     leaves.for_line(line, |name| leaf_file(name, folder).ok())
 }
 
+/// **`LOOM-command`.** The state's command `list`, the program and each
+/// argument, as it is run, and its limit. Its first item is looked up as a
+/// line is ([`for_line`]): when the host names a command for it, that
+/// command is run with `sh -c`, the rest of the list its arguments; else
+/// the file `leaves/<name>` in `folder` is the program, run by its path;
+/// else the first item is. The rest of the list is never handed to a
+/// shell: nothing in it is split or quoted.
+pub(crate) fn for_list(leaves: &Leaves, list: &[String], folder: &Path) -> (Vec<String>, Duration) {
+    let Some((first, arguments)) = list.split_first() else {
+        return (Vec::new(), DEFAULT_LIMIT);
+    };
+    let leaf = leaves.for_line(first, |name| {
+        let file = folder.join("leaves").join(name);
+        file.is_file().then(|| file.to_string_lossy().into_owned())
+    });
+    // `for_line` always gives a leaf with a command.
+    let program = leaf.command.unwrap_or_else(|| first.clone());
+    let hosts = leaves
+        .of(first)
+        .is_some_and(|given| given.command.is_some());
+    let mut run = if hosts {
+        let line = format!("{program} \"$@\"");
+        vec!["sh".to_string(), "-c".to_string(), line, first.clone()]
+    } else {
+        vec![program]
+    };
+    run.extend(arguments.iter().cloned());
+    (run, leaf.limit)
+}
+
 /// Read one `<effect>=<command>`, as the `--run` flag gives it: the effect's
 /// name is everything before the first `=`, the command line everything
 /// after.
@@ -251,8 +281,22 @@ pub async fn run_line(line: &str, limit: Duration, stdin: Vec<u8>) -> Ran {
     run_command(command, limit, stdin).await
 }
 
+/// Run the program `list` names first, each item after it one argument,
+/// `stdin` on its standard input, for no longer than `limit`, and say how
+/// it ended, as [`run_line`] does. No shell is started: nothing in `list`
+/// is split or quoted. An empty list is a command that could not be
+/// started.
+pub async fn run_list(list: &[String], limit: Duration, stdin: Vec<u8>) -> Ran {
+    let Some((program, arguments)) = list.split_first() else {
+        return Ran::none(command_not_started("the list names no program"));
+    };
+    let mut command = Command::new(program);
+    command.args(arguments);
+    run_command(command, limit, stdin).await
+}
+
 /// Run `command`, `input` on its standard input, for no longer than
-/// `limit`: the body of [`run_line`], for any way of starting a program.
+/// `limit`: the body of [`run_line`] and [`run_list`].
 async fn run_command(mut command: Command, limit: Duration, input: Vec<u8>) -> Ran {
     let spawned = command
         .stdin(Stdio::piped())
