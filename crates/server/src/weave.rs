@@ -44,7 +44,9 @@
 //! host finds the leaf for its line ([`Leaves::for_line`]): the host
 //! document's leaf of that name, else the file `leaves/<line>` beside the
 //! definition, else the line itself, run with `sh -c`, for no longer than
-//! the leaf's limit. It runs the command off to one side, the record as
+//! the leaf's limit. A command written as a list is the program and each
+//! argument, and is never handed to `sh -c`: its first item is looked up
+//! as a line is. It runs the command off to one side, the record as
 //! JSON and nothing else on its standard input, and calls `step` with no
 //! arrival and how command N ended: passed on status 0, failed on any
 //! other end, a kill at its limit among them, with what it printed. It
@@ -420,27 +422,36 @@ where
     /// loom stops is killed, and `step` is not told of it.
     fn start_command(self: &Arc<Self>, started: Started) {
         let number = started.number;
-        // A list is not run by this host yet: the state's `after` is the
-        // record's way out.
-        let Line::String(line) = started.line else {
-            return;
-        };
         let mut commands = self.commands.lock().unwrap_or_else(PoisonError::into_inner);
         if !commands.insert(number) {
             return;
         }
         drop(commands);
-        let leaf = command::for_line(&self.leaves, &line, &self.folder);
+        let (line, limit) = match started.line {
+            Line::String(line) => {
+                let leaf = command::for_line(&self.leaves, &line, &self.folder);
+                // `for_line` always gives a leaf with a command.
+                (Line::String(leaf.command.unwrap_or(line)), leaf.limit)
+            }
+            Line::List(list) => {
+                let (list, limit) = command::for_list(&self.leaves, &list, &self.folder);
+                (Line::List(list), limit)
+            }
+        };
         // A record read from JSON is written as JSON.
         let input = serde_json::to_vec(&started.record).unwrap_or_default();
 
         let hosted = Arc::clone(self);
         let mut stopped = self.stopped.clone();
         tokio::spawn(async move {
-            // `for_line` always gives a leaf with a command.
-            let line = leaf.command.as_deref().unwrap_or(&line);
+            let running = async {
+                match &line {
+                    Line::String(line) => command::run_line(line, limit, input).await,
+                    Line::List(list) => command::run_list(list, limit, input).await,
+                }
+            };
             let ran = tokio::select! {
-                ran = command::run_line(line, leaf.limit, input) => Some(ran),
+                ran = running => Some(ran),
                 _ = stopped.changed() => None,
             };
             hosted
