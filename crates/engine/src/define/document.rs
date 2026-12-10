@@ -83,6 +83,10 @@ impl<'de> Deserialize<'de> for Span {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Document {
+    /// The weavecode version the draft is written in, at the top (decision
+    /// 0025, point 12). Not yet required; only [`WEAVECODE`] is read.
+    #[serde(default, skip_serializing, deserialize_with = "written")]
+    weavecode: Option<serde_json::Value>,
     /// The key a definition's name was written under before decision 0020:
     /// known, so that it is refused in words.
     #[serde(default, skip_serializing)]
@@ -100,6 +104,17 @@ pub(super) struct Document {
     /// so that it is refused in words.
     #[serde(default, skip_serializing)]
     states: Option<IgnoredAny>,
+}
+
+/// The weavecode versions this loom reads.
+const WEAVECODE: [u64; 1] = [1];
+
+/// The value under a key, kept even when it is `null`, which an `Option`
+/// alone would read as no key at all.
+fn written<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(deserializer).map(Some)
 }
 
 /// Each state, its command and its ways out, in the order written.
@@ -413,6 +428,7 @@ impl From<Definition> for Document {
         }
 
         Self {
+            weavecode: None,
             loom: None,
             start: definition.start,
             entries: None,
@@ -431,6 +447,17 @@ impl TryFrom<Document> for Definition {
     ///
     /// A way out with more than one condition, naming its state.
     fn try_from(document: Document) -> Result<Self, String> {
+        if let Some(version) = &document.weavecode
+            && !version
+                .as_u64()
+                .is_some_and(|version| WEAVECODE.contains(&version))
+        {
+            let read: Vec<String> = WEAVECODE.iter().map(u64::to_string).collect();
+            return Err(format!(
+                "`weavecode` {version} is not read: this loom reads weavecode {}, written as \"weavecode\": 1",
+                read.join(", ")
+            ));
+        }
         if document.loom.is_some() {
             return Err(
                 "`loom` is not read: a definition has no name; the host names the loom, with --name or else the definition's file name"
