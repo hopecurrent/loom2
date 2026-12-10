@@ -3,7 +3,7 @@
 //! loom's parts by hand, and push the command onto them.
 
 use loom_core::{Envelope, Exited, Stateful, Transition};
-use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts};
+use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts, Timeout};
 use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
 use loom_engine::{Arrival, Command, Ended, Engine, Held, MemoryStore, Started, Verb, step_record};
@@ -364,40 +364,48 @@ fn looms_verb_step_starts_nothing_for_a_state_with_no_command() -> Result<(), St
 }
 
 /// **`LOOM-verb`** / **`LOOM-effects`.** Being placed is entering: a record
-/// placed in an entry state with a command starts it, and when it moves on
-/// at once into another state with a command, starts that too, in the order
-/// it entered them.
+/// placed in an entry state with a command starts it, and when that command
+/// passes and the record moves into another state with a command, starts
+/// that too. `queued` leaves only by its command, as a state with a command
+/// does (`LOOM-exit`).
 #[test]
 fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Result<(), String> {
     let mut parts = parts()?;
+    for row in &mut parts.table {
+        row.exited = Some(Exited::Passed);
+    }
     parts.commands.push(command("queued", Verb::Query, "./ask"));
     parts
         .commands
         .push(command("checking", Verb::Run, "./check"));
     let mut engine = engine(bound(parts)?);
 
-    let stepped = engine
+    let placed = engine
         .step(&[change("c1")], &[], 10)
+        .map_err(|error| error.to_string())?;
+    let moved = engine
+        .step(&[], &[ended(1, Exited::Passed)], 20)
         .map_err(|error| error.to_string())?;
 
     assert_eq!(
-        stepped.started,
-        [
-            Started {
-                number: 1,
-                verb: Verb::Query,
-                line: "./ask".to_string(),
-                record: json!({ "state": "queued", "sha": "abc" }),
-            },
-            Started {
-                number: 2,
-                verb: Verb::Run,
-                line: "./check".to_string(),
-                record: json!({ "state": "checking", "sha": "abc" }),
-            },
-        ]
+        placed.started,
+        [Started {
+            number: 1,
+            verb: Verb::Query,
+            line: "./ask".to_string(),
+            record: json!({ "state": "queued", "sha": "abc" }),
+        }]
     );
-    assert!(stepped.produced.is_empty());
+    assert_eq!(
+        moved.started,
+        [Started {
+            number: 2,
+            verb: Verb::Run,
+            line: "./check".to_string(),
+            record: json!({ "state": "checking", "sha": "abc" }),
+        }]
+    );
+    assert!(placed.produced.is_empty() && moved.produced.is_empty());
     assert!(engine.store().produced().is_empty());
     Ok(())
 }
@@ -746,6 +754,85 @@ fn looms_exit_a_way_out_after_an_unguarded_one_of_the_same_ending_is_refused() -
         faults
             .iter()
             .all(|fault| fault.kind() == FailureKind::Construction)
+    );
+    Ok(())
+}
+
+/// **`LOOM-exit`** / **`LOOM-construct`.** A way out of a state with a
+/// command that is not after it is refused, guarded or not: it could take
+/// the record away before the command ends. The refusal names the state and
+/// the way out.
+#[test]
+fn looms_exit_a_way_out_beside_a_command_is_refused() -> Result<(), String> {
+    let parts = checked_by(vec![
+        after(Exited::Passed, "checking", "landing"),
+        Transition {
+            exited: None,
+            ..after(Exited::Passed, "checking", "queued")
+        },
+        Transition {
+            exited: None,
+            ..when_green(after(Exited::Passed, "checking", "landing"))
+        },
+    ])?;
+
+    let faults = faults(parts);
+
+    assert_eq!(
+        faults,
+        [
+            ConstructionError::BesideCommand {
+                state: "checking".to_string(),
+                to: "queued".to_string(),
+            },
+            ConstructionError::BesideCommand {
+                state: "checking".to_string(),
+                to: "landing".to_string(),
+            },
+        ]
+    );
+    assert_eq!(
+        faults[0].to_string(),
+        "state \"checking\" has a command, and its way out to \"queued\" is not after it: only passed, failed and after may leave a state with a command"
+    );
+    assert!(
+        faults
+            .iter()
+            .all(|fault| fault.kind() == FailureKind::Construction)
+    );
+    Ok(())
+}
+
+/// **`LOOM-exit`** / **`LOOM-timeout`** / **`LOOM-construct`.** `after` may
+/// stand beside a command: a state with a command and a timeout builds,
+/// whether its timeout is written as a definition writes one, a guarded way
+/// out with no ending, or is in the parts' timeouts alone. A timeout's way
+/// out is one way out: a second guarded one beside it is refused.
+#[test]
+fn looms_exit_a_state_with_a_command_and_a_timeout_builds() -> Result<(), String> {
+    let timeout = Timeout {
+        state: "checking".to_string(),
+        after: 60_000,
+    };
+    let beside = || Transition {
+        exited: None,
+        ..when_green(after(Exited::Passed, "checking", "queued"))
+    };
+    let mut written = checked_by(vec![after(Exited::Passed, "checking", "landing"), beside()])?;
+    written.timeouts.push(timeout.clone());
+    let mut alone = checked_by(vec![after(Exited::Passed, "checking", "landing")])?;
+    alone.timeouts.push(timeout.clone());
+    let mut twice = checked_by(vec![beside(), beside()])?;
+    twice.timeouts.push(timeout);
+
+    assert_eq!(faults(written), []);
+    assert_eq!(faults(alone), []);
+    assert_eq!(
+        faults(twice),
+        [ConstructionError::BesideCommand {
+            state: "checking".to_string(),
+            to: "queued".to_string(),
+        }]
     );
     Ok(())
 }

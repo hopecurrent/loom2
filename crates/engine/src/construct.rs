@@ -269,8 +269,9 @@ impl<R, P> Loom<R, P> {
     /// table faults in row order, then each state given more than one
     /// command, then each way out after a command out of a state with none
     /// (`LOOM-verb`), then each way out after a command that can never be
-    /// taken (`LOOM-exit`), in row order, then the manifest's name and
-    /// endpoint,
+    /// taken (`LOOM-exit`), in row order, then each way out of a state with
+    /// a command that is neither after it nor its timeout, in row order,
+    /// then the manifest's name and endpoint,
     /// then the upstreams in the order given, then the bindings in the
     /// order given. Construction does no IO: no clock, no socket, no fetch.
     /// An upstream's own manifest is not read here.
@@ -309,6 +310,7 @@ impl<R, P> Loom<R, P> {
 
         let mut errors = check_table(&table, &effects);
         check_commands(&commands, &table, &mut errors);
+        check_beside_commands(&commands, &table, &timeouts, &mut errors);
         check_manifest(&manifest, &mut errors);
         let upstreams = check_upstreams(&upstreams, &manifest, &mut errors);
         let bindings = check_bindings(bindings, &entries, &mut errors);
@@ -560,6 +562,47 @@ fn check_commands<R, P>(
             errors.push(ConstructionError::DeadAfterCommand {
                 state: row.from.clone(),
                 exited,
+                to: row.to.clone(),
+            });
+        }
+    }
+}
+
+/// **`LOOM-exit`.** Add to `errors`, in row order, each way out of a state
+/// with a command that is not after the command and is not its timeout:
+/// only `passed`, `failed` and `after` may leave such a state (decision
+/// 0021), for any other could take the record away before its command ends.
+///
+/// The parts say a timeout by its state alone, and its way out is a row with
+/// a guard and no ending, as a `when` is. So in a state with a command, as
+/// many guarded rows with no ending as the state has timeouts are read as
+/// its timeouts, the last ones written; every other row with no ending is
+/// refused.
+fn check_beside_commands<R, P>(
+    commands: &[Command],
+    table: &[Transition<R, P>],
+    timeouts: &[Timeout],
+    errors: &mut Vec<ConstructionError>,
+) {
+    let beside = |row: &Transition<R, P>| {
+        row.exited.is_none() && commands.iter().any(|command| command.state == row.from)
+    };
+    for (index, row) in table.iter().enumerate() {
+        if !beside(row) {
+            continue;
+        }
+        let timed = timeouts
+            .iter()
+            .filter(|timeout| timeout.state == row.from)
+            .count();
+        let later = table
+            .iter()
+            .skip(index + 1)
+            .filter(|later| later.from == row.from && later.guard.is_some() && beside(later))
+            .count();
+        if row.guard.is_none() || later >= timed {
+            errors.push(ConstructionError::BesideCommand {
+                state: row.from.clone(),
                 to: row.to.clone(),
             });
         }
@@ -824,6 +867,16 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
+    /// **`LOOM-exit`.** A way out of a state with a command is not after
+    /// the command, and is not the state's timeout. Only `passed`, `failed`
+    /// and `after` may leave a state with a command: any other could take
+    /// the record away before its command ends.
+    BesideCommand {
+        /// The state the way out leaves.
+        state: String,
+        /// The state the way out goes to.
+        to: String,
+    },
     /// The host binds a source and record type to a state the definition
     /// does not name as an entry state.
     NotAnEntryState {
@@ -925,6 +978,10 @@ impl fmt::Display for ConstructionError {
                     "state {state:?}: the {ending} way out to {to:?} can never be taken: it is written after one with no condition"
                 )
             }
+            Self::BesideCommand { state, to } => write!(
+                f,
+                "state {state:?} has a command, and its way out to {to:?} is not after it: only passed, failed and after may leave a state with a command"
+            ),
             Self::NotAnEntryState {
                 source,
                 record_type,
