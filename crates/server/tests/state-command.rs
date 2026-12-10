@@ -1,0 +1,431 @@
+//! A state's command, as the native host runs it.
+//!
+//! **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-command`** / **`LOOM-host`.**
+//! A line is run with `sh -c`, handed what it is given on its standard
+//! input, for no longer than its limit, and how it ended is read as a way
+//! out reads it: status 0 passed, any other end failed. A loom whose start
+//! has a command is served, and its host runs the command for each record
+//! placed there and tells `step` how command N ended. No word of the JSON
+//! form writes a command yet: the loom's parts are built by hand.
+
+use std::convert::Infallible;
+use std::error::Error;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use loom_core::{Envelope, Exited, Transition};
+use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::{Command, Held, MemoryStore, Served, Store, Verb};
+use loom_server::command::{Leaf, Leaves, run_line};
+use loom_server::http::{HELD_PATH, RECORDS_PATH};
+use loom_server::weave::{self, HostConfig, RunningLoom};
+use serde_json::{Value, json};
+
+type Failure = Box<dyn Error + Send + Sync>;
+type TestResult = Result<(), Failure>;
+
+/// Long enough for any line here that is not meant to run out of time.
+const AMPLE: Duration = Duration::from_secs(60);
+
+/// How many times a wait asks before it gives up, [`PAUSE`] apart.
+const TRIES: usize = 4_000;
+const PAUSE: Duration = Duration::from_millis(5);
+
+/// A change is placed in `checking`, the start, whose command is `line`
+/// run with `run`: it goes to `landing` when the command passed and to
+/// `queued` when it failed.
+fn parts(line: &str) -> Result<LoomParts<Value>, Failure> {
+    let mut parts: LoomParts<Value> = Loom::define("checks")
+        .entry("checking")
+        .state("checking")
+        .state("landing")
+        .state("queued")
+        .consumes("change")
+        .parts()
+        .map_err(|errors| format!("{errors:?}"))?;
+    parts.commands.push(Command {
+        state: "checking".to_string(),
+        verb: Verb::Run,
+        line: line.to_string(),
+    });
+    parts.table.push(after(Exited::Passed, "landing"));
+    parts.table.push(after(Exited::Failed, "queued"));
+    Ok(parts)
+}
+
+/// A way out of `checking` to `to` after its command ended as `exited`.
+fn after(exited: Exited, to: &str) -> Transition<Value> {
+    Transition {
+        from: "checking".to_string(),
+        event: format!("checking->{to}"),
+        guard: None,
+        to: to.to_string(),
+        effects: Vec::new(),
+        exited: Some(exited),
+    }
+}
+
+/// The loom [`parts`] makes for `line`, kept in `store`, on a random
+/// localhost port, its host given `leaves` and `leaves/` looked for in
+/// `folder`.
+async fn serve<S>(
+    line: &str,
+    store: S,
+    leaves: Leaves,
+    folder: &Path,
+) -> Result<RunningLoom, Failure>
+where
+    S: Served<Value> + Send + 'static,
+{
+    let config = HostConfig {
+        leaves,
+        folder: Some(folder.to_path_buf()),
+        ..HostConfig::default()
+    };
+    let posted = [Binding::posted("change", "checking")];
+    Ok(weave::start_at(("127.0.0.1", 0), parts(line)?, store, &posted, config).await?)
+}
+
+/// A folder in the temporary directory, of its own in this process,
+/// removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Result<Self, Failure> {
+        let folder = format!("loom-state-command-{}-{name}", std::process::id());
+        let path = std::env::temp_dir().join(folder);
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(path.join("leaves"))?;
+        Ok(Self(path))
+    }
+
+    /// The path of `name` in the folder.
+    fn at(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    /// The file `name` in the folder as words, or none when there is none.
+    fn read(&self, name: &str) -> Option<String> {
+        std::fs::read_to_string(self.at(name)).ok()
+    }
+
+    /// The file `leaves/<name>`, a script that runs `body`.
+    fn leaf(&self, name: &str, body: &str) -> TestResult {
+        let path = self.at("leaves").join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n"))?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
+        Ok(())
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A change of ID `id`, posted.
+fn change(id: &str) -> Envelope {
+    Envelope {
+        input: None,
+        id: id.to_string(),
+        envelope_type: "change".to_string(),
+        schema_version: 1,
+        produced_by: "author".to_string(),
+        produced_at: 1_000,
+        depends_on: Vec::new(),
+        record: json!({ "size": 3 }),
+    }
+}
+
+async fn post(client: &reqwest::Client, base: &str, envelope: &Envelope) -> TestResult {
+    let posted = client
+        .post(format!("{base}{RECORDS_PATH}"))
+        .json(envelope)
+        .send()
+        .await?;
+    assert_eq!(posted.status().as_u16(), 201);
+    Ok(())
+}
+
+/// The state of each change the loom at `base` holds, by its ID.
+async fn states(client: &reqwest::Client, base: &str) -> Result<Vec<(String, String)>, Failure> {
+    let held: Vec<Envelope> = client
+        .get(format!("{base}{HELD_PATH}/change"))
+        .send()
+        .await?
+        .json()
+        .await?;
+    Ok(held
+        .into_iter()
+        .map(|envelope| {
+            let state = envelope.record["state"].as_str().unwrap_or_default();
+            (envelope.id, state.to_string())
+        })
+        .collect())
+}
+
+/// Ask until `done` holds of what `ask` gives.
+async fn wait_until<T, F>(
+    mut ask: impl FnMut() -> F,
+    done: impl Fn(&T) -> bool,
+) -> Result<T, Failure>
+where
+    F: Future<Output = Result<T, Failure>>,
+{
+    for _ in 0..TRIES {
+        let asked = ask().await?;
+        if done(&asked) {
+            return Ok(asked);
+        }
+        tokio::time::sleep(PAUSE).await;
+    }
+    Err("it never came to pass".into())
+}
+
+/// Post one change to a loom whose start runs `line`, with `leaves` and
+/// the leaves folder in `scratch`, and wait for it to leave `checking`:
+/// the state it went to.
+async fn moved(line: &str, leaves: Leaves, scratch: &Scratch) -> Result<String, Failure> {
+    let loom = serve(line, MemoryStore::new(), leaves, &scratch.0).await?;
+    let client = reqwest::Client::new();
+    let base = loom.base_url().to_string();
+    post(&client, &base, &change("c-1")).await?;
+    let held = wait_until(
+        || states(&client, &base),
+        |held| held.len() == 1 && held[0].1 != "checking",
+    )
+    .await?;
+    loom.shutdown().await;
+    Ok(held[0].1.clone())
+}
+
+/// **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-host`.** A record placed in
+/// a start whose command is `run` moves by how the command ended: `exit 0`
+/// takes its passed way out, `exit 3` its failed one, whatever it wrote to
+/// its standard error.
+#[tokio::test]
+async fn looms_exit_start_command_moves_the_record_by_how_it_ended() -> TestResult {
+    let scratch = Scratch::new("exit")?;
+    assert_eq!(moved("exit 0", Leaves::none(), &scratch).await?, "landing");
+    let failed = "echo the change is red >&2; exit 3";
+    assert_eq!(moved(failed, Leaves::none(), &scratch).await?, "queued");
+    Ok(())
+}
+
+/// **`LOOM-exit`** / **`LOOM-command`.** A command still running when the
+/// limit the host gives for its line passes is killed, and the record
+/// takes its failed way out.
+#[tokio::test]
+async fn looms_exit_start_command_past_its_limit_is_killed_and_failed() -> TestResult {
+    let scratch = Scratch::new("limit")?;
+    let slow = Leaf::command("sleep 600").limited(Duration::from_millis(50));
+    let leaves = Leaves::none().bound("slow", slow);
+    assert_eq!(moved("slow", leaves, &scratch).await?, "queued");
+    Ok(())
+}
+
+/// **`LOOM-host`** / **`LOOM-verb`.** The command is handed the record on
+/// its standard input, as JSON, as it stands in the state it entered, and
+/// nothing else.
+#[tokio::test]
+async fn looms_host_start_command_is_handed_the_record() -> TestResult {
+    let scratch = Scratch::new("stdin")?;
+    let handed = scratch.at("handed");
+    let line = format!("cat > '{}'", handed.display());
+    assert_eq!(moved(&line, Leaves::none(), &scratch).await?, "landing");
+
+    let written = scratch.read("handed").unwrap_or_default();
+    let record: Value = serde_json::from_str(&written)?;
+    assert_eq!(record, json!({ "size": 3, "state": "checking" }));
+    Ok(())
+}
+
+/// **`LOOM-command`.** A state's command is the host's command for its
+/// line, when the host names one; else the file `leaves/<line>`; else the
+/// line itself.
+#[tokio::test]
+async fn looms_command_start_command_is_the_hosts_then_the_file_then_the_line() -> TestResult {
+    let scratch = Scratch::new("lookup")?;
+    let mark = |by: &str| format!("echo {by} > '{}'", scratch.at("mark").display());
+    scratch.leaf("check", &mark("file"))?;
+
+    let hosts = Leaves::none().with("check", mark("host"));
+    assert_eq!(moved("check", hosts, &scratch).await?, "landing");
+    assert_eq!(scratch.read("mark").as_deref(), Some("host\n"));
+
+    assert_eq!(moved("check", Leaves::none(), &scratch).await?, "landing");
+    assert_eq!(scratch.read("mark").as_deref(), Some("file\n"));
+
+    assert_eq!(
+        moved(&mark("line"), Leaves::none(), &scratch).await?,
+        "landing"
+    );
+    assert_eq!(scratch.read("mark").as_deref(), Some("line\n"));
+
+    // A name with no leaf and no file is run as a line: `sh` finds no
+    // such command, and it failed.
+    assert_eq!(moved("lint", Leaves::none(), &scratch).await?, "queued");
+    Ok(())
+}
+
+/// A store that hands out the same number for every command: two records
+/// placed in the start are each told they started command 7.
+struct OneNumber(MemoryStore<Value>);
+
+impl Store<Value> for OneNumber {
+    type Error = Infallible;
+
+    fn holds(&self, id: &str) -> Result<bool, Infallible> {
+        self.0.holds(id)
+    }
+
+    fn named(&self, arrival: &Envelope) -> Result<Option<Held<Value>>, Infallible> {
+        self.0.named(arrival)
+    }
+
+    fn number(&mut self) -> Result<u64, Infallible> {
+        Ok(7)
+    }
+
+    fn commanded(&self, number: u64) -> Result<Option<Held<Value>>, Infallible> {
+        self.0.commanded(number)
+    }
+
+    fn due(&self, now: u64) -> Result<Vec<Held<Value>>, Infallible> {
+        self.0.due(now)
+    }
+
+    fn save(&mut self, held: Held<Value>, wake: Option<u64>) -> Result<(), Infallible> {
+        self.0.save(held, wake)
+    }
+
+    fn append(&mut self, produced: Vec<Envelope>) -> Result<Vec<Envelope>, Infallible> {
+        self.0.append(produced)
+    }
+
+    fn next_wake(&self) -> Result<Option<u64>, Infallible> {
+        self.0.next_wake()
+    }
+}
+
+impl Served<Value> for OneNumber {
+    fn held_of(&self, record_type: &str, since: u64) -> Result<Vec<Held<Value>>, Infallible> {
+        self.0.held_of(record_type, since)
+    }
+
+    fn produced_of(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, Infallible> {
+        self.0.produced_of(record_type, since)
+    }
+}
+
+/// **`LOOM-host`** / **`LOOM-exit`.** The same command started twice, by
+/// its number, while it runs, runs once: the second start runs nothing,
+/// and one ending is handed back, which moves the record that holds the
+/// number.
+#[tokio::test]
+async fn looms_host_same_command_started_twice_runs_once() -> TestResult {
+    let scratch = Scratch::new("twice")?;
+    let gate = scratch.at("gate");
+    let line = format!(
+        "cat >> '{}'; echo >> '{}'; while [ ! -f '{}' ]; do sleep 0.01; done",
+        scratch.at("ran").display(),
+        scratch.at("ran").display(),
+        gate.display()
+    );
+    let loom = serve(
+        &line,
+        OneNumber(MemoryStore::new()),
+        Leaves::none(),
+        &scratch.0,
+    )
+    .await?;
+    let client = reqwest::Client::new();
+    let base = loom.base_url().to_string();
+
+    // Both are placed while the first command waits at its gate.
+    post(&client, &base, &change("c-1")).await?;
+    post(&client, &base, &change("c-2")).await?;
+    std::fs::write(&gate, "")?;
+
+    let held = wait_until(
+        || states(&client, &base),
+        |held| held.iter().any(|(_, state)| state == "landing"),
+    )
+    .await?;
+    let ran = scratch.read("ran").unwrap_or_default();
+    assert_eq!(ran.lines().count(), 1, "{ran}");
+    let checking = held.iter().filter(|(_, state)| state == "checking").count();
+    assert_eq!(checking, 1, "{held:?}");
+    loom.shutdown().await;
+    Ok(())
+}
+
+/// **`LOOM-host`.** A command still running when the loom stops is
+/// killed: stopping waits for no command, and `step` is told nothing of
+/// it, so the record stays where it was.
+#[tokio::test]
+async fn looms_host_command_running_when_the_loom_stops_is_killed() -> TestResult {
+    let scratch = Scratch::new("stop")?;
+    let line = format!("echo > '{}'; sleep 600", scratch.at("began").display());
+    let loom = serve(&line, MemoryStore::new(), Leaves::none(), &scratch.0).await?;
+    let client = reqwest::Client::new();
+    let base = loom.base_url().to_string();
+
+    post(&client, &base, &change("c-1")).await?;
+    wait_until(|| async { Ok(scratch.read("began")) }, Option::is_some).await?;
+    let held = states(&client, &base).await?;
+    assert_eq!(held, [("c-1".to_string(), "checking".to_string())]);
+    loom.shutdown().await;
+    Ok(())
+}
+
+/// **`LOOM-exit`.** A line's exit status is how it ended: `exit 0` passed,
+/// `exit 3` failed with status 3, and what it printed on each stream is
+/// kept apart.
+#[tokio::test]
+async fn looms_exit_a_line_ends_with_its_status() {
+    let passed = run_line("echo out; echo err >&2; exit 0", AMPLE, Vec::new()).await;
+    assert_eq!(passed.exit.as_ref().ok().and_then(|s| s.code()), Some(0));
+    assert_eq!(passed.stdout, b"out\n");
+    assert_eq!(passed.stderr, b"err\n");
+    assert_eq!(passed.exited(), Exited::Passed);
+
+    let failed = run_line("exit 3", AMPLE, Vec::new()).await;
+    assert_eq!(failed.exit.as_ref().ok().and_then(|s| s.code()), Some(3));
+    assert_eq!(failed.exited(), Exited::Failed);
+}
+
+/// **`LOOM-exit`.** A line killed by a signal has a status and no code: it
+/// failed.
+#[tokio::test]
+async fn looms_exit_a_line_killed_by_a_signal_failed() {
+    let ran = run_line("kill -9 $$", AMPLE, Vec::new()).await;
+    assert!(
+        ran.exit
+            .as_ref()
+            .is_ok_and(|status| status.code().is_none())
+    );
+    assert_eq!(ran.exited(), Exited::Failed);
+}
+
+/// **`LOOM-exit`** / **`LOOM-host`.** A line still running when its limit
+/// passes is killed, and has no exit: it failed, and why says it ran out of
+/// time. It does not wait on its own sleep.
+#[tokio::test]
+async fn looms_exit_a_line_past_its_limit_has_no_exit() {
+    let ran = run_line("sleep 600", Duration::from_millis(50), Vec::new()).await;
+    let why = ran.exit.as_ref().err().cloned().unwrap_or_default();
+    assert!(why.contains("ran out of time"), "{why}");
+    assert!(ran.stdout.is_empty());
+    assert_eq!(ran.exited(), Exited::Failed);
+}
+
+/// **`LOOM-host`.** A line is handed its standard input whole.
+#[tokio::test]
+async fn looms_host_a_line_is_handed_its_standard_input() {
+    let ran = run_line("cat", AMPLE, b"{\"size\": 3}".to_vec()).await;
+    assert_eq!(ran.stdout, b"{\"size\": 3}");
+    assert_eq!(ran.exited(), Exited::Passed);
+}
