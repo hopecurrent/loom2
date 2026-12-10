@@ -87,10 +87,15 @@ pub(super) struct Document {
     /// known, so that it is refused in words.
     #[serde(default, skip_serializing)]
     loom: Option<IgnoredAny>,
+    /// **`LOOM-start`.** The start, at the top of the document.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    start: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     gate: String,
-    #[serde(default)]
-    entries: Vec<String>,
+    /// The key the entry states were written under before decision 0020:
+    /// known, so that it is refused in words.
+    #[serde(default, skip_serializing)]
+    entries: Option<IgnoredAny>,
     #[serde(default)]
     state: States,
     /// The key the states were written under before decision 0020: known,
@@ -448,8 +453,9 @@ impl From<Definition> for Document {
 
         Self {
             loom: None,
+            start: definition.start,
             gate: definition.gate,
-            entries: definition.entries,
+            entries: None,
             state: States(states),
             states: None,
             consumes: definition.consumes,
@@ -473,9 +479,15 @@ impl TryFrom<Document> for Definition {
                     .to_string(),
             );
         }
+        if document.entries.is_some() {
+            return Err(
+                "`entries` is not read: a definition names its one start, as in \"start\": \"received\", and a sender may name any other state"
+                    .to_string(),
+            );
+        }
         let mut definition = Self {
             gate: document.gate,
-            entries: document.entries,
+            start: document.start,
             consumes: document.consumes,
             ..Self::default()
         };

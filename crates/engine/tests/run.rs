@@ -276,7 +276,6 @@ fn looms_construct_a_failure_not_handled_is_refused() -> TestResult {
     #[rustfmt::skip]
     let stuck: Definition = Definition::new()
         .entry("queued")
-        .entry("again")
         .state("queued")
             .go("checking").run("check", ["checked"])
         .state("again")

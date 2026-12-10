@@ -1,6 +1,6 @@
 {
+  "start": "queued",
   "gate": "red tests reported green",
-  "entries": ["queued", "reported", "failed"],
   "state": {
     "queued": {
       "move": [

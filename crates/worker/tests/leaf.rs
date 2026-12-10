@@ -694,8 +694,8 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
 /// length of time that is not one. A Worker's
 /// error names its `HOST` variable. A Worker does not read the document's
 /// `loom`: a definition handed to it that is not one has nothing to serve,
-/// and a leaf's result bound to a state
-/// the definition does not name as an entry state stops the host starting.
+/// and a leaf's result bound to a state the loom does not have stops the
+/// host starting.
 #[test]
 fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     for (wrong, says_this) in [
@@ -750,11 +750,14 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
         assert!(native.unwrap_or_default().contains(&says_this));
     }
 
-    let nowhere = json!({ "work": { "command": "c", "results": { "worked": "working" } } });
+    let nowhere = json!({ "work": { "command": "c", "results": { "worked": "nowhere" } } });
     let error = runner_over(&Sqlite::new()?, &nowhere)
         .err()
         .unwrap_or_default();
-    assert!(error.contains("working"), "{error}");
+    assert!(
+        error.contains("\"nowhere\", which is not a state the loom has"),
+        "{error}"
+    );
     Ok(())
 }
 
@@ -954,7 +957,7 @@ fn ending_is_written_one_way() -> TestResult {
 /// of its own, placed in `fresh`: it is checked, and is `checked` when the
 /// check results.
 const REVISION: &str = r#"{
-    "entries": ["new", "fresh"],
+    "start": "new",
     "state": {
         "new": { "move": [{ "go": "revising", "run": [{ "effect": "revise", "results": ["revised"] }] }] },
         "revising": { "move": [

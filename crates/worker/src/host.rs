@@ -12,12 +12,13 @@
 //!   `step` with the envelope, at the time now, and replies with the step's
 //!   result, as the native host does.
 //!
-//! **`LOOM-entry`.** The definition names its entry states and no upstream.
-//! What the host is told binds each source and record type to one of them
-//! ([`Config::bindings`]): what is posted, and what each upstream hands
-//! over. There is no default: a record from a source and of a type bound to
-//! nothing is refused, and an upstream is asked for the types bound for it
-//! and no other.
+//! **`LOOM-entry`.** The definition names its start and no upstream. What
+//! the host is told may bind a source and record type to any state the
+//! loom has ([`Config::bindings`]): what is posted, and what each upstream
+//! hands over. **`LOOM-start`.** A record from a source and of a type bound
+//! to nothing is placed at the start, as on the native host (decision 0020,
+//! point 8), and an upstream is asked for the types bound for it and no
+//! other.
 //! - **The alarm fires.** The Worker polls each upstream ([`Host::polls`],
 //!   [`crate::upstream::poll`]) and [`Host::alarm`] calls `step` with what
 //!   arrived, which may be nothing: that is a timer.
@@ -93,8 +94,9 @@ pub struct Config {
     pub name: String,
     /// The address the loom is reached at, with no trailing slash.
     pub endpoint: String,
-    /// **`LOOM-entry`.** The entry state of each record type that may be
-    /// posted, and of each type each upstream is asked for.
+    /// **`LOOM-entry`.** The state each record type that may be posted is
+    /// placed in, and each type each upstream is asked for; one bound to
+    /// none is placed at the start.
     pub bindings: Vec<Binding>,
     /// How long between two polls of each upstream, or that none is polled
     /// on a timer.
@@ -111,11 +113,11 @@ pub struct Config {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Sources {
-    /// The entry state of each record type that may be posted.
+    /// The state each record type that may be posted is placed in.
     #[serde(default)]
     posted: BTreeMap<String, String>,
-    /// For each upstream, by its address, the entry state of each record
-    /// type it is asked for.
+    /// For each upstream, by its address, the state each record type it is
+    /// asked for is placed in.
     #[serde(default)]
     upstreams: BTreeMap<String, BTreeMap<String, String>>,
 }
@@ -144,7 +146,7 @@ impl Config {
     /// Worker knows no definition by name, and is handed the one it serves
     /// as data. It is read when the host starts ([`Host::start`]).
     /// `endpoint` is the address the Worker is reached at. `sources` binds
-    /// each source and record type to an entry state, as JSON:
+    /// each source and record type to a state, as JSON:
     ///
     /// ```json
     /// {
@@ -336,9 +338,8 @@ impl<Q: Sql> Host<Q> {
     /// # Errors
     ///
     /// Every reason the host cannot start: the definition is not one, it
-    /// does not make a loom, a source is bound to a state the definition
-    /// does not name as an entry state, or the store's tables could not be
-    /// made.
+    /// does not make a loom, a source is bound to a state the loom does not
+    /// have, or the store's tables could not be made.
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
         let definition = Definition::from_json(&config.definition)
             .map_err(|error| format!("definition: {error}"))?;

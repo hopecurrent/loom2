@@ -156,7 +156,6 @@ async fn start_with(
         notify,
         leaves: Leaves::none(),
         folder: None,
-        document: true,
     };
 
     // **`LOOM-entry`.** No definition names another: each host is told the
@@ -195,7 +194,6 @@ async fn start_with(
         notify: downstream(&[&dev_url]),
         leaves: Leaves::none().bound("work", leaf),
         folder: None,
-        document: true,
     };
     let to_runner = [Binding::upstream(&dev_url, "lease", "queued")];
     let runner = host::start_on(
