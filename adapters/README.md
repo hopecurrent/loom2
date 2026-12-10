@@ -1,0 +1,137 @@
+# Adapters
+
+An adapter is told each event a host says: a command handed the event on
+its stdin, or an address the event is posted to (decision 0025, point 2).
+A threading lists them under `adapters`. Each event is a CloudEvent,
+version 1.0, as JSON; `adapters/examples.jsonl` holds one of each of the
+six types.
+
+| file | what it is |
+|---|---|
+| `append-to-file` | a command: appends each event as one line of a file |
+| `clickhouse.sql` | the table `stoe_events`, for the address below |
+| `examples.jsonl` | six example events, one of each type |
+
+## A file
+
+```json
+"adapters": [ { "command": "adapters/append-to-file" } ]
+```
+
+The file is `events.jsonl` in the directory the host runs in, or the one
+`STOE_EVENTS_FILE` names. It is JSON Lines: `jq`, `grep`, and the
+ClickHouse insert below read it as it is, so a file kept on a laptop can be
+loaded into ClickHouse later with one `curl --data-binary @events.jsonl`.
+
+## ClickHouse Cloud
+
+Once, in the service's SQL console: run `adapters/clickhouse.sql`. Then, in
+the threading, with your service's host name in place of
+`abc123.eu-west-1.aws.clickhouse.cloud`:
+
+```json
+"adapters": [
+  {
+    "url": "https://abc123.eu-west-1.aws.clickhouse.cloud:8443/?query=INSERT%20INTO%20stoe_events%20FORMAT%20JSONEachRow&async_insert=1&wait_for_async_insert=1&date_time_input_format=best_effort&input_format_skip_unknown_fields=1",
+    "headers": {
+      "X-ClickHouse-User": "stoe_writer",
+      "X-ClickHouse-Key": { "env": "CLICKHOUSE_KEY" }
+    }
+  }
+]
+```
+
+`CLICKHOUSE_KEY` holds that user's password. It is never written in the
+threading or in this repository. Give the user only what it needs:
+
+```sql
+CREATE USER stoe_writer IDENTIFIED BY '…';
+GRANT INSERT ON default.stoe_events TO stoe_writer;
+```
+
+Each event is one HTTPS `POST` to that URL, with the event as its body.
+ClickHouse answers 200 when the row is written, and 400 or 500 with the
+reason in the body when it is not; nothing of a refused event is written.
+
+What each part of the URL does, from ClickHouse's documentation of its
+[HTTP interface](https://clickhouse.com/docs/interfaces/http) and the
+settings as `system.settings` describes them:
+
+| part | why |
+|---|---|
+| `:8443` | ClickHouse's HTTPS port |
+| `query=INSERT INTO stoe_events FORMAT JSONEachRow` | "write the beginning of the query in the URL parameter, and use POST to pass the data to insert". `JSONEachRow` reads one JSON object as one row, by its keys |
+| `async_insert=1&wait_for_async_insert=1` | one event is one tiny insert. ClickHouse advises against many small synchronous inserts (each makes a part on disk); an asynchronous insert is buffered with the others, and `wait_for_async_insert=1` answers only when the row is on disk, so a 200 still means written |
+| `date_time_input_format=best_effort` | reads the event's `time`, RFC 3339 with or without fractions or an offset, into `DateTime64(3, 'UTC')` |
+| `input_format_skip_unknown_fields=1` | a CloudEvent attribute the table has no column for (`datacontenttype`, an extension) is skipped, not refused |
+
+Any URL parameter of ClickHouse's HTTP interface is a setting for that one
+query, so these four hold whatever the service's own defaults are. A
+recent server already defaults to all four; they are written out so that
+an older one, or a changed profile, takes the same events.
+
+### Where `data` goes
+
+`data` is kept whole in one column of the `JSON` type, and its eight
+fields are declared in that column with their types: `from`, `to`,
+`reason`, `message`, `command`, `exit`, `stderr`, `duration_ms`. ClickHouse
+stores each declared path as its own column, so `data.exit` is a
+`Nullable(Int32)` column, read and filtered like any other, and a field an
+event does not carry is `NULL`. A field no one declared yet is kept too,
+as a dynamic path. Chosen over the two others:
+
+- **Columns of their own, `data` dropped** (a `Tuple`, or ten top-level
+  columns filled by `MATERIALIZED` expressions): a field Stoe adds later
+  is lost until the table is changed.
+- **`data` as a `String`, with materialized columns beside it**: every
+  field is stored twice, `stderr` (up to 8 KB an event) the dearest.
+
+The price: `data` read whole shows the declared fields an event did not
+carry as `null`. It needs ClickHouse 25.3 or later, where the `JSON` type is
+production ready; ClickHouse Cloud is.
+
+```sql
+SELECT time, subject, data.from, data.to, data.reason
+FROM stoe_events
+WHERE source = 'issues' AND type = 'stoelzl.record.moved'
+ORDER BY time;
+
+SELECT data.command, count(), avg(data.duration_ms), countIf(data.exit != 0)
+FROM stoe_events
+WHERE type = 'stoelzl.command.ended'
+GROUP BY data.command;
+```
+
+An event sent twice (a retry after a lost answer) may be dropped as a
+repeated insert, where the table keeps a deduplication log as ClickHouse
+Cloud's do, or kept as a second row with the same `id`. Count with
+`uniqExact(id)`, or read with `LIMIT 1 BY id`, where that matters.
+
+## Proved against ClickHouse in Docker
+
+On 2026-12-10, `clickhouse/clickhouse-server:latest` (26.11.16.15,
+linux/arm64), over plain HTTP on a local port in place of Cloud's HTTPS,
+with a local password in place of the key. Each event of
+`examples.jsonl` was posted alone, as an address adapter posts it:
+
+```sh
+URL='http://localhost:18123/?query=INSERT%20INTO%20stoe_events%20FORMAT%20JSONEachRow&async_insert=1&wait_for_async_insert=1&date_time_input_format=best_effort&input_format_skip_unknown_fields=1'
+while IFS= read -r event; do
+  printf '%s' "$event" | curl -sS -w 'HTTP %{http_code}\n' -X POST \
+    -H 'Content-Type: application/cloudevents+json' \
+    -H 'X-ClickHouse-User: default' -H "X-ClickHouse-Key: $CLICKHOUSE_KEY" \
+    "$URL" --data-binary @-
+done < adapters/examples.jsonl
+```
+
+Each answered `HTTP 200`, and the rows read back with every field in its
+column (the 23.11 brief records the output). A pretty-printed event with an
+extra attribute and an undeclared `data` field was taken too, its
+nanoseconds cut to milliseconds; an event whose `time` was not a time was
+answered `HTTP 400` with `CANNOT_PARSE_DATETIME`, and no row was written.
+The user `stoe_writer`, made and granted as above, could insert (200) and
+not read (403, `ACCESS_DENIED`). The six lines of `examples.jsonl` sent in
+one `POST` became six rows.
+
+Not proved here: ClickHouse Cloud itself, and HTTPS. The URL and headers
+are the ones its documentation gives for port 8443.
