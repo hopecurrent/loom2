@@ -1,12 +1,13 @@
 //! A state's command, as the native host runs it.
 //!
 //! **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-command`** / **`LOOM-host`.**
-//! A line is run with `sh -c`, handed what it is given on its standard
+//! A line is run with `sh -c`, and a list as the program and each
+//! argument, with no shell; either is handed what it is given on its standard
 //! input, for no longer than its limit, and how it ended is read as a way
 //! out reads it: status 0 passed, any other end failed. A loom whose start
 //! has a command is served, and its host runs the command for each record
-//! placed there and tells `step` how command N ended. No word of the JSON
-//! form writes a command yet: the loom's parts are built by hand.
+//! placed there and tells `step` how command N ended. The loom's parts are
+//! built by hand, so that each test says only its command.
 
 use std::convert::Infallible;
 use std::error::Error;
@@ -17,8 +18,8 @@ use std::time::Duration;
 use loom_core::{Envelope, Exited, Transition};
 use loom_engine::construct::{Binding, LoomParts};
 use loom_engine::define::Definition;
-use loom_engine::{Command, Held, MemoryStore, Served, Store, Verb};
-use loom_server::command::{Leaf, Leaves, run_line};
+use loom_engine::{Command, Held, Line, MemoryStore, Served, Store, Verb};
+use loom_server::command::{Leaf, Leaves, run_line, run_list};
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::{self, HostConfig, RunningLoom};
 use serde_json::{Value, json};
@@ -36,7 +37,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// A change is placed in `checking`, the start, whose command is `line`
 /// run with `run`: it goes to `landing` when the command passed and to
 /// `queued` when it failed.
-fn parts(line: &str) -> Result<LoomParts<Value>, Failure> {
+fn parts(line: Line) -> Result<LoomParts<Value>, Failure> {
     let mut parts: LoomParts<Value> = Definition::new()
         .entry("checking")
         .state("checking")
@@ -48,7 +49,7 @@ fn parts(line: &str) -> Result<LoomParts<Value>, Failure> {
     parts.commands.push(Command {
         state: "checking".to_string(),
         verb: Verb::Run,
-        line: line.to_string(),
+        line,
     });
     parts.table.push(after(Exited::Passed, "landing"));
     parts.table.push(after(Exited::Failed, "queued"));
@@ -71,7 +72,7 @@ fn after(exited: Exited, to: &str) -> Transition<Value> {
 /// localhost port, its host given `leaves` and `leaves/` looked for in
 /// `folder`.
 async fn serve<S>(
-    line: &str,
+    line: impl Into<Line>,
     store: S,
     leaves: Leaves,
     folder: &Path,
@@ -85,7 +86,14 @@ where
         ..HostConfig::default()
     };
     let posted = [Binding::posted("change", "checking")];
-    Ok(weave::start_at(("127.0.0.1", 0), parts(line)?, store, &posted, config).await?)
+    Ok(weave::start_at(
+        ("127.0.0.1", 0),
+        parts(line.into())?,
+        store,
+        &posted,
+        config,
+    )
+    .await?)
 }
 
 /// A folder in the temporary directory, of its own in this process,
@@ -188,7 +196,11 @@ where
 /// Post one change to a loom whose start runs `line`, with `leaves` and
 /// the leaves folder in `scratch`, and wait for it to leave `checking`:
 /// the state it went to.
-async fn moved(line: &str, leaves: Leaves, scratch: &Scratch) -> Result<String, Failure> {
+async fn moved(
+    line: impl Into<Line>,
+    leaves: Leaves,
+    scratch: &Scratch,
+) -> Result<String, Failure> {
     let loom = serve(line, MemoryStore::new(), leaves, &scratch.0).await?;
     let client = reqwest::Client::new();
     let base = loom.base_url().to_string();
@@ -221,7 +233,7 @@ async fn looms_exit_start_command_moves_the_record_by_how_it_ended() -> TestResu
 #[tokio::test]
 async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> TestResult {
     let scratch = Scratch::new("gone")?;
-    let mut parts = parts("exit 3")?;
+    let mut parts = parts("exit 3".into())?;
     parts.table.retain(|row| row.exited == Some(Exited::Passed));
     let config = HostConfig {
         folder: Some(scratch.0.clone()),
@@ -259,7 +271,7 @@ async fn looms_host_start_command_is_handed_the_record() -> TestResult {
     let scratch = Scratch::new("stdin")?;
     let handed = scratch.at("handed");
     let line = format!("cat > '{}'", handed.display());
-    assert_eq!(moved(&line, Leaves::none(), &scratch).await?, "landing");
+    assert_eq!(moved(line, Leaves::none(), &scratch).await?, "landing");
 
     let written = scratch.read("handed").unwrap_or_default();
     let record: Value = serde_json::from_str(&written)?;
@@ -284,7 +296,7 @@ async fn looms_command_start_command_is_the_hosts_then_the_file_then_the_line() 
     assert_eq!(scratch.read("mark").as_deref(), Some("file\n"));
 
     assert_eq!(
-        moved(&mark("line"), Leaves::none(), &scratch).await?,
+        moved(mark("line"), Leaves::none(), &scratch).await?,
         "landing"
     );
     assert_eq!(scratch.read("mark").as_deref(), Some("line\n"));
@@ -292,6 +304,50 @@ async fn looms_command_start_command_is_the_hosts_then_the_file_then_the_line() 
     // A name with no leaf and no file is run as a line: `sh` finds no
     // such command, and it failed.
     assert_eq!(moved("lint", Leaves::none(), &scratch).await?, "queued");
+    Ok(())
+}
+
+/// The list `items`, a command written as the program and each argument.
+fn list(items: &[&str]) -> Line {
+    Line::List(items.iter().map(|item| (*item).to_string()).collect())
+}
+
+/// **`LOOM-command`** / **`LOOM-verb`.** A state's command written as a
+/// list is the program and each argument, and no shell splits, quotes or
+/// expands any of them. Its first item is looked up as a line is: the
+/// host's command for it, run with the rest as its arguments; else the
+/// file `leaves/<name>`; else the program itself. A list with no program
+/// fails.
+#[tokio::test]
+async fn looms_command_start_command_written_as_a_list_is_never_split() -> TestResult {
+    let scratch = Scratch::new("list")?;
+    let mark = |by: &str| {
+        let to = scratch.at("mark");
+        format!("printf '%s\\n' {by} \"$#\" \"$@\" > '{}'", to.display())
+    };
+    scratch.leaf("check", &mark("file"))?;
+    scratch.leaf("hosted", &mark("host"))?;
+
+    let items = ["check", "a b", "$HOME", "*"];
+    assert_eq!(
+        moved(list(&items), Leaves::none(), &scratch).await?,
+        "landing"
+    );
+    let said = scratch.read("mark").unwrap_or_default();
+    assert_eq!(said, "file\n3\na b\n$HOME\n*\n");
+
+    let hosted = scratch.at("leaves").join("hosted");
+    let hosts = Leaves::none().with("check", format!("'{}'", hosted.display()));
+    assert_eq!(
+        moved(list(&["check", "a b"]), hosts, &scratch).await?,
+        "landing"
+    );
+    assert_eq!(scratch.read("mark").as_deref(), Some("host\n1\na b\n"));
+
+    // No leaf and no file: the first item is the program itself.
+    let exits = list(&["sh", "-c", "exit \"$1\"", "sh", "3"]);
+    assert_eq!(moved(exits, Leaves::none(), &scratch).await?, "queued");
+    assert_eq!(moved(list(&[]), Leaves::none(), &scratch).await?, "queued");
     Ok(())
 }
 
@@ -364,7 +420,7 @@ async fn looms_host_same_command_started_twice_runs_once() -> TestResult {
         gate.display()
     );
     let loom = serve(
-        &line,
+        line,
         OneNumber(MemoryStore::new()),
         Leaves::none(),
         &scratch.0,
@@ -398,7 +454,7 @@ async fn looms_host_same_command_started_twice_runs_once() -> TestResult {
 async fn looms_host_command_running_when_the_loom_stops_is_killed() -> TestResult {
     let scratch = Scratch::new("stop")?;
     let line = format!("echo > '{}'; sleep 600", scratch.at("began").display());
-    let loom = serve(&line, MemoryStore::new(), Leaves::none(), &scratch.0).await?;
+    let loom = serve(line, MemoryStore::new(), Leaves::none(), &scratch.0).await?;
     let client = reqwest::Client::new();
     let base = loom.base_url().to_string();
 
@@ -424,6 +480,32 @@ async fn looms_exit_a_line_ends_with_its_status() {
     let failed = run_line("exit 3", AMPLE, Vec::new()).await;
     assert_eq!(failed.exit.as_ref().ok().and_then(|s| s.code()), Some(3));
     assert_eq!(failed.exited(), Exited::Failed);
+}
+
+/// **`LOOM-exit`** / **`LOOM-verb`.** A list's program is run with each
+/// item after it as one argument, and ends with its status; a list with no
+/// program, or a program there is none of, could not be started and
+/// failed.
+#[tokio::test]
+async fn looms_exit_a_list_ends_with_its_status() {
+    let words = ["printf", "%s|", "a b", "$HOME"].map(str::to_string);
+    let passed = run_list(&words, AMPLE, Vec::new()).await;
+    assert_eq!(passed.stdout, b"a b|$HOME|");
+    assert_eq!(passed.exited(), Exited::Passed);
+
+    let none = run_list(&[], AMPLE, Vec::new()).await;
+    assert!(
+        none.said().contains("the list names no program"),
+        "{}",
+        none.said()
+    );
+    assert_eq!(none.exited(), Exited::Failed);
+
+    let missing = ["loom-no-such-program".to_string()];
+    assert_eq!(
+        run_list(&missing, AMPLE, Vec::new()).await.exited(),
+        Exited::Failed
+    );
 }
 
 /// **`LOOM-exit`.** A line killed by a signal has a status and no code: it

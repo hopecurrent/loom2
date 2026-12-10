@@ -31,7 +31,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::construct::{Binding, Command, Produced, Source, Timeout, Verb};
+use crate::construct::{Binding, Command, Line, Produced, Source, Timeout, Verb};
 use crate::failure::FailureKind;
 
 /// The `schemaVersion` of every envelope produced here.
@@ -501,8 +501,9 @@ pub struct Started {
     pub number: u64,
     /// The verb, as the state's [`Command`] gives it.
     pub verb: Verb,
-    /// The line, as the state's [`Command`] gives it, kept as written.
-    pub line: String,
+    /// The line, as the state's [`Command`] gives it, kept as written: a
+    /// string or a list.
+    pub line: Line,
     /// The record as it stands in the state it entered, as JSON, for the
     /// host to hand the command.
     pub record: Value,

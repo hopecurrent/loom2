@@ -1,6 +1,7 @@
 //! **`LOOM-verb`.** A state carries at most one command, with its verb and
-//! its line. No builder word or JSON key writes one yet: these tests build a
-//! loom's parts by hand, and push the command onto them.
+//! its line. No builder word writes one yet: most of these tests build a
+//! loom's parts by hand, and push the command onto them; one reads them from
+//! the JSON form.
 
 use loom_core::{Envelope, Exited, Stateful, Transition};
 use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts, Timeout};
@@ -39,7 +40,7 @@ fn command(state: &str, verb: Verb, line: &str) -> Command {
     Command {
         state: state.to_string(),
         verb,
-        line: line.to_string(),
+        line: line.into(),
     }
 }
 
@@ -76,6 +77,56 @@ fn looms_verb_a_state_given_one_command_builds() -> Result<(), String> {
     assert_eq!(loom.command("queued"), None);
     assert_eq!(loom.commands(), [command("checking", Verb::Run, "./check")]);
     assert_eq!(loom.defined().commands, loom.commands());
+    Ok(())
+}
+
+/// **`LOOM-construct`** / **`LOOM-exit`.** A definition read from JSON
+/// whose `checking` runs `./check` builds a loom with that one command, a
+/// passed row to `landing`, a failed row to `queued`, and a timeout.
+#[test]
+fn looms_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(), String> {
+    let definition = Definition::from_json(
+        r#"{
+          "entries": ["checking"],
+          "state": {
+            "checking": {
+              "run": "./check",
+              "move": [
+                { "passed": "landing" },
+                { "failed": "queued" },
+                { "after": "30m", "go": "queued" }
+              ]
+            }
+          }
+        }"#,
+    )
+    .map_err(|error| error.to_string())?;
+    let mut parts: LoomParts<Value> = definition
+        .parts("checks")
+        .map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://checks.test".to_string();
+    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
+
+    assert_eq!(loom.commands(), [command("checking", Verb::Run, "./check")]);
+    let rows: Vec<_> = loom
+        .defined()
+        .table
+        .iter()
+        .map(|row| (row.to.as_str(), row.exited, row.guard.is_some()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("landing", Some(Exited::Passed), false),
+            ("queued", Some(Exited::Failed), false),
+            ("queued", None, true),
+        ]
+    );
+    let timeout = Timeout {
+        state: "checking".to_string(),
+        after: 1_800_000,
+    };
+    assert_eq!(loom.defined().timeouts, [timeout]);
     Ok(())
 }
 
@@ -218,7 +269,7 @@ fn looms_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(
         Some(Started {
             number: 0,
             verb: Verb::Run,
-            line: "./check".to_string(),
+            line: "./check".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
         })
     );
@@ -342,7 +393,7 @@ fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
         [Started {
             number: 1,
             verb: Verb::Take,
-            line: "./check".to_string(),
+            line: "./check".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
         }]
     );
@@ -397,7 +448,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
         [Started {
             number: 1,
             verb: Verb::Query,
-            line: "./ask".to_string(),
+            line: "./ask".into(),
             record: json!({ "state": "queued", "sha": "abc" }),
         }]
     );
@@ -406,7 +457,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
         [Started {
             number: 2,
             verb: Verb::Run,
-            line: "./check".to_string(),
+            line: "./check".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
         }]
     );
