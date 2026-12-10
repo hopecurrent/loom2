@@ -207,7 +207,7 @@ impl fmt::Display for Full {
 
 impl Error for Full {}
 
-/// A store that keeps what was produced and refuses every record.
+/// A store that refuses every record.
 #[derive(Default)]
 struct NoRoom(MemoryStore<Parcel>);
 
@@ -243,11 +243,6 @@ impl Store<Parcel> for NoRoom {
         Ok(())
     }
 
-    fn append(&mut self, produced: Vec<Envelope>) -> Result<Vec<Envelope>, Full> {
-        let Ok(appended) = self.0.append(produced);
-        Ok(appended)
-    }
-
     fn next_wake(&self) -> Result<Option<u64>, Full> {
         Ok(None)
     }
@@ -257,11 +252,6 @@ impl Served<Parcel> for NoRoom {
     fn held_of(&self, since: u64) -> Result<Vec<Held<Parcel>>, Full> {
         let Ok(held) = self.0.held_of(since);
         Ok(held)
-    }
-
-    fn produced_of(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, Full> {
-        let Ok(produced) = self.0.produced_of(record_type, since);
-        Ok(produced)
     }
 }
 

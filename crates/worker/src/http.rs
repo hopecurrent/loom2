@@ -1,7 +1,7 @@
 //! A request read, and a response to send, with no Worker type in either.
 //!
 //! [`route`] reads what a request asks of a loom: its manifest, a record
-//! posted, a poll, or the records it holds. What the loom replies is the engine's to decide
+//! posted, or the records it holds. What the loom replies is the engine's to decide
 //! ([`loom_engine::serve`]); what is decided here is only what the native
 //! host leaves to its HTTP library, so that the same request gets the same
 //! status from both: a path the loom does not serve is 404, a method a path
@@ -118,13 +118,6 @@ pub enum Route {
         /// `?state=`, percent-decoded; `None` sends it to the start.
         state: Option<String>,
     },
-    /// `GET /records/{type}?since=`.
-    Poll {
-        /// The record type asked for.
-        record_type: String,
-        /// The time the records asked for were produced after.
-        since: u64,
-    },
     /// `GET /held`: every record the loom holds (`LOOM-http-held`).
     Held,
 }
@@ -164,22 +157,7 @@ pub fn route(request: &Request) -> Result<Route, Response> {
             Err(Response::empty(405, Some("GET,HEAD")))
         };
     }
-    match record_type_segment(path, RECORDS_PATH) {
-        Some(_) if !reading => Err(Response::empty(405, Some("GET,HEAD"))),
-        Some(segment) => Ok(Route::Poll {
-            record_type: percent_decode(segment),
-            since: read_since(request.query.as_deref())?,
-        }),
-        None => Err(Response::empty(404, None)),
-    }
-}
-
-/// The record type segment of `path` under `prefix`, as sent: one segment,
-/// not empty.
-fn record_type_segment<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
-    path.strip_prefix(prefix)
-        .and_then(|rest| rest.strip_prefix('/'))
-        .filter(|segment| !segment.is_empty() && !segment.contains('/'))
+    Err(Response::empty(404, None))
 }
 
 /// The envelope a `POST /records` carries.
@@ -214,26 +192,6 @@ fn is_json(content_type: Option<&str>) -> bool {
     mime.as_deref()
         .and_then(|mime| mime.strip_prefix("application/"))
         .is_some_and(|subtype| subtype == "json" || subtype.ends_with("+json"))
-}
-
-/// The `since` of a query string: 0 when it has none.
-fn read_since(query: Option<&str>) -> Result<u64, Response> {
-    let value = query
-        .unwrap_or_default()
-        .split('&')
-        .filter_map(|pair| pair.split_once('='))
-        .filter(|(key, _)| *key == "since")
-        .map(|(_, value)| value)
-        .next_back();
-    let Some(value) = value else {
-        return Ok(0);
-    };
-    value.parse().map_err(|error| {
-        Response::text(
-            400,
-            format!("Failed to deserialize query string: since: {error}"),
-        )
-    })
 }
 
 /// The `state` of a query string, read as the native host reads a query:

@@ -170,8 +170,8 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
 
 /// **`LOOM-http-held`.** What a loom holds is read whole at `/held`, each
 /// record with its ID, with no `since`; `/held/{type}` is not served.
-/// **`LOOM-no-produce`.** Nothing is produced: a poll of a type finds
-/// nothing.
+/// **`LOOM-no-produce`.** Nothing produced is served: `GET /records/x` is
+/// 404.
 #[test]
 fn looms_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
     let (mut host, _) = host("dev")?;
@@ -186,12 +186,14 @@ fn looms_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
         Ok(envelopes.into_iter().map(|envelope| envelope.id).collect())
     };
 
-    assert!(ids(&mut host, "/records/lease")?.is_empty());
-    assert!(ids(&mut host, "/records/work-item")?.is_empty());
-    assert!(ids(&mut host, "/records/weather")?.is_empty());
     assert_eq!(ids(&mut host, "/held")?, ["w1", "w2"]);
     assert_eq!(ids(&mut host, "/held?since=3000")?, ["w1", "w2"]);
-    for by_type in ["/held/work-item", "/held/lease"] {
+    for by_type in [
+        "/held/work-item",
+        "/held/lease",
+        "/records/x",
+        "/records/lease?since=0",
+    ] {
         let (response, _) = host.fetch(&Request::get(by_type), 5_000);
         assert_eq!(response.status, 404, "{by_type}");
     }
@@ -332,9 +334,9 @@ fn looms_step_request_does_not_move_an_alarm_that_is_soon_enough() -> TestResult
 // a store that fails
 // ---------------------------------------------------------------------------
 
-/// **`LOOM-http-submit`** / **`LOOM-http-poll`.** A post the store could
-/// not keep is a 500, as a poll it could not read is;
-/// both carry the store's own words, and the alarm is asked for a second
+/// **`LOOM-http-submit`** / **`LOOM-http-held`.** A post the store could
+/// not keep is a 500, as a read of `/held` it could not make is; both
+/// carry the store's own words, and the alarm is asked for a second
 /// on.
 #[test]
 fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
@@ -342,7 +344,6 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
     sql.fail_after(0);
 
     let (posted, alarm) = host.fetch(&post(&work_item("w1"))?, 2_000);
-    let (polled, _) = host.fetch(&Request::get("/records/lease"), 2_000);
     let (read, _) = host.fetch(&Request::get("/held"), 2_000);
 
     assert_eq!(posted.status, 500);
@@ -351,8 +352,6 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
         json!({ "error": "record store: sql: the disk is gone" })
     );
     assert_eq!(alarm, Some(3_000));
-    assert_eq!(polled.status, 500);
-    assert_eq!(body(&polled)?, json!({ "error": "sql: the disk is gone" }));
     assert_eq!(read.status, 500);
     assert_eq!(body(&read)?, json!({ "error": "sql: the disk is gone" }));
     assert_eq!(host.alarm(2_500), Alarm::At(3_500));

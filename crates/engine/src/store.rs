@@ -6,8 +6,9 @@
 //! whose wake time has passed.
 //! It never asks for every record, so a loom with a great many parked
 //! records costs nothing to step. It saves each record it stepped with the
-//! time the record next needs looking at, appends what was produced, and
-//! asks for the earliest wake time saved, which is what `step` returns.
+//! time the record next needs looking at, and asks for the earliest wake
+//! time saved, which is what `step` returns. Nothing produced is kept
+//! (**`LOOM-no-produce`**).
 //!
 //! Everything a loom knows is in its store (decision 0012): a host that
 //! stops at any moment starts again from the store alone.
@@ -18,7 +19,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
 
-use loom_core::Envelope;
 use serde::{Deserialize, Serialize};
 
 use crate::record::Held;
@@ -82,20 +82,6 @@ pub trait Store<R> {
     /// When the store could not let the record go: it holds it as it was.
     fn forget(&mut self, id: &str) -> Result<(), Self::Error>;
 
-    /// Append what a record produced, in order, and reply with the
-    /// envelopes as they were appended.
-    ///
-    /// `producedAt` is the cursor a consumer polls from, so across
-    /// everything a store appends it only goes up: an envelope whose
-    /// `producedAt` is not past the last one appended is given one past it.
-    /// An envelope with the ID of one appended before takes its place: the
-    /// latest of an ID is the one kept.
-    ///
-    /// # Errors
-    ///
-    /// When the envelopes could not be appended.
-    fn append(&mut self, produced: Vec<Envelope>) -> Result<Vec<Envelope>, Self::Error>;
-
     /// The earliest wake time any record was saved with, when there is one.
     ///
     /// # Errors
@@ -123,11 +109,6 @@ pub struct MemoryStore<R> {
     index: HashMap<String, usize>,
     /// Each wake time saved, with the ID of the record it is for.
     wakes: BTreeSet<(u64, String)>,
-    /// What was produced, the latest of each ID, in the order first
-    /// appended.
-    produced: Vec<Envelope>,
-    /// The `producedAt` of the last envelope appended.
-    produced_at: u64,
     /// The last number handed out for a command; 0 when none was.
     #[serde(default)]
     numbered: u64,
@@ -143,8 +124,6 @@ impl<R> Default for MemoryStore<R> {
             kept: Vec::new(),
             index: HashMap::new(),
             wakes: BTreeSet::new(),
-            produced: Vec::new(),
-            produced_at: 0,
             numbered: 0,
             commands: HashMap::new(),
         }
@@ -204,13 +183,6 @@ impl<R> MemoryStore<R> {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.kept.is_empty()
-    }
-
-    /// What was produced, the latest of each ID, in the order first
-    /// appended.
-    #[must_use]
-    pub fn produced(&self) -> &[Envelope] {
-        &self.produced
     }
 
     /// Keep `held` to be looked at again at `wake`.
@@ -300,24 +272,6 @@ impl<R: Clone> Store<R> for MemoryStore<R> {
     fn forget(&mut self, id: &str) -> Result<(), Infallible> {
         self.drop_record(id);
         Ok(())
-    }
-
-    fn append(&mut self, produced: Vec<Envelope>) -> Result<Vec<Envelope>, Infallible> {
-        let mut appended = Vec::with_capacity(produced.len());
-        for mut envelope in produced {
-            self.produced_at = envelope.produced_at.max(self.produced_at.saturating_add(1));
-            envelope.produced_at = self.produced_at;
-            match self
-                .produced
-                .iter_mut()
-                .find(|existing| existing.id == envelope.id)
-            {
-                Some(existing) => *existing = envelope.clone(),
-                None => self.produced.push(envelope.clone()),
-            }
-            appended.push(envelope);
-        }
-        Ok(appended)
     }
 
     fn next_wake(&self) -> Result<Option<u64>, Infallible> {

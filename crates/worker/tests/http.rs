@@ -1,6 +1,6 @@
 //! What a request asks, read with no Worker type in reach.
 //!
-//! **`LOOM-http-manifest`**, **`LOOM-http-poll`**, **`LOOM-http-submit`.**
+//! **`LOOM-http-manifest`**, **`LOOM-http-held`**, **`LOOM-http-submit`.**
 //! The replies to these requests are compared with the native host's in
 //! `native.rs`; here are the corners of reading one.
 
@@ -15,43 +15,24 @@ use serde_json::{Value, json};
 
 use support::{Sqlite, carrying, envelope};
 
-fn poll(target: &str) -> Result<Route, Response> {
+fn get(target: &str) -> Result<Route, Response> {
     route(&Request::get(target))
-}
-
-fn polled(record_type: &str, since: u64) -> Result<Route, Response> {
-    Ok(Route::Poll {
-        record_type: record_type.to_string(),
-        since,
-    })
 }
 
 fn status(routed: Result<Route, Response>) -> Option<u16> {
     routed.err().map(|response| response.status)
 }
 
+/// **`LOOM-no-produce`.** Nothing produced is served: `/records/{type}`
+/// is a path the loom does not serve, whatever the method or the query.
 #[test]
-fn looms_http_poll_reads_the_type_and_since() {
-    assert_eq!(poll("/records/lease"), polled("lease", 0));
-    assert_eq!(poll("/records/lease?since=42"), polled("lease", 42));
-    assert_eq!(
-        poll("/records/lease?other=1&since=42&x"),
-        polled("lease", 42)
-    );
-    assert_eq!(poll("/records/lease?since=1&since=2"), polled("lease", 2));
-    assert_eq!(poll("/records/lease?"), polled("lease", 0));
-    assert_eq!(status(poll("/records/lease?since=-1")), Some(400));
-    assert_eq!(status(poll("/records/lease?since=")), Some(400));
-}
-
-#[test]
-fn looms_http_poll_reads_an_escaped_type() {
-    assert_eq!(poll("/records/work%2Ditem"), polled("work-item", 0));
-    assert_eq!(poll("/records/caf%C3%A9"), polled("café", 0));
-    // An escape that is not one, and bytes that are not text, are left.
-    assert_eq!(poll("/records/100%"), polled("100%", 0));
-    assert_eq!(poll("/records/%zz"), polled("%zz", 0));
-    assert_eq!(poll("/records/%ff"), polled("%ff", 0));
+fn looms_no_produce_records_by_type_is_not_served() {
+    for target in ["/records/lease", "/records/lease?since=42", "/records/x"] {
+        assert_eq!(status(get(target)), Some(404), "{target}");
+    }
+    let mut put = Request::get("/records/lease");
+    put.method = "PUT".to_string();
+    assert_eq!(status(route(&put)), Some(404));
 }
 
 /// **`LOOM-http-held`.** What a loom holds is read whole, at `/held`, and
@@ -59,16 +40,16 @@ fn looms_http_poll_reads_an_escaped_type() {
 /// path the loom does not serve: there is no record type to ask by.
 #[test]
 fn looms_http_held_is_every_record_and_not_by_type() {
-    assert_eq!(poll("/held"), Ok(Route::Held));
-    assert_eq!(poll("/held?since=42"), Ok(Route::Held));
-    assert_eq!(status(poll("/held/")), Some(404));
-    assert_eq!(status(poll("/held/lease")), Some(404));
-    assert_eq!(status(poll("/held/work%2Ditem")), Some(404));
-    assert_eq!(status(poll("/held/lease/w1")), Some(404));
+    assert_eq!(get("/held"), Ok(Route::Held));
+    assert_eq!(get("/held?since=42"), Ok(Route::Held));
+    assert_eq!(status(get("/held/")), Some(404));
+    assert_eq!(status(get("/held/lease")), Some(404));
+    assert_eq!(status(get("/held/work%2Ditem")), Some(404));
+    assert_eq!(status(get("/held/lease/w1")), Some(404));
 }
 
 #[test]
-fn looms_http_manifest_and_poll_take_head_as_get() {
+fn looms_http_manifest_and_held_take_head_as_get() {
     let head = |path: &str| {
         let mut request = Request::get(path);
         request.method = "HEAD".to_string();
@@ -76,7 +57,8 @@ fn looms_http_manifest_and_poll_take_head_as_get() {
     };
 
     assert_eq!(head("/.well-known/loom.json"), Ok(Route::Manifest));
-    assert_eq!(head("/records/lease"), polled("lease", 0));
+    assert_eq!(head("/held"), Ok(Route::Held));
+    assert_eq!(status(head("/records/lease")), Some(404));
 }
 
 #[test]
@@ -122,7 +104,6 @@ fn looms_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
         refused("GET,HEAD")
     );
     assert_eq!(allowed("GET", "/records"), refused("POST"));
-    assert_eq!(allowed("PUT", "/records/lease"), refused("GET,HEAD"));
     assert_eq!(allowed("POST", "/held"), refused("GET,HEAD"));
     assert_eq!(
         allowed("PUT", "/nowhere"),

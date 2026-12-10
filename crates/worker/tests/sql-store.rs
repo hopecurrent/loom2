@@ -7,12 +7,12 @@ mod support;
 
 use std::error::Error;
 
-use loom_engine::{Held, Served, Store};
+use loom_engine::{Held, Store};
 use loom_worker::sql::{MAX_INTEGER, Sql, SqlValue};
 use loom_worker::store::{SCHEMA, SqlStore, SqlStoreError};
 use serde_json::{Value, json};
 
-use support::{Sqlite, envelope};
+use support::Sqlite;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -21,44 +21,34 @@ fn held(id: &str) -> Held<Value> {
 }
 
 /// Nothing is kept in memory: a store opened again over the same database
-/// holds each record with its time of entry and its wake time, and what
-/// was produced.
+/// holds each record with its time of entry and its wake time.
 #[test]
 fn looms_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
     before.save(held("a"), Some(700))?;
     before.save(held("b"), None)?;
-    let produced = before.append(vec![envelope("a::note", "note", 1_000, &["a"])])?;
     drop(before);
 
-    let mut after: SqlStore<Sqlite, Value> = SqlStore::open(sql)?;
+    let after: SqlStore<Sqlite, Value> = SqlStore::open(sql)?;
 
     assert_eq!(after.next_wake()?, Some(700));
     assert_eq!(after.due(700)?, [held("a")]);
-    assert_eq!(after.produced_of("note", 0)?, produced);
     assert!(after.holds("a")?);
-    // `producedAt` goes on up from what the database holds.
-    let next = after.append(vec![envelope("b::note", "note", 10, &["b"])])?;
-    assert_eq!(next[0].produced_at, 1_001);
+    assert!(after.holds("b")?);
     Ok(())
 }
 
 /// A time SQLite could not give back exactly is kept as the largest it
-/// can, so a record asked to wake at the end of time is due then, and a
-/// poll since then finds nothing.
+/// can, so a record asked to wake at the end of time is due then.
 #[test]
 fn looms_host_sqlite_store_keeps_a_time_past_what_sqlite_gives_back() -> TestResult {
     let mut store: SqlStore<Sqlite, Value> = SqlStore::open(Sqlite::new()?)?;
     store.save(held("a"), Some(u64::MAX))?;
-    store.append(vec![envelope("a::note", "note", u64::MAX, &["a"])])?;
 
     assert_eq!(store.next_wake()?, Some(MAX_INTEGER));
     assert!(store.due(MAX_INTEGER - 1)?.is_empty());
     assert_eq!(store.due(u64::MAX)?.len(), 1);
-    // The envelope itself is kept whole.
-    assert_eq!(store.produced_of("note", 0)?[0].produced_at, u64::MAX);
-    assert!(store.produced_of("note", u64::MAX)?.is_empty());
     assert_eq!(SqlValue::from(7_u64), SqlValue::Integer(7));
     assert_eq!(SqlValue::from(None), SqlValue::Null);
     assert_eq!(SqlValue::Integer(-1).as_u64(), None);
@@ -79,18 +69,15 @@ fn looms_host_sqlite_store_that_cannot_write_keeps_the_record_as_it_was() -> Tes
     // The record's own row is not written.
     sql.fail_after(0);
     let saved = store.save(moved, None);
-    let appended = store.append(vec![envelope("a::note", "note", 1_000, &["a"])]);
     let read = store.next_wake();
     sql.mend();
 
     assert!(matches!(saved, Err(SqlStoreError::Sql(_))));
-    assert!(matches!(appended, Err(SqlStoreError::Sql(_))));
     assert_eq!(
         read.map_err(|error| error.to_string()),
         Err("sql: the disk is gone".to_string())
     );
     assert_eq!(store.due(700)?, [held("a")]);
-    assert!(store.produced_of("note", 0)?.is_empty());
     Ok(())
 }
 

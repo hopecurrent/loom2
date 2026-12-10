@@ -46,8 +46,8 @@ impl JournalFile {
         &self.0
     }
 
-    /// Append raw bytes, as a process killed mid-write would have.
-    fn append(&self, bytes: &[u8]) -> io::Result<()> {
+    /// Add raw bytes to the end, as a process killed mid-write would have.
+    fn add_bytes(&self, bytes: &[u8]) -> io::Result<()> {
         OpenOptions::new()
             .append(true)
             .open(&self.0)?
@@ -188,7 +188,7 @@ fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
     before.step(&[Arrival::handed(work_item("wi-1"))], &[], T)?;
     drop(before);
     let whole = fs::read(file.path())?;
-    file.append(br#"{"Saved":[{"envelope":{"id":"wi-2","#)?;
+    file.add_bytes(br#"{"Saved":[{"envelope":{"id":"wi-2","#)?;
 
     let mut after = dev(file.path())?;
     assert_eq!(after.store().held().len(), 1);
@@ -206,14 +206,23 @@ fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
 
 /// **`LOOM-host`.** A whole line that is not one the journal wrote is
 /// damage, not a crash: the journal does not open, and says which line. A
-/// path that is not a file does not open either.
+/// path that is not a file does not open either. **`LOOM-no-produce`.** A
+/// line of what a step produced is a store saved before (R12): it is not
+/// read either.
 #[test]
 fn looms_host_journal_does_not_guess_past_a_damaged_line() -> TestResult {
     let file = JournalFile::new("damaged");
-    fs::write(file.path(), "{\"Produced\":[]}\nnot a line\n")?;
+    fs::write(file.path(), "\"Numbered\"\nnot a line\n")?;
 
     let Err(error) = Journal::<Value>::open(file.path()) else {
         return Err("a damaged journal opened".into());
+    };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(error.to_string().starts_with("line 2: "), "{error}");
+
+    fs::write(file.path(), "\"Numbered\"\n{\"Produced\":[]}\n")?;
+    let Err(error) = Journal::<Value>::open(file.path()) else {
+        return Err("a journal with a produced line opened".into());
     };
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert!(error.to_string().starts_with("line 2: "), "{error}");
