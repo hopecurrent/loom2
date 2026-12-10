@@ -10,8 +10,8 @@
 //! arrives, when an upstream poll returns records, and when the wake time
 //! the last step returned passes.
 
-mod example;
 mod support;
+mod woven;
 
 use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -50,7 +50,7 @@ const STILL: HostConfig = HostConfig {
 /// How long the dev loom's lease lasts, in milliseconds: the dev example's
 /// thirty minutes.
 fn lease_ms() -> Result<u64, Failure> {
-    Ok(u64::try_from(example::THIRTY_MINUTES.as_millis())?)
+    Ok(u64::try_from(woven::THIRTY_MINUTES.as_millis())?)
 }
 
 /// What these tests read of a work item the dev loom holds.
@@ -73,14 +73,7 @@ async fn dev(config: HostConfig) -> Result<RunningLoom, std::io::Error> {
         Binding::posted("admission", "admitted"),
         Binding::posted("rejection", "rejected"),
     ];
-    start_at(
-        &example::path("dev"),
-        ("127.0.0.1", 0),
-        None,
-        &posted,
-        config,
-    )
-    .await
+    start_at(&woven::path("dev"), ("127.0.0.1", 0), None, &posted, config).await
 }
 
 /// A dev loom that takes a posted `work-item`, and one from the upstream at
@@ -91,7 +84,7 @@ async fn dev_polling(inbox: &str, config: HostConfig) -> Result<RunningLoom, std
         Binding::upstream(inbox, "work-item", "queued"),
     ];
     start_at(
-        &example::path("dev"),
+        &woven::path("dev"),
         ("127.0.0.1", 0),
         None,
         &bindings,
@@ -115,7 +108,7 @@ fn envelope(id: &str, record_type: &str, record: Value) -> Envelope {
 
 /// A work-item envelope whose record is in `state`, with nothing red.
 fn work_item(id: &str, state: &str) -> Result<Envelope, serde_json::Error> {
-    let mut item = example::work_item(id, "fix", &[], &["src/"]);
+    let mut item = woven::work_item(id, "fix", &[], &["src/"]);
     item["state"] = json!(state);
     Ok(envelope(id, "work-item", item))
 }

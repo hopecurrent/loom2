@@ -20,16 +20,16 @@ use loom_engine::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-mod example;
+mod woven;
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// How long a lease lasts in the dev example.
-const LEASE: Duration = example::THIRTY_MINUTES;
+const LEASE: Duration = woven::THIRTY_MINUTES;
 
 /// The dev example, `examples/definitions/dev.json`.
 fn dev() -> std::io::Result<Definition> {
-    example::definition("dev")
+    woven::definition("dev")
 }
 
 /// What replies to a work item in the dev example, written here by hand: a
@@ -852,7 +852,7 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     assert!(dev_loom.bindings().is_empty());
     assert_eq!(dev_loom.produces_on_entering().len(), 2);
 
-    let mut ci_parts = parts::<Value>(example::definition("ci")?)?;
+    let mut ci_parts = parts::<Value>(woven::definition("ci")?)?;
     assert_eq!(ci_parts.manifest.consumes, ["candidate"]);
     assert_eq!(ci_parts.manifest.produces, ["admission", "rejection"]);
     ci_parts.manifest.endpoint = "http://127.0.0.1:3001".to_string();
@@ -1053,7 +1053,7 @@ fn looms_construct_durations_read_as_they_are_written() -> TestResult {
 #[test]
 fn looms_construct_dev_definition_names_no_effect_on_any_way_out() -> TestResult {
     let short = Duration::from_millis(20);
-    let parts = parts::<Value>(example::definition_with("dev", short)?)?;
+    let parts = parts::<Value>(woven::definition_with("dev", short)?)?;
 
     assert!(parts.effects.is_empty());
     for row in &parts.table {

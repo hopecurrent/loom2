@@ -1,0 +1,105 @@
+#!/bin/sh
+# scripts/check — check one piece of work that scripts/work did.
+#
+# The dev loom's host runs this as the `run` of `checking`
+# (examples/dev.json binds `check` to it):
+#
+#     loom --host examples/dev.json
+#
+# It changes nothing: it pushes nothing, and with `run` the record stays as
+# it was. It only says whether the work holds.
+#
+# stdin   The record, as JSON, as scripts/work left it:
+#           red_tests      commands that failed before the work
+#           green_tests    those of them that pass after it
+#           allowed_paths  what the work may change: a changed file is
+#                          allowed when its path starts with one of these
+#           changed_files  the files the work changed
+#           repository     where the work was pushed: a URL or a path
+#           base           the commit the work started from (default: the
+#                          repository's default branch)
+#           branch         the branch the work was pushed to
+#           head           the commit at its tip, the one checked
+#
+# It checks, in this order, and stops at the first that does not hold:
+#   1. every red test is green;
+#   2. every changed file is under an allowed path;
+#   3. head is the tip of branch, and merges into base with no conflict;
+#   4. the type and lint checks pass: LOOM_CHECKS, in a checkout of head.
+#
+# stdout  Nothing. Everything git and the checks print goes to stderr.
+#
+# exit    0 when all four hold. 1 when one does not, with the reason as the
+#         last line of stderr.
+#
+# env     LOOM_CHECKS   The type and lint checks: a command run with
+#                       `sh -c` in a checkout of head, which passes when it
+#                       exits 0. It runs the work's code on this machine.
+#                       Default: none, and the fourth check holds.
+#         LOOM_SCRATCH  Where the checkout is made. Each run makes its own
+#                       and removes it at the end. Default: $TMPDIR or /tmp.
+#
+# needs   git 2.38 or later, jq
+set -eu
+
+# Nothing is printed on stdout.
+exec 1>&2
+
+fail() {
+    echo "$1"
+    exit 1
+}
+
+command -v git >/dev/null 2>&1 || fail "git is not installed"
+command -v jq >/dev/null 2>&1 || fail "jq is not installed"
+
+record=$(jq -c 'objects') || fail "the record on stdin is not JSON"
+[ -n "$record" ] || fail "the record on stdin is not one JSON object"
+field() { printf '%s' "$record" | jq -r "$1 // empty"; }
+
+# 1. Every red test is green.
+red=$(printf '%s' "$record" | jq -c '(.red_tests // []) - (.green_tests // [])')
+[ "$red" = '[]' ] || fail "tests still red: $red"
+
+# 2. Every changed file is under an allowed path.
+outside=$(printf '%s' "$record" | jq -c '
+    (.allowed_paths // []) as $allowed
+    | [(.changed_files // [])[]
+       | select(. as $file | any($allowed[]; . as $p | $file | startswith($p)) | not)]')
+[ "$outside" = '[]' ] || fail "changed files outside allowed paths: $outside"
+
+# 3. Head is the tip of branch, and merges into base.
+repository=$(field .repository)
+branch=$(field .branch)
+head=$(field .head)
+base=$(field .base)
+[ -n "$repository" ] || fail "the record names no repository"
+[ -n "$branch" ] || fail "the record names no branch"
+[ -n "$head" ] || fail "the record names no head"
+
+scratch_in=${LOOM_SCRATCH:-${TMPDIR:-/tmp}}
+mkdir -p "$scratch_in" || fail "could not make $scratch_in"
+scratch=$(mktemp -d "$scratch_in/check.XXXXXX") ||
+    fail "could not make a scratch directory"
+trap 'rm -rf "$scratch"' EXIT
+trap 'exit 1' HUP INT TERM
+
+git clone --quiet --bare "$repository" "$scratch/mine" || fail "could not clone $repository"
+tip=$(git -C "$scratch/mine" rev-parse --verify --quiet "refs/heads/$branch^{commit}") ||
+    fail "$repository has no branch $branch"
+[ "$tip" = "$head" ] || fail "$branch is at $tip, not at $head: the work moved on"
+onto=$(git -C "$scratch/mine" rev-parse --verify --quiet "${base:-HEAD}^{commit}") ||
+    fail "$repository has no ${base:-default branch}"
+git -C "$scratch/mine" merge-tree --write-tree "$onto" "$head" >/dev/null ||
+    fail "$branch does not merge into ${base:-the default branch}"
+
+# 4. The type and lint checks.
+checks=${LOOM_CHECKS:-}
+if [ -n "$checks" ]; then
+    git clone --quiet --no-hardlinks "$scratch/mine" "$scratch/tree" ||
+        fail "could not make a checkout"
+    git -C "$scratch/tree" checkout --quiet --detach "$head" ||
+        fail "could not check out $head"
+    (cd "$scratch/tree" && sh -c "$checks" </dev/null) ||
+        fail "the type and lint checks did not pass"
+fi

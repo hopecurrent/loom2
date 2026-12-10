@@ -1,7 +1,7 @@
 //! The runner example, `examples/definitions/runner.json`: its table, read
 //! with `way_out()`, and its one effect.
 
-mod example;
+mod woven;
 
 use std::error::Error;
 use std::time::Duration;
@@ -16,11 +16,11 @@ type TestResult = Result<(), Box<dyn Error>>;
 const WORK: &str = "work";
 
 /// How long the runner waits for its work in the example.
-const PATIENCE: Duration = example::THIRTY_MINUTES;
+const PATIENCE: Duration = woven::THIRTY_MINUTES;
 
 /// The runner example's parts, waiting `patience` for its work.
 fn parts(patience: Duration) -> Result<LoomParts<Value>, Box<dyn Error>> {
-    Ok(example::definition_with("runner", patience)?
+    Ok(woven::definition_with("runner", patience)?
         .parts("runner")
         .map_err(|errors| format!("{errors:?}"))?)
 }

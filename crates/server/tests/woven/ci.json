@@ -1,0 +1,27 @@
+{
+  "start": "queued",
+  "gate": "merge, type, and lint checks green",
+  "state": {
+    "queued": { "move": [{ "go": "testing" }] },
+    "testing": {
+      "move": [
+        {
+          "when": {
+            "all": [
+              { "field": "merge_ok" },
+              { "field": "type_ok" },
+              { "field": "lint_ok" }
+            ]
+          },
+          "go": "admitted"
+        },
+        { "otherwise": "rejected" }
+      ]
+    }
+  },
+  "consumes": ["candidate"],
+  "produces": [
+    { "record": "admission", "on_entering": "admitted" },
+    { "record": "rejection", "on_entering": "rejected" }
+  ]
+}

@@ -7,8 +7,8 @@
 //! read what each step produced. The last test serves a produced envelope
 //! from a loom and polls it back over real HTTP.
 
-mod example;
 mod support;
+mod woven;
 
 use std::error::Error;
 use std::time::Duration;
@@ -62,7 +62,7 @@ fn item_in(id: &str, state: &str) -> Value {
 /// The dev example with leases of [`LEASE`], holding each of `items` under
 /// its ID from the time 0.
 fn dev_holding(items: Vec<(&str, Value)>) -> Result<Dev, Box<dyn Error>> {
-    let mut parts: LoomParts<Value> = example::definition_with("dev", LEASE)?
+    let mut parts: LoomParts<Value> = woven::definition_with("dev", LEASE)?
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = DEV.to_string();
@@ -175,7 +175,7 @@ fn looms_effects_ci_loom_produces_an_admission_or_a_rejection() -> TestResult {
             "lint_ok": lint_ok,
         })
     };
-    let mut parts: LoomParts<Value> = example::definition("ci")?
+    let mut parts: LoomParts<Value> = woven::definition("ci")?
         .parts("ci")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = CI.to_string();

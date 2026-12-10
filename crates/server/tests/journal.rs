@@ -6,7 +6,7 @@
 //! directly where a test needs the state a killed process leaves behind.
 //! The last test is a whole loom over real HTTP, stopped and started again.
 
-mod example;
+mod woven;
 
 use std::{
     error::Error,
@@ -65,7 +65,7 @@ type Dev = Engine<Value, Journal<Value>>;
 
 /// The dev loom over the journal at `path`, as it is when a process starts.
 fn dev(path: &Path) -> Result<Dev, Failure> {
-    let mut parts: LoomParts<Value> = example::definition("dev")?
+    let mut parts: LoomParts<Value> = woven::definition("dev")?
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::journal-test".to_string();
@@ -285,7 +285,7 @@ async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestRes
     let file = JournalFile::new("restart");
     let client = reqwest::Client::new();
     let posted = [Binding::posted("work-item", "queued")];
-    let dev = example::path("dev");
+    let dev = woven::path("dev");
     let start = || {
         host::start_at(
             &dev,

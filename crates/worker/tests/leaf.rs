@@ -26,7 +26,7 @@ use loom_worker::leaf::{
 };
 use serde_json::{Value, json};
 
-use support::{Sqlite, carrying, envelope, example};
+use support::{Sqlite, carrying, envelope, woven};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -60,7 +60,7 @@ fn work() -> Value {
 /// A runner host over `sql` with `leaves`.
 fn runner_over(sql: &Sqlite, leaves: &Value) -> Result<Host<Sqlite>, String> {
     Host::start(
-        &Config::document(&document(leaves), example("runner"), ENDPOINT)?,
+        &Config::document(&document(leaves), woven("runner"), ENDPOINT)?,
         sql.clone(),
     )
 }
@@ -217,7 +217,7 @@ fn looms_effects_what_the_command_printed_arrives_as_the_leafs_done_result() -> 
         "poll": "off",
         "leaves": work(),
     });
-    let config = Config::document(&document.to_string(), example("runner"), ENDPOINT)?;
+    let config = Config::document(&document.to_string(), woven("runner"), ENDPOINT)?;
     assert_eq!(config.notify, ["https://dev.test"]);
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let start = leased(&mut host, &lease("w1"), 2_000)?;
@@ -636,7 +636,7 @@ const EVERY_KEY: &str = r#"{
 fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
     for document in [EVERY_KEY, RUNNER] {
         let native = host::settle(HostDocument::from_json(document)?)?;
-        let config = Config::document(document, example("runner"), ENDPOINT)?;
+        let config = Config::document(document, woven("runner"), ENDPOINT)?;
 
         assert!(native.loom.ends_with("runner.json"), "{document}");
         assert_eq!(config.bindings, native.bindings, "{document}");
@@ -714,7 +714,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     ] {
         let wrong = wrong.to_string();
         assert!(HostDocument::from_json(&wrong).is_err(), "{wrong}");
-        let error = Config::document(&wrong, example("runner"), ENDPOINT)
+        let error = Config::document(&wrong, woven("runner"), ENDPOINT)
             .err()
             .unwrap_or_default();
         assert!(error.starts_with("HOST: "), "{wrong}: {error}");
@@ -730,7 +730,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     assert!(error.starts_with("definition: "), "{error}");
     let error = Config::document(
         r#"{ "loom": "runner", "poll": "soon" }"#,
-        example("runner"),
+        woven("runner"),
         ENDPOINT,
     );
     assert!(error.err().unwrap_or_default().starts_with("HOST: "));
@@ -738,7 +738,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     for retired in ["done", "failed"] {
         let wrong = json!({ "loom": "runner", "leaves": { "work": { "command": "c", retired: "reported" } } })
             .to_string();
-        let error = Config::document(&wrong, example("runner"), ENDPOINT)
+        let error = Config::document(&wrong, woven("runner"), ENDPOINT)
             .err()
             .unwrap_or_default();
         let native = HostDocument::from_json(&wrong)

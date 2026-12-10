@@ -19,9 +19,6 @@ use loom_server::weave::{DEFAULT_POLL, Poll};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
-/// The example looms, by name.
-const EXAMPLES: [&str; 3] = ["dev", "ci", "runner"];
-
 /// A document that says everything a document can.
 const WHOLE: &str = r#"{
   "loom": "../../examples/definitions/runner.json",
@@ -267,85 +264,45 @@ fn example(name: &str) -> std::io::Result<HostDocument> {
     host::read(&path)
 }
 
-/// **`LOOM-host`.** The host documents checked in under `examples/` are the
-/// weave the README runs: one for each example loom, on the three ports,
-/// each polling the looms it consumes from, and the runner's with the leaf
-/// that does the work, for ten minutes at most. Each notifies the looms
-/// that poll it, so the regular poll is a fallback, once an hour.
+/// **`LOOM-host`.** The host document checked in under `examples/` is the
+/// one loom the README runs, `dev`, on port 3000, with its records kept in
+/// `dev.journal`. It binds the two commands its definition names to the
+/// scripts that do them, the work for ten minutes at most, and asks no
+/// upstream and notifies no one.
 ///
-/// **`LOOM-entry`.** Each binds every source and record type its loom takes
-/// to an entry state the example definition names: the dev loom's posted
-/// `work-item`, the runner's `work-result` and the ci loom's two results;
-/// the ci loom's `candidate`; the runner's `lease` and what its leaf
-/// results. Each names its definition by the path of its file, from the
-/// root of the repository, where the README starts the weave. Each starts
-/// its loom; here on a port the system picks, with its records kept in
-/// memory, and its definition's path read from this crate's directory.
+/// **`LOOM-entry`.** It places a posted `work-item` at the start. It names
+/// its definition by the path of its file, from the root of the
+/// repository, where the README starts the loom. It starts its loom; here
+/// on a port the system picks, with its records kept in memory, and its
+/// definition's path read from this crate's directory.
 #[tokio::test]
-async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
-    let local = |port: u16| format!("http://127.0.0.1:{port}");
-    let (dev, ci, runner) = (local(3000), local(3001), local(3002));
-    let work = Leaf::command("scripts/work")
-        .limited(Duration::from_secs(600))
-        .result("worked", "reported")
-        .result("work-failed", "failed");
-    let notified = [
-        vec![ci.clone(), runner.clone()],
-        vec![dev.clone()],
-        vec![dev.clone()],
-    ];
-    for (name, notify) in EXAMPLES.iter().zip(notified) {
-        let host = host::settle(example(name)?)?;
-        assert_eq!(host.notify, notify, "{name}");
-        assert_eq!(host.poll, Poll::Every(Duration::from_secs(3_600)));
-    }
-    let expected = [
-        (
-            "dev",
-            3000,
-            vec![
-                Binding::posted("work-item", "queued"),
-                Binding::upstream(&ci, "admission", "admitted"),
-                Binding::upstream(&ci, "rejection", "rejected"),
-                Binding::upstream(&runner, "work-result", "returned"),
-            ],
-        ),
-        (
-            "ci",
-            3001,
-            vec![Binding::upstream(&dev, "candidate", "queued")],
-        ),
-        (
-            "runner",
-            3002,
-            vec![Binding::upstream(&dev, "lease", "queued")],
-        ),
-    ];
-    assert_eq!(expected.each_ref().map(|(name, _, _)| *name), EXAMPLES);
+async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
+    let ten_minutes = Duration::from_secs(600);
+    let host = host::settle(example("dev")?)?;
+    assert_eq!(host.loom, "examples/definitions/dev.json");
+    assert_eq!(host.port, 3000);
+    assert_eq!(host.bindings, [Binding::posted("work-item", "queued")]);
+    assert_eq!(host.data, Some(PathBuf::from("dev.journal")));
+    assert!(host.notify.is_empty());
+    assert_eq!(
+        host.leaves.of("work"),
+        Some(&Leaf::command("scripts/work").limited(ten_minutes))
+    );
+    assert_eq!(
+        host.leaves.of("check"),
+        Some(&Leaf::command("scripts/check").limited(ten_minutes))
+    );
+    assert!(host.leaves.bindings().is_empty());
 
-    for (name, port, bindings) in expected {
-        let document = example(name)?;
-        let host = host::settle(document.clone())?;
-        assert_eq!(host.loom, format!("examples/definitions/{name}.json"));
-        assert_eq!(host.port, port);
-        assert_eq!(host.bindings, bindings);
-        assert_eq!(host.data, Some(PathBuf::from(format!("{name}.journal"))));
-        assert_eq!(host.leaves.of("work"), (name == "runner").then_some(&work));
-        assert_eq!(
-            host.leaves.bindings().len(),
-            if name == "runner" { 2 } else { 0 }
-        );
-
-        let here = Host {
-            loom: format!("../../{}", host.loom),
-            port: 0,
-            data: None,
-            ..host
-        };
-        let loom = here.start().await?;
-        assert_eq!(loom.manifest().name, name);
-        loom.shutdown().await;
-    }
+    let here = Host {
+        loom: format!("../../{}", host.loom),
+        port: 0,
+        data: None,
+        ..host
+    };
+    let loom = here.start().await?;
+    assert_eq!(loom.manifest().name, "dev");
+    loom.shutdown().await;
     Ok(())
 }
 

@@ -14,16 +14,17 @@ use rusqlite::types::{Value as Bound, ValueRef};
 use rusqlite::{Connection, params_from_iter};
 use serde_json::Value;
 
-/// The document of the example definition called `name`, `dev`, `ci` or
-/// `runner`, from `examples/definitions/`: what a Worker is handed as its
-/// `DEFINITION`. The Worker knows no definition by name; a test hands it
-/// one as data.
+/// The document of the definition called `name`, `dev`, `ci` or `runner`,
+/// in the weave of three the examples were before decision 0019, which
+/// the native host's tests keep in `crates/server/tests/woven/`: what a
+/// Worker is handed as its `DEFINITION`. The Worker knows no definition by
+/// name; a test hands it one as data.
 #[must_use]
-pub fn example(name: &str) -> &'static str {
+pub fn woven(name: &str) -> &'static str {
     match name {
-        "dev" => include_str!("../../../../examples/definitions/dev.json"),
-        "ci" => include_str!("../../../../examples/definitions/ci.json"),
-        _ => include_str!("../../../../examples/definitions/runner.json"),
+        "dev" => include_str!("../../../server/tests/woven/dev.json"),
+        "ci" => include_str!("../../../server/tests/woven/ci.json"),
+        _ => include_str!("../../../server/tests/woven/runner.json"),
     }
 }
 

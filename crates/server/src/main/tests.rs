@@ -3,10 +3,7 @@
 use std::path::Path;
 
 use loom_core::Envelope;
-use loom_engine::construct::Binding;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
-use loom_server::weave::HostConfig;
-use loom_server::{command::Leaves, host::start_at};
 
 use super::*;
 
@@ -43,15 +40,6 @@ fn cli(loom: Option<&str>) -> Cli {
     }
 }
 
-/// A poll every few milliseconds, so a test does not wait a second for
-/// one: what [`cli`] asks for, too.
-const FAST: HostConfig = HostConfig {
-    poll: Poll::Every(Duration::from_millis(5)),
-    notify: Vec::new(),
-    leaves: Leaves::none(),
-    folder: None,
-};
-
 /// An envelope from `produced_by`, about the envelopes in `depends_on`.
 fn envelope(
     id: &str,
@@ -70,110 +58,6 @@ fn envelope(
         depends_on: depends_on.iter().map(|id| (*id).to_string()).collect(),
         record,
     }
-}
-
-/// Post one work item to the dev loom at `dev_url` and what a runner
-/// would send back about it, then poll the ci loom at `ci_url` until it
-/// serves an admission: a bounded wait, a few milliseconds a try.
-///
-/// **`LOOM-entry`.** The `work-result` stands in for the work: the dev
-/// loom holds it in `returned`, as a record of its own.
-async fn admissions_after_a_work_item(
-    dev_url: String,
-    ci_url: String,
-) -> Result<Vec<Envelope>, Failure> {
-    let client = reqwest::Client::new();
-    let sent = [
-        envelope("wi-flag", "work-item", "inbox", &[], work_item("wi-flag")),
-        envelope(
-            "wi-flag::result",
-            "work-result",
-            "runner",
-            &["wi-flag"],
-            serde_json::json!({
-                "id": "wi-flag",
-                "red_tests": [],
-                "allowed_paths": [],
-                "green_tests": [],
-                "changed_files": [],
-            }),
-        ),
-    ];
-    for envelope in &sent {
-        let posted = client
-            .post(format!("{dev_url}{RECORDS_PATH}"))
-            .json(envelope)
-            .send()
-            .await?;
-        assert_eq!(posted.status().as_u16(), 201);
-    }
-
-    for _ in 0..1_000 {
-        let admissions: Vec<Envelope> = client
-            .get(format!("{ci_url}{RECORDS_PATH}/admission?since=0"))
-            .send()
-            .await?
-            .json()
-            .await?;
-        if !admissions.is_empty() {
-            return Ok(admissions);
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    // Reached only when the ci loom never admits, which fails the test.
-    Err("the ci loom served no admission".into())
-}
-
-/// **`LOOM-weave-no-orchestrator`** / **`LOOM-envelope-poll`** /
-/// **`LOOM-entry`.** The host document's upstream reaches the loom: a
-/// ci loom started by `run` with a document that binds a dev loom's
-/// `candidate` to `queued` polls that loom, so a work item posted to
-/// the dev loom alone comes out of the ci loom as an admission. Nothing
-/// here hands the ci loom a candidate.
-#[test]
-fn looms_weave_host_document_upstream_reaches_the_ci_loom() -> Result<(), Failure> {
-    // The dev loom lives on a runtime of its own: `run` builds its own
-    // and returns when the closure's future does.
-    let runtime = tokio::runtime::Runtime::new()?;
-    let posted = [
-        Binding::posted("work-item", "queued"),
-        Binding::posted("work-result", "returned"),
-    ];
-    let dev = runtime.block_on(start_at(
-        Path::new(DEV),
-        ("127.0.0.1", 0),
-        None,
-        &posted,
-        FAST,
-    ))?;
-    let dev_url = dev.base_url().to_string();
-    let document = Written::new(
-        "ci-upstream",
-        &format!(
-            r#"{{ "loom": "../../examples/definitions/ci.json", "upstreams": {{ "{dev_url}/": {{ "candidate": "queued" }} }} }}"#
-        ),
-    )?;
-    let mut cli = cli(None);
-    cli.host = Some(document.0.clone());
-
-    let admissions = run(cli, |ci_url| admissions_after_a_work_item(dev_url, ci_url))??;
-
-    assert_eq!(admissions.len(), 1);
-    assert_eq!(admissions[0].envelope_type, "admission");
-    assert_eq!(admissions[0].depends_on.len(), 1);
-    assert!(
-        admissions[0].depends_on[0].starts_with("wi-flag::result::candidate::"),
-        "{:?}",
-        admissions[0].depends_on
-    );
-    assert_eq!(
-        admissions[0]
-            .record
-            .get("state")
-            .and_then(|state| state.as_str()),
-        Some("admitted")
-    );
-    Ok(())
 }
 
 /// **`LOOM-construct`.** A loom is not built without a definition: with

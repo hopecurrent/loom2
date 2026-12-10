@@ -6,7 +6,7 @@
 //! ci loom has the dev loom as its upstream; the tests say how it polls and
 //! who notifies whom, post work to the dev loom, and watch the ci loom.
 
-mod example;
+mod woven;
 
 use std::error::Error;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -50,21 +50,14 @@ async fn dev(notify: &[&str]) -> Result<RunningLoom, Failure> {
     ];
     let hourly = Poll::Every(Duration::from_secs(3_600));
     let config = config(hourly, notify);
-    Ok(host::start_at(
-        &example::path("dev"),
-        ("127.0.0.1", 0),
-        None,
-        &posted,
-        config,
-    )
-    .await?)
+    Ok(host::start_at(&woven::path("dev"), ("127.0.0.1", 0), None, &posted, config).await?)
 }
 
 /// A ci loom with the loom at `upstream` as its upstream.
 async fn ci(upstream: &str, poll: Poll, notify: &[&str]) -> Result<RunningLoom, Failure> {
     let bound = [Binding::upstream(upstream, "candidate", "queued")];
     let config = config(poll, notify);
-    Ok(host::start_at(&example::path("ci"), ("127.0.0.1", 0), None, &bound, config).await?)
+    Ok(host::start_at(&woven::path("ci"), ("127.0.0.1", 0), None, &bound, config).await?)
 }
 
 fn envelope(id: &str, record_type: &str, depends_on: &[&str], record: Value) -> Envelope {

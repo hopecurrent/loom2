@@ -7,7 +7,7 @@
 //! its loom, stopped naming its record types, or fell back to the placeholder
 //! gate `"none wired"` fails here rather than in a reader's browser.
 
-mod example;
+mod woven;
 
 use std::error::Error;
 
@@ -24,7 +24,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 /// localhost port, with no upstream.
 async fn start(name: &str) -> Result<RunningLoom, std::io::Error> {
     host::start_at(
-        &example::path(name),
+        &woven::path(name),
         ("127.0.0.1", 0),
         None,
         &[],

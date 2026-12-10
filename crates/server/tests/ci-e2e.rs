@@ -11,7 +11,7 @@
 //! comes back is handed to `step`; no test here steps a loom or writes an
 //! outcome by hand.
 
-mod example;
+mod woven;
 
 use std::error::Error;
 use std::time::Duration;
@@ -52,7 +52,7 @@ async fn ci(upstreams: &[String], config: HostConfig) -> Result<RunningLoom, std
         bindings.push(Binding::upstream(upstream, CANDIDATE, "queued"));
     }
     start_at(
-        &example::path("ci"),
+        &woven::path("ci"),
         ("127.0.0.1", 0),
         None,
         &bindings,
@@ -265,10 +265,10 @@ async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds
         Binding::posted("work-item", "queued"),
         Binding::posted("work-result", "returned"),
     ];
-    let dev = start_at(&example::path("dev"), ("127.0.0.1", 0), None, &posted, FAST).await?;
+    let dev = start_at(&woven::path("dev"), ("127.0.0.1", 0), None, &posted, FAST).await?;
     let loom = ci(&[dev.base_url().to_string()], FAST).await?;
     let client = reqwest::Client::new();
-    let item = example::work_item("wi-polled", "fix", &[], &[]);
+    let item = woven::work_item("wi-polled", "fix", &[], &[]);
     let mut result = envelope(
         "wi-polled::result",
         "work-result",

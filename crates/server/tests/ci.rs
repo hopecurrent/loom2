@@ -1,7 +1,7 @@
 //! The ci example, `examples/definitions/ci.json`: its table, read with
 //! `way_out()`, and its gate.
 
-mod example;
+mod woven;
 
 use std::error::Error;
 
@@ -13,7 +13,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 /// The ci example's table.
 fn table() -> Result<Vec<Transition<Value>>, Box<dyn Error>> {
-    Ok(example::definition("ci")?
+    Ok(woven::definition("ci")?
         .parts("ci")
         .map(|parts: LoomParts<Value>| parts.table)
         .map_err(|errors| format!("{errors:?}"))?)

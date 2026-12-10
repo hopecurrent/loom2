@@ -14,7 +14,7 @@
 //! moved: a bounded wait, a few milliseconds a try. The looms poll each
 //! other every few milliseconds here.
 
-mod example;
+mod woven;
 
 use std::{error::Error, time::Duration};
 
@@ -81,12 +81,12 @@ async fn start_pair(ci_polls_dev: bool) -> Result<(RunningLoom, RunningLoom), Fa
         Binding::upstream(&ci_url, "admission", "admitted"),
         Binding::upstream(&ci_url, "rejection", "rejected"),
     ];
-    let dev = host::start_on(&example::path("dev"), dev_listener, None, &to_dev, FAST)?;
+    let dev = host::start_on(&woven::path("dev"), dev_listener, None, &to_dev, FAST)?;
     let mut to_ci = vec![Binding::posted("candidate", "queued")];
     if ci_polls_dev {
         to_ci.push(Binding::upstream(&dev_url, "candidate", "queued"));
     }
-    let ci = host::start_on(&example::path("ci"), ci_listener, None, &to_ci, FAST)?;
+    let ci = host::start_on(&woven::path("ci"), ci_listener, None, &to_ci, FAST)?;
     Ok((dev, ci))
 }
 

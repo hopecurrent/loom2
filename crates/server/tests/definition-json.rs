@@ -6,7 +6,7 @@
 //! under `examples/definitions/`. They are examples: no host knows them by
 //! name, and nothing of them is written in Rust.
 
-mod example;
+mod woven;
 
 use std::error::Error;
 use std::time::Duration;
@@ -26,14 +26,14 @@ const DEV: &str = "http://dev.test";
 const EXAMPLES: [&str; 3] = ["dev", "ci", "runner"];
 
 /// How long a lease lasts in the dev example.
-const LEASE: Duration = example::THIRTY_MINUTES;
+const LEASE: Duration = woven::THIRTY_MINUTES;
 
 /// The effect the runner example runs.
 const WORK: &str = "work";
 
 /// The checked-in document of the example called `name`.
 fn checked_in(name: &str) -> std::io::Result<String> {
-    example::json(name)
+    woven::json(name)
 }
 
 /// **`LOOM-construct`.** Each example round-trips through JSON, and the
@@ -80,10 +80,8 @@ fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> Test
             .parts("dev")
             .map_err(|errors| format!("{errors:?}"))
     };
-    let built = parts(example::definition("dev")?)?;
-    let read = parts(Definition::from_json(
-        &example::definition("dev")?.to_json(),
-    )?)?;
+    let built = parts(woven::definition("dev")?)?;
+    let read = parts(Definition::from_json(&woven::definition("dev")?.to_json())?)?;
     let arriving = |record_type: &str| Envelope {
         input: None,
         id: "in-1".to_string(),
@@ -347,7 +345,7 @@ fn looms_construct_dev_document_with_a_dead_way_out_is_refused() -> TestResult {
     );
     assert_eq!(
         errors,
-        example::definition("dev")?
+        woven::definition("dev")?
             .state("queued")
             .after(LEASE)
             .go("lost")

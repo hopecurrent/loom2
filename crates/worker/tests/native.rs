@@ -20,15 +20,15 @@ use loom_worker::leaf::Start;
 use loom_worker::upstream::{self, Fetch};
 use serde_json::{Value, json};
 
-use support::{Sqlite, example};
+use support::{Sqlite, woven};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The example definition's document the Worker is handed, as a file for
-/// the native host to read.
+/// The document of the definition `name` in the weave the Worker is
+/// handed ([`woven`]), as a file for the native host to read.
 fn definition(name: &str) -> String {
     format!(
-        "{}/../../examples/definitions/{name}.json",
+        "{}/../server/tests/woven/{name}.json",
         env!("CARGO_MANIFEST_DIR")
     )
 }
@@ -278,7 +278,7 @@ const ASKED: [Asked; 40] = [
 async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
     let native = native("dev").await?;
     let client = reqwest::Client::new();
-    let mut config = Config::read(example("dev"), native.base_url(), POSTED, "", "")?;
+    let mut config = Config::read(woven("dev"), native.base_url(), POSTED, "", "")?;
     // Both hosts serve the loom `dev`: the native one names it after its
     // definition's file, and the Worker is told the name.
     config.name = "dev".to_string();
@@ -347,7 +347,7 @@ async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
 
     let sources = json!({ "upstreams": { dev.base_url(): { "lease": "queued" } } });
     let config = Config::read(
-        example("runner"),
+        woven("runner"),
         "https://runner.test",
         &sources.to_string(),
         "1s",

@@ -15,7 +15,7 @@ use loom_engine::{
 };
 use serde_json::Value;
 
-mod example;
+mod woven;
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
@@ -94,7 +94,7 @@ fn reasons<R>(parts: LoomParts<R>) -> Result<Vec<ConstructionError>, &'static st
 /// built from.
 #[test]
 fn looms_construct_dev_table_constructs() -> TestResult {
-    let table = table_of::<Value>(example::definition("dev")?)?;
+    let table = table_of::<Value>(woven::definition("dev")?)?;
     let rows = table.len();
     let Ok(loom) = Loom::new(parts(table, &[])) else {
         return Err("the dev table did not construct".into());
@@ -112,7 +112,7 @@ fn looms_construct_dev_table_constructs() -> TestResult {
 /// a loom with none declared.
 #[test]
 fn looms_construct_ci_table_constructs() -> TestResult {
-    let table = table_of::<Value>(example::definition("ci")?)?;
+    let table = table_of::<Value>(woven::definition("ci")?)?;
 
     // Three ways out.
     assert_eq!(table.len(), 3);
