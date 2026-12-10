@@ -107,9 +107,7 @@ fn due_is_by_wake_time<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> 
 /// **`LOOM-input`.** An arrival names the first of its `dependsOn` that is
 /// a held record or an envelope one produced. A held record that itself
 /// names one is a reply: naming it, or what it produced, names the record
-/// the reply was to; naming an effect's envelope a reply produced, which
-/// carries only the reply's ID, names the reply, which ran the effect.
-/// Each is one read by key. An arrival does not name
+/// the reply was to. Each is one read by key. An arrival does not name
 /// itself, and an envelope that was produced is not thereby held.
 fn names_follow_what_was_produced_and_what_a_reply_names<S: Served<Value>>(
     store: &mut S,
@@ -128,13 +126,6 @@ fn names_follow_what_was_produced_and_what_a_reply_names<S: Served<Value>>(
         &["item::result", "item"],
     )])?;
     store.save(reply, None)?;
-    // An effect the reply ran.
-    store.append(vec![envelope(
-        "item::result::check",
-        "check",
-        45,
-        &["item::result"],
-    )])?;
     // What was produced from what was produced still names the record.
     store.append(vec![envelope(
         "item::result::candidate::note",
@@ -151,10 +142,6 @@ fn names_follow_what_was_produced_and_what_a_reply_names<S: Served<Value>>(
     assert_eq!(named(store, &["item"])?.as_deref(), Some("item"));
     assert_eq!(named(store, &["item::lease"])?.as_deref(), Some("item"));
     assert_eq!(named(store, &["item::result"])?.as_deref(), Some("item"));
-    assert_eq!(
-        named(store, &["item::result::check"])?.as_deref(),
-        Some("item::result")
-    );
     assert_eq!(
         named(store, &["item::result::candidate"])?.as_deref(),
         Some("item")

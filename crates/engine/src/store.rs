@@ -48,9 +48,7 @@ pub trait Store<R> {
     ///
     /// A held record that itself names one is a reply, and naming a reply,
     /// or a record it produced on entering a state, names the record the
-    /// reply was to. Naming an effect's envelope names the record that ran
-    /// the effect, a reply too: a result is for that record. The store
-    /// writes that down as each record is saved and each envelope appended
+    /// reply was to (decision 0014, point 5). The store writes that down as each record is saved and each envelope appended
     /// ([`append`](Store::append)), so finding the record is one read by key
     /// and no chain is walked.
     ///
@@ -118,9 +116,8 @@ pub trait Store<R> {
     ///
     /// Naming an envelope appended names the record its last `dependsOn`
     /// is: the record the record that produced it names, when the envelope
-    /// carries that ID too, else the record that produced it. An effect's
-    /// envelope carries only the ID of the record that ran the effect. A
-    /// last `dependsOn` that is not a held record's ID names what naming it
+    /// carries that ID too, else the record that produced it. A last
+    /// `dependsOn` that is not a held record's ID names what naming it
     /// names.
     ///
     /// # Errors
