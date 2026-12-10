@@ -9,23 +9,52 @@ use std::fmt;
 use std::rc::Rc;
 
 use loom_core::Envelope;
+use loom_engine::define::{Definition, minutes};
 use loom_worker::sql::{Sql, SqlValue};
 use rusqlite::types::{Value as Bound, ValueRef};
 use rusqlite::{Connection, params_from_iter};
 use serde_json::Value;
 
-/// The document of the definition called `name`, `dev`, `ci` or `runner`,
-/// in the weave of three the examples were before decision 0019, which
-/// the native host's tests keep in `crates/server/tests/woven/`: what a
-/// Worker is handed as its `DEFINITION`. The Worker knows no definition by
-/// name; a test hands it one as data.
+/// The document of a dev loom, written here: what a Worker is handed as
+/// its `DEFINITION`. A work item is placed at the start, `queued`, and
+/// leased at once; a lease that runs out, after thirty minutes, puts it
+/// back in the queue. The Worker knows no definition by name; a test hands
+/// it one as data.
 #[must_use]
-pub fn woven(name: &str) -> &'static str {
-    match name {
-        "dev" => include_str!("../../../server/tests/woven/dev.json"),
-        "ci" => include_str!("../../../server/tests/woven/ci.json"),
-        _ => include_str!("../../../server/tests/woven/runner.json"),
-    }
+pub fn dev() -> String {
+    Definition::from(
+        Definition::new()
+            .start("queued")
+            .state("queued")
+            .go("leased")
+            .state("leased")
+            .after(minutes(30))
+            .go("queued"),
+    )
+    .to_json()
+}
+
+/// The document of a ci loom, written here: a candidate is queued, then
+/// tested, and is admitted when its merge, type and lint checks are all
+/// green, or else rejected.
+#[must_use]
+pub fn ci() -> String {
+    let green = |check: &str| loom_core::Expr::field(check);
+    Definition::from(
+        Definition::new()
+            .start("queued")
+            .state("queued")
+            .go("testing")
+            .state("testing")
+            .when(
+                green("merge_ok")
+                    .and(green("type_ok"))
+                    .and(green("lint_ok")),
+            )
+            .go("admitted")
+            .otherwise("rejected"),
+    )
+    .to_json()
 }
 
 /// Why the stand-in database did not run a statement.

@@ -100,10 +100,10 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
 
     assert!(native.loom.ends_with("dev.json"));
     assert_eq!(
-        config.leaves.effects().collect::<Vec<_>>(),
-        native.leaves.effects().collect::<Vec<_>>()
+        config.leaves.names().collect::<Vec<_>>(),
+        native.leaves.names().collect::<Vec<_>>()
     );
-    for name in native.leaves.effects() {
+    for name in native.leaves.names() {
         let (theirs, ours) = (native.leaves.of(name), config.leaves.of(name));
         let (theirs, ours) = (theirs.ok_or("no leaf")?, ours.ok_or("no leaf")?);
         assert_eq!(ours.command, theirs.command, "{name}");

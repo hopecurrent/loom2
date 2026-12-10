@@ -1,13 +1,12 @@
 //! The manifest a running loom serves.
 //!
 //! **`LOOM-http-manifest`.** A loom advertises itself at
-//! `/.well-known/loom.json`: its name and a gate that says what it
-//! enforces. These tests start a loom on port 0 and read the manifest back
-//! over real HTTP, so a manifest that stopped naming its loom, or fell back
-//! to the placeholder gate `"none wired"`, fails here rather than in a
-//! reader's browser.
+//! `/.well-known/loom.json`: its name, from where it is started, and where
+//! it is reached. This test starts the dev example on port 0 and reads the
+//! manifest back over real HTTP, so a manifest that stopped naming its loom
+//! fails here rather than in a reader's browser.
 
-mod woven;
+mod example;
 
 use std::error::Error;
 
@@ -20,11 +19,11 @@ use loom_server::{
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
-/// The loom of the weave called `name`, started from its file, on a random
-/// localhost port, with no upstream.
+/// The example loom called `name`, started from its file, on a random
+/// localhost port.
 async fn start(name: &str) -> Result<RunningLoom, std::io::Error> {
     host::start_at(
-        &woven::path(name),
+        &example::path(name),
         ("127.0.0.1", 0),
         None,
         HostConfig::default(),
@@ -42,34 +41,14 @@ async fn manifest_of(loom: &RunningLoom) -> Result<LoomManifest, Box<dyn Error +
         .await?)
 }
 
-/// The manifest claims the loom's name, and a gate that is more than the
-/// placeholder.
-fn assert_manifest_is_true(manifest: &LoomManifest, name: &str) {
-    assert_eq!(manifest.name, name);
-    assert_ne!(manifest.gate, "none wired", "{name} has no gate wired");
-}
-
-/// **`LOOM-http-manifest`.** The manifest of the weave's dev loom names it and a
-/// real gate.
+/// **`LOOM-http-manifest`.** The manifest of the dev example names it after
+/// its file and says where it is reached.
 #[tokio::test]
-async fn dev_manifest_names_loom_and_gate() -> TestResult {
+async fn dev_manifest_names_the_loom_and_its_endpoint() -> TestResult {
     let loom = start("dev").await?;
 
     let manifest = manifest_of(&loom).await?;
-    assert_manifest_is_true(&manifest, "dev");
-    assert_eq!(manifest.endpoint, loom.base_url());
-
-    Ok(())
-}
-
-/// **`LOOM-http-manifest`.** The manifest of the weave's ci loom names it and a
-/// real gate, with no upstream configured.
-#[tokio::test]
-async fn ci_manifest_names_loom_and_gate() -> TestResult {
-    let loom = start("ci").await?;
-
-    let manifest = manifest_of(&loom).await?;
-    assert_manifest_is_true(&manifest, "ci");
+    assert_eq!(manifest.name, "dev");
     assert_eq!(manifest.endpoint, loom.base_url());
 
     Ok(())

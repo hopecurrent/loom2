@@ -17,24 +17,21 @@ use loom_worker::host::{Config, Host};
 use loom_worker::http::{Request, Response};
 use serde_json::Value;
 
-use support::{Sqlite, woven};
+use support::{Sqlite, dev};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The document of the definition `name` in the weave the Worker is
-/// handed ([`woven`]), as a file for the native host to read.
-fn definition(name: &str) -> String {
-    format!(
-        "{}/../server/tests/woven/{name}.json",
-        env!("CARGO_MANIFEST_DIR")
-    )
-}
-
-/// The native host serving the definition `name` on a free local port.
-async fn native(name: &str) -> std::io::Result<RunningLoom> {
-    let config = HostConfig::default();
-    let path = definition(name);
-    host::start_at(std::path::Path::new(&path), ("127.0.0.1", 0), None, config).await
+/// The native host serving the dev loom the Worker is handed ([`dev`]) on
+/// a free local port, from a file `dev.json` in a folder of its own, so the
+/// loom is called `dev`.
+async fn native() -> std::io::Result<RunningLoom> {
+    let folder = std::env::temp_dir().join(format!("loom-native-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    let path = folder.join("dev.json");
+    std::fs::write(&path, dev())?;
+    let started = host::start_at(&path, ("127.0.0.1", 0), None, HostConfig::default()).await;
+    let _ = std::fs::remove_dir_all(&folder);
+    started
 }
 
 /// The time now, in Unix milliseconds.
@@ -243,9 +240,9 @@ const ASKED: [Asked; 36] = [
 /// and the body the native host gives it.
 #[tokio::test]
 async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
-    let native = native("dev").await?;
+    let native = native().await?;
     let client = reqwest::Client::new();
-    let mut config = Config::read(woven("dev"), native.base_url());
+    let mut config = Config::read(&dev(), native.base_url());
     // Both hosts serve the loom `dev`: the native one names it after its
     // definition's file, and the Worker is told the name.
     config.name = "dev".to_string();

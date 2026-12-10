@@ -1,12 +1,10 @@
 //! `Journal`: what a loom held before a restart, it holds after it.
 //!
-//! **`LOOM-host`** / **`LOOM-step`.** The first tests step the dev loom of the
-//! weave by hand over a journal, drop it, which is all a restart is to a store with
+//! **`LOOM-host`** / **`LOOM-step`.** The first tests step a dev loom, written
+//! here, by hand over a journal, drop it, which is all a restart is to a store with
 //! no shutdown step, and open the same file again. The file is written to
 //! directly where a test needs the state a killed process leaves behind.
 //! The last test is a whole loom over real HTTP, stopped and started again.
-
-mod woven;
 
 use std::{
     error::Error,
@@ -18,6 +16,7 @@ use std::{
 
 use loom_core::Envelope;
 use loom_engine::construct::{Loom, LoomParts};
+use loom_engine::define::Definition;
 use loom_engine::{Arrival, Engine, Outcome, Store};
 use loom_server::{
     host,
@@ -36,8 +35,13 @@ struct JournalFile(PathBuf);
 impl JournalFile {
     /// A path no other test uses: the process ID and the test's own `name`.
     fn new(name: &str) -> Self {
-        let path =
-            std::env::temp_dir().join(format!("loom-journal-{}-{name}.jsonl", std::process::id()));
+        Self::called(&format!("loom-journal-{}-{name}.jsonl", std::process::id()))
+    }
+
+    /// The file `file` in the temporary directory, which need not be a
+    /// journal.
+    fn called(file: &str) -> Self {
+        let path = std::env::temp_dir().join(file);
         let _ = fs::remove_file(&path);
         Self(path)
     }
@@ -63,9 +67,23 @@ impl Drop for JournalFile {
 
 type Dev = Engine<Value, Journal<Value>>;
 
+/// A dev loom: a work item is placed at the start, `queued`, and leased
+/// from there; a lease that runs out, after thirty minutes, puts it back in
+/// the queue.
+fn leasing() -> Definition {
+    Definition::new()
+        .start("queued")
+        .state("queued")
+        .go("leased")
+        .state("leased")
+        .after(Duration::from_secs(30 * 60))
+        .go("queued")
+        .into()
+}
+
 /// The dev loom over the journal at `path`, as it is when a process starts.
 fn dev(path: &Path) -> Result<Dev, Failure> {
-    let mut parts: LoomParts<Value> = woven::definition("dev")?
+    let mut parts: LoomParts<Value> = leasing()
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::journal-test".to_string();
@@ -273,7 +291,10 @@ async fn leased(client: &reqwest::Client, base: &str) -> Result<Envelope, Failur
 async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestResult {
     let file = JournalFile::new("restart");
     let client = reqwest::Client::new();
-    let dev = woven::path("dev");
+    // The loom is named after its definition's file.
+    let definition = JournalFile::called(&format!("loom-journal-{}-dev.json", std::process::id()));
+    fs::write(definition.path(), leasing().to_json())?;
+    let dev = definition.path().to_path_buf();
     let start = || {
         host::start_at(
             &dev,

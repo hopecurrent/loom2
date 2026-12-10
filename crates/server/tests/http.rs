@@ -21,7 +21,6 @@ fn sample_manifest() -> LoomManifest {
     LoomManifest {
         name: "dev-loom".into(),
         id: "dev-loom::test".into(),
-        gate: "tests green, allowed paths only".into(),
         endpoint: "http://127.0.0.1:3001".into(),
     }
 }
@@ -71,8 +70,7 @@ async fn start(manifest: LoomManifest, records: StandIn) -> Result<Server, Box<d
 
 // -----------------------------------------------------------------------
 // **`LOOM-manifest`** / **`LOOM-http-manifest`.** `GET
-// /.well-known/loom.json` returns the manifest with name, id, produces,
-// gate, and endpoint.
+// /.well-known/loom.json` returns the manifest with name, id and endpoint.
 // -----------------------------------------------------------------------
 
 #[tokio::test]
@@ -90,7 +88,6 @@ async fn loom_http_manifest_returns_200_with_every_manifest_field() -> TestResul
     let manifest: LoomManifest = serde_json::from_str(&response.text().await?)?;
     assert_eq!(manifest.name, expected.name);
     assert_eq!(manifest.id, expected.id);
-    assert_eq!(manifest.gate, expected.gate);
     assert_eq!(manifest.endpoint, expected.endpoint);
     Ok(())
 }

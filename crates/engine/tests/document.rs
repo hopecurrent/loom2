@@ -37,7 +37,6 @@ impl Stateful for Ticket {
 #[rustfmt::skip]
 fn code() -> Definition {
     Definition::new()
-        .gate("tests green")
         .start("queued")
         .state("queued")
             .go("leased")
@@ -45,10 +44,10 @@ fn code() -> Definition {
             .after(minutes(1)).go("lost")
             .otherwise("running")
         .state("running")
-            .after(Duration::from_millis(1_500)).go("lost").named("timeout")
+            .after(Duration::from_millis(1_500)).go("lost")
         .state("returned")
             .when(Expr::field("green")).go("candidate")
-            .unless(Expr::compare(Op::Lt, Expr::SinceEntered, Expr::literal(5))).go("lost")
+            .after(Duration::from_millis(5)).go("lost")
         .state("candidate")
         .into()
 }
@@ -83,7 +82,6 @@ fn looms_construct_definition_round_trips_through_json() -> TestResult {
         parts(read).map_err(|errors| format!("{errors:?}"))?,
     );
     assert_eq!(rows(&read), rows(&built));
-    assert_eq!(read.manifest.gate, "tests green");
     assert_eq!(read.start, "queued");
     assert_eq!((&read.start, &read.states), (&built.start, &built.states));
     assert_eq!(read.timeouts, built.timeouts);
@@ -119,7 +117,6 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
         written,
         json!({
             "start": "queued",
-            "gate": "tests green",
             "state": {
                 "queued": { "move": [{ "go": "leased" }] },
                 "leased": {
@@ -129,15 +126,12 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
                     ]
                 },
                 "running": {
-                    "move": [{ "after": "1500ms", "go": "lost", "named": "timeout" }]
+                    "move": [{ "after": "1500ms", "go": "lost" }]
                 },
                 "returned": {
                     "move": [
                         { "when": { "field": "green" }, "go": "candidate" },
-                        {
-                            "unless": { "lt": [{ "since_entered": true }, 5] },
-                            "go": "lost"
-                        }
+                        { "after": "5ms", "go": "lost" }
                     ]
                 },
                 "candidate": {}
@@ -170,7 +164,7 @@ fn looms_construct_definition_document_is_laid_out_to_be_read() {
     assert!(at("running") < at("returned") && at("returned") < at("candidate"));
 
     // A quote, a backslash and a brace inside a string are part of it.
-    let awkward = Definition::new().gate(r#"say "no" to \ and } and ,"#);
+    let awkward = Definition::new().start(r#"say "no" to \ and } and ,"#);
     let read = Definition::from_json(&awkward.to_json());
     assert_eq!(read.ok(), Some(awkward));
 }
@@ -274,7 +268,7 @@ fn looms_entry_a_definition_that_says_what_it_consumes_is_not_read() {
         .map(|error| error.to_string())
         .unwrap_or_default();
     assert!(
-        error.starts_with("unknown field `consumes`, expected one of `loom`, `start`, `gate`"),
+        error.starts_with("unknown field `consumes`, expected one of `loom`, `start`, `entries`"),
         "{error}"
     );
     assert!(
@@ -300,7 +294,7 @@ fn looms_no_produce_a_definition_that_says_what_it_produces_is_not_read() {
         .unwrap_or_default();
     assert!(
         error.starts_with(
-            "unknown field `produces`, expected one of `loom`, `start`, `gate`, `entries`, `state`, `states`"
+            "unknown field `produces`, expected one of `loom`, `start`, `entries`, `state`, `states`"
         ),
         "{error}"
     );
@@ -736,7 +730,7 @@ fn looms_verb_command_that_is_not_one_is_a_read_error() {
         ),
         (
             way(r#"{ "failed": "queued", "unless": { "field": "f" } }"#),
-            "the way out to \"queued\" has more than one condition",
+            "unknown field `unless`",
         ),
         (
             way(r#"{ "passed": "landing", "failed": "queued" }"#),
@@ -948,8 +942,8 @@ fn looms_guard_a_condition_with_arrived_or_input_is_a_read_error() {
             .unwrap_or_default();
         assert!(
             error.contains(
-                "an expression has exactly one of field, now, since_entered, query, eq, ne, \
-                 lt, le, gt, ge, subset, prefixed, all, any, not"
+                "an expression has exactly one of field, query, eq, ne, lt, le, gt, ge, all, \
+                 any, not"
             ),
             "{condition}: {error:?}"
         );

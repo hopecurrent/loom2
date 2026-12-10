@@ -3,15 +3,16 @@
 //! **`LOOM-construct`.** A definition that cannot be a loom is not built, and
 //! every reason is reported. **`LOOM-ladder`.** The ways out of one state are a
 //! ladder; the order the states are written in decides nothing.
-//! **`LOOM-guard`.** `when`, `unless` and `after` are plain expressions by
-//! the time a table holds them, and `otherwise` is a way out with no
-//! condition. `after(duration)` is a timeout (decision 0011): one more way
-//! out, open once a record has been in the state that long.
+//! **`LOOM-guard`.** `when` is a plain expression by the time a table holds
+//! it, and `otherwise` is a way out with no condition. `after(duration)` is
+//! a timeout (decision 0011): one more way out, open once a record has been
+//! in the state that long, read from the time of entry and not from an
+//! expression (decision 0019).
 
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Expr, Op, Stateful, Times, Transition, WayOut, way_out};
+use loom_core::{Expr, Guard, Stateful, Times, Transition, WayOut, way_out};
 use loom_engine::{
     construct::{ConstructionError, Loom, LoomParts, Timeout},
     define::{Definition, days, minutes},
@@ -20,34 +21,39 @@ use loom_engine::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-mod woven;
-
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
-/// How long a lease lasts in the dev loom of the weave.
-const LEASE: Duration = woven::THIRTY_MINUTES;
+/// How long a lease lasts in the dev loom: thirty minutes.
+const LEASE: Duration = Duration::from_secs(30 * 60);
 
-/// The dev loom of the weave, `tests/woven/dev.json`.
+/// A dev loom, written here: a queued work item is leased, a lease that
+/// runs out puts it back in the queue, and a returned result that is green
+/// is the candidate, or else is refused.
 fn dev() -> std::io::Result<Definition> {
-    woven::definition("dev")
+    Ok(dev_leased_for(LEASE))
 }
 
-/// The finish gate of the weave's dev loom, written here by hand: a
-/// work-result's own `green_tests` hold its `red_tests`, and its
-/// `changed_files` lie under its `allowed_paths`.
+/// The dev loom, its lease `lease` long.
+#[rustfmt::skip]
+fn dev_leased_for(lease: Duration) -> Definition {
+    Definition::new()
+        .start("queued")
+        .state("queued")
+            .go("leased")
+        .state("leased")
+            .after(lease).go("queued")
+        .state("checking")
+        .state("returned")
+            .when(finish_expr()).go("candidate")
+            .otherwise("refused")
+        .state("admitted")
+        .state("rejected")
+        .into()
+}
+
+/// The finish condition of the dev loom: the result is green.
 fn finish_expr() -> Expr {
-    Expr::All(vec![
-        Expr::subset(
-            Expr::field("red_tests"),
-            Expr::field("green_tests"),
-            "tests still red",
-        ),
-        Expr::prefixed(
-            Expr::field("changed_files"),
-            Expr::field("allowed_paths"),
-            "changed files outside allowed paths",
-        ),
-    ])
+    Expr::field("green")
 }
 
 /// A record with two fields a condition can read.
@@ -97,7 +103,7 @@ fn faults(definition: impl Into<Definition>) -> Result<Vec<ConstructionError>, &
     }
 }
 
-/// Whether the row named `event` is open for `record`.
+/// Whether the row named `event`, `from->to`, is open for `record`.
 fn open(table: &[Transition<Ticket>], event: &str, record: &Ticket) -> Result<bool, String> {
     let row = table
         .iter()
@@ -109,12 +115,12 @@ fn open(table: &[Transition<Ticket>], event: &str, record: &Ticket) -> Result<bo
         .is_none_or(|guard| guard(record, None, &(), Times::at(0)).is_none()))
 }
 
-/// A row from `from` to `to`, named as an unnamed way out is.
-fn way(from: &str, guard: Option<Expr>, to: &str) -> Transition<Value> {
+/// A row from `from` to `to`, named as a way out is.
+fn way(from: &str, guard: Option<Guard<Value>>, to: &str) -> Transition<Value> {
     Transition {
         from: from.to_string(),
         event: format!("{from}->{to}"),
-        guard: guard.map(Expr::into_guard),
+        guard,
         to: to.to_string(),
         exited: None,
     }
@@ -129,11 +135,13 @@ fn lease_ms() -> u64 {
 /// `from->to`. The lease is the time in the state compared to the lease
 /// length.
 fn dev_table_by_hand() -> Vec<Transition<Value>> {
-    let expired = || Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(lease_ms()));
+    let expired: Guard<Value> = Box::new(|_: &Value, _: Option<&Value>, _: &(), at: Times| {
+        (at.in_state() < lease_ms()).then(|| "the lease stands".to_string())
+    });
     vec![
         way("queued", None, "leased"),
-        way("leased", Some(expired()), "queued"),
-        way("returned", Some(finish_expr()), "candidate"),
+        way("leased", Some(expired), "queued"),
+        way("returned", Some(finish_expr().into_guard()), "candidate"),
         way("returned", None, "refused"),
     ]
 }
@@ -155,15 +163,12 @@ fn dev_items() -> Vec<Value> {
     ];
     let mut items = Vec::new();
     for state in states {
-        for green in [vec!["login"], Vec::new()] {
+        for green in [true, false] {
             items.push(json!({
                 "id": format!("work-{state}"),
                 "state": state,
                 "kind": "fix",
-                "red_tests": ["login"],
-                "allowed_paths": ["src/"],
-                "green_tests": green,
-                "changed_files": [],
+                "green": green,
             }));
         }
     }
@@ -181,7 +186,7 @@ fn names(row: &Transition<Value>) -> (&str, &str, &str) {
     (row.from.as_str(), row.event.as_str(), row.to.as_str())
 }
 
-/// **`LOOM-construct`.** The weave's dev loom yields the table written out by
+/// **`LOOM-construct`.** The dev loom yields the table written out by
 /// hand, row for row: the same states, each way out named `from->to`, in
 /// the same order. A row has a guard exactly where the hand-written row has
 /// one.
@@ -342,8 +347,7 @@ fn looms_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResul
 }
 
 /// **`LOOM-guard`.** `otherwise` is the last rung: a way out with no guard,
-/// taken exactly when no way out written before it is open. `unless` is open
-/// exactly when its condition does not hold.
+/// taken exactly when no way out written before it is open.
 #[test]
 fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
     let table = parts::<Ticket>(
@@ -352,31 +356,28 @@ fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
             .state("s")
             .when(Expr::field("a"))
             .go("x")
-            .named("when")
-            .unless(Expr::field("b"))
+            .when(Expr::field("b"))
             .go("y")
-            .named("unless")
-            .otherwise("z")
-            .named("otherwise"),
+            .otherwise("z"),
     )?
     .table;
 
     assert!(
         table
             .iter()
-            .any(|row| row.event == "otherwise" && row.guard.is_none())
+            .any(|row| row.event == "s->z" && row.guard.is_none())
     );
     for (a, b) in [(false, false), (false, true), (true, false), (true, true)] {
         let record = ticket("s", a, b);
 
-        assert_eq!(open(&table, "when", &record)?, a, "when at {a} {b}");
-        assert_eq!(open(&table, "unless", &record)?, !b, "unless at {a} {b}");
-        assert!(open(&table, "otherwise", &record)?);
+        assert_eq!(open(&table, "s->x", &record)?, a, "a at {a} {b}");
+        assert_eq!(open(&table, "s->y", &record)?, b, "b at {a} {b}");
+        assert!(open(&table, "s->z", &record)?);
 
         let expected = match (a, b) {
-            (true, _) => moved("when", "x"),
-            (false, false) => moved("unless", "y"),
-            (false, true) => moved("otherwise", "z"),
+            (true, _) => moved("s->x", "x"),
+            (false, true) => moved("s->y", "y"),
+            (false, false) => moved("s->z", "z"),
         };
         assert_eq!(way_out(&table, &record, &(), 0), expected, "at {a} {b}");
     }
@@ -393,30 +394,30 @@ fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult
             .start("alone")
             .state("alone")
             .otherwise("x")
-            .named("alone")
             .state("unreadable")
             .when(Expr::field("missing"))
             .go("x")
-            .named("unsure")
-            .otherwise("y")
-            .named("else"),
+            .otherwise("y"),
     )?
     .table;
 
     for (a, b) in [(false, false), (true, true)] {
         assert_eq!(
             way_out(&table, &ticket("alone", a, b), &(), 0),
-            moved("alone", "x")
+            moved("alone->x", "x")
         );
         let unreadable = ticket("unreadable", a, b);
-        assert!(!open(&table, "unsure", &unreadable)?);
-        assert_eq!(way_out(&table, &unreadable, &(), 0), moved("else", "y"));
+        assert!(!open(&table, "unreadable->x", &unreadable)?);
+        assert_eq!(
+            way_out(&table, &unreadable, &(), 0),
+            moved("unreadable->y", "y")
+        );
     }
     Ok(())
 }
 
-/// **`LOOM-construct`.** A way out with no condition has no guard, and an
-/// unnamed way out is named `from->to`.
+/// **`LOOM-construct`.** A way out with no condition has no guard, and a
+/// way out is named `from->to`: it has no name of its own (decision 0019).
 #[test]
 fn looms_construct_definition_rows_are_named() -> TestResult {
     let table = parts::<Ticket>(
@@ -657,22 +658,17 @@ fn looms_construct_parts_carry_the_start_and_the_states() -> TestResult {
 }
 
 /// **`LOOM-construct`.** A definition's parts are what `Loom::new`
-/// validates: wired with an address, the dev and ci definitions each make a
-/// loom, and the loom hands back what the definition said. Neither names an
-/// effect, so neither needs one declared. Unwired, the dev definition is
-/// refused for the address alone.
+/// validates: wired with an address, the dev definition makes a loom, and
+/// the loom hands back what the definition said. Unwired, it is refused for
+/// the address alone.
 #[test]
-fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
+fn looms_construct_dev_definition_makes_a_loom() -> TestResult {
     let mut dev_parts = parts::<Value>(dev()?)?;
     dev_parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
     let Ok(dev_loom) = Loom::new(dev_parts) else {
         return Err("the dev definition did not construct".into());
     };
     assert_eq!(dev_loom.start(), "queued");
-
-    let mut ci_parts = parts::<Value>(woven::definition("ci")?)?;
-    ci_parts.manifest.endpoint = "http://127.0.0.1:3001".to_string();
-    assert!(Loom::new(ci_parts).is_ok());
 
     let Err(unwired) = Loom::new(parts::<Value>(dev()?)?) else {
         return Err("an unwired definition constructed".into());
@@ -728,10 +724,11 @@ fn after_waiting(table: &[Transition<Ticket>], a: bool, waited: u64) -> WayOut {
 }
 
 /// **`LOOM-construct`** / **`LOOM-guard`.** `after(duration)` reads as a way
-/// out and is one: a row like any other, named `from->to` unless it is given
-/// a name, with no effect, whose guard is the plain expression "the time in
-/// this state is at least the duration, in milliseconds". A record that has
-/// been in the state one millisecond less stays; at the duration it goes.
+/// out and is one: a row like any other, named `from->to`, whose guard is
+/// open once the time in this state is at least the duration, in
+/// milliseconds, as it reads the time of entry it is handed. A record that
+/// has been in the state one millisecond less stays; at the duration it
+/// goes, whatever the record's fields say.
 #[test]
 fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> TestResult {
     let table = parts::<Ticket>(
@@ -748,16 +745,17 @@ fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Tes
     assert_eq!(table[0].event, "waiting->lost");
     assert_eq!(table[0].to, "lost");
 
-    let by_hand: loom_core::Guard<Ticket> =
-        Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(60_000)).into_guard();
     let built = table[0].guard.as_ref().ok_or("the timeout has no guard")?;
     for waited in [0, 1, 59_999, 60_000, 60_001, u64::MAX] {
         let at = Times::at(waited).entered(0);
-        let waiting = ticket("waiting", false, false);
-        assert_eq!(
-            built(&waiting, None, &(), at),
-            by_hand(&waiting, None, &(), at)
-        );
+        for (a, b) in [(false, false), (true, true)] {
+            let waiting = ticket("waiting", a, b);
+            assert_eq!(
+                built(&waiting, None, &(), at).is_none(),
+                waited >= 60_000,
+                "after {waited}"
+            );
+        }
     }
 
     assert_eq!(after_waiting(&table, false, 0), WayOut::Stays);
@@ -775,8 +773,8 @@ fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Tes
 
 /// **`LOOM-ladder`.** A timeout is a rung on the ladder like any other
 /// (decision 0011). A way out written above it is taken first, even once the
-/// time has passed; one written below it is taken until the time has passed;
-/// and it can be named, as any way out can.
+/// time has passed; and one written below it is taken until the time has
+/// passed.
 #[test]
 fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
     let table = parts::<Ticket>(
@@ -787,7 +785,6 @@ fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
             .go("checking")
             .after(minutes(1))
             .go("lost")
-            .named("timeout")
             .otherwise("asked"),
     )?
     .table;
@@ -805,7 +802,7 @@ fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
     );
     assert_eq!(
         after_waiting(&table, false, 60_000),
-        moved("timeout", "lost")
+        moved("waiting->lost", "lost")
     );
     Ok(())
 }
@@ -861,7 +858,7 @@ fn looms_construct_durations_read_as_they_are_written() -> TestResult {
 #[test]
 fn looms_construct_dev_definition_lease_is_its_only_timeout() -> TestResult {
     let short = Duration::from_millis(20);
-    let parts = parts::<Value>(woven::definition_with("dev", short)?)?;
+    let parts = parts::<Value>(dev_leased_for(short))?;
 
     // The rows that open for a record that only waits: the same item, shut
     // when it has just entered and open twenty milliseconds on.
