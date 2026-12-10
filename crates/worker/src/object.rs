@@ -23,8 +23,9 @@
 //! writer (decision 0009).
 //!
 //! **A leaf.** For each command the host says to start, the object of the
-//! class bound as [`CONTAINERS`] that is named by the effect envelope's ID
-//! is told to run it, through the Worker's own binding. That object says
+//! class bound as [`CONTAINERS`] that is named by the effect envelope's ID,
+//! or for a state's command by its number, is told to run it, through the
+//! Worker's own binding. That object says
 //! how the command ended at [`RESULTS_PATH`], which is replied to here and
 //! nowhere else: the Worker's fetch handler replies to that path with 404, so a
 //! request from outside never reaches it. The container class and what a
@@ -49,7 +50,7 @@ use worker::{
 use crate::git;
 use crate::host::{Alarm, Config, Host};
 use crate::http;
-use crate::leaf::{self, CONTAINERS, RESULTS_PATH, Start};
+use crate::leaf::{self, CONTAINERS, RESULTS_PATH};
 use crate::sql::{Sql, SqlValue};
 use crate::upstream;
 
@@ -138,15 +139,12 @@ impl upstream::Fetch for WorkerFetch {
 struct Bound<'a>(&'a Env);
 
 impl leaf::Containers for Bound<'_> {
-    async fn start(&self, start: &Start) -> std::result::Result<(), String> {
+    async fn start(&self, name: &str, body: &str) -> std::result::Result<(), String> {
         let told = async {
-            let object = self
-                .0
-                .durable_object(CONTAINERS)?
-                .get_by_name(start.name())?;
+            let object = self.0.durable_object(CONTAINERS)?.get_by_name(name)?;
             let mut init = RequestInit::new();
             init.with_method(Method::Post)
-                .with_body(Some(JsValue::from_str(&start.body())));
+                .with_body(Some(JsValue::from_str(body)));
             // The address is read by nobody: the binding is what reaches
             // the object.
             let request = Request::new_with_init("https://container/start", &init)?;
@@ -257,19 +255,22 @@ impl LoomObject {
         });
     }
 
-    /// Have each command the host says to start run in its container, and
-    /// hand the host a result for each that could not be. Then notify of whatever
-    /// that produced.
+    /// Have each command the host says to start, an effect's or a state's,
+    /// run in its container, and hand the host a result for each that
+    /// could not be. Then notify of whatever that produced, and write what
+    /// the host says to the log.
     async fn carry_out(&self) -> Result<()> {
         loop {
-            let starts = match &mut *self.host.borrow_mut() {
-                Ok(host) => host.starts(),
-                Err(_) => Vec::new(),
+            let (starts, commands) = match &mut *self.host.borrow_mut() {
+                Ok(host) => (host.starts(), host.commands()),
+                Err(_) => (Vec::new(), Vec::new()),
             };
-            if starts.is_empty() {
+            if starts.is_empty() && commands.is_empty() {
                 break;
             }
-            for lost in leaf::start(&Bound(&self.env), starts).await {
+            let mut lost = leaf::start(&Bound(&self.env), starts).await;
+            lost.extend(leaf::start(&Bound(&self.env), commands).await);
+            for lost in lost {
                 let alarm = match &mut *self.host.borrow_mut() {
                     Ok(host) => host.ended(lost, Date::now().as_millis()).1,
                     Err(_) => None,
@@ -279,11 +280,16 @@ impl LoomObject {
                 }
             }
         }
-        let notifications = match &mut *self.host.borrow_mut() {
-            Ok(host) => host.notifications(),
-            Err(_) => None,
+        let (notifications, log) = match &mut *self.host.borrow_mut() {
+            Ok(host) => (host.notifications(), host.log()),
+            Err(_) => (None, Vec::new()),
         };
         self.notify(notifications);
+        // R11 and `LOOM-gone`: the end of a command's standard error, and a
+        // line for each record that is gone. Nothing of either is kept.
+        for line in log {
+            console_log!("{line}");
+        }
         Ok(())
     }
 }
