@@ -1,3 +1,5 @@
 #!/bin/sh
-# Free, no model: an idea is at least three words. Exit 0 is "ok", 1 is "malformed".
-jq -e '(.record.text // "") | split(" ") | length >= 3' > /dev/null
+# Run in `posted`. Handed the idea on standard input; prints nothing.
+# Free, no model: an idea is at least three words. Exit 0 when it is, 1
+# when it is not.
+jq -e '(.text // "") | split(" ") | length >= 3' > /dev/null
