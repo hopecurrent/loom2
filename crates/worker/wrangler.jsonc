@@ -50,6 +50,20 @@
     // command is found by its name, as anywhere: here it is run in a
     // container, in the image's working directory. Keep the limit of
     // `work` no longer than the 30 minutes `queued` waits for it.
+    //
+    // Each event the loom says is posted to each of `adapters` that takes
+    // its type, as on the laptop. A Worker has no shell: an adapter here
+    // is a "url", and one that names a "command" stops the start. A
+    // header's secret is named, never written: { "env": "NAME" } is the
+    // Worker's secret NAME (`wrangler secret put NAME`), or else its
+    // variable. A post that fails is one line in the log, and stops
+    // nothing. For example:
+    //
+    //   "adapters": [
+    //     { "url": "https://events.example.com/loom",
+    //       "headers": { "Authorization": { "env": "EVENTS_KEY" } },
+    //       "events": ["stoelzl.record.moved", "stoelzl.record.gone"] }
+    //   ]
     "HOST": {
       "leaves": {
         "work": { "command": "scripts/work", "limit": "10m" },
