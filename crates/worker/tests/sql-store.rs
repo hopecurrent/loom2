@@ -17,7 +17,7 @@ use support::Sqlite;
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn held(id: &str) -> Held<Value> {
-    Held::new(id, json!({ "id": id, "state": "shelved" }), 5)
+    Held::new(id, "shelved", json!({ "id": id }), 5)
 }
 
 /// Nothing is kept in memory: a store opened again over the same database
@@ -177,5 +177,35 @@ fn looms_host_sqlite_store_saved_before_since_is_not_read() -> TestResult {
     };
     assert_eq!(kept["since"], 5);
     assert_eq!(kept.get("entered_at"), None);
+    Ok(())
+}
+
+/// A store saved before a record's state was kept beside it, when the
+/// state was a field of the record, is not read: its rows are not what the
+/// store writes now (decision 0025, point 8; as 22.24). A record saved now
+/// keeps `state` beside it in its row, and not in the record.
+#[test]
+fn looms_host_sqlite_store_saved_before_state_is_not_read() -> TestResult {
+    let sql = Sqlite::new()?;
+    let store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
+    sql.exec(
+        r#"INSERT INTO records (id, wake, held)
+           VALUES ('1', 1, '{"id":"1","since":5,"record":{"state":"shelved"}}')"#,
+        Vec::new(),
+    )?;
+
+    assert!(matches!(store.every_held(), Err(SqlStoreError::Json(_))));
+    assert!(matches!(store.due(5), Err(SqlStoreError::Json(_))));
+
+    let sql = Sqlite::new()?;
+    let mut store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
+    store.save(held("a"), None)?;
+    let row = sql.exec("SELECT held FROM records", Vec::new())?;
+    let kept: Value = match row.first().and_then(|row| row.first()) {
+        Some(SqlValue::Text(json)) => serde_json::from_str(json)?,
+        other => return Err(format!("no row kept: {other:?}").into()),
+    };
+    assert_eq!(kept["state"], "shelved");
+    assert_eq!(kept["record"].get("state"), None);
     Ok(())
 }

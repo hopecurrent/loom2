@@ -71,7 +71,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use loom_core::{Envelope, LoomManifest, Stateful};
+use loom_core::{Envelope, LoomManifest};
 use loom_engine::host::Token;
 use loom_engine::serve::{self, Draft};
 use loom_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError};
@@ -261,7 +261,7 @@ struct Hosted<R, S> {
 
 impl<R, S> Hosted<R, S>
 where
-    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
+    R: Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Sent<R> + Send + 'static,
 {
     /// Call `step` with `arrivals`, and how each command in `ended` ended,
@@ -360,7 +360,7 @@ where
         // The record is in the state whose command this is, and stays in it
         // while the command runs.
         let id = started.id;
-        let from = started.record.state().to_string();
+        let from = started.state.clone();
         let written = started.line.clone();
         self.events.say(&Event::started(&id, &from, &written));
         let (line, limit) = match started.line {
@@ -423,7 +423,7 @@ where
 
 impl<R, S> Records for Arc<Hosted<R, S>>
 where
-    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
+    R: Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Sent<R> + Send + 'static,
 {
     fn held(&self) -> Result<Vec<AsItStands>, StoreError> {
@@ -499,7 +499,7 @@ fn spawn_server(
 /// changes what it sleeps until.
 fn spawn_waker<R, S>(hosted: Arc<Hosted<R, S>>, mut stopped: watch::Receiver<()>) -> JoinHandle<()>
 where
-    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
+    R: Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Sent<R> + Send + 'static,
 {
     let mut wake = hosted.wake.subscribe();
@@ -552,7 +552,7 @@ pub fn start<R, S>(
     config: HostConfig,
 ) -> Result<RunningLoom, std::io::Error>
 where
-    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
+    R: Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Sent<R> + Send + 'static,
 {
     let bound = listener.local_addr()?;
@@ -621,7 +621,7 @@ pub async fn start_at<R, S>(
     config: HostConfig,
 ) -> Result<RunningLoom, std::io::Error>
 where
-    R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
+    R: Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Sent<R> + Send + 'static,
 {
     start(TcpListener::bind(address).await?, parts, store, config)

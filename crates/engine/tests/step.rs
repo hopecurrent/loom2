@@ -6,7 +6,7 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-use loom_core::{Exited, Stateful, Transition};
+use loom_core::{Exited, Transition};
 use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::define::Definition;
 use loom_engine::{
@@ -17,29 +17,16 @@ use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// A parcel: a state, and a weight the sender may give.
+/// A parcel: a weight the sender may give. The state it is in is kept
+/// beside it (decision 0025, point 8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Parcel {
-    state: String,
     #[serde(default)]
     grams: u64,
 }
 
-impl Stateful for Parcel {
-    fn state(&self) -> &str {
-        &self.state
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        self.state = new_state;
-    }
-}
-
-fn parcel(state: &str) -> Parcel {
-    Parcel {
-        state: state.to_string(),
-        grams: 0,
-    }
+fn parcel() -> Parcel {
+    Parcel { grams: 0 }
 }
 
 /// A parcel is sorted at once, and waits on the shelf: it is held after 50 milliseconds, and there it stays. A parcel
@@ -92,7 +79,7 @@ fn accepted(id: &str) -> Outcome {
 /// Where the record `id` is, and since when.
 fn stands(store: &MemoryStore<Parcel>, id: &str) -> Option<(String, u64)> {
     let held = store.get(id)?;
-    Some((held.record().state.clone(), held.since))
+    Some((held.state.clone(), held.since))
 }
 
 /// **`LOOM-step`** / **`LOOM-no-produce`.** One call: what arrived and the
@@ -250,7 +237,7 @@ fn looms_step_record_parked_loom_needs_no_wake_and_stepping_it_reads_no_record()
 
     let store = engine.store();
     assert_eq!(store.inner.len(), 100);
-    assert!(store.inner.iter().all(|held| held.record().state == "held"));
+    assert!(store.inner.iter().all(|held| held.state == "held"));
     store.read.set(0);
 
     // A day later, a year later, and at the end of time.
@@ -309,23 +296,11 @@ fn looms_step_store_that_fails_is_the_steps_error() -> TestResult {
 
 /// A parcel that cannot be written as JSON: its `Serialize` always fails.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-struct Unprintable {
-    state: String,
-}
+struct Unprintable {}
 
 impl Serialize for Unprintable {
     fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
         Err(serde::ser::Error::custom("unwritable"))
-    }
-}
-
-impl Stateful for Unprintable {
-    fn state(&self) -> &str {
-        &self.state
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        self.state = new_state;
     }
 }
 
@@ -354,7 +329,7 @@ fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -
     engine.step(&[back], &[], 1_000)?;
     let before = engine.store().get("1").cloned();
     assert_eq!(
-        before.as_ref().map(|held| held.record().state.as_str()),
+        before.as_ref().map(|held| held.state.as_str()),
         Some("sorting")
     );
 
@@ -547,7 +522,7 @@ fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
 }
 
 /// **`LOOM-timeout`.** A record a loom starts with is held as it is, in the
-/// state it carries, under an ID the store hands out, and is looked at by
+/// state it is given, under an ID the store hands out, and is looked at by
 /// the first step. The store reads and writes as JSON with each
 /// record's time of entry and wake time, so a store written to a file and
 /// read back still waits from the same moment.
@@ -555,7 +530,7 @@ fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
 fn looms_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> TestResult {
     let mut store = MemoryStore::new();
     assert!(store.is_empty());
-    assert_eq!(store.insert(parcel("shelved"), 4_000), "1");
+    assert_eq!(store.insert("shelved", parcel(), 4_000), "1");
     assert_eq!(store.len(), 1);
     assert_eq!(store.wake("nobody"), None);
 
@@ -644,10 +619,12 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-step`.** The engine assumes one thing of a record, its `state`
-/// (decision 0019, point 3). A record of no field at all is placed, with
-/// only `state` set by the engine, moved by `after`, and moved by how its
-/// state's command ended.
+/// **`LOOM-step`.** The engine assumes nothing of a record (decision 0019,
+/// point 3; decision 0025, point 8): the state it is in is kept beside it.
+/// A record of no field at all is placed, moved by `after`, and moved by
+/// how its state's command ended, and is a record of no field throughout.
+/// The command is handed it with its state written in as `state`, as before
+/// the state was kept beside it, until 23.6b.
 #[test]
 fn looms_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending() -> TestResult {
     #[rustfmt::skip]
@@ -672,21 +649,25 @@ fn looms_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let mut engine = Engine::new(loom, MemoryStore::new());
     let record = |engine: &Engine<Value, MemoryStore<Value>>, id: &str| {
-        engine.store().get(id).map(|held| held.record().clone())
+        engine
+            .store()
+            .get(id)
+            .map(|held| (held.state.clone(), held.record().clone()))
     };
+    let stands = |state: &str| Some((state.to_string(), json!({})));
 
     let placed = engine.step(&[Arrival::handed(json!({}))], &[], 1_000)?;
     let [Outcome::Accepted(id)] = placed.outcomes.as_slice() else {
         return Err(format!("not held: {:?}", placed.outcomes).into());
     };
-    assert_eq!(record(&engine, id), Some(json!({ "state": "waiting" })));
+    assert_eq!(record(&engine, id), stands("waiting"));
 
     let after = engine.step(&[], &[], 1_050)?;
     let [started] = after.started.as_slice() else {
         return Err(format!("not one command: {:?}", after.started).into());
     };
     assert_eq!(started.record, json!({ "state": "checking" }));
-    assert_eq!(record(&engine, id), Some(json!({ "state": "checking" })));
+    assert_eq!(record(&engine, id), stands("checking"));
 
     let ended = Ended {
         number: started.number,
@@ -694,6 +675,27 @@ fn looms_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending
         printed: Vec::new(),
     };
     engine.step(&[], &[ended], 1_060)?;
-    assert_eq!(record(&engine, id), Some(json!({ "state": "done" })));
+    assert_eq!(record(&engine, id), stands("done"));
+    Ok(())
+}
+
+/// **`LOOM-entry`** / **`LOOM-step`.** A posted record that carries a
+/// `state` field keeps it as an ordinary field: it is placed at the start,
+/// and moved, and the field is as it was sent (decision 0025, point 8).
+#[test]
+fn decision_0025_a_posted_state_field_is_an_ordinary_field() -> TestResult {
+    let mut parts: LoomParts<Value> = post().parts("post").map_err(|e| format!("{e:?}"))?;
+    parts.manifest.endpoint = "http://post.test".to_string();
+    let loom = Loom::new(parts).map_err(|e| format!("{e:?}"))?;
+    let mut engine = Engine::new(loom, MemoryStore::new());
+    let sent = json!({ "state": "noted", "grams": 3 });
+
+    engine.step(&[Arrival::handed(sent.clone())], &[], 1_000)?;
+    let held = engine.store().get("1").ok_or("not held")?;
+    assert_eq!((held.state.as_str(), &held.record), ("shelved", &sent));
+
+    engine.step(&[], &[], 1_050)?;
+    let held = engine.store().get("1").ok_or("not held")?;
+    assert_eq!((held.state.as_str(), &held.record), ("held", &sent));
     Ok(())
 }

@@ -69,11 +69,11 @@ fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> Test
         for waited in [0, lease - 1, lease] {
             let item = json!({ "id": "wi-1", "state": state });
             let at = Times::at(5_000 + waited).entered(5_000);
-            let taken: WayOut = way_out(&read.table, &item, &(), at);
+            let taken: WayOut = way_out(&read.table, state, &item, &(), at);
             moved += usize::from(matches!(taken, WayOut::Open { .. }));
             assert_eq!(
                 taken,
-                way_out(&built.table, &item, &(), at),
+                way_out(&built.table, state, &item, &(), at),
                 "{state} {waited}"
             );
         }
