@@ -26,7 +26,6 @@
 //! | `posted` | for each record type that may be posted, the state it is placed in | every posted record is placed at the start |
 //! | `upstreams` | for the address of each loom to poll, each record type to ask it for and the state that type is placed in | none is polled |
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
-//! | `notify` | the address of each downstream to notify when the loom has something new | none is notified |
 //! | `poll` | how long between two polls of each upstream, or `"off"`: none is polled on a timer | [`DEFAULT_POLL`] |
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
 //!
@@ -39,14 +38,6 @@
 //! starting. An upstream is asked for the types bound for it and no other.
 //! So one definition runs under two documents that differ only in their
 //! addresses.
-//!
-//! **A notification.** `notify` lists downstreams: looms that have this one as an
-//! upstream. When a step produced something to poll, the host tells each
-//! that it has something new, and a host that is told polls this one then
-//! ([`crate::weave`]). The address a notification says it is from is the one this
-//! host serves at, so a downstream writes that same address under its
-//! `upstreams`. A notification may be lost, and `poll` is what brings the record
-//! then: with notifications it may be long, `"1h"`. With `"off"` nothing does.
 //!
 //! A leaf is what the host binds to a name a state's command line may be:
 //! `command` is the command line, run as [`crate::command`] says, and
@@ -77,8 +68,7 @@
 //! The command line builds this same document from its flags, and a flag
 //! given beside a document stands over what the document says
 //! ([`HostDocument::over`]). No flag binds a source: `posted` and
-//! `upstreams` are said in a document only. So is `notify`, and a `poll`
-//! that is off.
+//! `upstreams` are said in a document only. So is a `poll` that is off.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -151,7 +141,6 @@ pub fn settle(document: HostDocument) -> Result<Host, String> {
             .listen
             .unwrap_or_else(|| DEFAULT_LISTEN.to_string()),
         bindings,
-        notify: document.notify.unwrap_or_default(),
         data: document.data,
         poll: document.poll.unwrap_or(Poll::Every(DEFAULT_POLL)),
         leaves: leaves.collect(),
@@ -175,8 +164,6 @@ pub struct Host {
     /// **`LOOM-entry`.** The state each record type that may be posted is
     /// placed in, then each type each upstream is asked for.
     pub bindings: Vec<Binding>,
-    /// The address of each downstream to notify.
-    pub notify: Vec<String>,
     /// The file the loom's records are kept in; none keeps them in memory.
     pub data: Option<PathBuf>,
     /// How long between two polls of each upstream, or that there is no
@@ -204,7 +191,6 @@ impl Host {
     pub async fn start(self) -> io::Result<RunningLoom> {
         let config = HostConfig {
             poll: self.poll,
-            notify: self.notify,
             leaves: self.leaves,
             folder: self.folder,
         };

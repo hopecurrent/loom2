@@ -3,7 +3,7 @@
 //! polls for it, and a result arrives as the input to the record that ran
 //! its effect. They are examples no longer (plan item 22.19), and are kept
 //! here, beside the tests, only as what the tests of those parts read:
-//! producing, polling, notifying, results and record types. Those parts,
+//! producing, polling and record types. Those parts,
 //! and these files with them, go in later items of plan section 22.
 //!
 //! No host knows them by name: a test that wants one loads its file.

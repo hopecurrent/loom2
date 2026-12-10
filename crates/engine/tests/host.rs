@@ -125,14 +125,15 @@ fn looms_leaf_written_with_no_limit_has_the_default() -> Result<(), serde_json::
 
 /// **`LOOM-host`.** A key the document does not know is an error, with the
 /// key named and the keys there are listed: at the top, and in a leaf. A
-/// leaf of a kind there is not yet, `http`, is such a key. So is a value of
-/// the wrong kind, and a length of time that is not one.
+/// leaf of a kind there is not yet, `http`, is such a key, and so is
+/// `notify`, which named downstreams to notify. So is a value of the wrong
+/// kind, and a length of time that is not one.
 #[test]
 fn looms_host_document_unknown_keys_are_errors_that_name_them() {
     let cases = [
         (
             r#"{ "loom": "dev", "prot": 3000 }"#,
-            "unknown field `prot`, expected one of `loom`, `port`, `listen`, `posted`, `upstreams`, `notify`, `data`, `poll`, `leaves`",
+            "unknown field `prot`, expected one of `loom`, `port`, `listen`, `posted`, `upstreams`, `data`, `poll`, `leaves`",
         ),
         (
             r#"{ "loom": "dev", "upstream": {} }"#,
@@ -180,7 +181,10 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
         (r#"{ "poll": 1000 }"#, "invalid type"),
         (r#"{ "poll": "often" }"#, "a length of time"),
         (r#"{ "poll": "often" }"#, "or \"off\""),
-        (r#"{ "notify": "http://127.0.0.1:1" }"#, "invalid type"),
+        (
+            r#"{ "notify": ["http://127.0.0.1:1"] }"#,
+            "unknown field `notify`, expected one of `loom`, `port`, `listen`, `posted`, `upstreams`, `data`, `poll`, `leaves`",
+        ),
         (
             r#"{ "leaves": { "work": { "command": "cat", "limit": "10" } } }"#,
             "a length of time",

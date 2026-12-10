@@ -17,8 +17,7 @@
 //!   HTTP through [`HttpUpstream`] every [`HostConfig::poll`], and `step` is
 //!   called with what came back. A poll that returns nothing calls nothing.
 //!   An upstream that cannot be reached costs nothing but that poll, and is
-//!   asked again on the next one. An upstream that notifies is polled then,
-//!   without waiting for the next: see below.
+//!   asked again on the next one.
 //! - **The wake time passes.** Every `step` returns the next time a record
 //!   needs looking at, or none. The host sleeps until the time the last
 //!   step returned and calls `step` with nothing. With no wake time it does
@@ -63,26 +62,10 @@
 //! it stands now, with the state the last step left it in and, as
 //! `entered_at`, when it entered that state.
 //!
-//! **A notification.** The host may be told downstreams to notify
-//! ([`HostConfig::notify`]). When a step produced something a downstream
-//! could poll, the host sends each one `POST /notify` saying which address is
-//! notifying, its own, and nothing else ([`loom_engine::serve`]). One step is
-//! one notification to each downstream, however many records it produced, and
-//! steps that end while a notification is on its way are one more. A notification is sent
-//! off to one side: no step and no result waits for it. One that fails is
-//! said on standard error and is not sent again (decision 0012: a notification may
-//! be lost).
-//!
-//! A host that is notified polls the upstream the notification names, now, when that
-//! address is one of its upstreams. A notification from any other address does
-//! nothing, and is replied to the same. The records still travel by the
-//! poll. The regular poll is the fallback for a notification that was lost:
-//! [`HostConfig::poll`] may be long, or [`Poll::Off`].
-//!
 //! Two looms may be each other's upstream (`LOOM-weave-cycle`): each polls
 //! the other for what it consumes.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -96,14 +79,14 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
-    sync::{Notify, watch},
+    sync::watch,
     task::JoinHandle,
     time::{Duration, Instant, MissedTickBehavior, interval_at},
 };
 
 use crate::{
     command::{self, Leaves},
-    http::{self, NOTIFY_PATH, Records, SubmitError, unix_ms},
+    http::{self, Records, SubmitError, unix_ms},
     upstream::HttpUpstream,
 };
 use loom_engine::{
@@ -113,21 +96,14 @@ use loom_engine::{
 
 pub use loom_engine::host::DEFAULT_POLL;
 
-/// How long a notification may take to be replied to before it is given up.
-const NOTIFY_TIMEOUT: Duration = Duration::from_secs(5);
-
 /// What a host is told when it starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostConfig {
     /// How long the host waits between two polls of each upstream, or
     /// that it polls none on a timer. The first is one such wait after the
     /// loom starts. It paces nothing else: a record that arrives, or one
-    /// whose wake time passes, is stepped then, and an upstream that notifies
-    /// is polled then.
+    /// whose wake time passes, is stepped then.
     pub poll: Poll,
-    /// The address of each downstream to notify when a step produced
-    /// something it could poll.
-    pub notify: Vec<String>,
     /// The leaf for each name a state's command line may be, as the host
     /// document gives it: the command it names, and its limit
     /// ([`Leaves::for_line`]).
@@ -138,12 +114,11 @@ pub struct HostConfig {
 }
 
 impl Default for HostConfig {
-    /// A poll every [`DEFAULT_POLL`], no downstream to notify, no leaf,
-    /// and `leaves/` looked for in the working directory.
+    /// A poll every [`DEFAULT_POLL`], no leaf, and `leaves/` looked for in
+    /// the working directory.
     fn default() -> Self {
         Self {
             poll: Poll::Every(DEFAULT_POLL),
-            notify: Vec::new(),
             leaves: Leaves::none(),
             folder: None,
         }
@@ -259,13 +234,6 @@ struct Hosted<R, S> {
     folder: PathBuf,
     /// Told to stop when the loom is: a command still running is killed.
     stopped: watch::Receiver<()>,
-    /// One for each downstream to notify, told when a step produced
-    /// something a downstream could poll.
-    downstreams: Vec<Arc<Notify>>,
-    /// Each upstream that has notified and has not been polled since.
-    notified: Mutex<BTreeSet<String>>,
-    /// Told when an upstream notified: the task that polls is waiting on it.
-    nudge: Notify,
     /// How many times an upstream has been polled.
     polls: AtomicU64,
 }
@@ -276,11 +244,10 @@ where
     S: Store<R> + Send + 'static,
 {
     /// Call `step` with `arrivals`, and how each command in `ended` ended,
-    /// at the time now, keep the wake time it returns, have each downstream
-    /// notified when it produced something to poll, start each command it
-    /// started, write one line
-    /// to standard error for each record that is gone, with the state it
-    /// left (`LOOM-gone`), and return its result for each arrival.
+    /// at the time now, keep the wake time it returns, start each command it
+    /// started, write one line to standard error for each record that is
+    /// gone, with the state it left (`LOOM-gone`), and return its result for
+    /// each arrival.
     ///
     /// This is the only place the host calls `step`.
     ///
@@ -296,27 +263,16 @@ where
         arrivals: &[Arrival],
         ended: &[Ended],
     ) -> Result<Vec<Outcome>, String> {
-        let (stepped, news) = {
+        let stepped = {
             // A poisoned lock is taken anyway: a step changes the store only
             // through the store, which keeps itself whole.
             let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
             self.steps.fetch_add(1, Ordering::Relaxed);
-            let stepped = engine.step(arrivals, ended, unix_ms());
-            let news = stepped
-                .as_ref()
-                .is_ok_and(|stepped| serve::news(&stepped.produced));
-            (stepped, news)
+            engine.step(arrivals, ended, unix_ms())
         };
         match stepped {
             Ok(stepped) => {
                 self.wake.send_replace(stepped.wake);
-                // One step, one notification to each downstream. Telling waits for
-                // nothing: the notification is sent by a task of its own.
-                if news {
-                    for told in &self.downstreams {
-                        told.notify_one();
-                    }
-                }
                 for started in stepped.started {
                     self.start_command(started);
                 }
@@ -443,58 +399,6 @@ where
             .map(|results| results.into_iter().next());
         serve::verdict(result)
     }
-
-    /// Mark the upstream the notification is from as one to poll, and tell the
-    /// task that polls. A notification that names no upstream of this loom marks
-    /// nothing. Many notifications from one upstream before it is polled are one
-    /// poll.
-    fn notified(&self, body: &[u8]) {
-        let from = {
-            let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-            serve::notified(&engine, body)
-        };
-        if let Some(upstream) = from {
-            let mut notified = self.notified.lock().unwrap_or_else(PoisonError::into_inner);
-            notified.insert(upstream);
-            drop(notified);
-            self.nudge.notify_one();
-        }
-    }
-}
-
-/// Send `downstream` a notification from `endpoint` each time `told` is told, until
-/// `stopped` is told to stop.
-///
-/// A notification that fails is said on standard error and is not sent again: the
-/// downstream's own poll brings what it missed. Being told again while a
-/// notification is on its way is one more, however many times.
-fn spawn_notifier(
-    endpoint: &str,
-    downstream: &str,
-    told: Arc<Notify>,
-    client: reqwest::Client,
-    mut stopped: watch::Receiver<()>,
-) -> JoinHandle<()> {
-    let downstream = downstream.trim_end_matches('/').to_string();
-    let url = format!("{downstream}{NOTIFY_PATH}");
-    let body = serve::notification(endpoint);
-
-    tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                () = told.notified() => {}
-                _ = stopped.changed() => break,
-            }
-            let sent = client.post(&url).json(&body).timeout(NOTIFY_TIMEOUT).send();
-            let replied = tokio::select! {
-                replied = sent => replied,
-                _ = stopped.changed() => break,
-            };
-            if let Err(error) = replied.and_then(reqwest::Response::error_for_status) {
-                eprintln!("loom: a notification to {downstream} was lost: {error}");
-            }
-        }
-    })
 }
 
 /// Serve `app` on `listener` until `stopped` is told to stop.
@@ -562,26 +466,20 @@ struct Polled {
     cursor: u64,
 }
 
-/// Poll each of `upstreams` from its cursor, or only the ones `only` names
-/// when it is given, and, when anything came back, call `step` with it.
+/// Poll each of `upstreams` from its cursor, and, when anything came back,
+/// call `step` with it.
 ///
 /// An upstream that could not be asked gives nothing and keeps its cursor,
 /// so the next poll asks again from the same point. So does every upstream
 /// when the step could not keep what arrived.
-async fn poll_and_step<R, S>(
-    hosted: &Arc<Hosted<R, S>>,
-    upstreams: &mut [Polled],
-    only: Option<&BTreeSet<String>>,
-) where
+async fn poll_and_step<R, S>(hosted: &Arc<Hosted<R, S>>, upstreams: &mut [Polled])
+where
     R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Store<R> + Send + 'static,
 {
     let mut arrivals = Vec::new();
     let mut cursors = Vec::with_capacity(upstreams.len());
     for (at, polled) in upstreams.iter().enumerate() {
-        if only.is_some_and(|only| !only.contains(polled.upstream.endpoint())) {
-            continue;
-        }
         hosted.polls.fetch_add(1, Ordering::Relaxed);
         let mut cursor = polled.cursor;
         if let Ok(envelopes) = polled.upstream.poll::<Value>(polled.cursor).await {
@@ -602,13 +500,11 @@ async fn poll_and_step<R, S>(
     }
 }
 
-/// Poll `upstreams` as `poll` says, and each one when it notifies, until
-/// `stopped` is told to stop.
+/// Poll `upstreams` as `poll` says, until `stopped` is told to stop.
 ///
-/// The first regular poll is one period after the loom starts. One that
-/// takes longer than a period delays the next; they do not pile up. A
-/// regular poll asks every upstream, so it is also the poll of each that
-/// had notified. With [`Poll::Off`] there is no regular poll.
+/// The first poll is one period after the loom starts. One that takes
+/// longer than a period delays the next; they do not pile up. With
+/// [`Poll::Off`] there is no poll.
 fn spawn_poller<R, S>(
     hosted: Arc<Hosted<R, S>>,
     mut upstreams: Vec<Polled>,
@@ -641,21 +537,12 @@ where
                     None => std::future::pending().await,
                 }
             };
-            let regular = tokio::select! {
-                () = ticked => true,
-                () = hosted.nudge.notified() => false,
-                _ = stopped.changed() => break,
-            };
-            let notified = {
-                let mut notified = hosted
-                    .notified
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                std::mem::take(&mut *notified)
-            };
-            let only = (!regular).then_some(&notified);
             tokio::select! {
-                () = poll_and_step(&hosted, &mut upstreams, only) => {}
+                () = ticked => {}
+                _ = stopped.changed() => break,
+            }
+            tokio::select! {
+                () = poll_and_step(&hosted, &mut upstreams) => {}
                 _ = stopped.changed() => break,
             }
         }
@@ -671,8 +558,8 @@ where
 /// parts are a definition's, with whatever payloads and gate words its
 /// author gave them. Where the loom runs is filled in here: the manifest's
 /// `id` is the loom's name and the address, its `endpoint` the address, the
-/// loom's upstreams are the ones `bindings` name, the address it notifies from
-/// is the one bound, and its bindings are `bindings`.
+/// loom's upstreams are the ones `bindings` name, and its bindings are
+/// `bindings`.
 ///
 /// A store that already holds records is carried on with: what is due is
 /// stepped at once.
@@ -722,11 +609,6 @@ where
         .next_wake()
         .map_err(|error| std::io::Error::other(error.to_string()))?;
     let (stop, _) = watch::channel(());
-    let told: Vec<Arc<Notify>> = config
-        .notify
-        .iter()
-        .map(|_| Arc::new(Notify::new()))
-        .collect();
     let hosted = Arc::new(Hosted {
         engine: Mutex::new(Engine::new(loom, store)),
         wake: watch::Sender::new(due),
@@ -735,9 +617,6 @@ where
         commands: Mutex::new(HashSet::new()),
         folder,
         stopped: stop.subscribe(),
-        downstreams: told.clone(),
-        notified: Mutex::new(BTreeSet::new()),
-        nudge: Notify::new(),
         polls: AtomicU64::new(0),
     });
 
@@ -746,16 +625,6 @@ where
         spawn_server(listener, app, stop.subscribe()),
         spawn_waker(Arc::clone(&hosted), stop.subscribe()),
     ];
-    let client = reqwest::Client::new();
-    for (downstream, told) in config.notify.iter().zip(told) {
-        tasks.push(spawn_notifier(
-            &manifest.endpoint,
-            downstream,
-            told,
-            client.clone(),
-            stop.subscribe(),
-        ));
-    }
     // A loom with no upstream polls nothing.
     if !upstreams.is_empty() {
         tasks.push(spawn_poller(
