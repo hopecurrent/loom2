@@ -157,6 +157,9 @@ pub enum Alarm {
 /// A loom, hosted: its engine over a store in SQLite.
 pub struct Host<Q: Sql> {
     engine: Engine<Value, SqlStore<Q, Value>>,
+    /// The database the store is kept in: a post's step and its `sent` row
+    /// are one transaction of it.
+    sql: Q,
     /// The time the alarm was last set to, as far as this host knows.
     armed: Option<u64>,
     /// The leaves the host document gives, as it gives them: where a
@@ -194,9 +197,11 @@ impl<Q: Sql> Host<Q> {
         parts.manifest.id = format!("{}::{}", parts.manifest.name, config.endpoint);
         parts.manifest.endpoint.clone_from(&config.endpoint);
         let loom = Loom::new(parts).map_err(join_reasons)?;
-        let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
+        let store =
+            SqlStore::open(sql.clone()).map_err(|error| format!("record store: {error}"))?;
         Ok(Self {
             engine: Engine::new(loom, store),
+            sql,
             armed: None,
             lines: config.leaves.clone(),
             token: config.token.clone(),
@@ -263,7 +268,9 @@ impl<Q: Sql> Host<Q> {
     /// is not handed again: the reply is the ID its record was held under,
     /// whether or not that record is held still. The ID is kept with the
     /// step's saves, once the record is held; an envelope that was refused
-    /// may be sent again.
+    /// may be sent again. The step's saves and the ID are one transaction:
+    /// when either cannot be written, neither is kept, and the same post
+    /// sent again is stepped again, as the first time.
     fn submit(
         &mut self,
         envelope: Envelope,
@@ -281,19 +288,28 @@ impl<Q: Sql> Host<Q> {
             Some(state) => Arrival::sent(envelope.record, state),
             None => Arrival::handed(envelope.record),
         };
-        let outcome = match self.engine.step(&[arrival], &[], now) {
-            Ok(mut stepped) => {
-                let outcome = stepped.outcomes.pop();
-                self.stepped(stepped);
-                Ok(outcome)
-            }
-            Err(error) => Err(error),
-        };
-        let held = serve::verdict(outcome)?;
-        self.engine
-            .store_mut()
-            .keep_sent(&envelope.id, &held)
-            .map_err(local)?;
+        let engine = &mut self.engine;
+        let kept = self.sql.transaction(|| {
+            let (outcome, stepped) = match engine.step(&[arrival], &[], now) {
+                Ok(mut stepped) => (Ok(stepped.outcomes.pop()), Some(stepped)),
+                Err(error) => (Err(error), None),
+            };
+            let held = serve::verdict(outcome)?;
+            engine
+                .store_mut()
+                .keep_sent(&envelope.id, &held)
+                .map_err(local)?;
+            Ok((held, stepped))
+        });
+        let (held, stepped) = kept
+            .map_err(|error| SubmitError::Local {
+                message: format!("record store: {error}"),
+            })
+            .flatten()?;
+        // Nothing the step started is started until what it wrote is kept.
+        if let Some(stepped) = stepped {
+            self.stepped(stepped);
+        }
         Ok(held)
     }
 
