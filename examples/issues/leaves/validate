@@ -1,0 +1,60 @@
+#!/bin/sh
+# examples/issues/leaves/validate — check that an issue follows the format.
+#
+# The issues draft runs this as the `run` of its start, `posted`
+# (examples/issues/issues.json names `validate`, and the host finds this
+# file in the draft's leaves/ folder):
+#
+#     loom --host examples/issues/threading.json
+#
+# stdin   The record, as JSON: the issue.
+#           title   a string, not empty, at most 120 characters
+#           body    a string, not empty
+#           labels  may be left out; when it is there, an array of strings
+#
+# stdout  Nothing. A `run` leaves the record as it was posted: only how
+#         this ends is read.
+#
+# stderr  When the issue does not follow the format, every rule it breaks,
+#         one per line, as `title: missing`.
+#
+# exit    0 when the issue follows the format. 1 when it does not, when it
+#         is not a JSON object, and when jq is not installed.
+
+set -u
+
+if ! command -v jq >/dev/null 2>&1; then
+    echo "validate: jq is not installed, and an issue is checked with it" >&2
+    exit 1
+fi
+
+issue=$(cat)
+
+if ! printf '%s' "$issue" | jq -e 'type == "object"' >/dev/null 2>&1; then
+    echo "issue: not a JSON object" >&2
+    exit 1
+fi
+
+broken=$(printf '%s' "$issue" | jq -r '
+    def text($name; $most):
+        if has($name) | not then "\($name): missing"
+        elif .[$name] | type != "string" then "\($name): not a string"
+        elif .[$name] == "" then "\($name): empty"
+        elif $most != null and (.[$name] | length) > $most
+            then "\($name): longer than \($most) characters"
+        else empty end;
+    text("title"; 120),
+    text("body"; null),
+    if has("labels") | not then empty
+    elif .labels | type != "array" then "labels: not an array"
+    elif any(.labels[]; type != "string") then "labels: not all strings"
+    else empty end
+') || {
+    echo "validate: jq could not read the issue" >&2
+    exit 1
+}
+
+if [ -n "$broken" ]; then
+    printf '%s\n' "$broken" >&2
+    exit 1
+fi

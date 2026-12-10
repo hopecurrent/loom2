@@ -1,20 +1,23 @@
 //! The issues draft, `examples/issues`, on the laptop host.
 //!
-//! **`LOOM-take`** / **`LOOM-exit`** / **`LOOM-timeout`** /
-//! **`LOOM-http-submit`** / **`LOOM-http-held`.** Decision 0025, point 10:
-//! an issue is posted, waits to be taken, and is completed or failed. The
-//! loom is started from the example's own `threading.json` and
-//! `issues.json`, but on a random port. Its `work` is the threading's: it
-//! hands back an issue as it came, and fails one that says
-//! `"wontfix":true`.
+//! **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-command`** /
+//! **`LOOM-stdin`** / **`LOOM-http-submit`** / **`LOOM-http-held`.**
+//! Decision 0025, point 10: the first draft deployed holds issues. An issue
+//! is posted to `posted`, whose command `validate` is run on it: it is
+//! `accepted` when the issue follows the format and `rejected` when it does
+//! not. The loom is started from the example's own `threading.json` and
+//! `issues.json`, but on a random port; `validate` is the file in the
+//! example's `leaves/` folder, and it checks the issue with `jq`. Each test
+//! here is skipped, and says so, when `jq` is not on the machine.
 
 use std::error::Error;
 use std::future::Future;
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use loom_engine::AsItStands;
-use loom_server::command::Leaves;
 use loom_server::host;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::RunningLoom;
@@ -32,31 +35,48 @@ fn example() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/issues")
 }
 
-/// The example's threading, settled, serving the definition at `loom` on a
-/// random localhost port.
-fn threading(loom: PathBuf) -> Result<host::Host, Failure> {
+/// Whether `jq` can be run here. When it cannot, the test that asks says
+/// on stderr that it is skipped.
+fn jq_is_here(test: &str) -> bool {
+    let here = Command::new("jq")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !here {
+        eprintln!(
+            "{test}: skipped, because jq is not installed and the example's validate needs it"
+        );
+    }
+    here
+}
+
+/// The example's threading, settled, serving its own draft on a random
+/// localhost port.
+fn threading() -> Result<host::Host, Failure> {
     let mut settled = host::settle(host::read(&example().join("threading.json"))?)?;
     assert_eq!(settled.loom, "examples/issues/issues.json");
-    settled.loom = loom.display().to_string();
+    assert!(
+        settled.leaves.of("validate").is_none(),
+        "validate is found in the leaves folder, not named in the threading"
+    );
+    settled.loom = example().join("issues.json").display().to_string();
     settled.port = 0;
     Ok(settled)
 }
 
-/// An issue, posted: the record is the body, and `id` its
-/// `Idempotency-Key`.
-fn issue(id: &str, record: Value) -> (String, Value) {
-    (format!("\"{id}\""), record)
-}
-
-/// Post `issue` to the loom at `base`: the ID the loom gave it.
+/// Post `record` to the loom at `base`, with `key` as its
+/// `Idempotency-Key`: the ID the loom gave it.
 async fn post(
     client: &reqwest::Client,
     base: &str,
-    (key, record): &(String, Value),
+    key: &str,
+    record: &Value,
 ) -> Result<String, Failure> {
     let posted = client
         .post(format!("{base}{RECORDS_PATH}"))
-        .header("Idempotency-Key", key)
+        .header("Idempotency-Key", format!("\"{key}\""))
         .json(record)
         .send()
         .await?;
@@ -96,96 +116,182 @@ where
     Err("it never came to pass".into())
 }
 
-/// The state of the record `id` in `held`.
-fn state_of<'a>(held: &'a [AsItStands], id: &str) -> Option<&'a str> {
-    held.iter()
-        .find(|one| one.id == id)
-        .map(|one| one.state.as_str())
+/// The record `id` in `held`.
+fn find<'a>(held: &'a [AsItStands], id: &str) -> Option<&'a AsItStands> {
+    held.iter().find(|one| one.id == id)
 }
 
-/// Wait until the loom at `base` holds the record `id` in `state`.
-async fn wait_for_state(
+/// Wait until the loom at `base` holds each of `ids` in a state other than
+/// `posted`: what it holds then.
+async fn wait_until_checked(
     client: &reqwest::Client,
     base: &str,
-    id: &str,
-    state: &str,
+    ids: &[String],
 ) -> Result<Vec<AsItStands>, Failure> {
     wait_until(
         || held(client, base),
-        |held| state_of(held, id) == Some(state),
+        |held| {
+            ids.iter()
+                .all(|id| find(held, id).is_some_and(|one| one.state != "posted"))
+        },
     )
     .await
 }
 
-/// **`LOOM-take`** / **`LOOM-exit`** / **`LOOM-http-held`.** Decision
-/// 0025, point 10. Under the example's threading, an issue posted is held;
-/// it is taken, and one the taker hands back is `done`, the record as the
-/// taker printed it, while one it fails is `failed`, as it was posted.
+/// Issues that each break the format, and the rule each breaks.
+fn broken() -> Vec<(&'static str, Value)> {
+    let long = "a".repeat(121);
+    vec![
+        ("title: missing", json!({ "body": "It is slow." })),
+        (
+            "title: not a string",
+            json!({ "title": 7, "body": "It is slow." }),
+        ),
+        (
+            "title: empty",
+            json!({ "title": "", "body": "It is slow." }),
+        ),
+        (
+            "title: longer than 120 characters",
+            json!({ "title": long, "body": "It is slow." }),
+        ),
+        ("body: missing", json!({ "title": "Slow login" })),
+        (
+            "body: not a string",
+            json!({ "title": "Slow login", "body": ["It is slow."] }),
+        ),
+        ("body: empty", json!({ "title": "Slow login", "body": "" })),
+        (
+            "labels: not an array",
+            json!({ "title": "Slow login", "body": "It is slow.", "labels": "bug" }),
+        ),
+        (
+            "labels: not all strings",
+            json!({ "title": "Slow login", "body": "It is slow.", "labels": ["bug", 2] }),
+        ),
+    ]
+}
+
+/// **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-http-held`.** Decision
+/// 0025, point 10. An issue that follows the format, labels and all, and
+/// one without labels with a title of exactly 120 characters, are held in
+/// `accepted`, each as it was posted: `validate` is a `run`, and a `run`
+/// leaves the record untouched.
 #[tokio::test]
-async fn looms_take_issues_an_issue_is_held_taken_and_ended_both_ways() -> TestResult {
-    let loom: RunningLoom = threading(example().join("issues.json"))?.start().await?;
+async fn looms_verb_issues_an_issue_that_follows_the_format_is_accepted_as_posted() -> TestResult {
+    if !jq_is_here("an issue that follows the format is accepted") {
+        return Ok(());
+    }
+    let loom: RunningLoom = threading()?.start().await?;
     let client = reqwest::Client::new();
     let base = loom.base_url().to_string();
 
-    let slow = post(
-        &client,
-        &base,
-        &issue("issue-1", json!({ "title": "The login page is slow" })),
-    )
-    .await?;
-    let purple = post(
-        &client,
-        &base,
-        &issue(
-            "issue-2",
-            json!({ "title": "Make it purple", "wontfix": true }),
-        ),
-    )
-    .await?;
-
-    let done = wait_for_state(&client, &base, &slow, "done").await?;
-    let failed = wait_for_state(&client, &base, &purple, "failed").await?;
+    let slow = json!({
+        "title": "The login page is slow",
+        "body": "It takes ten seconds to load.",
+        "labels": ["bug", "login"],
+    });
+    let longest = json!({ "title": "a".repeat(120), "body": "b" });
+    let ids = vec![
+        post(&client, &base, "issue-1", &slow).await?,
+        post(&client, &base, "issue-2", &longest).await?,
+    ];
+    let checked = wait_until_checked(&client, &base, &ids).await;
     loom.shutdown().await;
+    let checked = checked?;
 
-    let slow = done
-        .iter()
-        .find(|one| one.id == slow)
-        .ok_or("the slow issue is not held")?;
-    assert_eq!(slow.record["title"], "The login page is slow");
-    let purple = failed
-        .iter()
-        .find(|one| one.id == purple)
-        .ok_or("the purple issue is not held")?;
-    assert_eq!(purple.record["wontfix"], true);
+    for (id, posted) in ids.iter().zip([slow, longest]) {
+        let one = find(&checked, id).ok_or("an issue is not held")?;
+        assert_eq!(one.state, "accepted", "{posted}");
+        assert_eq!(one.record, posted);
+    }
     Ok(())
 }
 
-/// **`LOOM-timeout`.** Decision 0025, point 10. An issue not taken in time
-/// is `stale`: here the draft's `after` is shortened from seven days, and
-/// the taker never ends, so the issue waits in `open` until the `after`
-/// moves it.
+/// **`LOOM-exit`** / **`LOOM-http-held`.** Decision 0025, point 10. An
+/// issue that breaks any one rule of the format is held in `rejected`, as
+/// it was posted.
 #[tokio::test]
-async fn looms_timeout_issues_an_issue_not_taken_in_time_is_stale() -> TestResult {
-    let json = std::fs::read_to_string(example().join("issues.json"))?;
-    let mut draft: Value = serde_json::from_str(&json)?;
-    let after = &mut draft["state"]["open"]["move"][2]["after"];
-    assert_eq!(*after, json!("7d"), "an open issue goes stale after a week");
-    *after = json!("200ms");
-    let scratch = std::env::temp_dir().join(format!("loom-issues-{}.json", std::process::id()));
-    std::fs::write(&scratch, serde_json::to_string(&draft)?)?;
-
-    let mut settled = threading(scratch.clone())?;
-    settled.leaves = Leaves::none().with("work", "cat > /dev/null; sleep 30");
-    let loom = settled.start().await?;
+async fn looms_exit_issues_an_issue_that_breaks_a_rule_is_rejected() -> TestResult {
+    if !jq_is_here("an issue that breaks a rule is rejected") {
+        return Ok(());
+    }
+    let loom: RunningLoom = threading()?.start().await?;
     let client = reqwest::Client::new();
     let base = loom.base_url().to_string();
 
-    let id = post(&client, &base, &issue("issue-3", json!({ "title": "Old" }))).await?;
-    let open = held(&client, &base).await?;
-    assert_eq!(state_of(&open, &id), Some("open"));
-    let stale = wait_for_state(&client, &base, &id, "stale").await;
+    let issues = broken();
+    let mut ids = Vec::new();
+    for (n, (_, issue)) in issues.iter().enumerate() {
+        ids.push(post(&client, &base, &format!("broken-{n}"), issue).await?);
+    }
+    let checked = wait_until_checked(&client, &base, &ids).await;
     loom.shutdown().await;
-    let _ = std::fs::remove_file(&scratch);
-    stale?;
+    let checked = checked?;
+
+    for (id, (rule, posted)) in ids.iter().zip(issues) {
+        let one = find(&checked, id).ok_or("an issue is not held")?;
+        assert_eq!(one.state, "rejected", "an issue that breaks {rule}");
+        assert_eq!(one.record, posted);
+    }
+    Ok(())
+}
+
+/// What the example's `validate` prints when it is handed `stdin`: how it
+/// ended, its stdout, and its stderr.
+fn validate(stdin: &str) -> Result<(bool, String, String), Failure> {
+    let mut child = Command::new(example().join("leaves/validate"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .ok_or("no stdin")?
+        .write_all(stdin.as_bytes())?;
+    let out = child.wait_with_output()?;
+    Ok((
+        out.status.success(),
+        String::from_utf8(out.stdout)?,
+        String::from_utf8(out.stderr)?,
+    ))
+}
+
+/// **`LOOM-command`** / **`LOOM-stdin`.** Decision 0025, point 10. The
+/// command, handed an issue on its standard input, says on stderr every
+/// rule the issue breaks, one per line, and not only the first; it prints
+/// nothing on stdout, whether the issue passes or fails. Something that is
+/// not a JSON object fails, and says so.
+#[test]
+fn looms_command_issues_validate_says_every_rule_an_issue_breaks() -> TestResult {
+    if !jq_is_here("validate says every rule an issue breaks") {
+        return Ok(());
+    }
+    let (passed, stdout, stderr) =
+        validate(r#"{"title":"Slow login","body":"It is slow.","labels":[]}"#)?;
+    assert!(passed, "{stderr}");
+    assert_eq!((stdout.as_str(), stderr.as_str()), ("", ""));
+
+    for (rule, issue) in broken() {
+        let (passed, stdout, stderr) = validate(&issue.to_string())?;
+        assert!(!passed, "{rule}");
+        assert_eq!(stdout, "");
+        assert_eq!(stderr, format!("{rule}\n"));
+    }
+
+    let (passed, stdout, stderr) = validate(r#"{"title":"","labels":["bug",{"not":"a string"}]}"#)?;
+    assert!(!passed);
+    assert_eq!(stdout, "");
+    assert_eq!(
+        stderr,
+        "title: empty\nbody: missing\nlabels: not all strings\n"
+    );
+
+    for not_an_object in ["[]", "\"an issue\"", "not json", ""] {
+        let (passed, _, stderr) = validate(not_an_object)?;
+        assert!(!passed, "{not_an_object}");
+        assert_eq!(stderr, "issue: not a JSON object\n");
+    }
     Ok(())
 }

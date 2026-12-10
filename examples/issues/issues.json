@@ -1,16 +1,14 @@
 {
-  "start": "open",
+  "start": "posted",
   "state": {
-    "open": {
-      "take": "work",
+    "posted": {
+      "run": "validate",
       "move": [
-        { "passed": "done" },
-        { "failed": "failed" },
-        { "after": "7d", "go": "stale" }
+        { "passed": "accepted" },
+        { "failed": "rejected" }
       ]
     },
-    "done": {},
-    "failed": {},
-    "stale": {}
+    "accepted": {},
+    "rejected": {}
   }
 }
