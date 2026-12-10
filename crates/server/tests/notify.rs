@@ -1,7 +1,7 @@
 //! A notification: a host tells its downstreams it has something new, and
 //! a host that is told polls that upstream then.
 //!
-//! **`LOOM-host`.** A dev loom and a ci loom, started from the examples, on
+//! **`LOOM-host`.** A dev loom and a ci loom, started from the weave's files, on
 //! random localhost ports. The
 //! ci loom has the dev loom as its upstream; the tests say how it polls and
 //! who notifies whom, post work to the dev loom, and watch the ci loom.

@@ -21,7 +21,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// A document that says everything a document can.
 const WHOLE: &str = r#"{
-  "loom": "../../examples/definitions/runner.json",
+  "loom": "../../examples/definitions/dev.json",
   "port": 3002,
   "listen": "127.0.0.1",
   "posted": { "note": "queued" },
@@ -59,7 +59,7 @@ fn whole_bindings() -> [Binding; 2] {
 fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     let host = host::settle(HostDocument::from_json(WHOLE)?)?;
 
-    assert_eq!(host.loom, "../../examples/definitions/runner.json");
+    assert_eq!(host.loom, "../../examples/definitions/dev.json");
     assert_eq!(host.port, 3002);
     assert_eq!(host.listen, "127.0.0.1");
     assert_eq!(host.bindings, whole_bindings());
@@ -153,7 +153,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     assert_eq!(file.clone().over(HostDocument::default()), file);
 
     let flags = HostDocument {
-        loom: Some("../../examples/definitions/ci.json".to_string()),
+        loom: Some("../../examples/definitions/dev.json".to_string()),
         port: Some(0),
         listen: Some("0.0.0.0".to_string()),
         posted: Some(bound(&[("candidate", "queued")])),
@@ -175,7 +175,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
 
     assert_eq!(
         both.loom.as_deref(),
-        Some("../../examples/definitions/ci.json")
+        Some("../../examples/definitions/dev.json")
     );
     assert_eq!(both.port, Some(0));
     assert_eq!(both.listen.as_deref(), Some("0.0.0.0"));
@@ -210,7 +210,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     };
     let host = host::settle(port_only.over(file.clone()))?;
     assert_eq!(host.port, 4002);
-    assert_eq!(host.loom, "../../examples/definitions/runner.json");
+    assert_eq!(host.loom, "../../examples/definitions/dev.json");
     assert_eq!(host.bindings, whole_bindings());
     Ok(())
 }
@@ -220,7 +220,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
 #[test]
 fn looms_host_document_poll_may_be_off() -> TestResult {
     let host = host::settle(HostDocument::from_json(
-        r#"{ "loom": "../../examples/definitions/ci.json", "poll": "off", "notify": ["http://127.0.0.1:3000"] }"#,
+        r#"{ "loom": "../../examples/definitions/dev.json", "poll": "off", "notify": ["http://127.0.0.1:3000"] }"#,
     )?)?;
 
     assert_eq!(host.poll, Poll::Off);

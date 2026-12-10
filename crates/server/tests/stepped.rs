@@ -1,6 +1,7 @@
-//! **`LOOM-step`.** The dev, ci and runner examples, stepped by hand.
+//! **`LOOM-step`.** The dev, ci and runner looms of the weave, stepped by
+//! hand.
 //!
-//! Each test builds the loom from its file in `examples/definitions/`, keeps its records in a
+//! Each test builds the loom from its file in `tests/woven/`, keeps its records in a
 //! store in memory, and calls `Engine::step` at times the test chooses. No
 //! test here sleeps, sets a timer, speaks HTTP or has an upstream: what
 //! would be polled is handed in as an arrival, and the clock is a number.
@@ -29,10 +30,10 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 type Dev = Engine<Value, MemoryStore<Value>>;
 
-/// How long a lease lasts in the dev example.
+/// How long a lease lasts in the dev loom of the weave.
 const LEASE: Duration = woven::THIRTY_MINUTES;
 
-/// The effect the runner example runs.
+/// The effect the runner of the weave runs.
 const WORK: &str = "work";
 
 /// How long the dev loom's lease lasts, in milliseconds: a record held from

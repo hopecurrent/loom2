@@ -20,7 +20,7 @@ use loom_server::{
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
-/// The example loom called `name`, started from its file, on a random
+/// The loom of the weave called `name`, started from its file, on a random
 /// localhost port, with no upstream.
 async fn start(name: &str) -> Result<RunningLoom, std::io::Error> {
     host::start_at(
@@ -58,7 +58,7 @@ fn assert_manifest_is_true(manifest: &LoomManifest, name: &str) {
     assert_ne!(manifest.gate, "none wired", "{name} has no gate wired");
 }
 
-/// **`LOOM-http-manifest`.** The dev example's manifest names the dev loom and a
+/// **`LOOM-http-manifest`.** The manifest of the weave's dev loom names it and a
 /// real gate.
 #[tokio::test]
 async fn dev_manifest_names_loom_and_gate() -> TestResult {
@@ -71,7 +71,7 @@ async fn dev_manifest_names_loom_and_gate() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-http-manifest`.** The ci example's manifest names the CI loom and a
+/// **`LOOM-http-manifest`.** The manifest of the weave's ci loom names it and a
 /// real gate, with no upstream configured.
 #[tokio::test]
 async fn ci_manifest_names_loom_and_gate() -> TestResult {

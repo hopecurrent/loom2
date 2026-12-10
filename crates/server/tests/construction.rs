@@ -10,12 +10,11 @@ use loom_core::{Exited, LoomManifest, Transition};
 use loom_engine::Payloads;
 use loom_engine::{
     construct::{Binding, ConstructionError, Loom, LoomParts, Source, register_upstreams},
-    define::Definition,
     failure::FailureKind,
 };
 use serde_json::Value;
 
-mod woven;
+mod example;
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
@@ -71,16 +70,6 @@ fn parts<R>(table: Vec<Transition<R>>, effects: &[&str]) -> LoomParts<R> {
     }
 }
 
-/// The table a definition yields, or its faults as one message.
-fn table_of<R: serde::Serialize + 'static>(
-    definition: Definition,
-) -> Result<Vec<Transition<R>>, String> {
-    match definition.parts::<R, ()>("loom") {
-        Ok(parts) => Ok(parts.table),
-        Err(errors) => Err(format!("{errors:?}")),
-    }
-}
-
 /// The reasons `parts` cannot be built, or an error if they can.
 fn reasons<R>(parts: LoomParts<R>) -> Result<Vec<ConstructionError>, &'static str> {
     match Loom::new(parts) {
@@ -89,34 +78,29 @@ fn reasons<R>(parts: LoomParts<R>) -> Result<Vec<ConstructionError>, &'static st
     }
 }
 
-/// **`LOOM-construct`.** The dev example's table names no effect, and
-/// makes a loom with none declared; the loom hands back the parts it was
-/// built from.
+/// **`LOOM-construct`.** The dev example makes a loom: five ways out, one
+/// timeout, a command in each of its two states with one, and no effect and
+/// no upstream.
 #[test]
-fn looms_construct_dev_table_constructs() -> TestResult {
-    let table = table_of::<Value>(woven::definition("dev")?)?;
-    let rows = table.len();
-    let Ok(loom) = Loom::new(parts(table, &[])) else {
-        return Err("the dev table did not construct".into());
-    };
+fn looms_construct_dev_example_constructs() -> TestResult {
+    let mut parts = example::definition("dev")?
+        .parts::<Value, ()>("dev")
+        .map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
+    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
 
-    assert_eq!(loom.table().len(), rows);
-    assert_eq!(loom.manifest().name, "test-loom");
-    assert!(loom.timeouts().is_empty());
+    assert_eq!(loom.table().len(), 5);
+    assert_eq!(loom.manifest().name, "dev");
+    assert_eq!(loom.start(), "queued");
+    assert_eq!(loom.timeouts().len(), 1);
+    let commands: Vec<&str> = loom
+        .commands()
+        .iter()
+        .map(|command| command.state.as_str())
+        .collect();
+    assert_eq!(commands, ["queued", "checking"]);
     assert!(loom.upstreams().is_empty());
     assert!(loom.effects().is_empty());
-    Ok(())
-}
-
-/// **`LOOM-construct`.** The ci example's table names no effect, and makes
-/// a loom with none declared.
-#[test]
-fn looms_construct_ci_table_constructs() -> TestResult {
-    let table = table_of::<Value>(woven::definition("ci")?)?;
-
-    // Three ways out.
-    assert_eq!(table.len(), 3);
-    assert!(Loom::new(parts(table, &[])).is_ok());
     Ok(())
 }
 

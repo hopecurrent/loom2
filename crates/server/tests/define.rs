@@ -24,15 +24,15 @@ mod woven;
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
-/// How long a lease lasts in the dev example.
+/// How long a lease lasts in the dev loom of the weave.
 const LEASE: Duration = woven::THIRTY_MINUTES;
 
-/// The dev example, `examples/definitions/dev.json`.
+/// The dev loom of the weave, `tests/woven/dev.json`.
 fn dev() -> std::io::Result<Definition> {
     woven::definition("dev")
 }
 
-/// What replies to a work item in the dev example, written here by hand: a
+/// What replies to a work item in the weave's dev loom, written here by hand: a
 /// `work-result` arrived, whose `green_tests` hold the item's `red_tests`
 /// and whose `changed_files` lie under the item's `allowed_paths`.
 fn passing_result() -> Expr {
@@ -51,7 +51,7 @@ fn passing_result() -> Expr {
     ])
 }
 
-/// The finish gate of the dev example, written here by hand: a
+/// The finish gate of the weave's dev loom, written here by hand: a
 /// work-result's own `green_tests` hold its `red_tests`, and its
 /// `changed_files` lie under its `allowed_paths`.
 fn finish_expr() -> Expr {
@@ -236,7 +236,7 @@ fn names(row: &Transition<Value>) -> (&str, &str, &str, &[String]) {
     )
 }
 
-/// **`LOOM-construct`.** The dev example yields the table written out by
+/// **`LOOM-construct`.** The weave's dev loom yields the table written out by
 /// hand, row for row: the same states, each way out named `from->to`, the
 /// same effects, in the same order. A row has a
 /// guard exactly where the hand-written row has one.

@@ -47,7 +47,7 @@ const STILL: HostConfig = HostConfig {
     folder: None,
 };
 
-/// How long the dev loom's lease lasts, in milliseconds: the dev example's
+/// How long the dev loom's lease lasts, in milliseconds: the weave's
 /// thirty minutes.
 fn lease_ms() -> Result<u64, Failure> {
     Ok(u64::try_from(woven::THIRTY_MINUTES.as_millis())?)

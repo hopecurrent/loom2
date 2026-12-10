@@ -1,11 +1,13 @@
-//! The example definitions are data (decision 0003, plan item 14.7).
+//! Definitions are data (decision 0003, plan item 14.7).
 //!
-//! **`LOOM-construct`.** `dev`, `ci` and `runner` are each written whole as
-//! one JSON document: every guard is an expression, and what each produced
-//! record carries is said in the definition. The documents are checked in
-//! under `examples/definitions/`. They are examples: no host knows them by
+//! **`LOOM-construct`.** The dev example, `examples/definitions/dev.json`,
+//! is written whole as one JSON document. So are the three looms of the
+//! weave the examples were before decision 0019, `dev`, `ci` and `runner`
+//! (`tests/woven/`): every guard is an expression, and what each produced
+//! record carries is said in the definition. No host knows any of them by
 //! name, and nothing of them is written in Rust.
 
+mod example;
 mod woven;
 
 use std::error::Error;
@@ -22,28 +24,27 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// The address of a dev loom, an upstream.
 const DEV: &str = "http://dev.test";
 
-/// The examples, by name.
-const EXAMPLES: [&str; 3] = ["dev", "ci", "runner"];
+/// The looms of the weave, by name.
+const WOVEN: [&str; 3] = ["dev", "ci", "runner"];
 
-/// How long a lease lasts in the dev example.
+/// How long a lease lasts in the dev loom of the weave.
 const LEASE: Duration = woven::THIRTY_MINUTES;
 
-/// The effect the runner example runs.
+/// The effect the runner of the weave runs.
 const WORK: &str = "work";
 
-/// The checked-in document of the example called `name`.
-fn checked_in(name: &str) -> std::io::Result<String> {
-    woven::json(name)
-}
-
-/// **`LOOM-construct`.** Each example round-trips through JSON, and the
-/// document checked in for it is the one the definition it reads as writes:
-/// the files are written as the JSON form writes a definition, to the
-/// letter.
+/// **`LOOM-construct`.** The dev example round-trips through JSON: the
+/// document the definition it reads as writes reads as that definition.
+/// Each loom of the weave round-trips too, and its document is the one the
+/// definition it reads as writes: those files are written as the JSON form
+/// writes a definition, to the letter.
 #[test]
-fn looms_construct_examples_are_written_as_the_json_form_writes_them() -> TestResult {
-    for name in EXAMPLES {
-        let document = checked_in(name)?;
+fn looms_construct_definitions_are_written_as_the_json_form_writes_them() -> TestResult {
+    let dev = example::definition("dev")?;
+    assert_eq!(Definition::from_json(&dev.to_json())?, dev);
+
+    for name in WOVEN {
+        let document = woven::json(name)?;
         let read = Definition::from_json(&document)?;
 
         assert_eq!(Definition::from_json(&read.to_json())?, read, "{name}");
@@ -68,8 +69,8 @@ fn rows(parts: &LoomParts<Value>) -> Vec<(&str, &str, &str, &[String])> {
         .collect()
 }
 
-/// **`LOOM-construct`.** The dev example written to JSON and read back
-/// builds the table the example builds: the same rows, and the same way
+/// **`LOOM-construct`.** The weave's dev loom written to JSON and read
+/// back builds the table it builds: the same rows, and the same way
 /// out for a record in each state, with its gate passed or not, before and
 /// after its lease, with no input and with each record that may arrive as
 /// one.
@@ -156,7 +157,7 @@ fn located<R>(mut parts: LoomParts<R>) -> Result<Loom<R>, String> {
 /// candidate, made of its own fields, with its three checks set.
 #[test]
 fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> TestResult {
-    let read = Definition::from_json(&checked_in("dev")?)?;
+    let read = Definition::from_json(&woven::json("dev")?)?;
     let parts: LoomParts<Value> = read.parts("dev").map_err(|errors| format!("{errors:?}"))?;
     let mut store = MemoryStore::new();
     store.insert(
@@ -233,7 +234,7 @@ fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> 
 /// is as it was.
 #[test]
 fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() -> TestResult {
-    let read = Definition::from_json(&checked_in("runner")?)?;
+    let read = Definition::from_json(&woven::json("runner")?)?;
     let mut parts: LoomParts<Value> = read
         .parts("runner")
         .map_err(|errors| format!("{errors:?}"))?;
@@ -326,7 +327,7 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
 /// gets: here a way out written after the unconditioned one.
 #[test]
 fn looms_construct_dev_document_with_a_dead_way_out_is_refused() -> TestResult {
-    let document = checked_in("dev")?.replace(
+    let document = woven::json("dev")?.replace(
         r#"{ "otherwise": "leased" }"#,
         r#"{ "otherwise": "leased" }, { "after": "1m", "go": "lost" }"#,
     );

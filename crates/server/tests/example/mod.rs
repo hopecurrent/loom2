@@ -1,6 +1,6 @@
-//! The example definitions in `examples/definitions/`, read as a test reads
-//! them. No host knows them by name: a test that wants the dev, ci or runner
-//! loom loads its file, as anyone would.
+//! The example definition in `examples/definitions/`, `dev`, read as a test
+//! reads it. No host knows it by name: a test that wants the dev loom loads
+//! its file, as anyone would.
 //!
 //! Every error is an [`io::Error`], so that a test's `?` takes it whatever
 //! box the test's own errors are in.
@@ -12,16 +12,10 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use loom_core::Expr;
 use loom_engine::define::{Definition, write_duration};
 use serde_json::{Value, json};
 
-/// How long a lease lasts in the dev example, and how long the runner
-/// example waits for its work: thirty minutes, as their files write it.
-pub const THIRTY_MINUTES: Duration = Duration::from_secs(30 * 60);
-
-/// The path of the example definition called `name`: `dev`, `ci` or
-/// `runner`.
+/// The path of the example definition called `name`: `dev`.
 #[must_use]
 pub fn path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -48,20 +42,6 @@ pub fn definition(name: &str) -> io::Result<Definition> {
     Definition::from_json(&json(name)?).map_err(io::Error::other)
 }
 
-/// The condition of the `way`th way out of `state` in the example called
-/// `name`, as its file writes it under `when`.
-///
-/// # Errors
-///
-/// When the file cannot be read, or that way out has no condition that is
-/// an expression.
-pub fn condition(name: &str, state: &str, way: usize) -> io::Result<Expr> {
-    let document: serde_json::Value = serde_json::from_str(&json(name)?)?;
-    Ok(serde_json::from_value(
-        document["state"][state]["move"][way]["when"].clone(),
-    )?)
-}
-
 /// A queued work item, as a sender hands one to the dev example: a task
 /// with red tests, and the paths its work may change. The repository, base
 /// commit and brief path are written, and say nothing.
@@ -80,8 +60,8 @@ pub fn work_item(id: &str, kind: &str, red_tests: &[&str], allowed_paths: &[&str
 }
 
 /// The example definition called `name`, with each of its thirty-minute
-/// times written as `time` instead: the dev loom's lease, or the runner's
-/// patience.
+/// times written as `time` instead: how long the dev loom waits for its
+/// work.
 ///
 /// # Errors
 ///

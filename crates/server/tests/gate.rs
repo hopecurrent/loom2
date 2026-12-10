@@ -1,4 +1,4 @@
-//! A work item posted to the dev example is replied 201 and is then held.
+//! A work item posted to the dev loom of the weave is replied 201 and is then held.
 //!
 //! **`LOOM-http-submit`** / **`LOOM-http-poll`.** A well-formed work item the
 //! dev loom admits is replied 201 over a real HTTP surface on port 0, and the

@@ -1,7 +1,7 @@
 //! `Journal`: what a loom held before a restart, it holds after it.
 //!
-//! **`LOOM-host`** / **`LOOM-step`.** The first tests step the dev example by
-//! hand over a journal, drop it, which is all a restart is to a store with
+//! **`LOOM-host`** / **`LOOM-step`.** The first tests step the dev loom of the
+//! weave by hand over a journal, drop it, which is all a restart is to a store with
 //! no shutdown step, and open the same file again. The file is written to
 //! directly where a test needs the state a killed process leaves behind.
 //! The last test is a whole loom over real HTTP, stopped and started again.

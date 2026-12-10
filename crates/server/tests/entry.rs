@@ -7,7 +7,7 @@
 //! a held one is shown to it as an input (`LOOM-input`), and nothing is
 //! copied from one to the other.
 //!
-//! These tests place envelopes on the dev example's definition, directly with
+//! These tests place envelopes on the definition of the weave's dev loom, directly with
 //! `loom_engine::place` where the state a record is placed in has to be
 //! seen, and through `Engine::step` where what the step then does with it is
 //! the point: a step places what arrived and tries it in the same step.
