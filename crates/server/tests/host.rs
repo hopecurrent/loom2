@@ -1,7 +1,7 @@
 //! Running looms step their records, over real HTTP.
 //!
 //! **`LOOM-host`** / **`LOOM-http-submit`** / **`LOOM-entry`.** `POST
-//! /records` calls `step` with the envelope and replies with the step's
+//! /records` calls `step` with the record and replies with the step's
 //! result: the record is placed in its entry state and takes its first open
 //! way out in that same step. Later steps move it on. A loom serves each
 //! record it holds under the record's type as it stands now, so a test
@@ -14,7 +14,6 @@ mod support;
 use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use loom_core::Envelope;
 use loom_engine::AsItStands;
 use loom_engine::MemoryStore;
 use loom_engine::construct::LoomParts;
@@ -65,34 +64,22 @@ async fn dev(config: HostConfig) -> Result<RunningLoom, Failure> {
     Ok(weave::start_at(("127.0.0.1", 0), parts, store, config).await?)
 }
 
-fn envelope(id: &str, record_type: &str, record: Value) -> Envelope {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: record_type.to_string(),
-        schema_version: 1,
-        produced_by: "inbox".to_string(),
-        produced_at: 1_000,
-        depends_on: Vec::new(),
-        record,
-    }
+/// A work item whose record is in `state`, with nothing red.
+fn work_item(id: &str, state: &str) -> Result<Value, serde_json::Error> {
+    Ok(json!({ "id": id, "state": state, "kind": "fix", "allowed_paths": ["src/"] }))
 }
 
-/// A work-item envelope whose record is in `state`, with nothing red.
-fn work_item(id: &str, state: &str) -> Result<Envelope, serde_json::Error> {
-    let item = json!({ "id": id, "state": state, "kind": "fix", "allowed_paths": ["src/"] });
-    Ok(envelope(id, "work-item", item))
-}
-
+/// Post `record`, its `Idempotency-Key` its `id` when it has one.
 async fn post(
     client: &reqwest::Client,
     base: &str,
-    envelope: &Envelope,
+    record: &Value,
 ) -> Result<reqwest::Response, reqwest::Error> {
-    client
-        .post(format!("{base}{RECORDS_PATH}"))
-        .json(envelope)
-        .send()
-        .await
+    let mut request = client.post(format!("{base}{RECORDS_PATH}"));
+    if let Some(id) = record.get("id").and_then(Value::as_str) {
+        request = request.header("Idempotency-Key", format!("\"{id}\""));
+    }
+    request.json(record).send().await
 }
 
 /// The records the loom at the address holds, as they stand: what
@@ -189,12 +176,12 @@ async fn looms_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further
     Ok(())
 }
 
-/// **`LOOM-arrival`** / **`LOOM-http-submit`.** The same envelope posted
-/// twice is held once: the host hands it to `step` once, and replies to
-/// both with the ID the store handed out (R16). Two envelopes with no
-/// shared ID are two records, under two IDs.
+/// **`LOOM-arrival`** / **`LOOM-http-submit`.** The same `Idempotency-Key`
+/// posted twice is held once: the host hands it to `step` once, and
+/// replies to both with the ID the store handed out (R16). Two keys are two
+/// records, under two IDs, and a post with no key is always new.
 #[tokio::test]
-async fn looms_arrival_same_envelope_twice_is_held_once_and_two_are_two() -> TestResult {
+async fn looms_arrival_same_key_twice_is_held_once_and_no_key_is_new() -> TestResult {
     let loom = dev(CONFIG).await?;
     let client = reqwest::Client::new();
 
@@ -212,9 +199,14 @@ async fn looms_arrival_same_envelope_twice_is_held_once_and_two_are_two() -> Tes
 
     let other = post(&client, loom.base_url(), &work_item("wi-other", "queued")?).await?;
     assert_eq!(other.json::<Value>().await?, json!({ "id": "2" }));
+    let keyless = json!({ "kind": "fix", "allowed_paths": ["src/"] });
+    for id in ["3", "4"] {
+        let result = post(&client, loom.base_url(), &keyless).await?;
+        assert_eq!(result.json::<Value>().await?, json!({ "id": id }));
+    }
     let held = holds(&client, loom.base_url()).await?;
     let ids: Vec<&str> = held.iter().map(|held| held.id.as_str()).collect();
-    assert_eq!(ids, ["1", "2"]);
+    assert_eq!(ids, ["1", "2", "3", "4"]);
     Ok(())
 }
 
@@ -226,26 +218,19 @@ async fn looms_arrival_same_envelope_twice_is_held_once_and_two_are_two() -> Tes
 async fn looms_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestResult {
     let loom = dev(CONFIG).await?;
     let client = reqwest::Client::new();
-    let says_done = envelope(
-        "wi-says-done",
-        "work-item",
-        json!({
-            "id": "wi-says-done",
-            "kind": "fix",
-            "state": "done",
-            "red_tests": [],
-            "allowed_paths": [],
-        }),
-    );
-    let says_nothing = envelope(
-        "wi-says-nothing",
-        "work-item",
-        json!({ "id": "wi-says-nothing", "kind": "fix", "red_tests": [], "allowed_paths": [] }),
-    );
+    let says_done = json!({
+        "id": "wi-says-done",
+        "kind": "fix",
+        "state": "done",
+        "red_tests": [],
+        "allowed_paths": [],
+    });
+    let says_nothing =
+        json!({ "id": "wi-says-nothing", "kind": "fix", "red_tests": [], "allowed_paths": [] });
 
     for posted in [&says_done, &says_nothing] {
         let result = post(&client, loom.base_url(), posted).await?;
-        assert_eq!(result.status().as_u16(), 201, "{}", posted.id);
+        assert_eq!(result.status().as_u16(), 201, "{}", posted["id"]);
     }
 
     let held = holds(&client, loom.base_url()).await?;
@@ -262,22 +247,21 @@ async fn looms_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestR
     Ok(())
 }
 
-/// **`LOOM-http-submit`.** A work-item envelope whose record the dev loom
-/// cannot read, because it is not a JSON object, is a shape error: 400,
-/// naming `record`, and nothing is held for it.
+/// **`LOOM-http-submit`.** A body that is not a JSON object is not a
+/// record: a shape error, 400, said in words, and nothing is held for it
+/// (decision 0025, the standing rule).
 #[tokio::test]
-async fn looms_http_submit_unreadable_record_replies_400_and_names_record() -> TestResult {
+async fn looms_http_submit_a_body_not_an_object_replies_400_in_words() -> TestResult {
     let loom = dev(CONFIG).await?;
     let client = reqwest::Client::new();
-    let unreadable = envelope("wi-odd", "work-item", json!(7));
 
-    let result = post(&client, loom.base_url(), &unreadable).await?;
+    let result = post(&client, loom.base_url(), &json!(7)).await?;
 
     assert_eq!(result.status().as_u16(), 400);
     let body: Value = result.json().await?;
     assert_eq!(
         body.get("error").and_then(Value::as_str),
-        Some("invalid record")
+        Some("the body is the record, and a record is a JSON object, not a number")
     );
     assert!(holds(&client, loom.base_url()).await?.is_empty());
 

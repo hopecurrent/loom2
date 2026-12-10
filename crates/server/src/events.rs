@@ -186,7 +186,8 @@ impl Events {
     /// `arrivals`, by its outcome, then each move, then each record gone.
     ///
     /// An arrival placed with no state named was placed in `start`; one
-    /// refused is called by `envelope`, the ID its sender gave it. A move
+    /// refused is called by `key`, the post's `Idempotency-Key`, or by
+    /// nothing when it had none. A move
     /// of the record `timed_out`, whose command the host killed at its time
     /// limit, says `TimedOut` where the step says `Failed`.
     pub fn stepped(
@@ -194,10 +195,10 @@ impl Events {
         arrivals: &[Arrival],
         stepped: &Stepped,
         start: &str,
-        envelope: Option<&str>,
+        key: Option<&str>,
         timed_out: Option<&str>,
     ) {
-        let sender = envelope.unwrap_or_default();
+        let sender = key.unwrap_or_default();
         for (arrival, outcome) in arrivals.iter().zip(&stepped.outcomes) {
             let event = match outcome {
                 Outcome::Accepted(id) => {

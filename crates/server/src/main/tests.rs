@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use loom_core::Envelope;
 use loom_engine::AsItStands;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 
@@ -45,25 +44,6 @@ fn cli(loom: Option<&str>) -> Cli {
         data: None,
         run: leaves(),
         definition: None,
-    }
-}
-
-/// An envelope from `produced_by`, about the envelopes in `depends_on`.
-fn envelope(
-    id: &str,
-    record_type: &str,
-    produced_by: &str,
-    depends_on: &[&str],
-    record: serde_json::Value,
-) -> Envelope {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: record_type.to_string(),
-        schema_version: 1,
-        produced_by: produced_by.to_string(),
-        produced_at: 1_000,
-        depends_on: depends_on.iter().map(|id| (*id).to_string()).collect(),
-        record,
     }
 }
 
@@ -346,7 +326,7 @@ async fn post_work_items(url: String, ids: [&str; 3]) -> Result<(), Failure> {
     for id in ids {
         let posted = client
             .post(format!("{url}{RECORDS_PATH}"))
-            .json(&envelope(id, "work-item", "inbox", &[], work_item(id)))
+            .json(&work_item(id))
             .send()
             .await?;
         assert_eq!(posted.status().as_u16(), 201);
@@ -362,7 +342,7 @@ async fn work_items(url: String) -> Result<Vec<String>, Failure> {
         .await?
         .json()
         .await?;
-    Ok(held.into_iter().map(|envelope| envelope.id).collect())
+    Ok(held.into_iter().map(|held| held.id).collect())
 }
 
 /// **`LOOM-host`.** `--data` names the file the loom keeps its records
@@ -406,13 +386,7 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
 #[test]
 fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(), Failure> {
     let replied = run(cli(Some(DEV)), |url| async move {
-        let sent = envelope(
-            "wi-unbound",
-            "work-item",
-            "inbox",
-            &[],
-            work_item("wi-unbound"),
-        );
+        let sent = work_item("wi-unbound");
         let posted = reqwest::Client::new()
             .post(format!("{url}{RECORDS_PATH}"))
             .json(&sent)
