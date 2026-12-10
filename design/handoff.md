@@ -4,7 +4,7 @@ For the session that picks this up. Read `AGENTS.md` first, then this.
 
 ## Where loom stands
 
-Two decisions were made today and are not yet built:
+Three decisions were made today and are not yet built:
 
 - **0018, one start, three verbs.** A state has at most one command, run
   with `run`, `take` or `query`. The ways out after it are `passed` and
@@ -14,6 +14,13 @@ Two decisions were made today and are not yet built:
   fields. A record stands alone: none names another or is its input. The
   engine assumes only a record's `state`. No record types, no `consumes`,
   no `gate`, no `produces`. Side channels are declared from outside.
+
+- **0020, how loomcode is written.** `start` at the top names the state.
+  States are under `state`, each one object: its command a key, its ways
+  out one list under `move`, `passed` and `failed` among them. A
+  comparison takes a field's name, then a value. `{ "query": … }` reads
+  what `query` brought back. A command is a string or a list. No side
+  channel is declared: a sender names any state. `define` is dropped.
 
 The code is still as decisions 0014 and 0016 made it, apart from what is
 listed under "Built today".
@@ -26,11 +33,14 @@ Every item that is not done has a draft brief in `design/work/22.*`.
 - **Done:** 22.2 to 22.6 (the new model beside the old, used by nothing
   yet), 22.27 (`dev`, `ci`, `runner` are examples), 22.28 (the spec says
   what 0019 settles).
-- **Next, waiting on nothing:** 22.7 (a command is known by a number), then
-  22.10, 22.8, 22.11, 22.15, 22.16.
-- **Waiting on the owner:** 22.9, 22.13, 22.14, 22.17 (the syntax), 22.18
-  (side channels), 22.35 (how the engine is split), 22.39 (which of the
-  repository's own rules relax now the Rust is internal: a proposal).
+- **Built, not merged:** 22.7 (a command is known by a number), pull
+  request 116, its check green. The owner has not said to merge it.
+- **Next, waiting on nothing:** 22.40 (the JSON form's shape) and 22.10,
+  then 22.8, 22.11, 22.15, 22.9, 22.14, 22.17, 22.13, 22.18, 22.16. None
+  waits on the owner now.
+- **Waiting on the owner:** 22.35 (how the engine is split), 22.39 (which
+  of the repository's own rules relax now the Rust is internal: a
+  proposal).
 - **From 22.21 on** each item only removes.
 
 Held until after section 22: 20.8, 20.9, 20.10. The plan says which of their
@@ -38,13 +48,20 @@ tasks still apply. Section 21 and section 18 have one line each there too.
 
 ## What the owner still has to decide
 
-Three things, all in plan item 22.1:
+One thing is left in plan item 22.1: how the engine is split from the
+parts around it, as internal modules. The owner's aim: the engine near 500
+lines of code. It was about 950 on 2026-12-09.
 
-1. The syntax. See `design/syntax-todo.md`. Start there.
-2. How a side channel is declared and named. In the same file.
-3. How the engine is split from the parts around it, as internal modules.
-   The owner's aim: the engine near 500 lines of code. It was about 950 on
-   2026-12-09.
+The syntax and the side channels are decided: decision 0020. The chat is
+recorded in `design/syntax-todo.md`.
+
+Two things the owner raised and did not decide, both in decision 0020
+under "Not decided here": where a command comes from (the owner is
+"seriously questioning" decision 0017's order), and how a condition reads
+a field that holds true or false by itself.
+
+Decision 0020 has its own "Read without asking" list. The owner has not
+seen it line by line.
 
 The plan also has a "Read as" list: what it decided without asking. The
 owner has seen a summary and has not objected or agreed. The ones that are
@@ -61,13 +78,16 @@ the host, not the engine, drops a record sent twice.
   loopback unless told; tests out of source files; the documents agree with
   the tree.
 - 22.2 to 22.6, 22.27 and 22.28.
-- Decisions 0018 and 0019.
+- Decisions 0018, 0019 and 0020.
+- Finding 46, from 22.7: nothing changes a store's table that already
+  exists, so a Worker's store made before 22.7 has no `command` column.
 - `./check` passed on main after 22.27, at 98.29% of lines.
 
 ## In flight when this was written
 
-Nothing. No pull request is open and no lane is running. 22.7 was not
-started.
+Pull request 116 (22.7) is open with its check green, and waits on the
+owner's word to merge. After it merges, the plan's box for 22.7 is ticked
+and the brief's "As built" is filled in. No lane is running.
 
 ## Things that will bite
 
@@ -86,10 +106,8 @@ started.
   `quality/findings.md`.
 - **20.3 changed an order inside `step`:** an arriving record is stepped
   before it is saved.
-- **An old working copy has unsaved changes:**
-  `.claude/worktrees/agent-aae3c6d76d70b1a5b`, branch
-  `work/14.4-loop-reads-triggers`, five files. Nobody has claimed it. There
-  are also seventeen old local branches with no pull request.
+- **Old local branches:** about seventeen, with no pull request. The old
+  working copy `agent-aae3c6d76d70b1a5b` was removed on the owner's word.
 
 ## Outside this repository
 

@@ -385,7 +385,7 @@ the two differ this one stands.
 - **20.9.** The rule stands, and it runs after 22.35, which moves the files
   it edits; its table loses `LOOM-failed`, `LOOM-result-input`,
   `LOOM-input` and the loom-to-loom ids (22.25), and 20.9.f still waits on
-  the owner and now on Q1 (the syntax).
+  the owner. The syntax, Q1, is decided (decision 0020).
 - **20.10.** 20.10.a still applies and waits on the owner; 20.10.b is
   overtaken by 22.30 and 22.34, which rewrite those lines; 20.10.c goes
   with 22.38 (nothing produced is kept); 20.10.d goes with 22.32
@@ -510,6 +510,10 @@ rewritten, dropped or new:
   has them), 22.17, 22.18, 22.19, 22.20, 22.22, 22.24.
 - **Brought up to date:** 22.8 to 22.11, 22.14 to 22.16, 22.21, 22.23,
   22.25, 22.26.
+- **Redone against decision 0020** (the syntax, 2026-12-09): 22.9, 22.13,
+  22.14, 22.17 and 22.18 no longer wait on the owner. 22.18 is "a sender
+  names a state": nothing is declared. New: 22.40, the JSON form's shape,
+  built before 22.14.
 - **New:** 22.39 (what "internal" means for the repository's own rules,
   a proposal for the owner); 22.28 (the spec says what 0019 settles); 22.29 to 22.34 (what
   0019 removes); 22.35 (the engine is measured, and the parts around it are
@@ -523,9 +527,9 @@ order they are built.
    which in `waits on`, and is not built before the owner decides it.
 2. **The new model beside the old** (22.28, then 22.7 to 22.18). The engine
    grows here, once: a command's number, `take`, `query`, a record that is
-   gone. Then the JSON form of the verbs and of `start`, the Rust calls for
-   tests mirroring it, side channels, and both hosts running a state's
-   command. The old way out's `run` keeps
+   gone. Then the JSON form's shape (22.40), its verbs and its `start`, the
+   Rust calls for tests mirroring it, a sender naming a state, and both
+   hosts running a state's command. The old way out's `run` keeps
    working beside it.
 3. **The examples** (22.19, 22.20) are written in loomcode, or go, so
    nothing in the tree uses a word or a part that is about to be removed.
@@ -550,7 +554,7 @@ removes; 22.21 deletes it.
 
 | # | item | size | state | blocks | waits on |
 |---|---|---|---|---|---|
-| [22.1](../design/work/22.1-the-owner-decides.md) | **the owner decides** the three questions below; the decisions are written as a decision, and each brief that waits on one is brought up to date | L | — | — | — |
+| [22.1](../design/work/22.1-the-owner-decides.md) | **the owner decides** the three questions below; the decisions are written as a decision, and each brief that waits on one is brought up to date. Q1 and Q2 are decided (decision 0020); Q3 is open | L | in part | — | — |
 | [22.2](../design/work/22.2-the-spec-says-what-0018-settles.md) | `specs/loom.md` says what decision 0018 settles in no one's spelling | XS | done | — | — |
 | [22.3](../design/work/22.3-a-way-out-after-a-command.md) | core: a way out may open only when a command passed, or only when it failed; `way_out_after` is handed how a command ended | S | done | — | — |
 | [22.4](../design/work/22.4-a-state-carries-one-command.md) | engine: a state has at most one command, with its verb and its line; building refuses a second, and a passed or failed way out in a state with none | S | done | 22.3 | — |
@@ -561,14 +565,15 @@ removes; 22.21 deletes it.
 | [22.7](../design/work/22.7-a-command-is-known-by-a-number.md) | engine: a command is known by a number the loom hands out. `Started` and `Ended` carry the number and no record ID; the stay named by a record's ID and entry time goes; the store finds a record by its command's number | S | — | 22.6 | — |
 | [22.10](../design/work/22.10-what-stands-beside-a-command.md) | engine: a condition may follow `passed` or `failed`, and the passed ways out are a ladder, as are the failed ones; only `after` stands beside them; building refuses the rest | S | — | 22.4 | — |
 | [22.8](../design/work/22.8-take-replaces-on-exit-zero.md) | engine: `take` replaces the record with what its command printed, on exit 0 only | S | — | 22.7 | — |
-| [22.9](../design/work/22.9-what-query-brings-back.md) | core and engine: what `query` brings back lasts for one decision: the ways out after it may read it, then it is gone | S | — | 22.7, 22.10 | Q1 |
+| [22.9](../design/work/22.9-what-query-brings-back.md) | core and engine: what `query` brings back lasts for one decision: the ways out after it may read it, written `{ "query": … }`, then it is gone | S | — | 22.7, 22.10 | — |
 | [22.11](../design/work/22.11-a-record-with-nowhere-to-go-is-gone.md) | engine and stores: when a command ends a way with no way out written, or none open, the record is gone; nothing of it is kept, and the host writes one line | S | — | 22.7, 22.10 | — |
-| [22.14](../design/work/22.14-the-json-form-writes-the-verbs.md) | the JSON form writes `run`, `take`, `query`, `passed` and `failed` | S | — | 22.10 | Q1 |
-| [22.17](../design/work/22.17-the-start.md) | `start` marks the start, in the JSON form; `"entries"` goes; the engine is handed the side channels from outside, and places a record at the start or at the side channel it is sent to | M | — | 22.14 | Q1 |
-| [22.13](../design/work/22.13-the-rust-calls-mirror-the-json-form.md) | the Rust calls tests use get `start`, `run`, `take`, `query`, `passed` and `failed`, written to mirror the JSON form exactly; `.entry` goes | S | — | 22.14, 22.17 | Q1 |
+| [22.40](../design/work/22.40-the-json-form-has-its-shape.md) | the JSON form has the shape decision 0020 gives it: states under `state`, each one object with its ways out under `move`; a comparison takes a field's name, then a value; the definition has no name, and the host names the loom | M | — | — | — |
+| [22.14](../design/work/22.14-the-json-form-writes-the-verbs.md) | the JSON form writes `run`, `take` and `query` as a key of the state, a string or a list, and `passed` and `failed` as entries in `move` | S | — | 22.10, 22.40 | — |
+| [22.17](../design/work/22.17-the-start.md) | `start`, at the top of the JSON form, names the start; `"entries"` goes; a record bound to no state is placed at the start | M | — | 22.14 | — |
+| [22.13](../design/work/22.13-the-rust-calls-mirror-the-json-form.md) | the Rust calls tests use get `start`, `run`, `take`, `query`, `passed` and `failed`, written to mirror the JSON form exactly; `.entry` goes | S | — | 22.14, 22.17 | — |
 | [22.15](../design/work/22.15-the-native-host-runs-a-states-command.md) | the native host runs a state's command, hands it the record on standard input, and tells `step` how command N ended | S | — | 22.7 | — |
 | [22.16](../design/work/22.16-the-worker-runs-a-states-command.md) | the Worker does the same in a container | S | — | 22.14, 22.15 | — |
-| [22.18](../design/work/22.18-side-channels-are-declared-outside.md) | both hosts: side channels are declared where the loom is started, and a sender names one when it sends a record | S | — | 22.17 | Q2 |
+| [22.18](../design/work/22.18-a-sender-names-a-state.md) | engine and both hosts: a sender names the state a record is placed in, `POST /records?state=<state>`; nothing is declared, and a state the loom does not have is refused | S | — | 22.17 | — |
 | [22.19](../design/work/22.19-the-examples.md) | `dev` is written as one loom with a `take` and a `run`; `runner` and `ci` go, with the tests that stood up three looms (R14) | S | — | 22.8, 22.11, 22.14, 22.16, 22.17 | — |
 | [22.20](../design/work/22.20-the-intake-example.md) | `examples/intake` is written with `query`, `take` and a side channel | S | — | 22.9, 22.11, 22.14, 22.15, 22.18 | — |
 | [22.21](../design/work/22.21-the-hosts-read-no-result.md) | both hosts: the path that carries a command's result into a loom goes, and the host makes no `<effect>-failed` | S | — | 22.19, 22.20 | — |
@@ -642,7 +647,10 @@ inside that line.
 Each has numbered choices. The first is the plan's recommendation, not the
 owner's: no item builds it until the owner says.
 
-**Q1. What is the syntax?** Loomcode is written as JSON. The question is
+**Q1. What is the syntax?** Decided in decision 0020, points 1 to 7, 9
+and 10. The owner took none of the choices below as written: a state is
+one object, its ways out are under `move`, and `define` is dropped. What
+follows is the question as it was asked. Loomcode is written as JSON. The question is
 how each word is spelled in JSON, and how a condition reads what `query`
 brought back. The Rust calls for tests mirror whatever it is. The owner
 settles it in conversation. 22.9, 22.13, 22.14 and 22.17 wait on it.
@@ -670,7 +678,10 @@ settles it in conversation. 22.9, 22.13, 22.14 and 22.17 wait on it.
    written.
 
 **Q2. How is a side channel declared from outside, and how does a sender
-name it?** 22.18 waits on it; until then 22.17 reads as R17 says.
+name it?** Decided in decision 0020, point 8: nothing is declared, and a
+sender names any state with `POST /records?state=<state>`. None of the
+choices below was taken. What follows is the question as it was asked.
+22.18 waited on it.
 
 1. The host document lists the states that take records from outside,
    `"channels": ["ruling"]`, and the binary takes `--channel <state>` for
@@ -716,7 +727,8 @@ it.
   before `go`. The passed ways out are tried in the order written and the
   first open one is taken (decision 0008), and so are the failed ones.
   Without it, the ways out after `take` and `query` could test nothing
-  (decision 0018 point 4). How it is spelled is Q1. 22.10, 22.13, 22.14.
+  (decision 0018 point 4). It is written as decision 0020 says, point 4:
+  `when` beside `passed` or `failed`. 22.10, 22.13, 22.14.
 - **R2.** When a command ended and none of the ways out written for that
   ending is open, the record is gone, as when none is written (decision
   0018 point 10). 22.11.
@@ -761,7 +773,8 @@ it.
   the engine the envelope's `record` and nothing else. A post no longer
   needs a `type`. `GET /held` serves every record the loom holds, each as
   it stands, with its ID; `GET /held/{type}` goes with record types. The
-  manifest keeps `name`, `id` and `endpoint`; `consumes` goes in 22.31,
+  manifest keeps `name`, `id` and `endpoint`, the name from where the loom
+  is started (decision 0020, point 9; 22.40); `consumes` goes in 22.31,
   `produces` in 22.32, `gate` in 22.33. 22.31, 22.34.
 - **R14.** Of the examples, `dev` is rewritten as one loom that takes a
   piece of work through two states with commands: a `take` that does the
@@ -779,8 +792,9 @@ it.
   second one before `step`. The store hands out the ID the record is held
   under. A sender that tries again, as any sender over HTTP may, does not
   make two records. 22.34.
-- **R17.** Until 22.18, a state other than the start that a host document
-  binds a record type to is read as a side channel. 22.17.
+- **R17.** Gone: decision 0020, point 8. No side channel is declared, so
+  nothing is read as one. A state a host document binds a record type to
+  stays bound until 22.31.
 
 ### What lands where
 
@@ -790,14 +804,15 @@ item.
 
 | from the decisions | item |
 |---|---|
-| 0019 contact: `define` | 22.33, kept; the test of the language's words names it |
+| 0019 contact: `define` | gone: decision 0020, point 9. 22.40 takes the name out of the definition |
 | 0019 contact: `start` | 22.17 |
-| 0019 movement: `state`, `go`, `when`, `otherwise`, `after` | 22.33, kept; the test names each. `when` and `otherwise` after `passed` or `failed` are built in 22.10 |
+| 0019 movement: `state`, `go`, `when`, `otherwise`, `after`; 0020: `move` | 22.40 writes `state` and `move`; 22.33 keeps each, and the test names each. `when` after `passed` or `failed` is built in 22.10 |
 | 0019 commands: `run`, `take`, `query`, `passed`, `failed` | 22.14, in the JSON form; 22.13 mirrors them in the Rust calls |
-| 0019 fields: a field, a value, a comparison, `all`, `any`, `not` | 22.33, kept; the test names each |
+| 0019 fields, as 0020 writes them: `field`, the six comparisons, `all`, `any`, `not` | 22.40 writes a comparison name then value; 22.9 adds `{ "query": … }`; 22.33 keeps each, and the test names each |
 | 0019 point 3: the engine assumes `state` only, reads no envelope, and the ID is the store's; a record sent twice | 22.34 |
 | 0019 point 4: a command is known by a number, in place of the stay | 22.7 |
-| 0019 point 5: side channels declared from outside | 22.17 (the engine is handed them), 22.18 (the hosts declare them, and a sender names one) |
+| 0020 point 8, in place of 0019 point 5: a sender may name any state | 22.18 |
+| 0020 points 1 to 7: how each word is written | 22.40 (the shape), 22.14 (the commands), 22.17 (`start`), 22.9 (`query` read), 22.13 (the Rust calls) |
 | 0019 point 5: `produces` gone, with `carrying`, `set`, `entered_at_plus` | 22.32 |
 | removes: serving produced records, polling an upstream, notifying a downstream | 22.38, 22.37, 22.36 |
 | 0019 point 8: a condition may read what `query` brought back | 22.9 |
@@ -897,10 +912,11 @@ up `dev`, `ci` and `runner` as three looms (`weave-e2e.rs`, `ci-e2e.rs`,
 
 20.1 → 20.2, 20.6, 20.9, 20.10      20.3, 20.4, 20.5, 20.7, 20.8 (anytime)
 
-22.1 (the owner) ─ decides ─→ Q1: 22.9, 22.13, 22.14, 22.17   Q2: 22.18   Q3: 22.35
+22.1 (the owner) ─ decides ─→ Q1, Q2: decided, 0020   Q3: 22.35
 22.2 to 22.6, 22.27 done        22.28 (anytime)
 22.6 → 22.7 → 22.8, 22.9, 22.11, 22.15 → 22.16
 22.4 → 22.10 → 22.9, 22.11, 22.14 → 22.17 → 22.13, 22.18
+22.40 (anytime) → 22.14
 22.14 → 22.16
 22.8, 22.11, 22.14, 22.16, 22.17 → 22.19
 22.9, 22.11, 22.14, 22.15, 22.18 → 22.20
