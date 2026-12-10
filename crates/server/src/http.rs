@@ -105,13 +105,13 @@ async fn poll(
     Path(record_type): Path<String>,
     Query(query): Query<PollQuery>,
 ) -> Response {
-    to_response(Reply::polled(state.records.poll(&record_type, query.since)))
+    to_response(Reply::held(state.records.poll(&record_type, query.since)))
 }
 
 /// **`LOOM-http-held`.** `GET /held` — return every record this loom
 /// holds, each with its ID, its state and the time it entered that state.
 async fn held(State(state): State<AppState>) -> Response {
-    to_response(Reply::polled(state.records.held()))
+    to_response(Reply::held(state.records.held()))
 }
 
 /// The reply as axum sends it: its status, and its body as JSON.

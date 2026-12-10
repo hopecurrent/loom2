@@ -10,7 +10,7 @@
 //! - [`submit`]: one posted envelope, checked for shape, handed to `step`,
 //!   and replied to. A host that calls `step` somewhere else uses the parts:
 //!   [`shape`], [`verdict`] and [`Reply::submitted`].
-//! - [`polled`] and [`Reply::polled`]: the records of one type the loom
+//! - [`polled`] and [`Reply::held`]: the records of one type the loom
 //!   produced after a time. It reads the store through [`Served`], which
 //!   asks for those records and no others.
 //! - [`held`]: every record the loom holds, each as it stands now, at
@@ -227,7 +227,7 @@ impl Reply {
     /// store that could not be read is a 500 with the same JSON error body a
     /// refused submit gets: the failure is this loom's, not the caller's.
     #[must_use]
-    pub fn polled<E: Display>(result: Result<Vec<Envelope>, E>) -> Self {
+    pub fn held<E: Display>(result: Result<Vec<Envelope>, E>) -> Self {
         match result {
             Ok(envelopes) => Self {
                 status: 200,
