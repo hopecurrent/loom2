@@ -38,12 +38,12 @@ impl Stateful for Ticket {
 fn code() -> Definition {
     Definition::new()
         .gate("tests green")
-        .entry("queued")
+        .start("queued")
         .state("queued")
             .go("leased")
         .state("leased")
             .after(minutes(1)).go("lost")
-            .otherwise().go("running")
+            .otherwise("running")
         .state("running")
             .after(Duration::from_millis(1_500)).go("lost").named("timeout")
         .state("returned")
@@ -229,7 +229,7 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
         .state("queued")
             .go("leased")
             .when(Expr::field("green")).go("lost")
-        .entry("nowhere")
+        .start("nowhere")
         .consumes("work-item");
     let read = Definition::from_json(
         r#"{
@@ -320,7 +320,7 @@ fn looms_start_a_definition_with_a_start_and_no_side_channel_builds() -> TestRes
     assert_eq!(
         read,
         Definition::new()
-            .entry("received")
+            .start("received")
             .state("received")
             .when(Expr::field("green"))
             .go("ruled")
@@ -881,4 +881,169 @@ fn looms_verb_command_that_is_not_one_is_a_read_error() {
             .unwrap_or_default();
         assert!(error.contains(says), "{document}: {error:?}");
     }
+}
+
+/// `built`, read back from `json`, is the same definition, and `built`
+/// writes `json`, laid out as it is.
+fn mirrors(built: &Definition, json: &str) -> TestResult {
+    assert_eq!(&Definition::from_json(json)?, built, "{json}");
+    assert_eq!(built.to_json(), json);
+    Ok(())
+}
+
+/// **`LOOM-verb`.** `.run(line)`, `.take(line)` and `.query(line)` on an
+/// open state are the keys `run`, `take` and `query` of the state: the
+/// definition the calls write is the one its JSON reads as, and writes
+/// that JSON. A line is a string or a list, as in the document.
+#[test]
+fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
+    let document = |command: &str| {
+        format!(
+            "{{\n  \"start\": \"checking\",\n  \"state\": {{ \"checking\": {{ {command} }} }},\n  \"consumes\": [],\n  \"produces\": []\n}}"
+        )
+    };
+    for word in ["run", "take", "query"] {
+        let state = Definition::new().start("checking").state("checking");
+        let built = match word {
+            "run" => state.run("./check"),
+            "take" => state.take("./check"),
+            _ => state.query("./check"),
+        };
+        mirrors(
+            &built.into(),
+            &document(&format!("\"{word}\": \"./check\"")),
+        )?;
+    }
+
+    let built = Definition::new()
+        .start("checking")
+        .state("checking")
+        .run(["./check", "--strict"]);
+    let json = document(r#""run": ["./check", "--strict"]"#);
+    mirrors(&built.into(), &json)
+}
+
+/// **`LOOM-exit`.** `.passed(state)` and `.failed(state)` are the ways out
+/// after the command, each holding its state, and `.when(…)` after one is
+/// the `when` beside it (R1): the definition the calls write is the one
+/// its JSON reads as, and writes that JSON.
+#[test]
+#[rustfmt::skip]
+fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResult {
+    let built = Definition::new()
+        .start("checking")
+        .state("checking")
+            .run("./check")
+            .passed("landing").when(Expr::compare(Op::Eq, Expr::field("green"), Expr::literal(true)))
+            .passed("landing")
+            .failed("queued")
+            .after(minutes(30)).go("queued")
+        .state("landing")
+        .state("queued");
+    let json = r#"{
+  "start": "checking",
+  "state": {
+    "checking": {
+      "run": "./check",
+      "move": [
+        { "passed": "landing", "when": { "eq": ["green", true] } },
+        { "passed": "landing" },
+        { "failed": "queued" },
+        { "after": "30m", "go": "queued" }
+      ]
+    },
+    "landing": {},
+    "queued": {}
+  },
+  "consumes": [],
+  "produces": []
+}"#;
+    mirrors(&built.into(), json)?;
+
+    let built = Definition::new()
+        .start("checking")
+        .state("checking")
+            .take("./check")
+            .failed("queued").when(Expr::field("green"))
+            .failed("parked")
+            .passed("landing");
+    let json = r#"{
+  "start": "checking",
+  "state": {
+    "checking": {
+      "take": "./check",
+      "move": [
+        { "failed": "queued", "when": { "field": "green" } },
+        { "failed": "parked" },
+        { "passed": "landing" }
+      ]
+    }
+  },
+  "consumes": [],
+  "produces": []
+}"#;
+    mirrors(&built.into(), json)?;
+
+    let built = Definition::new()
+        .start("a")
+        .state("a")
+            .run("./a")
+            .passed("b")
+        .state("b");
+    let json = r#"{
+  "start": "a",
+  "state": { "a": { "run": "./a", "move": [{ "passed": "b" }] }, "b": {} },
+  "consumes": [],
+  "produces": []
+}"#;
+    mirrors(&built.into(), json)
+}
+
+/// **`LOOM-start`** / **`LOOM-construct`.** `.start(state)` is `start` at
+/// the top of the document, on the definition or after a state; said
+/// twice, the last one stands, as a definition has one start: the
+/// definition the calls write is the one its JSON reads as, and writes
+/// that JSON.
+#[test]
+fn looms_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
+    let json = "{\n  \"start\": \"checking\",\n  \"state\": { \"checking\": { \"move\": [{ \"go\": \"done\" }] } },\n  \"consumes\": [],\n  \"produces\": []\n}";
+    let built = Definition::new()
+        .start("checking")
+        .state("checking")
+        .go("done");
+    mirrors(&built.into(), json)?;
+
+    let built = Definition::new()
+        .start("done")
+        .state("checking")
+        .go("done")
+        .start("checking");
+    mirrors(&built, json)
+}
+
+/// **`LOOM-construct`.** `.otherwise(state)` holds the state, as
+/// `otherwise` does in the document (decision 0021): the definition the
+/// calls write is the one its JSON reads as, and writes that JSON.
+#[test]
+#[rustfmt::skip]
+fn looms_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult {
+    let built = Definition::new()
+        .start("ruling")
+        .state("ruling")
+            .when(Expr::field("green")).go("building")
+            .otherwise("parked");
+    let json = r#"{
+  "start": "ruling",
+  "state": {
+    "ruling": {
+      "move": [
+        { "when": { "field": "green" }, "go": "building" },
+        { "otherwise": "parked" }
+      ]
+    }
+  },
+  "consumes": [],
+  "produces": []
+}"#;
+    mirrors(&built.into(), json)
 }

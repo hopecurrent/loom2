@@ -39,7 +39,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// `queued` when it failed.
 fn parts(line: Line) -> Result<LoomParts<Value>, Failure> {
     let mut parts: LoomParts<Value> = Definition::new()
-        .entry("checking")
+        .start("checking")
         .state("checking")
         .state("landing")
         .state("queued")

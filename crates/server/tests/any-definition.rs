@@ -53,7 +53,7 @@ impl Stateful for Parcel {
 #[rustfmt::skip]
 fn post() -> Definition {
     Definition::new()
-        .entry("sorting")
+        .start("sorting")
         .state("sorting")
             .go("shelved")
         .state("shelved")

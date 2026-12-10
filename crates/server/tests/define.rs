@@ -297,8 +297,7 @@ fn dev_states() -> Vec<WrittenState> {
             d.state("queued")
                 .when(passing_result())
                 .go("checking")
-                .otherwise()
-                .go("leased")
+                .otherwise("leased")
                 .into()
         },
         |d| {
@@ -321,8 +320,7 @@ fn dev_states() -> Vec<WrittenState> {
             d.state("returned")
                 .when(finish_expr())
                 .go("candidate")
-                .otherwise()
-                .go("refused")
+                .otherwise("refused")
                 .into()
         },
     ]
@@ -361,7 +359,7 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
 
         // What the dev loom consumes, so what its states wait for can arrive.
         let consuming = Definition::new()
-            .entry("queued")
+            .start("queued")
             .consumes("work-result")
             .consumes("admission")
             .consumes("rejection");
@@ -405,7 +403,7 @@ fn moved(event: &str, new_state: &str) -> WayOut {
 #[test]
 fn looms_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
     let overlapping = Definition::new()
-        .entry("s")
+        .start("s")
         .state("s")
         .when(Expr::field("a"))
         .go("x")
@@ -421,7 +419,7 @@ fn looms_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
 #[test]
 fn looms_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResult {
     let swapped = Definition::new()
-        .entry("s")
+        .start("s")
         .state("s")
         .when(Expr::field("b"))
         .go("y")
@@ -439,7 +437,7 @@ fn looms_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResul
 fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
     let table = parts::<Ticket>(
         Definition::new()
-            .entry("s")
+            .start("s")
             .state("s")
             .when(Expr::field("a"))
             .go("x")
@@ -447,8 +445,7 @@ fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
             .unless(Expr::field("b"))
             .go("y")
             .named("unless")
-            .otherwise()
-            .go("z")
+            .otherwise("z")
             .named("otherwise"),
     )?
     .table;
@@ -486,17 +483,15 @@ fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
 fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult {
     let table = parts::<Ticket>(
         Definition::new()
-            .entry("alone")
+            .start("alone")
             .state("alone")
-            .otherwise()
-            .go("x")
+            .otherwise("x")
             .named("alone")
             .state("unreadable")
             .when(Expr::field("missing"))
             .go("x")
             .named("unsure")
-            .otherwise()
-            .go("y")
+            .otherwise("y")
             .named("else"),
     )?
     .table;
@@ -523,7 +518,7 @@ fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult
 fn looms_construct_definition_rows_are_named() -> TestResult {
     let table = parts::<Ticket>(
         Definition::new()
-            .entry("queued")
+            .start("queued")
             .state("queued")
             .go("leased")
             .run("stamp", [])
@@ -590,18 +585,18 @@ fn dead(state: &str, to: &str) -> ConstructionError {
 #[test]
 fn looms_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResult {
     let together = Definition::new()
-        .entry("queued")
+        .start("queued")
         .state("queued")
         .go("leased")
         .go("lost");
     let conditioned = Definition::new()
-        .entry("queued")
+        .start("queued")
         .state("queued")
         .go("leased")
         .when(Expr::field("a"))
         .go("lost");
     let apart = Definition::new()
-        .entry("queued")
+        .start("queued")
         .state("queued")
         .go("leased")
         .state("leased")
@@ -624,21 +619,18 @@ fn looms_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResu
 #[test]
 fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
     let first = Definition::new()
-        .entry("leased")
+        .start("leased")
         .state("leased")
-        .otherwise()
-        .go("running")
+        .otherwise("running")
         .when(Expr::field("a"))
         .go("lost");
     let twice = Definition::new()
-        .entry("leased")
+        .start("leased")
         .state("leased")
         .when(Expr::field("a"))
         .go("lost")
-        .otherwise()
-        .go("running")
-        .otherwise()
-        .go("queued");
+        .otherwise("running")
+        .otherwise("queued");
 
     assert_eq!(faults(first)?, vec![dead("leased", "lost")]);
     assert_eq!(faults(twice)?, vec![dead("leased", "queued")]);
@@ -651,7 +643,7 @@ fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
 #[test]
 fn looms_construct_unknown_start_is_refused() -> TestResult {
     let unknown = Definition::new()
-        .entry("inbox")
+        .start("inbox")
         .state("queued")
         .go("leased");
 
@@ -665,7 +657,7 @@ fn looms_construct_unknown_start_is_refused() -> TestResult {
     // `leased` is only gone to and `waiting` is only opened: both terminal,
     // both mentioned.
     let gone_to = Definition::new()
-        .entry("leased")
+        .start("leased")
         .state("queued")
         .go("leased");
     assert!(parts::<Ticket>(gone_to).is_ok());
@@ -673,7 +665,7 @@ fn looms_construct_unknown_start_is_refused() -> TestResult {
         .state("queued")
         .go("leased")
         .state("waiting")
-        .entry("waiting");
+        .start("waiting");
     assert!(parts::<Ticket>(opened).is_ok());
     Ok(())
 }
@@ -685,10 +677,8 @@ fn looms_construct_unknown_start_is_refused() -> TestResult {
 fn looms_construct_definition_faults_are_all_reported() -> TestResult {
     let definition = Definition::new()
         .state("b")
-        .otherwise()
-        .go("x")
-        .otherwise()
-        .go("y")
+        .otherwise("x")
+        .otherwise("y")
         .state("a")
         .go("x")
         .go("y")
@@ -710,7 +700,7 @@ fn looms_construct_definition_faults_are_all_reported() -> TestResult {
     expected.push(ConstructionError::UnknownStart {
         state: "nowhere".to_string(),
     });
-    assert_eq!(faults(definition.entry("nowhere"))?, expected);
+    assert_eq!(faults(definition.start("nowhere"))?, expected);
     Ok(())
 }
 
@@ -782,7 +772,7 @@ fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
     assert_eq!(manifest.produces, ["lease", "candidate"]);
 
     let twice = Definition::new()
-        .entry("queued")
+        .start("queued")
         .state("queued")
         .go("done")
         .consumes("work-item")
@@ -876,7 +866,7 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
 fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
     let parts = Definition::new()
         .state("queued")
-        .entry("queued")
+        .start("queued")
         .state("queued")
         .consumes("work-item")
         .state("queued")
@@ -925,7 +915,7 @@ fn after_waiting(table: &[Transition<Ticket>], a: bool, waited: u64) -> WayOut {
 fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> TestResult {
     let table = parts::<Ticket>(
         Definition::new()
-            .entry("waiting")
+            .start("waiting")
             .state("waiting")
             .after(Duration::from_secs(60))
             .go("lost"),
@@ -971,15 +961,14 @@ fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Tes
 fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
     let table = parts::<Ticket>(
         Definition::new()
-            .entry("waiting")
+            .start("waiting")
             .state("waiting")
             .when(Expr::field("a"))
             .go("checking")
             .after(minutes(1))
             .go("lost")
             .named("timeout")
-            .otherwise()
-            .go("asked"),
+            .otherwise("asked"),
     )?
     .table;
 
@@ -1007,7 +996,7 @@ fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
 #[test]
 fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
     let two_timeouts = Definition::new()
-        .entry("waiting")
+        .start("waiting")
         .state("waiting")
         .after(minutes(1))
         .go("nudged")
@@ -1016,7 +1005,7 @@ fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
     assert_eq!(parts::<Ticket>(two_timeouts)?.table.len(), 2);
 
     let unreachable = Definition::new()
-        .entry("waiting")
+        .start("waiting")
         .state("waiting")
         .go("checking")
         .after(minutes(1))
@@ -1036,7 +1025,7 @@ fn looms_construct_durations_read_as_they_are_written() -> TestResult {
 
     let table = parts::<Ticket>(
         Definition::new()
-            .entry("waiting")
+            .start("waiting")
             .state("waiting")
             .after(Duration::MAX)
             .go("lost"),

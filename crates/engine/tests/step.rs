@@ -51,7 +51,7 @@ fn parcel(state: &str) -> Parcel {
 #[rustfmt::skip]
 fn post() -> Definition {
     Definition::new()
-        .entry("sorting")
+        .start("sorting")
         .state("sorting")
             .go("shelved").run("weigh", []).run("label", [])
         .state("shelved")
@@ -962,7 +962,7 @@ fn looms_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> Te
 #[rustfmt::skip]
 fn desk() -> Definition {
     Definition::new()
-        .entry("new")
+        .start("new")
         .state("new")
             .go("asked").run("ask", ["ask-done"])
         .state("asked")
@@ -1122,7 +1122,7 @@ fn looms_entry_bound_result_is_held_and_is_the_input_in_its_own_stay() -> TestRe
 #[rustfmt::skip]
 fn nudged_desk() -> Definition {
     Definition::new()
-        .entry("new")
+        .start("new")
         .state("new")
             .after(Duration::from_millis(10)).go("asked").run("ask", ["ask-done"])
         .state("asked")
@@ -1300,7 +1300,7 @@ fn looms_failed_is_made_only_by_the_host() -> TestResult {
 #[rustfmt::skip]
 fn telling_desk() -> Definition {
     Definition::new()
-        .entry("new")
+        .start("new")
         .state("new")
             .go("asked").run("ask", ["ask-done"])
         .state("asked")
