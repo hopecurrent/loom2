@@ -563,13 +563,13 @@ fn looms_construct_definition_rows_are_named() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`** / **`LOOM-entry`.** A definition that names no entry
-/// state is refused.
+/// **`LOOM-construct`** / **`LOOM-start`.** A definition that names no
+/// start is refused.
 #[test]
-fn looms_construct_no_entry_state_is_refused() -> TestResult {
+fn looms_construct_no_start_is_refused() -> TestResult {
     let definition = Definition::new().state("queued").go("leased");
 
-    assert_eq!(faults(definition)?, vec![ConstructionError::NoEntryState]);
+    assert_eq!(faults(definition)?, vec![ConstructionError::NoStart]);
     Ok(())
 }
 
@@ -645,49 +645,42 @@ fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** An entry state the definition never mentions is
-/// refused, each one named. A state with no way out is
-/// mentioned by a way out going to it, or by being opened, and that is
-/// enough.
+/// **`LOOM-construct`** / **`LOOM-start`.** A start the definition never
+/// mentions is refused, named. A state with no way out is mentioned by a
+/// way out going to it, or by being opened, and that is enough.
 #[test]
-fn looms_construct_unknown_entry_state_is_refused() -> TestResult {
+fn looms_construct_unknown_start_is_refused() -> TestResult {
     let unknown = Definition::new()
         .entry("inbox")
         .state("queued")
-        .go("leased")
-        .entry("returned")
-        .entry("admitted");
+        .go("leased");
 
     assert_eq!(
         faults(unknown)?,
-        vec![
-            ConstructionError::UnknownEntryState {
-                state: "inbox".to_string(),
-            },
-            ConstructionError::UnknownEntryState {
-                state: "returned".to_string(),
-            },
-            ConstructionError::UnknownEntryState {
-                state: "admitted".to_string(),
-            },
-        ]
+        vec![ConstructionError::UnknownStart {
+            state: "inbox".to_string(),
+        }]
     );
 
     // `leased` is only gone to and `waiting` is only opened: both terminal,
     // both mentioned.
-    let terminal = Definition::new()
+    let gone_to = Definition::new()
         .entry("leased")
+        .state("queued")
+        .go("leased");
+    assert!(parts::<Ticket>(gone_to).is_ok());
+    let opened = Definition::new()
         .state("queued")
         .go("leased")
         .state("waiting")
         .entry("waiting");
-    assert!(parts::<Ticket>(terminal).is_ok());
+    assert!(parts::<Ticket>(opened).is_ok());
     Ok(())
 }
 
 /// **`LOOM-construct`.** Every fault is reported, not only the first: each
-/// dead way out in the order written, then the entry states. A definition
-/// with the same dead ways out and no entry state says that first.
+/// dead way out in the order written, then the start. A definition with
+/// the same dead ways out and no start says that first.
 #[test]
 fn looms_construct_definition_faults_are_all_reported() -> TestResult {
     let definition = Definition::new()
@@ -709,12 +702,12 @@ fn looms_construct_definition_faults_are_all_reported() -> TestResult {
         dead("b", "y"),
     ];
 
-    let mut expected = vec![ConstructionError::NoEntryState];
+    let mut expected = vec![ConstructionError::NoStart];
     expected.extend(dead_ways.clone());
     assert_eq!(faults(definition.clone())?, expected);
 
     let mut expected = dead_ways.to_vec();
-    expected.push(ConstructionError::UnknownEntryState {
+    expected.push(ConstructionError::UnknownStart {
         state: "nowhere".to_string(),
     });
     assert_eq!(faults(definition.entry("nowhere"))?, expected);
@@ -727,17 +720,14 @@ fn looms_construct_definition_faults_are_all_reported() -> TestResult {
 fn looms_construct_definition_faults_are_construction_failures() {
     let state = || "leased".to_string();
     let cases = [
-        (
-            ConstructionError::NoEntryState,
-            "the definition names no entry state",
-        ),
+        (ConstructionError::NoStart, "the definition names no start"),
         (
             dead("leased", "lost"),
             "state \"leased\": the way out to \"lost\" can never be taken, it is written after a way out with no condition",
         ),
         (
-            ConstructionError::UnknownEntryState { state: state() },
-            "entry state \"leased\" is not a state the loom has",
+            ConstructionError::UnknownStart { state: state() },
+            "the start \"leased\" is not a state the loom has",
         ),
         (
             ConstructionError::NotAnEntryState {
@@ -745,7 +735,7 @@ fn looms_construct_definition_faults_are_construction_failures() {
                 record_type: "work-result".to_string(),
                 state: state(),
             },
-            "upstream \"http://runner.test\": \"work-result\" records are bound to \"leased\", which the definition does not name as an entry state",
+            "upstream \"http://runner.test\": \"work-result\" records are bound to \"leased\", which is not a state the loom has",
         ),
         (
             ConstructionError::NotAnEntryState {
@@ -753,7 +743,7 @@ fn looms_construct_definition_faults_are_construction_failures() {
                 record_type: "work-item".to_string(),
                 state: state(),
             },
-            "posted: \"work-item\" records are bound to \"leased\", which the definition does not name as an entry state",
+            "posted: \"work-item\" records are bound to \"leased\", which is not a state the loom has",
         ),
         (
             ConstructionError::NotAnEntryState {
@@ -761,7 +751,7 @@ fn looms_construct_definition_faults_are_construction_failures() {
                 record_type: "worked".to_string(),
                 state: state(),
             },
-            "leaf \"work\": \"worked\" records are bound to \"leased\", which the definition does not name as an entry state",
+            "leaf \"work\": \"worked\" records are bound to \"leased\", which is not a state the loom has",
         ),
     ];
 
@@ -807,17 +797,18 @@ fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`** / **`LOOM-entry`.** The parts carry the entry states
-/// the definition names and what is produced on entering a state, as plain
-/// data. They carry no binding: a definition names no source.
+/// **`LOOM-construct`** / **`LOOM-start`.** The parts carry the start the
+/// definition names, every state it has, and what is produced on entering
+/// a state, as plain data. They carry no binding: a definition names no
+/// source.
 #[test]
-fn looms_construct_parts_carry_entry_states_and_what_is_produced() -> TestResult {
+fn looms_construct_parts_carry_the_start_and_what_is_produced() -> TestResult {
     let parts = parts::<Value>(dev()?)?;
 
-    assert_eq!(
-        parts.entries,
-        ["queued", "returned", "admitted", "rejected"]
-    );
+    assert_eq!(parts.start, "queued");
+    for state in ["queued", "returned", "admitted", "rejected", "done"] {
+        assert!(parts.states.iter().any(|named| named == state), "{state}");
+    }
     assert!(parts.bindings.is_empty());
     assert_eq!(
         parts.produces_on_entering,
@@ -857,7 +848,7 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     let Ok(dev_loom) = Loom::new(dev_parts) else {
         return Err("the dev definition did not construct".into());
     };
-    assert_eq!(dev_loom.entries().len(), 4);
+    assert_eq!(dev_loom.start(), "queued");
     assert!(dev_loom.bindings().is_empty());
     assert_eq!(dev_loom.produces_on_entering().len(), 2);
 
@@ -890,10 +881,8 @@ fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
         .consumes("work-item")
         .state("queued")
         .go("leased")
-        .entry("returned")
         .state("returned")
         .go("done")
-        .entry("leased")
         .state("leased")
         .produces("candidate")
         .on_entering("done")
@@ -903,7 +892,11 @@ fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
         .parts::<Ticket, ()>("loom")
         .map_err(|errors| format!("{errors:?}"))?;
 
-    assert_eq!(parts.entries, ["queued", "returned", "leased"]);
+    assert_eq!(parts.start, "queued");
+    assert_eq!(
+        parts.states,
+        ["queued", "returned", "leased", "done", "lost"]
+    );
     assert_eq!(parts.manifest.consumes, ["work-item"]);
     assert_eq!(parts.manifest.produces, ["candidate"]);
     assert_eq!(parts.table.len(), 3);
