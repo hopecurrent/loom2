@@ -1,7 +1,7 @@
 # 0003 — A loom is its definition
 
-Date: 2026-12-08. Decided by the owner. Superseded in part by decisions 0006
-and 0014.
+Date: 2026-12-08. Decided by the owner. Superseded in part by decisions 0006,
+0014 and 0019 (what a definition declares).
 
 ## Decision
 
