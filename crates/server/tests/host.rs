@@ -33,7 +33,6 @@ type TestResult = Result<(), Failure>;
 /// loom's lease.
 const FAST: HostConfig = HostConfig {
     poll: Poll::Every(Duration::from_millis(5)),
-    notify: Vec::new(),
     leaves: Leaves::none(),
     folder: None,
 };
@@ -42,7 +41,6 @@ const FAST: HostConfig = HostConfig {
 /// Nothing else waits for it.
 const STILL: HostConfig = HostConfig {
     poll: Poll::Every(Duration::from_secs(3_600)),
-    notify: Vec::new(),
     leaves: Leaves::none(),
     folder: None,
 };

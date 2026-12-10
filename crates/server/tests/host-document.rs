@@ -60,7 +60,6 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     assert_eq!(host.bindings, whole_bindings());
     assert_eq!(host.data, Some(PathBuf::from("runner.journal")));
     assert_eq!(host.poll, Poll::Every(Duration::from_millis(250)));
-    assert_eq!(host.notify, ["http://127.0.0.1:3000/"]);
     let work = Leaf::command("scripts/work").limited(Duration::from_secs(600));
     assert_eq!(host.leaves.of("work"), Some(&work));
     assert_eq!(host.leaves.of("tell"), Some(&Leaf::command("mail -s done")));
@@ -91,7 +90,6 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
             port: DEFAULT_PORT,
             listen: DEFAULT_LISTEN.to_string(),
             bindings: Vec::new(),
-            notify: Vec::new(),
             data: None,
             poll: Poll::Every(DEFAULT_POLL),
             leaves: std::iter::empty().collect(),
@@ -205,7 +203,6 @@ fn looms_host_document_poll_may_be_off() -> TestResult {
     )?)?;
 
     assert_eq!(host.poll, Poll::Off);
-    assert_eq!(host.notify, ["http://127.0.0.1:3000"]);
     assert_eq!(Poll::read("90s"), Ok(Poll::Every(Duration::from_secs(90))));
     assert!(Poll::read("Off").is_err());
     Ok(())
@@ -276,7 +273,6 @@ async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
     assert_eq!(host.port, 3000);
     assert_eq!(host.bindings, [Binding::posted("work-item", "queued")]);
     assert_eq!(host.data, Some(PathBuf::from("dev.journal")));
-    assert!(host.notify.is_empty());
     assert_eq!(
         host.leaves.of("work"),
         Some(&Leaf::command("scripts/work").limited(ten_minutes))
