@@ -500,6 +500,15 @@ impl Definition {
             .flat_map(|way| way.runs.iter().cloned())
             .collect();
 
+        let start = self.entries.first().cloned().unwrap_or_default();
+        let mut states: Vec<String> = Vec::new();
+        let named = self.entries.iter().chain(&self.states);
+        for state in named.chain(self.ways.iter().map(|way| &way.to)) {
+            if !states.contains(state) {
+                states.push(state.clone());
+            }
+        }
+
         let mut payloads = Payloads::new();
         for (record_type, carries) in self.carries {
             payloads = payloads.with(record_type, move |record: &R, entered_at| {
@@ -521,7 +530,8 @@ impl Definition {
             table,
             upstreams: Vec::new(),
             effects: Vec::new(),
-            entries: self.entries,
+            start,
+            states,
             bindings: Vec::new(),
             produces_on_entering: self.produces,
             timeouts,

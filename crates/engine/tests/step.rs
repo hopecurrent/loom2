@@ -7,7 +7,7 @@ use std::fmt;
 use std::time::Duration;
 
 use loom_core::{Envelope, Exited, Stateful, Transition};
-use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts, Source};
 use loom_engine::define::{Definition, arrived as a, failed, input};
 use loom_engine::{
     Arrival, Command, Ended, Engine, Held, MemoryStore, Outcome, StepError, Store, Verb,
@@ -419,10 +419,9 @@ fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -
 
 /// **`LOOM-step`** / **`LOOM-weave-reverify`** / **`LOOM-entry`.** Every
 /// arrival gets an outcome, in order. One of a type the loom does not consume is
-/// refused with a reason that says so and lists what it consumes; one whose source and type are bound to no entry state
-/// is refused with a reason that names both; one whose record cannot be read
-/// is unreadable. None is held, and none costs the step the arrival beside
-/// it.
+/// refused with a reason that says so and lists what it consumes; one whose
+/// record cannot be read is unreadable. Neither is held, and neither costs
+/// the step the arrival beside it.
 #[test]
 fn looms_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> TestResult {
     let mut engine = engine()?;
@@ -432,21 +431,11 @@ fn looms_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> 
         Arrival::handed(envelope("letter-1", "letter", 10, &[])),
         Arrival::handed(unreadable),
         arrived("p1"),
-        Arrival::polled(envelope("s9", "signature", 10, &["p1"]), DEPOT),
     ];
 
     let stepped = engine.step(&arrivals, &[], 1_000)?;
 
-    assert_eq!(stepped.outcomes.len(), 4);
-    assert_eq!(
-        stepped.outcomes[3],
-        Outcome::Refused {
-            reason:
-                "no entry state is bound for \"signature\" records from upstream \"http://depot.test\""
-                    .to_string()
-        }
-    );
-    assert!(engine.store().get("s9").is_none());
+    assert_eq!(stepped.outcomes.len(), 3);
     assert_eq!(
         stepped.outcomes[0],
         Outcome::Refused {
@@ -462,6 +451,88 @@ fn looms_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> 
     assert_eq!(stepped.outcomes[2], Outcome::Accepted);
     assert_eq!(engine.store().len(), 1);
     assert!(engine.store().get("p1").is_some());
+    Ok(())
+}
+
+/// **`LOOM-start`** / **`LOOM-entry`.** A posted record no binding names
+/// is placed at the start, with no host to say so; one bound to another
+/// state is placed there, and a record polled from an upstream no binding
+/// names is placed at the start too. Nothing is refused for being bound to
+/// no state.
+#[test]
+fn looms_start_a_record_bound_to_no_state_is_placed_at_the_start() -> TestResult {
+    let mut parts = post_parts()?;
+    parts.bindings = vec![
+        Binding::posted("signature", "noted"),
+        Binding::upstream(DEPOT, "parcel", "returned"),
+    ];
+    assert_eq!(parts.start, "sorting");
+    let mut engine = Engine::new(
+        Loom::new(parts).map_err(|errors| format!("{errors:?}"))?,
+        MemoryStore::new(),
+    );
+
+    let stepped = engine.step(
+        &[
+            arrived("p1"),
+            Arrival::handed(envelope("s1", "signature", 10, &[])),
+            Arrival::polled(envelope("p2", "parcel", 10, &[]), DEPOT),
+            Arrival::polled(envelope("r1", "recall", 10, &[]), DEPOT),
+        ],
+        &[],
+        1_000,
+    )?;
+
+    assert_eq!(stepped.outcomes, [const { Outcome::Accepted }; 4]);
+    // Placed at the start, `sorting`, and on to `shelved` at once.
+    assert_eq!(
+        stands(engine.store(), "p1").map(|(state, _)| state),
+        Some("shelved".to_string())
+    );
+    assert_eq!(
+        stands(engine.store(), "s1").map(|(state, _)| state),
+        Some("noted".to_string())
+    );
+    assert_eq!(
+        stands(engine.store(), "p2").map(|(state, _)| state),
+        Some("sorting".to_string())
+    );
+    assert_eq!(
+        stands(engine.store(), "r1").map(|(state, _)| state),
+        Some("shelved".to_string())
+    );
+    Ok(())
+}
+
+/// **`LOOM-construct`** / **`LOOM-entry`.** A binding may name any state
+/// the loom has, the start or another, one that no way out leaves or
+/// leads to included; a binding to a state the loom does not have is
+/// refused, naming the binding and the state.
+#[test]
+fn looms_construct_a_binding_to_a_state_the_loom_does_not_have_is_refused() -> TestResult {
+    let mut parts = post_parts()?;
+    parts.bindings = vec![
+        Binding::posted("parcel", "held"),
+        Binding::posted("signature", "noted"),
+        Binding::posted("recall", "nowhere"),
+        Binding::upstream(DEPOT, "parcel", "sorting"),
+    ];
+    let Err(errors) = Loom::new(parts) else {
+        return Err("a binding to a state the loom does not have was built".into());
+    };
+
+    assert_eq!(
+        errors,
+        [ConstructionError::NotAnEntryState {
+            source: Source::Posted,
+            record_type: "recall".to_string(),
+            state: "nowhere".to_string(),
+        }]
+    );
+    assert_eq!(
+        errors[0].to_string(),
+        "posted: \"recall\" records are bound to \"nowhere\", which is not a state the loom has"
+    );
     Ok(())
 }
 

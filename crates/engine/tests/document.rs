@@ -101,8 +101,8 @@ fn looms_construct_definition_round_trips_through_json() -> TestResult {
     );
     assert_eq!(rows(&read), rows(&built));
     assert_eq!(read.manifest.gate, "tests green");
-    assert_eq!(read.entries, ["queued", "returned", "candidate"]);
-    assert_eq!(read.entries, built.entries);
+    assert_eq!(read.start, "queued");
+    assert_eq!((&read.start, &read.states), (&built.start, &built.states));
     assert!(read.bindings.is_empty() && built.bindings.is_empty());
     assert_eq!(read.produces_on_entering, built.produces_on_entering);
     assert_eq!(read.timeouts, built.timeouts);
