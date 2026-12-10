@@ -44,7 +44,7 @@
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::construct::Loom;
 use loom_engine::define::Definition;
-use loom_engine::host::{HostDocument, RETRY_MS};
+use loom_engine::host::{CHALLENGE, HostDocument, RETRY_MS, Token, allows};
 use loom_engine::serve::{self, Reply, SubmitError};
 use loom_engine::{Arrival, Ended, Engine, StepError, Stepped, Store};
 use serde_json::Value;
@@ -68,6 +68,9 @@ pub struct Config {
     /// The leaf for each name a state's command line may be: the command
     /// it names, and its limit.
     pub leaves: Leaves,
+    /// The token every request but `GET /health` must carry: the Worker's
+    /// secret `STOE_TOKEN`. None serves every request.
+    pub token: Option<Token>,
 }
 
 impl Config {
@@ -86,6 +89,7 @@ impl Config {
             name: name_of(endpoint),
             endpoint: endpoint.trim().trim_end_matches('/').to_string(),
             leaves: Leaves::default(),
+            token: None,
         }
     }
 
@@ -102,7 +106,8 @@ impl Config {
     /// }
     /// ```
     ///
-    /// `loom`, `port`, `listen` and `data` are read and not used: a Worker
+    /// `loom`, `port`, `listen`, `data` and `token` are read and not used:
+    /// a Worker's token is its secret `STOE_TOKEN`, and a Worker
     /// is handed its definition as data, is reached at its own address, and
     /// keeps its records in its object's storage. A state's command is run in a container
     /// ([`crate::leaf`]). A key the document does not know is an error, as
@@ -157,6 +162,9 @@ pub struct Host<Q: Sql> {
     /// The leaves the host document gives, as it gives them: where a
     /// state's command is looked for (R8).
     lines: Leaves,
+    /// The token every request but `GET /health` must carry, when there is
+    /// one.
+    token: Option<Token>,
     /// The state's commands to start that have not been asked for yet: one
     /// for each a step started.
     commands: Vec<CommandStart>,
@@ -191,6 +199,7 @@ impl<Q: Sql> Host<Q> {
             engine: Engine::new(loom, store),
             armed: None,
             lines: config.leaves.clone(),
+            token: config.token.clone(),
             commands: Vec::new(),
             log: Vec::new(),
         })
@@ -211,7 +220,22 @@ impl<Q: Sql> Host<Q> {
     /// The second result is the time to set the object's alarm to, when it
     /// needs setting: the host needs one sooner than the one it last set.
     /// Otherwise the alarm is left as it is.
+    ///
+    /// **Decision 0025, point 9.** With a token, a request but `GET /health`
+    /// that does not carry `Authorization: Bearer <token>` is answered 401
+    /// with `WWW-Authenticate: Bearer`, and nothing else is done.
     pub fn fetch(&mut self, request: &Request, now: u64) -> (Response, Option<u64>) {
+        let authorization = request.authorization.as_deref();
+        if !allows(
+            self.token.as_ref(),
+            &request.method,
+            &request.path,
+            authorization,
+        ) {
+            let mut refused = Response::empty(401, None);
+            refused.challenge = Some(CHALLENGE.1);
+            return (refused, None);
+        }
         let response = match route(request) {
             Err(response) => response,
             Ok(Route::Manifest) => Reply::manifest(self.manifest()).into(),
@@ -384,9 +408,10 @@ impl<Q: Sql> Host<Q> {
         for started in stepped.started {
             self.commands.push(CommandStart::of(started, &self.lines));
         }
-        for state in stepped.gone {
+        for gone in stepped.gone {
             self.log.push(format!(
-                "loom: a record left {state:?} for nowhere and is gone"
+                "loom: a record left {:?} for nowhere and is gone",
+                gone.from
             ));
         }
     }

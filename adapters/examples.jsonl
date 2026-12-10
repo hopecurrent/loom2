@@ -1,0 +1,6 @@
+{"specversion":"1.0","id":"0b6f1c2e-0001","source":"issues","type":"stoelzl.record.posted","time":"2026-12-10T09:00:00Z","subject":"issue-1","data":{"to":"open","reason":"Posted"}}
+{"specversion":"1.0","id":"0b6f1c2e-0002","source":"issues","type":"stoelzl.record.refused","time":"2026-12-10T09:00:01.250Z","subject":"issue-2","data":{"reason":"Refused","message":"the record names no title"}}
+{"specversion":"1.0","id":"0b6f1c2e-0003","source":"issues","type":"stoelzl.command.started","time":"2026-12-10T09:00:02Z","subject":"issue-1","data":{"from":"open","command":"work"}}
+{"specversion":"1.0","id":"0b6f1c2e-0004","source":"issues","type":"stoelzl.command.ended","time":"2026-12-10T09:00:05.5+00:00","subject":"issue-1","data":{"from":"open","command":"work","exit":1,"stderr":"[cut]\nline one\nfailed: \"no\" tests","duration_ms":3500}}
+{"specversion":"1.0","id":"0b6f1c2e-0005","source":"issues","type":"stoelzl.record.moved","time":"2026-12-10T09:00:05.501Z","subject":"issue-1","data":{"from":"open","to":"failed","reason":"Failed"}}
+{"specversion":"1.0","id":"0b6f1c2e-0006","source":"issues","type":"stoelzl.record.gone","time":"2026-12-17T09:00:05Z","subject":"issue-1","data":{"from":"failed","reason":"Gone"}}

@@ -5,13 +5,20 @@
 //! JSON, written and flushed
 //! to the disk before the step is replied to; opening the file again replays
 //! it, so the loom holds after a restart what it held before, each record in
-//! its state with the time it entered it and its wake time (`LOOM-host`).
+//! its state with `since`, the time it entered it, beside it, and its wake
+//! time (`LOOM-host`). A journal saved before `since` was kept beside the
+//! record holds `entered_at` in its place: it is not read.
 //!
 //! The store is crash-only: there is no clean shutdown to run, and a process
 //! killed at any moment leaves a file that opens again. A line ends with its
 //! newline, the last byte written, so a file's tail with no newline is a
 //! write that never finished, in a step that was never replied to.
 //! [`Journal::open`] cuts that tail off and carries on.
+//!
+//! A host may hold a step's writes ([`Sent::hold`]) and write them, with
+//! the envelope the step was handed, as one line ([`Sent::write_held`]):
+//! a file cut anywhere in that line holds all of them or none, so a
+//! record is never held without its envelope's ID (`LOOM-arrival`).
 //!
 //! Nothing produced is kept (**`LOOM-no-produce`**): a file with a line of
 //! what a step produced is not one this store writes.
@@ -46,6 +53,9 @@ enum Line<R> {
     /// **`LOOM-arrival`.** An envelope the host handed to `step`, by its
     /// ID, with the ID its record was held under (R16).
     Sent(String, String),
+    /// One step's lines, written as one: replayed in order, all of them or,
+    /// when the line was cut, none.
+    Step(Vec<Line<R>>),
 }
 
 /// A [`Line`] as it is written, borrowing what it carries.
@@ -61,6 +71,18 @@ enum Wrote<'a, R> {
     Forgotten(&'a str),
     /// See [`Line::Sent`].
     Sent(&'a str, &'a str),
+    /// See [`Line::Step`]: each line as it was written.
+    Step(Vec<serde_json::Value>),
+}
+
+/// The writes of one step, held until the host writes them as one line.
+#[derive(Debug)]
+struct Holding<R> {
+    /// Each line the step wrote, in order.
+    lines: Vec<serde_json::Value>,
+    /// The store as it was before the step, put back when the line cannot
+    /// be written: nothing is in memory that is not on the disk.
+    before: MemoryStore<R>,
 }
 
 /// A loom's records, kept in one file.
@@ -80,6 +102,33 @@ pub struct Journal<R> {
     /// Each envelope the host handed to `step`, with the ID its record was
     /// held under, in the order the file says.
     sent: Vec<(String, String)>,
+    /// A step's writes, while the host holds them.
+    holding: Option<Holding<R>>,
+}
+
+/// Replay `line` onto `kept` and `sent`, as [`Journal::open`] reads it.
+fn replay<R: Clone>(line: Line<R>, kept: &mut MemoryStore<R>, sent: &mut Vec<(String, String)>) {
+    // The store in memory cannot fail.
+    match line {
+        Line::Saved(held, wake) => {
+            let Ok(()) = kept.save(*held, wake);
+        }
+        Line::Numbered => {
+            let Ok(_) = kept.number();
+        }
+        Line::Identified => {
+            let Ok(_) = kept.id();
+        }
+        Line::Forgotten(id) => {
+            let Ok(()) = kept.forget(&id);
+        }
+        Line::Sent(envelope, held) => sent.push((envelope, held)),
+        Line::Step(lines) => {
+            for line in lines {
+                replay(line, kept, sent);
+            }
+        }
+    }
 }
 
 impl<R> Journal<R>
@@ -131,22 +180,7 @@ where
                     format!("line {}: {error}", number + 1),
                 )
             })?;
-            // The store in memory cannot fail.
-            match line {
-                Line::Saved(held, wake) => {
-                    let Ok(()) = kept.save(*held, wake);
-                }
-                Line::Numbered => {
-                    let Ok(_) = kept.number();
-                }
-                Line::Identified => {
-                    let Ok(_) = kept.id();
-                }
-                Line::Forgotten(id) => {
-                    let Ok(()) = kept.forget(&id);
-                }
-                Line::Sent(envelope, held) => sent.push((envelope, held)),
-            }
+            replay(line, &mut kept, &mut sent);
         }
 
         Ok(Self {
@@ -154,6 +188,7 @@ where
             len: whole as u64,
             kept,
             sent,
+            holding: None,
         })
     }
 
@@ -162,9 +197,19 @@ where
         self.kept.iter().collect()
     }
 
+    /// Write `line` and flush it to the disk, or, while a step's writes are
+    /// held, add it to them.
+    fn write(&mut self, line: &Wrote<'_, R>) -> io::Result<()> {
+        if let Some(holding) = &mut self.holding {
+            holding.lines.push(serde_json::to_value(line)?);
+            return Ok(());
+        }
+        self.append(line)
+    }
+
     /// Write `line` and flush it to the disk. A write that fails leaves the
     /// file as it was: it is cut back to its last whole line.
-    fn write(&mut self, line: &Wrote<'_, R>) -> io::Result<()> {
+    fn append(&mut self, line: &Wrote<'_, R>) -> io::Result<()> {
         let mut bytes = serde_json::to_vec(line)?;
         bytes.push(b'\n');
 
@@ -245,11 +290,44 @@ where
         self.sent.clone()
     }
 
-    /// Write the line that the envelope was handed to `step` and flush it,
-    /// then keep it.
-    fn keep_sent(&mut self, envelope: &str, held: &str) -> io::Result<()> {
-        self.write(&Wrote::Sent(envelope, held))?;
-        self.sent.push((envelope.to_string(), held.to_string()));
+    /// Hold every line from here on, keeping what the store holds now to
+    /// put back. Holding already, this changes nothing.
+    fn hold(&mut self) {
+        if self.holding.is_none() {
+            self.holding = Some(Holding {
+                lines: Vec::new(),
+                before: self.kept.clone(),
+            });
+        }
+    }
+
+    /// Write the lines held, with the line that `envelope` was handed to
+    /// `step` and held under `held` when there is one, as one
+    /// [`Line::Step`], and flush it; then keep the envelope. Nothing held
+    /// writes nothing.
+    ///
+    /// A line that cannot be written leaves the file as it was, and the
+    /// store holds what it held before [`Sent::hold`].
+    fn write_held(&mut self, sent: Option<(&str, &str)>) -> io::Result<()> {
+        let (mut lines, before) = match self.holding.take() {
+            Some(Holding { lines, before }) => (lines, Some(before)),
+            None => (Vec::new(), None),
+        };
+        if let Some((envelope, held)) = sent {
+            lines.push(serde_json::to_value(Wrote::<R>::Sent(envelope, held))?);
+        }
+        if lines.is_empty() {
+            return Ok(());
+        }
+        if let Err(error) = self.append(&Wrote::Step(lines)) {
+            if let Some(before) = before {
+                self.kept = before;
+            }
+            return Err(error);
+        }
+        if let Some((envelope, held)) = sent {
+            self.sent.push((envelope.to_string(), held.to_string()));
+        }
         Ok(())
     }
 }

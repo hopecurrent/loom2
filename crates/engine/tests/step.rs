@@ -10,7 +10,7 @@ use loom_core::{Exited, Stateful, Transition};
 use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::define::Definition;
 use loom_engine::{
-    Arrival, Command, Ended, Engine, Held, MemoryStore, Outcome, StepError, Store, Verb,
+    Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Outcome, StepError, Store, Verb,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -92,7 +92,7 @@ fn accepted(id: &str) -> Outcome {
 /// Where the record `id` is, and since when.
 fn stands(store: &MemoryStore<Parcel>, id: &str) -> Option<(String, u64)> {
     let held = store.get(id)?;
-    Some((held.record().state.clone(), held.entered_at))
+    Some((held.record().state.clone(), held.since))
 }
 
 /// **`LOOM-step`** / **`LOOM-no-produce`.** One call: what arrived and the
@@ -602,6 +602,7 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         guard: None,
         to: "collected".to_string(),
         exited: Some(Exited::Passed),
+        timeout: false,
     });
     let mut engine = Engine::new(
         Loom::new(parts).map_err(|e| format!("{e:?}"))?,
@@ -631,7 +632,13 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         Some(("collected".to_string(), 1_010))
     );
     assert_eq!(stands(engine.store(), "2"), None);
-    assert_eq!(second.gone, ["shelved"]);
+    assert_eq!(
+        second.gone,
+        [Gone {
+            id: "2".to_string(),
+            from: "shelved".to_string(),
+        }]
+    );
     let numbers: Vec<u64> = second.started.iter().map(|s| s.number).collect();
     assert_eq!(numbers, [3]);
     Ok(())
@@ -660,6 +667,7 @@ fn looms_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending
         guard: None,
         to: "done".to_string(),
         exited: Some(Exited::Passed),
+        timeout: false,
     });
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let mut engine = Engine::new(loom, MemoryStore::new());

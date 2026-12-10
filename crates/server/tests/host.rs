@@ -21,7 +21,7 @@ use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
 use loom_server::command::Leaves;
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use loom_server::weave::{self, ENTERED_AT, HostConfig, RunningLoom};
+use loom_server::weave::{self, HostConfig, RunningLoom};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -32,6 +32,7 @@ type TestResult = Result<(), Failure>;
 const CONFIG: HostConfig = HostConfig {
     leaves: Leaves::none(),
     folder: None,
+    token: None,
 };
 
 /// What these tests read of a work item the dev loom holds.
@@ -377,16 +378,19 @@ async fn served_entry(client: &reqwest::Client, base: &str) -> Result<(String, u
     let held = holds(client, base).await?;
     assert_eq!(held.len(), 1, "{held:?}");
     let state = held[0].record.get("state").and_then(Value::as_str);
-    let entered_at = held[0].record.get(ENTERED_AT).and_then(Value::as_u64);
+    // The record is served as it is held: the time is beside it.
+    assert_eq!(held[0].record.get("entered_at"), None, "{held:?}");
+    assert_eq!(held[0].record.get("since"), None, "{held:?}");
+    let since = support::millis_of(&held[0].since);
     Ok((
         state.ok_or("the served record has no state")?.to_string(),
-        entered_at.ok_or("the served record does not say when it entered its state")?,
+        since.ok_or("the served `since` is not RFC 3339 to the millisecond")?,
     ))
 }
 
-/// **`LOOM-host`** / **`LOOM-http-poll`.** A held record is served with the
-/// time it entered the state it is in, so a person can see how long it has
-/// waited. It is never earlier than the post that brought the record; once
+/// **`LOOM-host`** / **`LOOM-http-held`.** A held record is served with
+/// `since` beside it, in RFC 3339: the time it entered the state it is in,
+/// so a person can see how long it has waited (decision 0025, point 8). It is never earlier than the post that brought the record; once
 /// steps have moved the record, the time is that of the step that last did,
 /// and then it stands, however often the record is polled.
 #[tokio::test]

@@ -2,7 +2,9 @@
 //! without anything naming an event. The rows out of one state are a ladder,
 //! and the order in which states are written decides nothing.
 
-use loom_core::{Exited, Guard, Stateful, Times, Transition, WayOut, not, way_out, way_out_after};
+use loom_core::{
+    Exited, Guard, Opened, Stateful, Times, Transition, WayOut, not, way_out, way_out_after,
+};
 
 /// A record with a state and one number a guard can read.
 #[derive(Debug, PartialEq)]
@@ -45,6 +47,7 @@ fn row(from: &str, event: &str, guard: Option<Guard<Lease>>, to: &str) -> Transi
         guard,
         to: to.to_string(),
         exited: None,
+        timeout: false,
     }
 }
 
@@ -76,10 +79,12 @@ fn states_shuffled() -> Vec<Transition<Lease>> {
     ]
 }
 
-fn moved(event: &str, new_state: &str) -> WayOut {
+/// Moved by the row `event` to `new_state`, open for `reason`.
+fn moved(event: &str, new_state: &str, reason: Opened) -> WayOut {
     WayOut::Open {
         event: event.to_string(),
         new_state: new_state.to_string(),
+        reason,
     }
 }
 
@@ -89,7 +94,7 @@ fn moved(event: &str, new_state: &str) -> WayOut {
 fn looms_ladder_way_out_moves_by_the_one_open_row() {
     assert_eq!(
         way_out(&table(), &lease("queued", 0), &(), 0),
-        moved("claim", "leased")
+        moved("claim", "leased", Opened::Otherwise)
     );
 }
 
@@ -100,11 +105,11 @@ fn looms_ladder_way_out_moves_by_the_one_open_row() {
 fn looms_ladder_way_out_guards_choose_between_rows_of_one_state() {
     assert_eq!(
         way_out(&table(), &lease("leased", 100), &(), 100),
-        moved("start", "running")
+        moved("start", "running", Opened::When)
     );
     assert_eq!(
         way_out(&table(), &lease("leased", 100), &(), 101),
-        moved("timeout", "lost")
+        moved("timeout", "lost", Opened::When)
     );
 }
 
@@ -124,7 +129,7 @@ fn looms_ladder_way_out_stays_when_no_row_is_open() {
 fn looms_ladder_way_out_takes_the_first_of_two_open_rows() {
     assert_eq!(
         way_out(&table(), &lease("torn", 0), &(), 0),
-        moved("start", "running")
+        moved("start", "running", Opened::Otherwise)
     );
 }
 
@@ -139,7 +144,7 @@ fn looms_ladder_way_out_swapping_two_open_rows_of_one_state_takes_the_other() {
 
     assert_eq!(
         way_out(&swapped, &lease("torn", 0), &(), 0),
-        moved("abandon", "lost")
+        moved("abandon", "lost", Opened::Otherwise)
     );
 }
 
@@ -227,11 +232,11 @@ fn looms_exit_way_out_after_takes_the_way_written_for_how_the_command_ended() {
 
     assert_eq!(
         way_out_after(&checking(), &record, Exited::Passed, None, &(), 0),
-        moved("passed", "landing")
+        moved("passed", "landing", Opened::Completed)
     );
     assert_eq!(
         way_out_after(&checking(), &record, Exited::Failed, None, &(), 0),
-        moved("failed", "queued")
+        moved("failed", "queued", Opened::Failed)
     );
 }
 
@@ -261,7 +266,7 @@ fn looms_exit_a_way_out_opens_only_for_the_ending_it_is_written_for() {
     assert_eq!(way_out(&failed, &record, &(), 0), WayOut::Stays);
     assert_eq!(
         way_out_after(&failed, &record, Exited::Failed, None, &(), 0),
-        moved("failed", "queued")
+        moved("failed", "queued", Opened::Failed)
     );
 }
 
@@ -287,7 +292,7 @@ fn looms_exit_two_ways_out_after_a_pass_are_tried_in_order() {
             &(),
             100
         ),
-        moved("passed", "landing")
+        moved("passed", "landing", Opened::Completed)
     );
     assert_eq!(
         way_out_after(
@@ -298,7 +303,7 @@ fn looms_exit_two_ways_out_after_a_pass_are_tried_in_order() {
             &(),
             101
         ),
-        moved("early", "lost")
+        moved("early", "lost", Opened::Completed)
     );
 }
 
@@ -314,7 +319,7 @@ fn looms_exit_a_row_written_before_the_way_out_after_a_command_is_taken_first() 
 
     assert_eq!(
         way_out_after(&table, &lease("checking", 0), Exited::Passed, None, &(), 0),
-        moved("abandon", "lost")
+        moved("abandon", "lost", Opened::Otherwise)
     );
 }
 
@@ -342,14 +347,73 @@ fn looms_query_way_out_after_hands_the_guard_what_came_back() {
 
     assert_eq!(
         way_out_after(&table, &record, Exited::Passed, Some(&none), &(), 0),
-        moved("done", "done")
+        moved("done", "done", Opened::Completed)
     );
     assert_eq!(
         way_out_after(&table, &record, Exited::Passed, Some(&some), &(), 0),
-        moved("passed", "waiting")
+        moved("passed", "waiting", Opened::Completed)
     );
     assert_eq!(
         way_out_after(&table, &record, Exited::Passed, None, &(), 0),
-        moved("passed", "waiting")
+        moved("passed", "waiting", Opened::Completed)
+    );
+}
+
+/// Decision 0025, "A reason is one of": an open way out says why it is
+/// open. A way out after a command that passed is `Completed` (`passed` in
+/// weavecode), one after a failure `Failed`; a timeout is `After`, any
+/// other row with a guard `When`, and a row with none `Otherwise`. A
+/// timeout after a command's ending is still `After`.
+#[test]
+fn decision_0025_an_open_way_out_says_why() {
+    let timeout = |row: Transition<Lease>| Transition {
+        timeout: true,
+        ..row
+    };
+    let table = vec![
+        row("queued", "claim", None, "leased"),
+        row("leased", "start", Some(not(expired())), "running"),
+        timeout(row("leased", "timeout", Some(expired()), "lost")),
+        timeout(row("checking", "late", Some(expired()), "lost")),
+        after(Exited::Passed, row("checking", "passed", None, "landing")),
+        after(Exited::Failed, row("checking", "failed", None, "queued")),
+    ];
+    let opened: Vec<Opened> = table.iter().map(Transition::opened).collect();
+
+    assert_eq!(
+        opened,
+        [
+            Opened::Otherwise,
+            Opened::When,
+            Opened::After,
+            Opened::After,
+            Opened::Completed,
+            Opened::Failed,
+        ]
+    );
+    assert_eq!(
+        way_out(&table, &lease("queued", 0), &(), 0),
+        moved("claim", "leased", Opened::Otherwise)
+    );
+    assert_eq!(
+        way_out(&table, &lease("leased", 100), &(), 100),
+        moved("start", "running", Opened::When)
+    );
+    assert_eq!(
+        way_out(&table, &lease("leased", 100), &(), 101),
+        moved("timeout", "lost", Opened::After)
+    );
+    let checking = lease("checking", 100);
+    assert_eq!(
+        way_out_after(&table, &checking, Exited::Passed, None, &(), 100),
+        moved("passed", "landing", Opened::Completed)
+    );
+    assert_eq!(
+        way_out_after(&table, &checking, Exited::Failed, None, &(), 100),
+        moved("failed", "queued", Opened::Failed)
+    );
+    assert_eq!(
+        way_out_after(&table, &checking, Exited::Failed, None, &(), 101),
+        moved("late", "lost", Opened::After)
     );
 }

@@ -63,7 +63,7 @@ fn looms_host_sqlite_store_that_cannot_write_keeps_the_record_as_it_was() -> Tes
     let mut store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
     store.save(held("a"), Some(700))?;
     let mut moved = held("a");
-    moved.entered_at = 900;
+    moved.since = 900;
 
     // The record's own row is not written.
     sql.fail_after(0);
@@ -147,5 +147,35 @@ fn looms_host_sqlite_store_saved_before_is_not_read() -> TestResult {
         store.save(held("a"), None),
         Err(SqlStoreError::Sql(_))
     ));
+    Ok(())
+}
+
+/// A store saved before `since` was kept beside the record, when a
+/// record's time of entry was written as `entered_at`, is not read: its
+/// rows are not what the store writes now (decision 0025, point 8; as
+/// 22.24). A record saved now keeps `since` beside it in its row.
+#[test]
+fn looms_host_sqlite_store_saved_before_since_is_not_read() -> TestResult {
+    let sql = Sqlite::new()?;
+    let store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
+    sql.exec(
+        r#"INSERT INTO records (id, wake, held)
+           VALUES ('1', 1, '{"id":"1","record":{"state":"shelved"},"entered_at":5}')"#,
+        Vec::new(),
+    )?;
+
+    assert!(matches!(store.every_held(), Err(SqlStoreError::Json(_))));
+    assert!(matches!(store.due(5), Err(SqlStoreError::Json(_))));
+
+    let sql = Sqlite::new()?;
+    let mut store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
+    store.save(held("a"), None)?;
+    let row = sql.exec("SELECT held FROM records", Vec::new())?;
+    let kept: Value = match row.first().and_then(|row| row.first()) {
+        Some(SqlValue::Text(json)) => serde_json::from_str(json)?,
+        other => return Err(format!("no row kept: {other:?}").into()),
+    };
+    assert_eq!(kept["since"], 5);
+    assert_eq!(kept.get("entered_at"), None);
     Ok(())
 }

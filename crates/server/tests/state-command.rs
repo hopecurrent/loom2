@@ -64,6 +64,7 @@ fn after(exited: Exited, to: &str) -> Transition<Value> {
         guard: None,
         to: to.to_string(),
         exited: Some(exited),
+        timeout: false,
     }
 }
 
@@ -82,6 +83,7 @@ where
     let config = HostConfig {
         leaves,
         folder: Some(folder.to_path_buf()),
+        token: None,
     };
     Ok(weave::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
 }

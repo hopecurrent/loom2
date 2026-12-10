@@ -84,9 +84,6 @@ pub fn command_not_started(reason: &str) -> String {
     format!("the command could not be started: {reason}")
 }
 
-/// The name a served record's time of entry goes by.
-pub const ENTERED_AT: &str = "entered_at";
-
 /// The reason a submit was refused (`LOOM-http-submit`).
 ///
 /// `Gate` is the loom's reply about the record's substance; `Shape` is its
@@ -157,14 +154,18 @@ impl<R: Clone> Served<R> for MemoryStore<R> {
     }
 }
 
-/// **`LOOM-http-held`.** A held record as `GET /held` shows it: the ID the
-/// store handed out for it, and the record as it stands now.
+/// **`LOOM-http-held`.** A held record as `GET /held` shows it:
+/// `{"id", "since", "record"}`. The loom's own facts of the record sit
+/// beside it, and the record is as it stands now, with nothing added to it
+/// (decision 0025, point 8).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AsItStands {
     /// The ID the record is held under.
     pub id: String,
-    /// The record as it stands, with the time it entered its state as
-    /// [`ENTERED_AT`].
+    /// Since when the record has been in the state it is in, written as RFC
+    /// 3339 in UTC to the millisecond, as `2026-12-10T09:30:00.000Z`.
+    pub since: String,
+    /// The record as it stands.
     pub record: Value,
 }
 
@@ -272,36 +273,64 @@ pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<String
 }
 
 /// A held record as it stands now, under the ID the store handed out for
-/// it (`LOOM-http-held`: computed from the domain record).
+/// it, with since when it has been in its state (`LOOM-http-held`:
+/// computed from the domain record).
 ///
-/// The served record also says when it entered the state it is in, as
-/// [`ENTERED_AT`] in Unix milliseconds, so a person reading it can see how
-/// long it has waited. That is the store's to know, not a field of the
-/// record: it is added here, where the record is shown, and a record sent
-/// back with it is read without it.
+/// `since` is the store's to know, not a field of the record: it is
+/// served beside the record, so a person reading it can see how long it has
+/// waited, and the record is served as it is held.
 ///
 /// # Errors
 ///
 /// [`Unwritable`] when the record cannot be written as JSON: it is not
 /// served as `null`.
 pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Result<AsItStands, Unwritable> {
-    let mut record = serde_json::to_value(held.record()).map_err(|error| Unwritable {
+    let record = serde_json::to_value(held.record()).map_err(|error| Unwritable {
         record: held.id().to_string(),
         cause: error.to_string(),
     })?;
-    if let Some(fields) = record.as_object_mut() {
-        fields.insert(ENTERED_AT.to_string(), Value::from(held.entered_at));
-    }
     Ok(AsItStands {
         id: held.id().to_string(),
+        since: rfc3339(held.since),
         record,
     })
 }
 
+/// The latest time [`rfc3339`] writes: 9999-12-31T23:59:59.999Z, in Unix
+/// milliseconds. RFC 3339 has four digits for a year.
+const LAST_WRITTEN: u64 = 253_402_300_799_999;
+
+/// `millis`, a time in Unix milliseconds, written as RFC 3339 in UTC to
+/// the millisecond, as `2026-12-10T09:30:00.000Z`: the form JavaScript's
+/// `Date.toISOString` writes. A time past the year 9999, which no clock
+/// gives, is written as [`LAST_WRITTEN`].
+fn rfc3339(millis: u64) -> String {
+    const DAY: u64 = 86_400_000;
+    let millis = millis.min(LAST_WRITTEN);
+    let (days, of_day) = (millis / DAY, millis % DAY);
+    // Days to a civil date, after Howard Hinnant's `civil_from_days`, for
+    // days on or after 1970-01-01: eras of 400 years from 0000-03-01.
+    let shifted = days + 719_468;
+    let era = shifted / 146_097;
+    let of_era = shifted % 146_097;
+    let year_of_era = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let day_of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let from_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * from_march + 2) / 5 + 1;
+    let month = if from_march < 10 {
+        from_march + 3
+    } else {
+        from_march - 9
+    };
+    let year = era * 400 + year_of_era + u64::from(month <= 2);
+    let (hour, minute) = (of_day / 3_600_000, of_day / 60_000 % 60);
+    let (second, milli) = (of_day / 1_000 % 60, of_day % 1_000);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{milli:03}Z")
+}
+
 /// **`LOOM-http-held`.** `GET /held`: every record the loom holds, as it
-/// stands now ([`as_it_stands`]): with the ID the store handed out,
-/// its state and the time it entered that state, in the order each was
-/// first saved.
+/// stands now ([`as_it_stands`]): with the ID the store handed out and
+/// since when it has been in its state, in the order each was first saved.
 ///
 /// # Errors
 ///

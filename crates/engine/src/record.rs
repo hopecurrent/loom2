@@ -19,7 +19,7 @@
 
 use std::fmt;
 
-use loom_core::{Exited, Stateful, Times, Transition, WayOut, way_out, way_out_after};
+use loom_core::{Exited, Opened, Stateful, Times, Transition, WayOut, way_out, way_out_after};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -61,12 +61,16 @@ impl Arrival {
     }
 }
 
-/// A record as a loom holds it: the ID the store handed out for it, the
-/// record, which carries the state it is in, and when it entered that
-/// state (decision 0014, point 1).
+/// A record as a loom holds it: the record, which carries the state it is
+/// in, and beside it the loom's own facts of it (decision 0025, point 8):
+/// the ID the store handed out for it, and since when it has been in its
+/// state (decision 0014, point 1). A store keeps it as JSON in this shape,
+/// `{"id", "since", "record", …}`, so a store saved before `since` was kept
+/// beside the record is not read.
 ///
-/// The time of entry is not a field of the record, so no record type
-/// declares it. Nothing is kept of the envelope it arrived in.
+/// What is beside the record is not a field of it, so no record type
+/// declares it, and a command handed the record is not handed it. Nothing
+/// is kept of the envelope it arrived in.
 ///
 /// What is kept of the record's own stay
 /// is the number of the command it started ([`Held::command`]), so an
@@ -76,11 +80,12 @@ pub struct Held<R> {
     /// The ID the record is held under: the store handed it out, and the
     /// engine never looks inside it.
     pub id: String,
+    /// Since when the record has been in the state it is in, in Unix
+    /// milliseconds: the time of the step that placed it, or of the step
+    /// that last moved it.
+    pub since: u64,
     /// The record as it stands now.
     pub record: R,
-    /// When the record entered the state it is in, in Unix milliseconds: the
-    /// time it was placed, or the time of the step that last moved it.
-    pub entered_at: u64,
     /// **`LOOM-exit`.** The number of the command started for the record's
     /// present stay, when one was. The store handed it out; how the command
     /// ended is reported by it, and finds this record only while it is
@@ -91,13 +96,13 @@ pub struct Held<R> {
 
 impl<R> Held<R> {
     /// `record` held under `id` as it is, in the state it carries, which it
-    /// entered at `entered_at`, with no command started for its stay.
+    /// entered at `since`, with no command started for its stay.
     #[must_use]
-    pub fn new(id: impl Into<String>, record: R, entered_at: u64) -> Self {
+    pub fn new(id: impl Into<String>, record: R, since: u64) -> Self {
         Self {
             id: id.into(),
             record,
-            entered_at,
+            since,
             command: None,
         }
     }
@@ -305,6 +310,8 @@ pub struct RecordStep<R> {
     pub wake: Option<u64>,
     /// Whether the record took a way out in this step.
     pub moved: bool,
+    /// Why the way out it took was open, when it took one (decision 0025).
+    pub reason: Option<Opened>,
     /// **`LOOM-gone`.** Whether the record is gone: its state's command
     /// ended a way for which no way out is written, or none is open. It
     /// did not move and started nothing, and is not to be held any longer.
@@ -326,10 +333,14 @@ pub struct RecordStep<R> {
 pub struct Started {
     /// **`LOOM-exit`.** The command's number. The loom hands it out and
     /// reads it back: the host only passes it on, in the
-    /// [`Ended`](crate::Ended) it reports, and knows nothing of which record
-    /// the command is for. How the command ends counts for the stay that
-    /// started it, and for no other.
+    /// [`Ended`](crate::Ended) it reports. How the command ends counts for
+    /// the stay that started it, and for no other.
     pub number: u64,
+    /// The ID of the record the command is for, so a host can say which
+    /// record its events are of (decision 0025). It is for telling events
+    /// only: the host still reports the ending by [`number`](Self::number),
+    /// and the command is not handed it.
+    pub id: String,
     /// The verb, as the state's [`Command`] gives it.
     pub verb: Verb,
     /// The line, as the state's [`Command`] gives it, kept as written: a
@@ -363,6 +374,7 @@ impl Started {
         })?;
         Ok(Some(Self {
             number: 0,
+            id: held.id().to_string(),
             verb: command.verb,
             line: command.line.clone(),
             record,
@@ -378,7 +390,7 @@ impl Started {
 /// timeout's length. A record in a state with no timeout, and no way out
 /// open, needs no look until something arrives for it.
 pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
-    let at = Times::at(now).entered(held.entered_at);
+    let at = Times::at(now).entered(held.since);
     if matches!(
         way_out(loom.table, held.record(), &(), at),
         WayOut::Open { .. }
@@ -388,7 +400,7 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
     loom.timeouts
         .iter()
         .filter(|timeout| timeout.state == held.record().state())
-        .map(|timeout| held.entered_at.saturating_add(timeout.after))
+        .map(|timeout| held.since.saturating_add(timeout.after))
         .filter(|opens| *opens > now)
         .min()
 }
@@ -424,7 +436,7 @@ pub fn step_record<R>(
 where
     R: Stateful + Serialize,
 {
-    let at = Times::at(now).entered(held.entered_at);
+    let at = Times::at(now).entered(held.since);
     let way = way_out(loom.table, held.record(), &(), at);
     take(loom, held, way, now)
 }
@@ -462,7 +474,7 @@ pub fn step_after<R>(
 where
     R: Stateful + Serialize,
 {
-    let at = Times::at(now).entered(held.entered_at);
+    let at = Times::at(now).entered(held.since);
     let way = way_out_after(loom.table, held.record(), exited, came_back, &(), at);
     let gone = matches!(way, WayOut::Stays);
     let mut step = take(loom, held, way, now)?;
@@ -481,18 +493,22 @@ fn take<R>(
 where
     R: Stateful + Serialize,
 {
-    let WayOut::Open { new_state, .. } = way else {
+    let WayOut::Open {
+        new_state, reason, ..
+    } = way
+    else {
         return Ok(RecordStep {
             wake: wake_of(loom, &held, now),
             held,
             moved: false,
+            reason: None,
             gone: false,
             started: None,
         });
     };
 
     held.record.set_state(new_state.clone());
-    held.entered_at = now;
+    held.since = now;
     // The command of the stay left is done with: an ending reported for it
     // finds no record.
     held.command = None;
@@ -502,6 +518,7 @@ where
         wake: wake_of(loom, &held, now),
         held,
         moved: true,
+        reason: Some(reason),
         gone: false,
         started,
     })

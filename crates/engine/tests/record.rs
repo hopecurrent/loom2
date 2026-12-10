@@ -96,14 +96,14 @@ fn looms_step_record_arrival_is_placed_and_moved_once() -> TestResult {
     let placed = placed(&parts, &arrival, 1_000)?;
     assert_eq!(placed.id(), "p1");
     assert_eq!(placed.record().state, "sorting");
-    assert_eq!(placed.entered_at, 1_000);
+    assert_eq!(placed.since, 1_000);
     let step = step_record(&parts.defined(), placed, 1_000)?;
 
     assert!(step.moved);
     assert_eq!(step.held.id(), "p1");
     assert_eq!(step.held.record().state, "shelved");
     assert_eq!(step.held.record().grams, 7);
-    assert_eq!(step.held.entered_at, 1_000);
+    assert_eq!(step.held.since, 1_000);
     assert_eq!(step.wake, Some(1_050));
     assert_eq!(step.started, None);
     Ok(())
@@ -127,7 +127,7 @@ fn looms_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestRe
     let due = step_record(&parts.defined(), shelved, 150)?;
     assert!(due.moved);
     assert_eq!(due.held.record().state, "held");
-    assert_eq!(due.held.entered_at, 150);
+    assert_eq!(due.held.since, 150);
     assert_eq!(due.wake, None);
     Ok(())
 }
@@ -145,7 +145,7 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
     let step = step_record(&parts.defined(), placed, 2_000)?;
 
     assert_eq!(step.held.record().state, "sorting");
-    assert_eq!(step.held.entered_at, 2_000);
+    assert_eq!(step.held.since, 2_000);
     assert_eq!(step.wake, Some(2_000));
     Ok(())
 }
@@ -163,7 +163,7 @@ fn looms_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResul
     assert_eq!(placed.record().state, "returned");
     assert_eq!(placed.record().grams, 0);
     assert_eq!(placed.record().note.as_deref(), Some("torn"));
-    assert_eq!(placed.entered_at, 900);
+    assert_eq!(placed.since, 900);
 
     let sorting = step_record(&parts.defined(), placed, 900)?;
     let shelved = step_record(&parts.defined(), sorting.held, 900)?;

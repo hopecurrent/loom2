@@ -8,7 +8,8 @@ use loom_engine::construct::{ConstructionError, Loom, LoomParts, Timeout};
 use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
 use loom_engine::{
-    Arrival, Command, Ended, Engine, Held, MemoryStore, Started, Store, Verb, serve, step_record,
+    Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Started, Store, Verb, serve,
+    step_record,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -52,6 +53,7 @@ fn after(exited: Exited, from: &str, to: &str) -> Transition<Value> {
         guard: None,
         to: to.to_string(),
         exited: Some(exited),
+        timeout: false,
     }
 }
 
@@ -267,6 +269,7 @@ fn looms_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(
         step.started,
         Some(Started {
             number: 0,
+            id: "w1".to_string(),
             verb: Verb::Run,
             line: "./check".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
@@ -381,6 +384,7 @@ fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
         stepped.started,
         [Started {
             number: 1,
+            id: "1".to_string(),
             verb: Verb::Take,
             line: "./check".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
@@ -435,6 +439,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
         placed.started,
         [Started {
             number: 1,
+            id: "1".to_string(),
             verb: Verb::Query,
             line: "./ask".into(),
             record: json!({ "state": "queued", "sha": "abc" }),
@@ -444,6 +449,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
         moved.started,
         [Started {
             number: 2,
+            id: "1".to_string(),
             verb: Verb::Run,
             line: "./check".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
@@ -511,7 +517,7 @@ fn ended(number: u64, exited: Exited) -> Ended {
 /// Where `1` is held, as its fields stand, and since when.
 fn where_is(engine: &Engine<Value, MemoryStore<Value>>) -> Option<(Value, u64)> {
     let held = engine.store().get("1")?;
-    Some((held.record().clone(), held.entered_at))
+    Some((held.record().clone(), held.since))
 }
 
 /// **`LOOM-exit`** / **`LOOM-verb`.** A `run` command that passed takes the
@@ -622,6 +628,14 @@ fn checking_by(rows: Vec<Transition<Value>>) -> Result<Engine<Value, MemoryStore
     Ok(engine)
 }
 
+/// The change `1`, gone from `checking`.
+fn gone_from_checking() -> Gone {
+    Gone {
+        id: "1".to_string(),
+        from: "checking".to_string(),
+    }
+}
+
 /// `1` is gone from `engine`: it is not held, by its ID or its command's
 /// number, `held` does not serve it, and nothing is due for it.
 fn is_gone(engine: &Engine<Value, MemoryStore<Value>>) -> Result<(), String> {
@@ -638,7 +652,7 @@ fn is_gone(engine: &Engine<Value, MemoryStore<Value>>) -> Result<(), String> {
 
 /// **`LOOM-gone`.** A `run` command with only a passed way out written: on
 /// a failure the record has nowhere to go. It is not held, nothing goes out
-/// for it, and the step names the state it left.
+/// for it, and the step names it and the state it left (decision 0025).
 #[test]
 fn looms_gone_a_failure_with_only_a_passed_way_out_lets_the_record_go() -> Result<(), String> {
     let mut engine = checking_by(vec![after(Exited::Passed, "checking", "landing")])?;
@@ -648,7 +662,7 @@ fn looms_gone_a_failure_with_only_a_passed_way_out_lets_the_record_go() -> Resul
         .map_err(|error| error.to_string())?;
 
     assert!(stepped.started.is_empty());
-    assert_eq!(stepped.gone, ["checking"]);
+    assert_eq!(stepped.gone, [gone_from_checking()]);
     assert_eq!(stepped.wake, None);
     is_gone(&engine)
 }
@@ -664,7 +678,7 @@ fn looms_gone_a_pass_with_only_a_failed_way_out_lets_the_record_go() -> Result<(
         .map_err(|error| error.to_string())?;
 
     assert!(stepped.started.is_empty());
-    assert_eq!(stepped.gone, ["checking"]);
+    assert_eq!(stepped.gone, [gone_from_checking()]);
     is_gone(&engine)
 }
 
@@ -681,7 +695,7 @@ fn looms_gone_a_command_with_no_way_out_lets_the_record_go_either_way() -> Resul
             .map_err(|error| error.to_string())?;
 
         assert!(stepped.started.is_empty());
-        assert_eq!(stepped.gone, ["checking"], "{exited:?}");
+        assert_eq!(stepped.gone, [gone_from_checking()], "{exited:?}");
         is_gone(&engine)?;
     }
     Ok(())
@@ -701,7 +715,7 @@ fn looms_gone_a_pass_whose_way_out_is_not_open_lets_the_record_go() -> Result<()
         .step(&[], &[ended(1, Exited::Passed)], 20)
         .map_err(|error| error.to_string())?;
 
-    assert_eq!(stepped.gone, ["checking"]);
+    assert_eq!(stepped.gone, [gone_from_checking()]);
     is_gone(&engine)
 }
 
@@ -728,7 +742,7 @@ fn looms_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String>
         )
         .map_err(|error| error.to_string())?;
 
-    assert_eq!(stepped.gone, ["checking"]);
+    assert_eq!(stepped.gone, [gone_from_checking()]);
     assert!(again.gone.is_empty());
     assert!(engine.store().get("1").is_none());
     let c2 = engine.store().get("2").ok_or("2 is not held")?;
@@ -1064,7 +1078,7 @@ fn looms_take_a_replaced_record_no_way_out_takes_is_gone() -> Result<(), String>
         )
         .map_err(|error| error.to_string())?;
 
-    assert_eq!(stepped.gone, ["checking"]);
+    assert_eq!(stepped.gone, [gone_from_checking()]);
     is_gone(&engine)
 }
 
@@ -1205,6 +1219,7 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
         stepped.started,
         [Started {
             number: 2,
+            id: "1".to_string(),
             verb: Verb::Query,
             line: "./count-open".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
@@ -1218,7 +1233,7 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
     assert_eq!(shown.len(), 1);
     assert_eq!(
         shown[0].record,
-        json!({ "state": "checking", "sha": "abc", "entered_at": 20 })
+        json!({ "state": "checking", "sha": "abc" })
     );
 
     let timed = engine

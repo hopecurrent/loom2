@@ -14,8 +14,8 @@ use crate::types::{Exited, Stateful, Times, Transition, WayOut};
 /// are tried in the order the table writes them, and the first that is open
 /// is taken. A row with no guard is open.
 ///
-/// - a row is open: [`WayOut::Open`], carrying the first such row's `event`
-///   and target state. Two rows open for one record is not an error;
+/// - a row is open: [`WayOut::Open`], carrying the first such row's `event`,
+///   its target state, and why it is open ([`Transition::opened`]). Two rows open for one record is not an error;
 ///   the one written first is taken;
 /// - no row is open: [`WayOut::Stays`]. A guard that errors is not an error
 ///   here; the record waits where it is.
@@ -89,6 +89,7 @@ fn ladder<R: Stateful, P>(
             return WayOut::Open {
                 event: row.event.clone(),
                 new_state: row.to.clone(),
+                reason: row.opened(),
             };
         }
     }

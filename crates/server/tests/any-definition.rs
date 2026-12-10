@@ -7,6 +7,8 @@
 //! and it is posted to and read over real HTTP. No engine file and no host
 //! file was changed to serve it.
 
+mod support;
+
 use std::error::Error;
 use std::fmt;
 use std::time::Duration;
@@ -17,7 +19,7 @@ use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
 use loom_engine::{Held, MemoryStore, Store};
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use loom_server::weave::{self, ENTERED_AT, HostConfig, RunningLoom, Sent, Served};
+use loom_server::weave::{self, HostConfig, RunningLoom, Sent, Served};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -152,7 +154,7 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     assert_eq!(held.len(), 1, "{held:?}");
     assert_eq!(held[0].id, "1");
     assert_eq!(held[0].record.get("grams"), Some(&json!(250)));
-    let shelved_at = held[0].record.get(ENTERED_AT).and_then(Value::as_u64);
+    let shelved_at = support::millis_of(&held[0].since);
     let shelved_at = shelved_at.ok_or("the parcel does not say when it was shelved")?;
 
     // The shelf's timeout is a way out: the host wakes for it.
@@ -165,7 +167,7 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
         tokio::time::sleep(PAUSE).await;
     }
     assert_eq!(held.first().and_then(state_of), Some("held"), "{held:?}");
-    let held_at = held[0].record.get(ENTERED_AT).and_then(Value::as_u64);
+    let held_at = support::millis_of(&held[0].since);
     let held_at = held_at.ok_or("the parcel does not say when it was held")?;
     let waited = u64::try_from(SHELVED_FOR.as_millis())?;
     assert!(
@@ -204,7 +206,7 @@ impl fmt::Display for Full {
 impl Error for Full {}
 
 /// A store that refuses every record, or, when it is `true`, keeps them
-/// and refuses only to keep that an envelope was sent.
+/// and refuses only the write that says an envelope was sent.
 #[derive(Default)]
 struct NoRoom(MemoryStore<Parcel>, bool);
 
@@ -250,8 +252,11 @@ impl Store<Parcel> for NoRoom {
 }
 
 impl Sent<Parcel> for NoRoom {
-    fn keep_sent(&mut self, _envelope: &str, _held: &str) -> Result<(), Full> {
-        Err(Full)
+    fn write_held(&mut self, sent: Option<(&str, &str)>) -> Result<(), Full> {
+        match sent {
+            Some(_) => Err(Full),
+            None => Ok(()),
+        }
     }
 }
 
