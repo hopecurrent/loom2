@@ -1,4 +1,4 @@
-# loom2's words
+# Stoelzl's words
 
 One word for one idea, per `doc-controlled-vocabulary` in the org spec: a
 project keeps its own glossary for its own words, and a word that changes here
@@ -10,8 +10,8 @@ something the field has no word for — and then it goes in this table, first.
 
 | word | one meaning | retired |
 |---|---|---|
-| **the project** | this repository: the engine, input validation, deployment, and the example definitions in `examples/` | "the engine" for the whole thing; "core" for anything but the crate |
-| **loom** | one running gate: a table, its entry states, the leaves it uses, and a manifest. It is always started from a definition; no host knows one by name. `dev`, `ci` and `runner` are example looms | "instance", "domain", "agent", "worker" |
+| **the project**, **Stoelzl** | this repository: the loom, the hosts, and the example drafts in `examples/`. Named for Gunta Stölzl; written `stoelzl` in plain letters (decision 0022) | "loom" or "loom2" for the whole thing; "the engine" for the whole thing; "core" for anything but the crate |
+| **loom** | the program that runs: it reads one draft, holds records and moves them as the draft says (decision 0022) | "loom" for the JSON file or for one running gate; "instance", "domain", "agent", "worker" |
 | **builtin** | something the project hands a loom: the HTTP surface, `step`, the record store kinds, discovery, the error types | "plugin", "framework", "library" for the same idea |
 | **record** | the thing a loom gates, in whatever shape its table expects. A loom serves the records it holds, each in its state, at `GET /held/{type}` | "item", "task", "document" in code |
 
@@ -24,7 +24,11 @@ recorded here rather than resolved, and the org table wants one line at its next
 pass.
 | **table** | the transitions a loom allows. The ways out of one state are tried in the order written and the first open one is taken; the order of states decides nothing (decision 0008) | "rules", "policy", "config", "state machine" |
 | **transition** | one row: from, event, guard, to, and the effects it runs. The event is the row's name; a guard that passes is what moves a record. In prose and in a diagram, an **edge** | "step", "rule" |
-| **definition** | everything that makes one loom that loom: its table, what it consumes and produces, its entry states, and perhaps the commands its runs carry. Data, not code (decision 0003). A loom with no upstreams starts from its definition alone (decision 0017) | "config", "spec", "schema" for the same idea |
+| **draft** | one file of weavecode: the written plan a loom follows. Data, not code (decisions 0003, 0022) | "definition", "config", "spec", "schema" for the same idea |
+| **weave** | what a draft says: the states and the ways out of each. Not the records, and not looms chained together (decision 0022) | "pipeline", "graph", "dag", "flow" |
+| **weavecode** | the language a draft is written in: JSON, as decisions 0019 to 0021 say (decision 0022) | "loomcode" |
+| **threading** | the deployment of one draft: where it runs, its port, where its records are kept, what each command is. On a laptop it is written in the host document (decision 0022) | "deployment" as a project word |
+| **dressing** | the act of deploying, and the helper scripts and adapters that do it. Not one technical thing (decision 0022) | |
 | **entry state** | a state a record may arrive in. The definition names them; the host binds each source and record type to one (decision 0014). A host given no host document binds a posted record of a consumed type to the definition's entry state when it names exactly one | "trigger", "initial event", "inbox", "default entry state" |
 | **input** | the arriving record, as seen for one step by the record it names. Read, never copied (decision 0014) | "event", "signal", "message", "merge" |
 | **leaf** | where a loom touches something that is not a loom: the command that carries out an effect, named in the host document, carried by the run, or found in the `leaves` folder; the effect's record in, one result out; a leaf in the host document binds its `results` to entry states (decisions 0015, 0017) | "plugin", "adapter", "container" (as a kind of leaf), "tool" |
@@ -39,7 +43,6 @@ pass.
 | **step** | the one thing a loom does: take what arrived and the time, place and move its records, and return what was produced and when to wake next (decision 0013) | "pass", "tick", "cycle", "deliver" |
 | **notification** | a host telling a downstream "I have something new", so that it polls now. It carries no record and may be lost; the verb is **notify** (notify, then pull) | |
 | **upstream** | a loom this one polls at `GET /records/{type}?since=` for what it produced, found by its manifest | "parent", "source", "dependency" |
-| **weave** | two or more looms chained by what they produce and consume | "pipeline", "graph", "dag", "flow" |
 | **manifest** | what a loom declares about itself at `/.well-known/loom.json` | "descriptor", "metadata", "config" |
 
 ## check, and why it is not retired
