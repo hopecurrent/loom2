@@ -7,6 +7,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use loom_core::Envelope;
+use loom_engine::AsItStands;
 use loom_engine::failure::StoreError;
 use loom_server::http::{Records, SubmitError};
 
@@ -54,18 +55,19 @@ impl StandIn {
 impl Records for StandIn {
     /// A store of envelopes alone holds no record in a state: it holds
     /// none, once its lock is read.
-    fn held(&self) -> Result<Vec<Envelope>, StoreError> {
+    fn held(&self) -> Result<Vec<AsItStands>, StoreError> {
         let _records = self.records.lock().map_err(|_| StoreError::Poisoned)?;
         Ok(Vec::new())
     }
 
-    fn submit(&self, envelope: Envelope, _state: Option<&str>) -> Result<(), SubmitError> {
+    fn submit(&self, envelope: Envelope, _state: Option<&str>) -> Result<String, SubmitError> {
         let mut records = self.records.lock().unwrap_or_else(PoisonError::into_inner);
 
+        let id = envelope.id.clone();
         if !records.iter().any(|held| held.id == envelope.id) {
             records.push(envelope);
         }
 
-        Ok(())
+        Ok(id)
     }
 }

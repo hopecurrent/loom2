@@ -7,7 +7,7 @@ mod support;
 
 use std::error::Error;
 
-use loom_engine::{Held, Store};
+use loom_engine::{Held, Served, Store};
 use loom_worker::sql::{MAX_INTEGER, Sql, SqlValue};
 use loom_worker::store::{SCHEMA, SqlStore, SqlStoreError};
 use serde_json::{Value, json};
@@ -17,7 +17,7 @@ use support::Sqlite;
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn held(id: &str) -> Held<Value> {
-    Held::starting(id, json!({ "id": id, "state": "shelved" }), 5)
+    Held::new(id, json!({ "id": id, "state": "shelved" }), 5)
 }
 
 /// Nothing is kept in memory: a store opened again over the same database
@@ -34,8 +34,7 @@ fn looms_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
 
     assert_eq!(after.next_wake()?, Some(700));
     assert_eq!(after.due(700)?, [held("a")]);
-    assert!(after.holds("a")?);
-    assert!(after.holds("b")?);
+    assert_eq!(after.every_held()?, [held("a"), held("b")]);
     Ok(())
 }
 
@@ -85,11 +84,13 @@ fn looms_host_sqlite_store_that_cannot_write_keeps_the_record_as_it_was() -> Tes
 #[test]
 fn looms_host_sqlite_store_does_not_guess_past_a_row_it_did_not_write() -> TestResult {
     let sql = Sqlite::new()?;
-    let store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
+    let mut store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
     sql.exec(
-        "INSERT INTO records (id, produced_at, wake, held) VALUES ('a', 1, 1, 'torn')",
+        "INSERT INTO records (id, wake, held) VALUES ('a', 1, 'torn')",
         Vec::new(),
     )?;
+    sql.exec("INSERT INTO ids (one, last) VALUES (1, -5)", Vec::new())?;
+    assert!(matches!(store.id(), Err(SqlStoreError::Json(_))));
 
     let due = store.due(5);
 
@@ -120,5 +121,31 @@ fn looms_host_sqlite_store_schema_is_made_once() -> TestResult {
         Vec::new(),
     )?;
     assert_eq!(tables, [[SqlValue::Integer(SCHEMA.len() as i64)]]);
+    Ok(())
+}
+
+/// A store saved before the engine read no envelope is not read (R12): its
+/// `records` table keeps the `producedAt` each record arrived with, which
+/// nothing gives it now, so no record can be saved there.
+#[test]
+fn looms_host_sqlite_store_saved_before_is_not_read() -> TestResult {
+    let sql = Sqlite::new()?;
+    sql.exec(
+        "CREATE TABLE records (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            id TEXT NOT NULL UNIQUE,
+            produced_at INTEGER NOT NULL,
+            wake INTEGER,
+            command INTEGER,
+            held TEXT NOT NULL
+        )",
+        Vec::new(),
+    )?;
+    let mut store: SqlStore<Sqlite, Value> = SqlStore::open(sql)?;
+
+    assert!(matches!(
+        store.save(held("a"), None),
+        Err(SqlStoreError::Sql(_))
+    ));
     Ok(())
 }

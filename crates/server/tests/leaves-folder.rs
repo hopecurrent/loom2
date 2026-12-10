@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use loom_core::Envelope;
+use loom_engine::AsItStands;
 use loom_server::host::{self, HostDocument};
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::RunningLoom;
@@ -106,7 +107,7 @@ async fn asked(url: &str) -> Result<String, Failure> {
         .await?;
     assert_eq!(posted.status().as_u16(), 201);
     for _ in 0..2_000 {
-        let held: Vec<Envelope> = client
+        let held: Vec<AsItStands> = client
             .get(format!("{url}{HELD_PATH}"))
             .send()
             .await?

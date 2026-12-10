@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use loom_core::{Envelope, Exited, Transition};
+use loom_engine::AsItStands;
 use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
 use loom_engine::{Command, Held, Line, MemoryStore, Served, Store, Verb};
@@ -148,7 +149,7 @@ async fn post(client: &reqwest::Client, base: &str, envelope: &Envelope) -> Test
 
 /// The state of each change the loom at `base` holds, by its ID.
 async fn states(client: &reqwest::Client, base: &str) -> Result<Vec<(String, String)>, Failure> {
-    let held: Vec<Envelope> = client
+    let held: Vec<AsItStands> = client
         .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
@@ -344,8 +345,8 @@ struct OneNumber(MemoryStore<Value>);
 impl Store<Value> for OneNumber {
     type Error = Infallible;
 
-    fn holds(&self, id: &str) -> Result<bool, Infallible> {
-        self.0.holds(id)
+    fn id(&mut self) -> Result<String, Infallible> {
+        self.0.id()
     }
 
     fn number(&mut self) -> Result<u64, Infallible> {
@@ -374,8 +375,8 @@ impl Store<Value> for OneNumber {
 }
 
 impl Served<Value> for OneNumber {
-    fn held_of(&self, since: u64) -> Result<Vec<Held<Value>>, Infallible> {
-        self.0.held_of(since)
+    fn every_held(&self) -> Result<Vec<Held<Value>>, Infallible> {
+        self.0.every_held()
     }
 }
 
@@ -435,7 +436,7 @@ async fn looms_host_command_running_when_the_loom_stops_is_killed() -> TestResul
     post(&client, &base, &change("c-1")).await?;
     wait_until(|| async { Ok(scratch.read("began")) }, Option::is_some).await?;
     let held = states(&client, &base).await?;
-    assert_eq!(held, [("c-1".to_string(), "checking".to_string())]);
+    assert_eq!(held, [("1".to_string(), "checking".to_string())]);
     loom.shutdown().await;
     Ok(())
 }

@@ -1,14 +1,18 @@
 //! `SqlStore`: a loom's store in a Durable Object's SQLite.
 //!
-//! The engine's [`Store`] over two tables. Nothing is kept in memory:
+//! The engine's [`Store`] over three tables. Nothing is kept in memory:
 //! every call reads or writes rows, so an object that is dropped and made
 //! again holds what it held before, each record in its state with the time
 //! it entered it and its wake time (`LOOM-host`, decision 0002).
 //!
 //! | table | a row is | read by |
 //! |---|---|---|
-//! | `records` | a record held: its ID, the `producedAt` it arrived with, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON | `holds`, `commanded`, `due`, `next_wake`, `GET /held`; `forget` deletes it |
+//! | `records` | a record held: the ID the store handed out for it, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON | `commanded`, `due`, `next_wake`, `GET /held`; `forget` deletes it |
 //! | `numbers` | one row: the last number handed out for a command | `number` |
+//! | `ids` | one row: the last ID handed out for a record, as a number | `id` |
+//!
+//! A store saved before the engine read no envelope has a `records` table
+//! with a `produced_at` column, and no `ids`: it is not read (R12).
 //!
 //! `records` has an index on the wake time, so a step reads the records
 //! that are due and no others (decision 0013), one on the command's
@@ -34,11 +38,10 @@ use crate::sql::{Sql, SqlValue};
 
 /// The tables and their indexes, one statement each. Each is made only when
 /// it is not there, so opening a store that exists changes nothing.
-pub const SCHEMA: [&str; 4] = [
+pub const SCHEMA: [&str; 5] = [
     "CREATE TABLE IF NOT EXISTS records (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE,
-        produced_at INTEGER NOT NULL,
         wake INTEGER,
         command INTEGER,
         held TEXT NOT NULL
@@ -46,6 +49,10 @@ pub const SCHEMA: [&str; 4] = [
     "CREATE INDEX IF NOT EXISTS records_wake ON records (wake, id)",
     "CREATE UNIQUE INDEX IF NOT EXISTS records_command ON records (command)",
     "CREATE TABLE IF NOT EXISTS numbers (
+        one INTEGER PRIMARY KEY CHECK (one = 1),
+        last INTEGER NOT NULL
+    )",
+    "CREATE TABLE IF NOT EXISTS ids (
         one INTEGER PRIMARY KEY CHECK (one = 1),
         last INTEGER NOT NULL
     )",
@@ -105,6 +112,26 @@ impl<Q: Sql, R> SqlStore<Q, R> {
         Ok(store)
     }
 
+    /// The one row of `table`, `numbers` or `ids`, goes up by one, in the
+    /// statement that reads it back.
+    fn next(&self, table: &str) -> Stored<u64, Q> {
+        let number = self.first_value(
+            &format!(
+                "INSERT INTO {table} (one, last) VALUES (1, 1)
+                 ON CONFLICT (one) DO UPDATE SET last = last + 1
+                 RETURNING last"
+            ),
+            Vec::new(),
+        )?;
+        number.as_ref().and_then(SqlValue::as_u64).ok_or_else(|| {
+            // `last` is a whole number and never `NULL`: only a row this
+            // store did not write gives back anything else.
+            SqlStoreError::Json(serde::de::Error::custom(
+                "the last number handed out is not a whole number",
+            ))
+        })
+    }
+
     /// Run one statement and reply with its rows.
     fn run(&self, query: &str, bindings: Vec<SqlValue>) -> Stored<Vec<Vec<SqlValue>>, Q> {
         self.sql.exec(query, bindings).map_err(SqlStoreError::Sql)
@@ -147,27 +174,16 @@ where
 {
     type Error = SqlStoreError<Q::Error>;
 
-    fn holds(&self, id: &str) -> Stored<bool, Q> {
-        let held = self.first_value("SELECT 1 FROM records WHERE id = ?", vec![id.into()])?;
-        Ok(held.is_some())
+    /// The one row of `ids` goes up by one, as for [`number`](Self::number),
+    /// and is written out.
+    fn id(&mut self) -> Stored<String, Q> {
+        Ok(self.next("ids")?.to_string())
     }
 
     /// The one row of `numbers` goes up by one, in the statement that
     /// reads it back.
     fn number(&mut self) -> Stored<u64, Q> {
-        let number = self.first_value(
-            "INSERT INTO numbers (one, last) VALUES (1, 1)
-             ON CONFLICT (one) DO UPDATE SET last = last + 1
-             RETURNING last",
-            Vec::new(),
-        )?;
-        number.as_ref().and_then(SqlValue::as_u64).ok_or_else(|| {
-            // `last` is a whole number and never `NULL`: only a row this
-            // store did not write gives back anything else.
-            SqlStoreError::Json(serde::de::Error::custom(
-                "the last number handed out is not a whole number",
-            ))
-        })
+        self.next("numbers")
     }
 
     fn commanded(&self, number: u64) -> Stored<Option<Held<R>>, Q> {
@@ -189,20 +205,13 @@ where
         let json = serde_json::to_string(&held)?;
         let id = held.id();
         self.run(
-            "INSERT INTO records (id, produced_at, wake, command, held)
-             VALUES (?, ?, ?, ?, ?)
+            "INSERT INTO records (id, wake, command, held)
+             VALUES (?, ?, ?, ?)
              ON CONFLICT (id) DO UPDATE SET
-                produced_at = excluded.produced_at,
                 wake = excluded.wake,
                 command = excluded.command,
                 held = excluded.held",
-            vec![
-                id.into(),
-                held.envelope.produced_at.into(),
-                wake.into(),
-                held.command.into(),
-                json.into(),
-            ],
+            vec![id.into(), wake.into(), held.command.into(), json.into()],
         )?;
         Ok(())
     }
@@ -224,10 +233,7 @@ where
     Q: Sql,
     R: Serialize + DeserializeOwned,
 {
-    fn held_of(&self, since: u64) -> Stored<Vec<Held<R>>, Q> {
-        self.read_json_column(
-            "SELECT held FROM records WHERE produced_at > ? ORDER BY seq",
-            vec![since.into()],
-        )
+    fn every_held(&self) -> Stored<Vec<Held<R>>, Q> {
+        self.read_json_column("SELECT held FROM records ORDER BY seq", Vec::new())
     }
 }

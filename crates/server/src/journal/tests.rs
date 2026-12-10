@@ -23,7 +23,7 @@ fn looms_host_journal_that_cannot_write_keeps_nothing() -> Result<(), Box<dyn Er
         len: 0,
         kept: MemoryStore::new(),
     };
-    let saved = journal.save(Held::starting("r1", json!({}), 0), Some(5));
+    let saved = journal.save(Held::new("r1", json!({}), 0), Some(5));
     let on_disk = fs::read(&path);
     fs::remove_file(&path)?;
 
@@ -45,7 +45,7 @@ fn looms_gone_journal_that_cannot_write_keeps_the_record() -> Result<(), Box<dyn
     ));
     fs::write(&path, b"")?;
     let mut kept = MemoryStore::new();
-    let Ok(()) = kept.save(Held::starting("r1", json!({}), 0), Some(5));
+    let Ok(()) = kept.save(Held::new("r1", json!({}), 0), Some(5));
     let mut journal: Journal<Value> = Journal {
         file: File::open(&path)?,
         len: 0,
@@ -56,7 +56,7 @@ fn looms_gone_journal_that_cannot_write_keeps_the_record() -> Result<(), Box<dyn
     fs::remove_file(&path)?;
 
     assert!(forgot.is_err());
-    assert!(journal.holds("r1")?);
+    assert_eq!(journal.held().len(), 1);
     assert_eq!(journal.next_wake()?, Some(5));
     Ok(())
 }

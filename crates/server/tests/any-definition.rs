@@ -12,6 +12,7 @@ use std::fmt;
 use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest, Stateful};
+use loom_engine::AsItStands;
 use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
 use loom_engine::{Held, MemoryStore, Store};
@@ -102,26 +103,19 @@ async fn post_to(
         .await
 }
 
-/// The records of `record_type` the loom at the address holds, as they stand:
-/// of what `GET /held` serves, those that arrived as that type.
-async fn holds(
-    client: &reqwest::Client,
-    base: &str,
-    record_type: &str,
-) -> Result<Vec<Envelope>, reqwest::Error> {
-    let held: Vec<Envelope> = client
+/// The records the loom at the address holds, as they stand: what
+/// `GET /held` serves.
+async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, reqwest::Error> {
+    let held: Vec<AsItStands> = client
         .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
         .await?;
-    Ok(held
-        .into_iter()
-        .filter(|envelope| envelope.envelope_type == record_type)
-        .collect())
+    Ok(held)
 }
 
-fn state_of(envelope: &Envelope) -> Option<&str> {
+fn state_of(envelope: &AsItStands) -> Option<&str> {
     envelope.record.get("state").and_then(Value::as_str)
 }
 
@@ -148,13 +142,15 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
 
     let result = post_to(&client, loom.base_url(), &parcel("p-1", 250)).await?;
     assert_eq!(result.status().as_u16(), 201);
+    // The reply is the ID the store handed out, not the envelope's.
+    let reply: Value = result.json().await?;
+    assert_eq!(reply, json!({ "id": "1" }));
 
     // Placed in `sorting`, whatever the sender wrote, and shelved by the
     // step the post was.
-    let held = holds(&client, loom.base_url(), "parcel").await?;
+    let held = holds(&client, loom.base_url()).await?;
     assert_eq!(held.len(), 1, "{held:?}");
-    assert_eq!(held[0].id, "p-1");
-    assert_eq!(held[0].produced_by, "counter");
+    assert_eq!(held[0].id, "1");
     assert_eq!(held[0].record.get("grams"), Some(&json!(250)));
     let shelved_at = held[0].record.get(ENTERED_AT).and_then(Value::as_u64);
     let shelved_at = shelved_at.ok_or("the parcel does not say when it was shelved")?;
@@ -162,7 +158,7 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     // The shelf's timeout is a way out: the host wakes for it.
     let mut held = Vec::new();
     for _ in 0..TRIES {
-        held = holds(&client, loom.base_url(), "parcel").await?;
+        held = holds(&client, loom.base_url()).await?;
         if held.first().and_then(state_of) == Some("held") {
             break;
         }
@@ -190,6 +186,8 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     letter.envelope_type = "letter".to_string();
     let result = post_to(&client, loom.base_url(), &letter).await?;
     assert_eq!(result.status().as_u16(), 201);
+    let reply: Value = result.json().await?;
+    assert_eq!(reply, json!({ "id": "2" }));
     Ok(())
 }
 
@@ -212,9 +210,9 @@ struct NoRoom(MemoryStore<Parcel>);
 impl Store<Parcel> for NoRoom {
     type Error = Full;
 
-    fn holds(&self, id: &str) -> Result<bool, Full> {
-        let Ok(holds) = self.0.holds(id);
-        Ok(holds)
+    fn id(&mut self) -> Result<String, Full> {
+        let Ok(id) = self.0.id();
+        Ok(id)
     }
 
     fn number(&mut self) -> Result<u64, Full> {
@@ -247,8 +245,8 @@ impl Store<Parcel> for NoRoom {
 }
 
 impl Served<Parcel> for NoRoom {
-    fn held_of(&self, since: u64) -> Result<Vec<Held<Parcel>>, Full> {
-        let Ok(held) = self.0.held_of(since);
+    fn every_held(&self) -> Result<Vec<Held<Parcel>>, Full> {
+        let Ok(held) = self.0.every_held();
         Ok(held)
     }
 }
@@ -270,7 +268,7 @@ async fn looms_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResul
         body.get("error").and_then(Value::as_str),
         Some("record store: the shelf is full")
     );
-    assert!(holds(&client, loom.base_url(), "parcel").await?.is_empty());
+    assert!(holds(&client, loom.base_url()).await?.is_empty());
     assert_eq!(loom.steps(), 1);
     Ok(())
 }

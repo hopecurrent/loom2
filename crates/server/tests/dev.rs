@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use loom_core::Envelope;
+use loom_engine::AsItStands;
 use loom_engine::MemoryStore;
 use loom_engine::define::Definition;
 use loom_server::command::Leaves;
@@ -83,7 +84,7 @@ fn work_item(id: &str) -> Envelope {
 
 /// The records the loom at `base` holds.
 async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<Value>, Failure> {
-    let held: Vec<Envelope> = client
+    let held: Vec<AsItStands> = client
         .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
