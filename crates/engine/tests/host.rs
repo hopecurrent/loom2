@@ -199,3 +199,30 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
         assert!(error.contains(says), "{document}: {error:?}");
     }
 }
+
+/// Every key a threading is read with, in the order the error lists them.
+/// A key added to the threading is added here.
+const KEYS: &str = "`loom`, `port`, `listen`, `data`, `leaves`, `token`";
+
+/// **`LOOM-host`** (decision 0025, item 23.9). A word a threading does not
+/// have is a read error that names the word and lists every key that is
+/// read, and none more: the list ends where the error says where it is.
+/// A word inside the token's `{ "env": … }` is refused the same way.
+#[test]
+fn looms_host_threading_unknown_word_names_it_and_every_key_read() {
+    let error = HostDocument::from_json(r#"{ "port": 0, "adaptors": [] }"#)
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    let says = format!("unknown field `adaptors`, expected one of {KEYS} at line 1");
+    assert!(error.starts_with(&says), "{error}");
+
+    let error = HostDocument::from_json(r#"{ "token": { "env": "T", "value": "x" } }"#)
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(
+        error.contains("unknown field `value`, expected `env`"),
+        "{error}"
+    );
+}
