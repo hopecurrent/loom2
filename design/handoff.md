@@ -62,11 +62,45 @@ Section 23, before the first deploy:
 | 23.16, the binary `sto`, the crates `stoe-*`, the threading key `draft` | not started. Alone. The owner allowed the edit to `./check` |
 | 23.17, the documents say the new words | not started. Alone, last |
 
-Section 24, "Stoe says what it does" (`sto check`, `sto graph`, a
-dashboard, a language server), is **another session's**, with decision
-0026. This session did not write it and has not read it closely. Its
-workers and the sweeps of 23.15 to 23.17 change the same files: run the
-sweeps when section 24's workers are idle.
+Section 24, "Stoe says what it does" (decision 0026): `check`, `graph`,
+a dashboard, a language server, a VS Code extension. Another session
+wrote it. Its workers and the sweeps of 23.15 to 23.17 change the same
+files: run the sweeps when no section 24 worker runs.
+
+| item | state |
+|---|---|
+| 24.1 `loom check`: every fault, `file:line:column` | built, `./check` green (97.98%). On `work/24.1-check-says-every-fault` @ `2c3076a`. **No pull request** |
+| 24.4 `loom graph`: Mermaid | built, `./check` green (98.00%). On `work/24.4-graph-as-mermaid` @ `eb5c08f`. **No pull request** |
+| 24.2, 24.3, 24.5, 24.12 | ready once 24.1 and 24.4 are on `main` |
+| 24.13 (a record's log in the dashboard) | ready once 24.12 is; 23.7b, which it waited on, is merged |
+| 24.6, 24.8, 24.14, then 24.9 | after those |
+| 24.7, 24.10, 24.11 (schema, VS Code) | wait on 23.15 |
+
+To land 24.1 and 24.4: both branches are cut from the briefs commit
+before it was squashed (#180); rebase each on `main` and that commit
+drops out. Land one, then rebase the other. They meet in three places,
+all small:
+
+- `crates/server/src/main.rs`: each adds a subcommand; each worker left
+  room for the other as one more enum variant and match arm.
+- `crates/engine/src/lib.rs`: one `pub mod` line each.
+- `quality/findings.md`: both wrote a **row 80** of the same gap. Keep
+  one; 24.1's row 81 follows it.
+
+To settle when they land:
+
+- **Finding 80.** `Definition::parts` returns its faults before
+  `Loom::new` looks, so a draft with both kinds shows only the first:
+  "names no start" hides a way out of a state with no command. The host
+  does the same at its start. Until it is fixed, `check` cannot claim
+  "every fault".
+- **Finding 81.** Faults raised in `TryFrom<Document>` reach serde with
+  no place, and `check` puts them at 1:1.
+- 24.1 went outside its `touches`: four `ConstructionError` variants
+  carry `row` (`construct.rs`, `define.rs`, five test files). The brief
+  allowed the field.
+- `check` prints faults to stdout and `graph` to stderr. Pick one.
+- The Mermaid `graph` prints has not been read by a real renderer.
 
 Still waiting from before: 22.35 (the split of the engine; the count is
 dropped), 22.25 (the spec), 22.26 (the docs).
