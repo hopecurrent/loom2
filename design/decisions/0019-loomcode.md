@@ -18,6 +18,11 @@ entry state), 0007 (`unless`) and 0003 (what a definition declares).
 
    Nothing else is a word of the language.
 
+   **Loomcode is written as JSON.** The owner: "json is what we'll use".
+   A host reads a definition as a JSON document and nothing else, so it is
+   the form with the least around it. The calls in Rust that build a
+   definition are not given the new words, and go.
+
 2. **A record stands alone.** A record moves only by its own table and its
    own commands. An arriving record does not name a held record and is not
    its input. `arrived(...)`, a condition that reads another record's
@@ -113,6 +118,7 @@ out.
 - With nothing produced, what the hosts did with produced records: serving
   them, polling an upstream for them, and notifying a downstream.
 - `gate`, `unless`, `subset`, `prefixed`, `now`, `since_entered`.
+- The calls in Rust that build a definition.
 - The built-in definitions (done: pull request 105).
 
 ## What stands
@@ -125,8 +131,8 @@ out.
 
 ## Not decided here
 
-- The syntax: how each word is written, in the builder and in the JSON
-  form, and how a condition is written to read what `query` brought back.
+- The syntax: how each word is written in JSON, and how a condition is
+  written to read what `query` brought back.
   The owner: "we've talked about semantics. syntax is probably worth a
   chat."
 - How a side channel is declared from outside, and how a sender names it.
