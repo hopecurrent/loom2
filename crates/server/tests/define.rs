@@ -470,9 +470,11 @@ fn looms_construct_no_start_is_refused() -> TestResult {
     Ok(())
 }
 
-/// A way out of `state` to `to` that can never be taken.
-fn dead(state: &str, to: &str) -> ConstructionError {
+/// A way out of `state` to `to`, the table's row `row`, that can never be
+/// taken.
+fn dead(row: usize, state: &str, to: &str) -> ConstructionError {
     ConstructionError::DeadWayOut {
+        row,
         state: state.to_string(),
         to: to.to_string(),
     }
@@ -507,11 +509,11 @@ fn looms_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResu
         .go("running")
         .state("queued")
         .go("lost");
-    let expected = vec![dead("queued", "lost")];
+    let expected = vec![dead(1, "queued", "lost")];
 
     assert_eq!(faults(together)?, expected);
     assert_eq!(faults(conditioned)?, expected);
-    assert_eq!(faults(apart)?, expected);
+    assert_eq!(faults(apart)?, vec![dead(3, "queued", "lost")]);
     Ok(())
 }
 
@@ -534,8 +536,8 @@ fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
         .otherwise("running")
         .otherwise("queued");
 
-    assert_eq!(faults(first)?, vec![dead("leased", "lost")]);
-    assert_eq!(faults(twice)?, vec![dead("leased", "queued")]);
+    assert_eq!(faults(first)?, vec![dead(1, "leased", "lost")]);
+    assert_eq!(faults(twice)?, vec![dead(2, "leased", "queued")]);
     Ok(())
 }
 
@@ -588,10 +590,10 @@ fn looms_construct_definition_faults_are_all_reported() -> TestResult {
         .go("x")
         .go("y");
     let dead_ways = [
-        dead("b", "y"),
-        dead("a", "y"),
-        dead("b", "x"),
-        dead("b", "y"),
+        dead(1, "b", "y"),
+        dead(3, "a", "y"),
+        dead(4, "b", "x"),
+        dead(5, "b", "y"),
     ];
 
     let mut expected = vec![ConstructionError::NoStart];
@@ -614,7 +616,7 @@ fn looms_construct_definition_faults_are_construction_failures() {
     let cases = [
         (ConstructionError::NoStart, "the definition names no start"),
         (
-            dead("leased", "lost"),
+            dead(0, "leased", "lost"),
             "state \"leased\": the way out to \"lost\" can never be taken, it is written after a way out with no condition",
         ),
         (
@@ -836,7 +838,7 @@ fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
         .go("checking")
         .after(minutes(1))
         .go("lost");
-    assert_eq!(faults(unreachable)?, vec![dead("waiting", "lost")]);
+    assert_eq!(faults(unreachable)?, vec![dead(1, "waiting", "lost")]);
     Ok(())
 }
 

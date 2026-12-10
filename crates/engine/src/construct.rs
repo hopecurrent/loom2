@@ -350,10 +350,11 @@ fn check_commands<R, P>(
             }),
     );
 
-    for row in table {
+    for (index, row) in table.iter().enumerate() {
         let commanded = commands.iter().any(|command| command.state == row.from);
         if row.exited.is_some() && !commanded {
             errors.push(ConstructionError::NoCommand {
+                row: index,
                 state: row.from.clone(),
                 to: row.to.clone(),
             });
@@ -373,6 +374,7 @@ fn check_commands<R, P>(
         });
         if commanded && closed {
             errors.push(ConstructionError::DeadAfterCommand {
+                row: index,
                 state: row.from.clone(),
                 exited,
                 to: row.to.clone(),
@@ -415,6 +417,7 @@ fn check_beside_commands<R, P>(
             .count();
         if row.guard.is_none() || later >= timed {
             errors.push(ConstructionError::BesideCommand {
+                row: index,
                 state: row.from.clone(),
                 to: row.to.clone(),
             });
@@ -487,6 +490,8 @@ pub enum ConstructionError {
     /// condition. The ways out of a state are a ladder and the unconditioned
     /// one is always open, so this one can never be taken (decision 0008).
     DeadWayOut {
+        /// The way out's index in the table: its row.
+        row: usize,
         /// The state the way out leaves.
         state: String,
         /// The state the way out goes to.
@@ -507,6 +512,8 @@ pub enum ConstructionError {
     /// **`LOOM-verb`.** A way out after a command leaves a state that has no
     /// command, so there is nothing for it to be after.
     NoCommand {
+        /// The way out's index in the table: its row.
+        row: usize,
         /// The state the way out leaves.
         state: String,
         /// The state the way out goes to.
@@ -518,6 +525,8 @@ pub enum ConstructionError {
     /// unconditioned one is always open, so this one can never be taken
     /// (decision 0008).
     DeadAfterCommand {
+        /// The way out's index in the table: its row.
+        row: usize,
         /// The state the way out leaves.
         state: String,
         /// The ending the way out is after.
@@ -530,6 +539,8 @@ pub enum ConstructionError {
     /// and `after` may leave a state with a command: any other could take
     /// the record away before its command ends.
     BesideCommand {
+        /// The way out's index in the table: its row.
+        row: usize,
         /// The state the way out leaves.
         state: String,
         /// The state the way out goes to.
@@ -562,7 +573,7 @@ impl fmt::Display for ConstructionError {
                 "manifest endpoint {endpoint:?} is not an http or https URL, or ends in `/`"
             ),
             Self::NoStart => write!(f, "the definition names no start"),
-            Self::DeadWayOut { state, to } => write!(
+            Self::DeadWayOut { state, to, .. } => write!(
                 f,
                 "state {state:?}: the way out to {to:?} can never be taken, it is written after a way out with no condition"
             ),
@@ -573,11 +584,13 @@ impl fmt::Display for ConstructionError {
                 f,
                 "state {state:?} has more than one command; a state has at most one, and two commands are two states"
             ),
-            Self::NoCommand { state, to } => write!(
+            Self::NoCommand { state, to, .. } => write!(
                 f,
                 "state {state:?}: a way out to {to:?} is after a command, and the state has none"
             ),
-            Self::DeadAfterCommand { state, exited, to } => {
+            Self::DeadAfterCommand {
+                state, exited, to, ..
+            } => {
                 let ending = match exited {
                     Exited::Passed => "passed",
                     Exited::Failed => "failed",
@@ -587,7 +600,7 @@ impl fmt::Display for ConstructionError {
                     "state {state:?}: the {ending} way out to {to:?} can never be taken: it is written after one with no condition"
                 )
             }
-            Self::BesideCommand { state, to } => write!(
+            Self::BesideCommand { state, to, .. } => write!(
                 f,
                 "state {state:?} has a command, and its way out to {to:?} is not after it: only passed, failed and after may leave a state with a command"
             ),
