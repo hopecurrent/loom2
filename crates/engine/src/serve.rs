@@ -19,12 +19,12 @@
 use std::fmt::{self, Display};
 use std::time::Duration;
 
-use loom_core::{Envelope, Exited, LoomManifest, Stateful};
+use loom_core::{Envelope, Exited, LoomManifest};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::record::{Held, Unwritable};
+use crate::record::{Held, Unwritable, with_state};
 use crate::step::{Engine, Outcome, StepError};
 use crate::store::{MemoryStore, Store};
 
@@ -156,8 +156,9 @@ impl<R: Clone> Served<R> for MemoryStore<R> {
 
 /// **`LOOM-http-held`.** A held record as `GET /held` shows it:
 /// `{"id", "since", "record"}`. The loom's own facts of the record sit
-/// beside it, and the record is as it stands now, with nothing added to it
-/// (decision 0025, point 8).
+/// beside it, and the record is as it stands now (decision 0025, point 8),
+/// with the state it is in written into it as `state` until 23.6b serves
+/// the state beside it ([`with_state`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AsItStands {
     /// The ID the record is held under.
@@ -278,7 +279,9 @@ pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<String
 ///
 /// `since` is the store's to know, not a field of the record: it is
 /// served beside the record, so a person reading it can see how long it has
-/// waited, and the record is served as it is held.
+/// waited. The record is served as it is held, but for the state it is in,
+/// kept beside it and written back into it as `state` until 23.6b serves it
+/// beside the record.
 ///
 /// # Errors
 ///
@@ -289,6 +292,7 @@ pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Result<AsItStands, Unwritab
         record: held.id().to_string(),
         cause: error.to_string(),
     })?;
+    let record = with_state(record, &held.state);
     Ok(AsItStands {
         id: held.id().to_string(),
         since: rfc3339(held.since),
@@ -338,7 +342,7 @@ fn rfc3339(millis: u64) -> String {
 /// [`StepError::Unwritable`] when a record held cannot be written as JSON.
 pub fn held<R, S>(engine: &Engine<R, S>) -> Result<Vec<AsItStands>, StepError<S::Error>>
 where
-    R: Stateful + Serialize + DeserializeOwned,
+    R: Serialize + DeserializeOwned,
     S: Served<R>,
 {
     let held = engine.store().every_held().map_err(StepError::Store)?;

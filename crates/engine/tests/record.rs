@@ -8,7 +8,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Stateful, Transition};
+use loom_core::Transition;
 use loom_engine::construct::{Loom, LoomParts, Timeout};
 use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
@@ -21,29 +21,18 @@ use serde_json::json;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// A parcel: a state, and a weight the sender may give.
+/// A parcel: a weight the sender may give, and a note. The state it is in
+/// is kept beside it (decision 0025, point 8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Parcel {
-    state: String,
     #[serde(default)]
     grams: u64,
     #[serde(default)]
     note: Option<String>,
 }
 
-impl Stateful for Parcel {
-    fn state(&self) -> &str {
-        &self.state
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        self.state = new_state;
-    }
-}
-
-fn parcel(state: &str) -> Parcel {
+fn parcel() -> Parcel {
     Parcel {
-        state: state.to_string(),
         grams: 0,
         note: None,
     }
@@ -82,7 +71,7 @@ fn placed(
     now: u64,
 ) -> Result<Held<Parcel>, Box<dyn Error>> {
     let state = arrival.state.as_deref().unwrap_or(&parts.start);
-    Ok(Held::new("p1", place(&arrival.record, state)?, now))
+    Ok(Held::new("p1", state, place(&arrival.record)?, now))
 }
 
 /// **`LOOM-step-record`** / **`LOOM-entry`**. An arriving record is a
@@ -95,13 +84,13 @@ fn looms_step_record_arrival_is_placed_and_moved_once() -> TestResult {
 
     let placed = placed(&parts, &arrival, 1_000)?;
     assert_eq!(placed.id(), "p1");
-    assert_eq!(placed.record().state, "sorting");
+    assert_eq!(placed.state, "sorting");
     assert_eq!(placed.since, 1_000);
     let step = step_record(&parts.defined(), placed, 1_000)?;
 
     assert!(step.moved);
     assert_eq!(step.held.id(), "p1");
-    assert_eq!(step.held.record().state, "shelved");
+    assert_eq!(step.held.state, "shelved");
     assert_eq!(step.held.record().grams, 7);
     assert_eq!(step.held.since, 1_000);
     assert_eq!(step.wake, Some(1_050));
@@ -117,7 +106,7 @@ fn looms_step_record_arrival_is_placed_and_moved_once() -> TestResult {
 #[test]
 fn looms_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestResult {
     let parts = parts()?;
-    let shelved = Held::new("p1", parcel("shelved"), 100);
+    let shelved = Held::new("p1", "shelved", parcel(), 100);
 
     let early = step_record(&parts.defined(), shelved.clone(), 149)?;
     assert!(!early.moved);
@@ -126,7 +115,7 @@ fn looms_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestRe
 
     let due = step_record(&parts.defined(), shelved, 150)?;
     assert!(due.moved);
-    assert_eq!(due.held.record().state, "held");
+    assert_eq!(due.held.state, "held");
     assert_eq!(due.held.since, 150);
     assert_eq!(due.wake, None);
     Ok(())
@@ -141,10 +130,10 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
     let back = Arrival::sent(json!({}), "returned");
 
     let placed = placed(&parts, &back, 2_000)?;
-    assert_eq!(placed.record().state, "returned");
+    assert_eq!(placed.state, "returned");
     let step = step_record(&parts.defined(), placed, 2_000)?;
 
-    assert_eq!(step.held.record().state, "sorting");
+    assert_eq!(step.held.state, "sorting");
     assert_eq!(step.held.since, 2_000);
     assert_eq!(step.wake, Some(2_000));
     Ok(())
@@ -152,7 +141,8 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
 
 /// **`LOOM-entry`.** An arrival is a record of its own: its fields are the
 /// ones it carries and no other, and the state its sender wrote is not
-/// read.
+/// read: it is not a field of a parcel, and the state the parcel is in is
+/// kept beside it (decision 0025, point 8).
 #[test]
 fn looms_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResult {
     let parts = parts()?;
@@ -160,7 +150,7 @@ fn looms_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResul
 
     let placed = placed(&parts, &back, 900)?;
 
-    assert_eq!(placed.record().state, "returned");
+    assert_eq!(placed.state, "returned");
     assert_eq!(placed.record().grams, 0);
     assert_eq!(placed.record().note.as_deref(), Some("torn"));
     assert_eq!(placed.since, 900);
@@ -168,7 +158,7 @@ fn looms_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResul
     let sorting = step_record(&parts.defined(), placed, 900)?;
     let shelved = step_record(&parts.defined(), sorting.held, 900)?;
     assert_eq!(shelved.held.id(), "p1");
-    assert_eq!(shelved.held.record().state, "shelved");
+    assert_eq!(shelved.held.state, "shelved");
     Ok(())
 }
 
@@ -177,7 +167,7 @@ fn looms_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResul
 #[test]
 fn looms_entry_the_state_sent_to_decides() -> TestResult {
     let parts = parts()?;
-    let placed_in = |arrival: Arrival| placed(&parts, &arrival, 0).map(|held| held.record.state);
+    let placed_in = |arrival: Arrival| placed(&parts, &arrival, 0).map(|held| held.state);
 
     assert_eq!(placed_in(Arrival::handed(json!({})))?, "sorting");
     assert_eq!(
@@ -196,7 +186,7 @@ fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
     let not_a_parcel = json!({"grams": "heavy"});
 
     for unreadable in [not_an_object, not_a_parcel] {
-        let Err(error) = place::<Parcel>(&unreadable, "sorting") else {
+        let Err(error) = place::<Parcel>(&unreadable) else {
             return Err(format!("{unreadable} was read").into());
         };
         assert_eq!(error.kind(), FailureKind::Input);
@@ -215,7 +205,7 @@ fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
 #[test]
 fn looms_step_record_same_arguments_same_step() -> TestResult {
     let parts = parts()?;
-    let shelved = Held::new("p1", parcel("shelved"), 0);
+    let shelved = Held::new("p1", "shelved", parcel(), 0);
 
     let first = step_record(&parts.defined(), shelved.clone(), 60)?;
     let other = step_record(&parts.defined(), shelved.clone(), 30)?;
@@ -228,23 +218,11 @@ fn looms_step_record_same_arguments_same_step() -> TestResult {
 
 /// A parcel that cannot be written as JSON: its `Serialize` always fails.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-struct Unprintable {
-    state: String,
-}
+struct Unprintable {}
 
 impl Serialize for Unprintable {
     fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
         Err(serde::ser::Error::custom("unwritable"))
-    }
-}
-
-impl Stateful for Unprintable {
-    fn state(&self) -> &str {
-        &self.state
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        self.state = new_state;
     }
 }
 
@@ -263,7 +241,7 @@ fn looms_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> T
             .run("./shelve")
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
-    let placed = Held::new("p1", place::<Unprintable>(&json!({}), "sorting")?, 1_000);
+    let placed = Held::new("p1", "sorting", place::<Unprintable>(&json!({}))?, 1_000);
 
     let Err(error) = step_record(&parts.defined(), placed, 1_000) else {
         return Err("a record that cannot be written was stepped".into());
@@ -287,13 +265,7 @@ fn looms_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record()
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    let held = Held::new(
-        "p1",
-        Unprintable {
-            state: "shelved".to_string(),
-        },
-        100,
-    );
+    let held = Held::new("p1", "shelved", Unprintable {}, 100);
     let mut store = MemoryStore::new();
     let Ok(()) = store.save(held, None);
     let engine = Engine::new(loom, store);
@@ -333,7 +305,7 @@ fn looms_timeout_one_that_has_passed_with_no_way_out_open_gives_no_wake() -> Tes
         },
     ];
     let loom = Defined::new(&table).timing(&timeouts);
-    let held = Held::new("p1", parcel("held"), 100);
+    let held = Held::new("p1", "held", parcel(), 100);
 
     let wake_at = |now| step_record(&loom, held.clone(), now).map(|step| step.wake);
     assert_eq!(wake_at(100)?, Some(110));

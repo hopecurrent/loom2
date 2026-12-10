@@ -3,7 +3,7 @@
 //! loom's parts by hand, and push the command onto them; one reads them from
 //! the JSON form.
 
-use loom_core::{Exited, Expr, Guard, Op, Stateful, Times, Transition, all};
+use loom_core::{Exited, Expr, Guard, Op, Times, Transition, all};
 use loom_engine::construct::{ConstructionError, Loom, LoomParts, Timeout};
 use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
@@ -260,7 +260,7 @@ fn commanded() -> Result<Loom<Value>, String> {
 #[test]
 fn looms_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(), String> {
     let loom = commanded()?;
-    let queued = Held::new("w1", json!({ "state": "queued", "sha": "abc" }), 5);
+    let queued = Held::new("w1", "queued", json!({ "sha": "abc" }), 5);
 
     let step = step_record(&loom.defined(), queued, 10).map_err(|error| error.to_string())?;
 
@@ -286,8 +286,8 @@ fn looms_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(
 fn looms_verb_a_record_moved_into_a_state_with_no_command_starts_nothing() -> Result<(), String> {
     let plain: Loom<Value> = Loom::new(parts()?).map_err(|errors| format!("{errors:?}"))?;
     let loom = commanded()?;
-    let queued = Held::new("w1", json!({ "state": "queued" }), 5);
-    let checking = Held::new("w2", json!({ "state": "checking" }), 5);
+    let queued = Held::new("w1", "queued", json!({}), 5);
+    let checking = Held::new("w2", "checking", json!({}), 5);
 
     let moved = step_record(&plain.defined(), queued, 10).map_err(|e| e.to_string())?;
     let waits = step_record(&loom.defined(), checking, 10).map_err(|e| e.to_string())?;
@@ -301,23 +301,11 @@ fn looms_verb_a_record_moved_into_a_state_with_no_command_starts_nothing() -> Re
 
 /// A record that cannot be written as JSON: its `Serialize` always fails.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-struct Unprintable {
-    state: String,
-}
+struct Unprintable {}
 
 impl Serialize for Unprintable {
     fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
         Err(serde::ser::Error::custom("unwritable"))
-    }
-}
-
-impl Stateful for Unprintable {
-    fn state(&self) -> &str {
-        &self.state
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        self.state = new_state;
     }
 }
 
@@ -332,13 +320,7 @@ fn looms_verb_a_record_that_cannot_be_handed_to_its_command_is_an_error() -> Res
     parts
         .commands
         .push(command("checking", Verb::Run, "./check"));
-    let queued = Held::new(
-        "w1",
-        Unprintable {
-            state: "queued".to_string(),
-        },
-        5,
-    );
+    let queued = Held::new("w1", "queued", Unprintable {}, 5);
 
     let Err(error) = step_record(&parts.defined(), queued, 10) else {
         return Err("a record that cannot be written started its command".to_string());
@@ -467,7 +449,7 @@ fn looms_verb_a_record_the_timer_moves_starts_its_command() -> Result<(), String
         .commands
         .push(command("checking", Verb::Run, "./check"));
     let mut store = MemoryStore::new();
-    let id = store.insert(json!({ "state": "queued" }), 5);
+    let id = store.insert("queued", json!({}), 5);
     let mut engine = Engine::new(built(parts)?, store);
 
     let stepped = engine
@@ -514,10 +496,16 @@ fn ended(number: u64, exited: Exited) -> Ended {
     }
 }
 
-/// Where `1` is held, as its fields stand, and since when.
+/// Where `1` is held, as its fields stand, and since when. The state it is
+/// in, kept beside the record, is written into its fields as `state`, as
+/// `GET /held` serves it until 23.6b.
 fn where_is(engine: &Engine<Value, MemoryStore<Value>>) -> Option<(Value, u64)> {
     let held = engine.store().get("1")?;
-    Some((held.record().clone(), held.since))
+    let mut fields = held.record().clone();
+    fields
+        .as_object_mut()?
+        .insert("state".to_string(), json!(held.state));
+    Some((fields, held.since))
 }
 
 /// **`LOOM-exit`** / **`LOOM-verb`.** A `run` command that passed takes the
@@ -746,7 +734,7 @@ fn looms_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String>
     assert!(again.gone.is_empty());
     assert!(engine.store().get("1").is_none());
     let c2 = engine.store().get("2").ok_or("2 is not held")?;
-    assert_eq!(c2.record()["state"], "landing");
+    assert_eq!(c2.state, "landing");
     Ok(())
 }
 
@@ -802,7 +790,7 @@ fn looms_exit_two_records_starting_commands_in_one_step_get_two_numbers() -> Res
 
     let state = |id: &str| {
         let held = engine.store().get(id)?;
-        Some((held.record()["state"].clone(), held.command))
+        Some((json!(held.state), held.command))
     };
     assert_eq!(state("1"), Some((json!("checking"), Some(1))));
     assert_eq!(state("2"), Some((json!("landing"), None)));
@@ -1041,8 +1029,11 @@ fn printing(number: u64, exited: Exited, printed: &str) -> Ended {
 
 /// **`LOOM-take`** / **`LOOM-exit`.** A `take` that passed replaces the
 /// record with what it printed: the state it printed is not read, and the
-/// record is in the state it was in. The ways out are tried with the new
-/// record, so a passed way out whose condition reads a printed field opens.
+/// record is in the state it was in, which is kept beside it: a command
+/// cannot move a record by rewriting it (decision 0025, point 8). The
+/// printed `state` is kept as a field like any other. The ways out are
+/// tried with the new record, so a passed way out whose condition reads a
+/// printed field opens.
 #[test]
 fn looms_take_a_take_that_passed_replaces_its_record() -> Result<(), String> {
     let mut engine = taking()?;
@@ -1059,6 +1050,12 @@ fn looms_take_a_take_that_passed_replaces_its_record() -> Result<(), String> {
             json!({ "state": "landing", "sha": "def", "green": true }),
             20
         ))
+    );
+    let held = engine.store().get("1").ok_or("1 is not held")?;
+    assert_eq!(held.state, "landing");
+    assert_eq!(
+        held.record,
+        json!({ "state": "queued", "sha": "def", "green": true })
     );
     Ok(())
 }

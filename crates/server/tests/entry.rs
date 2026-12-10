@@ -2,8 +2,9 @@
 //! placed in the state it is sent to. The definition names its start, and a
 //! record sent to no state is placed at the start, whatever its type
 //! (`LOOM-start`).
-//! What its sender wrote as its state is not read, and nothing is copied
-//! from one record to another.
+//! What its sender wrote as its state is not read: the state a record is
+//! in is kept beside it (decision 0025, point 8), and a `state` in the record
+//! is a field like any other. Nothing is copied from one record to another.
 //!
 //! These tests place records on a dev loom written here, directly with
 //! `loom_engine::place` where the state a record is placed in has to be
@@ -51,7 +52,7 @@ fn dev_loom() -> Result<Loom<Value>, Box<dyn Error>> {
 /// ID it handed out.
 fn placed(loom: &Loom<Value>, arrival: &Arrival, now: u64) -> Result<Held<Value>, Box<dyn Error>> {
     let state = arrival.state.as_deref().unwrap_or(loom.start());
-    Ok(Held::new("1", place(&arrival.record, state)?, now))
+    Ok(Held::new("1", state, place(&arrival.record)?, now))
 }
 
 /// A work item called `id`, as a sender hands one to the dev loom.
@@ -94,12 +95,13 @@ fn ci_reply(state: &str) -> Value {
 
 fn state_of(dev: &Dev, id: &str) -> Option<String> {
     let held = dev.store().get(id)?;
-    Some(held.record().get("state")?.as_str()?.to_string())
+    Some(held.state.clone())
 }
 
 /// **`LOOM-entry`.** A `work-result` sent to `returned` is placed there
 /// as a record of its own: its fields are the ones it
-/// was sent with, and the state the runner wrote is not read.
+/// was sent with, the state the runner wrote among them, which is not
+/// read: the state it is in is kept beside it.
 #[test]
 fn looms_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> TestResult {
     let loom = dev_loom()?;
@@ -107,9 +109,8 @@ fn looms_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> Te
 
     let placed = placed(&loom, &result, 2_500)?;
 
-    let mut sent = work_result();
-    sent["state"] = json!("returned");
-    assert_eq!(placed.record(), &sent);
+    assert_eq!(placed.record(), &work_result());
+    assert_eq!(placed.state, "returned");
     // Being placed is entering.
     assert_eq!(placed.since, 2_500);
     Ok(())
@@ -127,7 +128,7 @@ fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
     let stepped = step_record(&loom.defined(), placed, 3_000)?;
 
     assert!(stepped.moved);
-    assert_eq!(stepped.held.record()["state"], "candidate");
+    assert_eq!(stepped.held.state, "candidate");
     assert_eq!(stepped.held.id(), "1");
     assert_eq!(stepped.held.since, 3_000);
     Ok(())
@@ -143,7 +144,7 @@ fn looms_entry_record_is_placed_where_it_is_sent_whatever_its_sender_wrote() -> 
     sent["state"] = json!("done");
     let arriving = Arrival::handed(sent);
     let placed = placed(&loom, &arriving, 1_500)?;
-    assert_eq!(placed.record()["state"], "queued");
+    assert_eq!(placed.state, "queued");
     Ok(())
 }
 
@@ -162,7 +163,7 @@ fn looms_start_record_sent_to_no_state_is_placed_at_the_start_whatever_it_carrie
     ];
     for arrival in &arrivals {
         let placed = placed(&loom, arrival, 3_000)?;
-        assert_eq!(placed.record()["state"], "queued", "{arrival:?}");
+        assert_eq!(placed.state, "queued", "{arrival:?}");
     }
 
     let mut dev = leased()?;
@@ -190,7 +191,7 @@ fn looms_entry_record_sent_with_no_state_is_placed() -> TestResult {
 
     let placed = placed(&loom, &arriving, 1_500)?;
 
-    assert_eq!(placed.record()["state"], "queued");
+    assert_eq!(placed.state, "queued");
     Ok(())
 }
 
@@ -202,7 +203,7 @@ fn looms_entry_record_sent_with_no_state_is_placed() -> TestResult {
 fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
     let mut dev = leased()?;
     let not_an_object = json!(7);
-    let Err(error) = place::<Value>(&not_an_object, "queued") else {
+    let Err(error) = place::<Value>(&not_an_object) else {
         return Err("a record that is not an object was read".into());
     };
     assert_eq!(error.kind(), FailureKind::Input);

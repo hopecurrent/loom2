@@ -22,7 +22,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 /// A record held under `id`, which entered `state` at `since`.
 fn held(id: &str, since: u64, state: &str) -> Held<Value> {
-    Held::new(id, json!({ "id": id, "state": state }), since)
+    Held::new(id, state, json!({ "id": id }), since)
 }
 
 /// Whether `store` holds a record under `id`: whether `GET /held` serves
