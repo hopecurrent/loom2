@@ -965,7 +965,8 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
         .state("checking")
             .take("./check")
             .failed("queued").when(Expr::field("green"))
-            .failed("parked");
+            .failed("parked")
+            .passed("landing");
     let json = r#"{
   "start": "checking",
   "state": {
@@ -973,10 +974,25 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
       "take": "./check",
       "move": [
         { "failed": "queued", "when": { "field": "green" } },
-        { "failed": "parked" }
+        { "failed": "parked" },
+        { "passed": "landing" }
       ]
     }
   },
+  "consumes": [],
+  "produces": []
+}"#;
+    mirrors(&built.into(), json)?;
+
+    let built = Definition::new()
+        .start("a")
+        .state("a")
+            .run("./a")
+            .passed("b")
+        .state("b");
+    let json = r#"{
+  "start": "a",
+  "state": { "a": { "run": "./a", "move": [{ "passed": "b" }] }, "b": {} },
   "consumes": [],
   "produces": []
 }"#;

@@ -1001,6 +1001,8 @@ impl Exit {
     /// written is open only when `condition` holds too (R1).
     #[must_use]
     pub fn when(mut self, condition: Expr) -> State<true> {
+        // An `Exit` is made only by writing a way out after the command, so
+        // the last way out is always one: the `else` is never taken.
         if let Some(WayOut {
             condition: Condition::Exit(_, guard),
             ..
