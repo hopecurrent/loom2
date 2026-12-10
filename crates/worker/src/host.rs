@@ -41,13 +41,28 @@
 //! ending. The host never learns which record a command was for. What the
 //! Worker writes to its log, the end of a command's standard error and a
 //! line for each record that is gone, the host says ([`Host::log`]).
+//!
+//! **The events** (decision 0025, points 1 and 2). A threading's
+//! `adapters` are read when the host starts. A Worker has no shell, so it
+//! takes only an address: an adapter that names a `command` stops the
+//! start, in words. Each of the six events ([`loom_engine::event`]) is
+//! written as a CloudEvent, as on the laptop, and for every address that
+//! takes its type the host says one [`Post`] ([`Host::posts`]). The Worker
+//! posts each off to one side: a post that fails or is slow stops nothing,
+//! fails no request and moves no record, and is one line in its log. No
+//! event is kept.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::time::Duration;
 
 use loom_core::LoomManifest;
 use loom_engine::construct::Loom;
 use loom_engine::define::Definition;
-use loom_engine::host::{CHALLENGE, HostDocument, RETRY_MS, Token, allows};
+use loom_engine::event::{CONTENT_TYPE, Event, LOG_KEEP, kept_end};
+use loom_engine::host::{Adapter, AdapterTo, CHALLENGE, HostDocument, RETRY_MS, Token, allows};
 use loom_engine::serve::{self, Draft, Reply, SubmitError};
-use loom_engine::{Arrival, Ended, Engine, StepError, Stepped, Store};
+use loom_engine::{Arrival, Ended, Engine, Line, Outcome, StepError, Stepped, Store};
 use serde_json::Value;
 
 use crate::http::{Request, Response, Route, route};
@@ -72,6 +87,9 @@ pub struct Config {
     /// The token every request but `GET /health` must carry: the Worker's
     /// secret `STOE_TOKEN`. None serves every request.
     pub token: Option<Token>,
+    /// The addresses each event is posted to: the threading's `adapters`,
+    /// each header's value read.
+    pub adapters: Vec<Address>,
 }
 
 impl Config {
@@ -91,6 +109,7 @@ impl Config {
             endpoint: endpoint.trim().trim_end_matches('/').to_string(),
             leaves: Leaves::default(),
             token: None,
+            adapters: Vec::new(),
         }
     }
 
@@ -116,8 +135,27 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// What is wrong with the document.
+    /// What is wrong with the document; and a header that names a
+    /// variable, as none is read here ([`Config::document_in`] reads them).
     pub fn document(json: &str, definition: &str, endpoint: &str) -> Result<Self, String> {
+        Self::document_in(json, definition, endpoint, |_| None)
+    }
+
+    /// [`Config::document`], with each adapter's header that names a
+    /// variable, `{ "env": "NAME" }`, read by `lookup`: on a Worker, its
+    /// secret or variable of that name.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with the document; an adapter that names a command,
+    /// which a Worker cannot run; a header whose variable `lookup` finds no
+    /// value in.
+    pub fn document_in(
+        json: &str,
+        definition: &str,
+        endpoint: &str,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, String> {
         let document = HostDocument::from_json(json).map_err(|error| format!("HOST: {error}"))?;
         let mut config = Self::read(definition, endpoint);
         config.leaves = document
@@ -125,6 +163,12 @@ impl Config {
             .into_iter()
             .map(|(effect, written)| (effect, written.leaf()))
             .collect();
+        config.adapters = document
+            .adapters
+            .into_iter()
+            .map(|written| Address::settle(written, &lookup))
+            .collect::<Result<_, _>>()
+            .map_err(|error| format!("HOST: {error}"))?;
         Ok(config)
     }
 }
@@ -177,6 +221,26 @@ pub struct Host<Q: Sql> {
     commands: Vec<CommandStart>,
     /// The lines for the Worker's log that have not been asked for yet.
     log: Vec<String>,
+    /// Where each event is posted.
+    addresses: Vec<Address>,
+    /// The events to post that have not been asked for yet.
+    posts: Vec<Post>,
+    /// The time the host first said an event, in Unix milliseconds, and
+    /// how many it has said since: each event's ID.
+    said: Option<(u64, u64)>,
+    /// Each command started and not yet ended, by its number: what its
+    /// ending is said with.
+    running: BTreeMap<u64, Running>,
+}
+
+/// A command started, as its ending is said: the record's ID, its state,
+/// the command line, and when it started.
+#[derive(Debug, Clone)]
+struct Running {
+    id: String,
+    from: String,
+    line: Line,
+    began: u64,
 }
 
 impl<Q: Sql> Host<Q> {
@@ -212,6 +276,10 @@ impl<Q: Sql> Host<Q> {
             draft: Draft::of(&config.name, config.definition.as_bytes()),
             commands: Vec::new(),
             log: Vec::new(),
+            addresses: config.adapters.clone(),
+            posts: Vec::new(),
+            said: None,
+            running: BTreeMap::new(),
         })
     }
 
@@ -300,11 +368,19 @@ impl<Q: Sql> Host<Q> {
             Some(state) => Arrival::sent(record, state),
             None => Arrival::handed(record),
         };
+        let start = self.engine.loom().start().to_string();
+        let placed = state.unwrap_or(&start).to_string();
         let engine = &mut self.engine;
+        let mut refused = None;
         let kept = self.sql.transaction(|| {
             let (outcome, stepped) = match engine.step(&[arrival], &[], now) {
                 Ok(mut stepped) => (Ok(stepped.outcomes.pop()), Some(stepped)),
                 Err(error) => (Err(error), None),
+            };
+            refused = match &outcome {
+                Ok(Some(Outcome::Refused { reason })) => Some(reason.clone()),
+                Ok(Some(Outcome::Unreadable(unreadable))) => Some(unreadable.to_string()),
+                _ => None,
             };
             let held = serve::verdict(outcome)?;
             if let Some(key) = &key {
@@ -312,14 +388,22 @@ impl<Q: Sql> Host<Q> {
             }
             Ok((held, stepped))
         });
-        let (held, stepped) = kept
+        let kept = kept
             .map_err(|error| SubmitError::Local {
                 message: format!("record store: {error}"),
             })
-            .flatten()?;
+            .flatten();
+        if let Some(reason) = refused {
+            // A record refused has no ID: it is called by the post's
+            // `Idempotency-Key`, or by nothing, as on the laptop.
+            let subject = key.as_deref().unwrap_or_default();
+            self.say(&Event::refused(subject, &reason), now);
+        }
+        let (held, stepped) = kept?;
+        self.say(&Event::posted(&held, &placed), now);
         // Nothing the step started is started until what it wrote is kept.
         if let Some(stepped) = stepped {
-            self.stepped(stepped);
+            self.stepped(stepped, now, None);
         }
         Ok(held)
     }
@@ -370,6 +454,14 @@ impl<Q: Sql> Host<Q> {
         if !said.is_empty() {
             self.log.push(format!("loom: command {number}: {said}"));
         }
+        let told = self
+            .running
+            .get(&number)
+            .map(|running| ending(running, &ended, now));
+        let timed_out = told
+            .as_ref()
+            .filter(|_| matches!(ended, leaf::Ended::Limit))
+            .map(|told| told.subject.clone());
         let ended = Ended {
             number,
             exited: ended.exited(),
@@ -379,7 +471,13 @@ impl<Q: Sql> Host<Q> {
             .engine
             .step(&[], &[ended], now)
             .map_err(|error| (503, error.to_string()))?;
-        self.stepped(stepped);
+        // Said once `step` has taken it: an ending the store could not keep
+        // is said again by its container object, and told then.
+        self.running.remove(&number);
+        if let Some(told) = told {
+            self.say(&told, now);
+        }
+        self.stepped(stepped, now, timed_out.as_deref());
         Ok(())
     }
 
@@ -404,7 +502,7 @@ impl<Q: Sql> Host<Q> {
     pub fn alarm(&mut self, now: u64) -> Alarm {
         let wanted = match self.engine.step(&[], &[], now) {
             Ok(stepped) => {
-                self.stepped(stepped);
+                self.stepped(stepped, now, None);
                 self.wanted(now)
             }
             Err(_) => Some(now.saturating_add(RETRY_MS)),
@@ -428,11 +526,69 @@ impl<Q: Sql> Host<Q> {
         std::mem::take(&mut self.log)
     }
 
+    /// The events to post since this was last asked: one [`Post`] for each
+    /// event and each address that takes its type, in the order the events
+    /// were said. The Worker posts each, and waits for none.
+    pub fn posts(&mut self) -> Vec<Post> {
+        std::mem::take(&mut self.posts)
+    }
+
+    /// Say `event`, at the time `now`, to each address that takes its type.
+    ///
+    /// Its ID is the time this host first said an event and how many it
+    /// has said since, `<ms>-<n>`: unique to the loom, as a host started
+    /// again first says one later. Its `source` is the loom's name.
+    fn say(&mut self, event: &Event, now: u64) {
+        let mut takers = self
+            .addresses
+            .iter()
+            .filter(|address| address.written.takes(event.kind))
+            .peekable();
+        if takers.peek().is_none() {
+            return;
+        }
+        let (first, count) = self.said.get_or_insert((now, 0));
+        let id = format!("{first}-{count}");
+        *count += 1;
+        let body = event.to_json(&self.draft.name, &id, now);
+        self.posts.extend(takers.map(|address| Post {
+            url: address.url.clone(),
+            headers: address.headers.clone(),
+            body: body.clone(),
+        }));
+    }
+
     /// What a step did: a [`CommandStart`] for each command it started, found in the host document's leaves (R8), and a
     /// line for the log for each record that is gone (`LOOM-gone`), as the
     /// native host writes it.
-    fn stepped(&mut self, stepped: Stepped) {
+    ///
+    /// Each move, each record gone and each command started is said as an
+    /// event at the time `now`, in that order, as on the laptop. A move of
+    /// the record `timed_out`, whose command ran past its limit, says
+    /// `TimedOut` where the step says `Failed`.
+    fn stepped(&mut self, stepped: Stepped, now: u64, timed_out: Option<&str>) {
+        for moved in &stepped.moved {
+            let event = Event::moved(moved);
+            if timed_out == Some(moved.id.as_str()) {
+                self.say(&event.timed_out(), now);
+            } else {
+                self.say(&event, now);
+            }
+        }
+        for gone in &stepped.gone {
+            self.say(&Event::gone(gone), now);
+        }
         for started in stepped.started {
+            // The record is in the state whose command this is.
+            let running = Running {
+                id: started.id.clone(),
+                from: started.state.clone(),
+                line: started.line.clone(),
+                began: now,
+            };
+            let event = Event::started(&running.id, &running.from, &running.line);
+            self.say(&event, now);
+            self.running.insert(started.number, running);
             self.commands.push(CommandStart::of(started, &self.lines));
         }
         for gone in stepped.gone {
@@ -458,4 +614,136 @@ impl<Q: Sql> Host<Q> {
 fn join_reasons<E: ToString>(errors: Vec<E>) -> String {
     let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
     reasons.join("; ")
+}
+
+/// The event a command `running` ended with, `ended`, at the time `now`:
+/// its exit and the kept end of its stderr ([`LOG_KEEP`] bytes), or why it
+/// has none. One that ran past its limit says `TimedOut`.
+fn ending(running: &Running, ended: &leaf::Ended, now: u64) -> Event {
+    let took = now.saturating_sub(running.began);
+    let mut told = Event::ended(&running.id, &running.from, &running.line, took);
+    match ended {
+        leaf::Ended::Ran { status, stderr, .. } => {
+            told.data.exit = Some(*status);
+            told.data.stderr = Some(kept_end(stderr.as_bytes(), LOG_KEEP));
+        }
+        leaf::Ended::Limit => {
+            told.data.message = Some(ended.said());
+            told = told.timed_out();
+        }
+        leaf::Ended::Lost(_) | leaf::Ended::NotStarted(_) => {
+            told.data.message = Some(ended.said());
+        }
+    }
+    told
+}
+
+/// How long one post may take, as on the laptop: one not answered by then
+/// is given up, and that is one line in the Worker's log.
+pub const POST_LIMIT: Duration = Duration::from_secs(10);
+
+/// **Decision 0025, point 2.** An adapter as a Worker posts to it: an
+/// address, the kinds it takes, and each header's value read. Its `Debug`
+/// names no header's value, as one may be a secret.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Address {
+    written: Adapter,
+    url: String,
+    headers: Vec<(String, String)>,
+}
+
+impl Address {
+    /// `written`, each of its headers that names a variable read by
+    /// `lookup`.
+    ///
+    /// # Errors
+    ///
+    /// `written` names a command: a Worker has no shell to run one. Or a
+    /// header names a variable `lookup` finds no value in.
+    pub fn settle(
+        written: Adapter,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, String> {
+        let url = match &written.to {
+            AdapterTo::Url { url, .. } => url.clone(),
+            AdapterTo::Command(line) => {
+                return Err(format!(
+                    "the adapter {line:?} is a command, and a Worker has no shell to run one: \
+                     an adapter of a Worker is a \"url\""
+                ));
+            }
+        };
+        let headers = written
+            .headers(lookup)
+            .map_err(|error| format!("the adapter {}: {error}", label(&url)))?;
+        Ok(Self {
+            written,
+            url,
+            headers,
+        })
+    }
+
+    /// The address.
+    #[must_use]
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+}
+
+impl fmt::Debug for Address {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        formatter
+            .debug_struct("Address")
+            .field("url", &label(&self.url))
+            .field("events", &self.written.events)
+            .field("headers", &names)
+            .finish()
+    }
+}
+
+/// One event to post to one address: `POST`, with
+/// `Content-Type: application/cloudevents+json` ([`Post::CONTENT_TYPE`])
+/// and the adapter's headers. Its `Debug` names no header's value.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Post {
+    /// The address.
+    pub url: String,
+    /// The adapter's headers, each value read.
+    pub headers: Vec<(String, String)>,
+    /// The event: one CloudEvent, as JSON.
+    pub body: String,
+}
+
+impl Post {
+    /// The media type an event is posted as.
+    pub const CONTENT_TYPE: &str = CONTENT_TYPE;
+
+    /// The line the Worker writes to its log for this post, which was not
+    /// made: `why`. The address is named up to its query, which may be
+    /// long or hold a key.
+    #[must_use]
+    pub fn failed(&self, why: &str) -> String {
+        format!(
+            "loom: adapter {}: an event was not posted: {why}",
+            label(&self.url)
+        )
+    }
+}
+
+impl fmt::Debug for Post {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        formatter
+            .debug_struct("Post")
+            .field("url", &label(&self.url))
+            .field("headers", &names)
+            .field("body", &self.body)
+            .finish()
+    }
+}
+
+/// An address up to its query.
+fn label(url: &str) -> String {
+    url.split('?').next().unwrap_or(url).to_string()
 }
