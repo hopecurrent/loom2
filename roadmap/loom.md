@@ -881,13 +881,13 @@ and alone, so that the items before them can be built side by side.
 | [23.4](../design/work/23.4-a-draft-may-say-its-version.md) | A draft may say `"weavecode": 1` | XS | done, #161 | — | — |
 | [23.5](../design/work/23.5-since-beside-the-record.md) | Since when a record has been in its state is kept beside it | S | done, #162 | — | — |
 | [23.6](../design/work/23.6-state-beside-the-record.md) | A record's state is kept beside it | S | done, #170, #176 | 23.5 | — |
-| [23.7](../design/work/23.7-the-log.md) | A record keeps its log | S | the engine done, #177; the hosts (23.7b) in flight | 23.6 | — |
+| [23.7](../design/work/23.7-the-log.md) | A record keeps its log | S | done, #177, #184 | 23.6 | — |
 | [23.8](../design/work/23.8-a-missing-command.md) | A loom refuses to start when a command is missing | XS | done, #165 | — | — |
 | [23.9](../design/work/23.9-an-unknown-word-in-a-threading.md) | An unknown word in a threading is refused | XS | done, #171 | 23.8 | — |
 | [23.10](../design/work/23.10-one-write.md) | The laptop host saves a record and its post's ID in one write | XS | done, #163 | — | — |
 | [23.11](../design/work/23.11-adapters.md) | Two adapters: a file, and ClickHouse | S | done, #164 | — | — |
 | [23.12](../design/work/23.12-the-issues-draft.md) | A draft that holds issues | XS | done, #160, #178 | — | — |
-| [23.13](../design/work/23.13-the-worker-is-run.md) | The Worker is run on a laptop with the issues draft | S | in flight (23.13b) | 23.12 | — |
+| [23.13](../design/work/23.13-the-worker-is-run.md) | The Worker is run on a laptop with the issues draft | S | done, #183 | 23.12 | — |
 | [23.14](../design/work/23.14-the-worker-says-events.md) | The Worker says each event to its addresses | S | done, #175 | 23.1 | — |
 | [23.15](../design/work/23.15-the-sweep-of-weavecode.md) | `completed`, and `"weavecode": 1` required | S | — | 23.1 to 23.14 | — |
 | [23.16](../design/work/23.16-the-sweep-of-names.md) | The binary is `sto`, the crates `stoe-*` | S | — | 23.15 | — |
