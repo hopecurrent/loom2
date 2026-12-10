@@ -4,7 +4,8 @@ Date: 2026-12-09. Decided by the owner, in conversation, one question at a
 time. Adds to decisions 0018 and 0019. Supersedes part of decision 0019:
 the words of point 1 (`define` and a value go, `move` is added) and two
 lines of point 5 (`define(name)`, and a side channel being declared from
-outside).
+outside). Superseded in part by decision 0021: `passed`, `failed` and
+`otherwise` hold the state, in place of `true` and `go`.
 
 Decision 0019 settled what loomcode means and left how it is written. The
 questions were plan item 22.1's Q1 and Q2, asked as the eight questions of
@@ -168,7 +169,9 @@ Each follows from a choice above with one sensible reading. The owner may
 object to any line; an objection is a new decision.
 
 - `passed`, `failed` and `otherwise` are written `true`, and `after` holds
-  a length of time, as a way out is written today.
+  a length of time, as a way out is written today. Superseded by decision
+  0021: each holds the state it goes to, and the examples above are
+  written `{ "passed": "queued" }`.
 - A state with no command and no way out is written `{}`.
 - A list's first item is looked up as a name is (decision 0017), and a
   list is never handed to `sh -c`, so nothing in it is split or quoted.

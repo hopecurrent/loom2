@@ -4,7 +4,7 @@ For the session that picks this up. Read `AGENTS.md` first, then this.
 
 ## Where loom stands
 
-Three decisions were made today and are not yet built:
+Four decisions were made today and are not yet built:
 
 - **0018, one start, three verbs.** A state has at most one command, run
   with `run`, `take` or `query`. The ways out after it are `passed` and
@@ -21,6 +21,9 @@ Three decisions were made today and are not yet built:
   comparison takes a field's name, then a value. `{ "query": … }` reads
   what `query` brought back. A command is a string or a list. No side
   channel is declared: a sender names any state. `define` is dropped.
+- **0021.** `passed`, `failed` and `otherwise` hold the state the way out
+  goes to: `{ "passed": "queued" }`. `go` is written beside `when` and
+  `after`.
 
 The code is still as decisions 0014 and 0016 made it, apart from what is
 listed under "Built today".
@@ -30,11 +33,9 @@ listed under "Built today".
 `roadmap/loom.md`, section 22, redone against 0019. It wins over any brief.
 Every item that is not done has a draft brief in `design/work/22.*`.
 
-- **Done:** 22.2 to 22.6 (the new model beside the old, used by nothing
+- **Done:** 22.7 (a command is known by a number), 22.2 to 22.6 (the new model beside the old, used by nothing
   yet), 22.27 (`dev`, `ci`, `runner` are examples), 22.28 (the spec says
   what 0019 settles).
-- **Built, not merged:** 22.7 (a command is known by a number), pull
-  request 116, its check green. The owner has not said to merge it.
 - **Next, waiting on nothing:** 22.40 (the JSON form's shape) and 22.10,
   then 22.8, 22.11, 22.15, 22.9, 22.14, 22.17, 22.13, 22.18, 22.16. None
   waits on the owner now.
@@ -78,16 +79,14 @@ the host, not the engine, drops a record sent twice.
   loopback unless told; tests out of source files; the documents agree with
   the tree.
 - 22.2 to 22.6, 22.27 and 22.28.
-- Decisions 0018, 0019 and 0020.
+- Decisions 0018, 0019, 0020 and 0021.
 - Finding 46, from 22.7: nothing changes a store's table that already
   exists, so a Worker's store made before 22.7 has no `command` column.
 - `./check` passed on main after 22.27, at 98.29% of lines.
 
 ## In flight when this was written
 
-Pull request 116 (22.7) is open with its check green, and waits on the
-owner's word to merge. After it merges, the plan's box for 22.7 is ticked
-and the brief's "As built" is filled in. No lane is running.
+Nothing. No pull request is open and no lane is running.
 
 ## Things that will bite
 
