@@ -17,7 +17,7 @@
 //!   `step` before is not handed again: it is replied to with the ID its
 //!   record was held under, also when that record is gone
 //!   (**`LOOM-arrival`**, R16). The host keeps those IDs in its store
-//!   ([`Sent`]).
+//!   ([`Sent`]), each in one write with the step that held its record.
 //! - **The wake time passes.** Every `step` returns the next time a record
 //!   needs looking at, or none. The host sleeps until the time the last
 //!   step returned and calls `step` with nothing. With no wake time it does
@@ -67,7 +67,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use loom_core::{Envelope, LoomManifest, Stateful};
 use loom_engine::serve;
-use loom_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError, Store};
+use loom_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::{
@@ -114,14 +114,20 @@ pub trait Sent<R>: Served<R> {
         Vec::new()
     }
 
-    /// Keep that the envelope `envelope` was handed to `step`, and its
-    /// record held under `held`.
+    /// Hold what the store is handed from here on, until
+    /// [`Sent::write_held`]: the host calls it before each step.
+    fn hold(&mut self) {}
+
+    /// Write what was held since [`Sent::hold`], with, when `sent` is
+    /// some, that the envelope it names was handed to `step` and its
+    /// record held under the ID beside it, as one write: a store killed in
+    /// it keeps all of it or none (`LOOM-arrival`).
     ///
     /// # Errors
     ///
     /// When the store could not keep it.
-    fn keep_sent(&mut self, envelope: &str, held: &str) -> Result<(), Self::Error> {
-        let _ = (envelope, held);
+    fn write_held(&mut self, sent: Option<(&str, &str)>) -> Result<(), Self::Error> {
+        let _ = sent;
         Ok(())
     }
 }
@@ -234,10 +240,12 @@ struct Hosted<R, S> {
 impl<R, S> Hosted<R, S>
 where
     R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Store<R> + Send + 'static,
+    S: Sent<R> + Send + 'static,
 {
     /// Call `step` with `arrivals`, and how each command in `ended` ended,
-    /// at the time now, keep the wake time it returns, start each command it
+    /// at the time now, have the store write what the step did as one
+    /// write, with `envelope` when it is the envelope of an arrival held,
+    /// keep the wake time it returns, start each command it
     /// started, write one line to standard error for each record that is
     /// gone, with the state it left (`LOOM-gone`), and return its result for
     /// each arrival.
@@ -247,7 +255,8 @@ where
     /// # Errors
     ///
     /// The step's error, as words: the store could not keep what it did,
-    /// or a record that moved cannot be written as JSON. The host then
+    /// or a record that moved cannot be written as JSON. What the step
+    /// saved before its error is written. The host then
     /// calls again in a second. Nothing else is done with it here: how a
     /// command ended, handed in with a step that failed, is not kept, and is
     /// lost ([`Self::start_command`]).
@@ -255,13 +264,28 @@ where
         self: &Arc<Self>,
         arrivals: &[Arrival],
         ended: &[Ended],
+        envelope: Option<&str>,
     ) -> Result<Vec<Outcome>, String> {
         let stepped = {
             // A poisoned lock is taken anyway: a step changes the store only
             // through the store, which keeps itself whole.
             let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
             self.steps.fetch_add(1, Ordering::Relaxed);
-            engine.step(arrivals, ended, unix_ms())
+            engine.store_mut().hold();
+            let stepped = engine.step(arrivals, ended, unix_ms());
+            let sent = match (&stepped, envelope) {
+                (Ok(stepped), Some(envelope)) => match stepped.outcomes.first() {
+                    Some(Outcome::Accepted(held)) => Some((envelope, held.as_str())),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let written = engine.store_mut().write_held(sent);
+            match (stepped, written) {
+                (Err(error), _) => Err(error.to_string()),
+                (Ok(_), Err(error)) => Err(format!("record store: {error}")),
+                (Ok(stepped), Ok(())) => Ok(stepped),
+            }
         };
         match stepped {
             Ok(stepped) => {
@@ -282,7 +306,7 @@ where
             Err(error) => {
                 self.wake
                     .send_replace(Some(unix_ms().saturating_add(loom_engine::host::RETRY_MS)));
-                Err(error.to_string())
+                Err(error)
             }
         }
     }
@@ -349,7 +373,7 @@ where
             };
             // A step that failed has set its retry, and its error is the
             // step's: the ending it could not keep is lost, as `step` says.
-            let _ = hosted.step(&[], &[ended]);
+            let _ = hosted.step(&[], &[ended], None);
         });
     }
 }
@@ -383,8 +407,8 @@ where
     /// **`LOOM-arrival`.** An envelope whose ID was handed to `step` before
     /// is not handed again: it is replied to with the ID its record was
     /// held under, whether or not that record is held still. The ID is kept
-    /// once the record is held; an envelope that was refused may be sent
-    /// again.
+    /// in the same write as the record; an envelope that was refused may be
+    /// sent again.
     fn submit(&self, envelope: Envelope, state: Option<&str>) -> Result<String, SubmitError> {
         // Held across the step, so the same envelope posted twice at once
         // is stepped once.
@@ -397,16 +421,9 @@ where
             None => Arrival::handed(envelope.record),
         };
         let result = self
-            .step(&[arrival], &[])
+            .step(&[arrival], &[], Some(&envelope.id))
             .map(|results| results.into_iter().next());
         let held = serve::verdict(result)?;
-        let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        engine
-            .store_mut()
-            .keep_sent(&envelope.id, &held)
-            .map_err(|error| SubmitError::Local {
-                message: format!("record store: {error}"),
-            })?;
         sent.insert(envelope.id, held.clone());
         Ok(held)
     }
@@ -440,7 +457,7 @@ fn spawn_server(
 fn spawn_waker<R, S>(hosted: Arc<Hosted<R, S>>, mut stopped: watch::Receiver<()>) -> JoinHandle<()>
 where
     R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Store<R> + Send + 'static,
+    S: Sent<R> + Send + 'static,
 {
     let mut wake = hosted.wake.subscribe();
 
@@ -460,7 +477,7 @@ where
                 // A store that failed is asked again: `step` set the time.
                 () = slept => {
                     // Its error is the step's: it has set the time to try again.
-                    let _ = hosted.step(&[], &[]);
+                    let _ = hosted.step(&[], &[], None);
                 }
                 _ = wake.changed() => {}
                 _ = stopped.changed() => break,
