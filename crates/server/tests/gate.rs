@@ -1,10 +1,10 @@
-//! A work item posted to the dev example is replied 201 and is then held.
+//! A work item posted to the dev loom of the weave is replied 201 and is then held.
 //!
 //! **`LOOM-http-submit`** / **`LOOM-http-poll`.** A well-formed work item the
 //! dev loom admits is replied 201 over a real HTTP surface on port 0, and the
 //! held records of its type are that same envelope.
 
-mod example;
+mod woven;
 
 use std::error::Error;
 
@@ -20,7 +20,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// A well-formed work-item envelope in `state`.
 fn work_item_envelope(id: &str, state: &str) -> Result<Envelope, serde_json::Error> {
-    let mut item = example::work_item(id, "fix", &["weave-login"], &[]);
+    let mut item = woven::work_item(id, "fix", &["weave-login"], &[]);
     item["state"] = serde_json::json!(state);
 
     Ok(Envelope {
@@ -42,14 +42,7 @@ fn work_item_envelope(id: &str, state: &str) -> Result<Envelope, serde_json::Err
 async fn loom_submit_poll_admits_a_queued_work_item_and_returns_it() -> TestResult {
     let posted = [Binding::posted("work-item", "queued")];
     let config = HostConfig::default();
-    let loom = host::start_at(
-        &example::path("dev"),
-        ("127.0.0.1", 0),
-        None,
-        &posted,
-        config,
-    )
-    .await?;
+    let loom = host::start_at(&woven::path("dev"), ("127.0.0.1", 0), None, &posted, config).await?;
     let client = reqwest::Client::new();
     let submitted = work_item_envelope("wi-admitted", "queued")?;
 

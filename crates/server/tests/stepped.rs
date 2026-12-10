@@ -1,6 +1,7 @@
-//! **`LOOM-step`.** The dev, ci and runner examples, stepped by hand.
+//! **`LOOM-step`.** The dev, ci and runner looms of the weave, stepped by
+//! hand.
 //!
-//! Each test builds the loom from its file in `examples/definitions/`, keeps its records in a
+//! Each test builds the loom from its file in `tests/woven/`, keeps its records in a
 //! store in memory, and calls `Engine::step` at times the test chooses. No
 //! test here sleeps, sets a timer, speaks HTTP or has an upstream: what
 //! would be polled is handed in as an arrival, and the clock is a number.
@@ -12,7 +13,7 @@
 //! dev loom's lease is `after(lease)` on `leased`, and a state with no
 //! timeout parks its records for as long as nothing arrives for them.
 
-mod example;
+mod woven;
 
 use std::error::Error;
 use std::time::Duration;
@@ -29,10 +30,10 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 type Dev = Engine<Value, MemoryStore<Value>>;
 
-/// How long a lease lasts in the dev example.
-const LEASE: Duration = example::THIRTY_MINUTES;
+/// How long a lease lasts in the dev loom of the weave.
+const LEASE: Duration = woven::THIRTY_MINUTES;
 
-/// The effect the runner example runs.
+/// The effect the runner of the weave runs.
 const WORK: &str = "work";
 
 /// How long the dev loom's lease lasts, in milliseconds: a record held from
@@ -72,7 +73,7 @@ fn loom<R: Serialize + 'static>(definition: Definition) -> Result<Loom<R>, Strin
 /// The dev loom with nothing held.
 fn dev_engine() -> Result<Dev, Box<dyn Error>> {
     Ok(Engine::new(
-        loom(example::definition("dev")?)?,
+        loom(woven::definition("dev")?)?,
         MemoryStore::new(),
     ))
 }
@@ -82,14 +83,14 @@ fn dev_engine() -> Result<Dev, Box<dyn Error>> {
 fn dev_holding(record: Value) -> Result<Dev, Box<dyn Error>> {
     let mut store = MemoryStore::new();
     store.insert("r1", record, 0);
-    Ok(Engine::new(loom(example::definition("dev")?)?, store))
+    Ok(Engine::new(loom(woven::definition("dev")?)?, store))
 }
 
 /// The ci loom holding `candidate` alone, under the ID `r1`.
 fn ci_holding(candidate: Value) -> Result<Dev, Box<dyn Error>> {
     let mut store = MemoryStore::new();
     store.insert("r1", candidate, 0);
-    Ok(Engine::new(loom(example::definition("ci")?)?, store))
+    Ok(Engine::new(loom(woven::definition("ci")?)?, store))
 }
 
 /// Step with nothing arriving at `now`, and return the state `r1` is left
@@ -175,7 +176,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
         Some(held.record().state().to_string())
     };
 
-    let item = example::work_item("wi-1", "fix", &["login"], &[]);
+    let item = woven::work_item("wi-1", "fix", &["login"], &[]);
     let arrived = dev.step(
         &[Arrival::handed(envelope(
             "wi-1",
@@ -249,7 +250,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
 /// The runner loom with nothing held, as a host that polls the dev loom and
 /// has a leaf for the `work` effect binds it.
 fn runner_engine() -> Result<Dev, Box<dyn Error>> {
-    let mut parts: LoomParts<Value> = example::definition("runner")?
+    let mut parts: LoomParts<Value> = woven::definition("runner")?
         .parts("runner")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "runner::stepped-test".to_string();
@@ -273,7 +274,7 @@ fn state_of(loom: &Dev, id: &str) -> Option<String> {
 /// The work item `wi-1`, whose red test is `login` and whose work may
 /// change what is under `src/`, as it is posted.
 fn posted_item() -> Result<Arrival, serde_json::Error> {
-    let item = example::work_item("wi-1", "fix", &["login"], &["src/"]);
+    let item = woven::work_item("wi-1", "fix", &["login"], &["src/"]);
     Ok(Arrival::handed(envelope(
         "wi-1",
         "work-item",

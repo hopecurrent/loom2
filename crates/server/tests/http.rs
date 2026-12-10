@@ -9,6 +9,7 @@ use std::error::Error;
 
 use axum::http::StatusCode;
 use loom_core::{Envelope, LoomManifest};
+use loom_server::command::Leaves;
 use loom_server::host;
 use loom_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, Records, SubmitError};
 use loom_server::weave::HostConfig;
@@ -351,17 +352,18 @@ fn work_item(id: &str) -> Envelope {
 /// **`LOOM-side-channel`** / **`LOOM-http-submit`.** On the native host, a
 /// post with `?state=` lands in that state, its value percent-decoded; a
 /// post with none lands at the start; a post to a state the loom does not
-/// have is 422, names the state, and nothing is held for it.
+/// have is 422, names the state, and nothing is held for it. The dev
+/// example's two commands here run until the loom stops, so a record placed
+/// where one runs stays there.
 #[tokio::test]
 async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
-    let loom = host::start_at(
-        &example::path("dev"),
-        ("127.0.0.1", 0),
-        None,
-        &[],
-        HostConfig::default(),
-    )
-    .await?;
+    let config = HostConfig {
+        leaves: Leaves::none()
+            .with("work", "sleep 600")
+            .with("check", "sleep 600"),
+        ..HostConfig::default()
+    };
+    let loom = host::start_at(&example::path("dev"), ("127.0.0.1", 0), None, &[], config).await?;
     let client = reqwest::Client::new();
     let post = |query: &str, id: &str| {
         client
@@ -371,7 +373,7 @@ async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
     };
 
     assert_eq!(
-        post("?state=admitted", "wi-named").await?.status().as_u16(),
+        post("?state=done", "wi-named").await?.status().as_u16(),
         201
     );
     assert_eq!(
@@ -398,15 +400,15 @@ async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
         .map(|envelope| (envelope.id.clone(), envelope.record["state"].to_string()))
         .collect();
     states.sort();
-    // Sent to no state: placed at the start, `queued`, and on to `leased`
-    // at once.
+    // Sent to no state: placed at the start, `queued`, where `work` runs.
     assert_eq!(
         states,
         [
             ("wi-escaped".to_string(), "\"checking\"".to_string()),
-            ("wi-named".to_string(), "\"admitted\"".to_string()),
-            ("wi-unnamed".to_string(), "\"leased\"".to_string()),
+            ("wi-named".to_string(), "\"done\"".to_string()),
+            ("wi-unnamed".to_string(), "\"queued\"".to_string()),
         ]
     );
+    loom.shutdown().await;
     Ok(())
 }

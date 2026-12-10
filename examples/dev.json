@@ -2,11 +2,9 @@
   "loom": "examples/definitions/dev.json",
   "port": 3000,
   "posted": { "work-item": "queued" },
-  "upstreams": {
-    "http://127.0.0.1:3001": { "admission": "admitted", "rejection": "rejected" },
-    "http://127.0.0.1:3002": { "work-result": "returned" }
-  },
-  "notify": ["http://127.0.0.1:3001", "http://127.0.0.1:3002"],
-  "poll": "1h",
-  "data": "dev.journal"
+  "data": "dev.journal",
+  "leaves": {
+    "work": { "command": "scripts/work", "limit": "10m" },
+    "check": { "command": "scripts/check", "limit": "10m" }
+  }
 }

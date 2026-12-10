@@ -6,21 +6,14 @@
 //!
 //! ```json
 //! {
-//!   "loom": "examples/definitions/runner.json",
-//!   "port": 3002,
+//!   "loom": "examples/definitions/dev.json",
+//!   "port": 3000,
 //!   "listen": "127.0.0.1",
-//!   "upstreams": {
-//!     "http://127.0.0.1:3000": { "lease": "queued" }
-//!   },
-//!   "notify": ["http://127.0.0.1:3000"],
-//!   "data": "runner.journal",
-//!   "poll": "1h",
+//!   "posted": { "work-item": "queued" },
+//!   "data": "dev.journal",
 //!   "leaves": {
-//!     "work": {
-//!       "command": "scripts/work",
-//!       "limit": "10m",
-//!       "results": { "worked": "reported", "work-failed": "failed" }
-//!     }
+//!     "work": { "command": "scripts/work", "limit": "10m" },
+//!     "check": { "command": "scripts/check", "limit": "10m" }
 //!   }
 //! }
 //! ```

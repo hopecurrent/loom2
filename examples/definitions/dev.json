@@ -1,113 +1,25 @@
 {
   "start": "queued",
-  "gate": "tests green, allowed paths only",
   "state": {
     "queued": {
+      "take": "work",
       "move": [
-        {
-          "when": {
-            "all": [
-              { "arrived": "work-result" },
-              {
-                "subset": { "field": "red_tests" },
-                "of": { "input": "green_tests" },
-                "message": "tests still red"
-              },
-              {
-                "prefixed": { "input": "changed_files" },
-                "prefixes": { "field": "allowed_paths" },
-                "message": "changed files outside allowed paths"
-              }
-            ]
-          },
-          "go": "checking"
-        },
-        { "otherwise": "leased" }
-      ]
-    },
-    "leased": {
-      "move": [
-        {
-          "when": {
-            "all": [
-              { "arrived": "work-result" },
-              {
-                "subset": { "field": "red_tests" },
-                "of": { "input": "green_tests" },
-                "message": "tests still red"
-              },
-              {
-                "prefixed": { "input": "changed_files" },
-                "prefixes": { "field": "allowed_paths" },
-                "message": "changed files outside allowed paths"
-              }
-            ]
-          },
-          "go": "checking"
-        },
-        { "after": "30m", "go": "queued" }
+        { "passed": "checking" },
+        { "failed": "failed" },
+        { "after": "30m", "go": "abandoned" }
       ]
     },
     "checking": {
+      "run": "check",
       "move": [
-        { "when": { "arrived": "admission" }, "go": "done" },
-        { "when": { "arrived": "rejection" }, "go": "queued" }
+        { "passed": "done" },
+        { "failed": "rejected" }
       ]
     },
-    "returned": {
-      "move": [
-        {
-          "when": {
-            "all": [
-              {
-                "subset": { "field": "red_tests" },
-                "of": { "field": "green_tests" },
-                "message": "tests still red"
-              },
-              {
-                "prefixed": { "field": "changed_files" },
-                "prefixes": { "field": "allowed_paths" },
-                "message": "changed files outside allowed paths"
-              }
-            ]
-          },
-          "go": "candidate"
-        },
-        { "otherwise": "refused" }
-      ]
-    },
-    "admitted": {},
+    "done": {},
+    "failed": {},
+    "abandoned": {},
     "rejected": {}
   },
-  "consumes": ["work-item", "work-result", "admission", "rejection"],
-  "produces": [
-    {
-      "record": "lease",
-      "on_entering": "leased",
-      "carries": {
-        "fields": [
-          "id",
-          "repository",
-          "base",
-          "brief_path",
-          "allowed_paths",
-          "red_tests"
-        ],
-        "entered_at_plus": { "lease_expiry": "30m" }
-      }
-    },
-    {
-      "record": "candidate",
-      "on_entering": "candidate",
-      "carries": {
-        "fields": ["id", "repository", "branch", "head"],
-        "set": {
-          "lint_ok": true,
-          "merge_ok": true,
-          "state": "queued",
-          "type_ok": true
-        }
-      }
-    }
-  ]
+  "consumes": ["work-item"]
 }

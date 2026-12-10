@@ -7,12 +7,12 @@
 //! a held one is shown to it as an input (`LOOM-input`), and nothing is
 //! copied from one to the other.
 //!
-//! These tests place envelopes on the dev example's definition, directly with
+//! These tests place envelopes on the definition of the weave's dev loom, directly with
 //! `loom_engine::place` where the state a record is placed in has to be
 //! seen, and through `Engine::step` where what the step then does with it is
 //! the point: a step places what arrived and tries it in the same step.
 
-mod example;
+mod woven;
 
 use std::error::Error;
 
@@ -57,7 +57,7 @@ const CI: &str = "http://ci.test";
 /// `returned`, and the ci loom's `admission` and `rejection` in `admitted`
 /// and `rejected`. Every time in this file is well inside a lease.
 fn dev_loom() -> Result<Loom<Value>, Box<dyn Error>> {
-    let mut parts: LoomParts<Value> = example::definition("dev")?
+    let mut parts: LoomParts<Value> = woven::definition("dev")?
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::entry-test".to_string();
@@ -89,7 +89,7 @@ fn placed(
 
 /// The work item `wi-1` in `state`.
 fn item(state: &str) -> Result<Value, serde_json::Error> {
-    let mut item = example::work_item("wi-1", "fix", &["login"], &["src/"]);
+    let mut item = woven::work_item("wi-1", "fix", &["login"], &["src/"]);
     item["state"] = json!(state);
     Ok(item)
 }
@@ -230,7 +230,7 @@ fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult
 #[test]
 fn looms_entry_record_is_placed_in_its_bound_state_whatever_its_sender_wrote() -> TestResult {
     let loom = dev_loom()?;
-    let mut sent = example::work_item("wi-new", "fix", &[], &[]);
+    let mut sent = woven::work_item("wi-new", "fix", &[], &[]);
     sent["state"] = json!("done");
     let arriving = Arrival::handed(envelope(
         "wi-new",
@@ -528,7 +528,7 @@ fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
         "inbox",
         1_003,
         &[],
-        example::work_item("wi-good", "fix", &[], &[]),
+        woven::work_item("wi-good", "fix", &[], &[]),
     );
     let arrivals = [not_an_object, good].map(Arrival::handed);
     let stepped = dev.step(&arrivals, &[], 2_000)?;

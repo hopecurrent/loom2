@@ -1,5 +1,17 @@
 # The runner on Cloudflare
 
+> **The runner loom is gone (plan item 22.19, 2026-12-10).** The examples
+> are one loom now, `dev`: its start, `queued`, takes `work`, and
+> `checking` runs `check`. On a Worker each of the two commands runs in a
+> container that exists only while it runs, as
+> [`crates/worker/wrangler.jsonc`](../crates/worker/wrangler.jsonc) sets it
+> up. The runner's host document, its definition and its Worker
+> configuration (`examples/runner.json`,
+> `examples/definitions/runner.json`, `crates/worker/wrangler.runner.jsonc`),
+> which the rest of this guide names, are gone with it. This guide is
+> rewritten for `dev` in plan item 22.26; until then, read what follows
+> for how a container is reached and what it costs, and not for the steps.
+
 This guide takes the runner loom from your machine to a Cloudflare Worker,
 where each piece of work is done in a container that exists only while the
 work runs. Nothing exists, and nothing is billed, between pieces of work.
@@ -45,7 +57,7 @@ it. Hold the deploy until that is in place, or keep the address private.
 ## How it works
 
 Nothing is added to a host document for it. The Worker reads the document
-the native host reads, [`examples/runner.json`](../examples/runner.json) key
+the native host reads, `examples/runner.json` key
 for key, and a leaf is still a command:
 
 ```json
@@ -101,7 +113,7 @@ After `scripts/build-command-image`, this in `crates/worker` runs the
 Worker and its containers on your machine, with docker and no
 Cloudflare account. The Worker knows no definition by name: it is handed
 the runner's, the file
-[`examples/definitions/runner.json`](../examples/definitions/runner.json),
+`examples/definitions/runner.json`,
 as the variable `DEFINITION`.
 
 ```bash
@@ -121,7 +133,7 @@ GIT_TOKEN=your repository token
 ## Deploy
 
 1. Build the base image, if you have not: `scripts/build-command-image`.
-2. In [`crates/worker/wrangler.runner.jsonc`](../crates/worker/wrangler.runner.jsonc)
+2. In `crates/worker/wrangler.runner.jsonc`
    set `ENDPOINT` to the address the Worker will have, and in `HOST` the
    dev loom's address, twice. Give the dev loom this Worker's address as an
    upstream for `work-result`, and in its `notify`.

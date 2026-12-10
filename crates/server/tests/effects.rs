@@ -2,13 +2,13 @@
 //!
 //! **`LOOM-effects`.** A step performs nothing: what a record produces on
 //! entering a state is returned by the step and appended to the store
-//! (decision 0013). These tests step the dev and ci examples, built from
-//! their files in `examples/definitions/`, at times the test chooses, and
+//! (decision 0013). These tests step the dev and ci looms of the weave,
+//! built from their files in `tests/woven/`, at times the test chooses, and
 //! read what each step produced. The last test serves a produced envelope
 //! from a loom and polls it back over real HTTP.
 
-mod example;
 mod support;
+mod woven;
 
 use std::error::Error;
 use std::time::Duration;
@@ -26,8 +26,8 @@ type TestResult = Result<(), Box<dyn Error>>;
 const DEV: &str = "dev-loom::effects-test";
 const CI: &str = "ci-loom::effects-test";
 
-/// How long the leases in this file last, in milliseconds: the dev
-/// example's thirty minutes.
+/// How long the leases in this file last, in milliseconds: the thirty
+/// minutes of the weave's dev loom.
 const LEASE_MS: u64 = 30 * 60_000;
 const LEASE: Duration = Duration::from_millis(LEASE_MS);
 
@@ -59,10 +59,10 @@ fn item_in(id: &str, state: &str) -> Value {
     })
 }
 
-/// The dev example with leases of [`LEASE`], holding each of `items` under
+/// The dev loom of the weave with leases of [`LEASE`], holding each of `items` under
 /// its ID from the time 0.
 fn dev_holding(items: Vec<(&str, Value)>) -> Result<Dev, Box<dyn Error>> {
-    let mut parts: LoomParts<Value> = example::definition_with("dev", LEASE)?
+    let mut parts: LoomParts<Value> = woven::definition_with("dev", LEASE)?
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = DEV.to_string();
@@ -175,7 +175,7 @@ fn looms_effects_ci_loom_produces_an_admission_or_a_rejection() -> TestResult {
             "lint_ok": lint_ok,
         })
     };
-    let mut parts: LoomParts<Value> = example::definition("ci")?
+    let mut parts: LoomParts<Value> = woven::definition("ci")?
         .parts("ci")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = CI.to_string();
