@@ -2,58 +2,9 @@
   "start": "queued",
   "gate": "tests green, allowed paths only",
   "state": {
-    "queued": {
-      "move": [
-        {
-          "when": {
-            "all": [
-              { "arrived": "work-result" },
-              {
-                "subset": { "field": "red_tests" },
-                "of": { "input": "green_tests" },
-                "message": "tests still red"
-              },
-              {
-                "prefixed": { "input": "changed_files" },
-                "prefixes": { "field": "allowed_paths" },
-                "message": "changed files outside allowed paths"
-              }
-            ]
-          },
-          "go": "checking"
-        },
-        { "otherwise": "leased" }
-      ]
-    },
-    "leased": {
-      "move": [
-        {
-          "when": {
-            "all": [
-              { "arrived": "work-result" },
-              {
-                "subset": { "field": "red_tests" },
-                "of": { "input": "green_tests" },
-                "message": "tests still red"
-              },
-              {
-                "prefixed": { "input": "changed_files" },
-                "prefixes": { "field": "allowed_paths" },
-                "message": "changed files outside allowed paths"
-              }
-            ]
-          },
-          "go": "checking"
-        },
-        { "after": "30m", "go": "queued" }
-      ]
-    },
-    "checking": {
-      "move": [
-        { "when": { "arrived": "admission" }, "go": "done" },
-        { "when": { "arrived": "rejection" }, "go": "queued" }
-      ]
-    },
+    "queued": { "move": [{ "go": "leased" }] },
+    "leased": { "move": [{ "after": "30m", "go": "queued" }] },
+    "checking": {},
     "returned": {
       "move": [
         {

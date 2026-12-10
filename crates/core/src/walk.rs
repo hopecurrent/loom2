@@ -4,14 +4,11 @@
 
 use serde_json::Value;
 
-use crate::types::{Exited, Input, Stateful, Times, Transition, WayOut};
+use crate::types::{Exited, Stateful, Times, Transition, WayOut};
 
 /// **`LOOM-ladder`.** The way out a step takes for one record at the times `at`:
 /// the time now and the time the record entered its state, both in Unix
 /// milliseconds. A bare time is a record that has only just entered.
-///
-/// **`LOOM-input`.** `input` is the record that arrived for this one try,
-/// when one did: each guard is handed it, and nothing of it is kept.
 ///
 /// The rows whose `from` is exactly the record's state are a ladder: they
 /// are tried in the order the table writes them, and the first that is open
@@ -35,18 +32,17 @@ use crate::types::{Exited, Input, Stateful, Times, Transition, WayOut};
 pub fn way_out<R: Stateful, P>(
     table: &[Transition<R, P>],
     record: &R,
-    input: Option<Input<'_>>,
     params: &P,
     at: impl Into<Times>,
 ) -> WayOut {
-    ladder(table, record, input, None, None, params, at.into())
+    ladder(table, record, None, None, params, at.into())
 }
 
 /// **`LOOM-exit`** / **`LOOM-ladder`.** The way out a step takes for one
 /// record when its state's command ended as `exited`, at the times `at`.
 ///
 /// The ladder of the record's state is tried in the order written, as
-/// [`way_out`] tries it, with no input. A row after the command (`exited`
+/// [`way_out`] tries it. A row after the command (`exited`
 /// is `Some(e)`) is open when `e` is how the command ended and its guard
 /// passes; a row with no guard passes. A row with `exited: None` is tried
 /// as [`way_out`] tries it. Which rows a state with a command may have at
@@ -63,25 +59,16 @@ pub fn way_out_after<R: Stateful, P>(
     params: &P,
     at: impl Into<Times>,
 ) -> WayOut {
-    ladder(
-        table,
-        record,
-        None,
-        Some(exited),
-        came_back,
-        params,
-        at.into(),
-    )
+    ladder(table, record, Some(exited), came_back, params, at.into())
 }
 
 /// The one loop of [`way_out`] and [`way_out_after`]: the first open row out
 /// of the record's state, where a row after a command is open only when
-/// `exited` is how it says the command ended. Each guard is handed `input`
-/// and `came_back`.
+/// `exited` is how it says the command ended. Each guard is handed
+/// `came_back`.
 fn ladder<R: Stateful, P>(
     table: &[Transition<R, P>],
     record: &R,
-    input: Option<Input<'_>>,
     exited: Option<Exited>,
     came_back: Option<&Value>,
     params: &P,
@@ -97,7 +84,7 @@ fn ladder<R: Stateful, P>(
         let open = row
             .guard
             .as_ref()
-            .is_none_or(|guard| guard(record, input, came_back, params, at).is_none());
+            .is_none_or(|guard| guard(record, came_back, params, at).is_none());
         if open {
             return WayOut::Open {
                 event: row.event.clone(),

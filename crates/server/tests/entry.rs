@@ -2,10 +2,8 @@
 //! placed in the state the host binds its source and its type to. The
 //! definition names its start, and a record of a type bound to nothing is
 //! placed at the start (`LOOM-start`).
-//! What its sender wrote as its state, or as its sender, is not read. A
-//! record that names
-//! a held one is shown to it as an input (`LOOM-input`), and nothing is
-//! copied from one to the other.
+//! What its sender wrote as its state, or as its sender, is not read, and
+//! nothing is copied from one record to another.
 //!
 //! These tests place envelopes on the definition of the weave's dev loom, directly with
 //! `loom_engine::place` where the state a record is placed in has to be
@@ -183,7 +181,7 @@ fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
     let result = Arrival::handed(work_result(2_000));
     let placed = placed(&loom, &result, Some("wi-1"), 2_500)?;
 
-    let stepped = step_record(&loom.defined(), placed, None, 3_000)?;
+    let stepped = step_record(&loom.defined(), placed, 3_000)?;
 
     assert!(stepped.moved);
     assert_eq!(stepped.held.record()["state"], "candidate");
@@ -194,10 +192,9 @@ fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-arrival`.** The same envelope arriving twice is held once and
-/// shown to the record it names once: twice in one step and again in the
-/// next, it leaves the work item and one result, each of which took one
-/// transition, and one candidate produced.
+/// **`LOOM-arrival`.** The same envelope arriving twice is held once: twice
+/// in one step and again in the next, it leaves the work item as it was,
+/// one result, which took one transition, and one candidate produced.
 #[test]
 fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult {
     let mut dev = leased()?;
@@ -212,14 +209,14 @@ fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult
     assert_eq!(dev.store().len(), 2);
     assert_eq!(first.outcomes, [Outcome::Accepted, Outcome::Accepted]);
     assert_eq!(second.outcomes, [Outcome::Accepted, Outcome::Accepted]);
-    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("checking"));
+    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
     assert_eq!(state_of(&dev, "wi-1::result").as_deref(), Some("candidate"));
     assert_eq!(first.produced.len(), 1);
     assert!(second.produced.is_empty());
     // The lease and the candidate.
     assert_eq!(dev.store().produced().len(), 2);
     let entered = |id: &str| dev.store().get(id).map(|held| held.entered_at);
-    assert_eq!(entered("wi-1"), Some(3_000));
+    assert_eq!(entered("wi-1"), Some(1_000));
     assert_eq!(entered("wi-1::result"), Some(3_000));
     Ok(())
 }
@@ -341,17 +338,6 @@ fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
     Ok(())
 }
 
-/// The dev loom holding `wi-1` in `checking`, and the work-result that moved
-/// it there as the candidate, with the candidate envelope produced.
-fn with_a_candidate() -> Result<Dev, Box<dyn Error>> {
-    let mut dev = leased()?;
-    let stepped = dev.step(&[Arrival::handed(work_result(2_000))], &[], 3_000)?;
-    assert_eq!(stepped.produced.len(), 1);
-    assert_eq!(stepped.produced[0].id, CANDIDATE);
-    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("checking"));
-    Ok(dev)
-}
-
 /// **`LOOM-input`.** Each hop by which a reply finds the work item, one at a
 /// time. The work item produced its lease, so a `work-result` that depends
 /// on that lease names `wi-1`. The work-result names `wi-1` and produced
@@ -390,97 +376,6 @@ fn looms_input_each_hop_from_a_reply_to_its_work_item_is_one_lookup() -> TestRes
     // An envelope that depends on nothing held names nothing.
     let stray = envelope("x", "admission", "ci", 1, &["elsewhere"], json!({}));
     assert_eq!(names(&dev, &stray)?, None);
-    Ok(())
-}
-
-/// **`LOOM-input`** / **`LOOM-weave-cycle`.** The ci loom's `admission` is
-/// held in `admitted` as a record of its own, and the work item it names,
-/// which was listening for it, is `done` in the same step. The work item's
-/// data is as it was: nothing of the admission is copied onto it.
-#[test]
-fn looms_input_admission_naming_a_candidate_ends_the_work_item() -> TestResult {
-    let mut dev = with_a_candidate()?;
-    let before = dev
-        .store()
-        .get("wi-1")
-        .ok_or("no work item")?
-        .record()
-        .clone();
-
-    let admission = Arrival::handed(ci_reply("admission", 4_000));
-    let stepped = dev.step(&[admission], &[], 5_000)?;
-
-    assert_eq!(stepped.outcomes, [Outcome::Accepted]);
-    assert!(stepped.produced.is_empty());
-    assert_eq!(dev.store().len(), 3);
-    assert_eq!(
-        state_of(&dev, &format!("{CANDIDATE}::admission::3500")).as_deref(),
-        Some("admitted")
-    );
-    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("done"));
-    let mut after = dev
-        .store()
-        .get("wi-1")
-        .ok_or("no work item")?
-        .record()
-        .clone();
-    after["state"] = json!("checking");
-    assert_eq!(after, before);
-    Ok(())
-}
-
-/// **`LOOM-input`.** A reply that arrives late moves nothing: a `done` work
-/// item has no way out that listens, so a second result for it, under a new
-/// ID, leaves it `done`. The late result is held as a record of its own all
-/// the same, and takes its own way out.
-#[test]
-fn looms_input_late_reply_to_a_done_work_item_leaves_it_done() -> TestResult {
-    let mut dev = with_a_candidate()?;
-    dev.step(&[Arrival::handed(ci_reply("admission", 4_000))], &[], 5_000)?;
-    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("done"));
-    let done = dev.store().get("wi-1").cloned();
-
-    let mut late = work_result(6_000);
-    late.id = "wi-1::result-again".to_string();
-    let stepped = dev.step(&[Arrival::handed(late)], &[], 7_000)?;
-    let later = Arrival::handed(ci_reply("rejection", 8_000));
-    dev.step(&[later], &[], 9_000)?;
-
-    assert_eq!(stepped.outcomes, [Outcome::Accepted]);
-    assert_eq!(dev.store().get("wi-1").cloned(), done);
-    assert_eq!(
-        state_of(&dev, "wi-1::result-again").as_deref(),
-        Some("candidate")
-    );
-    assert_eq!(
-        state_of(&dev, &format!("{CANDIDATE}::rejection::3500")).as_deref(),
-        Some("rejected")
-    );
-    Ok(())
-}
-
-/// **`LOOM-input`** / **`LOOM-weave-cycle`.** A `rejection` naming the
-/// candidate is held in `rejected`, and the work item it names goes back to
-/// the queue, where the next step claims it again.
-#[test]
-fn looms_input_rejection_naming_a_candidate_sends_the_work_item_back_to_the_queue() -> TestResult {
-    let mut dev = with_a_candidate()?;
-
-    let rejection = Arrival::handed(ci_reply("rejection", 4_000));
-    let stepped = dev.step(&[rejection], &[], 5_000)?;
-
-    assert_eq!(
-        state_of(&dev, &format!("{CANDIDATE}::rejection::3500")).as_deref(),
-        Some("rejected")
-    );
-    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("queued"));
-    assert_eq!(stepped.wake, Some(5_000));
-
-    let claimed = dev.step(&[], &[], 5_000)?;
-    assert_eq!(state_of(&dev, "wi-1").as_deref(), Some("leased"));
-    assert_eq!(claimed.produced.len(), 1);
-    // A second lease, and a record of its own.
-    assert_eq!(claimed.produced[0].id, "wi-1::lease::5000");
     Ok(())
 }
 
