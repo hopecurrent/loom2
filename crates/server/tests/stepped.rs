@@ -14,7 +14,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Envelope, Expr, Stateful};
+use loom_core::{Expr, Stateful};
 use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::define::Definition;
 use loom_engine::{Arrival, Engine, MemoryStore, Outcome, Stepped};
@@ -87,22 +87,22 @@ fn dev_engine() -> Result<Dev, Box<dyn Error>> {
     Ok(Engine::new(loom(dev())?, MemoryStore::new()))
 }
 
-/// The dev loom holding `record` alone, under the ID `r1`, in a state it
+/// The dev loom holding `record` alone, under the ID `1`, in a state it
 /// entered at the time 0.
 fn dev_holding(record: Value) -> Result<Dev, Box<dyn Error>> {
     let mut store = MemoryStore::new();
-    store.insert("r1", record, 0);
+    store.insert(record, 0);
     Ok(Engine::new(loom(dev())?, store))
 }
 
-/// The ci loom holding `candidate` alone, under the ID `r1`.
+/// The ci loom holding `candidate` alone, under the ID `1`.
 fn ci_holding(candidate: Value) -> Result<Dev, Box<dyn Error>> {
     let mut store = MemoryStore::new();
-    store.insert("r1", candidate, 0);
+    store.insert(candidate, 0);
     Ok(Engine::new(loom(ci())?, store))
 }
 
-/// Step with nothing arriving at `now`, and return the state `r1` is left
+/// Step with nothing arriving at `now`, and return the state `1` is left
 /// in with what the step returned.
 fn step<R>(
     engine: &mut Engine<R, MemoryStore<R>>,
@@ -112,16 +112,16 @@ where
     R: Stateful + Clone + Serialize + DeserializeOwned,
 {
     let stepped = engine.step(&[], &[], now)?;
-    let held = engine.store().get("r1").ok_or("r1 is not held")?;
+    let held = engine.store().get("1").ok_or("1 is not held")?;
     Ok((held.record().state().to_string(), stepped))
 }
 
-/// When `r1` entered the state it is in.
+/// When `1` entered the state it is in.
 fn entered_at<R>(engine: &Engine<R, MemoryStore<R>>) -> Option<u64>
 where
     R: Stateful + Clone + Serialize + DeserializeOwned,
 {
-    engine.store().get("r1").map(|held| held.entered_at)
+    engine.store().get("1").map(|held| held.entered_at)
 }
 
 /// A record of the dev loom in `state`, with the fields a work item has and
@@ -147,24 +147,6 @@ fn testing_candidate(lint_ok: bool) -> Value {
     })
 }
 
-fn envelope(
-    id: &str,
-    record_type: &str,
-    produced_by: &str,
-    depends_on: &[&str],
-    record: Value,
-) -> Envelope {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: record_type.to_string(),
-        schema_version: 1,
-        produced_by: produced_by.to_string(),
-        produced_at: 1_000,
-        depends_on: depends_on.iter().map(|id| (*id).to_string()).collect(),
-        record,
-    }
-}
-
 /// **`LOOM-step`** / **`LOOM-host`** / **`LOOM-timeout`.** A whole dev loom
 /// driven by a hand-held clock, with no sleeping, no timer, no HTTP: this
 /// test is the host. A work item arrives and is claimed; the loom returns
@@ -182,19 +164,9 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
     };
 
     let item = json!({ "id": "wi-1", "state": "queued", "kind": "fix" });
-    let arrived = dev.step(
-        &[Arrival::handed(envelope(
-            "wi-1",
-            "work-item",
-            "inbox",
-            &[],
-            item,
-        ))],
-        &[],
-        T,
-    )?;
-    assert_eq!(arrived.outcomes, [Outcome::Accepted]);
-    assert_eq!(state(&dev, "wi-1").as_deref(), Some("leased"));
+    let arrived = dev.step(&[Arrival::handed(item)], &[], T)?;
+    assert_eq!(arrived.outcomes, [Outcome::Accepted("1".to_string())]);
+    assert_eq!(state(&dev, "1").as_deref(), Some("leased"));
     // One leased record: the loom returns the moment its lease ends.
     let lease_ends = T + lease_ms();
     assert_eq!(arrived.wake, Some(lease_ends));
@@ -202,19 +174,13 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
     // Called early, and often, it moves nothing and returns the same.
     for now in [T + 2, T + 30_000, lease_ends - 1] {
         assert_eq!(dev.step(&[], &[], now)?.wake, Some(lease_ends), "at {now}");
-        assert_eq!(state(&dev, "wi-1").as_deref(), Some("leased"), "at {now}");
+        assert_eq!(state(&dev, "1").as_deref(), Some("leased"), "at {now}");
     }
 
-    let result = envelope(
-        "wi-1::result",
-        "work-result",
-        "runner::host-7",
-        &["wi-1"],
-        json!({ "id": "wi-1", "green": true }),
-    );
+    let result = json!({ "id": "wi-1", "green": true });
     let returned = dev.step(&[Arrival::sent(result, "returned")], &[], T + 40_000)?;
-    assert_eq!(state(&dev, "wi-1::result").as_deref(), Some("candidate"));
-    assert_eq!(state(&dev, "wi-1").as_deref(), Some("leased"));
+    assert_eq!(state(&dev, "2").as_deref(), Some("candidate"));
+    assert_eq!(state(&dev, "1").as_deref(), Some("leased"));
     // The candidate is parked; the work item still waits on its lease.
     assert_eq!(returned.wake, Some(lease_ends));
     // The work item and its result: two records.

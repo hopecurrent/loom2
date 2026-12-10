@@ -16,20 +16,19 @@ use loom_server::journal::Journal;
 use loom_worker::store::SqlStore;
 use serde_json::{Value, json};
 
-use support::{Sqlite, envelope};
+use support::Sqlite;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// A record held under `id`, which arrived as `record_type` at
-/// `produced_at`, in `state`.
-fn held(id: &str, record_type: &str, produced_at: u64, state: &str) -> Held<Value> {
-    let mut arrived = envelope(id, record_type, produced_at, &[]);
-    arrived.record = json!({ "id": id, "state": state });
-    Held {
-        envelope: arrived,
-        entered_at: produced_at,
-        command: None,
-    }
+/// A record held under `id`, which entered `state` at `entered_at`.
+fn held(id: &str, entered_at: u64, state: &str) -> Held<Value> {
+    Held::new(id, json!({ "id": id, "state": state }), entered_at)
+}
+
+/// Whether `store` holds a record under `id`: whether `GET /held` serves
+/// one.
+fn holds<S: Served<Value>>(store: &S, id: &str) -> Result<bool, S::Error> {
+    Ok(store.every_held()?.iter().any(|held| held.id() == id))
 }
 
 fn ids(held: &[Held<Value>]) -> Vec<&str> {
@@ -38,11 +37,11 @@ fn ids(held: &[Held<Value>]) -> Vec<&str> {
 
 /// An empty store holds nothing, is due nothing and wakes for nothing.
 fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error> {
-    assert!(!store.holds("a")?);
+    assert!(!holds(store, "a")?);
     assert!(store.commanded(1)?.is_none());
     assert!(store.due(u64::MAX)?.is_empty());
     assert_eq!(store.next_wake()?, None);
-    assert!(store.held_of(0)?.is_empty());
+    assert!(store.every_held()?.is_empty());
     Ok(())
 }
 
@@ -50,22 +49,22 @@ fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error
 /// again it takes the place of the one held, and keeps its place in
 /// the order records are served.
 fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
-    let first = held("a", "parcel", 10, "shelved");
-    let second = held("b", "parcel", 20, "shelved");
+    let first = held("a", 10, "shelved");
+    let second = held("b", 20, "shelved");
     store.save(first.clone(), None)?;
     store.save(second.clone(), None)?;
 
-    assert!(store.holds("a")?);
-    assert!(store.holds("b")?);
-    assert!(!store.holds("c")?);
-    assert_eq!(store.held_of(0)?, [first, second.clone()]);
+    assert!(holds(&*store, "a")?);
+    assert!(holds(&*store, "b")?);
+    assert!(!holds(&*store, "c")?);
+    assert_eq!(store.every_held()?, [first, second.clone()]);
 
-    let mut moved = held("a", "parcel", 10, "sent");
+    let mut moved = held("a", 10, "sent");
     moved.entered_at = 500;
     store.save(moved.clone(), Some(700))?;
 
-    assert!(store.holds("a")?);
-    assert_eq!(store.held_of(0)?, [moved, second]);
+    assert!(holds(&*store, "a")?);
+    assert_eq!(store.every_held()?, [moved, second]);
     Ok(())
 }
 
@@ -73,10 +72,10 @@ fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<
 /// record with no wake time is never due; the next wake is the earliest;
 /// saving a record again changes when it is due.
 fn due_is_by_wake_time<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
-    store.save(held("late", "parcel", 1, "shelved"), Some(300))?;
-    store.save(held("parked", "parcel", 2, "shelved"), None)?;
-    store.save(held("early", "parcel", 3, "shelved"), Some(100))?;
-    store.save(held("also-early", "parcel", 4, "shelved"), Some(100))?;
+    store.save(held("late", 1, "shelved"), Some(300))?;
+    store.save(held("parked", 2, "shelved"), None)?;
+    store.save(held("early", 3, "shelved"), Some(100))?;
+    store.save(held("also-early", 4, "shelved"), Some(100))?;
 
     assert_eq!(store.next_wake()?, Some(100));
     assert!(store.due(99)?.is_empty());
@@ -84,9 +83,9 @@ fn due_is_by_wake_time<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> 
     assert_eq!(ids(&store.due(300)?), ["also-early", "early", "late"]);
     assert_eq!(ids(&store.due(u64::MAX)?), ["also-early", "early", "late"]);
 
-    store.save(held("early", "parcel", 3, "sent"), None)?;
-    store.save(held("also-early", "parcel", 4, "sent"), Some(900))?;
-    store.save(held("parked", "parcel", 2, "sent"), Some(0))?;
+    store.save(held("early", 3, "sent"), None)?;
+    store.save(held("also-early", 4, "sent"), Some(900))?;
+    store.save(held("parked", 2, "sent"), Some(0))?;
 
     assert_eq!(store.next_wake()?, Some(0));
     assert_eq!(ids(&store.due(300)?), ["parked", "late"]);
@@ -94,16 +93,14 @@ fn due_is_by_wake_time<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> 
     Ok(())
 }
 
-/// What is held is read whatever its type, by the time each arrived with.
-fn held_whatever_its_type<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
-    store.save(held("p1", "parcel", 100, "shelved"), None)?;
-    store.save(held("l1", "letter", 150, "shelved"), None)?;
-    store.save(held("p2", "parcel", 200, "shelved"), Some(1))?;
+/// Every record held is served, in the order each was first saved.
+fn every_record_held_is_served<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
+    store.save(held("p1", 100, "shelved"), None)?;
+    store.save(held("l1", 150, "shelved"), None)?;
+    store.save(held("p2", 200, "shelved"), Some(1))?;
 
-    // **`LOOM-http-held`.** What is held is read whatever its type.
-    assert_eq!(ids(&store.held_of(0)?), ["p1", "l1", "p2"]);
-    assert_eq!(ids(&store.held_of(100)?), ["l1", "p2"]);
-    assert!(store.held_of(200)?.is_empty());
+    // **`LOOM-http-held`.** Every record held is served.
+    assert_eq!(ids(&store.every_held()?), ["p1", "l1", "p2"]);
     Ok(())
 }
 
@@ -121,10 +118,10 @@ fn a_command_is_found_by_its_number<S: Served<Value>>(store: &mut S) -> Result<(
     );
     assert!(store.commanded(first)?.is_none());
 
-    let mut a = held("a", "parcel", 10, "ringing");
+    let mut a = held("a", 10, "ringing");
     a.command = Some(first);
     store.save(a.clone(), None)?;
-    let mut b = held("b", "parcel", 11, "ringing");
+    let mut b = held("b", 11, "ringing");
     b.command = Some(second);
     store.save(b.clone(), None)?;
 
@@ -148,9 +145,9 @@ fn a_command_is_found_by_its_number<S: Served<Value>>(store: &mut S) -> Result<(
     Ok(())
 }
 
-/// **`LOOM-exit`.** A store opened again keeps each record's number, finds
-/// the record by it, and hands out none it handed out before, also one no
-/// record was saved with.
+/// **`LOOM-exit`** / **`LOOM-arrival`.** A store opened again keeps each
+/// record's number, finds the record by it, and hands out no number and no
+/// ID it handed out before, also one no record was saved with.
 fn numbers_are_kept_across_a_reopen<S: Served<Value>>(
     before: &mut S,
     reopen: impl FnOnce(&S) -> Result<S, Box<dyn Error>>,
@@ -160,7 +157,10 @@ where
 {
     let kept = before.number()?;
     let unsaved = before.number()?;
-    let mut a = held("a", "parcel", 10, "ringing");
+    let first_id = before.id()?;
+    let second_id = before.id()?;
+    assert_ne!(first_id, second_id);
+    let mut a = held("a", 10, "ringing");
     a.command = Some(kept);
     before.save(a.clone(), None)?;
 
@@ -169,6 +169,11 @@ where
     assert_eq!(after.commanded(kept)?, Some(a));
     let next = after.number()?;
     assert!(next > unsaved, "{next} after {kept} and {unsaved}");
+    let next_id = after.id()?;
+    assert!(
+        next_id != first_id && next_id != second_id,
+        "{next_id} after {first_id} and {second_id}"
+    );
     Ok(())
 }
 
@@ -177,20 +182,20 @@ where
 /// held as they were. Letting go a record that is not held changes nothing.
 fn forgotten_record_is_gone<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
     let number = store.number()?;
-    let mut a = held("a", "parcel", 10, "ringing");
+    let mut a = held("a", 10, "ringing");
     a.command = Some(number);
     store.save(a, Some(50))?;
-    let b = held("b", "parcel", 20, "shelved");
+    let b = held("b", 20, "shelved");
     store.save(b.clone(), Some(60))?;
 
     store.forget("a")?;
     store.forget("never")?;
 
-    assert!(!store.holds("a")?);
+    assert!(!holds(&*store, "a")?);
     assert!(store.commanded(number)?.is_none());
     assert_eq!(ids(&store.due(u64::MAX)?), vec!["b"]);
     assert_eq!(store.next_wake()?, Some(60));
-    assert_eq!(store.held_of(0)?, vec![b]);
+    assert_eq!(store.every_held()?, vec![b]);
     Ok(())
 }
 
@@ -204,20 +209,20 @@ where
     S::Error: 'static,
 {
     let number = before.number()?;
-    let mut a = held("a", "parcel", 10, "ringing");
+    let mut a = held("a", 10, "ringing");
     a.command = Some(number);
     before.save(a, Some(50))?;
-    before.save(held("b", "parcel", 20, "shelved"), None)?;
+    before.save(held("b", 20, "shelved"), None)?;
     before.forget("a")?;
 
     let after = reopen(before)?;
 
-    assert!(!after.holds("a")?);
-    assert!(after.holds("b")?);
+    assert!(!holds(&after, "a")?);
+    assert!(holds(&after, "b")?);
     assert!(after.commanded(number)?.is_none());
     assert!(after.due(u64::MAX)?.is_empty());
     assert_eq!(after.next_wake()?, None);
-    assert_eq!(ids(&after.held_of(0)?), vec!["b"]);
+    assert_eq!(ids(&after.every_held()?), vec!["b"]);
     Ok(())
 }
 
@@ -230,7 +235,7 @@ where
     empty_store_holds_nothing(&open()?)?;
     saved_record_is_held_and_replaced(&mut open()?)?;
     due_is_by_wake_time(&mut open()?)?;
-    held_whatever_its_type(&mut open()?)?;
+    every_record_held_is_served(&mut open()?)?;
     a_command_is_found_by_its_number(&mut open()?)?;
     forgotten_record_is_gone(&mut open()?)?;
     Ok(())

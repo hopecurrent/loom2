@@ -19,7 +19,7 @@ use axum::{
     routing::{get, post},
 };
 use loom_core::{Envelope, LoomManifest};
-use loom_engine::serve::{self, Reply};
+use loom_engine::serve::{self, AsItStands, Reply};
 
 use loom_engine::failure::StoreError;
 
@@ -44,13 +44,14 @@ pub use loom_engine::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError
 pub trait Records: Send + Sync {
     /// Every record the loom holds, each as it stands now. What holds no
     /// record in a state returns none, which is the default.
-    fn held(&self) -> Result<Vec<Envelope>, StoreError> {
+    fn held(&self) -> Result<Vec<AsItStands>, StoreError> {
         Ok(Vec::new())
     }
 
     /// Ingest one envelope, sent to `state` when its sender named one
-    /// (`LOOM-side-channel`). A duplicate ID is idempotent.
-    fn submit(&self, envelope: Envelope, state: Option<&str>) -> Result<(), SubmitError>;
+    /// (`LOOM-side-channel`), and reply with the ID the store handed out
+    /// for its record.
+    fn submit(&self, envelope: Envelope, state: Option<&str>) -> Result<String, SubmitError>;
 }
 
 /// Build the router for a loom with `manifest`, backed by any [`Records`].
@@ -90,8 +91,8 @@ fn to_response(reply: Reply) -> Response {
     (status, Json(reply.body)).into_response()
 }
 
-/// `POST /records` — ingest an envelope. A duplicate ID is idempotent: the
-/// first copy is kept and the same ID is returned. A refused envelope is
+/// `POST /records` — ingest an envelope, and reply with the ID the store
+/// handed out for its record. A refused envelope is
 /// replied with the status its [`SubmitError`] names — 400 for a shape error,
 /// 422 for a gate error — and a body carrying the error's message.
 ///
@@ -107,7 +108,6 @@ async fn submit(
     Query(query): Query<Vec<(String, String)>>,
     Json(envelope): Json<Envelope>,
 ) -> Response {
-    let id = envelope.id.clone();
     let sent_to = query
         .into_iter()
         .filter(|(key, _)| key == "state")
@@ -115,5 +115,5 @@ async fn submit(
         .next_back();
     let result =
         serve::shape(&envelope).and_then(|()| state.records.submit(envelope, sent_to.as_deref()));
-    to_response(Reply::submitted(&id, &result))
+    to_response(Reply::submitted(&result))
 }

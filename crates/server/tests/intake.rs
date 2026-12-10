@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use loom_core::Envelope;
+use loom_engine::AsItStands;
 use loom_server::command::Leaves;
 use loom_server::host;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
@@ -230,10 +231,10 @@ impl Asking {
         Ok(())
     }
 
-    /// Each record of type `kind` the loom holds, by its ID: of what
-    /// `GET /held` serves, those that arrived as that type.
-    async fn held(&self, kind: &str) -> Result<Vec<(String, Value)>, Failure> {
-        let held: Vec<Envelope> = self
+    /// Each record the loom holds, by the ID the store handed out: what
+    /// `GET /held` serves.
+    async fn held(&self) -> Result<Vec<(String, Value)>, Failure> {
+        let held: Vec<AsItStands> = self
             .client
             .get(format!("{}{HELD_PATH}", self.base))
             .send()
@@ -242,17 +243,16 @@ impl Asking {
             .await?;
         let mut held: Vec<(String, Value)> = held
             .into_iter()
-            .filter(|envelope| envelope.envelope_type == kind)
             .map(|envelope| (envelope.id, envelope.record))
             .collect();
         held.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(held)
     }
 
-    /// The state of each record of type `kind` the loom holds, by its ID.
-    async fn states(&self, kind: &str) -> Result<Vec<(String, String)>, Failure> {
+    /// The state of each record the loom holds, by its ID.
+    async fn states(&self) -> Result<Vec<(String, String)>, Failure> {
         Ok(self
-            .held(kind)
+            .held()
             .await?
             .into_iter()
             .map(|(id, record)| {
@@ -262,24 +262,20 @@ impl Asking {
             .collect())
     }
 
-    /// Wait until the records of type `kind` are held in `wanted`, by ID;
-    /// what is held then.
-    async fn settled(
-        &self,
-        kind: &str,
-        wanted: &[(&str, &str)],
-    ) -> Result<Vec<(String, Value)>, Failure> {
+    /// Wait until the records held are in `wanted`, by ID; what is held
+    /// then.
+    async fn settled(&self, wanted: &[(&str, &str)]) -> Result<Vec<(String, Value)>, Failure> {
         let wanted: Vec<(String, String)> = wanted
             .iter()
             .map(|(id, state)| ((*id).to_string(), (*state).to_string()))
             .collect();
         for _ in 0..TRIES {
-            if self.states(kind).await? == wanted {
-                return self.held(kind).await;
+            if self.states().await? == wanted {
+                return self.held().await;
             }
             tokio::time::sleep(PAUSE).await;
         }
-        let held = self.states(kind).await?;
+        let held = self.states().await?;
         Err(format!("never held as {wanted:?}: held as {held:?}").into())
     }
 }
@@ -310,7 +306,7 @@ async fn looms_verb_intake_accepts_a_clean_idea_and_returns_a_short_one() -> Tes
         .await?;
     asking.post(&idea("i-short", "short"), None).await?;
     let held = asking
-        .settled("idea", &[("i-clean", "accepted"), ("i-short", "returned")])
+        .settled(&[("1", "accepted"), ("2", "returned")])
         .await?;
     assert_eq!(held[0].1["verdict"], "clean");
     assert_eq!(held[1].1.get("verdict"), None, "{:?}", held[1]);
@@ -329,7 +325,7 @@ async fn looms_take_intake_revises_an_idea_and_takes_it_back_to_the_start() -> T
     let asking = Asking::of(&loom);
 
     asking.post(&idea("i-vague", "a vague idea"), None).await?;
-    let mut held = asking.settled("idea", &[("i-vague", "accepted")]).await?;
+    let mut held = asking.settled(&[("1", "accepted")]).await?;
     // The time it entered its state is the host's, and no part of this.
     if let Some(fields) = held[0].1.as_object_mut() {
         fields.remove("entered_at");
@@ -365,16 +361,15 @@ async fn looms_query_intake_asks_until_a_ruling_sent_to_ruling_allows_it() -> Te
         .await?;
     // Asked once, with no ruling: the idea waits.
     until(|| scratch.lines("asks") >= 1).await?;
-    assert_eq!(asking.held("ruling").await?, []);
+    assert_eq!(asking.held().await?.len(), 1);
 
     let allows = json!({ "angle": "security", "word": "secret", "allow": true });
     asking
         .post(&ruling("r-allows", allows), Some("ruling"))
         .await?;
-    asking
-        .settled("ruling", &[("r-allows", "remembered")])
+    let held = asking
+        .settled(&[("1", "accepted"), ("2", "remembered")])
         .await?;
-    let held = asking.settled("idea", &[("i-secret", "accepted")]).await?;
     assert_eq!(held[0].1["verdict"], "conflict");
     assert_eq!(held[0].1.get("allow"), None, "{:?}", held[0]);
     // It asked before the ruling, waited, and asked again after.
@@ -398,9 +393,7 @@ async fn looms_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestRes
     asking
         .post(&ruling("r-unkept", unkept), Some("ruling"))
         .await?;
-    asking
-        .settled("ruling", &[("r-kept", "remembered")])
-        .await?;
+    asking.settled(&[("1", "remembered")]).await?;
     assert_eq!(scratch.lines("rulings"), 1);
     loom.shutdown().await;
     Ok(())

@@ -1,9 +1,9 @@
 //! The store a loom's records live in, as the engine sees it.
 //!
-//! **`LOOM-step-record`.** The engine asks a store for three things:
-//! whether an arrival's ID is held already; the record a command's ending
-//! is about, found by the number it handed the command; and the records
-//! whose wake time has passed.
+//! **`LOOM-step-record`.** The engine asks a store for four things: an ID
+//! to hold an arriving record under; a number for a command; the record a
+//! command's ending is about, found by that number; and the records whose
+//! wake time has passed.
 //! It never asks for every record, so a loom with a great many parked
 //! records costs nothing to step. It saves each record it stepped with the
 //! time the record next needs looking at, and asks for the earliest wake
@@ -28,13 +28,15 @@ pub trait Store<R> {
     /// Why the store could not do what it was asked.
     type Error: std::error::Error;
 
-    /// **`LOOM-arrival`.** Whether a record is held under `id`. An arrival
-    /// whose ID is held is the same record again.
+    /// **`LOOM-arrival`.** A new ID to hold an arriving record under: one
+    /// this store has never handed out before, also across a reopen. The
+    /// ID is the store's (decision 0019, point 3): the engine never looks
+    /// inside it.
     ///
     /// # Errors
     ///
-    /// When the store cannot be read.
-    fn holds(&self, id: &str) -> Result<bool, Self::Error>;
+    /// When the store could not keep that the ID was handed out.
+    fn id(&mut self) -> Result<String, Self::Error>;
 
     /// **`LOOM-exit`.** A new number for a command: one this store has
     /// never handed out before, also across a reopen. The loom hands it
@@ -112,6 +114,9 @@ pub struct MemoryStore<R> {
     /// The last number handed out for a command; 0 when none was.
     #[serde(default)]
     numbered: u64,
+    /// The last ID handed out, as a number; 0 when none was.
+    #[serde(default)]
+    identified: u64,
     /// The ID of the held record whose present stay started each command,
     /// by the command's number.
     #[serde(default)]
@@ -125,6 +130,7 @@ impl<R> Default for MemoryStore<R> {
             index: HashMap::new(),
             wakes: BTreeSet::new(),
             numbered: 0,
+            identified: 0,
             commands: HashMap::new(),
         }
     }
@@ -137,20 +143,15 @@ impl<R> MemoryStore<R> {
         Self::default()
     }
 
-    /// Hold `record` under `id` as it is, in the state it carries, which it
-    /// entered at `entered_at`, in Unix milliseconds: a record the loom
-    /// starts with, which did not arrive and so was not placed. It is due at
-    /// once, so the first step looks at it.
-    ///
-    /// Duplicate IDs are idempotent: the first record wins, and keeps its
-    /// time of entry. Returns whether the record was taken.
-    pub fn insert(&mut self, id: impl Into<String>, record: R, entered_at: u64) -> bool {
-        let id = id.into();
-        if self.index.contains_key(&id) {
-            return false;
-        }
-        self.keep(Held::starting(id, record, entered_at), Some(0));
-        true
+    /// Hold `record` as it is, in the state it carries, which it entered at
+    /// `entered_at`, in Unix milliseconds: a record the loom starts with,
+    /// which did not arrive and so was not placed. It is due at once, so the
+    /// first step looks at it. Replies with the ID the store handed out for
+    /// it, as [`Store::id`] does.
+    pub fn insert(&mut self, record: R, entered_at: u64) -> String {
+        let id = self.next_id();
+        self.keep(Held::new(id.clone(), record, entered_at), Some(0));
+        id
     }
 
     /// The held record `id`, with its time of entry.
@@ -215,6 +216,12 @@ impl<R> MemoryStore<R> {
 }
 
 impl<R> MemoryStore<R> {
+    /// A new ID: the next whole number, written out.
+    fn next_id(&mut self) -> String {
+        self.identified += 1;
+        self.identified.to_string()
+    }
+
     /// Let the record held under `id` go, from what is kept and from every
     /// index.
     fn drop_record(&mut self, id: &str) {
@@ -240,8 +247,8 @@ impl<R> MemoryStore<R> {
 impl<R: Clone> Store<R> for MemoryStore<R> {
     type Error = Infallible;
 
-    fn holds(&self, id: &str) -> Result<bool, Infallible> {
-        Ok(self.index.contains_key(id))
+    fn id(&mut self) -> Result<String, Infallible> {
+        Ok(self.next_id())
     }
 
     fn number(&mut self) -> Result<u64, Infallible> {

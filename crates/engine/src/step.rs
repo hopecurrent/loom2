@@ -13,17 +13,17 @@
 //!
 //! ```c
 //! void arrive(Record in, Time now) {
-//!     if (store.has(in.id)) return;            // the same record again
-//!
 //!     in.state      = sent_to or start;
 //!     in.entered_at = now;
-//!     store.put(in);
+//!     id = store.put(in);                      // the store hands out the ID
 //!     move(&in, NULL, now);
 //! }
 //! ```
 //!
-//! **`LOOM-arrival`.** An arrival whose ID is already held is the same
-//! record again: nothing is placed and nothing is stepped.
+//! **`LOOM-arrival`.** The engine reads nothing of the envelope a record
+//! came in (decision 0019, point 3): every arrival it is given is a record
+//! of its own, held under an ID the store hands out. A record sent twice is
+//! dropped by the host before `step` (R16).
 //!
 //! **`LOOM-entry`.** An arrival is placed as a record of its own, and
 //! nothing else happens because it arrived: no held record is stepped
@@ -44,8 +44,8 @@ use serde::de::DeserializeOwned;
 
 use crate::construct::{Loom, Verb};
 use crate::record::{
-    Arrival, RecordStep, Unreadable, Unwritable, came_back, place, step_after, step_record, taken,
-    wake_of,
+    Arrival, Held, RecordStep, Unreadable, Unwritable, came_back, place, step_after, step_record,
+    taken, wake_of,
 };
 use crate::store::Store;
 
@@ -71,9 +71,10 @@ pub struct Ended {
 /// What the engine made of one arrival.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// The arrival is held: it was placed as a record of its own, or a
-    /// record of its ID was held already and nothing happened.
-    Accepted,
+    /// The arrival is held: it was placed as a record of its own, under the
+    /// ID the store handed out, which this carries for the host to tell the
+    /// sender.
+    Accepted(String),
     /// The gate's error: the arrival was sent to a state the loom does not
     /// have (`LOOM-side-channel`). Nothing is held for it.
     Refused {
@@ -173,12 +174,12 @@ where
     /// not have ([`Arrival::state`]) is [`Outcome::Refused`] with a reason
     /// that names the state, and nothing is held for it.
     ///
-    /// Any other arrival whose ID is not held already is placed as a record
-    /// of its own: in the state its sender named, when it named one; else
-    /// at the start (`LOOM-entry`, `LOOM-start`). Its type is not read.
-    /// It takes the first open way out of that state (`LOOM-ladder`), and
-    /// nothing else happens because it arrived. An arrival whose ID is held
-    /// already does none of this (`LOOM-arrival`).
+    /// Any other arrival is placed as a record of its own, under an ID the
+    /// store hands out ([`Store::id`]): in the state its sender named, when
+    /// it named one; else at the start (`LOOM-entry`, `LOOM-start`). It
+    /// takes the first open way out of that state (`LOOM-ladder`), and
+    /// nothing else happens because it arrived. Nothing is read to know it
+    /// arrived before: that is the host's (`LOOM-arrival`).
     ///
     /// Then every record whose wake time has passed, and that has not
     /// arrived or moved in this step, takes its first open way out.
@@ -261,7 +262,6 @@ where
         let mut stepped: HashSet<String> = HashSet::new();
 
         for arrival in arrivals {
-            let envelope = &arrival.envelope;
             // A state the sender names is placed in only when the loom has
             // it; else the arrival is refused, and nothing is held.
             if let Some(named) = &arrival.state
@@ -272,46 +272,43 @@ where
                 });
                 continue;
             }
-            if self.store.holds(&envelope.id).map_err(StepError::Store)? {
-                outcomes.push(Outcome::Accepted);
-                continue;
-            }
             // Sent to a state, a record is placed there; sent to none, it is
             // placed at the start.
-            let state = arrival.state.as_deref().or(loom.start);
-            if let Some(state) = state {
-                // Placed twice, which is reading it twice: once to be saved
-                // and once to be stepped.
-                let placed = || place(envelope, state, now);
-                let (mut as_placed, mut held) = match (placed(), placed()) {
-                    (Ok(as_placed), Ok(held)) => (as_placed, held),
-                    (Err(unreadable), _) | (_, Err(unreadable)) => {
-                        outcomes.push(Outcome::Unreadable(unreadable));
-                        continue;
-                    }
-                };
-                stepped.insert(envelope.id.clone());
-                // Being placed is entering: an entry state with a command
-                // starts it, whether or not the record moves on at once.
-                let began = Started::of(&loom, state, &as_placed).map_err(StepError::Unwritable)?;
-                if let Some(mut began) = began {
-                    began.number = self.store.number().map_err(StepError::Store)?;
-                    as_placed.command = Some(began.number);
-                    held.command = Some(began.number);
-                    started.push(began);
+            let state = arrival.state.as_deref().unwrap_or(self.loom.start());
+            // Placed twice, which is reading it twice: once to be saved
+            // and once to be stepped.
+            let placed = || place::<R>(&arrival.record, state);
+            let (as_placed, held) = match (placed(), placed()) {
+                (Ok(as_placed), Ok(held)) => (as_placed, held),
+                (Err(unreadable), _) | (_, Err(unreadable)) => {
+                    outcomes.push(Outcome::Unreadable(unreadable));
+                    continue;
                 }
-                // Held from here, as it was placed: stopped after this, the
-                // host finds the record in its entry state, entered at `now`.
-                // Stepped before it is saved, so a record that cannot be
-                // written is not held either.
-                let step = step_record(&loom, held, now).map_err(StepError::Unwritable)?;
-                let wake = wake_of(&loom, &as_placed, now);
-                self.store.save(as_placed, wake).map_err(StepError::Store)?;
-                if step.moved {
-                    started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
-                }
+            };
+            let id = self.store.id().map_err(StepError::Store)?;
+            let mut as_placed = Held::new(id.clone(), as_placed, now);
+            let mut held = Held::new(id.clone(), held, now);
+            stepped.insert(id.clone());
+            // Being placed is entering: an entry state with a command
+            // starts it, whether or not the record moves on at once.
+            let began = Started::of(&loom, state, &as_placed).map_err(StepError::Unwritable)?;
+            if let Some(mut began) = began {
+                began.number = self.store.number().map_err(StepError::Store)?;
+                as_placed.command = Some(began.number);
+                held.command = Some(began.number);
+                started.push(began);
             }
-            outcomes.push(Outcome::Accepted);
+            // Held from here, as it was placed: stopped after this, the
+            // host finds the record in its entry state, entered at `now`.
+            // Stepped before it is saved, so a record that cannot be
+            // written is not held either.
+            let step = step_record(&loom, held, now).map_err(StepError::Unwritable)?;
+            let wake = wake_of(&loom, &as_placed, now);
+            self.store.save(as_placed, wake).map_err(StepError::Store)?;
+            if step.moved {
+                started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
+            }
+            outcomes.push(Outcome::Accepted(id));
         }
 
         for end in ended {
@@ -335,7 +332,7 @@ where
                 match verb {
                     Some(Verb::Take) => match taken(&held, &end.printed) {
                         Some(record) => {
-                            held.envelope.record = record;
+                            held.record = record;
                             replaced = true;
                         }
                         None => exited = Exited::Failed,

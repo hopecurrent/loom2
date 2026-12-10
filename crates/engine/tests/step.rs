@@ -6,7 +6,7 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-use loom_core::{Envelope, Exited, Stateful, Transition};
+use loom_core::{Exited, Stateful, Transition};
 use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::define::Definition;
 use loom_engine::{
@@ -78,21 +78,15 @@ fn engine() -> Result<Engine<Parcel, MemoryStore<Parcel>>, String> {
     Ok(Engine::new(loom()?, MemoryStore::new()))
 }
 
-fn envelope(id: &str, record_type: &str, produced_at: u64, depends_on: &[&str]) -> Envelope {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: record_type.to_string(),
-        schema_version: 1,
-        produced_by: "inbox".to_string(),
-        produced_at,
-        depends_on: depends_on.iter().map(|id| (*id).to_string()).collect(),
-        record: json!({}),
-    }
+/// A parcel posted, naming no state: a record of no field. The store
+/// hands out the ID it is held under, `1` for the first, `2` for the next.
+fn posted() -> Arrival {
+    Arrival::handed(json!({}))
 }
 
-/// A parcel posted under the ID `id`.
-fn posted(id: &str) -> Arrival {
-    Arrival::handed(envelope(id, "parcel", 10, &[]))
+/// The outcome of an arrival held under the ID `id`.
+fn accepted(id: &str) -> Outcome {
+    Outcome::Accepted(id.to_string())
 }
 
 /// Where the record `id` is, and since when.
@@ -109,12 +103,12 @@ fn stands(store: &MemoryStore<Parcel>, id: &str) -> Option<(String, u64)> {
 fn looms_step_takes_arrivals_and_the_time_and_returns_outcomes_and_wake() -> TestResult {
     let mut engine = engine()?;
 
-    let stepped = engine.step(&[posted("p1")], &[], 1_000)?;
+    let stepped = engine.step(&[posted()], &[], 1_000)?;
 
-    assert_eq!(stepped.outcomes, [Outcome::Accepted]);
+    assert_eq!(stepped.outcomes, [accepted("1")]);
     assert_eq!(stepped.wake, Some(1_050));
     assert_eq!(
-        stands(engine.store(), "p1"),
+        stands(engine.store(), "1"),
         Some(("shelved".to_string(), 1_000))
     );
     assert_eq!(engine.loom().manifest().name, "post");
@@ -128,20 +122,20 @@ fn looms_step_takes_arrivals_and_the_time_and_returns_outcomes_and_wake() -> Tes
 #[test]
 fn looms_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
     let mut engine = engine()?;
-    engine.step(&[posted("p1")], &[], 1_000)?;
+    engine.step(&[posted()], &[], 1_000)?;
 
     let early = engine.step(&[], &[], 1_049)?;
     assert!(early.outcomes.is_empty());
     assert_eq!(early.wake, Some(1_050));
     assert_eq!(
-        stands(engine.store(), "p1"),
+        stands(engine.store(), "1"),
         Some(("shelved".to_string(), 1_000))
     );
 
     let due = engine.step(&[], &[], 1_050)?;
     assert_eq!(due.wake, None);
     assert_eq!(
-        stands(engine.store(), "p1"),
+        stands(engine.store(), "1"),
         Some(("held".to_string(), 1_050))
     );
     Ok(())
@@ -153,23 +147,17 @@ fn looms_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
 fn looms_timeout_wake_is_the_earliest_among_the_records() -> TestResult {
     let mut engine = engine()?;
 
-    assert_eq!(
-        engine.step(&[posted("late")], &[], 1_030)?.wake,
-        Some(1_080)
-    );
-    assert_eq!(
-        engine.step(&[posted("early")], &[], 1_040)?.wake,
-        Some(1_080)
-    );
+    assert_eq!(engine.step(&[posted()], &[], 1_030)?.wake, Some(1_080));
+    assert_eq!(engine.step(&[posted()], &[], 1_040)?.wake, Some(1_080));
 
     let first = engine.step(&[], &[], 1_080)?;
     assert_eq!(first.wake, Some(1_090));
     assert_eq!(
-        stands(engine.store(), "late"),
+        stands(engine.store(), "1"),
         Some(("held".to_string(), 1_080))
     );
     assert_eq!(
-        stands(engine.store(), "early"),
+        stands(engine.store(), "2"),
         Some(("shelved".to_string(), 1_040))
     );
     assert_eq!(engine.step(&[], &[], 1_090)?.wake, None);
@@ -205,10 +193,10 @@ impl Watched {
 impl Store<Parcel> for Watched {
     type Error = Broken;
 
-    fn holds(&self, id: &str) -> Result<bool, Broken> {
+    fn id(&mut self) -> Result<String, Broken> {
         self.check()?;
-        let Ok(holds) = self.inner.holds(id);
-        Ok(holds)
+        let Ok(id) = self.inner.id();
+        Ok(id)
     }
 
     fn number(&mut self) -> Result<u64, Broken> {
@@ -256,7 +244,7 @@ impl Store<Parcel> for Watched {
 #[test]
 fn looms_step_record_parked_loom_needs_no_wake_and_stepping_it_reads_no_record() -> TestResult {
     let mut engine = Engine::new(loom()?, Watched::default());
-    let parcels: Vec<Arrival> = (0..100).map(|n| posted(&format!("p{n}"))).collect();
+    let parcels: Vec<Arrival> = (0..100).map(|_| posted()).collect();
     engine.step(&parcels, &[], 1_000)?;
     assert_eq!(engine.step(&[], &[], 1_050)?.wake, None);
 
@@ -274,28 +262,28 @@ fn looms_step_record_parked_loom_needs_no_wake_and_stepping_it_reads_no_record()
     Ok(())
 }
 
-/// **`LOOM-entry`.** A record whose `dependsOn` names a held record is
-/// placed as a record of its own, and nothing else happens because it
-/// arrived: the parcel it names stays where it is, entered when it was, and
-/// the step reads no held record at all.
+/// **`LOOM-entry`.** An arrival is placed as a record of its own, and
+/// nothing else happens because it arrived: the parcel held already stays
+/// where it is, entered when it was, and the step reads no held record at
+/// all.
 #[test]
-fn looms_entry_a_record_that_names_a_held_one_does_not_move_it() -> TestResult {
+fn looms_entry_an_arrival_does_not_move_a_held_record() -> TestResult {
     let mut engine = Engine::new(loom()?, Watched::default());
-    engine.step(&[posted("p1")], &[], 1_000)?;
+    engine.step(&[posted()], &[], 1_000)?;
     assert_eq!(
-        stands(&engine.store().inner, "p1"),
+        stands(&engine.store().inner, "1"),
         Some(("shelved".to_string(), 1_000))
     );
     engine.store().read.set(0);
 
-    let signed = Arrival::sent(envelope("s1", "signature", 20, &["p1"]), "noted");
+    let signed = Arrival::sent(json!({}), "noted");
     let stepped = engine.step(&[signed], &[], 1_020)?;
 
-    assert_eq!(stepped.outcomes, [Outcome::Accepted]);
+    assert_eq!(stepped.outcomes, [accepted("2")]);
     assert_eq!(stepped.wake, Some(1_050));
     let store = &engine.store().inner;
-    assert_eq!(stands(store, "p1"), Some(("shelved".to_string(), 1_000)));
-    assert_eq!(stands(store, "s1"), Some(("noted".to_string(), 1_020)));
+    assert_eq!(stands(store, "1"), Some(("shelved".to_string(), 1_000)));
+    assert_eq!(stands(store, "2"), Some(("noted".to_string(), 1_020)));
     assert_eq!(engine.store().read.get(), 0);
     Ok(())
 }
@@ -310,7 +298,7 @@ fn looms_step_store_that_fails_is_the_steps_error() -> TestResult {
     };
     let mut engine = Engine::new(loom()?, broken);
 
-    let Err(error) = engine.step(&[posted("p1")], &[], 1_000) else {
+    let Err(error) = engine.step(&[posted()], &[], 1_000) else {
         return Err("a step over a broken store replied".into());
     };
     assert_eq!(error.to_string(), "record store: the store is broken");
@@ -362,9 +350,9 @@ fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -
     parts.manifest.endpoint = "http://post.test".to_string();
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let mut engine = Engine::new(loom, MemoryStore::new());
-    let back = Arrival::sent(envelope("p1", "parcel", 10, &[]), "returned");
+    let back = Arrival::sent(json!({}), "returned");
     engine.step(&[back], &[], 1_000)?;
-    let before = engine.store().get("p1").cloned();
+    let before = engine.store().get("1").cloned();
     assert_eq!(
         before.as_ref().map(|held| held.record().state.as_str()),
         Some("sorting")
@@ -376,49 +364,45 @@ fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -
     let StepError::Unwritable(unwritable) = &error else {
         return Err(format!("not an unwritable record: {error}").into());
     };
-    assert_eq!(unwritable.record, "p1");
-    assert_eq!(engine.store().get("p1").cloned(), before);
+    assert_eq!(unwritable.record, "1");
+    assert_eq!(engine.store().get("1").cloned(), before);
 
     // A posted one that cannot be written is not held.
-    assert!(engine.step(&[posted("p2")], &[], 1_000).is_err());
-    assert_eq!(engine.store().get("p2"), None);
+    assert!(engine.step(&[posted()], &[], 1_000).is_err());
+    assert_eq!(engine.store().get("2"), None);
+    assert_eq!(engine.store().len(), 1);
     Ok(())
 }
 
 /// **`LOOM-step`** / **`LOOM-weave-reverify`** / **`LOOM-entry`.** Every
 /// arrival gets an outcome, in order. One whose record cannot be read is
 /// unreadable: it is not held, and it costs the step none of the arrivals
-/// beside it. An envelope's type is not read: a letter is placed as a
-/// parcel is.
+/// beside it, and takes no ID.
 #[test]
 fn looms_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> TestResult {
     let mut engine = engine()?;
-    let mut unreadable = envelope("odd", "parcel", 10, &[]);
-    unreadable.record = json!({ "grams": "heavy" });
     let arrivals = [
-        Arrival::handed(envelope("letter-1", "letter", 10, &[])),
-        Arrival::handed(unreadable),
-        posted("p1"),
+        posted(),
+        Arrival::handed(json!({ "grams": "heavy" })),
+        posted(),
     ];
 
     let stepped = engine.step(&arrivals, &[], 1_000)?;
 
     assert_eq!(stepped.outcomes.len(), 3);
-    assert_eq!(stepped.outcomes[0], Outcome::Accepted);
+    assert_eq!(stepped.outcomes[0], accepted("1"));
     assert!(
-        matches!(&stepped.outcomes[1], Outcome::Unreadable(unreadable) if unreadable.envelope == "odd"),
+        matches!(&stepped.outcomes[1], Outcome::Unreadable(_)),
         "{:?}",
         stepped.outcomes[1]
     );
-    assert_eq!(stepped.outcomes[2], Outcome::Accepted);
+    assert_eq!(stepped.outcomes[2], accepted("2"));
     assert_eq!(engine.store().len(), 2);
-    assert!(engine.store().get("letter-1").is_some());
-    assert!(engine.store().get("p1").is_some());
     Ok(())
 }
 
 /// **`LOOM-start`** / **`LOOM-entry`.** A posted record sent to no state
-/// is placed at the start, whatever its type, with no host to say so.
+/// is placed at the start, with no host to say so.
 #[test]
 fn looms_start_a_record_sent_to_no_state_is_placed_at_the_start() -> TestResult {
     let parts = post_parts()?;
@@ -430,26 +414,29 @@ fn looms_start_a_record_sent_to_no_state_is_placed_at_the_start() -> TestResult 
 
     let stepped = engine.step(
         &[
-            posted("p1"),
-            Arrival::handed(envelope("s1", "signature", 10, &[])),
-            Arrival::handed(envelope("r1", "recall", 10, &[])),
+            posted(),
+            Arrival::handed(json!({ "grams": 2 })),
+            Arrival::handed(json!({ "state": "held" })),
         ],
         &[],
         1_000,
     )?;
 
-    assert_eq!(stepped.outcomes, [const { Outcome::Accepted }; 3]);
+    assert_eq!(
+        stepped.outcomes,
+        [accepted("1"), accepted("2"), accepted("3")]
+    );
     // Placed at the start, `sorting`, and on to `shelved` at once.
     assert_eq!(
-        stands(engine.store(), "p1").map(|(state, _)| state),
+        stands(engine.store(), "1").map(|(state, _)| state),
         Some("shelved".to_string())
     );
     assert_eq!(
-        stands(engine.store(), "s1").map(|(state, _)| state),
+        stands(engine.store(), "2").map(|(state, _)| state),
         Some("shelved".to_string())
     );
     assert_eq!(
-        stands(engine.store(), "r1").map(|(state, _)| state),
+        stands(engine.store(), "3").map(|(state, _)| state),
         Some("shelved".to_string())
     );
     Ok(())
@@ -459,19 +446,18 @@ fn looms_start_a_record_sent_to_no_state_is_placed_at_the_start() -> TestResult 
 /// state is placed there, and takes
 /// the first open way out of it as any placed record does; one sent to no
 /// state is placed as before. One sent to a state the loom does not have is
-/// refused with a reason that names the state, and nothing is held for it,
-/// not even under an ID the loom already holds.
+/// refused with a reason that names the state, and nothing is held for it.
 #[test]
 fn looms_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult {
     let mut engine = engine()?;
 
     let stepped = engine.step(
         &[
-            Arrival::sent(envelope("p1", "parcel", 10, &[]), "held"),
-            Arrival::sent(envelope("p2", "parcel", 10, &[]), "returned"),
-            Arrival::sent(envelope("p3", "parcel", 10, &[]), "nowhere"),
-            posted("p4"),
-            Arrival::sent(envelope("p4", "parcel", 10, &[]), "elsewhere"),
+            Arrival::sent(json!({}), "held"),
+            Arrival::sent(json!({}), "returned"),
+            Arrival::sent(json!({}), "nowhere"),
+            posted(),
+            Arrival::sent(json!({}), "elsewhere"),
         ],
         &[],
         1_000,
@@ -480,12 +466,12 @@ fn looms_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult
     assert_eq!(
         stepped.outcomes,
         [
-            Outcome::Accepted,
-            Outcome::Accepted,
+            accepted("1"),
+            accepted("2"),
             Outcome::Refused {
                 reason: "\"nowhere\" is not a state the loom has".to_string()
             },
-            Outcome::Accepted,
+            accepted("3"),
             Outcome::Refused {
                 reason: "\"elsewhere\" is not a state the loom has".to_string()
             },
@@ -493,45 +479,45 @@ fn looms_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult
     );
     // Sent to `held`: placed in `held`, which has no way out.
     assert_eq!(
-        stands(engine.store(), "p1"),
+        stands(engine.store(), "1"),
         Some(("held".to_string(), 1_000))
     );
     // Placed in `returned`, and on to `sorting` at once.
     assert_eq!(
-        stands(engine.store(), "p2").map(|(state, _)| state),
+        stands(engine.store(), "2").map(|(state, _)| state),
         Some("sorting".to_string())
     );
-    assert_eq!(stands(engine.store(), "p3"), None);
     assert_eq!(
-        stands(engine.store(), "p4").map(|(state, _)| state),
+        stands(engine.store(), "3").map(|(state, _)| state),
         Some("shelved".to_string())
     );
     assert_eq!(engine.store().len(), 3);
     Ok(())
 }
 
-/// **`LOOM-arrival`** / **`LOOM-host`.** Stepping the same arrival twice
-/// leaves what stepping it once left, and a host may step more often than it
-/// needs to: neither changes where a record ends up.
+/// **`LOOM-arrival`** / **`LOOM-host`.** The engine reads nothing of an
+/// envelope: each arrival is a record of its own, held under an ID the
+/// store hands out, the same record sent twice included (the host drops
+/// that before `step`). A host may step more often than it needs to: that
+/// changes nowhere a record ends up.
 #[test]
-fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResult {
+fn looms_arrival_each_arrival_is_its_own_record_and_extra_steps_change_nothing() -> TestResult {
     let mut once = engine()?;
-    once.step(&[posted("p1")], &[], 1_000)?;
+    once.step(&[posted()], &[], 1_000)?;
     once.step(&[], &[], 1_050)?;
 
     let mut often = engine()?;
-    let first = often.step(&[posted("p1"), posted("p1")], &[], 1_000)?;
-    assert_eq!(first.outcomes, [Outcome::Accepted, Outcome::Accepted]);
+    let first = often.step(&[posted(), posted()], &[], 1_000)?;
+    assert_eq!(first.outcomes, [accepted("1"), accepted("2")]);
     for now in [1_000, 1_001, 1_020] {
-        let again = often.step(&[posted("p1")], &[], now)?;
-        assert_eq!(again.outcomes, [Outcome::Accepted]);
         often.step(&[], &[], now)?;
     }
     often.step(&[], &[], 1_050)?;
     often.step(&[], &[], 1_050)?;
 
-    assert_eq!(often.store().len(), 1);
-    assert_eq!(stands(often.store(), "p1"), stands(once.store(), "p1"));
+    assert_eq!(often.store().len(), 2);
+    assert_eq!(stands(often.store(), "1"), stands(once.store(), "1"));
+    assert_eq!(stands(often.store(), "2"), stands(once.store(), "1"));
     Ok(())
 }
 
@@ -542,18 +528,18 @@ fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResu
 #[test]
 fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
     let mut engine = engine()?;
-    let back = Arrival::sent(envelope("p1", "parcel", 20, &[]), "returned");
+    let back = Arrival::sent(json!({}), "returned");
 
     let stepped = engine.step(&[back], &[], 2_000)?;
     assert_eq!(stepped.wake, Some(2_000));
     assert_eq!(
-        stands(engine.store(), "p1"),
+        stands(engine.store(), "1"),
         Some(("sorting".to_string(), 2_000))
     );
 
     let next = engine.step(&[], &[], 2_000)?;
     assert_eq!(
-        stands(engine.store(), "p1"),
+        stands(engine.store(), "1"),
         Some(("shelved".to_string(), 2_000))
     );
     assert_eq!(next.wake, Some(2_050));
@@ -561,38 +547,34 @@ fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
 }
 
 /// **`LOOM-timeout`.** A record a loom starts with is held as it is, in the
-/// state it carries, and is looked at by the first step. A second under the
-/// same ID is not taken. The store reads and writes as JSON with each
+/// state it carries, under an ID the store hands out, and is looked at by
+/// the first step. The store reads and writes as JSON with each
 /// record's time of entry and wake time, so a store written to a file and
 /// read back still waits from the same moment.
 #[test]
 fn looms_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> TestResult {
     let mut store = MemoryStore::new();
     assert!(store.is_empty());
-    assert!(store.insert("p1", parcel("shelved"), 4_000));
-    assert!(!store.insert("p1", parcel("sorting"), 9_000));
+    assert_eq!(store.insert(parcel("shelved"), 4_000), "1");
     assert_eq!(store.len(), 1);
     assert_eq!(store.wake("nobody"), None);
 
     let mut engine = Engine::new(loom()?, store);
     assert_eq!(engine.step(&[], &[], 4_010)?.wake, Some(4_050));
-    assert_eq!(engine.store().wake("p1"), Some(4_050));
+    assert_eq!(engine.store().wake("1"), Some(4_050));
 
     let path = std::env::temp_dir().join(format!("loom-store-{}.json", std::process::id()));
     std::fs::write(&path, serde_json::to_vec(engine.store())?)?;
     let read = std::fs::read(&path);
     std::fs::remove_file(&path)?;
     let reopened: MemoryStore<Parcel> = serde_json::from_slice(&read?)?;
-    assert_eq!(
-        stands(&reopened, "p1"),
-        Some(("shelved".to_string(), 4_000))
-    );
+    assert_eq!(stands(&reopened, "1"), Some(("shelved".to_string(), 4_000)));
 
     let mut engine = Engine::new(loom()?, reopened);
     assert_eq!(engine.step(&[], &[], 4_049)?.wake, Some(4_050));
     assert_eq!(engine.step(&[], &[], 4_050)?.wake, None);
     assert_eq!(
-        stands(engine.store(), "p1"),
+        stands(engine.store(), "1"),
         Some(("held".to_string(), 4_050))
     );
     let _: Value = serde_json::to_value(engine.store())?;
@@ -625,7 +607,7 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         Loom::new(parts).map_err(|e| format!("{e:?}"))?,
         MemoryStore::new(),
     );
-    let first = engine.step(&[posted("p1"), posted("p2")], &[], 1_000)?;
+    let first = engine.step(&[posted(), posted()], &[], 1_000)?;
     let numbers: Vec<u64> = first.started.iter().map(|s| s.number).collect();
     assert_eq!(numbers, [1, 2]);
     let ended = |number: u64, exited: Exited| Ended {
@@ -634,7 +616,7 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         printed: Vec::new(),
     };
     let second = engine.step(
-        &[posted("p3")],
+        &[posted()],
         &[
             ended(99, Exited::Passed),
             ended(2, Exited::Failed),
@@ -645,12 +627,65 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
     )?;
 
     assert_eq!(
-        stands(engine.store(), "p1"),
+        stands(engine.store(), "1"),
         Some(("collected".to_string(), 1_010))
     );
-    assert_eq!(stands(engine.store(), "p2"), None);
+    assert_eq!(stands(engine.store(), "2"), None);
     assert_eq!(second.gone, ["shelved"]);
     let numbers: Vec<u64> = second.started.iter().map(|s| s.number).collect();
     assert_eq!(numbers, [3]);
+    Ok(())
+}
+
+/// **`LOOM-step`.** The engine assumes one thing of a record, its `state`
+/// (decision 0019, point 3). A record of no field at all is placed, with
+/// only `state` set by the engine, moved by `after`, and moved by how its
+/// state's command ended.
+#[test]
+fn looms_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending() -> TestResult {
+    #[rustfmt::skip]
+    let mut parts: LoomParts<Value> = Definition::new()
+        .start("waiting")
+        .state("waiting")
+            .after(Duration::from_millis(50)).go("checking")
+        .state("checking")
+            .run("./check")
+        .state("done")
+        .parts("bare")
+        .map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://bare.test".to_string();
+    parts.table.push(Transition {
+        from: "checking".to_string(),
+        event: "checked".to_string(),
+        guard: None,
+        to: "done".to_string(),
+        exited: Some(Exited::Passed),
+    });
+    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let mut engine = Engine::new(loom, MemoryStore::new());
+    let record = |engine: &Engine<Value, MemoryStore<Value>>, id: &str| {
+        engine.store().get(id).map(|held| held.record().clone())
+    };
+
+    let placed = engine.step(&[Arrival::handed(json!({}))], &[], 1_000)?;
+    let [Outcome::Accepted(id)] = placed.outcomes.as_slice() else {
+        return Err(format!("not held: {:?}", placed.outcomes).into());
+    };
+    assert_eq!(record(&engine, id), Some(json!({ "state": "waiting" })));
+
+    let after = engine.step(&[], &[], 1_050)?;
+    let [started] = after.started.as_slice() else {
+        return Err(format!("not one command: {:?}", after.started).into());
+    };
+    assert_eq!(started.record, json!({ "state": "checking" }));
+    assert_eq!(record(&engine, id), Some(json!({ "state": "checking" })));
+
+    let ended = Ended {
+        number: started.number,
+        exited: Exited::Passed,
+        printed: Vec::new(),
+    };
+    engine.step(&[], &[ended], 1_060)?;
+    assert_eq!(record(&engine, id), Some(json!({ "state": "done" })));
     Ok(())
 }

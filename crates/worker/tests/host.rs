@@ -12,6 +12,7 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::Envelope;
+use loom_engine::AsItStands;
 use loom_engine::Line;
 use loom_engine::host::DEFAULT_LIMIT;
 use loom_worker::host::{Alarm, Config, Host, name_of};
@@ -47,21 +48,16 @@ fn body(response: &Response) -> Result<Value, serde_json::Error> {
     serde_json::from_str(&response.body)
 }
 
-/// The records of `record_type` the host holds: of what `GET /held`
-/// serves, the envelopes that arrived as that type.
-fn held(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<dyn Error>> {
+/// The records the host holds: what `GET /held` serves.
+fn held(host: &mut Host<Sqlite>) -> Result<Vec<Value>, Box<dyn Error>> {
     let (response, _) = host.fetch(&Request::get("/held"), 0);
     assert_eq!(response.status, 200);
-    let held: Vec<Value> = serde_json::from_str(&response.body)?;
-    Ok(held
-        .into_iter()
-        .filter(|envelope| envelope["type"] == record_type)
-        .collect())
+    Ok(serde_json::from_str(&response.body)?)
 }
 
-/// The state of each record of `record_type` the host holds.
-fn states(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<String>, Box<dyn Error>> {
-    let records = held(host, record_type)?;
+/// The state of each record the host holds.
+fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
+    let records = held(host)?;
     Ok(records
         .iter()
         .filter_map(|envelope| envelope["record"]["state"].as_str())
@@ -115,12 +111,13 @@ fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
     let (response, _) = host.fetch(&post(&work_item("w1"))?, 2_000);
 
     assert_eq!(response.status, 201);
-    assert_eq!(body(&response)?, json!({ "id": "w1" }));
-    let held = held(&mut host, "work-item")?;
+    // The reply is the ID the store handed out for the record.
+    assert_eq!(body(&response)?, json!({ "id": "1" }));
+    let held = held(&mut host)?;
     assert_eq!(held.len(), 1);
     assert_eq!(held[0]["record"]["state"], "leased");
     assert_eq!(held[0]["record"]["entered_at"], 2_000);
-    assert_eq!(held[0]["producedAt"], 1_000);
+    assert_eq!(held[0]["id"], "1");
     Ok(())
 }
 
@@ -150,7 +147,7 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
     assert_eq!(results[0], (400, json!("invalid id")));
     assert_eq!(results[1], (400, json!("invalid producedAt")));
     assert_eq!(results[2], (400, json!("invalid record")));
-    assert!(held(&mut host, "work-item")?.is_empty());
+    assert!(held(&mut host)?.is_empty());
 
     let mut nowhere = post(&work_item("w2"))?;
     nowhere.query = Some("state=nowhere".to_string());
@@ -159,13 +156,13 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
         (refused.status, body(&refused)?["error"].clone()),
         (422, json!("\"nowhere\" is not a state the loom has"))
     );
-    assert!(held(&mut host, "work-item")?.is_empty());
+    assert!(held(&mut host)?.is_empty());
     let (weather, _) = host.fetch(&post(&envelope("x", "weather", 1_000, &[]))?, 2_000);
     assert_eq!(weather.status, 201, "{:?}", body(&weather));
-    assert_eq!(states(&mut host, "weather")?, ["leased"]);
+    assert_eq!(states(&mut host)?, ["leased"]);
     let (typeless, _) = host.fetch(&post(&untyped)?, 2_000);
     assert_eq!(typeless.status, 201, "{:?}", body(&typeless));
-    assert_eq!(states(&mut host, "")?, ["leased"]);
+    assert_eq!(states(&mut host)?, ["leased", "leased"]);
     Ok(())
 }
 
@@ -183,12 +180,13 @@ fn looms_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
 
     let ids = |host: &mut Host<Sqlite>, target: &str| -> Result<Vec<String>, Box<dyn Error>> {
         let (response, _) = host.fetch(&Request::get(target), 5_000);
-        let envelopes: Vec<Envelope> = serde_json::from_str(&response.body)?;
-        Ok(envelopes.into_iter().map(|envelope| envelope.id).collect())
+        let held: Vec<AsItStands> = serde_json::from_str(&response.body)?;
+        Ok(held.into_iter().map(|held| held.id).collect())
     };
 
-    assert_eq!(ids(&mut host, "/held")?, ["w1", "w2"]);
-    assert_eq!(ids(&mut host, "/held?since=3000")?, ["w1", "w2"]);
+    // Each under the ID the store handed out, in the order posted.
+    assert_eq!(ids(&mut host, "/held")?, ["1", "2"]);
+    assert_eq!(ids(&mut host, "/held?since=3000")?, ["1", "2"]);
     for by_type in [
         "/held/work-item",
         "/held/lease",
@@ -206,8 +204,7 @@ fn looms_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
 // ---------------------------------------------------------------------------
 
 /// **`LOOM-host`.** Three records posted are read back after everything
-/// the host held in memory is gone, and the same record posted again is
-/// the same record.
+/// the host held in memory is gone.
 #[test]
 fn looms_host_three_posted_are_held_after_the_object_is_dropped() -> TestResult {
     let sql = Sqlite::new()?;
@@ -218,18 +215,13 @@ fn looms_host_three_posted_are_held_after_the_object_is_dropped() -> TestResult 
     }
     // One more step moves nothing: all three wait out a lease.
     before.alarm(2_000);
-    let held_before = held(&mut before, "work-item")?;
+    let held_before = held(&mut before)?;
     drop(before);
 
     let mut after = host_over("dev", &sql)?;
 
-    assert_eq!(held(&mut after, "work-item")?, held_before);
+    assert_eq!(held(&mut after)?, held_before);
     assert_eq!(held_before.len(), 3);
-
-    let (again, _) = after.fetch(&post(&work_item("w2"))?, 2_500);
-
-    assert_eq!(again.status, 201);
-    assert_eq!(held(&mut after, "work-item")?, held_before);
     Ok(())
 }
 
@@ -264,24 +256,24 @@ fn looms_step_post_sets_the_alarm_and_the_alarm_moves_the_record() -> TestResult
 
     // Leased: it times out a lease after it was entered.
     assert_eq!(alarm, Some(1_802_000));
-    assert_eq!(states(&mut host, "work-item")?, ["leased"]);
+    assert_eq!(states(&mut host)?, ["leased"]);
 
     // An alarm that fires early moves nothing, and asks for the same time.
     let next = host.alarm(2_005);
 
-    assert_eq!(states(&mut host, "work-item")?, ["leased"]);
+    assert_eq!(states(&mut host)?, ["leased"]);
     assert_eq!(next, Alarm::At(1_802_000));
 
     let last = host.alarm(1_802_000);
 
     // Queued again, with a way out that is open at once: the step returns
     // now.
-    assert_eq!(states(&mut host, "work-item")?, ["queued"]);
+    assert_eq!(states(&mut host)?, ["queued"]);
     assert_eq!(last, Alarm::At(1_802_000));
 
     let claimed = host.alarm(1_802_001);
 
-    assert_eq!(states(&mut host, "work-item")?, ["leased"]);
+    assert_eq!(states(&mut host)?, ["leased"]);
     assert_eq!(claimed, Alarm::At(3_602_001));
     Ok(())
 }
@@ -298,11 +290,11 @@ fn looms_step_idle_loom_leaves_no_alarm_set() -> TestResult {
 
     let (_, alarm) = host.fetch(&post(&candidate("c1"))?, 2_000);
     assert_eq!(alarm, Some(2_000));
-    assert_eq!(states(&mut host, "candidate")?, ["testing"]);
+    assert_eq!(states(&mut host)?, ["testing"]);
 
     let after = host.alarm(2_001);
 
-    assert_eq!(states(&mut host, "candidate")?, ["admitted"]);
+    assert_eq!(states(&mut host)?, ["admitted"]);
     assert_eq!(after, Alarm::None);
     let (_, later) = host.fetch(&Request::get("/records/candidate"), 9_000);
     assert_eq!(later, None);
@@ -358,7 +350,7 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
     assert_eq!(host.alarm(2_500), Alarm::At(3_500));
 
     sql.mend();
-    assert!(held(&mut host, "work-item")?.is_empty());
+    assert!(held(&mut host)?.is_empty());
     assert_eq!(host.alarm(3_500), Alarm::None);
     Ok(())
 }
@@ -526,7 +518,7 @@ fn looms_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestRes
     assert_eq!(body["record"], first.record);
     assert_eq!(body["limit_ms"], 30 * 60 * 1_000);
     assert!(host.commands().is_empty());
-    assert_eq!(states(&mut host, "change")?, ["checking", "checking"]);
+    assert_eq!(states(&mut host)?, ["checking", "checking"]);
     Ok(())
 }
 
@@ -601,14 +593,14 @@ fn looms_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResu
     let (mut host, _, number) = one_checking()?;
     let (response, _) = host.finished(&ending(number, &ran(0, "", "")), 3_000);
     assert_eq!(response.status, 204, "{}", response.body);
-    assert_eq!(states(&mut host, "change")?, ["landing"]);
+    assert_eq!(states(&mut host)?, ["landing"]);
     assert!(host.log().is_empty());
 
     let (mut host, _, number) = one_checking()?;
     let failed = ran(2, "ignored", "first\nlast words\n");
     let (response, _) = host.finished(&ending(number, &failed), 3_000);
     assert_eq!(response.status, 204, "{}", response.body);
-    assert_eq!(states(&mut host, "change")?, ["queued"]);
+    assert_eq!(states(&mut host)?, ["queued"]);
     assert_eq!(
         host.log(),
         [format!("loom: command {number}: first\nlast words")]
@@ -626,7 +618,7 @@ fn looms_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResu
         let (mut host, _, number) = one_checking()?;
         let (response, _) = host.finished(&ending(number, &ended), 3_000);
         assert_eq!(response.status, 204, "{}", response.body);
-        assert_eq!(states(&mut host, "change")?, ["queued"], "{ended}");
+        assert_eq!(states(&mut host)?, ["queued"], "{ended}");
         let log = host.log();
         assert_eq!(log.len(), 1, "{ended}");
         assert!(log[0].starts_with(&format!("loom: command {number}: ")));
@@ -644,16 +636,16 @@ fn looms_exit_ending_said_twice_or_for_no_record_moves_nothing_on_a_worker() -> 
     let (mut host, _, number) = one_checking()?;
     let passed = ending(number, &ran(0, "", ""));
     assert_eq!(host.finished(&passed, 3_000).0.status, 204);
-    assert_eq!(states(&mut host, "change")?, ["landing"]);
+    assert_eq!(states(&mut host)?, ["landing"]);
     let failed = ending(number, &ran(1, "", ""));
     assert_eq!(host.finished(&passed, 4_000).0.status, 204);
     assert_eq!(host.finished(&failed, 4_000).0.status, 204);
-    assert_eq!(states(&mut host, "change")?, ["landing"]);
+    assert_eq!(states(&mut host)?, ["landing"]);
 
     let (mut host, _, number) = one_checking()?;
     let stranger = ending(number + 1_000, &ran(1, "", ""));
     assert_eq!(host.finished(&stranger, 3_000).0.status, 204);
-    assert_eq!(states(&mut host, "change")?, ["checking"]);
+    assert_eq!(states(&mut host)?, ["checking"]);
     assert!(host.commands().is_empty());
     assert!(host.log().is_empty());
     Ok(())
@@ -671,9 +663,9 @@ fn looms_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> Tes
     let (response, _) = host.finished(&passed, 3_000);
     assert_eq!(response.status, 503, "{}", response.body);
     sql.mend();
-    assert_eq!(states(&mut host, "change")?, ["checking"]);
+    assert_eq!(states(&mut host)?, ["checking"]);
     assert_eq!(host.finished(&passed, 3_000).0.status, 204);
-    assert_eq!(states(&mut host, "change")?, ["landing"]);
+    assert_eq!(states(&mut host)?, ["landing"]);
 
     let effect = json!({ "id": "w1::work", "type": "work" });
     for neither in [
@@ -705,7 +697,7 @@ fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> Te
     let printed = json!({ "id": "c1", "size": 4 }).to_string();
     let (response, _) = host.finished(&ending(number, &ran(0, &printed, "")), 3_000);
     assert_eq!(response.status, 204, "{}", response.body);
-    let records = held(&mut host, "change")?;
+    let records = held(&mut host)?;
     assert_eq!(records[0]["record"]["state"], "landing");
     assert_eq!(records[0]["record"]["size"], 4);
     Ok(())
@@ -727,7 +719,7 @@ fn looms_gone_record_is_a_line_in_the_workers_log() -> TestResult {
 
     let (response, _) = host.finished(&ending(number, &ran(1, "", "")), 3_000);
     assert_eq!(response.status, 204, "{}", response.body);
-    assert!(held(&mut host, "change")?.is_empty());
+    assert!(held(&mut host)?.is_empty());
     assert_eq!(
         host.log(),
         ["loom: a record left \"checking\" for nowhere and is gone"]

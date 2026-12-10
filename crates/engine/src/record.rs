@@ -6,8 +6,9 @@
 //! hand with nothing else in reach.
 //!
 //! **`LOOM-entry`.** An arriving record is a record of its own (decision
-//! 0014): [`place`] makes it one, in its entry state, held under the ID of
-//! the envelope it arrived in. The state its sender wrote is not read.
+//! 0014): [`place`] makes it one, in its entry state. The ID it is held
+//! under is the store's to hand out (decision 0019, point 3). The state its
+//! sender wrote is not read.
 //! Nothing of an arriving record is ever written onto another.
 //!
 //! **`LOOM-ladder`.** A record takes the first way out of its state that is
@@ -18,7 +19,7 @@
 
 use std::fmt;
 
-use loom_core::{Envelope, Exited, Stateful, Times, Transition, WayOut, way_out, way_out_after};
+use loom_core::{Exited, Stateful, Times, Transition, WayOut, way_out, way_out_after};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -26,59 +27,57 @@ use serde_json::{Map, Value};
 use crate::construct::{Command, Line, Timeout, Verb};
 use crate::failure::FailureKind;
 
-/// The `schemaVersion` of the envelope of a record a loom starts with.
-const SCHEMA_VERSION: u32 = 1;
-
-/// Something that arrived for a loom: an envelope, and the state it is sent
-/// to.
+/// Something that arrived for a loom: a record, and the state it is sent
+/// to. Nothing of the envelope it came in reaches the engine (decision
+/// 0019, point 3).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arrival {
-    /// The envelope that arrived.
-    pub envelope: Envelope,
+    /// The record that arrived, as it was sent.
+    pub record: Value,
     /// **`LOOM-side-channel`.** The state its sender named, when it named
     /// one: the record is placed there, and is refused when the loom has no
-    /// such state. `None` places it at the start (**`LOOM-start`**). What
-    /// the envelope says of its sender, and its type, are not read.
+    /// such state. `None` places it at the start (**`LOOM-start`**).
     pub state: Option<String>,
 }
 
 impl Arrival {
-    /// An envelope posted to the loom, naming no state.
+    /// A record posted to the loom, naming no state.
     #[must_use]
-    pub fn handed(envelope: Envelope) -> Self {
+    pub fn handed(record: Value) -> Self {
         Self {
-            envelope,
+            record,
             state: None,
         }
     }
 
-    /// An envelope posted to the loom, sent to `state`
+    /// A record posted to the loom, sent to `state`
     /// (`LOOM-side-channel`).
     #[must_use]
-    pub fn sent(envelope: Envelope, state: impl Into<String>) -> Self {
+    pub fn sent(record: Value, state: impl Into<String>) -> Self {
         Self {
-            envelope,
+            record,
             state: Some(state.into()),
         }
     }
 }
 
-/// A record as a loom holds it: its identity and data, which are the
-/// envelope it arrived in, the state it is in, which the record carries,
-/// and when it entered that state (decision 0014, point 1).
+/// A record as a loom holds it: the ID the store handed out for it, the
+/// record, which carries the state it is in, and when it entered that
+/// state (decision 0014, point 1).
 ///
 /// The time of entry is not a field of the record, so no record type
-/// declares it. Nothing is kept of what has arrived since: a record that
-/// arrives again is known because its ID is already held.
+/// declares it. Nothing is kept of the envelope it arrived in.
 ///
 /// What is kept of the record's own stay
 /// is the number of the command it started ([`Held::command`]), so an
 /// ending is shown to the stay that started the command and to no other.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Held<R> {
-    /// The envelope the record arrived in, carrying the record as it stands
-    /// now. Its ID is the record's identity: the ID it is held under.
-    pub envelope: Envelope<R>,
+    /// The ID the record is held under: the store handed it out, and the
+    /// engine never looks inside it.
+    pub id: String,
+    /// The record as it stands now.
+    pub record: R,
     /// When the record entered the state it is in, in Unix milliseconds: the
     /// time it was placed, or the time of the step that last moved it.
     pub entered_at: u64,
@@ -92,20 +91,12 @@ pub struct Held<R> {
 
 impl<R> Held<R> {
     /// `record` held under `id` as it is, in the state it carries, which it
-    /// entered at `entered_at`: a record a loom starts with, which did not
-    /// arrive and so was not placed.
+    /// entered at `entered_at`, with no command started for its stay.
     #[must_use]
-    pub fn starting(id: impl Into<String>, record: R, entered_at: u64) -> Self {
+    pub fn new(id: impl Into<String>, record: R, entered_at: u64) -> Self {
         Self {
-            envelope: Envelope {
-                id: id.into(),
-                envelope_type: String::new(),
-                schema_version: SCHEMA_VERSION,
-                produced_by: String::new(),
-                produced_at: 0,
-                depends_on: Vec::new(),
-                record,
-            },
+            id: id.into(),
+            record,
             entered_at,
             command: None,
         }
@@ -114,13 +105,13 @@ impl<R> Held<R> {
     /// The ID the record is held under.
     #[must_use]
     pub fn id(&self) -> &str {
-        &self.envelope.id
+        &self.id
     }
 
     /// The record as it stands.
     #[must_use]
     pub fn record(&self) -> &R {
-        &self.envelope.record
+        &self.record
     }
 }
 
@@ -173,15 +164,12 @@ impl<'a, R, P> Defined<'a, R, P> {
     }
 }
 
-/// An arriving envelope whose record this loom cannot read: it is not a JSON
-/// object, or, set in its entry state, it is not a record of this loom's
-/// type.
+/// An arriving record this loom cannot read: it is not a JSON object, or,
+/// set in its entry state, it is not a record of this loom's type.
 ///
 /// `FailureKind::Input`: the sender can fix it by sending something else.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unreadable {
-    /// The ID of the envelope that could not be read.
-    pub envelope: String,
     /// Why its record could not be read.
     pub cause: String,
 }
@@ -198,8 +186,8 @@ impl fmt::Display for Unreadable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "envelope {:?} carries no record this loom can read: {}",
-            self.envelope, self.cause
+            "the record is not one this loom can read: {}",
+            self.cause
         )
     }
 }
@@ -238,45 +226,26 @@ impl fmt::Display for Unwritable {
 
 impl std::error::Error for Unwritable {}
 
-/// **`LOOM-entry`.** The record `envelope` carries, placed in `state` at the
-/// time `now`: its own record, in its entry state, which it entered at
-/// `now`, held under the ID of the envelope it arrived in.
+/// **`LOOM-entry`.** The record that arrived, read in `state`: its own
+/// record, in its entry state. The step holds it under an ID the store
+/// hands out, entered at the time of the step.
 ///
-/// `state` is the state the arrival is sent to, or the start. Nothing checks that a sender is who its
-/// envelope says: authenticating senders is not this function's part.
-///
-/// The state the sender wrote in the record is never read.
+/// `state` is the state the arrival is sent to, or the start. The state the
+/// sender wrote in the record is never read.
 ///
 /// # Errors
 ///
 /// [`Unreadable`] when the arriving record is not a JSON object, or is not,
 /// set in its entry state, a record of type `R`.
-pub fn place<R>(envelope: &Envelope, state: &str, now: u64) -> Result<Held<R>, Unreadable>
+pub fn place<R>(record: &Value, state: &str) -> Result<R, Unreadable>
 where
     R: Stateful + DeserializeOwned,
 {
-    let unreadable = |cause: String| Unreadable {
-        envelope: envelope.id.clone(),
-        cause,
-    };
-    let Value::Object(arriving) = &envelope.record else {
+    let unreadable = |cause: String| Unreadable { cause };
+    let Value::Object(arriving) = record else {
         return Err(unreadable("the record is not an object".to_string()));
     };
-    let record = read_in(arriving.clone(), state).map_err(unreadable)?;
-
-    Ok(Held {
-        envelope: Envelope {
-            id: envelope.id.clone(),
-            envelope_type: envelope.envelope_type.clone(),
-            schema_version: envelope.schema_version,
-            produced_by: envelope.produced_by.clone(),
-            produced_at: envelope.produced_at,
-            depends_on: envelope.depends_on.clone(),
-            record,
-        },
-        entered_at: now,
-        command: None,
-    })
+    read_in(arriving.clone(), state).map_err(unreadable)
 }
 
 /// The record `fields` make, in `state`: what [`place`] and [`taken`] share,
@@ -522,7 +491,7 @@ where
         });
     };
 
-    held.envelope.record.set_state(new_state.clone());
+    held.record.set_state(new_state.clone());
     held.entered_at = now;
     // The command of the stay left is done with: an ending reported for it
     // finds no record.

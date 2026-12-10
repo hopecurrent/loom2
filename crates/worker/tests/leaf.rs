@@ -33,14 +33,12 @@ const ENDPOINT: &str = "https://runner.test";
 const DEV: &str = include_str!("../../../examples/dev.json");
 const DEV_DEFINITION: &str = include_str!("../../../examples/definitions/dev.json");
 
-/// The state of each record of `record_type` the host holds: of what
-/// `GET /held` serves, the envelopes that arrived as that type.
-fn states(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<String>, Box<dyn Error>> {
+/// The state of each record the host holds: what `GET /held` serves.
+fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
     let request = Request::get("/held");
     let body: Vec<Value> = serde_json::from_str(&host.fetch(&request, 0).0.body)?;
     Ok(body
         .iter()
-        .filter(|envelope| envelope["type"] == record_type)
         .filter_map(|envelope| envelope["record"]["state"].as_str())
         .map(str::to_string)
         .collect())
@@ -376,7 +374,7 @@ async fn looms_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> T
         }]
     );
     assert_eq!(host.ended(lost.remove(0), 3_000).0.status, 204);
-    assert_eq!(states(&mut host, "change")?, ["queued"]);
+    assert_eq!(states(&mut host)?, ["queued"]);
     assert_eq!(
         host.log(),
         [format!(

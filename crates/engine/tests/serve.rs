@@ -33,7 +33,7 @@ fn looms_http_submit_a_store_that_cannot_write_is_a_local_failure() {
             message: "record store: the shelf is full".to_string()
         })
     );
-    let reply = Reply::submitted("p-1", &error);
+    let reply = Reply::submitted(&error);
     assert_eq!(reply.status, 500);
     assert_eq!(
         reply.body,
@@ -54,7 +54,17 @@ fn looms_http_submit_a_refusal_is_still_a_gate_error() {
             message: "no room".to_string()
         })
     );
-    assert_eq!(Reply::submitted("p-1", &error).status, 422);
+    assert_eq!(Reply::submitted(&error).status, 422);
+}
+
+/// **`LOOM-http-submit`.** A sender is never told a record is held when
+/// the step gave no outcome for it: that is the loom's own failure, 500.
+#[test]
+fn looms_http_submit_no_outcome_is_a_local_failure() {
+    let error = verdict::<Full>(Ok(None));
+
+    assert!(matches!(error, Err(SubmitError::Local { .. })), "{error:?}");
+    assert_eq!(Reply::submitted(&error).status, 500);
 }
 
 /// **`LOOM-exit`.** One reading of an exit for both hosts: status 0 is
