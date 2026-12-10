@@ -1,6 +1,6 @@
-//! What a sender is told of the step that took its envelope.
+//! What a sender is told of the step that took its record.
 //!
-//! **`LOOM-http-submit`.** A store that could not keep the envelope is the
+//! **`LOOM-http-submit`.** A store that could not keep the record is the
 //! loom's own failure, replied with 500; a record the gate refused is still
 //! the sender's, replied with 422.
 

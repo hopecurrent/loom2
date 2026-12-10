@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// Neither is read from a clock or from the record: whoever holds the record
 /// keeps when it entered its state, and hands that in beside `now`. A bare
 /// time converts to one with nothing elapsed, a record that has only just
-/// entered its state, which is what an arriving envelope is.
+/// entered its state, which is what an arriving record is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Times {
     /// The time now.
@@ -162,30 +162,6 @@ pub enum WayOut {
     /// No transition from the record's state is open. Not an error: the
     /// record stays where it is.
     Stays,
-}
-
-/// Every record that moves between looms is wrapped in an envelope.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Envelope<R = serde_json::Value> {
-    /// Unique record ID.
-    pub id: String,
-    /// Record type for routing: "work-item", "candidate", "finding", etc.
-    #[serde(rename = "type")]
-    pub envelope_type: String,
-    /// Schema version for evolution.
-    #[serde(rename = "schemaVersion")]
-    pub schema_version: u32,
-    /// Loom ID that produced this envelope.
-    #[serde(rename = "producedBy")]
-    pub produced_by: String,
-    /// Unix milliseconds — cursor for polling.
-    #[serde(rename = "producedAt")]
-    pub produced_at: u64,
-    /// Envelope IDs this record depends on.
-    #[serde(rename = "dependsOn")]
-    pub depends_on: Vec<String>,
-    /// Domain payload.
-    pub record: R,
 }
 
 /// A loom's public declaration — served at `/.well-known/loom.json`.

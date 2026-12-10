@@ -10,7 +10,6 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use loom_core::Envelope;
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -91,17 +90,9 @@ async fn stopped(process: Child) -> Result<String, Box<dyn Error + Send + Sync>>
     Ok(String::from_utf8_lossy(&output.stderr).into_owned())
 }
 
-/// An envelope to post.
-fn question(id: &str) -> Envelope {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: "question".to_string(),
-        schema_version: 1,
-        produced_by: "members".to_string(),
-        produced_at: 1_000,
-        depends_on: Vec::new(),
-        record: json!({ "text": "what next?" }),
-    }
+/// A question to post.
+fn question() -> Value {
+    json!({ "text": "what next?" })
 }
 
 /// Decision 0025, point 9. A threading that says
@@ -133,7 +124,7 @@ async fn token_guards_every_request_but_get_health() -> TestResult {
         for authorization in [None, Some("Bearer wrong"), Some("Basic s3cret")] {
             let mut request = client
                 .request(method.parse()?, format!("{base}{path}"))
-                .json(&question("q-refused"));
+                .json(&question());
             if let Some(authorization) = authorization {
                 request = request.header("authorization", authorization);
             }
@@ -155,7 +146,7 @@ async fn token_guards_every_request_but_get_health() -> TestResult {
     let posted = client
         .post(format!("{base}{RECORDS_PATH}"))
         .bearer_auth("s3cret")
-        .json(&question("q-1"))
+        .json(&question())
         .send()
         .await?;
     assert_eq!(posted.status().as_u16(), 201);
@@ -188,7 +179,7 @@ async fn token_none_serves_every_request_and_says_it_is_open() -> TestResult {
 
     let posted = reqwest::Client::new()
         .post(format!("{base}{RECORDS_PATH}"))
-        .json(&question("q-1"))
+        .json(&question())
         .send()
         .await?;
     assert_eq!(posted.status().as_u16(), 201);

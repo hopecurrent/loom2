@@ -6,14 +6,14 @@
 //! host leaves to its HTTP library, so that the same request gets the same
 //! status from both: a path the loom does not serve is 404, a method a path
 //! does not take is 405, a post that is not JSON is 415, JSON that does not
-//! parse is 400, and JSON that is not an envelope is 422. Those replies
+//! parse is 400. Those replies
 //! carry a line of text, not JSON, as the native host's do: the same words
 //! for what is wrong, and after the colon the JSON reader's own words for
 //! where, which are not always the native host's.
 
-use loom_core::Envelope;
 use loom_engine::Reply;
 use loom_engine::serve::{HEALTH_PATH, HEALTH_TYPE, HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
+use serde_json::Value;
 
 /// A request, as much of it as a loom reads.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -28,6 +28,8 @@ pub struct Request {
     pub content_type: Option<String>,
     /// The `Authorization` header, when there is one.
     pub authorization: Option<String>,
+    /// The `Idempotency-Key` header, when there is one (`LOOM-arrival`).
+    pub idempotency_key: Option<String>,
     /// The body.
     pub body: Vec<u8>,
 }
@@ -129,10 +131,12 @@ impl From<Reply> for Response {
 pub enum Route {
     /// `GET /.well-known/loom.json`.
     Manifest,
-    /// `POST /records`, with the envelope posted.
+    /// `POST /records`, with the record posted.
     Submit {
-        /// The envelope posted.
-        envelope: Envelope,
+        /// The body posted, which is the record.
+        body: Value,
+        /// The post's `Idempotency-Key` header, as it was sent.
+        key: Option<String>,
         /// **`LOOM-side-channel`.** The state the sender sends it to, from
         /// `?state=`, percent-decoded; `None` sends it to the start.
         state: Option<String>,
@@ -164,8 +168,9 @@ pub fn route(request: &Request) -> Result<Route, Response> {
     }
     if path == RECORDS_PATH {
         return if method == "POST" {
-            read_posted_envelope(request).map(|envelope| Route::Submit {
-                envelope,
+            read_posted(request).map(|body| Route::Submit {
+                body,
+                key: request.idempotency_key.clone(),
                 state: read_state(request.query.as_deref()),
             })
         } else {
@@ -189,8 +194,8 @@ pub fn route(request: &Request) -> Result<Route, Response> {
     Err(Response::empty(404, None))
 }
 
-/// The envelope a `POST /records` carries.
-fn read_posted_envelope(request: &Request) -> Result<Envelope, Response> {
+/// The JSON a `POST /records` carries.
+fn read_posted(request: &Request) -> Result<Value, Response> {
     if !is_json(request.content_type.as_deref()) {
         return Err(Response::text(
             415,
@@ -198,17 +203,10 @@ fn read_posted_envelope(request: &Request) -> Result<Envelope, Response> {
         ));
     }
     serde_json::from_slice(&request.body).map_err(|error| {
-        if error.is_data() {
-            Response::text(
-                422,
-                format!("Failed to deserialize the JSON body into the target type: {error}"),
-            )
-        } else {
-            Response::text(
-                400,
-                format!("Failed to parse the request body as JSON: {error}"),
-            )
-        }
+        Response::text(
+            400,
+            format!("Failed to parse the request body as JSON: {error}"),
+        )
     })
 }
 
