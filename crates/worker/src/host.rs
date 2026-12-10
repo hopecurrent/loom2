@@ -47,14 +47,8 @@
 //! ([`crate::upstream::notify`]).
 //!
 //! **Effects.** A step returns each effect a way out names as an envelope
-//! produced. An effect the host was given a leaf for ([`Config::leaves`])
-//! is carried out by running the leaf's command, in a container
-//! ([`crate::leaf`]): the host says which commands to start
-//! ([`Host::starts`]), the Worker tells a container object for each, and
-//! how the command ended comes back to [`Host::finished`], which calls
-//! `step` with it as an arrival from that leaf. An effect with no
-//! leaf is not carried out: its envelope is kept in the store and is not
-//! served, and the definition's timeout is the record's way out.
+//! produced. Nothing carries one out: its envelope is kept in the store and
+//! is not served.
 //!
 //! **A state's command** (`LOOM-verb`, `LOOM-exit`). A step also returns
 //! the commands it started, each with its number. The host says which to
@@ -73,12 +67,12 @@ use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
 use loom_engine::define::Definition;
 use loom_engine::host::{DEFAULT_POLL, HostDocument, RETRY_MS};
 use loom_engine::serve::{self, NOTIFIED, Poll, Reply};
-use loom_engine::{Arrival, Ended, Engine, Outcome, StepError, Stepped, Store};
+use loom_engine::{Arrival, Ended, Engine, StepError, Stepped, Store};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::http::{Request, Response, Route, route};
-use crate::leaf::{self, CommandStart, Finished, Leaves, Start};
+use crate::leaf::{self, CommandStart, Finished, Leaves};
 use crate::sql::Sql;
 use crate::store::SqlStore;
 use crate::upstream::{Notifications, Polled, Polling};
@@ -104,7 +98,8 @@ pub struct Config {
     /// The address of each downstream to notify when the loom has something
     /// new.
     pub notify: Vec<String>,
-    /// The leaf for each effect the host carries out.
+    /// The leaf for each name a state's command line may be: the command
+    /// it names, and its limit.
     pub leaves: Leaves,
 }
 
@@ -219,11 +214,7 @@ impl Config {
     ///   "notify": ["https://dev.example"],
     ///   "poll": "1h",
     ///   "leaves": {
-    ///     "work": {
-    ///       "command": "scripts/work",
-    ///       "limit": "10m",
-    ///       "results": { "worked": "reported", "work-failed": "failed" }
-    ///     }
+    ///     "work": { "command": "scripts/work", "limit": "10m" }
     ///   }
     /// }
     /// ```
@@ -231,7 +222,7 @@ impl Config {
     /// `loom`, `port`, `listen` and `data` are read and not used: a Worker
     /// is handed its definition as data, is reached at its own address, and
     /// keeps its records in its object's storage. `poll` left out is
-    /// [`DEFAULT_POLL`]. A leaf's command is run in a container
+    /// [`DEFAULT_POLL`]. A state's command is run in a container
     /// ([`crate::leaf`]). A key the document does not know is an error, as
     /// it is on the native host.
     ///
@@ -307,11 +298,6 @@ pub struct Host<Q: Sql> {
     manifests: HashMap<String, LoomManifest>,
     /// The time the alarm was last set to, as far as this host knows.
     armed: Option<u64>,
-    /// The leaf for each effect the host carries out.
-    leaves: Leaves,
-    /// The commands to start that have not been asked for yet: one for
-    /// each effect envelope a step produced that a leaf carries out.
-    starts: Vec<Start>,
     /// The leaves the host document gives, as it gives them: where a
     /// state's command is looked for (R8).
     lines: Leaves,
@@ -328,10 +314,7 @@ impl<Q: Sql> Host<Q> {
     ///
     /// The manifest's `id` is the loom's name and the address, and its
     /// `endpoint` the address. Every effect the definition names is
-    /// declared, and every effect a way out runs has a command: the host
-    /// document's, the run's `sh`, or `leaves/<effect>` in the container
-    /// ([`Leaves::completed`]). What each leaf gives as its result is bound as the leaf
-    /// says.
+    /// declared.
     ///
     /// A database that already holds records is carried on with.
     ///
@@ -350,11 +333,6 @@ impl<Q: Sql> Host<Q> {
         parts.manifest.endpoint.clone_from(&config.endpoint);
         parts.upstreams = bound_upstreams(&config.bindings);
         parts.bindings.clone_from(&config.bindings);
-        let leaves = config
-            .leaves
-            .clone()
-            .completed(&parts.runs, |effect| Ok(format!("leaves/{effect}")))?;
-        parts.bindings.extend(leaves.bindings());
         let named: Vec<String> = parts
             .table
             .iter()
@@ -371,8 +349,6 @@ impl<Q: Sql> Host<Q> {
             news: false,
             manifests: HashMap::new(),
             armed: None,
-            leaves,
-            starts: Vec::new(),
             lines: config.leaves.clone(),
             commands: Vec::new(),
             log: Vec::new(),
@@ -430,38 +406,30 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// A container object says how its command ended: `body` is a
-    /// [`Finished`], as JSON. Call `step` at the time `now` with the leaf's
-    /// result as an arrival, or, for a state's command, with no arrival and
-    /// how command N ended; and reply as [`fetch`](Self::fetch) does: a
+    /// [`Finished`], as JSON. Call `step` at the time `now` with no arrival
+    /// and how command N ended; and reply as [`fetch`](Self::fetch) does: a
     /// response for the container object, and the time to set the alarm to
     /// when it needs setting.
     ///
-    /// The response is 204 when the result is held, whether it was kept
-    /// now or the same effect envelope was replied to before: then the first
-    /// result stands and this one changes nothing. For a state's command it
-    /// is 204 when `step` was told: an ending for a number no record holds,
-    /// one said a second time among them, is shown to nothing (R4). It is
-    /// 422, with the reason, for a body that is not a [`Finished`], an
-    /// effect the host has no leaf for, and a result the loom refuses; and
-    /// 503 when the store could not keep it, which is the one case worth
-    /// saying again.
+    /// The response is 204 when `step` was told: an ending for a number no
+    /// record holds, one said a second time among them, is shown to nothing
+    /// (R4). It is 422, with the reason, for a body that is not a
+    /// [`Finished`]; and 503 when the store could not keep it, which is the
+    /// one case worth saying again.
     pub fn finished(&mut self, body: &[u8], now: u64) -> (Response, Option<u64>) {
         match serde_json::from_slice(body) {
             Ok(finished) => self.ended(finished, now),
             Err(error) => {
-                let reason = format!("not a leaf's result: {error}");
+                let reason = format!("not how a command ended: {error}");
                 (Response::text(422, reason), self.sooner(now))
             }
         }
     }
 
-    /// [`finished`](Self::finished), with the result already read: the
+    /// [`finished`](Self::finished), with the ending already read: the
     /// Worker says it itself for a command it could not have started.
     pub fn ended(&mut self, finished: Finished, now: u64) -> (Response, Option<u64>) {
-        let taken = match finished {
-            Finished::Effect { effect, ended } => self.take(effect, ended, now),
-            Finished::Command { number, ended } => self.command_ended(number, ended, now),
-        };
+        let taken = self.command_ended(finished.number, finished.ended, now);
         let response = match taken {
             Ok(()) => Response::empty(NOTIFIED, None),
             Err((status, reason)) => Response::text(status, reason),
@@ -494,38 +462,6 @@ impl<Q: Sql> Host<Q> {
             .map_err(|error| (503, error.to_string()))?;
         self.stepped(stepped);
         Ok(())
-    }
-
-    /// Hand `step` the leaf's result. The error is the status to reply with
-    /// with, and why.
-    fn take(
-        &mut self,
-        effect: Envelope,
-        ended: leaf::Ended,
-        now: u64,
-    ) -> Result<(), (u16, String)> {
-        let name = effect.envelope_type.clone();
-        let leaf = self
-            .leaves
-            .of(&name)
-            .ok_or_else(|| (422, format!("no leaf carries out the effect {name:?}")))?;
-        let results = self.engine.loom().results(&name);
-        let Some(result) = serve::leaf_result(&effect, results, leaf::outcome(leaf, ended)) else {
-            // The effect is not waited for, and its command did not break:
-            // nothing arrives.
-            return Ok(());
-        };
-        let mut stepped = self
-            .engine
-            .step(&[Arrival::leaf(result, name)], &[], now)
-            .map_err(|error| (503, error.to_string()))?;
-        let refused = match stepped.outcomes.pop() {
-            Some(Outcome::Refused { reason }) => Some(reason),
-            Some(Outcome::Unreadable(reason)) => Some(reason.to_string()),
-            Some(Outcome::Accepted) | None => None,
-        };
-        self.stepped(stepped);
-        refused.map_or(Ok(()), |reason| Err((422, reason)))
     }
 
     /// The time to set the object's alarm to, when it needs setting: the
@@ -635,13 +571,6 @@ impl<Q: Sql> Host<Q> {
         })
     }
 
-    /// The commands to start now: one for each effect envelope a step has
-    /// produced, since this was last asked, that a leaf carries out. The
-    /// Worker tells a container object for each ([`crate::leaf::start`]).
-    pub fn starts(&mut self) -> Vec<Start> {
-        std::mem::take(&mut self.starts)
-    }
-
     /// **`LOOM-verb`.** The state's commands to start now: one for each a
     /// step has started since this was last asked. The Worker tells a
     /// container object for each, named by its number.
@@ -674,22 +603,10 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// What a step produced: note whether a downstream could poll any of
-    /// it, and each effect envelope that a leaf carries out
-    /// (`LOOM-effects`). An envelope of any other type is left for whoever
-    /// polls, and an effect with no leaf is not carried out.
+    /// it.
     fn produced(&mut self, produced: &[Envelope]) {
         if serve::news(&self.engine, produced) {
             self.news = true;
-        }
-        for envelope in produced {
-            let leaf = self.leaves.of(&envelope.envelope_type);
-            if let Some((leaf, command)) = leaf.and_then(|l| Some((l, l.command.clone()?))) {
-                self.starts.push(Start {
-                    command,
-                    effect: envelope.clone(),
-                    limit: leaf.limit,
-                });
-            }
         }
     }
 
