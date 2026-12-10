@@ -16,7 +16,7 @@
 //! void arrive(Record in, Time now) {
 //!     if (store.has(in.id)) return;            // the same record again
 //!
-//!     in.state      = entry_state(in.source, in.type);
+//!     in.state      = bound(in.source, in.type) or start;
 //!     in.entered_at = now;
 //!     store.put(in);
 //!     move(&in, NULL, now);
@@ -81,8 +81,7 @@ pub enum Outcome {
     /// record of its ID was held already and nothing happened.
     Accepted,
     /// The gate's error: the loom does not receive records of the arrival's
-    /// type from its source, or the host binds its source and type to no entry state
-    /// (`LOOM-entry`). Nothing is held for it.
+    /// type from its source (`LOOM-entry`). Nothing is held for it.
     Refused {
         /// Why the gate refused it.
         reason: String,
@@ -179,17 +178,16 @@ where
     /// consume is [`Outcome::Refused`] with the gate's error, unless it is a
     /// leaf's result that the run of its effect declares, or the failure of
     /// that effect: a declared result is received whether or not it is
-    /// consumed ([`Loom::declares_result`]). So is one
-    /// posted or polled from a source the host binds, for that type, to no
-    /// entry state: there is no default, and the reason names the source and
-    /// the type. A leaf's result the host binds to no entry state is
-    /// accepted and is not held: it is the input to the record it names,
-    /// and nothing more. One whose
-    /// record cannot be read is [`Outcome::Unreadable`]. None costs the step
-    /// the arrivals beside it (`LOOM-weave-reverify`).
+    /// consumed ([`Loom::declares_result`]). A leaf's result the host
+    /// binds to no state is accepted and is not held: it is the input to
+    /// the record it names, and nothing more. One whose record cannot be
+    /// read is [`Outcome::Unreadable`]. None costs the step the arrivals
+    /// beside it (`LOOM-weave-reverify`).
     ///
     /// Any other arrival whose ID is not held already is placed as a record
-    /// of its own, in its entry state (`LOOM-entry`), and takes the first
+    /// of its own, in the state the host binds its source and type to, or,
+    /// posted or polled and bound to none, at the start (`LOOM-entry`,
+    /// `LOOM-start`), and takes the first
     /// open way out of that state (`LOOM-ladder`). Then, when it names a
     /// held record, that record's ways out are tried once with the arrival
     /// as the input (`LOOM-input`). An arrival whose ID is held already
@@ -333,17 +331,10 @@ where
                 outcomes.push(Outcome::Accepted);
                 continue;
             }
+            // Bound to no state, a posted or polled record is placed at
+            // the start, and a leaf's result is not placed.
             let state = loom.entry_state(&arrival.source, record_type);
             let from_leaf = matches!(arrival.source, Source::Leaf(_));
-            if state.is_none() && !from_leaf {
-                outcomes.push(Outcome::Refused {
-                    reason: format!(
-                        "no entry state is bound for {record_type:?} records from {}",
-                        arrival.source
-                    ),
-                });
-                continue;
-            }
             let named = self.store.named(envelope).map_err(StepError::Store)?;
             // A leaf's result is the input only within the stay that ran
             // its effect: the stay whose entering produced the effect

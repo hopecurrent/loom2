@@ -52,13 +52,12 @@ fn parcel(state: &str) -> Parcel {
 
 /// A parcel is sorted at once, which names two effects and produces a
 /// receipt, and waits on the shelf: it is collected when a signature for it
-/// arrives, and held after 50 milliseconds otherwise. `returned` is an
-/// entry state too, and one placed there goes straight through `sorting`.
+/// arrives, and held after 50 milliseconds otherwise. `sorting` is the
+/// start; a parcel placed in `returned` goes straight through `sorting`.
 #[rustfmt::skip]
 fn post() -> Definition {
     Definition::new()
         .entry("sorting")
-        .entry("returned")
         .state("sorting")
             .go("shelved").run("weigh", []).run("label", [])
         .state("shelved")
@@ -391,13 +390,14 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
     Ok(())
 }
 
-/// **`LOOM-entry`.** The entry state is the one bound for the source and
-/// the record type, whatever order the bindings are written in. There is no
-/// default: a posted or polled source and type bound to nothing has no
-/// entry state, and nor has a leaf's result bound to nothing. An
+/// **`LOOM-entry`** / **`LOOM-start`.** The state an arrival is placed in
+/// is the one bound for the source and the record type, whatever order the
+/// bindings are written in. A posted or polled source and type bound to
+/// nothing is placed at the start; a leaf's result bound to nothing is not
+/// placed. A loom with no start places nothing that is not bound. An
 /// upstream is the same one with or without a trailing slash.
 #[test]
-fn looms_entry_state_is_the_one_bound_for_the_source_and_type_and_there_is_no_default() {
+fn looms_start_takes_what_is_bound_to_no_state_and_a_binding_places_elsewhere() {
     let bindings = [
         Binding::upstream("http://ci.test/", "rejection", "checking"),
         Binding::upstream("http://ci.test", "admission", "admitted"),
@@ -406,7 +406,7 @@ fn looms_entry_state_is_the_one_bound_for_the_source_and_type_and_there_is_no_de
         Binding::leaf("work", "worked", "reported"),
     ];
     let table: [Transition<Parcel>; 0] = [];
-    let loom = Defined::new(&table).bound(&bindings);
+    let loom = Defined::new(&table).starting("queued").bound(&bindings);
     let ci = Source::upstream("http://ci.test/");
     let runner = Source::upstream("http://runner.test");
     let leaf = Source::Leaf("work".to_string());
@@ -420,8 +420,11 @@ fn looms_entry_state_is_the_one_bound_for_the_source_and_type_and_there_is_no_de
     );
     assert_eq!(loom.entry_state(&leaf, "worked"), Some("reported"));
 
-    assert_eq!(loom.entry_state(&runner, "admission"), None);
-    assert_eq!(loom.entry_state(&Source::Posted, "admission"), None);
+    assert_eq!(loom.entry_state(&runner, "admission"), Some("queued"));
+    assert_eq!(
+        loom.entry_state(&Source::Posted, "admission"),
+        Some("queued")
+    );
     // A leaf's result bound to nothing has no entry state: it is not
     // placed, and the step makes it the input and holds nothing.
     assert_eq!(loom.entry_state(&leaf, "work-failed"), None);
@@ -454,7 +457,12 @@ fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
         placed_in(Arrival::polled(from("inbox"), "http://depot.test/"))?,
         "returned"
     );
-    assert!(placed_in(Arrival::polled(from("depot"), "http://other.test")).is_err());
+    // **`LOOM-start`.** Polled from an upstream no binding names, it is
+    // placed at the start.
+    assert_eq!(
+        placed_in(Arrival::polled(from("depot"), "http://other.test"))?,
+        "sorting"
+    );
     assert!(placed_in(Arrival::leaf(from("depot"), "weigh")).is_err());
     Ok(())
 }

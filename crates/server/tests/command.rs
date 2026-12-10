@@ -39,9 +39,6 @@ const PAUSE: Duration = Duration::from_millis(5);
 fn desk() -> Definition {
     Definition::new()
         .entry("new")
-        .entry("heard")
-        .entry("unheard")
-        .entry("declined")
         .state("new")
             .go("asked").run("ask", ["ask-done", "ask-declined"])
         .state("asked")
@@ -468,7 +465,6 @@ async fn looms_effects_exit_status_picks_the_result() -> TestResult {
 fn relay() -> Definition {
     Definition::new()
         .entry("new")
-        .entry("heard")
         .state("new")
             .go("asked").run("ask", ["ask-done"])
         .state("asked")
@@ -528,7 +524,6 @@ async fn looms_input_command_is_given_the_result_that_opened_its_way_out() -> Te
 fn revision() -> Definition {
     Definition::new()
         .entry("new")
-        .entry("fresh")
         .state("new")
             .go("revising").run("revise", ["revised"])
         .state("revising")
@@ -545,13 +540,12 @@ fn revision() -> Definition {
         .consumes("question")
 }
 
-/// **`LOOM-effects`** / **`LOOM-input`.** A result bound to an entry state
-/// is a record of its own, and an effect it runs is its own: the result to
+/// **`LOOM-effects`** / **`LOOM-input`.** A result bound to a state is a
+/// record of its own, and an effect it runs is its own: the result to
 /// that effect is the input to it, and not to the record it names. The
 /// revised question is checked; the question it revised is superseded.
 #[tokio::test]
-async fn looms_input_result_held_in_an_entry_state_hears_the_result_to_its_own_effect() -> TestResult
-{
+async fn looms_input_result_held_in_a_state_hears_the_result_to_its_own_effect() -> TestResult {
     let parts: LoomParts<Value> = revision()
         .parts("revision")
         .map_err(|errors| format!("{errors:?}"))?;

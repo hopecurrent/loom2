@@ -38,7 +38,6 @@ fn config(poll: Poll, notify: &[&str]) -> HostConfig {
         notify: notify.iter().map(ToString::to_string).collect(),
         leaves: Leaves::none(),
         folder: None,
-        document: true,
     }
 }
 
