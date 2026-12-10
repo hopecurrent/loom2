@@ -1,133 +1,171 @@
-# Handoff, 2026-12-10
+# Handoff, 2026-12-10, evening
 
-For the session that picks this up. Read `AGENTS.md` first, then this.
+Written because the owner is moving to another machine. Read
+`AGENTS.md`, then this, then decisions 0022 to 0027, then the plan's
+sections 23 and 24.
 
-## Where loom stands
+## The names changed today
 
-Loomcode is built. The tree is what decisions 0018 to 0021 say, on both
-hosts, and everything those decisions remove is removed.
+The project is **Stoelzl**, **Stoe** for short (decisions 0022, 0023).
+The loom is the binary, to be typed `sto`. What is written is a weave, a
+file of it a draft, the language weavecode. The deployment is the
+threading. **The code and most documents still say the old words**:
+crates `loom-*`, the binary `loom`, `passed`, the threading key `loom`,
+"definition". Three sweeps change them (23.15 to 23.17) and none has
+run. The repository is still `hopecurrent/loom2`; the owner renames it to
+`stoelzl`.
 
-- **0018, one start, three verbs.** A state has at most one command, run
-  with `run`, `take` or `query`. The ways out after it are `passed` and
-  `failed`. A record whose command ends a way nobody wrote is gone.
-- **0019, loomcode.** Loom is a program that reads JSON; the Rust beneath
-  is internal. A record stands alone. The engine assumes only a record's
-  `state`.
-- **0020, how loomcode is written.** `start` at the top names the state.
-  States are under `state`, each one object: its command a key, its ways
-  out one list under `move`. A comparison takes a field's name, then a
-  value. `{ "query": … }` reads what `query` brought back. A command is a
-  string or a list. A sender names any state:
-  `POST /records?state=<state>`.
-- **0021.** `passed`, `failed` and `otherwise` hold the state the way out
-  goes to. `go` is written beside `when` and `after`.
+## Where Stoe stands
 
-The two examples are the whole language in use:
-`examples/definitions/dev.json` and `examples/intake/intake.json`.
-`crates/engine/tests/language.rs` holds the words: the keys the reader
-reads and the writer writes are those of 0020 and 0021 and no others.
+`main` is green. Nothing is deployed. What a host does now, on a laptop
+and on a Worker alike unless said:
 
-What a host does now: `POST /records` places a record at the start, or in
-the state the sender names, and replies 201 with `{"id": "1"}`, an ID the
-store hands out. The same post sent again gets the same reply and is
-not placed twice. `GET /held` serves every record, each as
-`{"id": …, "record": …}`. Nothing else is served. No upstream is polled,
-no downstream is notified, nothing is produced.
+- `POST /records` takes the record itself as the body, any JSON object.
+  The post's own ID is the `Idempotency-Key` header, a quoted string; the
+  same key again gets the same reply and places nothing (23.19).
+- `GET /held` serves `{"id","state","since","record"}`. State and since
+  sit beside the record, not in it, and a command is handed the record
+  without its state (23.5, 23.6).
+- Every record keeps its log beside it in both stores: the post, then
+  every move with its time, from, to and reason (23.7a). **Not yet
+  served, and a command's exit status and stderr are not yet in it**:
+  that is 23.7b.
+- One shared token guards every request but `GET /health`, sent as
+  `Authorization: Bearer`. A threading names the variable that holds it;
+  the Worker reads the secret `STOE_TOKEN` (23.2).
+- `GET /health` says running, the build, the weavecode version, and the
+  draft's name and SHA-256 (23.3).
+- Six events, as CloudEvents, go to the adapters a threading lists: a
+  command or an address on a laptop, an address on a Worker. An adapter
+  that fails stops nothing, and no event is kept (23.1a, 23.1b, 23.14).
+- `adapters/` holds a file adapter and the ClickHouse table and
+  threading lines (23.11).
+- A laptop loom refuses to start when a command its draft names cannot
+  be found (23.8). An unknown word in a threading is refused (23.9).
+- A step is one journal line on the laptop and one transaction on the
+  Worker, so a post is never placed twice (23.10, finding 72).
+- A draft may say `"weavecode": 1`. It is not required yet (23.4).
+- `examples/issues/` is the easy example: a posted issue is checked with
+  `jq` and is held in `accepted` or `rejected` (23.12b).
 
 ## The plan
 
-`roadmap/loom.md`, section 22. It wins over any brief. Every brief that is
-done has an "As built" that says where it differs from what was asked.
+Section 23, before the first deploy:
 
-- **Done:** everything in section 22 up to and including 22.24, all on
-  2026-12-10 (pull requests 116 to 151). That is the new model (22.7 to
-  22.18, 22.40), the two examples (22.19, 22.20), the twelve removals
-  (22.21 to 22.23, 22.29 to 22.34, 22.36 to 22.38) and the note on a store
-  saved before (22.24).
-- **Waiting on the owner:** 22.35 (how the engine is split and counted),
-  then 22.39 (which of the repository's own rules relax now the Rust is
-  internal: a proposal).
-- **Behind those two, waiting on nothing else:** 22.25 (the spec says the
-  rest) and 22.26 (the docs say what was built).
+| item | state |
+|---|---|
+| 23.1 to 23.6, 23.8 to 23.12, 23.14, 23.19, finding 72 | done |
+| 23.7b, the log on the hosts: `log_keep`, exit status and stderr in each entry, `GET /records/{id}` | a worker was building it; see "In flight" |
+| 23.13b, the Worker run on a laptop with the issues example and a small container | a worker was building it; see "In flight" |
+| 23.18, the deploy script | not started. It is `scripts/deploy <directory>` only: the button is not in this repository (decision 0027) |
+| 23.15, `completed` and `"weavecode": 1` required | not started. Alone, when no other worker runs |
+| 23.16, the binary `sto`, the crates `stoe-*`, the threading key `draft` | not started. Alone. The owner allowed the edit to `./check` |
+| 23.17, the documents say the new words | not started. Alone, last |
 
-Held until after section 22: 20.8, 20.9, 20.10. The plan says which of
-their tasks still apply.
+Section 24, "Stoe says what it does" (`sto check`, `sto graph`, a
+dashboard, a language server), is **another session's**, with decision
+0026. This session did not write it and has not read it closely. Its
+workers and the sweeps of 23.15 to 23.17 change the same files: run the
+sweeps when section 24's workers are idle.
 
-## What the owner still has to decide
+Still waiting from before: 22.35 (the split of the engine; the count is
+dropped), 22.25 (the spec), 22.26 (the docs).
 
-1. **How the engine is split** (plan item 22.1, Q3; 22.35 waits on it).
-   The owner's aim: the engine near 500 lines of code. Count it again
-   before asking: the removals took about 16,000 lines of Rust out of the
-   workspace and the old count of 950 no longer holds.
-2. **Where a command comes from.** The owner is "seriously questioning"
-   decision 0017's order. Decision 0020, "Not decided here".
-3. **How a condition reads a field that holds true or false by itself.**
-   The same place.
+## What the owner still has to do or say
 
-Decision 0020 has its own "Read without asking" list, and the plan has a
-"Read as" list. The owner has seen a summary of each and has not objected
-or agreed line by line. One was confirmed on 2026-12-10: how a list
-command is looked up ("lgtm", recorded in 22.14's brief).
+- Rename the repository to `stoelzl` on GitHub, when no worker runs.
+- A Cloudflare API token, as a GitHub secret of the weave repository.
+- In Cloudflare, beside the Worker: `STOE_TOKEN`, and the ClickHouse
+  Cloud address and key.
+- Say what the first real weave does. The issues example is a toy.
+- How the engine is split (22.35).
+- From decision 0020, still open: where a command comes from (the owner
+  doubts decision 0017), and how a condition reads a bare true or false
+  field.
 
-Choices workers made today that the owner has not seen, each in its
-brief's "As built":
+## Choices workers made that the owner has not seen
 
-- A post is answered with the store's ID, not the ID the post carried (22.34).
-- A post's ID is kept only once its record is held, so a refused
-  record can be sent again (22.34).
-- A post with a `type` nothing knows is placed at the start, where it was
-  refused before (22.31).
-- A way out's `run`, `consumes`, `posted`, `upstreams`, `poll`, `notify`
-  and the other removed keys are read errors that list the keys there
-  are; none is skipped quietly.
-- `scripts/work` exits 1, before it pushes, when a red test is still red
-  (22.19).
+- A started command tells the host which record it is for, for events.
+  Decision 0019 had the host know a command only by its number.
+- A bare command name found in neither the threading nor the `leaves`
+  folder is now missing; it used to fall through to the machine's own
+  command path. So `examples/definitions/dev.json` alone, with no
+  threading, no longer starts.
+- A token variable that is named but empty stops the laptop host.
+- In the health reply `version` is the text `"1"`, as the health format
+  writes versions.
+- An unquoted `Idempotency-Key` is refused 400. The same key with a
+  different body is treated as the same post.
+- The ClickHouse table keeps `data` as one JSON column with typed paths;
+  it needs ClickHouse 25.3 or later.
+- On the Worker, events to one address may arrive out of order, and an
+  `ended` event is not said for a command whose object was dropped from
+  memory while it ran.
+- On the laptop, each step copies the in-memory store so it can be put
+  back when the write fails.
+- The validator's wording, and that a title of only spaces passes.
 
 ## Things that will bite
 
-- **The docs are far behind the code.** `README.md`, `design/glossary.md`,
-  `design/hosts.md`, `guides/` and `AGENTS.md` "The parts" still describe
-  three looms, record types, polling and notifying. `specs/loom.md` still
-  has ids for removed things. That is 22.25 and 22.26, which sit behind
-  the owner's two items. Findings 54, 57, 60, 62, 64, 65, 68 and 70 list
-  the places. Until then, trust the decisions, the examples and the tests.
-- **The Worker has never run.** `crates/worker/src/object.rs`,
-  `crates/worker/runner/index.js` and the images under `containers/` were
-  compiled or syntax-checked, never run, through every change since
-  22.16. The runner image was edited today and not built. One real run
-  under `wrangler dev` is owed before any deploy. Nothing is deployed.
-- **A store saved before 2026-12-10 does not open** (22.24; the README
-  says to remove it). No code changes a Worker's tables that already
-  exist: findings 46 and 69.
-- **The native host has a crash window** (22.34): killed between a step's
-  saves and the line that keeps the post's ID, it holds the record
-  and will place the same post a second time.
-- **Open findings that are real gaps,** in `quality/findings.md`: 47 (a
-  `when` where only `after` may stand beside a command would build), 49
-  (a Worker takes its name from the first label of `ENDPOINT`, said
-  nowhere), 50 (`Definition::to_json` can return an empty string
-  quietly), 45 (files near the coverage floor), 55 (three rows of the
-  findings table sit below it).
-- **GitHub issues are turned off on the repository.** The owner asked for
-  issues for today's tasks; none could be filed, and the setting was left
-  alone. The briefs' task lists stood in.
-- **One test needs docker to reach the checkout:**
-  `looms_effects_work_done_in_a_container_is_pushed_from_outside_it`. It
-  fails in a checkout under `/private/tmp` and passes under the main
-  folder or `.claude/worktrees`.
-- **Two pull requests that each pass alone can break `main`** when they
-  touch the same tests; it happened once today. A lane fetches right
-  before it sets the merge, and merges `main` in and runs `./check` again
-  if `main` moved.
-- **A lane runs out of room on an item that reaches thirty files.** Give
-  such an item a lane of its own, and one pull request for each task.
-- **Old local branches:** about seventeen from before today, with no pull
-  request.
+- **The documents are far behind.** `README.md`, `AGENTS.md`'s "The
+  parts", `specs/loom.md` and `design/seams/core.md` describe an older
+  loom. Findings 68, 70, 71, 73, 76, 77, 78 name the lines.
+- **A store saved before today is not read.** Three changes today each
+  broke the stored form (since, state, log). Remove the journal file, or
+  the Worker's storage, before running a new build.
+- **The Worker has run only once, under `wrangler dev`, in an older
+  form.** Posting, listing, a restart and an `after` worked. The token,
+  the event posts, the one-transaction save and the container path have
+  only been compiled. 23.13b is the first real run.
+- **The ClickHouse adapter is proven against ClickHouse in Docker**, not
+  against ClickHouse Cloud.
+- **Two merges that land close together can break `main`.** It happened
+  again today (#171 and #172; fixed in #173). A worker merges `main` and
+  runs `./check` again before it sets the merge, and still they can
+  cross.
+- **The tests pin every key of a threading.** A new key goes in the
+  const `KEYS` in `crates/engine/tests/host.rs`,
+  `crates/server/tests/host-document.rs` and
+  `crates/worker/tests/leaf.rs`.
+- **Another session works in this repository.** The main checkout was on
+  its branch `docs/24-briefs` with uncommitted `cue/` files. Do documents
+  from a separate working copy.
+- **GitHub issues are disabled.** The briefs stand in for them.
+- **A worker runs out of room on a big item.** Keep each to S, and give
+  a second item to a second worker.
+- `cargo` inside the sandbox needs `RUSTC_WRAPPER=` (sccache is denied).
 
 ## In flight when this was written
 
-Nothing. No pull request is open and no lane is running. `./check` was
-green on `main` after each merge; the last full run was 98.06% of lines.
+Two workers were building, each in its own working copy on the old
+machine. Each was told to push its branch at once. Look for these
+branches on GitHub; if a pull request is open or merged, the work is
+there:
+
+- `work/23.7b-the-log-on-the-hosts`
+- `work/23.13b-the-worker-runs-the-issues-example`
+
+If a branch holds a work-in-progress commit and no pull request, a new
+worker starts from that branch and its brief. `design/work/` has the
+brief of every item; items split or added today with no brief file of
+their own (23.1a, 23.6a, 23.6b, 23.7a, 23.7b, 23.12b, 23.13b, 23.19) are
+described in the "As built" of their parent brief and in the pull
+requests. `design/work/rules-for-a-worker.md` is what every worker is
+told to read first.
+
+Local to the old machine and not on GitHub: the images `loom-command:local`
+and `loom-runner:local` (rebuild with `scripts/build-command-image`), and
+the unpushed branch `work/23.13-the-worker-is-run`, which 23.13b
+replaces.
+
+## The weave repository
+
+`hopecurrent/weave-template` (private) is one weave and what deploys it.
+It holds a README only. It gets the issues example, its container file
+and Worker config (from 23.13b) and a deploy button that calls Stoe's
+`scripts/deploy` (23.18). One repository for each weave; a weave
+deployed twice uses GitHub environments (decision 0027). Stoe's
+repository is public, so a weave repository can fetch it with no token.
 
 ## Outside this repository
 
@@ -158,3 +196,8 @@ green on `main` after each merge; the last full run was 98.06% of lines.
 - Do not leave a thing open: ask at once, everything a piece of work
   needs, before it starts (the owner, 2026-12-10).
 - A musing is not a go-ahead.
+- Do not confuse the owner's own workflow with what Stoe does. Stoe holds
+  records, runs commands and moves records; someone outside only posts.
+  Do not design an example that pretends to be the owner's workflow.
+- The owner may edit `./check` where a rename needs it ("yes change
+  whatever neeeded", 2026-12-10).

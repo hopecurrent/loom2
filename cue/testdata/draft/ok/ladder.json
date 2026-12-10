@@ -1,0 +1,1 @@
+{"start":"a","state":{"a":{"move":[{"when":{"all":[{"eq":["size",3]},{"not":{"field":"x"}}]},"go":"b"},{"after":"1h","go":"c"},{"otherwise":"d"}]}}}
