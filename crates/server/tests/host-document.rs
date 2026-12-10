@@ -236,7 +236,8 @@ async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
 #[tokio::test]
 async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
     let host = host::settle(HostDocument::from_json(
-        r#"{ "loom": "../../examples/definitions/dev.json", "port": 0 }"#,
+        r#"{ "loom": "../../examples/definitions/dev.json", "port": 0,
+             "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
     )?)?;
     let loom = host.start().await?;
     assert!(loom.bound().ip().is_loopback(), "{}", loom.bound());
@@ -257,7 +258,8 @@ async fn looms_host_listens_on_loopback_unless_told() -> TestResult {
     assert_eq!(DEFAULT_LISTEN, "127.0.0.1");
 
     let told = host::settle(HostDocument::from_json(
-        r#"{ "loom": "../../examples/definitions/dev.json", "port": 0, "listen": "0.0.0.0" }"#,
+        r#"{ "loom": "../../examples/definitions/dev.json", "port": 0, "listen": "0.0.0.0",
+             "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
     )?)?;
     assert_eq!(told.listen, "0.0.0.0");
     let loom = told.start().await?;

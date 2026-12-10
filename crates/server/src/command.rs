@@ -6,7 +6,10 @@
 //! its line ([`for_line`], [`for_list`]): the host document's leaf of that
 //! name, else the file `leaves/<line>` beside the definition, else the line
 //! itself, run with `sh -c`. A list is the program and each argument, and
-//! is never handed to a shell. The command is handed the record as JSON on
+//! is never handed to a shell. A host started from a definition's file
+//! checks first that each command found as a file is there and can be run
+//! ([`missing`]): a name in no leaf and no folder is not run as a line, it
+//! refuses the start. The command is handed the record as JSON on
 //! its standard input, and how it ended goes back to `step` by its number,
 //! with what it printed ([`Ran`]): passed on status 0, failed on any other
 //! end.
@@ -21,11 +24,15 @@
 //! - A command still running when its host stops is killed the same way.
 //!   One that ends in time leaves what it started in the background alone.
 
-use std::path::Path;
+use std::cell::Cell;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use loom_core::Exited;
+use loom_engine::Line;
+use loom_engine::construct::Command as EngineCommand;
 use loom_engine::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
@@ -73,6 +80,64 @@ pub(crate) fn for_list(leaves: &Leaves, list: &[String], folder: &Path) -> (Vec<
     };
     run.extend(arguments.iter().cloned());
     (run, leaf.limit)
+}
+
+/// **`LOOM-command`.** Why each of `commands` cannot be run, one line for
+/// each, found as [`for_line`] and [`for_list`] find it, before any is
+/// started.
+///
+/// A command that is a name, a line or a list's first item, and that the
+/// host names no command for, is the file `leaves/<name>` in `folder`:
+/// only that folder is looked in (decision 0017). A list whose first item
+/// is a path is that file. Either file that is not there, is not a file,
+/// or cannot be run is one line here, naming the state, the command and
+/// the path looked at. A command line the host runs with `sh -c`, its own
+/// or the state's, is not checked.
+pub(crate) fn missing(leaves: &Leaves, commands: &[EngineCommand], folder: &Path) -> Vec<String> {
+    commands
+        .iter()
+        .filter_map(|command| {
+            let (name, list) = match &command.line {
+                Line::String(line) => (line.as_str(), false),
+                Line::List(list) => (list.first()?.as_str(), true),
+            };
+            let file = file_of(leaves, name, list, folder)?;
+            let why = unrunnable(&file)?;
+            Some(format!(
+                "state {:?}: command {name:?}: {}: {why}",
+                command.state,
+                file.display()
+            ))
+        })
+        .collect()
+}
+
+/// The file the command `name` is run as, when it is one: the file in the
+/// leaves folder for a name the host names no command for, or, for a
+/// list's first item that is a path, that path.
+fn file_of(leaves: &Leaves, name: &str, list: bool, folder: &Path) -> Option<PathBuf> {
+    let looked = Cell::new(None);
+    // The folder is asked only for a name the host names no command for.
+    let _ = leaves.for_line(name, |name| {
+        looked.set(Some(folder.join("leaves").join(name)));
+        None
+    });
+    looked.take().or_else(|| {
+        let hosts = leaves.of(name).is_some_and(|given| given.command.is_some());
+        (list && !hosts && name.contains('/')).then(|| PathBuf::from(name))
+    })
+}
+
+/// Why the file at `path` cannot be run as a command, when it cannot.
+fn unrunnable(path: &Path) -> Option<&'static str> {
+    match std::fs::metadata(path) {
+        Err(_) => Some("there is no such file"),
+        Ok(found) if !found.is_file() => Some("it is not a file"),
+        Ok(found) if found.permissions().mode() & 0o111 == 0 => {
+            Some("it cannot be run: it is not executable")
+        }
+        Ok(_) => None,
+    }
 }
 
 /// Read one `<effect>=<command>`, as the `--run` flag gives it: the effect's

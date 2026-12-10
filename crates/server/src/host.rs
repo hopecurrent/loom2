@@ -36,7 +36,8 @@
 //! is left out. A leaf with no `command` keeps its limit, and its command
 //! is the file `leaves/<line>`, or the line itself (decision 0017); a line
 //! with no leaf here is found the same way. A document is no longer needed
-//! for a command. A leaf that says `done`, `failed` or `results`, as leaves
+//! for a command. A name that is in neither, or a file there that cannot
+//! be run, refuses the start ([`start_on`]). A leaf that says `done`, `failed` or `results`, as leaves
 //! once did, is refused: those keys are gone, and the error lists the keys
 //! a leaf has.
 //!
@@ -68,7 +69,7 @@ use loom_engine::define::Definition;
 use serde_json::Value;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
-use crate::command::Leaves;
+use crate::command::{self, Leaves};
 use crate::journal::Journal;
 use crate::weave::{self, HostConfig, RunningLoom};
 pub use loom_engine::host::{HostDocument, WrittenLeaf};
@@ -214,10 +215,16 @@ fn read_definition(path: &Path) -> io::Result<Definition> {
 /// host looks for an effect's command when the host document names none and
 /// the run carries none (decision 0017).
 ///
+/// **`LOOM-command`.** A command that would be run as a file, in that
+/// folder or at a path a list names, is looked for before the loom starts:
+/// one that is not there or cannot be run is refused, as
+/// [`command::missing`] says, and the loom does not start.
+///
 /// # Errors
 ///
 /// An [`io::Error`] when the definition's document cannot be read or is not
-/// a loom, when the journal cannot be opened, and as [`weave::start`].
+/// a loom, when a command it names is missing, when the journal cannot be
+/// opened, and as [`weave::start`].
 pub fn start_on(
     path: &Path,
     listener: TcpListener,
@@ -239,6 +246,15 @@ fn start_named(
         .parts::<Value, _>(name)
         .map_err(|errors| weave::refused(&errors))?;
     config.folder = path.parent().map(Path::to_path_buf);
+    let folder = config.folder.clone().unwrap_or_default();
+    let missing = command::missing(&config.leaves, &parts.commands, &folder);
+    if !missing.is_empty() {
+        return Err(io::Error::other(format!(
+            "definition {}: {}",
+            path.display(),
+            missing.join("; ")
+        )));
+    }
     match journal {
         Some(file) => weave::start(listener, parts, Journal::open(file)?, config),
         None => weave::start(listener, parts, MemoryStore::new(), config),
