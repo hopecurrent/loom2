@@ -1,9 +1,10 @@
 //! A weave of three looms, `dev`, `ci` and `runner`, as the examples were
 //! written before decision 0019: one loom produces a record and another
-//! polls for it, and a result arrives as the input to the record that ran
-//! its effect. They are examples no longer (plan item 22.19), and are kept
+//! takes it in. The ways out of `dev` that read an arriving record went
+//! with `arrived` and `input` (plan item 22.29). They are examples no
+//! longer (plan item 22.19), and are kept
 //! here, beside the tests, only as what the tests of those parts read:
-//! producing, polling and record types. Those parts,
+//! producing and record types. Those parts,
 //! and these files with them, go in later items of plan section 22.
 //!
 //! No host knows them by name: a test that wants one loads its file.

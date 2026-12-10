@@ -1,7 +1,7 @@
 //! One record, stepped: the strictly pure function under `step`.
 //!
 //! **`LOOM-step-record`.** [`step_record`] depends only on the record, the
-//! time it entered its state, the input if there is one, and the time now.
+//! time it entered its state, and the time now.
 //! It reads no store, no clock and no other record, so it can be called by
 //! hand with nothing else in reach.
 //!
@@ -9,10 +9,6 @@
 //! 0014): [`place`] makes it one, in its entry state, held under the ID of
 //! the envelope it arrived in. The state its sender wrote is not read.
 //! Nothing of an arriving record is ever written onto another.
-//!
-//! **`LOOM-input`.** A record that arrives may name one held record. For one
-//! step that record's ways out are tried with the arriving record as the
-//! input: its guards may read it, and nothing about it is kept.
 //!
 //! **`LOOM-ladder`.** A record takes the first way out of its state that is
 //! open, and at most one.
@@ -23,9 +19,7 @@
 
 use std::fmt;
 
-use loom_core::{
-    Envelope, Exited, Input, Stateful, Times, Transition, WayOut, way_out, way_out_after,
-};
+use loom_core::{Envelope, Exited, Stateful, Times, Transition, WayOut, way_out, way_out_after};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -85,7 +79,7 @@ impl Arrival {
 /// declares it. Nothing is kept of what has arrived since: a record that
 /// arrives again is known because its ID is already held.
 ///
-/// Nor is anything kept of an input. What is kept of the record's own stay
+/// What is kept of the record's own stay
 /// is the number of the command it started ([`Held::command`]), so an
 /// ending is shown to the stay that started the command and to no other.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -475,9 +469,7 @@ pub struct RecordStep<R> {
     pub produced: Vec<Envelope>,
     /// When the record next needs looking at, in Unix milliseconds: `now`
     /// when a way out of its state is open already, else the earliest moment
-    /// a timeout of its state opens, else never. No input is counted on: a
-    /// record whose ways out all listen for one needs no look until
-    /// something arrives.
+    /// a timeout of its state opens, else never.
     pub wake: Option<u64>,
     /// Whether the record took a way out in this step.
     pub moved: bool,
@@ -605,12 +597,11 @@ fn envelope_of<R: Serialize, P>(
 /// the next step. Otherwise the earliest moment after `now` at which a
 /// timeout of its state opens, which is its time of entry plus the
 /// timeout's length. A record in a state with no timeout, and no way out
-/// open, needs no look until something arrives for it. No input is counted
-/// on: a way out that listens for one is not open here.
+/// open, needs no look until something arrives for it.
 pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
     let at = Times::at(now).entered(held.entered_at);
     if matches!(
-        way_out(loom.table, held.record(), None, &(), at),
+        way_out(loom.table, held.record(), &(), at),
         WayOut::Open { .. }
     ) {
         return Some(now);
@@ -627,12 +618,6 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// out of the state `held` is in and take the first that is open; at most
 /// one (`LOOM-ladder`).
 ///
-/// **`LOOM-input`.** `input` is the record that arrived naming this one,
-/// when one did, as the envelope it arrived in ([`Input`]). For this one
-/// step the guards may read it. Nothing of it is written to `held` and nothing about
-/// it is kept: the record after the step is the record before it, in its
-/// new state.
-///
 /// A record that moves has entered its new state at `now`, and produces an
 /// envelope for each record type the definition produces on entering that
 /// state.
@@ -646,7 +631,7 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// The result is the record after, what it produced, the command it
 /// started, and when it next needs looking at.
 ///
-/// This function is strictly pure: the same four arguments give the same
+/// This function is strictly pure: the same three arguments give the same
 /// result, and nothing else is read or written.
 ///
 /// # Errors
@@ -657,19 +642,18 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 pub fn step_record<R>(
     loom: &Defined<'_, R>,
     held: Held<R>,
-    input: Option<Input<'_>>,
     now: u64,
 ) -> Result<RecordStep<R>, Unwritable>
 where
     R: Stateful + Serialize,
 {
     let at = Times::at(now).entered(held.entered_at);
-    let way = way_out(loom.table, held.record(), input, &(), at);
+    let way = way_out(loom.table, held.record(), &(), at);
     take(loom, held, way, now)
 }
 
 /// **`LOOM-exit`.** Step one record at the time `now` when its state's
-/// command ended as `exited`: as [`step_record`], with no input, but the
+/// command ended as `exited`: as [`step_record`], but the
 /// way out is the first open one by [`way_out_after`], so a way out written
 /// for how the command ended may be taken. A record that moves produces and
 /// starts what any move does.

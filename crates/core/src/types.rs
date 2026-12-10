@@ -1,7 +1,5 @@
 //! Core types shared across every loom. No domain knowledge here.
 
-use std::ops::Deref;
-
 use serde::{Deserialize, Serialize};
 
 /// The times a guard is handed, both in Unix milliseconds: the time now, and
@@ -55,38 +53,10 @@ impl From<u64> for Times {
     }
 }
 
-/// **`LOOM-input`.** The record that arrived for one step, as a guard is
-/// handed it: a record posted or polled, in the envelope it arrived in, and
-/// nothing else. It reads as the envelope ([`Deref`]).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Input<'a> {
-    /// The envelope the record arrived in.
-    pub envelope: &'a Envelope,
-}
-
-impl<'a> Input<'a> {
-    /// A record posted or polled.
-    #[must_use]
-    pub const fn new(envelope: &'a Envelope) -> Self {
-        Self { envelope }
-    }
-}
-
-impl Deref for Input<'_> {
-    type Target = Envelope;
-
-    fn deref(&self) -> &Envelope {
-        self.envelope
-    }
-}
-
-/// A guard is a pure predicate over a record, the input, what came back,
-/// the params, and the [`Times`]: the time now and the time the record
-/// entered its state. Returns `None` to pass; `Some(reason)` to error.
-///
-/// **`LOOM-input`.** The input is the record that arrived for this one
-/// step, as the envelope it arrived in ([`Input`]), when one did: a guard may read it and cannot write it. A
-/// record looked at because its time came has none.
+/// A guard is a pure predicate over a record, what came back, the params,
+/// and the [`Times`]: the time now and the time the record entered its
+/// state. Returns `None` to pass; `Some(reason)` to error. It is handed no
+/// other record (decision 0019).
 ///
 /// **`LOOM-query`.** What came back is the JSON object a state's `query`
 /// printed, handed to the ways out of that state for the one try after the
@@ -94,13 +64,10 @@ impl Deref for Input<'_> {
 /// kept. Every other try has none.
 ///
 /// The times are handed in, never read: a guard that asks whether a record
-/// has waited long enough gives the same result for the same five
+/// has waited long enough gives the same result for the same four
 /// arguments.
-pub type Guard<R, P = ()> = Box<
-    dyn Fn(&R, Option<Input<'_>>, Option<&serde_json::Value>, &P, Times) -> Option<String>
-        + Send
-        + Sync,
->;
+pub type Guard<R, P = ()> =
+    Box<dyn Fn(&R, Option<&serde_json::Value>, &P, Times) -> Option<String> + Send + Sync>;
 
 /// **`LOOM-exit`.** How a command ended, as a way out reads it: passed or
 /// failed, and nothing else. A command that crashed, could not be started,

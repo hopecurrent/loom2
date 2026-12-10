@@ -2,10 +2,7 @@
 //! without anything naming an event. The rows out of one state are a ladder,
 //! and the order in which states are written decides nothing.
 
-use loom_core::{
-    Envelope, Exited, Guard, Input, Stateful, Times, Transition, WayOut, not, way_out,
-    way_out_after,
-};
+use loom_core::{Exited, Guard, Stateful, Times, Transition, WayOut, not, way_out, way_out_after};
 
 /// A record with a state and one number a guard can read.
 #[derive(Debug, PartialEq)]
@@ -34,11 +31,7 @@ fn lease(state: &str, fence: u64) -> Lease {
 /// Passes when the time handed in is past the fence.
 fn expired() -> Guard<Lease> {
     Box::new(
-        |lease: &Lease,
-         _input: Option<Input<'_>>,
-         _came_back: Option<&serde_json::Value>,
-         _params: &(),
-         at: Times| {
+        |lease: &Lease, _came_back: Option<&serde_json::Value>, _params: &(), at: Times| {
             (at.now <= lease.fence).then(|| "the lease still stands".to_string())
         },
     )
@@ -95,7 +88,7 @@ fn moved(event: &str, new_state: &str) -> WayOut {
 #[test]
 fn looms_ladder_way_out_moves_by_the_one_open_row() {
     assert_eq!(
-        way_out(&table(), &lease("queued", 0), None, &(), 0),
+        way_out(&table(), &lease("queued", 0), &(), 0),
         moved("claim", "leased")
     );
 }
@@ -106,11 +99,11 @@ fn looms_ladder_way_out_moves_by_the_one_open_row() {
 #[test]
 fn looms_ladder_way_out_guards_choose_between_rows_of_one_state() {
     assert_eq!(
-        way_out(&table(), &lease("leased", 100), None, &(), 100),
+        way_out(&table(), &lease("leased", 100), &(), 100),
         moved("start", "running")
     );
     assert_eq!(
-        way_out(&table(), &lease("leased", 100), None, &(), 101),
+        way_out(&table(), &lease("leased", 100), &(), 101),
         moved("timeout", "lost")
     );
 }
@@ -120,7 +113,7 @@ fn looms_ladder_way_out_guards_choose_between_rows_of_one_state() {
 #[test]
 fn looms_ladder_way_out_stays_when_no_row_is_open() {
     assert_eq!(
-        way_out(&table(), &lease("running", 100), None, &(), 100),
+        way_out(&table(), &lease("running", 100), &(), 100),
         WayOut::Stays
     );
 }
@@ -130,7 +123,7 @@ fn looms_ladder_way_out_stays_when_no_row_is_open() {
 #[test]
 fn looms_ladder_way_out_takes_the_first_of_two_open_rows() {
     assert_eq!(
-        way_out(&table(), &lease("torn", 0), None, &(), 0),
+        way_out(&table(), &lease("torn", 0), &(), 0),
         moved("start", "running")
     );
 }
@@ -145,7 +138,7 @@ fn looms_ladder_way_out_swapping_two_open_rows_of_one_state_takes_the_other() {
     ];
 
     assert_eq!(
-        way_out(&swapped, &lease("torn", 0), None, &(), 0),
+        way_out(&swapped, &lease("torn", 0), &(), 0),
         moved("abandon", "lost")
     );
 }
@@ -160,8 +153,8 @@ fn looms_ladder_way_out_does_not_depend_on_the_order_of_states() {
             let record = lease(state, 100);
 
             assert_eq!(
-                way_out(&table(), &record, None, &(), now),
-                way_out(&states_shuffled(), &record, None, &(), now),
+                way_out(&table(), &record, &(), now),
+                way_out(&states_shuffled(), &record, &(), now),
                 "state {state} at {now}"
             );
         }
@@ -176,77 +169,20 @@ fn looms_ladder_way_out_does_not_depend_on_the_order_of_states() {
 #[test]
 fn looms_ladder_way_out_hands_the_guard_the_time_of_entry() {
     let waited: Guard<Lease> = Box::new(
-        |_lease: &Lease,
-         _input: Option<Input<'_>>,
-         _came_back: Option<&serde_json::Value>,
-         _params: &(),
-         at: Times| { (at.in_state() < 100).then(|| "not yet".to_string()) },
+        |_lease: &Lease, _came_back: Option<&serde_json::Value>, _params: &(), at: Times| {
+            (at.in_state() < 100).then(|| "not yet".to_string())
+        },
     );
     let table = vec![row("parked", "timeout", Some(waited), "lost")];
     let parked = lease("parked", 0);
     let entered = |now: u64| Times::at(now).entered(1_000);
 
-    assert_eq!(
-        way_out(&table, &parked, None, &(), entered(1_099)),
-        WayOut::Stays
-    );
+    assert_eq!(way_out(&table, &parked, &(), entered(1_099)), WayOut::Stays);
     assert!(matches!(
-        way_out(&table, &parked, None, &(), entered(1_100)),
+        way_out(&table, &parked, &(), entered(1_100)),
         WayOut::Open { new_state, .. } if new_state == "lost"
     ));
-    assert_eq!(way_out(&table, &parked, None, &(), 5_000), WayOut::Stays);
-}
-
-/// **`LOOM-input`.** `way_out()` hands each guard the input it was given: a
-/// way out that listens for a record is shut with none and open with one,
-/// and the record tried is not changed by being shown it.
-#[test]
-fn looms_input_way_out_hands_the_guard_the_input() {
-    let heard: Guard<Lease> = Box::new(
-        |_lease: &Lease,
-         input: Option<Input<'_>>,
-         _came_back: Option<&serde_json::Value>,
-         _params: &(),
-         _at: Times| {
-            input
-                .is_none_or(|input| input.envelope_type != "reply")
-                .then(|| "no reply".to_string())
-        },
-    );
-    let table = vec![row("waiting", "reply", Some(heard), "replied")];
-    let waiting = lease("waiting", 0);
-    let arriving = |record_type: &str| Envelope {
-        id: "reply-1".to_string(),
-        envelope_type: record_type.to_string(),
-        schema_version: 1,
-        produced_by: "elsewhere".to_string(),
-        produced_at: 1,
-        depends_on: Vec::new(),
-        record: serde_json::Value::Null,
-    };
-
-    assert_eq!(way_out(&table, &waiting, None, &(), 0), WayOut::Stays);
-    assert_eq!(
-        way_out(
-            &table,
-            &waiting,
-            Some(Input::new(&arriving("notice"))),
-            &(),
-            0
-        ),
-        WayOut::Stays
-    );
-    assert_eq!(
-        way_out(
-            &table,
-            &waiting,
-            Some(Input::new(&arriving("reply"))),
-            &(),
-            0
-        ),
-        moved("reply", "replied")
-    );
-    assert_eq!(waiting, lease("waiting", 0));
+    assert_eq!(way_out(&table, &parked, &(), 5_000), WayOut::Stays);
 }
 
 /// [`row`], made a way out after the state's command: open only when the
@@ -269,7 +205,7 @@ fn looms_exit_way_out_never_opens_a_way_out_after_a_command() {
     )];
 
     assert_eq!(
-        way_out(&table, &lease("checking", 0), None, &(), 0),
+        way_out(&table, &lease("checking", 0), &(), 0),
         WayOut::Stays
     );
 }
@@ -317,12 +253,12 @@ fn looms_exit_a_way_out_opens_only_for_the_ending_it_is_written_for() {
         way_out_after(&passed, &record, Exited::Failed, None, &(), 0),
         WayOut::Stays
     );
-    assert_eq!(way_out(&passed, &record, None, &(), 0), WayOut::Stays);
+    assert_eq!(way_out(&passed, &record, &(), 0), WayOut::Stays);
     assert_eq!(
         way_out_after(&failed, &record, Exited::Passed, None, &(), 0),
         WayOut::Stays
     );
-    assert_eq!(way_out(&failed, &record, None, &(), 0), WayOut::Stays);
+    assert_eq!(way_out(&failed, &record, &(), 0), WayOut::Stays);
     assert_eq!(
         way_out_after(&failed, &record, Exited::Failed, None, &(), 0),
         moved("failed", "queued")
@@ -388,11 +324,7 @@ fn looms_exit_a_row_written_before_the_way_out_after_a_command_is_taken_first() 
 #[test]
 fn looms_query_way_out_after_hands_the_guard_what_came_back() {
     let none_open: Guard<Lease> = Box::new(
-        |_lease: &Lease,
-         _input: Option<Input<'_>>,
-         came_back: Option<&serde_json::Value>,
-         _params: &(),
-         _at: Times| {
+        |_lease: &Lease, came_back: Option<&serde_json::Value>, _params: &(), _at: Times| {
             (came_back.and_then(|json| json.get("open")) != Some(&serde_json::json!(0)))
                 .then(|| "some are open".to_string())
         },
