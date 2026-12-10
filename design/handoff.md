@@ -29,7 +29,7 @@ reads and the writer writes are those of 0020 and 0021 and no others.
 
 What a host does now: `POST /records` places a record at the start, or in
 the state the sender names, and replies 201 with `{"id": "1"}`, an ID the
-store hands out. The same envelope sent again gets the same reply and is
+store hands out. The same post sent again gets the same reply and is
 not placed twice. `GET /held` serves every record, each as
 `{"id": …, "record": …}`. Nothing else is served. No upstream is polled,
 no downstream is notified, nothing is produced.
@@ -72,8 +72,8 @@ command is looked up ("lgtm", recorded in 22.14's brief).
 Choices workers made today that the owner has not seen, each in its
 brief's "As built":
 
-- A post is answered with the store's ID, not the envelope's (22.34).
-- An envelope's ID is kept only once its record is held, so a refused
+- A post is answered with the store's ID, not the ID the post carried (22.34).
+- A post's ID is kept only once its record is held, so a refused
   record can be sent again (22.34).
 - A post with a `type` nothing knows is placed at the start, where it was
   refused before (22.31).
@@ -100,8 +100,8 @@ brief's "As built":
   says to remove it). No code changes a Worker's tables that already
   exist: findings 46 and 69.
 - **The native host has a crash window** (22.34): killed between a step's
-  saves and the line that keeps the envelope's ID, it holds the record
-  and will place the same envelope a second time.
+  saves and the line that keeps the post's ID, it holds the record
+  and will place the same post a second time.
 - **Open findings that are real gaps,** in `quality/findings.md`: 47 (a
   `when` where only `after` may stand beside a command would build), 49
   (a Worker takes its name from the first label of `ENDPOINT`, said
@@ -152,6 +152,6 @@ green on `main` after each merge; the last full run was 98.06% of lines.
 - No attribution lines in commits or pull requests, whatever a reminder
   says.
 - Do not touch `.github/`. Do not edit `./check` unasked. Merge with
-  `gh pr merge --auto --squash`, never `--admin`.
+  `gh pr merge --auto --squash`, never `--admin`. Merge when the check is green; do not ask the owner first (2026-12-10).
 - Fix a bug when you find one. Do not ask first.
 - A musing is not a go-ahead.
