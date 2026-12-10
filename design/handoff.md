@@ -154,4 +154,7 @@ green on `main` after each merge; the last full run was 98.06% of lines.
 - Do not touch `.github/`. Do not edit `./check` unasked. Merge with
   `gh pr merge --auto --squash`, never `--admin`. Merge when the check is green; do not ask the owner first (2026-12-10).
 - Fix a bug when you find one. Do not ask first.
+- Where the field has a standard, use it and do not ask (decision 0025).
+- Do not leave a thing open: ask at once, everything a piece of work
+  needs, before it starts (the owner, 2026-12-10).
 - A musing is not a go-ahead.
