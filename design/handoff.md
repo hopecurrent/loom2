@@ -33,7 +33,7 @@ listed under "Built today".
 `roadmap/loom.md`, section 22, redone against 0019. It wins over any brief.
 Every item that is not done has a draft brief in `design/work/22.*`.
 
-- **Done:** 22.7 to 22.11, 22.14, 22.15 and 22.40 (pull requests 116 and 120 to 126), 22.2 to 22.6 (the new model beside the old, used by nothing
+- **Done:** 22.7 to 22.11, 22.13 to 22.18 and 22.40 (pull requests 116, 120 to 126 and 128 to 131), 22.2 to 22.6 (the new model beside the old, used by nothing
   yet), 22.27 (`dev`, `ci`, `runner` are examples), 22.28 (the spec says
   what 0019 settles).
 - **Next, waiting on nothing:** 22.40 (the JSON form's shape) and 22.10,
