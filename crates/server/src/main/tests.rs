@@ -50,7 +50,6 @@ const FAST: HostConfig = HostConfig {
     notify: Vec::new(),
     leaves: Leaves::none(),
     folder: None,
-    document: true,
 };
 
 /// An envelope from `produced_by`, about the envelopes in `depends_on`.
@@ -548,15 +547,14 @@ fn run_accepts_an_http_upstream() -> Result<(), Failure> {
 }
 
 /// **`LOOM-entry`.** A host document that binds a source to a state the
-/// definition does not name as an entry state is refused before the
-/// loom starts, and the reason names the binding and the state. With no
-/// binding at all the loom starts, and a posted record is refused with
-/// the reason: there is no default.
+/// loom does not have is refused before the loom starts, and the reason
+/// names the binding and the state. **`LOOM-start`.** With no host
+/// document the loom starts, and a posted record is placed at the start.
 #[test]
-fn run_refuses_a_binding_to_a_state_that_is_no_entry() -> Result<(), Failure> {
+fn run_refuses_a_binding_to_a_state_the_loom_does_not_have() -> Result<(), Failure> {
     let document = Written::new(
-        "no-entry",
-        r#"{ "loom": "../../examples/definitions/dev.json", "posted": { "work-item": "leased" } }"#,
+        "no-state",
+        r#"{ "loom": "../../examples/definitions/dev.json", "posted": { "work-item": "nowhere" } }"#,
     )?;
     let error = run(hosted_by(&document), |_| async {})
         .err()
@@ -565,7 +563,7 @@ fn run_refuses_a_binding_to_a_state_that_is_no_entry() -> Result<(), Failure> {
     assert!(error.contains("posted"), "{error}");
     assert!(error.contains("\"work-item\""), "{error}");
     assert!(
-        error.contains("\"leased\", which the definition does not name as an entry state"),
+        error.contains("\"nowhere\", which is not a state the loom has"),
         "{error}"
     );
 
@@ -583,14 +581,8 @@ fn run_refuses_a_binding_to_a_state_that_is_no_entry() -> Result<(), Failure> {
             .send()
             .await?;
         let status = posted.status().as_u16();
-        Ok::<_, Failure>((status, posted.json::<serde_json::Value>().await?))
+        Ok::<_, Failure>((status, work_items(url).await?))
     })??;
-    assert_eq!(replied.0, 422, "{}", replied.1);
-    let error = replied.1["error"].as_str().unwrap_or_default();
-    assert!(
-        error.starts_with("no entry state is bound for \"work-item\" records from posted"),
-        "{error}"
-    );
-    assert!(error.contains("a host document is needed"), "{error}");
+    assert_eq!(replied, (201, vec!["wi-unbound".to_string()]));
     Ok(())
 }

@@ -87,7 +87,7 @@ fn looms_verb_a_state_given_one_command_builds() -> Result<(), String> {
 fn looms_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(), String> {
     let definition = Definition::from_json(
         r#"{
-          "entries": ["checking"],
+          "start": "checking",
           "state": {
             "checking": {
               "run": "./check",
@@ -1221,7 +1221,7 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
         [Started {
             number: 2,
             verb: Verb::Query,
-            line: "./count-open".to_string(),
+            line: "./count-open".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
         }]
     );

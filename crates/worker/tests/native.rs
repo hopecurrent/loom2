@@ -386,7 +386,7 @@ async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
 /// `ask`. What `ask` gives is a record of its own, placed in `heard`; a
 /// nudge is placed in `notes`, and so is an `ask-failed` someone posts.
 const DESK: &str = r#"{
-    "entries": ["new", "heard", "notes"],
+    "start": "new",
     "state": {
         "new": { "move": [{ "go": "asked", "run": [{ "effect": "ask", "results": ["ask-done"] }] }] },
         "asked": { "move": [

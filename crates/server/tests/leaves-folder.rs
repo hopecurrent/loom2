@@ -4,8 +4,8 @@
 //! each effect a way out runs in three places, the first that has one: the
 //! host document, the `sh` the run carries in the definition, and the file
 //! `leaves/<effect>` beside the definition's file, never beside the host
-//! document. The machine's own command path is not looked in. A definition alone is enough to start a loom: a posted record enters
-//! its one entry state.
+//! document. The machine's own command path is not looked in. A definition alone is enough to start a loom: a posted record is placed
+//! at its start.
 
 use std::error::Error;
 use std::os::unix::fs::PermissionsExt;
@@ -29,7 +29,7 @@ fn checker(sh: Option<&str>) -> Value {
         run["sh"] = json!(sh);
     }
     json!({
-        "entries": ["asked"],
+        "start": "asked",
         "state": {
             "asked": { "move": [{ "go": "checking", "run": [run] }] },
             "checking": { "move": [
@@ -200,7 +200,7 @@ async fn asked(url: &str) -> Result<String, Failure> {
 }
 
 /// **`LOOM-host`** / **`LOOM-effects`.** A definition alone starts a loom,
-/// with no host document: what is posted enters its one entry state, and
+/// with no host document: what is posted is placed at its start, and
 /// the command for its effect is the file beside it, whose exit status
 /// picks the result. Status 1 is the second result, `red`. With the
 /// command in the definition instead, no folder is needed: status 0 is

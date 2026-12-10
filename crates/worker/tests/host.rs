@@ -824,10 +824,11 @@ fn looms_envelope_poll_cursor_that_cannot_be_read_leaves_the_upstream_out() -> T
 // ---------------------------------------------------------------------------
 
 /// **`LOOM-host`** / **`LOOM-entry`.** What a host is told is data: a
-/// definition, as its document, an address, the entry state of each record type from
-/// each source, and how often to poll. An upstream's address is kept
-/// without its trailing slash. With nothing bound there is no upstream, and
-/// every record is refused, with the reason.
+/// definition, as its document, an address, the state each record type
+/// from each source is placed in, and how often to poll. An upstream's
+/// address is kept without its trailing slash. **`LOOM-start`.** With
+/// nothing bound there is no upstream, and a posted record is placed at the
+/// start.
 #[test]
 fn looms_host_config_reads_the_workers_variables() -> TestResult {
     let config = Config::read(
@@ -884,13 +885,11 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
         Sqlite::new()?,
     )?;
     assert!(unbound.polls().is_empty());
-    let (refused, alarm) = unbound.fetch(&post(&work_item("w1"))?, 2_000);
-    assert_eq!(refused.status, 422);
-    assert_eq!(
-        body(&refused)?["error"],
-        "no entry state is bound for \"work-item\" records from posted"
-    );
-    assert_eq!(alarm, None);
+    let (placed, alarm) = unbound.fetch(&post(&work_item("w1"))?, 2_000);
+    assert_eq!(placed.status, 201, "{:?}", body(&placed));
+    // Placed at the start, `queued`, and leased at once: the lease's
+    // timeout sets the alarm.
+    assert!(alarm.is_some());
 
     let misspelt = Config::read(example("dev"), ENDPOINT, r#"{ "post": {} }"#, "", "");
     assert!(misspelt.is_err_and(|error| error.starts_with("SOURCES: unknown field `post`")),);
@@ -928,15 +927,15 @@ fn looms_host_that_cannot_start_says_why() -> TestResult {
         bindings: vec![Binding::upstream("ftp://dev.test", "admission", "admitted")],
         ..config.clone()
     };
-    // **`LOOM-entry`.** A source bound to a state the definition does not
-    // name as an entry state stops the host starting.
-    let no_entry = Config {
-        bindings: vec![Binding::upstream("http://ci.test", "admission", "done")],
+    // **`LOOM-entry`.** A source bound to a state the loom does not have
+    // stops the host starting.
+    let no_state = Config {
+        bindings: vec![Binding::upstream("http://ci.test", "admission", "nowhere")],
         ..config.clone()
     };
     assert_eq!(
-        reason(&no_entry),
-        "upstream \"http://ci.test\": \"admission\" records are bound to \"done\", which the definition does not name as an entry state"
+        reason(&no_state),
+        "upstream \"http://ci.test\": \"admission\" records are bound to \"nowhere\", which is not a state the loom has"
     );
 
     assert!(reason(&not_json).starts_with("definition: "));

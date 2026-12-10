@@ -30,21 +30,21 @@
 //! | `loom` | the definition: the path of a definition's JSON document | the host does not start |
 //! | `port` | the port to serve on; 0 lets the system pick one | [`DEFAULT_PORT`] |
 //! | `listen` | the address of the interface to listen on; `0.0.0.0` is every interface | [`DEFAULT_LISTEN`], loopback |
-//! | `posted` | for each record type that may be posted, its entry state | every posted record is refused |
-//! | `upstreams` | for the address of each loom to poll, each record type to ask it for and that type's entry state | none is polled |
+//! | `posted` | for each record type that may be posted, the state it is placed in | every posted record is placed at the start |
+//! | `upstreams` | for the address of each loom to poll, each record type to ask it for and the state that type is placed in | none is polled |
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
 //! | `notify` | the address of each downstream to notify when the loom has something new | none is notified |
 //! | `poll` | how long between two polls of each upstream, or `"off"`: none is polled on a timer | [`DEFAULT_POLL`] |
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
 //!
-//! **`LOOM-entry`.** A definition names its entry states and no upstream.
-//! This document binds each source and record type to one of them: what is
-//! posted, what each upstream hands over, and what each leaf gives as its result. There
-//! is no default. A record from a source and of a type the document binds
-//! to nothing is refused when it arrives, and a binding to a state the
-//! definition does not name as an entry state stops the host starting. An
-//! upstream is asked for the types bound for it and no other. So one
-//! definition runs under two documents that differ only in their
+//! **`LOOM-entry`.** A definition names its start and no upstream. This
+//! document may bind each source and record type to any state the loom
+//! has: what is posted, what each upstream hands over, and what each leaf
+//! gives as its result. **`LOOM-start`.** A posted or polled record of a
+//! type the document binds to nothing is placed at the start when it
+//! arrives, and a binding to a state the loom does not have stops the host
+//! starting. An upstream is asked for the types bound for it and no other.
+//! So one definition runs under two documents that differ only in their
 //! addresses.
 //!
 //! **A notification.** `notify` lists downstreams: looms that have this one as an
@@ -186,8 +186,8 @@ pub struct Host {
     /// The address to listen on: [`DEFAULT_LISTEN`] unless the host was
     /// told another.
     pub listen: String,
-    /// **`LOOM-entry`.** The entry state of each record type that may be
-    /// posted, then of each type each upstream is asked for. What a leaf
+    /// **`LOOM-entry`.** The state each record type that may be posted is
+    /// placed in, then each type each upstream is asked for. What a leaf
     /// results is bound by the leaf.
     pub bindings: Vec<Binding>,
     /// The address of each downstream to notify.
@@ -200,8 +200,7 @@ pub struct Host {
     /// The leaf for each effect the host document gives one for.
     pub leaves: Leaves,
     /// The directory of the host document the host was told this from;
-    /// none when it was told by flags alone. A host with no host document
-    /// places what is posted in the definition's one entry state.
+    /// none when it was told by flags alone.
     pub folder: Option<PathBuf>,
 }
 
@@ -216,14 +215,12 @@ impl Host {
     /// definition is not a document that can be read, and
     /// as [`crate::weave::start`]: the definition is not a loom, an effect
     /// has no leaf, an upstream is not an address, the data file cannot be
-    /// opened, a source is bound to a state the definition does not name as
-    /// an entry state.
+    /// opened, a source is bound to a state the loom does not have.
     pub async fn start(self) -> io::Result<RunningLoom> {
         let config = HostConfig {
             poll: self.poll,
             notify: self.notify,
             leaves: self.leaves,
-            document: self.folder.is_some(),
             folder: self.folder,
         };
         let path = Path::new(&self.loom);

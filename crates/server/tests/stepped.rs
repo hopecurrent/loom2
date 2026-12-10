@@ -49,8 +49,8 @@ const DEV: &str = "http://dev.test";
 
 /// The loom `definition` makes, built and checked. A posted `work-item` is
 /// placed in `queued` and a posted `work-result` in `returned`, and the ci
-/// loom's `admission` in `admitted`, when the definition names those entry
-/// states: the dev loom's does.
+/// loom's `admission` in `admitted`, when the loom has those states: the
+/// dev loom does.
 fn loom<R: Serialize + 'static>(definition: Definition) -> Result<Loom<R>, String> {
     let mut parts: LoomParts<R> = definition
         .parts("dev")
@@ -64,7 +64,7 @@ fn loom<R: Serialize + 'static>(definition: Definition) -> Result<Loom<R>, Strin
     ];
     parts.bindings = bindings
         .into_iter()
-        .filter(|binding| parts.entries.contains(&binding.state))
+        .filter(|binding| parts.states.contains(&binding.state))
         .collect();
     Loom::new(parts).map_err(|errors| format!("{errors:?}"))
 }
