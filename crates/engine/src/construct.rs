@@ -627,14 +627,6 @@ pub enum ConstructionError {
         /// The start, as the definition gives it.
         state: String,
     },
-    /// A way out of `state` waits for a record of `record_type` to arrive,
-    /// and nothing can cause one: the definition does not consume it.
-    NothingCausesArrival {
-        /// The state the way out leaves.
-        state: String,
-        /// The record type waited for.
-        record_type: String,
-    },
     /// **`LOOM-verb`.** A state is given more than one command. A state has
     /// at most one: two commands are two states.
     TwoCommands {
@@ -716,10 +708,6 @@ impl fmt::Display for ConstructionError {
             Self::UnknownStart { state } => {
                 write!(f, "the start {state:?} is not a state the loom has")
             }
-            Self::NothingCausesArrival { state, record_type } => write!(
-                f,
-                "state {state:?}: a way out waits for {record_type:?} to arrive, and nothing can cause one; say the definition consumes it"
-            ),
             Self::TwoCommands { state } => write!(
                 f,
                 "state {state:?} has more than one command; a state has at most one, and two commands are two states"

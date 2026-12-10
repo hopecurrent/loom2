@@ -9,9 +9,7 @@ use std::time::Duration;
 
 use loom_core::{Exited, Expr, Op, Stateful, Times, WayOut, way_out};
 use loom_engine::construct::{ConstructionError, Loom, LoomParts};
-use loom_engine::define::{
-    Carries, Definition, arrived, days, minutes, read_duration, write_duration,
-};
+use loom_engine::define::{Carries, Definition, days, minutes, read_duration, write_duration};
 use loom_engine::{Command, Line, Verb};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -1032,42 +1030,26 @@ fn looms_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult 
     mirrors(&built.into(), json)
 }
 
-/// **`LOOM-construct`.** A condition that waits for an arrival nothing can
-/// cause is refused: a record type the definition does not consume, under
-/// a `not` or in an `unless` too. A consumed type may be waited for. Built
-/// or read from JSON, the faults are the same.
+/// **`LOOM-guard`.** A condition reads no other record (decision 0019):
+/// `arrived` and `input` are not keys of a condition. A definition that
+/// writes either in a condition is not read, and the error lists the keys a
+/// condition has.
 #[test]
-fn looms_construct_an_arrival_nothing_causes_is_refused() -> TestResult {
-    #[rustfmt::skip]
-    let hoping = Definition::new()
-        .start("waiting")
-        .state("waiting")
-            .when(arrived("letter")).go("read")
-            .when(arrived("parcel")).go("opened")
-            .unless(arrived("postcard")).go("waiting")
-        .state("read")
-            .when(Expr::negate(arrived("card"))).go("waiting")
-        .consumes("parcel");
-
-    let read = Definition::from_json(&hoping.to_json())?;
-    let errors = parts(hoping).err().unwrap_or_default();
-    assert_eq!(parts(read).err().unwrap_or_default(), errors);
-    let nothing = |state: &str, record_type: &str| ConstructionError::NothingCausesArrival {
-        state: state.to_string(),
-        record_type: record_type.to_string(),
-    };
-    assert_eq!(
-        errors,
-        [
-            nothing("waiting", "letter"),
-            nothing("waiting", "postcard"),
-            nothing("read", "card"),
-        ]
-    );
-    assert_eq!(
-        errors[0].to_string(),
-        "state \"waiting\": a way out waits for \"letter\" to arrive, and nothing can cause \
-         one; say the definition consumes it"
-    );
-    Ok(())
+fn looms_guard_a_condition_with_arrived_or_input_is_a_read_error() {
+    for condition in [r#"{ "arrived": "letter" }"#, r#"{ "input": "green" }"#] {
+        let json = format!(
+            r#"{{ "start": "waiting", "state": {{ "waiting": {{ "move": [{{ "when": {condition}, "go": "read" }}] }} }} }}"#
+        );
+        let error = Definition::from_json(&json)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(
+            error.contains(
+                "an expression has exactly one of field, now, since_entered, query, eq, ne, \
+                 lt, le, gt, ge, subset, prefixed, all, any, not"
+            ),
+            "{condition}: {error:?}"
+        );
+    }
 }

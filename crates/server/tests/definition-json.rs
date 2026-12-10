@@ -218,8 +218,8 @@ fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> 
 #[test]
 fn looms_construct_dev_document_with_a_dead_way_out_is_refused() -> TestResult {
     let document = woven::json("dev")?.replace(
-        r#"{ "otherwise": "leased" }"#,
-        r#"{ "otherwise": "leased" }, { "after": "1m", "go": "lost" }"#,
+        r#"{ "go": "leased" }"#,
+        r#"{ "go": "leased" }, { "after": "1m", "go": "lost" }"#,
     );
 
     let errors = Definition::from_json(&document)?

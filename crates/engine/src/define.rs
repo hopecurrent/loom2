@@ -248,24 +248,6 @@ impl Carries {
     }
 }
 
-/// **`LOOM-input`.** The condition that a record of type `record_type`
-/// arrived, naming this one: `.when(arrived("work-result")).go("checking")`.
-///
-/// A way out with this condition listens: it is open only in the step that
-/// shows the record such an input, and never by the clock.
-#[must_use]
-pub fn arrived(record_type: impl Into<String>) -> Expr {
-    Expr::arrived(record_type)
-}
-
-/// **`LOOM-input`.** The input's field `name`. As a condition by itself it
-/// holds when the field is `true`:
-/// `.when(arrived("checked").and(input("green")))`.
-#[must_use]
-pub fn input(name: impl Into<String>) -> Expr {
-    Expr::input(name)
-}
-
 /// `n` minutes, for [`State::after`]: `.after(minutes(1)).go("lost")`.
 #[must_use]
 pub const fn minutes(n: u64) -> Duration {
@@ -475,12 +457,7 @@ impl Definition {
     /// Every fault in the definition, not only the first: no start;
     /// then each way out written after an unconditioned one of its state,
     /// in the order written, ways out after a command aside; then a start
-    /// that is not a state the definition opens or a way out goes to; then
-    /// each arrival a condition waits for that nothing can cause, in the
-    /// order written. A fault said twice is reported once.
-    ///
-    /// A condition waits for each [`arrived`] in it, under a `not` too, and
-    /// only the definition consuming a record type can cause its arrival.
+    /// that is not a state the definition opens or a way out goes to.
     pub fn parts<R, P>(self, name: &str) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
@@ -596,53 +573,7 @@ impl Definition {
             });
         }
 
-        let mut once = |error: ConstructionError| {
-            if !errors.contains(&error) {
-                errors.push(error);
-            }
-        };
-        for way in &self.ways {
-            let mut named = Waits::default();
-            match &way.condition {
-                Condition::When(expr)
-                | Condition::Unless(expr)
-                | Condition::Exit(_, Some(expr)) => named.add(expr),
-                Condition::Always | Condition::After(_) | Condition::Exit(_, None) => {}
-            }
-            for record_type in named.arrivals {
-                if !self.consumes.iter().any(|consumed| consumed == record_type) {
-                    once(ConstructionError::NothingCausesArrival {
-                        state: way.from.clone(),
-                        record_type: record_type.to_string(),
-                    });
-                }
-            }
-        }
-
         errors
-    }
-}
-
-/// The arrivals a condition names: the record types of its `arrived`.
-#[derive(Default)]
-struct Waits<'a> {
-    arrivals: Vec<&'a str>,
-}
-
-impl<'a> Waits<'a> {
-    /// Add what `expr` names, by itself or inside `all`, `any` or `not`.
-    fn add(&mut self, expr: &'a Expr) {
-        match expr {
-            Expr::Arrived(record_type) => self.arrivals.push(record_type),
-            Expr::All(parts) | Expr::Any(parts) => {
-                for part in parts {
-                    self.add(part);
-                }
-            }
-            Expr::Not(inner) => self.add(inner),
-            // A value, or a comparison of values: no arrival is named here.
-            _ => {}
-        }
     }
 }
 

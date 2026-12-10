@@ -8,9 +8,9 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Envelope, Input, Stateful, Transition};
+use loom_core::{Envelope, Stateful, Transition};
 use loom_engine::construct::{Binding, Loom, LoomParts, Source, Timeout};
-use loom_engine::define::{Definition, arrived};
+use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
 use loom_engine::serve;
 use loom_engine::{
@@ -50,8 +50,8 @@ fn parcel(state: &str) -> Parcel {
     }
 }
 
-/// A parcel is sorted at once, which produces a receipt, and waits on the shelf: it is collected when a signature for it
-/// arrives, and held after 50 milliseconds otherwise. `sorting` is the
+/// A parcel is sorted at once, which produces a receipt, and waits on the
+/// shelf: it is held after 50 milliseconds. `sorting` is the
 /// start; a parcel placed in `returned` goes straight through `sorting`.
 #[rustfmt::skip]
 fn post() -> Definition {
@@ -60,7 +60,6 @@ fn post() -> Definition {
         .state("sorting")
             .go("shelved")
         .state("shelved")
-            .when(arrived("signature")).go("collected")
             .after(Duration::from_millis(50)).go("held")
         .state("returned")
             .go("sorting")
@@ -111,14 +110,6 @@ fn envelope(id: &str, produced_by: &str, depends_on: &[&str], record: Value) -> 
         produced_at: 10,
         depends_on: depends_on.iter().map(|id| (*id).to_string()).collect(),
         record,
-    }
-}
-
-/// A `signature` naming the envelopes in `depends_on`.
-fn signature(id: &str, depends_on: &[&str], record: Value) -> Envelope {
-    Envelope {
-        envelope_type: "signature".to_string(),
-        ..envelope(id, "desk", depends_on, record)
     }
 }
 
@@ -192,91 +183,6 @@ fn looms_effects_produced_identity_is_the_entering_and_not_the_time_of_the_step(
     assert_eq!(ids(sorting(1_000), 1_700)?, first);
     // In `sorting` again, since a later time: a new one.
     assert_eq!(ids(sorting(2_000), 2_000)?, ["p1::receipt::2000"]);
-    Ok(())
-}
-
-/// The record of `held` as JSON text, without its state: its data.
-fn data(held: &Held<Parcel>) -> Result<String, Box<dyn Error>> {
-    let mut record = serde_json::to_value(held.record())?;
-    if let Some(fields) = record.as_object_mut() {
-        fields.remove("state");
-    }
-    Ok(serde_json::to_string(&record)?)
-}
-
-/// **`LOOM-input`.** A held record with a way out that listens moves when a
-/// record of that type is its input, and its data is byte for byte what it
-/// was: nothing of the input is written to it, and nothing about the input
-/// is kept on it. The input carries fields of the same names, and none
-/// crosses.
-#[test]
-fn looms_input_held_record_moves_on_the_input_and_its_data_is_unchanged() -> TestResult {
-    let parts = parts()?;
-    let mut shelved = Held::starting("p1", parcel("shelved"), 100);
-    shelved.envelope.record.grams = 7;
-    shelved.envelope.record.note = Some("fragile".to_string());
-    let before = data(&shelved)?;
-    let signed = signature(
-        "s1",
-        &["p1"],
-        json!({"state": "held", "grams": 900, "note": "signed for", "by": "A"}),
-    );
-
-    let step = step_record(
-        &parts.defined(),
-        shelved.clone(),
-        Some(Input::new(&signed)),
-        120,
-    )?;
-
-    assert!(step.moved);
-    assert_eq!(step.held.record().state, "collected");
-    assert_eq!(step.held.entered_at, 120);
-    assert_eq!(data(&step.held)?, before);
-    // The record after is the record before, in its new state: nothing
-    // else is kept, of the input or of anything.
-    let mut expected = shelved;
-    expected.envelope.record.state = "collected".to_string();
-    expected.entered_at = 120;
-    assert_eq!(step.held, expected);
-    assert_eq!(
-        serde_json::to_value(&step.held)?
-            .as_object()
-            .map(|held| held.keys().cloned().collect::<Vec<_>>()),
-        Some(vec!["entered_at".to_string(), "envelope".to_string()])
-    );
-    Ok(())
-}
-
-/// **`LOOM-input`.** A way out that listens is open only for an input of its
-/// type: with no input, or one of another type, the record stays, and its
-/// next look is its timeout, not now. A record whose state has no way out
-/// that listens is moved by no input.
-#[test]
-fn looms_input_only_a_listening_way_out_is_opened_by_an_input() -> TestResult {
-    let parts = parts()?;
-    let shelved = Held::starting("p1", parcel("shelved"), 100);
-    let parcel_again = envelope("p9", "inbox", &["p1"], json!({}));
-
-    for input in [None, Some(Input::new(&parcel_again))] {
-        let step = step_record(&parts.defined(), shelved.clone(), input, 120)?;
-        assert!(!step.moved);
-        assert_eq!(step.held, shelved);
-        assert_eq!(step.wake, Some(150));
-    }
-
-    let held = Held::starting("p1", parcel("held"), 100);
-    let signed = signature("s1", &["p1"], json!({}));
-    let step = step_record(
-        &parts.defined(),
-        held.clone(),
-        Some(Input::new(&signed)),
-        120,
-    )?;
-    assert!(!step.moved);
-    assert_eq!(step.held, held);
-    assert!(step.produced.is_empty());
-    assert_eq!(step.wake, None);
     Ok(())
 }
 
@@ -448,22 +354,15 @@ fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
 }
 
 /// **`LOOM-step-record`.** The function is pure: the same record, time of
-/// entry, input and time give the same result, whatever was stepped
-/// between.
+/// entry and time give the same result, whatever was stepped between.
 #[test]
 fn looms_step_record_same_arguments_same_step() -> TestResult {
     let parts = parts()?;
     let shelved = Held::starting("p1", parcel("shelved"), 0);
-    let signed = signature("s1", &["p1"], json!({}));
 
-    let first = step_record(
-        &parts.defined(),
-        shelved.clone(),
-        Some(Input::new(&signed)),
-        30,
-    )?;
+    let first = step_record(&parts.defined(), shelved.clone(), None, 60)?;
     let other = step_record(&parts.defined(), shelved.clone(), None, 30)?;
-    let second = step_record(&parts.defined(), shelved, Some(Input::new(&signed)), 30)?;
+    let second = step_record(&parts.defined(), shelved, None, 60)?;
 
     assert_eq!(first, second);
     assert_ne!(first, other);
