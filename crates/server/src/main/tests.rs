@@ -26,6 +26,15 @@ fn work_item(id: &str) -> serde_json::Value {
     })
 }
 
+/// `cat` for each command the dev example names, `work` and `check`, as
+/// `--run` gives them: the dev definition has no leaves folder, and a
+/// command that is in none is refused at start.
+fn leaves() -> Vec<(String, String)> {
+    ["work", "check"]
+        .map(|name| (name.to_string(), "cat".to_string()))
+        .to_vec()
+}
+
 fn cli(loom: Option<&str>) -> Cli {
     Cli {
         host: None,
@@ -34,7 +43,7 @@ fn cli(loom: Option<&str>) -> Cli {
         name: None,
         loom: loom.map(str::to_string),
         data: None,
-        run: Vec::new(),
+        run: leaves(),
         definition: None,
     }
 }
@@ -200,12 +209,17 @@ async fn manifest_at(url: String) -> Result<loom_core::LoomManifest, Failure> {
 /// definition's file name without `.json`.
 #[test]
 fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Failure> {
-    let named = Cli::try_parse_from(["loom", "--port", "0", "--name", "intake-desk", DEV])?;
+    let cat = ["--run", "work=cat", "--run", "check=cat"];
+    let named = Cli::try_parse_from(
+        ["loom", "--port", "0", "--name", "intake-desk", DEV]
+            .iter()
+            .chain(&cat),
+    )?;
     let served = run(named, manifest_at)??;
     assert_eq!(served.name, "intake-desk");
     assert!(served.id.starts_with("intake-desk::"), "{}", served.id);
 
-    let unnamed = Cli::try_parse_from(["loom", "--port", "0", DEV])?;
+    let unnamed = Cli::try_parse_from(["loom", "--port", "0", DEV].iter().chain(&cat))?;
     assert_eq!(unnamed.name, None);
     let served = run(unnamed, manifest_at)??;
     assert_eq!(served.name, "dev");
@@ -228,7 +242,10 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
         r#"{
             "loom": "../../examples/definitions/dev.json",
             "port": 0,
-            "leaves": { "work": { "command": "cat", "limit": "10m" } }
+            "leaves": {
+                "work": { "command": "cat", "limit": "10m" },
+                "check": { "command": "cat" }
+            }
         }"#,
     )?;
     let from_file = |more: &[&str]| {
@@ -291,6 +308,9 @@ fn run_flag_gives_the_host_the_command_for_its_effect() {
 
     let mut with_command = cli(Some(DEV));
     with_command.run = vec![("work".to_string(), "cat".to_string())];
+    with_command
+        .run
+        .push(("check".to_string(), "cat".to_string()));
     assert!(run(with_command, |_| async {}).is_ok());
 }
 
