@@ -11,6 +11,8 @@
 > deletes it there; this file is the current one.
 >
 > 2026-12-09: §2.8 added for decision 0018 (item 22.2).
+>
+> 2026-12-09: §2.10 added for decision 0019 (item 22.28).
 
 A loom is a mechanical gate: it consumes records, checks them against a
 declared set of rules, and produces records that become input for other looms.
@@ -61,6 +63,8 @@ an error, an error becomes pass.
 perform an effect that reaches outside the loom; it MUST return it from `step`
 as something produced, in declaration order, for the host to carry out.
 
+Overtaken in part by decision 0019; removed in 22.25.
+
 ### 2.2 Envelope
 
 **`LOOM-envelope-fields`.** Every envelope MUST carry: `id`, `type`,
@@ -70,6 +74,8 @@ as something produced, in declaration order, for the host to carry out.
 timestamp, the envelopes of that type it produced after the timestamp. What
 it serves to be polled MUST be only what it produced, and never a record it
 holds. A loom that reads another MUST be given only what the other produced.
+
+Overtaken by decision 0019; removed in 22.25.
 
 ### 2.3 Manifest
 
@@ -87,6 +93,8 @@ envelopes of that type the loom produced after the timestamp
 (`LOOM-envelope-poll`). It MUST NOT return a record the loom holds, also when
 the loom holds records of a type it produces.
 
+Overtaken by decision 0019; removed in 22.25.
+
 **`LOOM-http-held`.** `GET /held/{type}` MUST return each record of that type
 the loom holds, as it stands now, with its state and the time it entered
 that state. A downstream does not poll it.
@@ -97,6 +105,8 @@ IDs MUST be idempotent.
 **`LOOM-http-notify`.** `POST /notify` with the body `{"from": <endpoint>}`
 MUST always be accepted, with the same reply whoever sent it and whatever the
 body, so the reply says nothing of what the loom polls (`LOOM-notify`).
+
+Overtaken by decision 0019; removed in 22.25.
 
 ### 2.5 Step
 
@@ -135,6 +145,8 @@ identity is already held MUST change nothing: no step is taken and it is
 shown to no record. A record is never changed by a later arrival of the same
 identity.
 
+Overtaken by decision 0019: it moves to the host. Removed in 22.25.
+
 **`LOOM-entry`.** A definition MUST name the states a record may arrive in.
 The host MUST bind each source of records, and each record type from it, to
 one of them. A definition MUST NOT name an upstream. A record posted or
@@ -142,6 +154,8 @@ polled from a source and of a type with no binding MUST be refused. A result
 with no binding is not refused: it is an input and is not held
 (`LOOM-result-input`). Any other arriving record is held under its own
 identity in the state bound for it.
+
+Overtaken in part by decision 0019; removed in 22.25.
 
 **`LOOM-input`.** A record MAY name one existing record; naming something a
 record produced names that record. When a record arrives, the engine MUST try
@@ -152,6 +166,8 @@ result is the input only to the stay that ran its effect
 any part of one record onto another, MUST NOT replace a held record, except
 as `LOOM-take` says, and MUST NOT keep anything about an input on the record
 it was shown to.
+
+Overtaken by decision 0019; removed in 22.25.
 
 ### 2.6 Host
 
@@ -176,6 +192,8 @@ Records MUST travel only by the poll (`LOOM-envelope-poll`); a notification
 only asks for a poll sooner. A notification MAY be lost and is not sent
 again; a host MUST NOT depend on one arriving, and the regular poll is the
 floor that brings the record then.
+
+Overtaken by decision 0019; removed in 22.25.
 
 **`LOOM-start`.** A host MUST be able to start a loom from its definition
 alone. A host document is for where things are: the upstreams, the entry
@@ -298,9 +316,45 @@ it. Nothing is assumed in place of the way out not written.
 **`LOOM-weave-no-orchestrator`.** Looms MUST discover each other through
 manifests. No central orchestrator.
 
+Overtaken by decision 0019; removed in 22.25.
+
 **`LOOM-weave-cycle`.** A weave MAY have a cycle: looms MAY consume each
 other's records, directly or through others. A loom MUST start, and keep
 running, while an upstream cannot be reached.
 
+Overtaken by decision 0019; removed in 22.25.
+
 **`LOOM-weave-reverify`.** Every loom MUST re-verify every record it
 receives. No loom MUST trust an upstream's gate.
+
+Overtaken by decision 0019; removed in 22.25.
+
+### 2.10 Loomcode
+
+**`LOOM-alone`.** A record MUST move only by its own table and the commands
+of its own states. A record MUST NOT name another record or be its input.
+
+**`LOOM-state-only`.** The engine MUST read nothing of a record but its
+`state`, unless a condition in the definition names a field. It MUST read
+nothing of an envelope. The ID a record is held under is the store's to hand
+out, and the engine MUST NOT look inside it.
+
+**`LOOM-number`.** A command MUST be known by a number the loom hands out.
+`step` returns the number with the command, and the host MUST report how a
+command ended by that number alone. A definition MUST NOT name the number,
+and the host MUST NOT be told which record the command is for.
+
+**`LOOM-stdin`.** A command MUST be handed the record on its standard input.
+
+**`LOOM-words`.** The language MUST have these words and no other: `define`,
+`start`; `state`, `go`, `when`, `otherwise`, `after`; `run`, `take`,
+`query`, `passed`, `failed`; a field, a value, a comparison, `all`, `any`,
+`not`. It MUST be written as JSON.
+
+**`LOOM-side-channel`.** A side channel MUST be declared from outside the
+definition, where the loom is invoked or described. The definition MUST have
+no word for it.
+
+**`LOOM-no-produce`.** A loom MUST NOT produce records. Nothing in the
+language says that a record leaves: a record reaches a receiver only because
+a state's command sent it.
