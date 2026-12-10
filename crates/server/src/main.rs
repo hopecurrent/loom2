@@ -96,6 +96,7 @@ impl Cli {
                 })
                 .collect(),
             token: None,
+            adapters: Vec::new(),
             folder: None,
         }
     }
