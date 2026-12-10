@@ -33,6 +33,7 @@ const CONFIG: HostConfig = HostConfig {
     leaves: Leaves::none(),
     folder: None,
     token: None,
+    adapters: Vec::new(),
     draft_sha256: None,
 };
 

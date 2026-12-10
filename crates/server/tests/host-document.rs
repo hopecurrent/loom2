@@ -69,6 +69,7 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
             leaves: std::iter::empty().collect(),
             folder: Some(PathBuf::new()),
             token: None,
+            adapters: Vec::new(),
         }
     );
     assert_eq!(DEFAULT_PORT, 3000);
@@ -111,6 +112,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         ]
         .into(),
         token: None,
+        adapters: Vec::new(),
         folder: None,
     };
     let both = flags.over(file.clone());
