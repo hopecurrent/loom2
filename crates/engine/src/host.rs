@@ -234,6 +234,40 @@ impl Leaves {
         }
         Ok(self)
     }
+
+    /// **`LOOM-command`.** The leaf that runs a state's command, `line`
+    /// (R8, decision 0017): the first of
+    ///
+    /// 1. the leaf these give for `line` as a name, when it names a
+    ///    command, as the host document or `--run` wrote it;
+    /// 2. what `file` gives for `line`, when `line` is a name: the host's
+    ///    own way to run the file `leaves/<line>` beside the definition;
+    /// 3. `line` itself, as a command line.
+    ///
+    /// A line is a name when it is not empty, holds no `/` and no white
+    /// space, and is not `.` or `..`: `./check` is a command line, and is
+    /// never looked up in the leaves folder. Its limit is the limit of the
+    /// leaf these give for `line`, [`DEFAULT_LIMIT`] when they give none,
+    /// whichever of the three the command is. No result is bound.
+    #[must_use]
+    pub fn for_line(&self, line: &str, file: impl Fn(&str) -> Option<String>) -> Leaf {
+        let given = self.of(line);
+        let limit = given.map_or(DEFAULT_LIMIT, |leaf| leaf.limit);
+        let command = given
+            .and_then(|leaf| leaf.command.clone())
+            .or_else(|| is_name(line).then(|| file(line)).flatten())
+            .unwrap_or_else(|| line.to_string());
+        Leaf::command(command).limited(limit)
+    }
+}
+
+/// Whether `line` is a name a command may be looked up by: not empty, no
+/// `/` and no white space in it, and not `.` or `..`.
+fn is_name(line: &str) -> bool {
+    !line.is_empty()
+        && line != "."
+        && line != ".."
+        && !line.contains(|c: char| c == '/' || c.is_whitespace())
 }
 
 impl FromIterator<(String, Leaf)> for Leaves {

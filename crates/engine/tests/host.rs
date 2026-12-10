@@ -112,6 +112,68 @@ fn looms_leaf_completed_says_what_file_says() {
     assert_eq!(completed, Err("bare has no command".to_string()));
 }
 
+/// What `file` finds for a state's command: the files `check` and `lint`
+/// in the leaves folder, as the host would run each.
+fn filed(line: &str) -> Option<String> {
+    ["check", "lint"]
+        .contains(&line)
+        .then(|| format!("leaves/{line}"))
+}
+
+/// **`LOOM-command`.** A state's command is first looked up as a name in
+/// the leaves the host was given: their command, with their limit.
+#[test]
+fn looms_command_line_named_by_the_host_runs_the_hosts_command() {
+    let slow = Leaf::command("scripts/check --all").limited(Duration::from_secs(9));
+    let leaves = Leaves::none().bound("check", slow.clone());
+
+    assert_eq!(leaves.for_line("check", filed), slow);
+}
+
+/// **`LOOM-command`.** A line the host names no command for is next the
+/// file `leaves/<line>`, with the limit the host gives for the name, else
+/// [`DEFAULT_LIMIT`].
+#[test]
+fn looms_command_line_named_by_a_file_runs_the_file() {
+    let slow = Leaf::unnamed().limited(Duration::from_secs(9));
+    let leaves = Leaves::none().bound("lint", slow);
+
+    assert_eq!(
+        leaves.for_line("lint", filed),
+        Leaf::command("leaves/lint").limited(Duration::from_secs(9))
+    );
+    assert_eq!(
+        leaves.for_line("check", filed),
+        Leaf::command("leaves/check")
+    );
+    assert_eq!(leaves.for_line("check", filed).limit, DEFAULT_LIMIT);
+}
+
+/// **`LOOM-command`.** A line neither the host nor a file names is run as
+/// a command line, and one that is no name is never looked for as a file:
+/// `./check` and `check --all` are lines, whatever is in the folder.
+#[test]
+fn looms_command_line_named_by_nothing_is_run_as_written() {
+    let limited = Leaf::unnamed().limited(Duration::from_secs(2));
+    let leaves = Leaves::none().bound("exit 3", limited);
+    let everything = |line: &str| Some(format!("leaves/{line}"));
+
+    assert_eq!(
+        Leaves::none().for_line("build", filed),
+        Leaf::command("build")
+    );
+    for line in ["./check", "check --all", "..", ".", "", "a\tb"] {
+        assert_eq!(
+            Leaves::none().for_line(line, everything),
+            Leaf::command(line)
+        );
+    }
+    assert_eq!(
+        leaves.for_line("exit 3", everything),
+        Leaf::command("exit 3").limited(Duration::from_secs(2))
+    );
+}
+
 /// **`LOOM-leaf`.** A written leaf with no limit has [`DEFAULT_LIMIT`] and
 /// binds no result; one with a key it does not know does not parse, and
 /// the error names `results`.
