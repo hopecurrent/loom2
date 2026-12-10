@@ -63,7 +63,6 @@ fn after(exited: Exited, to: &str) -> Transition<Value> {
         event: format!("checking->{to}"),
         guard: None,
         to: to.to_string(),
-        effects: Vec::new(),
         exited: Some(exited),
     }
 }

@@ -48,18 +48,11 @@ fn looms_construct_definitions_are_written_as_the_json_form_writes_them() -> Tes
 }
 
 /// What a table says of each row, guards aside.
-fn rows(parts: &LoomParts<Value>) -> Vec<(&str, &str, &str, &[String])> {
+fn rows(parts: &LoomParts<Value>) -> Vec<(&str, &str, &str)> {
     parts
         .table
         .iter()
-        .map(|row| {
-            (
-                row.from.as_str(),
-                row.event.as_str(),
-                row.to.as_str(),
-                row.effects.as_slice(),
-            )
-        })
+        .map(|row| (row.from.as_str(), row.event.as_str(), row.to.as_str()))
         .collect()
 }
 

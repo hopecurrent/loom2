@@ -51,7 +51,6 @@ fn after(exited: Exited, from: &str, to: &str) -> Transition<Value> {
         event: format!("{from}->{to}"),
         guard: None,
         to: to.to_string(),
-        effects: Vec::new(),
         exited: Some(exited),
     }
 }
