@@ -25,7 +25,10 @@
 //!
 //! A Durable Object applies what one event writes together when nothing is
 //! awaited between the writes, and a step awaits nothing. So a step's
-//! saves are kept together or not at all.
+//! saves are kept together or not at all when the object stops. A
+//! statement that fails does not stop the event, so a post's step and its
+//! `sent` row are one transaction ([`Sql::transaction`]): when one of its
+//! statements fails, those before it are undone.
 //!
 //! A number SQLite gives back has passed through JavaScript, so a time past
 //! [`MAX_INTEGER`](crate::sql::MAX_INTEGER) milliseconds is kept, in a

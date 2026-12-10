@@ -70,8 +70,9 @@ impl From<Option<u64>> for SqlValue {
     }
 }
 
-/// A SQLite database that runs one statement at a time.
-pub trait Sql {
+/// A SQLite database that runs one statement at a time, and keeps the
+/// statements of a piece of work together or not at all.
+pub trait Sql: Clone {
     /// Why a statement could not be run.
     type Error: std::error::Error;
 
@@ -84,4 +85,19 @@ pub trait Sql {
     /// When the statement could not be run.
     fn exec(&self, query: &str, bindings: Vec<SqlValue>)
     -> Result<Vec<Vec<SqlValue>>, Self::Error>;
+
+    /// Do `work`, and keep every statement it runs together or none of
+    /// them: when `work` fails, what it wrote is undone. A Durable Object
+    /// does this with `transactionSync`, since its SQL runs no `BEGIN`.
+    ///
+    /// The inner result is what `work` replied.
+    ///
+    /// # Errors
+    ///
+    /// When the database could not keep what `work` wrote, or could not
+    /// begin: nothing of it is kept.
+    fn transaction<T, E>(
+        &self,
+        work: impl FnOnce() -> Result<T, E>,
+    ) -> Result<Result<T, E>, Self::Error>;
 }
