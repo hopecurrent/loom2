@@ -1014,7 +1014,6 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         event: "rang".to_string(),
         guard: None,
         to: "collected".to_string(),
-        effects: Vec::new(),
         exited: Some(Exited::Passed),
     });
     let mut engine = Engine::new(

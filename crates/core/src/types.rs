@@ -56,48 +56,19 @@ impl From<u64> for Times {
 }
 
 /// **`LOOM-input`.** The record that arrived for one step, as a guard is
-/// handed it: the envelope it arrived in, and the effect whose leaf gave
-/// it, when a leaf did. It reads as the envelope ([`Deref`]).
-///
-/// **`LOOM-failed`.** Only the host makes a failure. Which leaf gave a
-/// record is the host's to say, from where the record came: nothing the
-/// envelope carries says it. A record posted or polled has no leaf,
-/// whatever its type, so it is never a failure ([`Input::broke`]).
+/// handed it: a record posted or polled, in the envelope it arrived in, and
+/// nothing else. It reads as the envelope ([`Deref`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Input<'a> {
     /// The envelope the record arrived in.
     pub envelope: &'a Envelope,
-    /// The effect whose leaf gave the record: a result of that effect, or
-    /// the host's failure of it. `None` for a record posted or polled.
-    pub leaf: Option<&'a str>,
 }
 
 impl<'a> Input<'a> {
-    /// A record posted or polled: no leaf gave it.
+    /// A record posted or polled.
     #[must_use]
     pub const fn new(envelope: &'a Envelope) -> Self {
-        Self {
-            envelope,
-            leaf: None,
-        }
-    }
-
-    /// A record the leaf of `effect` gave.
-    #[must_use]
-    pub const fn from_leaf(envelope: &'a Envelope, effect: &'a str) -> Self {
-        Self {
-            envelope,
-            leaf: Some(effect),
-        }
-    }
-
-    /// **`LOOM-failed`.** Whether this is the host's record that the
-    /// command of `effect` broke: the leaf of `effect` gave it, as
-    /// [`failure_type`](crate::failure_type) of `effect`. A record of that
-    /// type that was posted or polled is not.
-    #[must_use]
-    pub fn broke(&self, effect: &str) -> bool {
-        self.leaf == Some(effect) && self.envelope.envelope_type == crate::failure_type(effect)
+        Self { envelope }
     }
 }
 
@@ -114,8 +85,7 @@ impl Deref for Input<'_> {
 /// entered its state. Returns `None` to pass; `Some(reason)` to error.
 ///
 /// **`LOOM-input`.** The input is the record that arrived for this one
-/// step, as the envelope it arrived in and the leaf that gave it
-/// ([`Input`]), when one did: a guard may read it and cannot write it. A
+/// step, as the envelope it arrived in ([`Input`]), when one did: a guard may read it and cannot write it. A
 /// record looked at because its time came has none.
 ///
 /// **`LOOM-query`.** What came back is the JSON object a state's `query`
@@ -159,8 +129,6 @@ pub struct Transition<R, P = ()> {
     pub guard: Option<Guard<R, P>>,
     /// The state this row goes to.
     pub to: String,
-    /// Effect names the adapter must handle after a successful transition.
-    pub effects: Vec<String>,
     /// `Some` for a way out after the state's command: open only when the
     /// command ended so (`LOOM-exit`). `None` for every other row.
     pub exited: Option<Exited>,
@@ -176,8 +144,6 @@ pub enum WayOut {
         event: String,
         /// Target state.
         new_state: String,
-        /// Effect names to apply, in declaration order.
-        effects: Vec<String>,
     },
     /// No transition from the record's state is open. Not an error: the
     /// record stays where it is.

@@ -29,7 +29,6 @@ fn row(from: &str, event: &str, to: &str) -> Transition<Ticket> {
         event: event.to_string(),
         guard: None,
         to: to.to_string(),
-        effects: Vec::new(),
         exited: None,
     }
 }

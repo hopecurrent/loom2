@@ -2,7 +2,7 @@
 //! from, evaluated against a record read as JSON, the time now and the time
 //! the record entered its state.
 
-use loom_core::{Envelope, Expr, Guard, Input, Op, Times, failure_type};
+use loom_core::{Envelope, Expr, Guard, Input, Op, Times};
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 
@@ -502,7 +502,7 @@ fn looms_guard_expr_json_that_is_not_one_is_refused_in_words() {
         (json!(7), "not 7"),
         (
             json!({}),
-            "exactly one of field, input, arrived, failed, now, since_entered",
+            "exactly one of field, input, arrived, now, since_entered",
         ),
         (json!({ "field": "a", "input": "b" }), "exactly one of"),
         (
@@ -514,6 +514,7 @@ fn looms_guard_expr_json_that_is_not_one_is_refused_in_words() {
             "`since_entered` is written `true`, not false",
         ),
         (json!({ "feild": "a" }), "exactly one of"),
+        (json!({ "failed": "check" }), "exactly one of"),
         (
             json!({ "field": "a", "of": [] }),
             "unknown key `of` beside `field`",
@@ -526,14 +527,6 @@ fn looms_guard_expr_json_that_is_not_one_is_refused_in_words() {
         ),
         (
             json!({ "arrived": "reply", "input": "a" }),
-            "exactly one of",
-        ),
-        (
-            json!({ "failed": 3 }),
-            "`failed` is an effect's name, not 3",
-        ),
-        (
-            json!({ "failed": "check", "arrived": "checked" }),
             "exactly one of",
         ),
         (
@@ -695,65 +688,6 @@ fn looms_input_guard_is_handed_the_input_and_the_blocks_are_written_by_their_wor
     ] });
     assert_eq!(serde_json::to_value(&listening)?, written);
     assert_eq!(serde_json::from_value::<Expr>(written)?, listening);
-    Ok(())
-}
-
-/// **`LOOM-input`** / **`LOOM-failed`.** "The command of this effect
-/// broke" passes when the input is the host's record of that, and only
-/// then: the leaf of the effect gave it. A record of the same type that no
-/// leaf gave, posted or polled, does not pass, and the reason says only the
-/// host makes one; nor does one the leaf of another effect gave, a result
-/// of the effect, or the failure of another effect, and with no input
-/// nothing broke. It is written `{"failed": "<effect>"}`.
-#[test]
-fn looms_input_failed_passes_only_for_the_failure_of_that_effect() -> Result<(), serde_json::Error>
-{
-    let failed = Expr::failed("check");
-    let broke = arriving(
-        &failure_type("check"),
-        json!({ "failure_reason": "exit 3" }),
-    );
-    let replied = arriving("checked", json!({}));
-    let other = arriving(&failure_type("land"), json!({}));
-
-    assert_eq!(failure_type("check"), "check-failed");
-    assert_eq!(
-        failed.check_with(&record(), Some(Input::from_leaf(&broke, "check")), None, 0),
-        None
-    );
-    let posted = failed.check_with(&record(), Some(Input::new(&broke)), None, 0);
-    let posted = posted.unwrap_or_default();
-    assert!(posted.contains("only the host makes that"), "{posted}");
-    assert!(
-        failed
-            .check_with(&record(), Some(Input::from_leaf(&broke, "land")), None, 0)
-            .is_some()
-    );
-    assert!(Input::from_leaf(&broke, "check").broke("check"));
-    assert!(!Input::new(&broke).broke("check"));
-    assert_eq!(Input::new(&broke).envelope_type, "check-failed");
-    assert_eq!(
-        failed.check_with(
-            &record(),
-            Some(Input::from_leaf(&replied, "check")),
-            None,
-            0
-        ),
-        Some("a `checked` arrived, not the failure of `check`".to_string())
-    );
-    assert!(
-        failed
-            .check_with(&record(), Some(Input::from_leaf(&other, "land")), None, 0)
-            .is_some()
-    );
-    assert_eq!(
-        failed.check(&record(), 0),
-        Some("nothing arrived, so `check` has not failed".to_string())
-    );
-
-    let written = json!({ "failed": "check" });
-    assert_eq!(serde_json::to_value(&failed)?, written);
-    assert_eq!(serde_json::from_value::<Expr>(written)?, failed);
     Ok(())
 }
 

@@ -44,14 +44,13 @@ fn expired() -> Guard<Lease> {
     )
 }
 
-/// A row from `from`, named `event`, to `to`, with one effect.
+/// A row from `from`, named `event`, to `to`.
 fn row(from: &str, event: &str, guard: Option<Guard<Lease>>, to: &str) -> Transition<Lease> {
     Transition {
         from: from.to_string(),
         event: event.to_string(),
         guard,
         to: to.to_string(),
-        effects: vec!["write".to_string()],
         exited: None,
     }
 }
@@ -88,7 +87,6 @@ fn moved(event: &str, new_state: &str) -> WayOut {
     WayOut::Open {
         event: event.to_string(),
         new_state: new_state.to_string(),
-        effects: vec!["write".to_string()],
     }
 }
 

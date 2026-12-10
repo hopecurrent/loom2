@@ -502,7 +502,6 @@ impl Definition {
                 event: way.event(),
                 guard: way.condition.open_when().map(Expr::into_guard),
                 to: way.to.clone(),
-                effects: Vec::new(),
                 exited: way.condition.exited(),
             })
             .collect();

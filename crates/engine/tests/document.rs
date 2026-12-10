@@ -70,18 +70,11 @@ fn parts(definition: Definition) -> Result<LoomParts<Ticket>, Vec<ConstructionEr
 }
 
 /// What a table says of each row, guards aside.
-fn rows(parts: &LoomParts<Ticket>) -> Vec<(&str, &str, &str, &[String])> {
+fn rows(parts: &LoomParts<Ticket>) -> Vec<(&str, &str, &str)> {
     parts
         .table
         .iter()
-        .map(|row| {
-            (
-                row.from.as_str(),
-                row.event.as_str(),
-                row.to.as_str(),
-                row.effects.as_slice(),
-            )
-        })
+        .map(|row| (row.from.as_str(), row.event.as_str(), row.to.as_str()))
         .collect()
 }
 

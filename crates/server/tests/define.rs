@@ -129,13 +129,12 @@ fn open(table: &[Transition<Ticket>], event: &str, record: &Ticket) -> Result<bo
 }
 
 /// A row from `from` to `to`, named as an unnamed way out is.
-fn way(from: &str, guard: Option<Expr>, to: &str, effects: &[&str]) -> Transition<Value> {
+fn way(from: &str, guard: Option<Expr>, to: &str) -> Transition<Value> {
     Transition {
         from: from.to_string(),
         event: format!("{from}->{to}"),
         guard: guard.map(Expr::into_guard),
         to: to.to_string(),
-        effects: effects.iter().map(|effect| (*effect).to_string()).collect(),
         exited: None,
     }
 }
@@ -147,19 +146,19 @@ fn lease_ms() -> u64 {
 
 /// The dev table written out by hand, row by row: each way out named
 /// `from->to`, the ways out that listen for a record above the ones that do
-/// not, and no effect on any of them. The lease is the
+/// not. The lease is the
 /// time in the state compared to the lease length.
 fn dev_table_by_hand() -> Vec<Transition<Value>> {
     let expired = || Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(lease_ms()));
     vec![
-        way("queued", Some(passing_result()), "checking", &[]),
-        way("queued", None, "leased", &[]),
-        way("leased", Some(passing_result()), "checking", &[]),
-        way("leased", Some(expired()), "queued", &[]),
-        way("checking", Some(arrived("admission")), "done", &[]),
-        way("checking", Some(arrived("rejection")), "queued", &[]),
-        way("returned", Some(finish_expr()), "candidate", &[]),
-        way("returned", None, "refused", &[]),
+        way("queued", Some(passing_result()), "checking"),
+        way("queued", None, "leased"),
+        way("leased", Some(passing_result()), "checking"),
+        way("leased", Some(expired()), "queued"),
+        way("checking", Some(arrived("admission")), "done"),
+        way("checking", Some(arrived("rejection")), "queued"),
+        way("returned", Some(finish_expr()), "candidate"),
+        way("returned", None, "refused"),
     ]
 }
 
@@ -226,19 +225,14 @@ fn inputs() -> Vec<Option<Envelope>> {
 }
 
 /// The names of a row.
-fn names(row: &Transition<Value>) -> (&str, &str, &str, &[String]) {
-    (
-        row.from.as_str(),
-        row.event.as_str(),
-        row.to.as_str(),
-        row.effects.as_slice(),
-    )
+fn names(row: &Transition<Value>) -> (&str, &str, &str) {
+    (row.from.as_str(), row.event.as_str(), row.to.as_str())
 }
 
 /// **`LOOM-construct`.** The weave's dev loom yields the table written out by
-/// hand, row for row: the same states, each way out named `from->to`, the
-/// same effects, in the same order. A row has a
-/// guard exactly where the hand-written row has one.
+/// hand, row for row: the same states, each way out named `from->to`, in
+/// the same order. A row has a guard exactly where the hand-written row has
+/// one.
 #[test]
 fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
@@ -392,7 +386,6 @@ fn moved(event: &str, new_state: &str) -> WayOut {
     WayOut::Open {
         event: event.to_string(),
         new_state: new_state.to_string(),
-        effects: Vec::new(),
     }
 }
 
@@ -905,7 +898,6 @@ fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Tes
     assert_eq!(table[0].from, "waiting");
     assert_eq!(table[0].event, "waiting->lost");
     assert_eq!(table[0].to, "lost");
-    assert!(table[0].effects.is_empty());
 
     let by_hand: loom_core::Guard<Ticket> =
         Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(60_000)).into_guard();
@@ -1014,23 +1006,13 @@ fn looms_construct_durations_read_as_they_are_written() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** The dev definition names no effect on any way out:
-/// the lease is a timeout, written `after(lease)` on `leased`, and nothing
-/// is stamped on a work item for it. That way out is the only one that waits
-/// for a time.
+/// **`LOOM-construct`.** In the dev definition the lease is a timeout,
+/// written `after(lease)` on `leased`, and nothing is stamped on a work
+/// item for it. That way out is the only one that waits for a time.
 #[test]
-fn looms_construct_dev_definition_names_no_effect_on_any_way_out() -> TestResult {
+fn looms_construct_dev_definition_lease_is_its_only_timeout() -> TestResult {
     let short = Duration::from_millis(20);
     let parts = parts::<Value>(woven::definition_with("dev", short)?)?;
-
-    for row in &parts.table {
-        assert!(
-            row.effects.is_empty(),
-            "{} names {:?}",
-            row.event,
-            row.effects
-        );
-    }
 
     // The rows that open for a record that only waits: the same item, shut
     // when it has just entered and open twenty milliseconds on.
