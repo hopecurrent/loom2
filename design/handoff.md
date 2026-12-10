@@ -30,11 +30,9 @@ listed under "Built today".
 `roadmap/loom.md`, section 22, redone against 0019. It wins over any brief.
 Every item that is not done has a draft brief in `design/work/22.*`.
 
-- **Done:** 22.2 to 22.6 (the new model beside the old, used by nothing
+- **Done:** 22.7 (a command is known by a number), 22.2 to 22.6 (the new model beside the old, used by nothing
   yet), 22.27 (`dev`, `ci`, `runner` are examples), 22.28 (the spec says
   what 0019 settles).
-- **Built, not merged:** 22.7 (a command is known by a number), pull
-  request 116, its check green. The owner has not said to merge it.
 - **Next, waiting on nothing:** 22.40 (the JSON form's shape) and 22.10,
   then 22.8, 22.11, 22.15, 22.9, 22.14, 22.17, 22.13, 22.18, 22.16. None
   waits on the owner now.
@@ -85,9 +83,7 @@ the host, not the engine, drops a record sent twice.
 
 ## In flight when this was written
 
-Pull request 116 (22.7) is open with its check green, and waits on the
-owner's word to merge. After it merges, the plan's box for 22.7 is ticked
-and the brief's "As built" is filled in. No lane is running.
+Nothing. No pull request is open and no lane is running.
 
 ## Things that will bite
 
