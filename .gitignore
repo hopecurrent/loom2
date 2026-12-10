@@ -8,3 +8,6 @@
 /crates/worker/node_modules
 # Secrets for `wrangler dev`.
 /crates/worker/.dev.vars
+# What `wrangler dev` leaves beside the issues example, and its secrets.
+/examples/issues/.wrangler
+/examples/issues/.dev.vars
