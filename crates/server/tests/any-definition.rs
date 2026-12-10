@@ -258,11 +258,6 @@ impl Served<Parcel> for NoRoom {
         let Ok(held) = self.0.held_of(since);
         Ok(held)
     }
-
-    fn produced_of(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, Full> {
-        let Ok(produced) = self.0.produced_of(record_type, since);
-        Ok(produced)
-    }
 }
 
 /// **`LOOM-host`** / **`LOOM-http-submit`.** The store is the host's, and

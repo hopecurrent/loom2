@@ -247,11 +247,6 @@ where
         let Ok(held) = self.kept.held_of(since);
         Ok(held)
     }
-
-    fn produced_of(&self, record_type: &str, since: u64) -> io::Result<Vec<Envelope>> {
-        let Ok(produced) = self.kept.produced_of(record_type, since);
-        Ok(produced)
-    }
 }
 
 #[cfg(test)]

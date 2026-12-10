@@ -198,15 +198,14 @@ const ASKED: [Asked; 36] = [
         content_type: Some("text/plain"),
         body: WORK_ITEM,
     },
-    // Polls.
+    // A poll, which no loom serves: nothing produced is kept or served.
     get("/records/work-item"),
     get("/records/work-item?since=999"),
     get("/records/work-item?since=1000"),
     get("/records/lease"),
     get("/records/weather"),
     get("/records/work-item?since=soon"),
-    // What the loom holds, beside what it produced: all of it, and never
-    // by type.
+    // What the loom holds: all of it, and never by type.
     get("/held"),
     get("/held?since=5000"),
     get("/held/work-item"),

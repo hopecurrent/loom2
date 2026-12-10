@@ -1,5 +1,5 @@
-//! A stand-in for a loom that another loom polls: it holds the envelopes a
-//! test gives it and serves them through [`Records`].
+//! A stand-in for a loom's records: it keeps the envelopes a test gives
+//! it, or that are posted to it, behind [`Records`].
 
 // Each test file uses its own part of this.
 #![allow(dead_code)]
@@ -31,6 +31,15 @@ impl StandIn {
             .push(envelope);
     }
 
+    /// The envelopes it keeps, in the order they were kept.
+    #[must_use]
+    pub fn kept(&self) -> Vec<Envelope> {
+        self.records
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// Poison the lock: a thread takes it and unwinds while holding it.
     pub fn poison(&self) {
         let records = Arc::clone(&self.records);
@@ -43,16 +52,11 @@ impl StandIn {
 }
 
 impl Records for StandIn {
-    fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError> {
-        let records = self.records.lock().map_err(|_| StoreError::Poisoned)?;
-
-        Ok(records
-            .iter()
-            .filter(|envelope| {
-                envelope.envelope_type == record_type && envelope.produced_at > since
-            })
-            .cloned()
-            .collect())
+    /// A store of envelopes alone holds no record in a state: it holds
+    /// none, once its lock is read.
+    fn held(&self) -> Result<Vec<Envelope>, StoreError> {
+        let _records = self.records.lock().map_err(|_| StoreError::Poisoned)?;
+        Ok(Vec::new())
     }
 
     fn submit(&self, envelope: Envelope, _state: Option<&str>) -> Result<(), SubmitError> {

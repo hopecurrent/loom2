@@ -1,6 +1,6 @@
-//! The HTTP surface a loom is served on: its manifest, polling, submitting
-//! and holding, over a real listener on port 0 (`LOOM-http-manifest`,
-//! `LOOM-http-poll`, `LOOM-http-submit`).
+//! The HTTP surface a loom is served on: its manifest, submitting and
+//! holding, over a real listener on port 0 (`LOOM-http-manifest`,
+//! `LOOM-http-held`, `LOOM-http-submit`).
 
 mod example;
 mod support;
@@ -11,7 +11,7 @@ use axum::http::StatusCode;
 use loom_core::{Envelope, LoomManifest};
 use loom_server::command::Leaves;
 use loom_server::host;
-use loom_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, Records, SubmitError};
+use loom_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
 use loom_server::weave::HostConfig;
 use support::StandIn;
 
@@ -95,45 +95,16 @@ async fn loom_http_manifest_returns_200_with_every_manifest_field() -> TestResul
     Ok(())
 }
 
-// -----------------------------------------------------------------------
-// **`LOOM-envelope-poll`** / **`LOOM-http-poll`.** `GET
-// /records/:type?since=<ts>` returns envelopes of that type produced
-// strictly after the timestamp.
-// -----------------------------------------------------------------------
-
+/// **`LOOM-http-held`.** `GET /held` replies to a poisoned store with 500
+/// and the JSON error body a refused submit gets.
 #[tokio::test]
-async fn loom_http_poll_returns_only_envelopes_produced_after_since() -> TestResult {
-    let records = StandIn::new();
-    records.hold(sample_envelope("old", "candidate", 100));
-    records.hold(sample_envelope("new", "candidate", 200));
-    records.hold(sample_envelope("other-type", "finding", 300));
-
-    let server = start(sample_manifest(), records).await?;
-    let response = reqwest::Client::new()
-        .get(format!("{}{RECORDS_PATH}/candidate?since=100", server.base))
-        .send()
-        .await?;
-
-    assert_eq!(response.status().as_u16(), 200);
-
-    let envelopes: Vec<Envelope> = serde_json::from_str(&response.text().await?)?;
-    assert_eq!(envelopes.len(), 1);
-    assert_eq!(envelopes[0].id, "new");
-    assert!(envelopes[0].produced_at > 100);
-    Ok(())
-}
-
-/// **`LOOM-http-poll`.** The poll handler
-/// replies to a poisoned store with 500 and the JSON error body a refused
-/// submit gets.
-#[tokio::test]
-async fn looms_http_poll_poisoned_store_replies_500() -> TestResult {
+async fn looms_http_held_poisoned_store_replies_500() -> TestResult {
     let records = StandIn::new();
     records.poison();
 
     let server = start(sample_manifest(), records).await?;
     let response = reqwest::Client::new()
-        .get(format!("{}{RECORDS_PATH}/candidate", server.base))
+        .get(format!("{}{HELD_PATH}", server.base))
         .send()
         .await?;
 
@@ -154,7 +125,8 @@ async fn looms_http_poll_poisoned_store_replies_500() -> TestResult {
 
 #[tokio::test]
 async fn loom_http_submit_returns_201_and_duplicate_id_is_idempotent() -> TestResult {
-    let server = start(sample_manifest(), StandIn::new()).await?;
+    let records = StandIn::new();
+    let server = start(sample_manifest(), records.clone()).await?;
     let client = reqwest::Client::new();
     let envelope = sample_envelope("ev-001", "candidate", 100);
     let body = serde_json::to_vec(&envelope)?;
@@ -176,41 +148,14 @@ async fn loom_http_submit_returns_201_and_duplicate_id_is_idempotent() -> TestRe
         );
     }
 
-    let response = client
-        .get(format!("{}{RECORDS_PATH}/candidate?since=0", server.base))
-        .send()
-        .await?;
-    let envelopes: Vec<Envelope> = serde_json::from_str(&response.text().await?)?;
-    assert_eq!(envelopes.len(), 1);
-    assert_eq!(envelopes[0].id, "ev-001");
+    let kept = records.kept();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].id, "ev-001");
     Ok(())
 }
 
-// -----------------------------------------------------------------------
-// **`LOOM-http-poll`.** Polling a record type with no stored envelopes
-// returns an empty array, not an error and not 404.
-// -----------------------------------------------------------------------
-
-#[tokio::test]
-async fn loom_http_poll_unknown_type_returns_empty_array() -> TestResult {
-    let records = StandIn::new();
-    records.hold(sample_envelope("known", "candidate", 100));
-
-    let server = start(sample_manifest(), records).await?;
-    let response = reqwest::Client::new()
-        .get(format!("{}{RECORDS_PATH}/unknown-type", server.base))
-        .send()
-        .await?;
-
-    assert_eq!(response.status().as_u16(), 200);
-
-    let envelopes: Vec<Envelope> = serde_json::from_str(&response.text().await?)?;
-    assert!(envelopes.is_empty());
-    Ok(())
-}
-
-/// A store of envelopes alone holds no record in a state: what it
-/// serves at `/records` it does not hold.
+/// A store of envelopes alone holds no record in a state: what it keeps it
+/// does not hold.
 #[tokio::test]
 async fn loom_http_plain_store_holds_nothing() -> TestResult {
     let records = StandIn::new();
@@ -283,7 +228,7 @@ async fn assert_shape_refusal(envelope: Envelope, field: &str) -> TestResult {
         Some(expected.as_str())
     );
 
-    assert!(records.poll(&envelope.envelope_type, 0)?.is_empty());
+    assert!(records.kept().is_empty());
     Ok(())
 }
 
@@ -403,7 +348,8 @@ async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
 /// posted with none, or with one the loom was never told of, is placed at
 /// the start as a work item is (R13). `GET /held` serves every record the
 /// loom holds, each as it stands, with its ID and its state;
-/// `GET /held/{anything}` is 404.
+/// `GET /held/{anything}` is 404. **`LOOM-no-produce`.** Nothing produced
+/// is served: `GET /records/{anything}` is 404 too.
 #[tokio::test]
 async fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> TestResult {
     let config = HostConfig {
@@ -450,6 +396,11 @@ async fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> TestR
     for by_type in ["work-item", "weather", "anything"] {
         let response = client
             .get(format!("{base}{HELD_PATH}/{by_type}"))
+            .send()
+            .await?;
+        assert_eq!(response.status().as_u16(), 404, "{by_type}");
+        let response = client
+            .get(format!("{base}{RECORDS_PATH}/{by_type}?since=0"))
             .send()
             .await?;
         assert_eq!(response.status().as_u16(), 404, "{by_type}");

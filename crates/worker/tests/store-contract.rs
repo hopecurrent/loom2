@@ -1,7 +1,7 @@
 //! What the engine asks of a store, asked of every store there is.
 //!
 //! **`LOOM-step-record`** / **`LOOM-host`.** The engine's `Store` says what
-//! each call returns, and `Served` what a poll reads. The store in memory,
+//! each call returns, and `Served` what `GET /held` reads. The store in memory,
 //! the journal in a file and the store in SQLite are held to the same words
 //! here, call by call, so a loom is the same loom whichever keeps it.
 
@@ -11,7 +11,6 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use loom_core::Envelope;
 use loom_engine::{Held, MemoryStore, Served};
 use loom_server::journal::Journal;
 use loom_worker::store::SqlStore;
@@ -44,7 +43,6 @@ fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error
     assert!(store.due(u64::MAX)?.is_empty());
     assert_eq!(store.next_wake()?, None);
     assert!(store.held_of(0)?.is_empty());
-    assert!(store.produced_of("note", 0)?.is_empty());
     Ok(())
 }
 
@@ -96,92 +94,16 @@ fn due_is_by_wake_time<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> 
     Ok(())
 }
 
-/// `producedAt` only goes up across everything appended; an envelope with
-/// the ID of one appended before takes its place; the result is the
-/// envelopes as they were appended.
-fn append_stamps_and_replaces<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
-    let stamps = |envelopes: &[Envelope]| -> Vec<(String, u64)> {
-        envelopes
-            .iter()
-            .map(|envelope| (envelope.id.clone(), envelope.produced_at))
-            .collect()
-    };
-    let stamped = |id: &str, at: u64| (id.to_string(), at);
-
-    let first = store.append(vec![
-        envelope("a", "note", 1_000, &[]),
-        envelope("b", "note", 1_000, &[]),
-        envelope("c", "note", 500, &[]),
-    ])?;
-    assert_eq!(
-        stamps(&first),
-        [
-            stamped("a", 1_000),
-            stamped("b", 1_001),
-            stamped("c", 1_002)
-        ]
-    );
-
-    let second = store.append(vec![
-        envelope("d", "note", 5_000, &[]),
-        carrying_state(envelope("b", "note", 10, &[]), "again"),
-    ])?;
-    assert_eq!(stamps(&second), [stamped("d", 5_000), stamped("b", 5_001)]);
-
-    let kept = store.produced_of("note", 0)?;
-    assert_eq!(
-        stamps(&kept),
-        [
-            stamped("a", 1_000),
-            stamped("b", 5_001),
-            stamped("c", 1_002),
-            stamped("d", 5_000)
-        ]
-    );
-    let again = kept.iter().find(|envelope| envelope.id == "b");
-    assert_eq!(
-        again.and_then(|envelope| envelope.record.get("state")),
-        Some(&json!("again"))
-    );
-    assert!(store.append(Vec::new())?.is_empty());
-    Ok(())
-}
-
-fn carrying_state(envelope: Envelope, state: &str) -> Envelope {
-    support::carrying(envelope, json!({ "state": state }))
-}
-
-/// A poll reads the records of one type produced strictly after a time:
-/// held records, whatever their type, by the time they arrived with, and
-/// what was produced by its type and time.
-fn served_by_type_and_since<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
+/// What is held is read whatever its type, by the time each arrived with.
+fn held_whatever_its_type<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
     store.save(held("p1", "parcel", 100, "shelved"), None)?;
     store.save(held("l1", "letter", 150, "shelved"), None)?;
     store.save(held("p2", "parcel", 200, "shelved"), Some(1))?;
-    store.append(vec![
-        envelope("n1", "note", 100, &["p1"]),
-        envelope("r1", "receipt", 150, &["p1"]),
-        envelope("n2", "note", 200, &["p2"]),
-    ])?;
 
     // **`LOOM-http-held`.** What is held is read whatever its type.
     assert_eq!(ids(&store.held_of(0)?), ["p1", "l1", "p2"]);
     assert_eq!(ids(&store.held_of(100)?), ["l1", "p2"]);
     assert!(store.held_of(200)?.is_empty());
-
-    let produced = |store: &S, record_type: &str, since: u64| {
-        store.produced_of(record_type, since).map(|envelopes| {
-            envelopes
-                .into_iter()
-                .map(|envelope| envelope.id)
-                .collect::<Vec<String>>()
-        })
-    };
-    assert_eq!(produced(store, "note", 0)?, ["n1", "n2"]);
-    assert_eq!(produced(store, "note", 100)?, ["n2"]);
-    assert!(produced(store, "note", 200)?.is_empty());
-    assert_eq!(produced(store, "receipt", 0)?, ["r1"]);
-    assert!(produced(store, "parcel", 0)?.is_empty());
     Ok(())
 }
 
@@ -309,8 +231,7 @@ where
     empty_store_holds_nothing(&open()?)?;
     saved_record_is_held_and_replaced(&mut open()?)?;
     due_is_by_wake_time(&mut open()?)?;
-    append_stamps_and_replaces(&mut open()?)?;
-    served_by_type_and_since(&mut open()?)?;
+    held_whatever_its_type(&mut open()?)?;
     a_command_is_found_by_its_number(&mut open()?)?;
     forgotten_record_is_gone(&mut open()?)?;
     Ok(())

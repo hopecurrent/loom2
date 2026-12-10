@@ -381,10 +381,6 @@ impl Served<Value> for OneNumber {
     fn held_of(&self, since: u64) -> Result<Vec<Held<Value>>, Infallible> {
         self.0.held_of(since)
     }
-
-    fn produced_of(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, Infallible> {
-        self.0.produced_of(record_type, since)
-    }
 }
 
 /// **`LOOM-host`** / **`LOOM-exit`.** The same command started twice, by

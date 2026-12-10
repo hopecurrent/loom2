@@ -1,6 +1,6 @@
 //! What a host replies: a loom's HTTP surface, decided with no HTTP in it.
 //!
-//! **`LOOM-http-manifest`**, **`LOOM-http-poll`**, **`LOOM-http-submit`.** A
+//! **`LOOM-http-manifest`**, **`LOOM-http-held`**, **`LOOM-http-submit`.** A
 //! host has the socket; what goes back over it is decided here, once, so a
 //! loom replies to the same request the same way whatever hosts it: a process,
 //! a Durable Object, a test. Nothing here reads a request or writes a
@@ -10,11 +10,11 @@
 //! - [`submit`]: one posted envelope, checked for shape, handed to `step`,
 //!   and replied to. A host that calls `step` somewhere else uses the parts:
 //!   [`shape`], [`verdict`] and [`Reply::submitted`].
-//! - [`polled`] and [`Reply::held`]: the records of one type the loom
-//!   produced after a time. It reads the store through [`Served`], which
-//!   asks for those records and no others.
-//! - [`held`]: every record the loom holds, each as it stands now, at
-//!   [`HELD_PATH`].
+//! - [`held`] and [`Reply::held`]: every record the loom holds, each as it
+//!   stands now, at [`HELD_PATH`]. It reads the store through [`Served`].
+//!
+//! **`LOOM-no-produce`.** Nothing produced is served: a loom serves no
+//! `GET /records/{type}`.
 
 use std::fmt::{self, Display};
 use std::time::Duration;
@@ -31,8 +31,7 @@ use crate::store::{MemoryStore, Store};
 /// Where a loom serves its manifest (`LOOM-http-manifest`).
 pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
 
-/// Where a loom serves and accepts records (`LOOM-http-poll`,
-/// `LOOM-http-submit`).
+/// Where a loom accepts records (`LOOM-http-submit`).
 pub const RECORDS_PATH: &str = "/records";
 
 /// Where a loom serves every record it holds: `GET /held`
@@ -141,11 +140,8 @@ impl std::error::Error for SubmitError {}
 /// A store a host can serve a loom's records from.
 ///
 /// The engine's [`Store`] returns what a step asks. A host also replies to
-/// `GET /records/{type}?since=`, which asks for the records of one type the
-/// loom produced after a time, and `GET /held`, which asks for every record
-/// the loom holds. A store replies to each from wherever it
-/// keeps them, so a store kept in a database reads the rows asked for and no
-/// others.
+/// `GET /held`, which asks for every record the loom holds. A store replies
+/// from wherever it keeps them.
 pub trait Served<R>: Store<R> {
     /// Each record held that arrived in an envelope produced after
     /// `since`, whatever its type, in the order each was first saved.
@@ -154,14 +150,6 @@ pub trait Served<R>: Store<R> {
     ///
     /// When the store cannot be read.
     fn held_of(&self, since: u64) -> Result<Vec<Held<R>>, Self::Error>;
-
-    /// What was produced of `record_type` after `since`, the latest
-    /// envelope of each ID, in the order each ID was first appended.
-    ///
-    /// # Errors
-    ///
-    /// When the store cannot be read.
-    fn produced_of(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, Self::Error>;
 }
 
 impl<R: Clone> Served<R> for MemoryStore<R> {
@@ -169,17 +157,6 @@ impl<R: Clone> Served<R> for MemoryStore<R> {
         Ok(self
             .iter()
             .filter(|held| held.envelope.produced_at > since)
-            .cloned()
-            .collect())
-    }
-
-    fn produced_of(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, Self::Error> {
-        Ok(self
-            .produced()
-            .iter()
-            .filter(|envelope| {
-                envelope.envelope_type == record_type && envelope.produced_at > since
-            })
             .cloned()
             .collect())
     }
@@ -222,8 +199,7 @@ impl Reply {
         }
     }
 
-    /// `GET /records/{type}?since=` or `GET /held`, as replied to: 200 and
-    /// the envelopes. A
+    /// `GET /held`, as replied to: 200 and the envelopes. A
     /// store that could not be read is a 500 with the same JSON error body a
     /// refused submit gets: the failure is this loom's, not the caller's.
     #[must_use]
@@ -294,7 +270,7 @@ pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<(), Su
 /// envelope of
 /// the wrong shape is not stepped. The step is given back with the reply
 /// when there was one and the store kept it, for what the host does next:
-/// what was produced, and when to wake.
+/// the commands it started, and when to wake.
 pub fn submit<R, S>(
     engine: &mut Engine<R, S>,
     envelope: Envelope,
@@ -351,28 +327,6 @@ pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Result<Envelope, Unwritable
         depends_on: arrived.depends_on.clone(),
         record,
     })
-}
-
-/// `GET /records/{type}?since=`: the envelopes of `record_type` the loom
-/// produced strictly after `since`. This is what a downstream polls.
-///
-/// What the loom holds is not served here, also when it holds records of
-/// the type it produces: a downstream takes what the loom produced and
-/// nothing it holds ([`held`]).
-///
-/// # Errors
-///
-/// The store's error, when it could not be read.
-pub fn polled<R, S>(
-    engine: &Engine<R, S>,
-    record_type: &str,
-    since: u64,
-) -> Result<Vec<Envelope>, S::Error>
-where
-    R: Stateful + Serialize + DeserializeOwned,
-    S: Served<R>,
-{
-    engine.store().produced_of(record_type, since)
 }
 
 /// **`LOOM-http-held`.** `GET /held`: every record the loom holds, whatever

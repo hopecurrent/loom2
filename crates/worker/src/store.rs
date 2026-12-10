@@ -268,11 +268,4 @@ where
             vec![since.into()],
         )
     }
-
-    fn produced_of(&self, record_type: &str, since: u64) -> Stored<Vec<Envelope>, Q> {
-        self.read_json_column(
-            "SELECT envelope FROM produced WHERE type = ? AND produced_at > ? ORDER BY seq",
-            vec![record_type.into(), since.into()],
-        )
-    }
 }
