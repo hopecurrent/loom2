@@ -48,9 +48,9 @@ use loom_core::{Envelope, Exited, Input, Stateful};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::construct::{Loom, Source};
+use crate::construct::{Loom, Source, Verb};
 use crate::record::{
-    Arrival, RecordStep, Unreadable, Unwritable, place, step_after, step_record, wake_of,
+    Arrival, RecordStep, Unreadable, Unwritable, place, step_after, step_record, taken, wake_of,
 };
 use crate::store::Store;
 
@@ -248,7 +248,18 @@ where
     /// ([`Store::commanded`]): the record takes its first open way out by
     /// [`way_out_after`](loom_core::way_out_after), and moves, produces and
     /// starts as any move does. With `run` the record is otherwise as it
-    /// was; `take` and `query` are read as `run` is for now. An ending
+    /// was, and `query` is read as `run` is for now.
+    ///
+    /// **`LOOM-take`.** With `take`, a command that passed has printed the
+    /// whole record ([`Ended::printed`]): it is read as an arriving record
+    /// is, its state set to the one the record is in, and replaces the
+    /// record, which keeps the ID it is held under and its command's
+    /// number. The ways out are then tried with the record as it now
+    /// stands, and it is saved replaced whether or not one opens. A
+    /// command that passed and printed nothing that reads as one JSON
+    /// object did not do what `take` says: it counts as failed, and the
+    /// record is as it was. Of a command that failed nothing printed is
+    /// read. An ending
     /// whose number no record holds, because its record has left the stay
     /// that started the command, even within the same millisecond, or is
     /// not held, is shown to nothing and changes nothing. A record that
@@ -382,13 +393,28 @@ where
             // An ending counts only for the stay that started the command:
             // a record that has left it dropped the number, so no record is
             // found, and the ending is shown to nothing.
-            let Some(held) = self.store.commanded(end.number).map_err(StepError::Store)? else {
+            let Some(mut held) = self.store.commanded(end.number).map_err(StepError::Store)? else {
                 continue;
             };
             stepped.insert(held.id().to_string());
-            let step = step_after(&loom, held, end.exited, now).map_err(StepError::Unwritable)?;
-            // A record no exit moved is as it was: there is nothing to save.
-            if step.moved {
+            let mut exited = end.exited;
+            let takes = loom.commands.iter().any(|command| {
+                command.state == held.record().state() && command.verb == Verb::Take
+            });
+            let mut replaced = false;
+            if takes && exited == Exited::Passed {
+                match taken(&held, &end.printed) {
+                    Some(record) => {
+                        held.envelope.record = record;
+                        replaced = true;
+                    }
+                    None => exited = Exited::Failed,
+                }
+            }
+            let step = step_after(&loom, held, exited, now).map_err(StepError::Unwritable)?;
+            // A record no exit moved or replaced is as it was: there is
+            // nothing to save.
+            if step.moved || replaced {
                 let (envelopes, began) =
                     append_and_save(&mut self.store, step).map_err(StepError::Store)?;
                 produced.extend(envelopes);
