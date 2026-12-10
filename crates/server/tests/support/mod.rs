@@ -55,7 +55,7 @@ impl Records for StandIn {
             .collect())
     }
 
-    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError> {
+    fn submit(&self, envelope: Envelope, _state: Option<&str>) -> Result<(), SubmitError> {
         let mut records = self.records.lock().unwrap_or_else(PoisonError::into_inner);
 
         if !records.iter().any(|held| held.id == envelope.id) {

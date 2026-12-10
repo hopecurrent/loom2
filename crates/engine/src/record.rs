@@ -44,18 +44,36 @@ pub struct Arrival {
     /// The envelope that arrived.
     pub envelope: Envelope,
     /// **`LOOM-entry`.** Where it arrived from, as the host knows it. What
-    /// the envelope says of its sender is not read: the source and the
-    /// envelope's type choose the entry state, and nothing else does.
+    /// the envelope says of its sender is not read: the state it was sent
+    /// to, or else the source and the envelope's type, choose the state it
+    /// is placed in, and nothing else does.
     pub source: Source,
+    /// **`LOOM-side-channel`.** The state its sender named, when it named
+    /// one: the record is placed there, whatever the host binds its source
+    /// and type to, and is refused when the loom has no such state. `None`
+    /// places it as its source and type say.
+    pub state: Option<String>,
 }
 
 impl Arrival {
-    /// An envelope posted to the loom.
+    /// An envelope posted to the loom, naming no state.
     #[must_use]
     pub fn handed(envelope: Envelope) -> Self {
         Self {
             envelope,
             source: Source::Posted,
+            state: None,
+        }
+    }
+
+    /// An envelope posted to the loom, sent to `state`
+    /// (`LOOM-side-channel`).
+    #[must_use]
+    pub fn sent(envelope: Envelope, state: impl Into<String>) -> Self {
+        Self {
+            envelope,
+            source: Source::Posted,
+            state: Some(state.into()),
         }
     }
 
@@ -65,6 +83,7 @@ impl Arrival {
         Self {
             envelope,
             source: Source::upstream(address),
+            state: None,
         }
     }
 
@@ -74,6 +93,7 @@ impl Arrival {
         Self {
             envelope,
             source: Source::Leaf(effect.into()),
+            state: None,
         }
     }
 }

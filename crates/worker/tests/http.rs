@@ -6,9 +6,14 @@
 
 mod support;
 
-use loom_worker::http::{Request, Response, Route, route};
+use std::error::Error;
 
-use support::envelope;
+use loom_core::Envelope;
+use loom_worker::host::{Config, Host};
+use loom_worker::http::{Request, Response, Route, route};
+use serde_json::{Value, json};
+
+use support::{Sqlite, carrying, envelope, example};
 
 fn poll(target: &str) -> Result<Route, Response> {
     route(&Request::get(target))
@@ -83,7 +88,10 @@ fn looms_http_submit_reads_json_of_any_json_kind() -> Result<(), serde_json::Err
         Ok::<_, serde_json::Error>(route(&request))
     };
 
-    let taken = Ok(Route::Submit(posted.clone()));
+    let taken = Ok(Route::Submit {
+        envelope: posted.clone(),
+        state: None,
+    });
     assert_eq!(typed(Some("application/json"))?, taken);
     assert_eq!(typed(Some("Application/JSON; charset=utf-8"))?, taken);
     assert_eq!(typed(Some("application/cloudevents+json"))?, taken);
@@ -120,4 +128,88 @@ fn looms_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
         allowed("PUT", "/nowhere"),
         Some((404, None, None, String::new()))
     );
+}
+
+/// **`LOOM-side-channel`** / **`LOOM-http-submit`.** The state a post
+/// names is read from its query string, as the native host reads one:
+/// percent-decoded, `+` a space, the last of two, and none when it names
+/// none.
+#[test]
+fn looms_side_channel_a_post_names_its_state_in_the_query() -> Result<(), serde_json::Error> {
+    let posted = envelope("w1", "work-item", 1_000, &[]);
+    let sent = |query: Option<&str>| {
+        let mut request = Request::post("/records", serde_json::to_vec(&posted)?);
+        request.query = query.map(str::to_string);
+        Ok::<_, serde_json::Error>(route(&request))
+    };
+    let to = |state: Option<&str>| {
+        Ok(Route::Submit {
+            envelope: posted.clone(),
+            state: state.map(str::to_string),
+        })
+    };
+
+    assert_eq!(sent(None)?, to(None));
+    assert_eq!(sent(Some(""))?, to(None));
+    assert_eq!(sent(Some("since=4&other"))?, to(None));
+    assert_eq!(sent(Some("state=admitted"))?, to(Some("admitted")));
+    assert_eq!(sent(Some("x=1&%73tate=%63hecking"))?, to(Some("checking")));
+    assert_eq!(sent(Some("state=a+b"))?, to(Some("a b")));
+    assert_eq!(sent(Some("state=a&state=b"))?, to(Some("b")));
+    assert_eq!(sent(Some("state"))?, to(Some("")));
+    Ok(())
+}
+
+/// **`LOOM-side-channel`** / **`LOOM-http-submit`.** On the Worker, a post
+/// with `?state=` lands in that state; a post with none lands at the
+/// start; a post to a state the loom does not have is 422, names the
+/// state, and nothing is held for it.
+#[test]
+fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn Error>> {
+    let config = Config::read(example("dev"), "https://loom.test", "", "5s", "")?;
+    let mut host = Host::start(&config, Sqlite::new()?)?;
+    let mut post = |query: &str, id: &str| {
+        let work_item = carrying(
+            envelope(id, "work-item", 1_000, &[]),
+            json!({
+                "id": id,
+                "kind": "fix",
+                "red_tests": ["weave-login"],
+                "allowed_paths": [],
+                "state": "queued"
+            }),
+        );
+        let mut request = Request::post("/records", serde_json::to_vec(&work_item)?);
+        request.query = Some(query.to_string());
+        let (response, _) = host.fetch(&request, 2_000);
+        Ok::<_, serde_json::Error>(response)
+    };
+
+    assert_eq!(post("state=admitted", "wi-named")?.status, 201);
+    assert_eq!(post("state=%63hecking", "wi-escaped")?.status, 201);
+    assert_eq!(post("", "wi-unnamed")?.status, 201);
+    let refused = post("state=nowhere", "wi-nowhere")?;
+    assert_eq!(refused.status, 422);
+    let body: Value = serde_json::from_str(&refused.body)?;
+    assert_eq!(body["error"], "\"nowhere\" is not a state the loom has");
+
+    let (response, _) = host.fetch(&Request::get("/held/work-item"), 2_000);
+    assert_eq!(response.status, 200);
+    let held: Vec<Envelope> = serde_json::from_str(&response.body)?;
+    let mut states: Vec<(String, Value)> = held
+        .into_iter()
+        .map(|envelope| (envelope.id, envelope.record["state"].clone()))
+        .collect();
+    states.sort_by(|a, b| a.0.cmp(&b.0));
+    // Sent to no state: placed at the start, `queued`, and on to `leased`
+    // at once.
+    assert_eq!(
+        states,
+        [
+            ("wi-escaped".to_string(), json!("checking")),
+            ("wi-named".to_string(), json!("admitted")),
+            ("wi-unnamed".to_string(), json!("leased")),
+        ]
+    );
+    Ok(())
 }

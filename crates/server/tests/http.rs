@@ -2,13 +2,16 @@
 //! and holding, over a real listener on port 0 (`LOOM-http-manifest`,
 //! `LOOM-http-poll`, `LOOM-http-submit`).
 
+mod example;
 mod support;
 
 use std::error::Error;
 
 use axum::http::StatusCode;
 use loom_core::{Envelope, LoomManifest};
+use loom_server::host;
 use loom_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, Records, SubmitError};
+use loom_server::weave::HostConfig;
 use support::StandIn;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -329,5 +332,81 @@ async fn loom_http_unknown_path_returns_404() -> TestResult {
         .await?;
 
     assert_eq!(response.status().as_u16(), 404);
+    Ok(())
+}
+
+// -----------------------------------------------------------------------
+// **`LOOM-side-channel`** / **`LOOM-http-submit`.** A sender names the
+// state a record is placed in with `?state=`.
+// -----------------------------------------------------------------------
+
+/// A work item, `id`, as the dev example's loom reads one.
+fn work_item(id: &str) -> Envelope {
+    let mut envelope = sample_envelope(id, "work-item", 1_000);
+    envelope.produced_by = "inbox".into();
+    envelope.record = example::work_item(id, "fix", &["weave-login"], &[]);
+    envelope
+}
+
+/// **`LOOM-side-channel`** / **`LOOM-http-submit`.** On the native host, a
+/// post with `?state=` lands in that state, its value percent-decoded; a
+/// post with none lands at the start; a post to a state the loom does not
+/// have is 422, names the state, and nothing is held for it.
+#[tokio::test]
+async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
+    let loom = host::start_at(
+        &example::path("dev"),
+        ("127.0.0.1", 0),
+        None,
+        &[],
+        HostConfig::default(),
+    )
+    .await?;
+    let client = reqwest::Client::new();
+    let post = |query: &str, id: &str| {
+        client
+            .post(format!("{}{RECORDS_PATH}{query}", loom.base_url()))
+            .json(&work_item(id))
+            .send()
+    };
+
+    assert_eq!(
+        post("?state=admitted", "wi-named").await?.status().as_u16(),
+        201
+    );
+    assert_eq!(
+        post("?state=%63hecking", "wi-escaped")
+            .await?
+            .status()
+            .as_u16(),
+        201
+    );
+    assert_eq!(post("", "wi-unnamed").await?.status().as_u16(), 201);
+    let refused = post("?state=nowhere", "wi-nowhere").await?;
+    assert_eq!(refused.status().as_u16(), 422);
+    let body: serde_json::Value = refused.json().await?;
+    assert_eq!(body["error"], "\"nowhere\" is not a state the loom has");
+
+    let held: Vec<Envelope> = client
+        .get(format!("{}{HELD_PATH}/work-item", loom.base_url()))
+        .send()
+        .await?
+        .json()
+        .await?;
+    let mut states: Vec<(String, String)> = held
+        .iter()
+        .map(|envelope| (envelope.id.clone(), envelope.record["state"].to_string()))
+        .collect();
+    states.sort();
+    // Sent to no state: placed at the start, `queued`, and on to `leased`
+    // at once.
+    assert_eq!(
+        states,
+        [
+            ("wi-escaped".to_string(), "\"checking\"".to_string()),
+            ("wi-named".to_string(), "\"admitted\"".to_string()),
+            ("wi-unnamed".to_string(), "\"leased\"".to_string()),
+        ]
+    );
     Ok(())
 }

@@ -495,15 +495,20 @@ where
         })
     }
 
-    /// Call `step` with the envelope, at the time now, and reply with the
-    /// step's outcome (`LOOM-host`).
+    /// Call `step` with the envelope, sent to `state` when the sender named
+    /// one (`LOOM-side-channel`), at the time now, and reply with the step's
+    /// outcome (`LOOM-host`).
     ///
     /// A record this loom cannot read is a shape error, and nothing is held
     /// for it. The same envelope again changes nothing. A store that could
     /// not write is [`SubmitError::Local`], replied with 500.
-    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError> {
+    fn submit(&self, envelope: Envelope, state: Option<&str>) -> Result<(), SubmitError> {
+        let arrival = match state {
+            Some(state) => Arrival::sent(envelope, state),
+            None => Arrival::handed(envelope),
+        };
         let result = self
-            .step(&[Arrival::handed(envelope)], &[])
+            .step(&[arrival], &[])
             .map(|results| results.into_iter().next());
         serve::verdict(result)
     }
