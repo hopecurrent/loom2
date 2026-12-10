@@ -45,7 +45,7 @@ use loom_core::{Envelope, LoomManifest};
 use loom_engine::construct::Loom;
 use loom_engine::define::Definition;
 use loom_engine::host::{CHALLENGE, HostDocument, RETRY_MS, Token, allows};
-use loom_engine::serve::{self, Reply, SubmitError};
+use loom_engine::serve::{self, Draft, Reply, SubmitError};
 use loom_engine::{Arrival, Ended, Engine, StepError, Stepped, Store};
 use serde_json::Value;
 
@@ -165,6 +165,9 @@ pub struct Host<Q: Sql> {
     /// The token every request but `GET /health` must carry, when there is
     /// one.
     token: Option<Token>,
+    /// The draft `GET /health` says the loom runs: its name, and the
+    /// SHA-256 of the definition as the host was handed it.
+    draft: Draft,
     /// The state's commands to start that have not been asked for yet: one
     /// for each a step started.
     commands: Vec<CommandStart>,
@@ -200,6 +203,7 @@ impl<Q: Sql> Host<Q> {
             armed: None,
             lines: config.leaves.clone(),
             token: config.token.clone(),
+            draft: Draft::of(&config.name, config.definition.as_bytes()),
             commands: Vec::new(),
             log: Vec::new(),
         })
@@ -239,6 +243,7 @@ impl<Q: Sql> Host<Q> {
         let response = match route(request) {
             Err(response) => response,
             Ok(Route::Manifest) => Reply::manifest(self.manifest()).into(),
+            Ok(Route::Health) => Response::health(Reply::health(&self.draft)),
             Ok(Route::Held) => {
                 // In the store's own words.
                 let held = serve::held(&self.engine).map_err(|error| match error {
