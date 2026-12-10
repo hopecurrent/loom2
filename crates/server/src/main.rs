@@ -164,11 +164,11 @@ async fn run<F: Future>(
     let loom = host.start().await?;
 
     let leaves = loom.leaves();
-    for effect in leaves.effects() {
-        if let Some(leaf) = leaves.of(effect) {
+    for name in leaves.names() {
+        if let Some(leaf) = leaves.of(name) {
             let limit = write_duration(leaf.limit);
             let command = leaf.command.as_deref().unwrap_or_default();
-            println!("effect {effect} runs, for {limit} at most: {command}");
+            println!("leaf {name} runs, for {limit} at most: {command}");
         }
     }
 

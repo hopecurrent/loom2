@@ -119,30 +119,30 @@ impl Leaves {
         Self(BTreeMap::new())
     }
 
-    /// The same leaves, and `command` for the name `effect`, with
+    /// The same leaves, and `command` for the name `name`, with
     /// [`DEFAULT_LIMIT`]. The first leaf given for a name is the one used.
     #[must_use]
-    pub fn with(self, effect: impl Into<String>, command: impl Into<String>) -> Self {
-        self.bound(effect, Leaf::command(command))
+    pub fn with(self, name: impl Into<String>, command: impl Into<String>) -> Self {
+        self.bound(name, Leaf::command(command))
     }
 
-    /// The same leaves, and `leaf` for the name `effect`. The first leaf
+    /// The same leaves, and `leaf` for the name `name`. The first leaf
     /// given for a name is the one used.
     #[must_use]
-    pub fn bound(mut self, effect: impl Into<String>, leaf: Leaf) -> Self {
-        self.0.entry(effect.into()).or_insert(leaf);
+    pub fn bound(mut self, name: impl Into<String>, leaf: Leaf) -> Self {
+        self.0.entry(name.into()).or_insert(leaf);
         self
     }
 
     /// Each name a leaf is given for, in name order.
-    pub fn effects(&self) -> impl Iterator<Item = &str> {
+    pub fn names(&self) -> impl Iterator<Item = &str> {
         self.0.keys().map(String::as_str)
     }
 
-    /// The leaf given for the name `effect`, when one was.
+    /// The leaf given for the name `name`, when one was.
     #[must_use]
-    pub fn of(&self, effect: &str) -> Option<&Leaf> {
-        self.0.get(effect)
+    pub fn of(&self, name: &str) -> Option<&Leaf> {
+        self.0.get(name)
     }
 
     /// **`LOOM-command`.** The leaf that runs a state's command, `line`
@@ -186,8 +186,8 @@ impl FromIterator<(String, Leaf)> for Leaves {
     fn from_iter<I: IntoIterator<Item = (String, Leaf)>>(pairs: I) -> Self {
         pairs
             .into_iter()
-            .fold(Self::none(), |leaves, (effect, leaf)| {
-                leaves.bound(effect, leaf)
+            .fold(Self::none(), |leaves, (name, leaf)| {
+                leaves.bound(name, leaf)
             })
     }
 }
@@ -247,12 +247,12 @@ impl HostDocument {
     #[must_use]
     pub fn over(self, under: Self) -> Self {
         let mut leaves = under.leaves;
-        for (effect, mut leaf) in self.leaves {
-            if let Some(under) = leaves.remove(&effect) {
+        for (name, mut leaf) in self.leaves {
+            if let Some(under) = leaves.remove(&name) {
                 leaf.command = leaf.command.or(under.command);
                 leaf.limit = leaf.limit.or(under.limit);
             }
-            leaves.insert(effect, leaf);
+            leaves.insert(name, leaf);
         }
         Self {
             loom: self.loom.or(under.loom),

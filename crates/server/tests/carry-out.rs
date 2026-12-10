@@ -43,7 +43,7 @@ fn looms_command_leaves_are_found_by_name() {
     assert_eq!(leaves.of("ask").map(|leaf| leaf.limit), Some(DEFAULT_LIMIT));
     assert_eq!(leaves.of("tell"), Some(&quick));
     assert_eq!(leaves.of("shout"), None);
-    assert_eq!(leaves.effects().collect::<Vec<_>>(), ["ask", "tell"]);
+    assert_eq!(leaves.names().collect::<Vec<_>>(), ["ask", "tell"]);
     assert_eq!(Leaves::default(), Leaves::none());
     assert_eq!(
         Leaves::from_iter([("tell".to_string(), quick.clone())]).of("tell"),

@@ -45,7 +45,7 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
         Some(DEFAULT_LIMIT)
     );
     assert_eq!(DEFAULT_LIMIT, Duration::from_secs(30 * 60));
-    assert_eq!(host.leaves.effects().count(), 2);
+    assert_eq!(host.leaves.names().count(), 2);
     Ok(())
 }
 

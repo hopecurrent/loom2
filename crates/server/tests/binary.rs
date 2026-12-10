@@ -97,7 +97,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
     assert!(said.contains(&format!("loom: {}", definition.0.display())));
     assert!(
         said.iter()
-            .any(|line| line.starts_with("effect ask runs, for 5m at most: sleep 60")),
+            .any(|line| line.starts_with("leaf ask runs, for 5m at most: sleep 60")),
         "{said:?}"
     );
     // **`LOOM-host`.** Told no address, the binary listens on loopback.
