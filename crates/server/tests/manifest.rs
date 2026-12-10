@@ -12,6 +12,7 @@ use std::error::Error;
 
 use loom_core::LoomManifest;
 use loom_server::{
+    command::Leaves,
     host,
     http::MANIFEST_PATH,
     weave::{HostConfig, RunningLoom},
@@ -20,15 +21,15 @@ use loom_server::{
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// The example loom called `name`, started from its file, on a random
-/// localhost port.
+/// localhost port, with `cat` for its commands `work` and `check`: the
+/// dev definition has no leaves folder, and a command that is in none is
+/// refused at start.
 async fn start(name: &str) -> Result<RunningLoom, std::io::Error> {
-    host::start_at(
-        &example::path(name),
-        ("127.0.0.1", 0),
-        None,
-        HostConfig::default(),
-    )
-    .await
+    let config = HostConfig {
+        leaves: Leaves::none().with("work", "cat").with("check", "cat"),
+        ..HostConfig::default()
+    };
+    host::start_at(&example::path(name), ("127.0.0.1", 0), None, config).await
 }
 
 /// `GET /.well-known/loom.json` from a running loom.
