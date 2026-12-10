@@ -866,6 +866,38 @@ up `dev`, `ci` and `runner` as three looms (`weave-e2e.rs`, `ci-e2e.rs`,
 `runner-e2e.rs`, and the weave in the Worker's `native.rs`) go earlier, in
 22.19, with those examples.
 
+## 23. Before the first deploy (eighteen items)
+
+Decisions 0022 to 0025. The owner, 2026-12-10: "we are close to deploy",
+and "make issues - all xs or s. parallelize as much as possible". The
+names in the code stay as they are until 23.15 to 23.17, which run last
+and alone, so that the items before them can be built side by side.
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [23.1](../design/work/23.1-events-on-the-laptop.md) | The laptop host says each event to its adapters | S | — | — | — |
+| [23.2](../design/work/23.2-one-token.md) | One shared token guards every request | S | — | — | — |
+| [23.3](../design/work/23.3-health.md) | A loom says it is running and what it is | XS | — | 23.2 | — |
+| [23.4](../design/work/23.4-a-draft-may-say-its-version.md) | A draft may say `"weavecode": 1` | XS | — | — | — |
+| [23.5](../design/work/23.5-since-beside-the-record.md) | Since when a record has been in its state is kept beside it | S | — | — | — |
+| [23.6](../design/work/23.6-state-beside-the-record.md) | A record's state is kept beside it | S | — | 23.5 | — |
+| [23.7](../design/work/23.7-the-log.md) | A record keeps its log | S | — | 23.6 | — |
+| [23.8](../design/work/23.8-a-missing-command.md) | A loom refuses to start when a command is missing | XS | — | — | — |
+| [23.9](../design/work/23.9-an-unknown-word-in-a-threading.md) | An unknown word in a threading is refused | XS | — | 23.8 | — |
+| [23.10](../design/work/23.10-one-write.md) | The laptop host saves a record and its post's ID in one write | XS | — | — | — |
+| [23.11](../design/work/23.11-adapters.md) | Two adapters: a file, and ClickHouse | S | — | — | — |
+| [23.12](../design/work/23.12-the-issues-draft.md) | A draft that holds issues | XS | — | — | — |
+| [23.13](../design/work/23.13-the-worker-is-run.md) | The Worker is run on a laptop with the issues draft | S | — | 23.12 | — |
+| [23.14](../design/work/23.14-the-worker-says-events.md) | The Worker says each event to its addresses | S | — | 23.1 | — |
+| [23.15](../design/work/23.15-the-sweep-of-weavecode.md) | `completed`, and `"weavecode": 1` required | S | — | 23.1 to 23.14 | — |
+| [23.16](../design/work/23.16-the-sweep-of-names.md) | The binary is `sto`, the crates `stoe-*` | S | — | 23.15 | — |
+| [23.17](../design/work/23.17-the-sweep-of-words.md) | The documents say the words of decision 0022 | S | — | 23.16 | — |
+| [23.18](../design/work/23.18-deploy.md) | One script deploys, and a button runs it | S | — | 23.13, 23.16 | — |
+
+Not before the first deploy: `retry`, a comment in a draft, `loom check`,
+written limits, watching, labels (`design/what-stoe-learns.md`), and
+22.35, 22.25 and 22.26.
+
 ## Dependency graph
 
 ```
