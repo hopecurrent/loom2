@@ -7,9 +7,13 @@
 // of its own (runner/index.js).
 //
 // Nothing here names an account, and no secret is here. `wrangler deploy`
-// asks who is logged in, and the two secrets are put with
+// asks who is logged in, and the secrets are put with
 // `wrangler secret put`:
 //
+//   STOE_TOKEN  the one shared token: every request but GET /health must
+//               carry `Authorization: Bearer <STOE_TOKEN>`, or is answered
+//               401. With none put, the loom is open to anyone, and says so
+//               in its log when it starts
 //   MODEL_KEY   the model API key, added to what a container asks of
 //               MODEL_ORIGIN
 //   GIT_TOKEN   a token that may read and write the repositories worked on,

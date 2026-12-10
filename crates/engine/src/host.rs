@@ -216,6 +216,10 @@ pub struct HostDocument {
     /// The leaf for each name a state's command line may be.
     #[serde(default)]
     pub leaves: BTreeMap<String, WrittenLeaf>,
+    /// The environment variable that holds the token every request must
+    /// carry (decision 0025, point 9); left out, the host is open.
+    #[serde(default)]
+    pub token: Option<FromEnv>,
     /// The directory the document is read from: the directory of its
     /// file, or, for a document not read from a file, the working
     /// directory, an empty path. None when there is no document, only the
@@ -260,7 +264,99 @@ impl HostDocument {
             listen: self.listen.or(under.listen),
             data: self.data.or(under.data),
             leaves,
+            token: self.token.or(under.token),
             folder: self.folder.or(under.folder),
         }
     }
+}
+
+/// A secret, named where a threading needs one: the environment variable
+/// that holds it, `{ "env": "NAME" }`. A secret is never written in a
+/// threading itself (decision 0025).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FromEnv {
+    /// The name of the environment variable.
+    pub env: String,
+}
+
+impl FromEnv {
+    /// The secret, as `lookup` reads the variable.
+    ///
+    /// # Errors
+    ///
+    /// The variable is not set, or is set to nothing: a secret named and
+    /// not there is never read as no secret.
+    pub fn read(&self, lookup: impl Fn(&str) -> Option<String>) -> Result<Token, String> {
+        match lookup(&self.env) {
+            Some(value) if !value.is_empty() => Ok(Token(value)),
+            _ => Err(format!(
+                "the environment variable {} is not set, and the token is read from it",
+                self.env
+            )),
+        }
+    }
+}
+
+/// The token every request but `GET /health` must carry. It is never
+/// written out: its `Debug` says only that there is one.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Token(String);
+
+impl Token {
+    /// The token `secret` is; none when it is empty, as a host with an
+    /// empty token would be open while it seemed guarded.
+    #[must_use]
+    pub fn new(secret: impl Into<String>) -> Option<Self> {
+        let secret = secret.into();
+        (!secret.is_empty()).then_some(Self(secret))
+    }
+}
+
+impl std::fmt::Debug for Token {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Token(..)")
+    }
+}
+
+/// The path served to anyone, token or none: `GET /health`.
+pub const OPEN_PATH: &str = "/health";
+
+/// The header a request refused for want of the token is answered with,
+/// and its value: `WWW-Authenticate: Bearer`.
+pub const CHALLENGE: (&str, &str) = ("www-authenticate", "Bearer");
+
+/// **Decision 0025, point 9.** Whether a request may be served: a host
+/// with no `token` serves every request; one with a token serves a `GET`
+/// (or `HEAD`) of [`OPEN_PATH`], and any other request only when its
+/// `authorization` header is `Bearer <token>`. The scheme is read in any
+/// case, as RFC 7235 says; the token is compared in constant time.
+#[must_use]
+pub fn allows(
+    token: Option<&Token>,
+    method: &str,
+    path: &str,
+    authorization: Option<&str>,
+) -> bool {
+    let Some(token) = token else {
+        return true;
+    };
+    if path == OPEN_PATH && matches!(method, "GET" | "HEAD") {
+        return true;
+    }
+    let sent = authorization.and_then(|value| {
+        let (scheme, sent) = value.trim().split_once(' ')?;
+        scheme.eq_ignore_ascii_case("bearer").then(|| sent.trim())
+    });
+    sent.is_some_and(|sent| same(sent.as_bytes(), token.0.as_bytes()))
+}
+
+/// Whether `sent` and `token` are the same bytes, in a time that does not
+/// depend on where they first differ.
+fn same(sent: &[u8], token: &[u8]) -> bool {
+    let mut differ = u8::from(sent.len() != token.len());
+    for (at, byte) in token.iter().enumerate() {
+        differ |= byte ^ sent.get(at).copied().unwrap_or(!byte);
+    }
+    std::hint::black_box(differ) == 0
 }

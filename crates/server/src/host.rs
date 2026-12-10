@@ -24,6 +24,7 @@
 //! | `listen` | the address of the interface to listen on; `0.0.0.0` is every interface | [`DEFAULT_LISTEN`], loopback |
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
+//! | `token` | `{ "env": "NAME" }`: the variable holding the token every request but `GET /health` carries | the host is open, and says so on stderr |
 //!
 //! **`LOOM-entry`.** A definition names its start, and this document says
 //! nothing of where a record is placed. **`LOOM-start`.** A posted record
@@ -52,9 +53,11 @@
 //! A key the document does not know is an error, here and in a leaf.
 //!
 //! **Loopback unless told.** A host listens on `127.0.0.1` unless `listen`
-//! or `--listen` names another address. Anyone who can reach the port can
-//! post a record, and so have a command run; who may send one is not
-//! checked yet.
+//! or `--listen` names another address. With no `token`, anyone who can
+//! reach the port can post a record, and so have a command run. With one,
+//! a request without `Authorization: Bearer <token>` is answered 401 and
+//! nothing else is done (decision 0025, point 9). A variable `token` names
+//! that is not set stops the host from starting.
 //!
 //! The command line builds this same document from its flags, and a flag
 //! given beside a document stands over what the document says
@@ -71,7 +74,7 @@ use tokio::net::{TcpListener, ToSocketAddrs};
 use crate::command::Leaves;
 use crate::journal::Journal;
 use crate::weave::{self, HostConfig, RunningLoom};
-pub use loom_engine::host::{HostDocument, WrittenLeaf};
+pub use loom_engine::host::{FromEnv, HostDocument, Token, WrittenLeaf};
 
 /// The port a host serves on when it is told none.
 pub const DEFAULT_PORT: u16 = 3000;
@@ -102,6 +105,25 @@ pub fn read(path: &Path) -> io::Result<HostDocument> {
 ///
 /// The document names no loom: there is nothing to serve.
 pub fn settle(document: HostDocument) -> Result<Host, String> {
+    settle_with(document, |name| std::env::var(name).ok())
+}
+
+/// [`settle`], with each environment variable the document names read by
+/// `lookup`.
+///
+/// # Errors
+///
+/// As [`settle`], and the document names a token's variable that `lookup`
+/// finds no value in.
+pub fn settle_with(
+    document: HostDocument,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<Host, String> {
+    let token = document
+        .token
+        .as_ref()
+        .map(|named| named.read(&lookup))
+        .transpose()?;
     let Some(loom) = document.loom else {
         return Err(
             "no loom selected: say which with \"loom\" in a host document or with --loom, the path of a definition"
@@ -122,6 +144,7 @@ pub fn settle(document: HostDocument) -> Result<Host, String> {
         data: document.data,
         leaves: leaves.collect(),
         folder: document.folder,
+        token,
     })
 }
 
@@ -145,6 +168,9 @@ pub struct Host {
     /// The directory of the host document the host was told this from;
     /// none when it was told by flags alone.
     pub folder: Option<PathBuf>,
+    /// The token every request but `GET /health` must carry, read from the
+    /// variable the document's `token` names; none serves every request.
+    pub token: Option<Token>,
 }
 
 impl Host {
@@ -160,9 +186,16 @@ impl Host {
     /// has no leaf, the data file cannot be
     /// opened.
     pub async fn start(self) -> io::Result<RunningLoom> {
+        if self.token.is_none() {
+            eprintln!(
+                "loom: no token is set: this loom is open, and serves anyone who can reach {}:{}",
+                self.listen, self.port
+            );
+        }
         let config = HostConfig {
             leaves: self.leaves,
             folder: self.folder,
+            token: self.token,
         };
         let path = Path::new(&self.loom);
         let name = self.name.unwrap_or_else(|| name_of(path));
