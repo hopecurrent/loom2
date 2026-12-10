@@ -259,9 +259,6 @@ where
     fn save(&mut self, held: Held<R>, wake: Option<u64>) -> Stored<(), Q> {
         let json = serde_json::to_string(&held)?;
         let id = held.id();
-        if let Some(names) = &held.names {
-            self.is_about(id, names)?;
-        }
         self.run(
             "INSERT INTO records (id, type, produced_at, wake, command, held)
              VALUES (?, ?, ?, ?, ?, ?)

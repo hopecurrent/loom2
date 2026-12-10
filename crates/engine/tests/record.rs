@@ -87,7 +87,6 @@ fn parts() -> Result<LoomParts<Parcel>, String> {
 fn placed(
     parts: &LoomParts<Parcel>,
     arrival: &Arrival,
-    names: Option<&str>,
     now: u64,
 ) -> Result<Held<Parcel>, Box<dyn Error>> {
     let record_type = &arrival.envelope.envelope_type;
@@ -98,7 +97,7 @@ fn placed(
             .entry_state(&arrival.source, record_type)
             .ok_or("no entry state is bound")?,
     };
-    Ok(place(&arrival.envelope, state, names, now)?)
+    Ok(place(&arrival.envelope, state, now)?)
 }
 
 fn envelope(id: &str, produced_by: &str, depends_on: &[&str], record: Value) -> Envelope {
@@ -129,11 +128,10 @@ fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_return
         json!({"state": "held", "grams": 7}),
     ));
 
-    let placed = placed(&parts, &arrival, None, 1_000)?;
+    let placed = placed(&parts, &arrival, 1_000)?;
     assert_eq!(placed.id(), "p1");
     assert_eq!(placed.record().state, "sorting");
     assert_eq!(placed.entered_at, 1_000);
-    assert_eq!(placed.names, None);
     let step = step_record(&parts.defined(), placed, 1_000)?;
 
     assert!(step.moved);
@@ -218,7 +216,7 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
     let parts = parts()?;
     let back = Arrival::sent(envelope("p1", "post", &[], json!({})), "returned");
 
-    let placed = placed(&parts, &back, None, 2_000)?;
+    let placed = placed(&parts, &back, 2_000)?;
     assert_eq!(placed.record().state, "returned");
     let step = step_record(&parts.defined(), placed, 2_000)?;
 
@@ -229,13 +227,12 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-input`.** An arrival that names a held record
-/// is still a record of its own: its fields are the ones it carries and no
-/// other, the state its sender wrote is not read, and the ID of the record
-/// it names is kept with it. What it produces on entering a state then
-/// names both: its own ID, then the record it names.
+/// **`LOOM-entry`.** An arrival whose `dependsOn` names another record is
+/// a record of its own: its fields are the ones it carries and no other,
+/// and the state its sender wrote is not read. What it produces on
+/// entering a state carries its own ID, and no other.
 #[test]
-fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name() -> TestResult {
+fn looms_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResult {
     let parts = parts()?;
     let back = Arrival::sent(
         envelope(
@@ -247,14 +244,13 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
         "returned",
     );
 
-    let placed = placed(&parts, &back, Some("p1"), 900)?;
+    let placed = placed(&parts, &back, 900)?;
 
     assert_eq!(placed.id(), "p1::back");
     assert_eq!(placed.record().state, "returned");
     assert_eq!(placed.record().grams, 0);
     assert_eq!(placed.record().note.as_deref(), Some("torn"));
     assert_eq!(placed.entered_at, 900);
-    assert_eq!(placed.names.as_deref(), Some("p1"));
     assert_eq!(placed.envelope.depends_on, ["p1"]);
 
     let sorting = step_record(&parts.defined(), placed, 900)?;
@@ -268,7 +264,7 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
             (envelope.envelope_type.as_str(), ids)
         })
         .collect();
-    assert_eq!(depends_on, [("receipt", vec!["p1::back", "p1"])]);
+    assert_eq!(depends_on, [("receipt", vec!["p1::back"])]);
     Ok(())
 }
 
@@ -316,7 +312,7 @@ fn looms_start_takes_what_is_bound_to_no_state_and_a_binding_places_elsewhere() 
 fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
     let parts = parts()?;
     let placed_in =
-        |arrival: Arrival| placed(&parts, &arrival, None, 0).map(|held| held.envelope.record.state);
+        |arrival: Arrival| placed(&parts, &arrival, 0).map(|held| held.envelope.record.state);
     let from = |produced_by: &str| envelope("p2", produced_by, &[], json!({}));
 
     assert_eq!(placed_in(Arrival::handed(from("depot")))?, "sorting");
@@ -338,7 +334,7 @@ fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
 
     for unreadable in [not_an_object, not_a_parcel] {
         let id = unreadable.id.clone();
-        let Err(error) = place::<Parcel>(&unreadable, "sorting", None, 0) else {
+        let Err(error) = place::<Parcel>(&unreadable, "sorting", 0) else {
             return Err(format!("{id} was read").into());
         };
         assert_eq!(error.kind(), FailureKind::Input);
@@ -400,7 +396,7 @@ fn looms_effects_record_that_cannot_be_written_is_an_error_not_a_null_record() -
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     let arrival = envelope("p1", "inbox", &[], json!({}));
-    let placed = place::<Unprintable>(&arrival, "sorting", None, 1_000)?;
+    let placed = place::<Unprintable>(&arrival, "sorting", 1_000)?;
 
     let Err(error) = step_record(&parts.defined(), placed, 1_000) else {
         return Err("a record that cannot be written was stepped".into());
@@ -462,7 +458,7 @@ fn looms_effects_payload_builds_the_record_of_what_is_produced() -> TestResult {
     });
     let arrival = Arrival::handed(envelope("p1", "inbox", &[], json!({"grams": 9})));
 
-    let placed = placed(&parts, &arrival, None, 400)?;
+    let placed = placed(&parts, &arrival, 400)?;
     let step = step_record(&parts.defined(), placed, 400)?;
 
     let receipt = step.produced.last().ok_or("nothing was produced")?;

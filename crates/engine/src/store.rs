@@ -258,10 +258,6 @@ impl<R> MemoryStore<R> {
     /// Keep `held` to be looked at again at `wake`.
     fn keep(&mut self, held: Held<R>, wake: Option<u64>) {
         let id = held.id().to_string();
-        // Naming this record names the one it names.
-        if let Some(names) = &held.names {
-            self.about.insert(id.clone(), names.clone());
-        }
         if let Some(wake) = wake {
             self.wakes.insert((wake, id.clone()));
         }

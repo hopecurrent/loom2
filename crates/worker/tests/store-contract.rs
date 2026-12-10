@@ -29,7 +29,6 @@ fn held(id: &str, record_type: &str, produced_at: u64, state: &str) -> Held<Valu
     Held {
         envelope: arrived,
         entered_at: produced_at,
-        names: None,
         command: None,
     }
 }
@@ -101,69 +100,6 @@ fn due_is_by_wake_time<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> 
     assert_eq!(store.next_wake()?, Some(0));
     assert_eq!(ids(&store.due(300)?), ["parked", "late"]);
     assert_eq!(ids(&store.due(900)?), ["parked", "late", "also-early"]);
-    Ok(())
-}
-
-/// **`LOOM-input`.** An arrival names the first of its `dependsOn` that is
-/// a held record or an envelope one produced. A held record that itself
-/// names one is a reply: naming it, or what it produced, names the record
-/// the reply was to. Each is one read by key. An arrival does not name
-/// itself, and an envelope that was produced is not thereby held.
-fn names_follow_what_was_produced_and_what_a_reply_names<S: Served<Value>>(
-    store: &mut S,
-) -> Result<(), S::Error> {
-    store.save(held("item", "work-item", 10, "leased"), None)?;
-    store.save(held("other", "work-item", 11, "queued"), None)?;
-    store.append(vec![envelope("item::lease", "lease", 20, &["item"])])?;
-    // A reply: a record of its own, which names the item.
-    let mut reply = held("item::result", "work-result", 30, "returned");
-    reply.names = Some("item".to_string());
-    // What it produces is appended before it is saved, as a step does.
-    store.append(vec![envelope(
-        "item::result::candidate",
-        "candidate",
-        40,
-        &["item::result", "item"],
-    )])?;
-    store.save(reply, None)?;
-    // What was produced from what was produced still names the record.
-    store.append(vec![envelope(
-        "item::result::candidate::note",
-        "note",
-        50,
-        &["item::result::candidate"],
-    )])?;
-
-    let named = |store: &S, depends_on: &[&str]| {
-        store
-            .named(&envelope("arriving", "admission", 60, depends_on))
-            .map(|held| held.map(|held| held.id().to_string()))
-    };
-    assert_eq!(named(store, &["item"])?.as_deref(), Some("item"));
-    assert_eq!(named(store, &["item::lease"])?.as_deref(), Some("item"));
-    assert_eq!(named(store, &["item::result"])?.as_deref(), Some("item"));
-    assert_eq!(
-        named(store, &["item::result::candidate"])?.as_deref(),
-        Some("item")
-    );
-    assert_eq!(
-        named(store, &["item::result::candidate::note"])?.as_deref(),
-        Some("item")
-    );
-    assert_eq!(
-        named(store, &["nobody", "other"])?.as_deref(),
-        Some("other")
-    );
-    assert_eq!(named(store, &["nobody"])?, None);
-    assert_eq!(named(store, &[])?, None);
-    // An arrival does not name itself.
-    let own = store.named(&envelope("other", "work-item", 60, &["other"]))?;
-    assert_eq!(own, None);
-    // What is held is what was saved, not what was produced.
-    assert!(store.holds("item")?);
-    assert!(store.holds("item::result")?);
-    assert!(!store.holds("item::lease")?);
-    assert!(!store.holds("item::result::candidate")?);
     Ok(())
 }
 
@@ -410,7 +346,6 @@ where
     empty_store_holds_nothing(&open()?)?;
     saved_record_is_held_and_replaced(&mut open()?)?;
     due_is_by_wake_time(&mut open()?)?;
-    names_follow_what_was_produced_and_what_a_reply_names(&mut open()?)?;
     produced_before_its_record_is_saved(&mut open()?)?;
     append_stamps_and_replaces(&mut open()?)?;
     served_by_type_and_since(&mut open()?)?;

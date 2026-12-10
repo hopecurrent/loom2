@@ -77,10 +77,9 @@ fn looms_host_sqlite_store_that_cannot_write_keeps_the_record_as_it_was() -> Tes
     store.save(held("a"), Some(700))?;
     let mut moved = held("a");
     moved.entered_at = 900;
-    moved.names = Some("b".to_string());
 
-    // Which record it names is written; the record's own row is not.
-    sql.fail_after(1);
+    // The record's own row is not written.
+    sql.fail_after(0);
     let saved = store.save(moved, None);
     let appended = store.append(vec![envelope("a::note", "note", 1_000, &["a"])]);
     let read = store.next_wake();
