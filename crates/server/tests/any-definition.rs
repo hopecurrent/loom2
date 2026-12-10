@@ -206,7 +206,7 @@ impl fmt::Display for Full {
 impl Error for Full {}
 
 /// A store that refuses every record, or, when it is `true`, keeps them
-/// and refuses only to keep that an envelope was sent.
+/// and refuses only the write that says an envelope was sent.
 #[derive(Default)]
 struct NoRoom(MemoryStore<Parcel>, bool);
 
@@ -252,8 +252,11 @@ impl Store<Parcel> for NoRoom {
 }
 
 impl Sent<Parcel> for NoRoom {
-    fn keep_sent(&mut self, _envelope: &str, _held: &str) -> Result<(), Full> {
-        Err(Full)
+    fn write_held(&mut self, sent: Option<(&str, &str)>) -> Result<(), Full> {
+        match sent {
+            Some(_) => Err(Full),
+            None => Ok(()),
+        }
     }
 }
 
