@@ -13,7 +13,6 @@ use std::cell::RefCell;
 use std::error::Error;
 use std::time::Duration;
 
-use loom_engine::construct::Binding;
 use loom_engine::{Line, Started, Verb};
 use loom_server::host::{self, HostDocument};
 use loom_worker::host::{Config, Host};
@@ -34,12 +33,14 @@ const ENDPOINT: &str = "https://runner.test";
 const DEV: &str = include_str!("../../../examples/dev.json");
 const DEV_DEFINITION: &str = include_str!("../../../examples/definitions/dev.json");
 
-/// The state of each record of `record_type` the host holds.
+/// The state of each record of `record_type` the host holds: of what
+/// `GET /held` serves, the envelopes that arrived as that type.
 fn states(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<String>, Box<dyn Error>> {
-    let request = Request::get(&format!("/held/{record_type}"));
+    let request = Request::get("/held");
     let body: Vec<Value> = serde_json::from_str(&host.fetch(&request, 0).0.body)?;
     Ok(body
         .iter()
+        .filter(|envelope| envelope["type"] == record_type)
         .filter_map(|envelope| envelope["record"]["state"].as_str())
         .map(str::to_string)
         .collect())
@@ -70,7 +71,6 @@ const EVERY_KEY: &str = r#"{
     "loom": "../../examples/definitions/dev.json",
     "port": 3002,
     "listen": "0.0.0.0",
-    "posted": { "work-item": "queued" },
     "data": "dev.journal",
     "leaves": {
         "work": { "command": "scripts/work", "limit": "10m" }
@@ -78,17 +78,15 @@ const EVERY_KEY: &str = r#"{
 }"#;
 
 /// **`LOOM-host`.** One host document is read by both hosts. A document
-/// with every key starts a Worker host unchanged: the same loom, the same
-/// sources bound to the same entry states, and the same leaf, a command with its limit. `port`,
-/// `listen` and `data` are read and say nothing to a Worker. So does the
-/// dev example's, as it is checked in for the native host: the same
-/// sources, and the same command for each of `work` and `check`, with its
-/// limit.
+/// with every key starts a Worker host unchanged: the same loom and the
+/// same leaf, a command with its limit. `port`, `listen` and `data` are
+/// read and say nothing to a Worker. So does the dev example's, as it is
+/// checked in for the native host: the same command for each of `work` and
+/// `check`, with its limit.
 #[test]
 fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
     let dev = host::settle(HostDocument::from_json(DEV)?)?;
     let config = Config::document(DEV, DEV_DEFINITION, ENDPOINT)?;
-    assert_eq!(config.bindings, dev.bindings);
     for name in ["work", "check"] {
         let (theirs, ours) = (dev.leaves.of(name), config.leaves.of(name));
         let (theirs, ours) = (theirs.ok_or("no leaf")?, ours.ok_or("no leaf")?);
@@ -101,7 +99,6 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
     let config = Config::document(EVERY_KEY, DEV_DEFINITION, ENDPOINT)?;
 
     assert!(native.loom.ends_with("dev.json"));
-    assert_eq!(config.bindings, native.bindings);
     assert_eq!(
         config.leaves.effects().collect::<Vec<_>>(),
         native.leaves.effects().collect::<Vec<_>>()
@@ -126,20 +123,24 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
         native.data.as_deref(),
         Some(std::path::Path::new("dev.journal"))
     );
-    assert_eq!(native.bindings, [Binding::posted("work-item", "queued")]);
     Ok(())
 }
 
 /// **`LOOM-host`.** What is wrong with a host document is wrong on both
-/// hosts: a key the document or a leaf does not know, a leaf's `done`,
-/// `failed` or `results`, which are gone, a length of time that is not
-/// one. A Worker's
+/// hosts: a key the document or a leaf does not know, `posted`, which
+/// bound a record type to a state and is gone (**`LOOM-entry`**), a leaf's
+/// `done`, `failed` or `results`, which are gone, a length of time that is
+/// not one. A Worker's
 /// error names its `HOST` variable. A Worker does not read the document's
 /// `loom`: a definition handed to it that is not one has nothing to serve.
 #[test]
 fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     for (wrong, says_this) in [
         (json!({ "loom": "dev", "image": "agent" }), "unknown field"),
+        (
+            json!({ "loom": "dev", "posted": { "work-item": "queued" } }),
+            "unknown field `posted`, expected one of `loom`, `port`, `listen`, `data`, `leaves`",
+        ),
         (
             json!({ "loom": "dev", "leaves": { "work": { "container": "C" } } }),
             "unknown field",
@@ -313,7 +314,6 @@ const CHECKS: &str = r#"{
         "checking": { "run": "./check", "move": [{ "passed": "landing" }, { "failed": "queued" }] },
         "landing": {}, "queued": {}
     },
-    "consumes": ["change"],
     "produces": []
 }"#;
 
@@ -323,8 +323,7 @@ const CHECKS: &str = r#"{
 /// that as how command N ended, and the record goes by `failed`.
 #[tokio::test]
 async fn looms_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> TestResult {
-    let document = json!({ "posted": { "change": "checking" } });
-    let config = Config::document(&document.to_string(), CHECKS, ENDPOINT)?;
+    let config = Config::document("{}", CHECKS, ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let change = carrying(envelope("c1", "change", 1_000, &[]), json!({ "id": "c1" }));
     let request = Request::post("/records", serde_json::to_vec(&change)?);

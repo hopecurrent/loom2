@@ -15,11 +15,10 @@
 //!   is a timer.
 //! - **A state's command ends.** [`Host::finished`]: see below.
 //!
-//! **`LOOM-entry`.** The definition names its start. What the host is told
-//! may bind each record type that is posted to any state the loom has
-//! ([`Config::bindings`]). **`LOOM-start`.** A record of a type bound to
-//! nothing is placed at the start, as on the native host (decision 0020,
-//! point 8). No upstream is polled (decision 0019).
+//! **`LOOM-entry`.** The definition names its start, and what the host is
+//! told says nothing of where a record is placed. **`LOOM-start`.** A
+//! record sent to no state is placed at the start, as on the native host
+//! (decision 0020, point 8). No upstream is polled (decision 0019).
 //!
 //! **The alarm.** A Durable Object has one alarm. After every request and
 //! every alarm the host says when it next needs one: the wake time the step
@@ -38,15 +37,12 @@
 //! Worker writes to its log, the end of a command's standard error and a
 //! line for each record that is gone, the host says ([`Host::log`]).
 
-use std::collections::BTreeMap;
-
 use loom_core::LoomManifest;
-use loom_engine::construct::{Binding, Loom};
+use loom_engine::construct::Loom;
 use loom_engine::define::Definition;
 use loom_engine::host::{HostDocument, RETRY_MS};
 use loom_engine::serve::{self, Reply};
 use loom_engine::{Ended, Engine, StepError, Stepped, Store};
-use serde::Deserialize;
 use serde_json::Value;
 
 use crate::http::{Request, Response, Route, route};
@@ -65,32 +61,9 @@ pub struct Config {
     pub name: String,
     /// The address the loom is reached at, with no trailing slash.
     pub endpoint: String,
-    /// **`LOOM-entry`.** The state each record type that may be posted is
-    /// placed in; one bound to none is placed at the start.
-    pub bindings: Vec<Binding>,
     /// The leaf for each name a state's command line may be: the command
     /// it names, and its limit.
     pub leaves: Leaves,
-}
-
-/// Where a loom's records come from, as a Worker's `SOURCES` variable
-/// writes it: the same key a native host document has.
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Sources {
-    /// The state each record type that may be posted is placed in.
-    #[serde(default)]
-    posted: BTreeMap<String, String>,
-}
-
-impl Sources {
-    /// The bindings these write: what is posted.
-    fn bindings(self) -> Vec<Binding> {
-        self.posted
-            .into_iter()
-            .map(|(record_type, state)| Binding::posted(record_type, state))
-            .collect()
-    }
 }
 
 impl Config {
@@ -99,33 +72,17 @@ impl Config {
     /// `definition` is the loom's definition, as its JSON document: the
     /// Worker knows no definition by name, and is handed the one it serves
     /// as data. It is read when the host starts ([`Host::start`]).
-    /// `endpoint` is the address the Worker is reached at. `sources` binds
-    /// each record type that is posted to a state, as JSON:
-    ///
-    /// ```json
-    /// { "posted": { "work-item": "queued" } }
-    /// ```
-    ///
-    /// Empty, it binds nothing: a posted record is placed at the start, or
-    /// in the state its sender names. The loom is named after `endpoint`
-    /// ([`name_of`]).
-    ///
-    /// # Errors
-    ///
-    /// Which variable is wrong, and how.
-    pub fn read(definition: &str, endpoint: &str, sources: &str) -> Result<Self, String> {
-        let sources = if sources.trim().is_empty() {
-            Sources::default()
-        } else {
-            serde_json::from_str(sources).map_err(|error| format!("SOURCES: {error}"))?
-        };
-        Ok(Self {
+    /// `endpoint` is the address the Worker is reached at. A posted record
+    /// is placed at the start, or in the state its sender names. The loom
+    /// is named after `endpoint` ([`name_of`]).
+    #[must_use]
+    pub fn read(definition: &str, endpoint: &str) -> Self {
+        Self {
             definition: definition.to_string(),
             name: name_of(endpoint),
             endpoint: endpoint.trim().trim_end_matches('/').to_string(),
-            bindings: sources.bindings(),
             leaves: Leaves::default(),
-        })
+        }
     }
 
     /// What a host document says, for a Worker reached at `endpoint` that
@@ -135,7 +92,6 @@ impl Config {
     ///
     /// ```json
     /// {
-    ///   "posted": { "work-item": "queued" },
     ///   "leaves": {
     ///     "work": { "command": "scripts/work", "limit": "10m" }
     ///   }
@@ -153,11 +109,7 @@ impl Config {
     /// What is wrong with the document.
     pub fn document(json: &str, definition: &str, endpoint: &str) -> Result<Self, String> {
         let document = HostDocument::from_json(json).map_err(|error| format!("HOST: {error}"))?;
-        let sources = Sources {
-            posted: document.posted.unwrap_or_default(),
-        };
-        let mut config = Self::read(definition, endpoint, "")?;
-        config.bindings = sources.bindings();
+        let mut config = Self::read(definition, endpoint);
         config.leaves = document
             .leaves
             .into_iter()
@@ -220,8 +172,7 @@ impl<Q: Sql> Host<Q> {
     /// # Errors
     ///
     /// Every reason the host cannot start: the definition is not one, it
-    /// does not make a loom, a source is bound to a state the loom does not
-    /// have, or the store's tables could not be made.
+    /// does not make a loom, or the store's tables could not be made.
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
         let definition = Definition::from_json(&config.definition)
             .map_err(|error| format!("definition: {error}"))?;
@@ -230,7 +181,6 @@ impl<Q: Sql> Host<Q> {
             .map_err(join_reasons)?;
         parts.manifest.id = format!("{}::{}", parts.manifest.name, config.endpoint);
         parts.manifest.endpoint.clone_from(&config.endpoint);
-        parts.bindings.clone_from(&config.bindings);
         let loom = Loom::new(parts).map_err(join_reasons)?;
         let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
         Ok(Self {
@@ -264,9 +214,9 @@ impl<Q: Sql> Host<Q> {
             Ok(Route::Poll { record_type, since }) => {
                 Reply::polled(serve::polled(&self.engine, &record_type, since)).into()
             }
-            Ok(Route::Held(record_type)) => {
+            Ok(Route::Held) => {
                 // In the store's own words, as a poll is.
-                let held = serve::held(&self.engine, &record_type).map_err(|error| match error {
+                let held = serve::held(&self.engine).map_err(|error| match error {
                     StepError::Store(error) => error.to_string(),
                     StepError::Unwritable(unwritable) => unwritable.to_string(),
                 });

@@ -33,12 +33,6 @@ pub struct LoomParts<R, P = ()> {
     /// Every state the loom has, each once: the start, each state the
     /// definition opens, and each state a way out goes to.
     pub states: Vec<String>,
-    /// **`LOOM-entry`.** Where the host places what arrives: one state for
-    /// each source and record type it binds. A definition gives none: where
-    /// a loom's records come from is not part of what it is, and the host
-    /// fills these in. A posted record bound to no state is placed at the
-    /// start.
-    pub bindings: Vec<Binding>,
     /// The record types the loom produces, each with the state a record
     /// enters to produce it.
     pub produces_on_entering: Vec<Produced>,
@@ -60,53 +54,10 @@ impl<R, P> LoomParts<R, P> {
         Defined::new(&self.table)
             .commanding(&self.commands)
             .starting(&self.start)
-            .bound(&self.bindings)
             .producing(&self.produces_on_entering)
             .timing(&self.timeouts)
             .carrying(&self.payloads)
             .produced_by(&self.manifest.id)
-    }
-}
-
-/// Where a record arrives from, as the host knows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Source {
-    /// It was posted to the loom: handed in by whoever sent it.
-    Posted,
-}
-
-impl fmt::Display for Source {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Posted => write!(f, "posted"),
-        }
-    }
-}
-
-/// **`LOOM-entry`.** One thing a host says about where records are placed:
-/// a record of `record_type` arriving from `source` is placed in `state`.
-///
-/// A posted record of a type no binding names is placed at the start
-/// (decision 0020, point 8).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Binding {
-    /// Where the record arrives from.
-    pub source: Source,
-    /// The record type the binding is for.
-    pub record_type: String,
-    /// The state the record is placed in: any state the loom has.
-    pub state: String,
-}
-
-impl Binding {
-    /// A posted record of `record_type` is placed in `state`.
-    #[must_use]
-    pub fn posted(record_type: impl Into<String>, state: impl Into<String>) -> Self {
-        Self {
-            source: Source::Posted,
-            record_type: record_type.into(),
-            state: state.into(),
-        }
     }
 }
 
@@ -239,7 +190,6 @@ pub struct Loom<R, P = ()> {
     table: Vec<Transition<R, P>>,
     start: String,
     states: Vec<String>,
-    bindings: Vec<Binding>,
     produces_on_entering: Vec<Produced>,
     timeouts: Vec<Timeout>,
     payloads: Payloads<R>,
@@ -255,15 +205,10 @@ impl<R, P> Loom<R, P> {
     /// (`LOOM-verb`), then each way out after a command that can never be
     /// taken (`LOOM-exit`), in row order, then each way out of a state with
     /// a command that is neither after it nor its timeout, in row order,
-    /// then the manifest's name and endpoint, then the bindings in the
-    /// order given. Construction does no IO: no clock, no socket, no fetch.
+    /// then the manifest's name and endpoint. Construction does no IO: no
+    /// clock, no socket, no fetch.
     ///
-    /// **`LOOM-entry`.** A binding places what arrives in a state, and that
-    /// state must be one the loom has, the start or one of its states: a
-    /// binding to any other is a fault, which names the binding and the
-    /// state. A bound state need not be one a row leaves or leads to: a
-    /// record that arrives may be parked where it is placed. A definition
-    /// says which states it has and which is the start; see
+    /// A definition says which states it has and which is the start; see
     /// [`Definition::parts`](crate::define::Definition::parts). What is
     /// produced on entering a state is kept as given.
     ///
@@ -276,7 +221,6 @@ impl<R, P> Loom<R, P> {
             table,
             start,
             states,
-            bindings,
             produces_on_entering,
             timeouts,
             payloads,
@@ -287,7 +231,6 @@ impl<R, P> Loom<R, P> {
         check_commands(&commands, &table, &mut errors);
         check_beside_commands(&commands, &table, &timeouts, &mut errors);
         check_manifest(&manifest, &mut errors);
-        check_bindings(&bindings, &start, &states, &mut errors);
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -297,7 +240,6 @@ impl<R, P> Loom<R, P> {
             table,
             start,
             states,
-            bindings,
             produces_on_entering,
             timeouts,
             payloads,
@@ -328,21 +270,6 @@ impl<R, P> Loom<R, P> {
     #[must_use]
     pub fn states(&self) -> &[String] {
         &self.states
-    }
-
-    /// Where the host places what arrives: a state for each source and
-    /// record type it binds.
-    #[must_use]
-    pub fn bindings(&self) -> &[Binding] {
-        &self.bindings
-    }
-
-    /// The record types bound for `source`, in the order bound.
-    pub fn bound_types<'a>(&'a self, source: &'a Source) -> impl Iterator<Item = &'a str> {
-        self.bindings
-            .iter()
-            .filter(move |binding| binding.source == *source)
-            .map(|binding| binding.record_type.as_str())
     }
 
     /// The record types the loom produces, each with the state a record
@@ -377,7 +304,6 @@ impl<R, P> Loom<R, P> {
         Defined::new(&self.table)
             .commanding(&self.commands)
             .starting(&self.start)
-            .bound(&self.bindings)
             .producing(&self.produces_on_entering)
             .timing(&self.timeouts)
             .carrying(&self.payloads)
@@ -551,25 +477,6 @@ fn check_manifest(manifest: &LoomManifest, errors: &mut Vec<ConstructionError>) 
     }
 }
 
-/// Add to `errors` each binding to a state that is neither `start` nor one
-/// of `states`, in the order the bindings are given.
-fn check_bindings(
-    bindings: &[Binding],
-    start: &str,
-    states: &[String],
-    errors: &mut Vec<ConstructionError>,
-) {
-    for binding in bindings {
-        if binding.state != start && !states.contains(&binding.state) {
-            errors.push(ConstructionError::NotAnEntryState {
-                source: binding.source.clone(),
-                record_type: binding.record_type.clone(),
-                state: binding.state.clone(),
-            });
-        }
-    }
-}
-
 /// Whether `url` names an http or https address.
 fn is_http(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
@@ -664,16 +571,6 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
-    /// The host binds a source and record type to a state the loom does not
-    /// have.
-    NotAnEntryState {
-        /// Where the bound records arrive from.
-        source: Source,
-        /// The record type bound.
-        record_type: String,
-        /// The state it is bound to.
-        state: String,
-    },
 }
 
 impl ConstructionError {
@@ -729,14 +626,6 @@ impl fmt::Display for ConstructionError {
             Self::BesideCommand { state, to } => write!(
                 f,
                 "state {state:?} has a command, and its way out to {to:?} is not after it: only passed, failed and after may leave a state with a command"
-            ),
-            Self::NotAnEntryState {
-                source,
-                record_type,
-                state,
-            } => write!(
-                f,
-                "{source}: {record_type:?} records are bound to {state:?}, which is not a state the loom has"
             ),
         }
     }

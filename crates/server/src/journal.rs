@@ -243,8 +243,8 @@ impl<R> Served<R> for Journal<R>
 where
     R: Clone + Serialize + DeserializeOwned,
 {
-    fn held_of(&self, record_type: &str, since: u64) -> io::Result<Vec<Held<R>>> {
-        let Ok(held) = self.kept.held_of(record_type, since);
+    fn held_of(&self, since: u64) -> io::Result<Vec<Held<R>>> {
+        let Ok(held) = self.kept.held_of(since);
         Ok(held)
     }
 

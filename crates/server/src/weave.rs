@@ -41,18 +41,17 @@
 //! not run again when the host starts: the state's `after` is the record's
 //! way out.
 //!
-//! **`LOOM-entry`.** Every record the host is handed was posted. It may
-//! be told a state for each record type ([`Binding`]), and tells the engine
-//! the source of every arrival. **`LOOM-start`.** A posted record of a type
-//! it was told nothing for is placed at the start, host document or none
-//! (decision 0020, point 8). No upstream is polled (decision 0019). Nothing
+//! **`LOOM-entry`.** Every record the host is handed was posted, and it
+//! tells the engine only the state its sender named. **`LOOM-start`.** A
+//! posted record sent to no state is placed at the start (decision 0020,
+//! point 8). No upstream is polled (decision 0019). Nothing
 //! checks that a sender is who it says it is: authenticating senders is
 //! not done here.
 //!
 //! What the loom produced is served at `GET /records/{type}?since=` under
-//! the type produced. A record a loom
-//! holds is served at `GET /held/{type}` under the type it arrived as, as
-//! it stands now, with the state the last step left it in and, as
+//! the type produced. Every record a loom
+//! holds is served at `GET /held`, whatever type it arrived as, as it
+//! stands now, with its ID, the state the last step left it in and, as
 //! `entered_at`, when it entered that state.
 
 use std::collections::HashSet;
@@ -78,7 +77,7 @@ use crate::{
     http::{self, Records, SubmitError, unix_ms},
 };
 use loom_engine::{
-    construct::{Binding, ConstructionError, Loom, LoomParts},
+    construct::{ConstructionError, Loom, LoomParts},
     failure::StoreError,
 };
 
@@ -328,11 +327,11 @@ where
         })
     }
 
-    fn held(&self, record_type: &str) -> Result<Vec<Envelope>, StoreError> {
+    fn held(&self) -> Result<Vec<Envelope>, StoreError> {
         let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
         // The step's error says `record store:` itself, so the store's own
         // words are what `StoreError` is given.
-        serve::held(&engine, record_type).map_err(|error| match error {
+        serve::held(&engine).map_err(|error| match error {
             StepError::Store(error) => StoreError::Unreadable {
                 cause: error.to_string(),
             },
@@ -417,14 +416,13 @@ where
 }
 
 /// Start the loom `parts` make on `listener`, which is already bound: keep
-/// its records in `store`, serve its routes over them, place what arrives as
-/// `bindings` say, and call `step` as the module says.
+/// its records in `store`, serve its routes over them, and call `step` as the
+/// module says.
 ///
 /// This is the one way a loom is started, whatever its definition. The
 /// parts are a definition's, with whatever payloads and gate words its
 /// author gave them. Where the loom runs is filled in here: the manifest's
-/// `id` is the loom's name and the address, its `endpoint` the address,
-/// and its bindings are `bindings`.
+/// `id` is the loom's name and the address, and its `endpoint` the address.
 ///
 /// A store that already holds records is carried on with: what is due is
 /// stepped at once.
@@ -432,13 +430,11 @@ where
 /// # Errors
 ///
 /// An [`std::io::Error`] when the listener has no address, when the parts do
-/// not make a loom, each reason given: a binding to a state the loom does
-/// not have is one. Or when the store cannot be read.
+/// not make a loom, each reason given, or when the store cannot be read.
 pub fn start<R, S>(
     listener: TcpListener,
     mut parts: LoomParts<R>,
     store: S,
-    bindings: &[Binding],
     config: HostConfig,
 ) -> Result<RunningLoom, std::io::Error>
 where
@@ -449,7 +445,6 @@ where
     let base_url = base_url(&listener)?;
     parts.manifest.id = format!("{}::{base_url}", parts.manifest.name);
     parts.manifest.endpoint = base_url;
-    parts.bindings = bindings.to_vec();
     let folder = config.folder.clone().unwrap_or_default();
     let leaves = config.leaves;
     let loom = Loom::new(parts).map_err(|errors| refused(&errors))?;
@@ -496,18 +491,11 @@ pub async fn start_at<R, S>(
     address: impl ToSocketAddrs,
     parts: LoomParts<R>,
     store: S,
-    bindings: &[Binding],
     config: HostConfig,
 ) -> Result<RunningLoom, std::io::Error>
 where
     R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Served<R> + Send + 'static,
 {
-    start(
-        TcpListener::bind(address).await?,
-        parts,
-        store,
-        bindings,
-        config,
-    )
+    start(TcpListener::bind(address).await?, parts, store, config)
 }

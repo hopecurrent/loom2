@@ -1,7 +1,6 @@
 {
   "loom": "examples/definitions/dev.json",
   "port": 3000,
-  "posted": { "work-item": "queued" },
   "data": "dev.journal",
   "leaves": {
     "work": { "command": "scripts/work", "limit": "10m" },

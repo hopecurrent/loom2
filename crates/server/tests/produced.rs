@@ -3,8 +3,8 @@
 //!
 //! **`LOOM-http-poll`.** `GET /records/{type}?since=` replies with what the
 //! loom produced of the type.
-//! `GET /held/{type}` replies with what the loom holds of the type, each
-//! record as it stands. The loom here consumes and produces the same type,
+//! `GET /held` replies with every record the loom holds, each
+//! record as it stands. The loom here takes and produces the same type,
 //! so a downstream that took the held records too would take records the
 //! loom decided against.
 
@@ -12,7 +12,7 @@ use std::error::Error;
 
 use loom_core::{Envelope, Expr};
 use loom_engine::MemoryStore;
-use loom_engine::construct::{Binding, LoomParts};
+use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::{self, ENTERED_AT, HostConfig, RunningLoom};
@@ -22,7 +22,7 @@ type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
 
 /// An item is passed on when it is `good`, and refused when it is not. A
-/// passed item is produced as an item again: the loom consumes and produces
+/// passed item is produced as an item again: the loom takes and produces
 /// the same type.
 #[rustfmt::skip]
 fn relay() -> Definition {
@@ -33,25 +33,17 @@ fn relay() -> Definition {
             .otherwise("refused")
         .state("passed")
         .state("refused")
-        .consumes("item")
         .produces("item").on_entering("passed")
 }
 
-/// A relay loom on a random localhost port. Its items are posted.
+/// A relay loom on a random localhost port. Its items are posted, and
+/// placed at the start, `new`.
 async fn serve() -> Result<RunningLoom, Failure> {
     let parts: LoomParts<Value> = relay()
         .parts("relay")
         .map_err(|errors| format!("{errors:?}"))?;
     let config = HostConfig::default();
-    let bound = Binding::posted("item", "new");
-    Ok(weave::start_at(
-        ("127.0.0.1", 0),
-        parts,
-        MemoryStore::new(),
-        &[bound],
-        config,
-    )
-    .await?)
+    Ok(weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), config).await?)
 }
 
 fn item(id: &str, good: bool) -> Envelope {
@@ -81,17 +73,17 @@ async fn produced(
     read(client, format!("{base}{RECORDS_PATH}/item?since={since}")).await
 }
 
-/// What the loom at `base` holds of `item`.
+/// What the loom at `base` holds: every record, at `GET /held`.
 async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<Envelope>, Failure> {
-    read(client, format!("{base}{HELD_PATH}/item")).await
+    read(client, format!("{base}{HELD_PATH}")).await
 }
 
 fn state(envelope: &Envelope) -> &str {
     envelope.record["state"].as_str().unwrap_or_default()
 }
 
-/// **`LOOM-http-poll`.** A loom that consumes and produces the same type
-/// serves at `/records/{type}` only what it produced, and at `/held/{type}`
+/// **`LOOM-http-poll`.** A loom that takes and produces the same type
+/// serves at `/records/{type}` only what it produced, and at `/held`
 /// what it holds, each record with its state and the time it entered it. A
 /// poll after the time of what was produced finds nothing.
 #[tokio::test]

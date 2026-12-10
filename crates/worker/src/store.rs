@@ -7,14 +7,14 @@
 //!
 //! | table | a row is | read by |
 //! |---|---|---|
-//! | `records` | a record held: its ID, the type and `producedAt` it arrived with, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON | `holds`, `commanded`, `due`, `next_wake`, a poll; `forget` deletes it |
+//! | `records` | a record held: its ID, the `producedAt` it arrived with, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON | `holds`, `commanded`, `due`, `next_wake`, `GET /held`; `forget` deletes it |
 //! | `produced` | an envelope produced, the latest of its ID, as JSON, with its type and `producedAt` | a poll, and `append` for the last `producedAt` |
 //! | `numbers` | one row: the last number handed out for a command | `number` |
 //!
 //! `records` has an index on the wake time, so a step reads the records
 //! that are due and no others (decision 0013), one on the command's
-//! number, so an ending finds its record by one read, and both it and `produced`
-//! have one on type and `producedAt`, which is what a poll asks by.
+//! number, so an ending finds its record by one read. `produced` has one
+//! on type and `producedAt`, which is what a poll asks by.
 //!
 //! A Durable Object applies what one event writes together when nothing is
 //! awaited between the writes, and a step awaits nothing. So a step's
@@ -37,11 +37,10 @@ use crate::sql::{Sql, SqlValue};
 
 /// The tables and their indexes, one statement each. Each is made only when
 /// it is not there, so opening a store that exists changes nothing.
-pub const SCHEMA: [&str; 8] = [
+pub const SCHEMA: [&str; 7] = [
     "CREATE TABLE IF NOT EXISTS records (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE,
-        type TEXT NOT NULL,
         produced_at INTEGER NOT NULL,
         wake INTEGER,
         command INTEGER,
@@ -49,7 +48,6 @@ pub const SCHEMA: [&str; 8] = [
     )",
     "CREATE INDEX IF NOT EXISTS records_wake ON records (wake, id)",
     "CREATE UNIQUE INDEX IF NOT EXISTS records_command ON records (command)",
-    "CREATE INDEX IF NOT EXISTS records_type ON records (type, produced_at)",
     "CREATE TABLE IF NOT EXISTS produced (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE,
@@ -203,17 +201,15 @@ where
         let json = serde_json::to_string(&held)?;
         let id = held.id();
         self.run(
-            "INSERT INTO records (id, type, produced_at, wake, command, held)
-             VALUES (?, ?, ?, ?, ?, ?)
+            "INSERT INTO records (id, produced_at, wake, command, held)
+             VALUES (?, ?, ?, ?, ?)
              ON CONFLICT (id) DO UPDATE SET
-                type = excluded.type,
                 produced_at = excluded.produced_at,
                 wake = excluded.wake,
                 command = excluded.command,
                 held = excluded.held",
             vec![
                 id.into(),
-                held.envelope.envelope_type.as_str().into(),
                 held.envelope.produced_at.into(),
                 wake.into(),
                 held.command.into(),
@@ -266,10 +262,10 @@ where
     Q: Sql,
     R: Serialize + DeserializeOwned,
 {
-    fn held_of(&self, record_type: &str, since: u64) -> Stored<Vec<Held<R>>, Q> {
+    fn held_of(&self, since: u64) -> Stored<Vec<Held<R>>, Q> {
         self.read_json_column(
-            "SELECT held FROM records WHERE type = ? AND produced_at > ? ORDER BY seq",
-            vec![record_type.into(), since.into()],
+            "SELECT held FROM records WHERE produced_at > ? ORDER BY seq",
+            vec![since.into()],
         )
     }
 

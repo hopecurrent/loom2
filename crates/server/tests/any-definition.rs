@@ -12,7 +12,7 @@ use std::fmt;
 use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest, Stateful};
-use loom_engine::construct::{Binding, LoomParts};
+use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
 use loom_engine::{Held, MemoryStore, Store};
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
@@ -58,7 +58,6 @@ fn post() -> Definition {
             .go("shelved")
         .state("shelved")
             .after(SHELVED_FOR).go("held")
-        .consumes("parcel")
         .produces("receipt").on_entering("shelved")
         .produces("notice").on_entering("held")
 }
@@ -78,8 +77,7 @@ where
     S: Served<Parcel> + Send + 'static,
 {
     let config = HostConfig::default();
-    let posted = [Binding::posted("parcel", "sorting")];
-    Ok(weave::start_at(("127.0.0.1", 0), post_parts()?, store, &posted, config).await?)
+    Ok(weave::start_at(("127.0.0.1", 0), post_parts()?, store, config).await?)
 }
 
 fn parcel(id: &str, grams: u64) -> Envelope {
@@ -120,18 +118,23 @@ async fn poll(
         .await
 }
 
-/// The records of `record_type` the loom at the address holds, as they stand.
+/// The records of `record_type` the loom at the address holds, as they stand:
+/// of what `GET /held` serves, those that arrived as that type.
 async fn holds(
     client: &reqwest::Client,
     base: &str,
     record_type: &str,
 ) -> Result<Vec<Envelope>, reqwest::Error> {
-    client
-        .get(format!("{base}{HELD_PATH}/{record_type}"))
+    let held: Vec<Envelope> = client
+        .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
-        .await
+        .await?;
+    Ok(held
+        .into_iter()
+        .filter(|envelope| envelope.envelope_type == record_type)
+        .collect())
 }
 
 fn state_of(envelope: &Envelope) -> Option<&str> {
@@ -157,7 +160,6 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
         .await?;
     assert_eq!(manifest.name, "post");
     assert_eq!(manifest.id, format!("post::{}", loom.base_url()));
-    assert_eq!(manifest.consumes, ["parcel"]);
     assert_eq!(manifest.produces, ["receipt", "notice"]);
     assert_eq!(manifest.endpoint, loom.base_url());
 
@@ -216,16 +218,11 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(loom.steps(), steps);
 
-    // What the loom does not consume is refused, and the refusal says so.
+    // An envelope's type is not read: a letter is taken as a parcel is.
     let mut letter = parcel("l-1", 20);
     letter.envelope_type = "letter".to_string();
     let result = post_to(&client, loom.base_url(), &letter).await?;
-    assert_eq!(result.status().as_u16(), 422);
-    let body: Value = result.json().await?;
-    assert_eq!(
-        body.get("error").and_then(Value::as_str),
-        Some("this loom does not consume \"letter\" records: it consumes [\"parcel\"]")
-    );
+    assert_eq!(result.status().as_u16(), 201);
     Ok(())
 }
 
@@ -288,8 +285,8 @@ impl Store<Parcel> for NoRoom {
 }
 
 impl Served<Parcel> for NoRoom {
-    fn held_of(&self, record_type: &str, since: u64) -> Result<Vec<Held<Parcel>>, Full> {
-        let Ok(held) = self.0.held_of(record_type, since);
+    fn held_of(&self, since: u64) -> Result<Vec<Held<Parcel>>, Full> {
+        let Ok(held) = self.0.held_of(since);
         Ok(held)
     }
 
@@ -322,22 +319,23 @@ async fn looms_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResul
 }
 
 /// **`LOOM-construct`.** Parts that do not make a loom do not start one: the
-/// start replies with each reason, and nothing is served. A binding to a
-/// state the loom does not have is one.
+/// start replies with each reason, and nothing is served. A name that is
+/// not one is a reason.
 #[tokio::test]
 async fn looms_host_does_not_start_what_is_not_a_loom() -> TestResult {
+    let mut parts = post_parts()?;
+    parts.manifest.name = "Not A Name".to_string();
     let started = weave::start_at(
         ("127.0.0.1", 0),
-        post_parts()?,
+        parts,
         MemoryStore::new(),
-        &[Binding::posted("parcel", "nowhere")],
         HostConfig::default(),
     )
     .await;
 
     let Err(error) = started else {
-        return Err("a loom binding a record to a state it does not have was started".into());
+        return Err("a loom with a name that is not one was started".into());
     };
-    assert!(error.to_string().contains("nowhere"), "{error}");
+    assert!(error.to_string().contains("Not A Name"), "{error}");
     Ok(())
 }

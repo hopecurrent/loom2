@@ -17,7 +17,7 @@ use std::{
 };
 
 use loom_core::Envelope;
-use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::{Arrival, Engine, Outcome, Store};
 use loom_server::{
     host,
@@ -70,7 +70,6 @@ fn dev(path: &Path) -> Result<Dev, Failure> {
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::journal-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
-    parts.bindings = vec![Binding::posted("work-item", "queued")];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     Ok(Engine::new(loom, Journal::open(path)?))
 }
@@ -246,18 +245,23 @@ async fn poll(
         .await
 }
 
-/// The records of `record_type` the loom at the address holds, as they stand.
+/// The records of `record_type` the loom at the address holds, as they stand:
+/// of what `GET /held` serves, those that arrived as that type.
 async fn holds(
     client: &reqwest::Client,
     base: &str,
     record_type: &str,
 ) -> Result<Vec<Envelope>, reqwest::Error> {
-    client
-        .get(format!("{base}{HELD_PATH}/{record_type}"))
+    let held: Vec<Envelope> = client
+        .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
-        .await
+        .await?;
+    Ok(held
+        .into_iter()
+        .filter(|envelope| envelope.envelope_type == record_type)
+        .collect())
 }
 
 /// Poll until the one work item the loom at `base` holds is `leased`.
@@ -283,14 +287,12 @@ async fn leased(client: &reqwest::Client, base: &str) -> Result<Envelope, Failur
 async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestResult {
     let file = JournalFile::new("restart");
     let client = reqwest::Client::new();
-    let posted = [Binding::posted("work-item", "queued")];
     let dev = woven::path("dev");
     let start = || {
         host::start_at(
             &dev,
             ("127.0.0.1", 0),
             Some(file.path()),
-            &posted,
             HostConfig::default(),
         )
     };

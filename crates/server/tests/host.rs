@@ -16,7 +16,6 @@ use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use loom_core::Envelope;
-use loom_engine::construct::Binding;
 use loom_server::command::Leaves;
 use loom_server::host::start_at;
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
@@ -50,16 +49,9 @@ struct WorkItem {
 const TRIES: usize = 1_000;
 const PAUSE: Duration = Duration::from_millis(5);
 
-/// A dev loom: each record type it consumes is posted, and
-/// placed in the entry state that is for it.
+/// A dev loom: a work item posted to it is placed at the start, `queued`.
 async fn dev(config: HostConfig) -> Result<RunningLoom, std::io::Error> {
-    let posted = [
-        Binding::posted("work-item", "queued"),
-        Binding::posted("work-result", "returned"),
-        Binding::posted("admission", "admitted"),
-        Binding::posted("rejection", "rejected"),
-    ];
-    start_at(&woven::path("dev"), ("127.0.0.1", 0), None, &posted, config).await
+    start_at(&woven::path("dev"), ("127.0.0.1", 0), None, config).await
 }
 
 fn envelope(id: &str, record_type: &str, record: Value) -> Envelope {
@@ -106,18 +98,23 @@ async fn poll(
         .await
 }
 
-/// The records of `record_type` the loom at the address holds, as they stand.
+/// The records of `record_type` the loom at the address holds, as they stand:
+/// of what `GET /held` serves, those that arrived as that type.
 async fn holds(
     client: &reqwest::Client,
     base: &str,
     record_type: &str,
 ) -> Result<Vec<Envelope>, reqwest::Error> {
-    client
-        .get(format!("{base}{HELD_PATH}/{record_type}"))
+    let held: Vec<Envelope> = client
+        .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
-        .await
+        .await?;
+    Ok(held
+        .into_iter()
+        .filter(|envelope| envelope.envelope_type == record_type)
+        .collect())
 }
 
 /// The one work item the loom at `base` holds, as it stands now.

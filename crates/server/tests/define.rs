@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use loom_core::{Expr, Op, Stateful, Times, Transition, WayOut, way_out};
 use loom_engine::{
-    construct::{ConstructionError, Loom, LoomParts, Produced, Source, Timeout},
+    construct::{ConstructionError, Loom, LoomParts, Produced, Timeout},
     define::{Definition, days, minutes},
     failure::FailureKind,
 };
@@ -276,13 +276,8 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
             orders.push(order);
         }
 
-        // What the dev loom consumes.
-        let consuming = Definition::new()
-            .start("queued")
-            .consumes("work-result")
-            .consumes("admission")
-            .consumes("rejection");
-        let definition = states.into_iter().fold(consuming, |d, state| state(d));
+        let started = Definition::new().start("queued");
+        let definition = states.into_iter().fold(started, |d, state| state(d));
         let table = parts::<Value>(definition)?.table;
 
         for item in &items {
@@ -617,14 +612,6 @@ fn looms_construct_definition_faults_are_construction_failures() {
             ConstructionError::UnknownStart { state: state() },
             "the start \"leased\" is not a state the loom has",
         ),
-        (
-            ConstructionError::NotAnEntryState {
-                source: Source::Posted,
-                record_type: "work-item".to_string(),
-                state: state(),
-            },
-            "posted: \"work-item\" records are bound to \"leased\", which is not a state the loom has",
-        ),
     ];
 
     for (error, message) in cases {
@@ -634,8 +621,7 @@ fn looms_construct_definition_faults_are_construction_failures() {
 }
 
 /// **`LOOM-construct`.** The manifest is derived from the definition: the
-/// dev loom consumes work items and the replies that name them, and produces
-/// `lease` and `candidate`, under the name the parts are handed: a
+/// dev loom produces `lease` and `candidate`, under the name the parts are handed: a
 /// definition has no name of its own. A type produced on entering two
 /// states is named once.
 #[test]
@@ -647,32 +633,24 @@ fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
 
     assert_eq!(manifest.name, "dev");
     assert_eq!(manifest.id, "dev");
-    assert_eq!(
-        manifest.consumes,
-        ["work-item", "work-result", "admission", "rejection"]
-    );
     assert_eq!(manifest.produces, ["lease", "candidate"]);
 
     let twice = Definition::new()
         .start("queued")
         .state("queued")
         .go("done")
-        .consumes("work-item")
-        .consumes("hint")
         .produces("notice")
         .on_entering("queued")
         .produces("notice")
         .on_entering("done");
     let manifest = parts::<Ticket>(twice)?.manifest;
-    assert_eq!(manifest.consumes, ["work-item", "hint"]);
     assert_eq!(manifest.produces, ["notice"]);
     Ok(())
 }
 
 /// **`LOOM-construct`** / **`LOOM-start`.** The parts carry the start the
 /// definition names, every state it has, and what is produced on entering
-/// a state, as plain data. They carry no binding: a definition names no
-/// source.
+/// a state, as plain data.
 #[test]
 fn looms_construct_parts_carry_the_start_and_what_is_produced() -> TestResult {
     let parts = parts::<Value>(dev()?)?;
@@ -681,7 +659,6 @@ fn looms_construct_parts_carry_the_start_and_what_is_produced() -> TestResult {
     for state in ["queued", "checking", "returned", "admitted", "rejected"] {
         assert!(parts.states.iter().any(|named| named == state), "{state}");
     }
-    assert!(parts.bindings.is_empty());
     assert_eq!(
         parts.produces_on_entering,
         vec![
@@ -703,7 +680,6 @@ fn looms_construct_parts_carry_the_start_and_what_is_produced() -> TestResult {
         after: lease,
     };
     assert_eq!(parts.timeouts, [timeout("leased")]);
-    assert!(parts.bindings.is_empty());
     Ok(())
 }
 
@@ -720,11 +696,9 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
         return Err("the dev definition did not construct".into());
     };
     assert_eq!(dev_loom.start(), "queued");
-    assert!(dev_loom.bindings().is_empty());
     assert_eq!(dev_loom.produces_on_entering().len(), 2);
 
     let mut ci_parts = parts::<Value>(woven::definition("ci")?)?;
-    assert_eq!(ci_parts.manifest.consumes, ["candidate"]);
     assert_eq!(ci_parts.manifest.produces, ["admission", "rejection"]);
     ci_parts.manifest.endpoint = "http://127.0.0.1:3001".to_string();
     assert!(Loom::new(ci_parts).is_ok());
@@ -749,7 +723,6 @@ fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
         .state("queued")
         .start("queued")
         .state("queued")
-        .consumes("work-item")
         .state("queued")
         .go("leased")
         .state("returned")
@@ -768,7 +741,6 @@ fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
         parts.states,
         ["queued", "returned", "leased", "done", "lost"]
     );
-    assert_eq!(parts.manifest.consumes, ["work-item"]);
     assert_eq!(parts.manifest.produces, ["candidate"]);
     assert_eq!(parts.table.len(), 3);
     Ok(())

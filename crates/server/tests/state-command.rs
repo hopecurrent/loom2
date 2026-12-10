@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use loom_core::{Envelope, Exited, Transition};
-use loom_engine::construct::{Binding, LoomParts};
+use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
 use loom_engine::{Command, Held, Line, MemoryStore, Served, Store, Verb};
 use loom_server::command::{Leaf, Leaves, run_line, run_list};
@@ -43,7 +43,6 @@ fn parts(line: Line) -> Result<LoomParts<Value>, Failure> {
         .state("checking")
         .state("landing")
         .state("queued")
-        .consumes("change")
         .parts("checks")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.commands.push(Command {
@@ -83,15 +82,7 @@ where
         leaves,
         folder: Some(folder.to_path_buf()),
     };
-    let posted = [Binding::posted("change", "checking")];
-    Ok(weave::start_at(
-        ("127.0.0.1", 0),
-        parts(line.into())?,
-        store,
-        &posted,
-        config,
-    )
-    .await?)
+    Ok(weave::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
 }
 
 /// A folder in the temporary directory, of its own in this process,
@@ -158,7 +149,7 @@ async fn post(client: &reqwest::Client, base: &str, envelope: &Envelope) -> Test
 /// The state of each change the loom at `base` holds, by its ID.
 async fn states(client: &reqwest::Client, base: &str) -> Result<Vec<(String, String)>, Failure> {
     let held: Vec<Envelope> = client
-        .get(format!("{base}{HELD_PATH}/change"))
+        .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
@@ -236,9 +227,7 @@ async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> Tes
         folder: Some(scratch.0.clone()),
         ..HostConfig::default()
     };
-    let posted = [Binding::posted("change", "checking")];
-    let loom =
-        weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), &posted, config).await?;
+    let loom = weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), config).await?;
     let client = reqwest::Client::new();
     let base = loom.base_url().to_string();
 
@@ -389,8 +378,8 @@ impl Store<Value> for OneNumber {
 }
 
 impl Served<Value> for OneNumber {
-    fn held_of(&self, record_type: &str, since: u64) -> Result<Vec<Held<Value>>, Infallible> {
-        self.0.held_of(record_type, since)
+    fn held_of(&self, since: u64) -> Result<Vec<Held<Value>>, Infallible> {
+        self.0.held_of(since)
     }
 
     fn produced_of(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, Infallible> {

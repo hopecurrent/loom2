@@ -230,17 +230,19 @@ impl Asking {
         Ok(())
     }
 
-    /// Each record of type `kind` the loom holds, by its ID.
+    /// Each record of type `kind` the loom holds, by its ID: of what
+    /// `GET /held` serves, those that arrived as that type.
     async fn held(&self, kind: &str) -> Result<Vec<(String, Value)>, Failure> {
         let held: Vec<Envelope> = self
             .client
-            .get(format!("{}{HELD_PATH}/{kind}", self.base))
+            .get(format!("{}{HELD_PATH}", self.base))
             .send()
             .await?
             .json()
             .await?;
         let mut held: Vec<(String, Value)> = held
             .into_iter()
+            .filter(|envelope| envelope.envelope_type == kind)
             .map(|envelope| (envelope.id, envelope.record))
             .collect();
         held.sort_by(|a, b| a.0.cmp(&b.0));
@@ -404,14 +406,13 @@ async fn looms_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestRes
     Ok(())
 }
 
-/// **`LOOM-side-channel`.** The example's own host document binds nothing
-/// and lists nothing for `ruling`: it names the definition, and each
+/// **`LOOM-side-channel`.** The example's own host document lists nothing
+/// for `ruling`: it names the definition, and each
 /// command is the file of its name in `leaves/` beside it.
 #[test]
 fn looms_side_channel_intake_host_document_declares_nothing() -> TestResult {
     let settled = host::settle(host::read(&example().join("host.json"))?)?;
     assert_eq!(settled.loom, "intake.json");
-    assert!(settled.bindings.is_empty());
     assert_eq!(settled.leaves, Leaves::none());
     for name in ["check", "review", "revise", "ruled", "remember"] {
         assert!(example().join("leaves").join(name).is_file(), "{name}");

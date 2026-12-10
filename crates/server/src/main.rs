@@ -4,10 +4,8 @@
 //! The binary holds no domain knowledge. What it is told is a host document
 //! ([`loom_server::host`]): `--host <file>` reads one, and every other flag
 //! says one thing a document says, so the flags build a document too, and a
-//! flag given beside a file stands over the file. No flag binds a source to
-//! a state (`LOOM-entry`): what is posted is bound in a host document
-//! only, so `--upstream` is gone, and nothing is polled, so `--poll-ms` is
-//! gone too.
+//! flag given beside a file stands over the file. Nothing is polled, so
+//! `--upstream` and `--poll-ms` are gone.
 //!
 //! A definition alone is enough to start a loom: `loom <definition.json>`.
 //! Each effect's command is then the `sh` its run carries or the file
@@ -35,8 +33,8 @@ use tokio::signal::unix::{SignalKind, signal};
 #[command(name = "loom", about = "Serve one loom's HTTP surface")]
 struct Cli {
     /// A host document: one JSON file that says everything the flags below
-    /// say, and what no flag says: the entry state of each record type that
-    /// is posted, and each leaf's time limit. A flag given too stands over it.
+    /// say, and what no flag says: each leaf's time limit. A flag given too
+    /// stands over it.
     #[arg(long = "host", value_name = "FILE")]
     host: Option<PathBuf>,
 
@@ -85,7 +83,6 @@ impl Cli {
             loom: self.loom.clone().or_else(|| self.definition.clone()),
             port: self.port,
             listen: self.listen.clone(),
-            posted: None,
             data: self.data.clone(),
             leaves: self
                 .run
@@ -162,13 +159,6 @@ async fn run<F: Future>(
     host.name.clone_from(&cli.name);
     println!("loom: {}", host.loom);
 
-    for binding in &host.bindings {
-        println!(
-            "{}: {:?} records enter at {:?}",
-            binding.source, binding.record_type, binding.state
-        );
-    }
-
     // Port 0 lets the OS pick one; the manifest then carries the port actually
     // bound, so the endpoint it advertises is true (`LOOM-http-manifest`).
     let loom = host.start().await?;
@@ -186,9 +176,8 @@ async fn run<F: Future>(
     println!("bound to {}", loom.bound());
     println!("{} listening on {}", manifest.name, loom.base_url());
     println!(
-        "manifest: {name} consumes {consumes:?}, produces {produces:?}, gate {gate:?}",
+        "manifest: {name} produces {produces:?}, gate {gate:?}",
         name = manifest.name,
-        consumes = manifest.consumes,
         produces = manifest.produces,
         gate = manifest.gate,
     );

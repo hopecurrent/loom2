@@ -1,7 +1,7 @@
 //! **`LOOM-entry`.** An arriving record is held as a record of its own and
-//! placed in the state the host binds its source and its type to. The
-//! definition names its start, and a record of a type bound to nothing is
-//! placed at the start (`LOOM-start`).
+//! placed in the state it is sent to. The definition names its start, and a
+//! record sent to no state is placed at the start, whatever its type
+//! (`LOOM-start`).
 //! What its sender wrote as its state, or as its sender, is not read, and
 //! nothing is copied from one record to another.
 //!
@@ -15,7 +15,7 @@ mod woven;
 use std::error::Error;
 
 use loom_core::Envelope;
-use loom_engine::construct::{Binding, Loom, LoomParts, Source};
+use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::failure::FailureKind;
 use loom_engine::{Arrival, Engine, Held, MemoryStore, Outcome, place, step_record};
 use serde_json::{Value, json};
@@ -46,37 +46,21 @@ fn envelope(
 /// The address of the runner loom, as an envelope's sender may write it.
 const RUNNER: &str = "http://runner.test";
 
-/// The dev loom, as its host binds it: a posted `work-item` is placed in
-/// `queued`, a `work-result` in `returned`, and an `admission` and a
-/// `rejection` in `admitted` and `rejected`. Every time in this file is
-/// well inside a lease.
+/// The dev loom: a record sent to no state is placed at its start,
+/// `queued`. Every time in this file is well inside a lease.
 fn dev_loom() -> Result<Loom<Value>, Box<dyn Error>> {
-    dev_loom_bound(vec![
-        Binding::posted("work-item", "queued"),
-        Binding::posted("work-result", "returned"),
-        Binding::posted("admission", "admitted"),
-        Binding::posted("rejection", "rejected"),
-    ])
-}
-
-/// The dev loom, its host binding what `bindings` say.
-fn dev_loom_bound(bindings: Vec<Binding>) -> Result<Loom<Value>, Box<dyn Error>> {
     let mut parts: LoomParts<Value> = woven::definition("dev")?
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::entry-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
-    parts.bindings = bindings;
     Ok(Loom::new(parts).map_err(|errors| format!("{errors:?}"))?)
 }
 
-/// The record `arrival` is, placed where `loom` binds its source and type.
+/// The record `arrival` is, placed in the state it is sent to, or at the
+/// start of `loom`.
 fn placed(loom: &Loom<Value>, arrival: &Arrival, now: u64) -> Result<Held<Value>, Box<dyn Error>> {
-    let record_type = &arrival.envelope.envelope_type;
-    let state = loom
-        .defined()
-        .entry_state(&arrival.source, record_type)
-        .ok_or("no state is bound and there is no start")?;
+    let state = arrival.state.as_deref().unwrap_or(loom.start());
     Ok(place(&arrival.envelope, state, now)?)
 }
 
@@ -145,13 +129,13 @@ fn state_of(dev: &Dev, id: &str) -> Option<String> {
     Some(held.record().get("state")?.as_str()?.to_string())
 }
 
-/// **`LOOM-entry`.** A `work-result` is placed in `returned`
+/// **`LOOM-entry`.** A `work-result` sent to `returned` is placed there
 /// as a record of its own, held under its own ID: its fields are the ones it
 /// was sent with, and the state the runner wrote is not read.
 #[test]
 fn looms_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> TestResult {
     let loom = dev_loom()?;
-    let result = Arrival::handed(work_result(2_000));
+    let result = Arrival::sent(work_result(2_000), "returned");
 
     let placed = placed(&loom, &result, 2_500)?;
 
@@ -171,7 +155,7 @@ fn looms_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> Te
 #[test]
 fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
     let loom = dev_loom()?;
-    let result = Arrival::handed(work_result(2_000));
+    let result = Arrival::sent(work_result(2_000), "returned");
     let placed = placed(&loom, &result, 2_500)?;
 
     let stepped = step_record(&loom.defined(), placed, 3_000)?;
@@ -192,8 +176,8 @@ fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
 fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult {
     let mut dev = leased()?;
     let twice = [
-        Arrival::handed(work_result(2_000)),
-        Arrival::handed(work_result(2_000)),
+        Arrival::sent(work_result(2_000), "returned"),
+        Arrival::sent(work_result(2_000), "returned"),
     ];
 
     let first = dev.step(&twice, &[], 3_000)?;
@@ -214,11 +198,11 @@ fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult
     Ok(())
 }
 
-/// **`LOOM-entry`.** A record is placed in the state bound for its source
-/// and type, whatever state its sender wrote: a work item sent as `done` is
-/// placed in `queued`.
+/// **`LOOM-entry`.** A record is placed where it is sent, whatever state its
+/// sender wrote: a work item sent as `done` to no state is placed at the
+/// start, `queued`.
 #[test]
-fn looms_entry_record_is_placed_in_its_bound_state_whatever_its_sender_wrote() -> TestResult {
+fn looms_entry_record_is_placed_where_it_is_sent_whatever_its_sender_wrote() -> TestResult {
     let loom = dev_loom()?;
     let mut sent = woven::work_item("wi-new", "fix", &[], &[]);
     sent["state"] = json!("done");
@@ -238,29 +222,24 @@ fn looms_entry_record_is_placed_in_its_bound_state_whatever_its_sender_wrote() -
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-start`.** A record of a type the host binds
-/// to nothing is placed at the start, the dev definition's `queued`, and
-/// refused for nothing (decision 0020, point 8): here a `work-result` and
-/// an `admission`, where only a `work-item` is bound, and a `work-item`
-/// with nothing bound at all.
+/// **`LOOM-entry`** / **`LOOM-start`.** A record sent to no state is
+/// placed at the start, the dev definition's `queued`, whatever its type,
+/// and refused for nothing (decision 0020, point 8): here a `work-result`,
+/// an `admission` and a `work-item`.
 #[test]
-fn looms_start_record_from_an_unbound_source_and_type_is_placed_at_the_start() -> TestResult {
-    let loom = dev_loom_bound(vec![Binding::posted("work-item", "queued")])?;
+fn looms_start_record_sent_to_no_state_is_placed_at_the_start_whatever_its_type() -> TestResult {
+    let loom = dev_loom()?;
     assert_eq!(loom.start(), "queued");
     let item = envelope("wi-2", "work-item", "inbox", 1_000, &[], item("queued")?);
     let arrivals = [
         Arrival::handed(work_result(2_000)),
+        Arrival::handed(item),
         Arrival::handed(ci_reply("admission", 2_000)),
     ];
     for arrival in &arrivals {
         let placed = placed(&loom, arrival, 3_000)?;
-        assert_eq!(placed.record()["state"], "queued", "{:?}", arrival.source);
-    }
-    let unbound = dev_loom_bound(Vec::new())?;
-    let arrivals = [Arrival::handed(work_result(2_000)), Arrival::handed(item)];
-    for arrival in &arrivals {
-        let placed = placed(&unbound, arrival, 3_000)?;
-        assert_eq!(placed.record()["state"], "queued", "{:?}", arrival.source);
+        let record_type = &arrival.envelope.envelope_type;
+        assert_eq!(placed.record()["state"], "queued", "{record_type}");
     }
 
     let mut dev = leased()?;
@@ -293,18 +272,13 @@ fn looms_entry_record_sent_with_no_state_is_placed() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-entry`.** The dev definition names its start; the loom keeps
-/// what its host bound. Where an envelope arrived from chooses its state,
-/// with its type: what the envelope says of its sender is not read, so a
-/// `work-result` is placed in `returned` whoever it says sent it.
+/// **`LOOM-entry`.** The state an envelope is sent to chooses where it is
+/// placed: what the envelope says of its sender is not read, so a
+/// `work-result` sent to `returned` is placed there whoever it says sent
+/// it.
 #[test]
-fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
+fn looms_entry_the_state_sent_to_decides_and_produced_by_is_not_read() -> TestResult {
     let loom = dev_loom()?;
-    assert_eq!(loom.start(), "queued");
-    assert_eq!(
-        loom.bound_types(&Source::Posted).collect::<Vec<_>>(),
-        ["work-item", "work-result", "admission", "rejection"]
-    );
 
     let result = work_result(1_000).record;
     let from = |produced_by: &str| {
@@ -321,12 +295,10 @@ fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
         placed(&loom, &arrival, 1_500).map(|held| held.record()["state"].clone())
     };
 
-    assert_eq!(placed_in(Arrival::handed(from("inbox")))?, "returned");
-    assert_eq!(placed_in(Arrival::handed(from(RUNNER)))?, "returned");
-    assert_eq!(
-        placed_in(Arrival::handed(from("runner::http://runner.test")))?,
-        "returned"
-    );
+    let sent = |produced_by: &str| Arrival::sent(from(produced_by), "returned");
+    assert_eq!(placed_in(sent("inbox"))?, "returned");
+    assert_eq!(placed_in(sent(RUNNER))?, "returned");
+    assert_eq!(placed_in(sent("runner::http://runner.test"))?, "returned");
     Ok(())
 }
 

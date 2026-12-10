@@ -13,8 +13,8 @@
 //! - [`polled`] and [`Reply::polled`]: the records of one type the loom
 //!   produced after a time. It reads the store through [`Served`], which
 //!   asks for those records and no others.
-//! - [`held`]: the records of one type the loom holds, each as it stands
-//!   now, at [`HELD_PATH`].
+//! - [`held`]: every record the loom holds, each as it stands now, at
+//!   [`HELD_PATH`].
 
 use std::fmt::{self, Display};
 use std::time::Duration;
@@ -35,7 +35,7 @@ pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
 /// `LOOM-http-submit`).
 pub const RECORDS_PATH: &str = "/records";
 
-/// Where a loom serves the records it holds, by type: `GET /held/{type}`
+/// Where a loom serves every record it holds: `GET /held`
 /// (`LOOM-http-held`).
 pub const HELD_PATH: &str = "/held";
 
@@ -142,18 +142,18 @@ impl std::error::Error for SubmitError {}
 ///
 /// The engine's [`Store`] returns what a step asks. A host also replies to
 /// `GET /records/{type}?since=`, which asks for the records of one type the
-/// loom produced after a time, and `GET /held/{type}`, which asks for the
-/// records of one type the loom holds. A store replies to each from wherever it
+/// loom produced after a time, and `GET /held`, which asks for every record
+/// the loom holds. A store replies to each from wherever it
 /// keeps them, so a store kept in a database reads the rows asked for and no
 /// others.
 pub trait Served<R>: Store<R> {
-    /// Each record held that arrived as `record_type` in an envelope
-    /// produced after `since`, in the order each was first saved.
+    /// Each record held that arrived in an envelope produced after
+    /// `since`, whatever its type, in the order each was first saved.
     ///
     /// # Errors
     ///
     /// When the store cannot be read.
-    fn held_of(&self, record_type: &str, since: u64) -> Result<Vec<Held<R>>, Self::Error>;
+    fn held_of(&self, since: u64) -> Result<Vec<Held<R>>, Self::Error>;
 
     /// What was produced of `record_type` after `since`, the latest
     /// envelope of each ID, in the order each ID was first appended.
@@ -165,12 +165,10 @@ pub trait Served<R>: Store<R> {
 }
 
 impl<R: Clone> Served<R> for MemoryStore<R> {
-    fn held_of(&self, record_type: &str, since: u64) -> Result<Vec<Held<R>>, Self::Error> {
+    fn held_of(&self, since: u64) -> Result<Vec<Held<R>>, Self::Error> {
         Ok(self
             .iter()
-            .filter(|held| {
-                held.envelope.envelope_type == record_type && held.envelope.produced_at > since
-            })
+            .filter(|held| held.envelope.produced_at > since)
             .cloned()
             .collect())
     }
@@ -224,7 +222,7 @@ impl Reply {
         }
     }
 
-    /// `GET /records/{type}?since=` or `GET /held/{type}`, as replied to: 200 and
+    /// `GET /records/{type}?since=` or `GET /held`, as replied to: 200 and
     /// the envelopes. A
     /// store that could not be read is a 500 with the same JSON error body a
     /// refused submit gets: the failure is this loom's, not the caller's.
@@ -244,8 +242,9 @@ impl Reply {
     }
 }
 
-/// Whether `envelope` has the form of one: an envelope with no `id`, no
-/// `type`, or a `producedAt` of 0 never reaches the loom.
+/// Whether `envelope` has the form of one: an envelope with no `id`, or a
+/// `producedAt` of 0, never reaches the loom. Its `type` may be empty: the
+/// engine does not read it (R13).
 ///
 /// # Errors
 ///
@@ -253,8 +252,6 @@ impl Reply {
 pub fn shape(envelope: &Envelope) -> Result<(), SubmitError> {
     let field = if envelope.id.is_empty() {
         "id"
-    } else if envelope.envelope_type.is_empty() {
-        "type"
     } else if envelope.produced_at == 0 {
         "producedAt"
     } else {
@@ -293,8 +290,8 @@ pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<(), Su
 ///
 /// The envelope arrives as posted. Sent to `state`, it is placed there,
 /// and refused with the gate's error when the loom has no such state
-/// (`LOOM-side-channel`). Sent to none, it is placed in the state the host
-/// binds posted records of its type to, or at the start. An envelope of
+/// (`LOOM-side-channel`). Sent to none, it is placed at the start. An
+/// envelope of
 /// the wrong shape is not stepped. The step is given back with the reply
 /// when there was one and the store kept it, for what the host does next:
 /// what was produced, and when to wake.
@@ -378,26 +375,21 @@ where
     engine.store().produced_of(record_type, since)
 }
 
-/// **`LOOM-http-held`.** `GET /held/{type}`: each record the loom holds that arrived as
-/// `record_type`, as it stands now ([`as_it_stands`]): with its state and
-/// the time it entered that state, in the order each was first saved.
+/// **`LOOM-http-held`.** `GET /held`: every record the loom holds, whatever
+/// type it arrived as, as it stands now ([`as_it_stands`]): with its ID,
+/// its state and the time it entered that state, in the order each was
+/// first saved.
 ///
 /// # Errors
 ///
 /// [`StepError::Store`], the store's error, when it could not be read;
 /// [`StepError::Unwritable`] when a record held cannot be written as JSON.
-pub fn held<R, S>(
-    engine: &Engine<R, S>,
-    record_type: &str,
-) -> Result<Vec<Envelope>, StepError<S::Error>>
+pub fn held<R, S>(engine: &Engine<R, S>) -> Result<Vec<Envelope>, StepError<S::Error>>
 where
     R: Stateful + Serialize + DeserializeOwned,
     S: Served<R>,
 {
-    let held = engine
-        .store()
-        .held_of(record_type, 0)
-        .map_err(StepError::Store)?;
+    let held = engine.store().held_of(0).map_err(StepError::Store)?;
     held.iter()
         .map(|held| as_it_stands(held).map_err(StepError::Unwritable))
         .collect()

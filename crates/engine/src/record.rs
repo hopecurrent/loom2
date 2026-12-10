@@ -24,27 +24,22 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::construct::{Binding, Command, Line, Produced, Source, Timeout, Verb};
+use crate::construct::{Command, Line, Produced, Timeout, Verb};
 use crate::failure::FailureKind;
 
 /// The `schemaVersion` of every envelope produced here.
 const SCHEMA_VERSION: u32 = 1;
 
-/// Something that arrived for a loom: an envelope, and where it arrived
-/// from.
+/// Something that arrived for a loom: an envelope, and the state it is sent
+/// to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arrival {
     /// The envelope that arrived.
     pub envelope: Envelope,
-    /// **`LOOM-entry`.** Where it arrived from, as the host knows it. What
-    /// the envelope says of its sender is not read: the state it was sent
-    /// to, or else the source and the envelope's type, choose the state it
-    /// is placed in, and nothing else does.
-    pub source: Source,
     /// **`LOOM-side-channel`.** The state its sender named, when it named
-    /// one: the record is placed there, whatever the host binds its source
-    /// and type to, and is refused when the loom has no such state. `None`
-    /// places it as its source and type say.
+    /// one: the record is placed there, and is refused when the loom has no
+    /// such state. `None` places it at the start (**`LOOM-start`**). What
+    /// the envelope says of its sender, and its type, are not read.
     pub state: Option<String>,
 }
 
@@ -54,7 +49,6 @@ impl Arrival {
     pub fn handed(envelope: Envelope) -> Self {
         Self {
             envelope,
-            source: Source::Posted,
             state: None,
         }
     }
@@ -65,7 +59,6 @@ impl Arrival {
     pub fn sent(envelope: Envelope, state: impl Into<String>) -> Self {
         Self {
             envelope,
-            source: Source::Posted,
             state: Some(state.into()),
         }
     }
@@ -179,20 +172,16 @@ impl<R> Payloads<R> {
 }
 
 /// What a step reads of a loom's definition: its table, each state's
-/// command, where an arriving
-/// record is placed, what it produces on entering which state, its timeouts,
+/// command, its start, what it produces on entering which state, its timeouts,
 /// and the name its envelopes are produced by.
 pub struct Defined<'a, R, P = ()> {
     /// The transitions the loom allows.
     pub table: &'a [Transition<R, P>],
     /// **`LOOM-verb`.** Each state's command, at most one for a state.
     pub commands: &'a [Command],
-    /// **`LOOM-start`.** The start, where a posted record bound to no state
-    /// is placed, when the loom has one.
+    /// **`LOOM-start`.** The start, where a record sent to no state is
+    /// placed, when the loom has one.
     pub start: Option<&'a str>,
-    /// Where the host places what arrives: a state for each source and
-    /// record type it binds.
-    pub bindings: &'a [Binding],
     /// The record types the loom produces, each with the state a record
     /// enters to produce it.
     pub produces_on_entering: &'a [Produced],
@@ -207,15 +196,13 @@ pub struct Defined<'a, R, P = ()> {
 }
 
 impl<'a, R, P> Defined<'a, R, P> {
-    /// A loom that is `table`, has no command, no start and no source bound
-    /// to a state, produces nothing and has no timeout.
+    /// A loom that is `table`, has no command and no start, produces nothing and has no timeout.
     #[must_use]
     pub fn new(table: &'a [Transition<R, P>]) -> Self {
         Self {
             table,
             commands: &[],
             start: None,
-            bindings: &[],
             produces_on_entering: &[],
             timeouts: &[],
             payloads: None,
@@ -234,13 +221,6 @@ impl<'a, R, P> Defined<'a, R, P> {
     #[must_use]
     pub fn starting(mut self, start: &'a str) -> Self {
         self.start = Some(start);
-        self
-    }
-
-    /// The same loom, placing what arrives as `bindings` say.
-    #[must_use]
-    pub fn bound(mut self, bindings: &'a [Binding]) -> Self {
-        self.bindings = bindings;
         self
     }
 
@@ -270,19 +250,6 @@ impl<'a, R, P> Defined<'a, R, P> {
     pub fn produced_by(mut self, loom_id: &'a str) -> Self {
         self.loom_id = loom_id;
         self
-    }
-
-    /// **`LOOM-entry`.** The state a record of `record_type` arriving from
-    /// `source` is placed in: the one the host binds that source and type
-    /// to. A record bound to none is placed at the start (**`LOOM-start`**;
-    /// decision 0020, point 8), and `None` only when the loom has no start.
-    #[must_use]
-    pub fn entry_state(&self, source: &Source, record_type: &str) -> Option<&'a str> {
-        self.bindings
-            .iter()
-            .find(|binding| binding.source == *source && binding.record_type == record_type)
-            .map(|binding| binding.state.as_str())
-            .or(self.start)
     }
 }
 
@@ -355,8 +322,7 @@ impl std::error::Error for Unwritable {}
 /// time `now`: its own record, in its entry state, which it entered at
 /// `now`, held under the ID of the envelope it arrived in.
 ///
-/// `state` is the entry state the host binds the arrival's source and type
-/// to ([`Defined::entry_state`]). Nothing checks that a sender is who its
+/// `state` is the state the arrival is sent to, or the start. Nothing checks that a sender is who its
 /// envelope says: authenticating senders is not this function's part.
 ///
 /// The state the sender wrote in the record is never read.

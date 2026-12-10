@@ -19,7 +19,6 @@
 //!         .after(minutes(1)).go("lost").named("timeout")
 //!     .state("returned")
 //!         .go("candidate")
-//!     .consumes("work-item")
 //!     .produces("candidate").on_entering("candidate");
 //! # let _ = definition;
 //! ```
@@ -58,11 +57,9 @@
 //! state a record that comes in is placed in, and the only state a
 //! definition must have (**`LOOM-start`**). It names no upstream and no
 //! sender, and no other state a record may come in at: a sender may name
-//! any state the loom has (decision 0020, point 8). Which source and record
-//! type is placed in which state is the host's to say
-//! ([`crate::construct::Binding`]); one bound to none is placed at the
-//! start. So one definition runs unchanged wherever its records come from
-//! (**`LOOM-entry`**).
+//! any state the loom has (decision 0020, point 8), and a record sent to none
+//! is placed at the start. So one definition runs unchanged wherever its
+//! records come from (**`LOOM-entry`**).
 //!
 //! [`Definition::parts`] yields what [`Loom::new`](crate::construct::Loom::new) validates, or every reason
 //! the definition cannot be a loom (**`LOOM-construct`**).
@@ -95,7 +92,6 @@
 //!     "running": { "move": [{ "after": "1m", "go": "lost", "named": "timeout" }] },
 //!     "returned": { "move": [{ "when": { "field": "green" }, "go": "candidate" }] }
 //!   },
-//!   "consumes": ["work-item"],
 //!   "produces": [
 //!     {
 //!       "record": "lease",
@@ -328,7 +324,7 @@ impl WayOut {
 }
 
 /// A loom's definition, being written: its start, its states and the ways
-/// out of each, and what it consumes and produces.
+/// out of each, and what it produces.
 ///
 /// Nothing is checked while it is written. [`Definition::parts`] checks it
 /// and yields the parts [`Loom::new`](crate::construct::Loom::new) validates.
@@ -340,7 +336,6 @@ pub struct Definition {
     start: String,
     states: Vec<String>,
     ways: Vec<WayOut>,
-    consumes: Vec<String>,
     produces: Vec<Produced>,
     /// What each produced record type carries, for the types that say.
     carries: Vec<(String, Carries)>,
@@ -413,13 +408,6 @@ impl Definition {
         }
     }
 
-    /// The loom consumes records of type `record_type`; the manifest says so.
-    #[must_use]
-    pub fn consumes(mut self, record_type: impl Into<String>) -> Self {
-        self.consumes.push(record_type.into());
-        self
-    }
-
     /// The loom produces records of type `record_type`; the manifest says
     /// so. [`Produces::on_entering`] names the state that produces one.
     #[must_use]
@@ -444,11 +432,11 @@ impl Definition {
     /// `from->to`.
     ///
     /// The manifest is derived: its `name` and `id` are `name`, the name the
-    /// loom is started with, its `consumes` and `produces` what the definition says. Its
+    /// loom is started with, its `produces` what the definition says. Its
     /// `gate` is the definition's words, or empty when it gives none. Its
-    /// `endpoint` is empty, and so are the parts' bindings:
-    /// where a loom runs, what it is wired to and where its records come
-    /// from are not part of what it is, and the caller fills them in. Each `after` is also one of
+    /// `endpoint` is empty:
+    /// where a loom runs is not part of what it is, and the caller fills it
+    /// in. Each `after` is also one of
     /// the parts' timeouts (**`LOOM-timeout`**), and each [`Carries`] the
     /// payload of its record type. Each state's command is one of the parts' commands (**`LOOM-verb`**).
     ///
@@ -525,7 +513,6 @@ impl Definition {
             manifest: LoomManifest {
                 name: name.to_string(),
                 id: name.to_string(),
-                consumes: self.consumes,
                 produces,
                 gate: self.gate,
                 endpoint: String::new(),
@@ -533,7 +520,6 @@ impl Definition {
             table,
             start: self.start,
             states,
-            bindings: Vec::new(),
             produces_on_entering: self.produces,
             timeouts,
             payloads,
@@ -678,13 +664,6 @@ impl<const WRITTEN: bool> State<WRITTEN> {
     #[must_use]
     pub fn gate(self, words: impl Into<String>) -> Definition {
         self.definition.gate(words)
-    }
-
-    /// Close this state and record a consumed type; see
-    /// [`Definition::consumes`].
-    #[must_use]
-    pub fn consumes(self, record_type: impl Into<String>) -> Definition {
-        self.definition.consumes(record_type)
     }
 
     /// Close this state and record a produced type; see
