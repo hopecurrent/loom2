@@ -30,6 +30,7 @@ fn held(id: &str, record_type: &str, produced_at: u64, state: &str) -> Held<Valu
         entered_at: produced_at,
         names: None,
         ran: Vec::new(),
+        command: None,
     }
 }
 
@@ -291,6 +292,72 @@ fn served_by_type_and_since<S: Served<Value>>(store: &mut S) -> Result<(), S::Er
     Ok(())
 }
 
+/// **`LOOM-exit`.** Each number a store hands out is new. A record saved
+/// with a number is found by it, as it was last saved; saved again with
+/// another, or with none, it is found by that one only. A number no record
+/// holds finds nothing.
+fn a_command_is_found_by_its_number<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
+    let first = store.number()?;
+    let second = store.number()?;
+    let third = store.number()?;
+    assert!(
+        first < second && second < third,
+        "{first}, {second}, {third}"
+    );
+    assert!(store.commanded(first)?.is_none());
+
+    let mut a = held("a", "parcel", 10, "ringing");
+    a.command = Some(first);
+    store.save(a.clone(), None)?;
+    let mut b = held("b", "parcel", 11, "ringing");
+    b.command = Some(second);
+    store.save(b.clone(), None)?;
+
+    assert_eq!(store.commanded(first)?, Some(a.clone()));
+    assert_eq!(store.commanded(second)?, Some(b.clone()));
+    assert_eq!(store.held("a")?, Some(a.clone()));
+
+    // `a` moves into another stay with a command: the number of the last
+    // one finds nothing.
+    a.entered_at = 20;
+    a.command = Some(third);
+    store.save(a.clone(), None)?;
+    assert!(store.commanded(first)?.is_none());
+    assert_eq!(store.commanded(third)?, Some(a));
+
+    // `b` moves into a state with none.
+    b.entered_at = 30;
+    b.command = None;
+    store.save(b, None)?;
+    assert!(store.commanded(second)?.is_none());
+    assert!(store.commanded(third + 1)?.is_none());
+    Ok(())
+}
+
+/// **`LOOM-exit`.** A store opened again keeps each record's number, finds
+/// the record by it, and hands out none it handed out before, also one no
+/// record was saved with.
+fn numbers_are_kept_across_a_reopen<S: Served<Value>>(
+    before: &mut S,
+    reopen: impl FnOnce(&S) -> Result<S, Box<dyn Error>>,
+) -> TestResult
+where
+    S::Error: 'static,
+{
+    let kept = before.number()?;
+    let unsaved = before.number()?;
+    let mut a = held("a", "parcel", 10, "ringing");
+    a.command = Some(kept);
+    before.save(a.clone(), None)?;
+
+    let mut after = reopen(before)?;
+
+    assert_eq!(after.commanded(kept)?, Some(a));
+    let next = after.number()?;
+    assert!(next > unsaved, "{next} after {kept} and {unsaved}");
+    Ok(())
+}
+
 /// Every part of the contract, each on a store of its own from `open`.
 fn contract<S>(mut open: impl FnMut() -> Result<S, Box<dyn Error>>) -> TestResult
 where
@@ -304,12 +371,22 @@ where
     produced_before_its_record_is_saved(&mut open()?)?;
     append_stamps_and_replaces(&mut open()?)?;
     served_by_type_and_since(&mut open()?)?;
+    a_command_is_found_by_its_number(&mut open()?)?;
     Ok(())
 }
 
 #[test]
 fn looms_step_record_store_in_memory_keeps_the_contract() -> TestResult {
     contract(|| Ok(MemoryStore::<Value>::new()))
+}
+
+/// **`LOOM-exit`.** The store in memory, written as JSON and read back, is
+/// opened again.
+#[test]
+fn looms_exit_store_in_memory_keeps_numbers_across_a_reopen() -> TestResult {
+    numbers_are_kept_across_a_reopen(&mut MemoryStore::<Value>::new(), |before| {
+        Ok(serde_json::from_str(&serde_json::to_string(before)?)?)
+    })
 }
 
 /// Journal files in the system's temporary directory, removed when dropped.
@@ -346,4 +423,21 @@ fn looms_step_record_journal_keeps_the_contract() -> TestResult {
 #[test]
 fn looms_step_record_store_in_sqlite_keeps_the_contract() -> TestResult {
     contract(|| Ok(SqlStore::<Sqlite, Value>::open(Sqlite::new()?)?))
+}
+
+/// **`LOOM-exit`.** The journal opened again over the same file.
+#[test]
+fn looms_exit_journal_keeps_numbers_across_a_reopen() -> TestResult {
+    let mut files = Files(Vec::new());
+    let path = files.next();
+    let mut before = Journal::<Value>::open(&path)?;
+    numbers_are_kept_across_a_reopen(&mut before, |_| Ok(Journal::open(&path)?))
+}
+
+/// **`LOOM-exit`.** The SQLite store opened again over the same database.
+#[test]
+fn looms_exit_store_in_sqlite_keeps_numbers_across_a_reopen() -> TestResult {
+    let sql = Sqlite::new()?;
+    let mut before = SqlStore::<Sqlite, Value>::open(sql.clone())?;
+    numbers_are_kept_across_a_reopen(&mut before, |_| Ok(SqlStore::open(sql)?))
 }

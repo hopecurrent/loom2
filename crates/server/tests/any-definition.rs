@@ -262,6 +262,16 @@ impl Store<Parcel> for NoRoom {
         Ok(held)
     }
 
+    fn number(&mut self) -> Result<u64, Full> {
+        let Ok(number) = self.0.number();
+        Ok(number)
+    }
+
+    fn commanded(&self, number: u64) -> Result<Option<Held<Parcel>>, Full> {
+        let Ok(held) = self.0.commanded(number);
+        Ok(held)
+    }
+
     fn due(&self, now: u64) -> Result<Vec<Held<Parcel>>, Full> {
         let Ok(due) = self.0.due(now);
         Ok(due)

@@ -115,6 +115,12 @@ pub struct Held<R> {
     /// nothing. It changes only when the record moves.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ran: Vec<String>,
+    /// **`LOOM-exit`.** The number of the command started for the record's
+    /// present stay, when one was. The store handed it out; how the command
+    /// ended is reported by it, and finds this record only while it is
+    /// here. A record that moves drops it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<u64>,
 }
 
 impl<R> Held<R> {
@@ -137,6 +143,7 @@ impl<R> Held<R> {
             entered_at,
             names: None,
             ran: Vec::new(),
+            command: None,
         }
     }
 
@@ -420,6 +427,7 @@ where
         entered_at: now,
         names: names.map(str::to_string),
         ran: Vec::new(),
+        command: None,
     })
 }
 

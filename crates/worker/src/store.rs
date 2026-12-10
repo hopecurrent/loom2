@@ -1,19 +1,21 @@
 //! `SqlStore`: a loom's store in a Durable Object's SQLite.
 //!
-//! The engine's [`Store`] over three tables. Nothing is kept in memory:
+//! The engine's [`Store`] over four tables. Nothing is kept in memory:
 //! every call reads or writes rows, so an object that is dropped and made
 //! again holds what it held before, each record in its state with the time
 //! it entered it and its wake time (`LOOM-host`, decision 0002).
 //!
 //! | table | a row is | read by |
 //! |---|---|---|
-//! | `records` | a record held: its ID, the type and `producedAt` it arrived with, its wake time, and the record as the engine holds it, as JSON | `holds`, `named`, `due`, `next_wake`, a poll |
+//! | `records` | a record held: its ID, the type and `producedAt` it arrived with, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON | `holds`, `named`, `commanded`, `due`, `next_wake`, a poll |
 //! | `produced` | an envelope produced, the latest of its ID, as JSON, with its type and `producedAt` | a poll, and `append` for the last `producedAt` |
 //! | `about` | the ID of an envelope a held record produced, or of a held record that itself names one, and the ID of the held record that naming it names | `named` |
+//! | `numbers` | one row: the last number handed out for a command | `number` |
 //!
 //! `records` has an index on the wake time, so a step reads the records
-//! that are due and no others (decision 0013), and both it and `produced`
-//! have one on type and `producedAt`, which is what a poll asks by. A fourth
+//! that are due and no others (decision 0013), one on the command's
+//! number, so an ending finds its record by one read, and both it and `produced`
+//! have one on type and `producedAt`, which is what a poll asks by. A fifth
 //! table, `cursors`, is the host's: how far each upstream has been polled.
 //!
 //! A Durable Object applies what one event writes together when nothing is
@@ -37,16 +39,18 @@ use crate::sql::{Sql, SqlValue};
 
 /// The tables and their indexes, one statement each. Each is made only when
 /// it is not there, so opening a store that exists changes nothing.
-pub const SCHEMA: [&str; 8] = [
+pub const SCHEMA: [&str; 10] = [
     "CREATE TABLE IF NOT EXISTS records (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE,
         type TEXT NOT NULL,
         produced_at INTEGER NOT NULL,
         wake INTEGER,
+        command INTEGER,
         held TEXT NOT NULL
     )",
     "CREATE INDEX IF NOT EXISTS records_wake ON records (wake, id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS records_command ON records (command)",
     "CREATE INDEX IF NOT EXISTS records_type ON records (type, produced_at)",
     "CREATE TABLE IF NOT EXISTS produced (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -60,6 +64,10 @@ pub const SCHEMA: [&str; 8] = [
     "CREATE TABLE IF NOT EXISTS about (
         id TEXT PRIMARY KEY,
         record TEXT NOT NULL
+    )",
+    "CREATE TABLE IF NOT EXISTS numbers (
+        one INTEGER PRIMARY KEY CHECK (one = 1),
+        last INTEGER NOT NULL
     )",
     "CREATE TABLE IF NOT EXISTS cursors (
         upstream TEXT PRIMARY KEY,
@@ -249,6 +257,32 @@ where
         self.get(id)
     }
 
+    /// The one row of `numbers` goes up by one, in the statement that
+    /// reads it back.
+    fn number(&mut self) -> Stored<u64, Q> {
+        let number = self.first_value(
+            "INSERT INTO numbers (one, last) VALUES (1, 1)
+             ON CONFLICT (one) DO UPDATE SET last = last + 1
+             RETURNING last",
+            Vec::new(),
+        )?;
+        number.as_ref().and_then(SqlValue::as_u64).ok_or_else(|| {
+            // `last` is a whole number and never `NULL`: only a row this
+            // store did not write gives back anything else.
+            SqlStoreError::Json(serde::de::Error::custom(
+                "the last number handed out is not a whole number",
+            ))
+        })
+    }
+
+    fn commanded(&self, number: u64) -> Stored<Option<Held<R>>, Q> {
+        let held = self.read_json_column(
+            "SELECT held FROM records WHERE command = ?",
+            vec![number.into()],
+        )?;
+        Ok(held.into_iter().next())
+    }
+
     fn due(&self, now: u64) -> Stored<Vec<Held<R>>, Q> {
         self.read_json_column(
             "SELECT held FROM records WHERE wake IS NOT NULL AND wake <= ? ORDER BY wake, id",
@@ -266,17 +300,20 @@ where
             self.is_about(id, names)?;
         }
         self.run(
-            "INSERT INTO records (id, type, produced_at, wake, held) VALUES (?, ?, ?, ?, ?)
+            "INSERT INTO records (id, type, produced_at, wake, command, held)
+             VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (id) DO UPDATE SET
                 type = excluded.type,
                 produced_at = excluded.produced_at,
                 wake = excluded.wake,
+                command = excluded.command,
                 held = excluded.held",
             vec![
                 id.into(),
                 held.envelope.envelope_type.as_str().into(),
                 held.envelope.produced_at.into(),
                 wake.into(),
+                held.command.into(),
                 json.into(),
             ],
         )?;

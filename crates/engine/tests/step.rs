@@ -267,6 +267,19 @@ impl Store<Parcel> for Watched {
         Ok(held)
     }
 
+    fn number(&mut self) -> Result<u64, Broken> {
+        self.check()?;
+        let Ok(number) = self.inner.number();
+        Ok(number)
+    }
+
+    fn commanded(&self, number: u64) -> Result<Option<Held<Parcel>>, Broken> {
+        self.check()?;
+        let Ok(held) = self.inner.commanded(number);
+        self.read.set(self.read.get() + usize::from(held.is_some()));
+        Ok(held)
+    }
+
     fn due(&self, now: u64) -> Result<Vec<Held<Parcel>>, Broken> {
         self.check()?;
         let Ok(due) = self.inner.due(now);
