@@ -106,8 +106,9 @@ impl Config {
     /// { "posted": { "work-item": "queued" } }
     /// ```
     ///
-    /// Empty, it binds nothing: every record is refused. The loom is named
-    /// after `endpoint` ([`name_of`]).
+    /// Empty, it binds nothing: a posted record is placed at the start, or
+    /// in the state its sender names. The loom is named after `endpoint`
+    /// ([`name_of`]).
     ///
     /// # Errors
     ///

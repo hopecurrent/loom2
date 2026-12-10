@@ -13,7 +13,7 @@
 //! |---|---|---|
 //! | `DEFINITION` | the loom's definition, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
 //! | `ENDPOINT` | the address the Worker is reached at | no request is replied to |
-//! | `SOURCES` | as JSON, the entry state of each record type that is posted (`posted`) | every record is refused |
+//! | `SOURCES` | as JSON, the entry state of each record type that is posted (`posted`) | a posted record is placed at the start, or in the state its sender names |
 //! | `HOST` | a host document, as JSON: the one a native host is started with. It stands in place of `SOURCES`, and is the only way to say `leaves`. Its `loom` is not read: the definition is `DEFINITION` | `SOURCES` is read |
 //!
 //! Every request goes to the one object, [`OBJECT`], so the loom has one
