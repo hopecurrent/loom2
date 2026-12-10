@@ -13,12 +13,14 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{Query, State},
-    http::StatusCode,
+    extract::{Query, Request, State},
+    http::{StatusCode, header::AUTHORIZATION},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use loom_core::{Envelope, LoomManifest};
+use loom_engine::host::{CHALLENGE, Token, allows};
 use loom_engine::serve::{self, AsItStands, Reply};
 
 use loom_engine::failure::StoreError;
@@ -66,6 +68,33 @@ pub fn router<S: Records + 'static>(manifest: LoomManifest, records: S) -> Route
         .route(RECORDS_PATH, post(submit))
         .route(HELD_PATH, get(held))
         .with_state(state)
+}
+
+/// **Decision 0025, point 9.** `router`, guarded by `token`: every request
+/// but `GET /health` must carry `Authorization: Bearer <token>`, and one
+/// that does not is answered 401 with `WWW-Authenticate: Bearer` before
+/// anything else is done. A path no route serves is guarded too. With no
+/// token, `router` as it is.
+pub fn guarded(router: Router, token: Option<Token>) -> Router {
+    let Some(token) = token else {
+        return router;
+    };
+    let token = Arc::new(token);
+    router.layer(middleware::from_fn(move |request: Request, next: Next| {
+        let token = Arc::clone(&token);
+        async move {
+            let authorization = request
+                .headers()
+                .get(AUTHORIZATION)
+                .and_then(|value| value.to_str().ok());
+            let method = request.method().as_str();
+            if allows(Some(&token), method, request.uri().path(), authorization) {
+                next.run(request).await
+            } else {
+                (StatusCode::UNAUTHORIZED, [CHALLENGE]).into_response()
+            }
+        }
+    }))
 }
 
 #[derive(Clone)]

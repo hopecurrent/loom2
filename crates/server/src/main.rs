@@ -95,6 +95,7 @@ impl Cli {
                     (effect.clone(), leaf)
                 })
                 .collect(),
+            token: None,
             folder: None,
         }
     }
