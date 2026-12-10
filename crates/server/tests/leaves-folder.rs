@@ -7,6 +7,8 @@
 //! document. The machine's own command path is not looked in. A definition alone is enough to start a loom: a posted record is placed
 //! at its start.
 
+mod woven;
+
 use std::error::Error;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -224,17 +226,16 @@ async fn looms_host_a_definition_alone_runs_with_its_leaves_folder() -> TestResu
 
 /// **`LOOM-effects`.** Every definition is a file, so its `leaves/` folder
 /// is beside that file, and the one beside the host document is not looked
-/// in. The runner example's `work` is `leaves/work` beside the runner's
-/// definition, though the host document's folder has a `leaves/work` too.
+/// in. The `work` of the runner of the weave is `leaves/work` beside the
+/// runner's definition, though the host document's folder has a
+/// `leaves/work` too.
 #[tokio::test]
 async fn looms_effects_definition_finds_its_folder_beside_its_file_not_the_host_document()
 -> TestResult {
-    let runner = std::fs::read_to_string(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/definitions/runner.json"),
-    )?;
+    let runner = woven::json("runner")?;
     let defined = Folder::new("defined")?;
     let script = defined.leaf("work", "exit 0")?;
-    let definition = defined.holding("runner.json", &runner)?;
+    let definition = defined.holding("definition.json", &runner)?;
     let hosting = Folder::new("hosting")?;
     hosting.leaf("work", "exit 1")?;
     let said = json!({ "loom": definition, "port": 0 });

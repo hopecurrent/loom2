@@ -1,9 +1,10 @@
 #!/bin/sh
-# scripts/work — do one piece of leased work in a git repository.
+# scripts/work — do one piece of work in a git repository.
 #
-# A runner loom's host runs this for the `work` effect:
+# The dev loom's host runs this as the `take` of its start, `queued`
+# (examples/dev.json binds `work` to it):
 #
-#     loom --loom examples/definitions/runner.json --run work=scripts/work ...
+#     loom --host examples/dev.json
 #
 # This is the outside part. It clones the repository, hands a checkout to
 # scripts/work-inside, which runs your agent and the tests, and afterwards
@@ -12,32 +13,29 @@
 # git credential, not the repository it was cloned from. Only this script
 # pushes.
 #
-# stdin   One JSON envelope. Its "record" is the lease:
+# stdin   The record, as JSON: the piece of work.
 #           id             the work item's ID
 #           repository     what to clone: a URL or a path
 #           base           the commit the work starts from (default: the
 #                          repository's default branch)
 #           brief_path     the brief for the work, a path in the repository
 #           red_tests      commands that fail now and must pass after
-#           allowed_paths  not read here: the dev loom's gate checks them
+#           allowed_paths  not read here: scripts/check reads them
 #
-# stdout  One JSON object, and nothing else: the whole result of the work,
-#         named as the result the runner's run declares, `worked`.
-#           {"result": "worked", "id", "repository", "red_tests",
-#            "allowed_paths", "branch", "head", "tested_on",
-#            "changed_files", "green_tests"}
-#         The id, repository, red_tests and allowed_paths are the lease's,
-#         said again: the result is a record of its own, and nothing is
-#         copied onto it from the lease.
-#         Or, when the work could not be done:
-#           {"failure_reason"}
-#         with exit status 1: the host then returns `work-failed`.
-#         Everything else this script, git, your agent and the tests print
-#         goes to stderr.
+# stdout  One JSON object, and nothing else: the whole record, which the
+#         loom puts in place of the one it handed over. It is the record's
+#         own fields, unchanged, and the work's:
+#           branch         the branch the work was pushed to
+#           head           the commit at its tip
+#           tested_on      the commit the work started from
+#           changed_files  the files the work changed
+#           green_tests    the red tests that pass now
+#         Printed only when the run is green. Everything else this script,
+#         git, your agent and the tests print goes to stderr.
 #
-# exit    0 when the work was committed and pushed, whether or not the tests
-#         pass: green_tests says which do. 1 otherwise, with the reason as
-#         the last line of stderr.
+# exit    0 when the work was committed and pushed and every red test
+#         passes. 1 otherwise, with the reason as the last line of stderr:
+#         nothing printed is read then, and the record is as it was.
 #
 # env     LOOM_WORK_IN        Where the inside part runs: `container`, or
 #                             `host`, which is on this machine with no
@@ -70,9 +68,6 @@ set -eu
 exec 3>&1 1>&2
 
 fail() {
-    if command -v jq >/dev/null 2>&1; then
-        jq -cn --arg reason "$1" '{failure_reason: $reason}' >&3
-    fi
     echo "$1"
     exit 1
 }
@@ -95,13 +90,14 @@ container)
 *) fail "LOOM_WORK_IN is $where: it is container or host" ;;
 esac
 
-lease=$(jq -c '.record') || fail "the lease on stdin is not JSON"
-field() { printf '%s' "$lease" | jq -r "$1 // empty"; }
+record=$(jq -c 'objects') || fail "the record on stdin is not JSON"
+[ -n "$record" ] || fail "the record on stdin is not one JSON object"
+field() { printf '%s' "$record" | jq -r "$1 // empty"; }
 id=$(field .id)
 repository=$(field .repository)
 base=$(field .base)
-[ -n "$id" ] || fail "the lease names no work item"
-[ -n "$repository" ] || fail "the lease names no repository"
+[ -n "$id" ] || fail "the record names no work item"
+[ -n "$repository" ] || fail "the record names no repository"
 
 # One branch for each work item; whatever a branch name cannot hold becomes -.
 name=$(printf '%s' "$id" | tr -c 'A-Za-z0-9._-' '-')
@@ -147,7 +143,7 @@ git -C "$scratch/tree" config user.email "$(git config user.email || echo runner
 # on its stdout.
 status=0
 if [ "$where" = host ]; then
-    (cd "$scratch/tree" && printf '%s' "$lease" | "$here/work-inside") \
+    (cd "$scratch/tree" && printf '%s' "$record" | "$here/work-inside") \
         >"$scratch/report" || status=$?
 else
     # Never as root: as you, so that the checkout stays yours.
@@ -173,7 +169,7 @@ else
         --env "$key" \
         "$image" <"$scratch/stdin" >"$scratch/report" &
     exec 4>"$scratch/stdin"
-    (printf '%s\n' "$lease" >&4) 2>/dev/null || true
+    (printf '%s\n' "$record" >&4) 2>/dev/null || true
     wait $! || status=$?
     exec 4>&-
 fi
@@ -185,6 +181,9 @@ green=$(jq -c '.green_tests | arrays' "$scratch/report" 2>/dev/null) || green=
 if [ "$status" != 0 ] || [ -z "$green" ]; then
     fail "the work did not finish: the inside part ended with status $status and no report"
 fi
+# The run is green when every red test passes now.
+red=$(printf '%s' "$record" | jq -c --argjson green "$green" '(.red_tests // []) - $green')
+[ "$red" = '[]' ] || fail "the work is not green: still red: $red"
 
 # The work is the branch as the checkout has it, fetched and never run:
 # nothing in the checkout is executed out here. Its .git is read, so it must
@@ -203,12 +202,9 @@ changed=$(git -C "$scratch/mine" diff --name-only "$tested_on" "$head" | jq -R .
 git -C "$scratch/mine" push --quiet --force origin "refs/heads/$branch" ||
     fail "could not push $branch to $repository"
 
-jq -cn \
-    --argjson lease "$lease" \
+# The whole record: its own fields, and the work's.
+printf '%s' "$record" | jq -c \
     --arg branch "$branch" --arg head "$head" --arg tested_on "$tested_on" \
     --argjson changed "$changed" --argjson green "$green" \
-    '{result: "worked", id: $lease.id, repository: $lease.repository,
-      red_tests: ($lease.red_tests // []),
-      allowed_paths: ($lease.allowed_paths // []),
-      branch: $branch, head: $head, tested_on: $tested_on,
-      changed_files: $changed, green_tests: $green}' >&3
+    '. + {branch: $branch, head: $head, tested_on: $tested_on,
+          changed_files: $changed, green_tests: $green}' >&3

@@ -3,10 +3,7 @@
 use std::path::Path;
 
 use loom_core::Envelope;
-use loom_engine::construct::Binding;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
-use loom_server::weave::HostConfig;
-use loom_server::{command::Leaves, host::start_at};
 
 use super::*;
 
@@ -15,8 +12,7 @@ type Failure = Box<dyn Error + Send + Sync>;
 /// The example definitions, by the paths of their files from this crate's
 /// directory, where a test runs. No host knows them by name.
 const DEV: &str = "../../examples/definitions/dev.json";
-const CI: &str = "../../examples/definitions/ci.json";
-const RUNNER: &str = "../../examples/definitions/runner.json";
+const INTAKE: &str = "../../examples/intake/intake.json";
 
 /// A queued work item, as a sender hands one to the dev example.
 fn work_item(id: &str) -> serde_json::Value {
@@ -43,15 +39,6 @@ fn cli(loom: Option<&str>) -> Cli {
     }
 }
 
-/// A poll every few milliseconds, so a test does not wait a second for
-/// one: what [`cli`] asks for, too.
-const FAST: HostConfig = HostConfig {
-    poll: Poll::Every(Duration::from_millis(5)),
-    notify: Vec::new(),
-    leaves: Leaves::none(),
-    folder: None,
-};
-
 /// An envelope from `produced_by`, about the envelopes in `depends_on`.
 fn envelope(
     id: &str,
@@ -72,110 +59,6 @@ fn envelope(
     }
 }
 
-/// Post one work item to the dev loom at `dev_url` and what a runner
-/// would send back about it, then poll the ci loom at `ci_url` until it
-/// serves an admission: a bounded wait, a few milliseconds a try.
-///
-/// **`LOOM-entry`.** The `work-result` stands in for the work: the dev
-/// loom holds it in `returned`, as a record of its own.
-async fn admissions_after_a_work_item(
-    dev_url: String,
-    ci_url: String,
-) -> Result<Vec<Envelope>, Failure> {
-    let client = reqwest::Client::new();
-    let sent = [
-        envelope("wi-flag", "work-item", "inbox", &[], work_item("wi-flag")),
-        envelope(
-            "wi-flag::result",
-            "work-result",
-            "runner",
-            &["wi-flag"],
-            serde_json::json!({
-                "id": "wi-flag",
-                "red_tests": [],
-                "allowed_paths": [],
-                "green_tests": [],
-                "changed_files": [],
-            }),
-        ),
-    ];
-    for envelope in &sent {
-        let posted = client
-            .post(format!("{dev_url}{RECORDS_PATH}"))
-            .json(envelope)
-            .send()
-            .await?;
-        assert_eq!(posted.status().as_u16(), 201);
-    }
-
-    for _ in 0..1_000 {
-        let admissions: Vec<Envelope> = client
-            .get(format!("{ci_url}{RECORDS_PATH}/admission?since=0"))
-            .send()
-            .await?
-            .json()
-            .await?;
-        if !admissions.is_empty() {
-            return Ok(admissions);
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    // Reached only when the ci loom never admits, which fails the test.
-    Err("the ci loom served no admission".into())
-}
-
-/// **`LOOM-weave-no-orchestrator`** / **`LOOM-envelope-poll`** /
-/// **`LOOM-entry`.** The host document's upstream reaches the loom: a
-/// ci loom started by `run` with a document that binds a dev loom's
-/// `candidate` to `queued` polls that loom, so a work item posted to
-/// the dev loom alone comes out of the ci loom as an admission. Nothing
-/// here hands the ci loom a candidate.
-#[test]
-fn looms_weave_host_document_upstream_reaches_the_ci_loom() -> Result<(), Failure> {
-    // The dev loom lives on a runtime of its own: `run` builds its own
-    // and returns when the closure's future does.
-    let runtime = tokio::runtime::Runtime::new()?;
-    let posted = [
-        Binding::posted("work-item", "queued"),
-        Binding::posted("work-result", "returned"),
-    ];
-    let dev = runtime.block_on(start_at(
-        Path::new(DEV),
-        ("127.0.0.1", 0),
-        None,
-        &posted,
-        FAST,
-    ))?;
-    let dev_url = dev.base_url().to_string();
-    let document = Written::new(
-        "ci-upstream",
-        &format!(
-            r#"{{ "loom": "../../examples/definitions/ci.json", "upstreams": {{ "{dev_url}/": {{ "candidate": "queued" }} }} }}"#
-        ),
-    )?;
-    let mut cli = cli(None);
-    cli.host = Some(document.0.clone());
-
-    let admissions = run(cli, |ci_url| admissions_after_a_work_item(dev_url, ci_url))??;
-
-    assert_eq!(admissions.len(), 1);
-    assert_eq!(admissions[0].envelope_type, "admission");
-    assert_eq!(admissions[0].depends_on.len(), 1);
-    assert!(
-        admissions[0].depends_on[0].starts_with("wi-flag::result::candidate::"),
-        "{:?}",
-        admissions[0].depends_on
-    );
-    assert_eq!(
-        admissions[0]
-            .record
-            .get("state")
-            .and_then(|state| state.as_str()),
-        Some("admitted")
-    );
-    Ok(())
-}
-
 /// **`LOOM-construct`.** A loom is not built without a definition: with
 /// no `--loom` the binary refuses before it starts a loom. The ready
 /// shutdown future means a run that did proceed would return here, so
@@ -192,13 +75,6 @@ fn run_refuses_without_a_loom() {
 #[test]
 fn run_accepts_the_dev_loom() {
     assert!(run(cli(Some(DEV)), |_| async {}).is_ok());
-}
-
-/// **`LOOM-construct`.** The ci loom starts the same way, on the same
-/// port-0 path, and returns without a process.
-#[test]
-fn run_accepts_the_ci_loom() {
-    assert!(run(cli(Some(CI)), |_| async {}).is_ok());
 }
 
 /// **`LOOM-construct`.** `--loom` takes the path of a definition's file,
@@ -252,13 +128,13 @@ fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
     let all = Cli::try_parse_from([
         "loom",
         "--loom",
-        RUNNER,
+        DEV,
         "--port",
-        "3002",
+        "3000",
         "--listen",
         "0.0.0.0",
         "--data",
-        "runner.journal",
+        "dev.journal",
         "--poll-ms",
         "250",
         "--run",
@@ -266,10 +142,10 @@ fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
     ])?;
     let mut written = HostDocument::from_json(
         r#"{
-            "loom": "../../examples/definitions/runner.json",
-            "port": 3002,
+            "loom": "../../examples/definitions/dev.json",
+            "port": 3000,
             "listen": "0.0.0.0",
-            "data": "runner.journal",
+            "data": "dev.journal",
             "poll": "250ms",
             "leaves": { "work": { "command": "scripts/work" } }
         }"#,
@@ -334,28 +210,28 @@ fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Fail
     assert_eq!(served.name, "intake-desk");
     assert!(served.id.starts_with("intake-desk::"), "{}", served.id);
 
-    let unnamed = Cli::try_parse_from(["loom", "--port", "0", CI])?;
+    let unnamed = Cli::try_parse_from(["loom", "--port", "0", DEV])?;
     assert_eq!(unnamed.name, None);
     let served = run(unnamed, manifest_at)??;
-    assert_eq!(served.name, "ci");
+    assert_eq!(served.name, "dev");
     assert_eq!(host::name_of(Path::new("looms/club.json")), "club");
     assert_eq!(host::name_of(Path::new("looms/club")), "club");
     Ok(())
 }
 
 /// **`LOOM-host`.** `--host` names a host document, and the binary runs
-/// what it says with no other flag: here the runner loom, with the leaf
-/// for its one effect. A flag given beside the document stands over it:
-/// `--loom` with the ci example's file serves the ci loom from the same
-/// document. A document with a
+/// what it says with no other flag: here the dev loom, with the leaf for
+/// the command of its start. A flag given beside the document stands over
+/// it: `--loom` with the intake example's file serves the intake loom from
+/// the same document. A document with a
 /// key it does not know is refused, and the error names the file and the
 /// key; so is a file that is not there.
 #[test]
 fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure> {
     let document = Written::new(
-        "runner",
+        "dev",
         r#"{
-            "loom": "../../examples/definitions/runner.json",
+            "loom": "../../examples/definitions/dev.json",
             "port": 0,
             "poll": "5ms",
             "leaves": { "work": { "command": "cat", "limit": "10m" } }
@@ -369,13 +245,13 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
     };
 
     let served = run(from_file(&[])?, manifest_at)??;
-    assert_eq!(served.name, "runner");
-    assert_eq!(served.produces, ["work-result"]);
+    assert_eq!(served.name, "dev");
+    assert_eq!(served.consumes, ["work-item"]);
 
-    // The ci loom names no effect, and a leaf for one it does not name
-    // is no fault.
-    let overridden = run(from_file(&["--loom", CI])?, manifest_at)??;
-    assert_eq!(overridden.name, "ci");
+    // The intake loom has no command `work`, and a leaf for one it does
+    // not name is no fault.
+    let overridden = run(from_file(&["--loom", INTAKE])?, manifest_at)??;
+    assert_eq!(overridden.name, "intake");
 
     let misspelt = Written::new(
         "misspelt",
@@ -402,14 +278,14 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
 
 /// **`LOOM-effects`.** `--run` gives the host the command for an effect,
 /// and may be given more than once; one with no `=` is rejected at parse
-/// time. The runner example names the effect `work`: it starts when the
-/// host is given a command for it, and is refused when it is not.
+/// time. The dev example's start takes `work`, and the loom starts with
+/// the command the flag gives for it.
 #[test]
-fn run_flag_gives_the_runner_the_command_for_its_effect() {
+fn run_flag_gives_the_host_the_command_for_its_effect() {
     let parsed = Cli::try_parse_from([
         "loom",
         "--loom",
-        RUNNER,
+        DEV,
         "--run",
         "work=scripts/work",
         "--run",
@@ -418,12 +294,11 @@ fn run_flag_gives_the_runner_the_command_for_its_effect() {
     let expected = [("work", "scripts/work"), ("tell", "mail -s done")]
         .map(|(effect, command)| (effect.to_string(), command.to_string()));
     assert_eq!(parsed.map(|cli| cli.run).ok(), Some(expected.to_vec()));
-    assert!(Cli::try_parse_from(["loom", "--loom", RUNNER, "--run", "work"]).is_err());
+    assert!(Cli::try_parse_from(["loom", "--loom", DEV, "--run", "work"]).is_err());
 
-    let mut with_command = cli(Some(RUNNER));
+    let mut with_command = cli(Some(DEV));
     with_command.run = vec![("work".to_string(), "cat".to_string())];
     assert!(run(with_command, |_| async {}).is_ok());
-    assert!(run(cli(Some(RUNNER)), |_| async {}).is_err());
 }
 
 /// **`LOOM-host`.** The binary serves until it is told to stop, and a
@@ -527,7 +402,7 @@ fn hosted_by(document: &Written) -> Cli {
 fn run_refuses_a_non_http_upstream() -> Result<(), Failure> {
     let document = Written::new(
         "ftp",
-        r#"{ "loom": "../../examples/definitions/ci.json", "upstreams": { "ftp://example.invalid": { "candidate": "queued" } } }"#,
+        r#"{ "loom": "../../examples/definitions/dev.json", "upstreams": { "ftp://example.invalid": { "work-item": "queued" } } }"#,
     )?;
     assert!(run(hosted_by(&document), |_| async {}).is_err());
     Ok(())
@@ -540,7 +415,7 @@ fn run_refuses_a_non_http_upstream() -> Result<(), Failure> {
 fn run_accepts_an_http_upstream() -> Result<(), Failure> {
     let document = Written::new(
         "http",
-        r#"{ "loom": "../../examples/definitions/ci.json", "upstreams": { "http://127.0.0.1:1/": { "candidate": "queued" } } }"#,
+        r#"{ "loom": "../../examples/definitions/dev.json", "upstreams": { "http://127.0.0.1:1/": { "work-item": "queued" } } }"#,
     )?;
     assert!(run(hosted_by(&document), |_| async {}).is_ok());
     Ok(())

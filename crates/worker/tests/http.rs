@@ -13,7 +13,7 @@ use loom_worker::host::{Config, Host};
 use loom_worker::http::{Request, Response, Route, route};
 use serde_json::{Value, json};
 
-use support::{Sqlite, carrying, envelope, example};
+use support::{Sqlite, carrying, envelope};
 
 fn poll(target: &str) -> Result<Route, Response> {
     route(&Request::get(target))
@@ -160,13 +160,18 @@ fn looms_side_channel_a_post_names_its_state_in_the_query() -> Result<(), serde_
     Ok(())
 }
 
+/// The dev example's definition: what a Worker is handed as its
+/// `DEFINITION`.
+const DEV: &str = include_str!("../../../examples/definitions/dev.json");
+
 /// **`LOOM-side-channel`** / **`LOOM-http-submit`.** On the Worker, a post
 /// with `?state=` lands in that state; a post with none lands at the
 /// start; a post to a state the loom does not have is 422, names the
-/// state, and nothing is held for it.
+/// state, and nothing is held for it. A record placed where the dev
+/// example runs a command stays there until the command is said to end.
 #[test]
 fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn Error>> {
-    let config = Config::read(example("dev"), "https://loom.test", "", "5s", "")?;
+    let config = Config::read(DEV, "https://loom.test", "", "5s", "")?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let mut post = |query: &str, id: &str| {
         let work_item = carrying(
@@ -185,7 +190,7 @@ fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn
         Ok::<_, serde_json::Error>(response)
     };
 
-    assert_eq!(post("state=admitted", "wi-named")?.status, 201);
+    assert_eq!(post("state=done", "wi-named")?.status, 201);
     assert_eq!(post("state=%63hecking", "wi-escaped")?.status, 201);
     assert_eq!(post("", "wi-unnamed")?.status, 201);
     let refused = post("state=nowhere", "wi-nowhere")?;
@@ -201,14 +206,14 @@ fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn
         .map(|envelope| (envelope.id, envelope.record["state"].clone()))
         .collect();
     states.sort_by(|a, b| a.0.cmp(&b.0));
-    // Sent to no state: placed at the start, `queued`, and on to `leased`
-    // at once.
+    // Sent to no state: placed at the start, `queued`, where `work` is
+    // started.
     assert_eq!(
         states,
         [
             ("wi-escaped".to_string(), json!("checking")),
-            ("wi-named".to_string(), json!("admitted")),
-            ("wi-unnamed".to_string(), json!("leased")),
+            ("wi-named".to_string(), json!("done")),
+            ("wi-unnamed".to_string(), json!("queued")),
         ]
     );
     Ok(())

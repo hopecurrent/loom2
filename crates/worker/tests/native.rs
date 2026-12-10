@@ -1,5 +1,5 @@
 //! The Worker's host beside the native one: the same requests, the same
-//! results; and the two woven together.
+//! results.
 //!
 //! **`LOOM-host`.** A loom is the same loom whatever hosts it. The native
 //! host here is `loom-server`, serving a definition's JSON document over
@@ -14,21 +14,20 @@ use std::time::Duration;
 use loom_engine::construct::Binding;
 use loom_server::host::{self, HostDocument};
 use loom_server::weave::{HostConfig, Poll, RunningLoom};
-use loom_worker::host::{Alarm, Config, Host};
+use loom_worker::host::{Config, Host};
 use loom_worker::http::{Request, Response};
 use loom_worker::leaf::Start;
-use loom_worker::upstream::{self, Fetch};
 use serde_json::{Value, json};
 
-use support::{Sqlite, example};
+use support::{Sqlite, woven};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The example definition's document the Worker is handed, as a file for
-/// the native host to read.
+/// The document of the definition `name` in the weave the Worker is
+/// handed ([`woven`]), as a file for the native host to read.
 fn definition(name: &str) -> String {
     format!(
-        "{}/../../examples/definitions/{name}.json",
+        "{}/../server/tests/woven/{name}.json",
         env!("CARGO_MANIFEST_DIR")
     )
 }
@@ -278,7 +277,7 @@ const ASKED: [Asked; 40] = [
 async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
     let native = native("dev").await?;
     let client = reqwest::Client::new();
-    let mut config = Config::read(example("dev"), native.base_url(), POSTED, "", "")?;
+    let mut config = Config::read(woven("dev"), native.base_url(), POSTED, "", "")?;
     // Both hosts serve the loom `dev`: the native one names it after its
     // definition's file, and the Worker is told the name.
     config.name = "dev".to_string();
@@ -307,76 +306,6 @@ async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
     }
 
     native.shutdown().await;
-    Ok(())
-}
-
-/// The Worker's `fetch`, stood in for by a real HTTP client.
-struct Client(reqwest::Client);
-
-impl Fetch for Client {
-    async fn get(&self, url: &str) -> Result<String, String> {
-        let sent = self.0.get(url).send().await;
-        let response = sent
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|error| error.to_string())?;
-        response.text().await.map_err(|error| error.to_string())
-    }
-
-    async fn post(&self, url: &str, body: String) -> Result<(), String> {
-        let sent = self.0.post(url).body(body).send().await;
-        sent.and_then(reqwest::Response::error_for_status)
-            .map(|_| ())
-            .map_err(|error| error.to_string())
-    }
-}
-
-/// **`LOOM-weave-no-orchestrator`.** A loom on the Worker's host polls a
-/// loom on the native host over real HTTP, by its manifest, and takes what
-/// it consumes: a lease the dev loom produced is a record the runner holds.
-#[tokio::test]
-async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
-    let dev = native("dev").await?;
-    let client = reqwest::Client::new();
-    let posted = client
-        .post(format!("{}/records", dev.base_url()))
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(WORK_ITEM)
-        .send()
-        .await?;
-    assert_eq!(posted.status().as_u16(), 201);
-
-    let sources = json!({ "upstreams": { dev.base_url(): { "lease": "queued" } } });
-    let config = Config::read(
-        example("runner"),
-        "https://runner.test",
-        &sources.to_string(),
-        "1s",
-        "",
-    )?;
-    let mut runner = Host::start(&config, Sqlite::new()?)?;
-    let fetch = Client(client);
-
-    let polled = upstream::poll(&fetch, runner.polls()).await;
-    let alarm = runner.alarm(polled, now());
-
-    let (leases, _) = runner.fetch(&Request::get("/held/lease"), now());
-    let leases: Vec<Value> = serde_json::from_str(&leases.body)?;
-    assert_eq!(leases.len(), 1);
-    let id = leases[0]["id"].as_str().unwrap_or_default();
-    assert!(id.starts_with("w1::lease::"), "{id}");
-    assert_eq!(leases[0]["producedBy"], dev.manifest().id);
-    assert_eq!(leases[0]["record"]["state"], "working");
-    assert_eq!(leases[0]["record"]["red_tests"], json!(["a"]));
-    assert!(matches!(alarm, Alarm::At(_)));
-
-    // The same lease polled again is the same record.
-    let polled = upstream::poll(&fetch, runner.polls()).await;
-    assert!(polled[0].arrivals.is_empty());
-
-    // A loom that has stopped is one that cannot be asked.
-    dev.shutdown().await;
-    let polled = upstream::poll(&fetch, runner.polls()).await;
-    assert!(polled[0].arrivals.is_empty());
     Ok(())
 }
 

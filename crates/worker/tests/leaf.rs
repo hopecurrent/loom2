@@ -26,15 +26,16 @@ use loom_worker::leaf::{
 };
 use serde_json::{Value, json};
 
-use support::{Sqlite, carrying, envelope, example};
+use support::{Sqlite, carrying, envelope, woven};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const ENDPOINT: &str = "https://runner.test";
 
-/// The host document the native runner is started with, as it is checked
-/// in.
-const RUNNER: &str = include_str!("../../../examples/runner.json");
+/// The host document the dev example is started with, as it is checked
+/// in, and its definition.
+const DEV: &str = include_str!("../../../examples/dev.json");
+const DEV_DEFINITION: &str = include_str!("../../../examples/definitions/dev.json");
 
 /// A host document for a runner that takes a posted lease, with `leaves`.
 fn document(leaves: &Value) -> String {
@@ -60,7 +61,7 @@ fn work() -> Value {
 /// A runner host over `sql` with `leaves`.
 fn runner_over(sql: &Sqlite, leaves: &Value) -> Result<Host<Sqlite>, String> {
     Host::start(
-        &Config::document(&document(leaves), example("runner"), ENDPOINT)?,
+        &Config::document(&document(leaves), woven("runner"), ENDPOINT)?,
         sql.clone(),
     )
 }
@@ -217,7 +218,7 @@ fn looms_effects_what_the_command_printed_arrives_as_the_leafs_done_result() -> 
         "poll": "off",
         "leaves": work(),
     });
-    let config = Config::document(&document.to_string(), example("runner"), ENDPOINT)?;
+    let config = Config::document(&document.to_string(), woven("runner"), ENDPOINT)?;
     assert_eq!(config.notify, ["https://dev.test"]);
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let start = leased(&mut host, &lease("w1"), 2_000)?;
@@ -608,7 +609,7 @@ fn looms_effects_with_no_command_named_run_the_leaves_folder_on_a_worker() -> Te
 /// A host document with every key a host document has, and a leaf with
 /// every key a leaf has.
 const EVERY_KEY: &str = r#"{
-    "loom": "examples/definitions/runner.json",
+    "loom": "../server/tests/woven/runner.json",
     "port": 3002,
     "listen": "0.0.0.0",
     "posted": { "lease": "queued" },
@@ -626,17 +627,30 @@ const EVERY_KEY: &str = r#"{
 }"#;
 
 /// **`LOOM-host`.** One host document is read by both hosts. A document
-/// with every key, and the runner's as it is checked in for the native
-/// host, start a Worker host unchanged: the same loom, the same sources
-/// bound to the same entry states, the same downstreams notified, the same
-/// poll, and the same leaf, a command with its limit and where its results
-/// are placed. `port`, `listen` and `data` are read and say nothing to a
-/// Worker.
+/// with every key starts a Worker host unchanged: the same loom, the same
+/// sources bound to the same entry states, the same downstreams notified,
+/// the same poll, and the same leaf, a command with its limit and where
+/// its results are placed. `port`, `listen` and `data` are read and say
+/// nothing to a Worker. So does the dev example's, as it is checked in for
+/// the native host: the same sources, and the same command for each of
+/// `work` and `check`, with its limit.
 #[test]
 fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
-    for document in [EVERY_KEY, RUNNER] {
+    let dev = host::settle(HostDocument::from_json(DEV)?)?;
+    let config = Config::document(DEV, DEV_DEFINITION, ENDPOINT)?;
+    assert_eq!(config.bindings, dev.bindings);
+    assert_eq!(config.notify, dev.notify);
+    for name in ["work", "check"] {
+        let (theirs, ours) = (dev.leaves.of(name), config.leaves.of(name));
+        let (theirs, ours) = (theirs.ok_or("no leaf")?, ours.ok_or("no leaf")?);
+        assert_eq!(ours.command, theirs.command, "{name}");
+        assert_eq!(ours.limit, theirs.limit, "{name}");
+    }
+    assert!(Host::start(&config, Sqlite::new()?).is_ok());
+
+    for document in [EVERY_KEY] {
         let native = host::settle(HostDocument::from_json(document)?)?;
-        let config = Config::document(document, example("runner"), ENDPOINT)?;
+        let config = Config::document(document, woven("runner"), ENDPOINT)?;
 
         assert!(native.loom.ends_with("runner.json"), "{document}");
         assert_eq!(config.bindings, native.bindings, "{document}");
@@ -714,7 +728,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     ] {
         let wrong = wrong.to_string();
         assert!(HostDocument::from_json(&wrong).is_err(), "{wrong}");
-        let error = Config::document(&wrong, example("runner"), ENDPOINT)
+        let error = Config::document(&wrong, woven("runner"), ENDPOINT)
             .err()
             .unwrap_or_default();
         assert!(error.starts_with("HOST: "), "{wrong}: {error}");
@@ -730,7 +744,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     assert!(error.starts_with("definition: "), "{error}");
     let error = Config::document(
         r#"{ "loom": "runner", "poll": "soon" }"#,
-        example("runner"),
+        woven("runner"),
         ENDPOINT,
     );
     assert!(error.err().unwrap_or_default().starts_with("HOST: "));
@@ -738,7 +752,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     for retired in ["done", "failed"] {
         let wrong = json!({ "loom": "runner", "leaves": { "work": { "command": "c", retired: "reported" } } })
             .to_string();
-        let error = Config::document(&wrong, example("runner"), ENDPOINT)
+        let error = Config::document(&wrong, woven("runner"), ENDPOINT)
             .err()
             .unwrap_or_default();
         let native = HostDocument::from_json(&wrong)

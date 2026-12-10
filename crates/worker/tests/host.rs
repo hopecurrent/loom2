@@ -24,13 +24,13 @@ use loom_worker::http::{Request, Response};
 use loom_worker::upstream::{self, Fetch};
 use serde_json::{Value, json};
 
-use support::{Sqlite, carrying, envelope, example};
+use support::{Sqlite, carrying, envelope, woven};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const ENDPOINT: &str = "https://loom.test";
 
-/// **`LOOM-entry`.** What a Worker's `SOURCES` says for the example
+/// **`LOOM-entry`.** What a Worker's `SOURCES` says for the woven
 /// definition `loom` polling `upstreams`: each record type the loom takes
 /// is bound to the entry state that is for it, posted and from each
 /// upstream alike.
@@ -56,7 +56,7 @@ fn sources(loom: &str, upstreams: &[&str]) -> String {
 /// Worker is told the loom's name: the definition's own.
 fn host_over(loom: &str, upstreams: &[&str], sql: &Sqlite) -> Result<Host<Sqlite>, String> {
     let sources = sources(loom, upstreams);
-    let mut config = Config::read(example(loom), ENDPOINT, &sources, "5s", "")?;
+    let mut config = Config::read(woven(loom), ENDPOINT, &sources, "5s", "")?;
     config.name = loom.to_string();
     Host::start(&config, sql.clone())
 }
@@ -452,7 +452,7 @@ fn notify(from: &str) -> Request {
 /// regular poll.
 fn notified_runner(sql: &Sqlite) -> Result<Host<Sqlite>, String> {
     let sources = sources("runner", &[DEV]);
-    let config = Config::read(example("runner"), ENDPOINT, &sources, "off", "")?;
+    let config = Config::read(woven("runner"), ENDPOINT, &sources, "off", "")?;
     assert_eq!(config.poll, Poll::Off);
     Host::start(&config, sql.clone())
 }
@@ -567,7 +567,7 @@ async fn looms_host_notification_during_an_alarm_is_for_the_next() -> TestResult
 async fn looms_host_step_that_produced_notifies_each_downstream_once() -> TestResult {
     let bound = sources("dev", &[]);
     let downstreams = r#"["http://ci.test", "http://runner.test/"]"#;
-    let config = Config::read(example("dev"), ENDPOINT, &bound, "off", downstreams)?;
+    let config = Config::read(woven("dev"), ENDPOINT, &bound, "off", downstreams)?;
     let mut dev = Host::start(&config, Sqlite::new()?)?;
     assert_eq!(dev.notifications(), None);
 
@@ -607,7 +607,7 @@ async fn looms_host_step_that_produced_notifies_each_downstream_once() -> TestRe
     // An effect is the host's own business: the runner's `work` is no news.
     let mut runner = Host::start(
         &Config::read(
-            example("runner"),
+            woven("runner"),
             ENDPOINT,
             &sources("runner", &[]),
             "",
@@ -833,7 +833,7 @@ fn looms_envelope_poll_cursor_that_cannot_be_read_leaves_the_upstream_out() -> T
 #[test]
 fn looms_host_config_reads_the_workers_variables() -> TestResult {
     let config = Config::read(
-        example("ci"),
+        woven("ci"),
         " https://ci.test/ ",
         r#"{
             "posted": { "candidate": "queued" },
@@ -877,12 +877,12 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
         ]
     );
 
-    let bare = Config::read(example("runner"), "https://r.test", "", "", "")?;
+    let bare = Config::read(woven("runner"), "https://r.test", "", "", "")?;
     assert!(bare.bindings.is_empty());
     assert_eq!(bare.poll, Poll::Every(DEFAULT_POLL));
     assert!(bare.notify.is_empty());
     let mut unbound = Host::start(
-        &Config::read(example("dev"), ENDPOINT, " ", "", "")?,
+        &Config::read(woven("dev"), ENDPOINT, " ", "", "")?,
         Sqlite::new()?,
     )?;
     assert!(unbound.polls().is_empty());
@@ -892,7 +892,7 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
     // timeout sets the alarm.
     assert!(alarm.is_some());
 
-    let misspelt = Config::read(example("dev"), ENDPOINT, r#"{ "post": {} }"#, "", "");
+    let misspelt = Config::read(woven("dev"), ENDPOINT, r#"{ "post": {} }"#, "", "");
     assert!(misspelt.is_err_and(|error| error.starts_with("SOURCES: unknown field `post`")),);
 
     // A Worker knows no definition by name: a name is no definition, and
@@ -903,10 +903,10 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
         .unwrap_or_default();
     assert!(refused.starts_with("definition: "), "{refused}");
     let unreadable =
-        Config::read(example("dev"), ENDPOINT, "", "soon", "").map_err(|error| error.len() > 6);
+        Config::read(woven("dev"), ENDPOINT, "", "soon", "").map_err(|error| error.len() > 6);
     assert_eq!(unreadable, Err(true));
     assert!(
-        Config::read(example("dev"), ENDPOINT, "", "soon", "")
+        Config::read(woven("dev"), ENDPOINT, "", "soon", "")
             .is_err_and(|error| error.starts_with("POLL: "))
     );
     Ok(())
@@ -917,7 +917,7 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
 fn looms_host_that_cannot_start_says_why() -> TestResult {
     let sql = Sqlite::new()?;
     let reason = |config: &Config| Host::start(config, sql.clone()).err().unwrap_or_default();
-    let config = Config::read(example("dev"), ENDPOINT, "", "", "")?;
+    let config = Config::read(woven("dev"), ENDPOINT, "", "", "")?;
 
     let not_json = Config {
         definition: "{".to_string(),
@@ -972,7 +972,7 @@ fn looms_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
     assert_eq!(name_of("desk.test"), "desk");
 
     let config = Config::read(
-        example("dev"),
+        woven("dev"),
         "https://loom-dev.example.workers.dev",
         "",
         "",

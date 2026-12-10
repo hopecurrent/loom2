@@ -1,369 +1,210 @@
-//! The dev example, `examples/definitions/dev.json`: its table, read with
-//! `way_out()`, and its guards.
+//! The dev example: `examples/definitions/dev.json`, under its host
+//! document, `examples/dev.json`.
+//!
+//! **`LOOM-take`** / **`LOOM-exit`** / **`LOOM-stdin`.** `dev` is one loom.
+//! A piece of work is posted to its start, `queued`, whose `take` is
+//! `work`: the command is handed the record and prints the whole record
+//! back, which takes the record's place. Then `checking` runs `check`,
+//! which is handed the record as `work` left it. Here a stub stands in for
+//! each of `scripts/work` and `scripts/check`, so that each test says only
+//! how its commands end.
 
 mod example;
 
 use std::error::Error;
+use std::future::Future;
+use std::path::PathBuf;
 use std::time::Duration;
 
-use loom_core::{Envelope, Expr, Input, Times, Transition, WayOut, way_out};
-use loom_engine::construct::LoomParts;
+use loom_core::Envelope;
+use loom_engine::MemoryStore;
 use loom_engine::define::Definition;
+use loom_server::command::Leaves;
+use loom_server::host;
+use loom_server::http::{HELD_PATH, RECORDS_PATH};
+use loom_server::weave::{self, HostConfig, RunningLoom};
 use serde_json::{Value, json};
 
-type TestResult = Result<(), Box<dyn Error>>;
+type Failure = Box<dyn Error + Send + Sync>;
+type TestResult = Result<(), Failure>;
 
-/// How long a lease lasts in the example: thirty minutes.
-const LEASE: Duration = example::THIRTY_MINUTES;
+/// How many times a wait asks before it gives up, [`PAUSE`] apart.
+const TRIES: usize = 4_000;
+const PAUSE: Duration = Duration::from_millis(5);
 
-/// The table `definition` builds.
-fn table_of(definition: Definition) -> Result<Vec<Transition<Value>>, String> {
-    definition
+/// A `work` that reads the record and prints it back whole, with what a
+/// green run adds: its branch and its green tests.
+const GREEN_WORK: &str =
+    r#"record=$(cat); printf '%s,"branch":"work/w-1","green_tests":["login"]}' "${record%?}""#;
+
+/// A `check` that passes only when the record it is handed is the one
+/// [`GREEN_WORK`] printed.
+const CHECK_SEES_THE_WORK: &str = r#"grep -q '"branch":"work/w-1"'"#;
+
+/// The path of the example host document.
+fn host_document() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/dev.json")
+}
+
+/// The dev example, as `definition` writes it, served on a random
+/// localhost port under the example host document, with `work` and
+/// `check` as the commands for its two states.
+async fn serve(definition: Definition, work: &str, check: &str) -> Result<RunningLoom, Failure> {
+    let settled = host::settle(host::read(&host_document())?)?;
+    let parts = definition
         .parts("dev")
-        .map(|parts: LoomParts<Value>| parts.table)
-        .map_err(|errors| format!("{errors:?}"))
+        .map_err(|errors| format!("{errors:?}"))?;
+    let config = HostConfig {
+        leaves: Leaves::none().with("work", work).with("check", check),
+        ..HostConfig::default()
+    };
+    Ok(weave::start_at(
+        ("127.0.0.1", 0),
+        parts,
+        MemoryStore::<Value>::new(),
+        &settled.bindings,
+        config,
+    )
+    .await?)
 }
 
-/// The dev example's table, with leases of [`LEASE`].
-fn table() -> Result<Vec<Transition<Value>>, Box<dyn Error>> {
-    Ok(table_of(example::definition("dev")?)?)
-}
-
-/// What replies to a work item: the condition on a `queued` work item's
-/// first way out.
-fn passing_result() -> std::io::Result<Expr> {
-    example::condition("dev", "queued", 0)
-}
-
-/// The finish gate a `returned` work-result passes on its own fields.
-fn finish_expr() -> std::io::Result<Expr> {
-    example::condition("dev", "returned", 0)
-}
-
-/// A work-result in `returned`, with what its run reported.
-fn returned(red: &[&str], green: &[&str], changed: &[&str]) -> Value {
-    json!({
-        "state": "returned",
-        "red_tests": red,
-        "green_tests": green,
-        "changed_files": changed,
-        "allowed_paths": ["src/"],
-    })
-}
-
-/// A work item in `state`, whose one red test is `login` and whose
-/// work may change what is under `src/`.
-fn item_in(state: &str) -> Value {
-    json!({
-        "id": "work-1",
-        "state": state,
-        "kind": "fix",
-        "red_tests": ["login"],
-        "allowed_paths": ["src/"],
-    })
-}
-
-/// A record of `record_type` arriving, as an input that says `record`.
-fn saying(record_type: &str, record: Value) -> Envelope {
+/// A piece of work of ID `id`, posted: its one red test is `login`, and
+/// it may change what is under `src/`.
+fn work_item(id: &str) -> Envelope {
+    let mut record = example::work_item(id, "fix", &["login"], &["src/"]);
+    if let Some(fields) = record.as_object_mut() {
+        fields.remove("state");
+    }
     Envelope {
         input: None,
-        id: format!("{record_type}-1"),
-        envelope_type: record_type.to_string(),
+        id: id.to_string(),
+        envelope_type: "work-item".to_string(),
         schema_version: 1,
-        produced_by: "elsewhere".to_string(),
-        produced_at: 1,
-        depends_on: vec!["work-1".to_string()],
+        produced_by: "owner".to_string(),
+        produced_at: 1_000,
+        depends_on: Vec::new(),
         record,
     }
 }
 
-/// A record of `record_type` arriving, as an input. It says what a
-/// result that passes for [`item_in`] says.
-fn arriving(record_type: &str) -> Envelope {
-    saying(
-        record_type,
-        json!({ "green_tests": ["login"], "changed_files": ["src/login.rs"] }),
-    )
+/// The records the loom at `base` holds.
+async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<Value>, Failure> {
+    let held: Vec<Envelope> = client
+        .get(format!("{base}{HELD_PATH}/work-item"))
+        .send()
+        .await?
+        .json()
+        .await?;
+    Ok(held.into_iter().map(|envelope| envelope.record).collect())
 }
 
-/// [`LEASE`] in milliseconds.
-fn lease_ms() -> u64 {
-    u64::try_from(LEASE.as_millis()).unwrap_or(u64::MAX)
-}
-
-/// The times for a record that entered its state at 1000 and has been
-/// there `waited` milliseconds.
-fn after(waited: u64) -> Times {
-    Times::at(1_000 + waited).entered(1_000)
-}
-
-/// A move by the way out from `from` to `to`, which names no effect.
-fn moved(from: &str, to: &str) -> WayOut {
-    WayOut::Open {
-        event: format!("{from}->{to}"),
-        new_state: to.to_string(),
-        effects: Vec::new(),
-    }
-}
-
-/// **`LOOM-ladder`.** A queued work item is claimed, with nothing naming
-/// the move; a leased one waits while its lease stands, and is queued
-/// again once it has been leased for the lease length and not a
-/// millisecond before.
-#[test]
-fn looms_ladder_dev_work_item_is_claimed_and_its_lease_runs_out() -> TestResult {
-    let table = table()?;
-    assert_eq!(
-        way_out(&table, &item_in("queued"), None, &(), 0),
-        moved("queued", "leased")
-    );
-
-    let leased = item_in("leased");
-    for waited in [0, 1, lease_ms() - 1] {
-        assert_eq!(
-            way_out(&table, &leased, None, &(), after(waited)),
-            WayOut::Stays,
-            "after {waited}"
-        );
-    }
-    for waited in [lease_ms(), lease_ms() + 1, u64::MAX - 1_000] {
-        assert_eq!(
-            way_out(&table, &leased, None, &(), after(waited)),
-            moved("leased", "queued"),
-            "after {waited}"
-        );
-    }
-    Ok(())
-}
-
-/// **`LOOM-input`.** A work item that is leased, or queued between two
-/// leases, is replied to when a `work-result` that passes arrives for it,
-/// and by no other record. A checking one is done on an `admission`
-/// and queued again on a `rejection`, and is moved by nothing else,
-/// however long it waits.
-#[test]
-fn looms_input_dev_work_item_listens_for_its_result_and_then_for_ci() -> TestResult {
-    let table = table()?;
-    let result = arriving("work-result");
-    let admission = arriving("admission");
-    let rejection = arriving("rejection");
-
-    for state in ["queued", "leased"] {
-        assert_eq!(
-            way_out(&table, &item_in(state), Some(Input::new(&result)), &(), 0),
-            moved(state, "checking"),
-            "state {state}"
-        );
-    }
-    assert_eq!(
-        way_out(
-            &table,
-            &item_in("leased"),
-            Some(Input::new(&admission)),
-            &(),
-            0
-        ),
-        WayOut::Stays
-    );
-
-    let replied = item_in("checking");
-    assert_eq!(
-        way_out(&table, &replied, Some(Input::new(&admission)), &(), 0),
-        moved("checking", "done")
-    );
-    assert_eq!(
-        way_out(&table, &replied, Some(Input::new(&rejection)), &(), 0),
-        moved("checking", "queued")
-    );
-    for input in [None, Some(Input::new(&result))] {
-        let long = Times::at(u64::MAX).entered(0);
-        assert_eq!(way_out(&table, &replied, input, &(), long), WayOut::Stays);
-    }
-    Ok(())
-}
-
-/// **`LOOM-input`.** A work item counts only a reply that passes on the
-/// item's own terms. A result whose green tests miss one of the item's
-/// red tests, that changed a file outside the item's allowed paths, or
-/// that says nothing of either, leaves a leased item leased: its lease
-/// runs out as if nothing had arrived. What the result says its own red
-/// tests and allowed paths were is not read.
-#[test]
-fn looms_input_dev_work_item_moves_only_on_a_result_that_passes() -> TestResult {
-    let table = table()?;
-    let leased = item_in("leased");
-    let way = |result: Value| {
-        let input = saying("work-result", result);
-        way_out(&table, &leased, Some(Input::new(&input)), &(), after(1))
-    };
-
-    assert_eq!(
-        way(json!({ "green_tests": ["login", "more"], "changed_files": [] })),
-        moved("leased", "checking")
-    );
-    let red = json!({ "green_tests": [], "changed_files": ["src/login.rs"] });
-    let outside = json!({ "green_tests": ["login"], "changed_files": ["Cargo.toml"] });
-    let says_nothing = json!({});
-    // Its own copy of the terms is easier than the item's, and is not
-    // what is read.
-    let restated = json!({
-        "red_tests": [],
-        "allowed_paths": [""],
-        "green_tests": [],
-        "changed_files": ["Cargo.toml"],
-    });
-    for result in [red, outside, says_nothing, restated] {
-        assert_eq!(way(result.clone()), WayOut::Stays, "{result}");
-    }
-
-    // Between two leases a result that does not pass is no result
-    // either: the item is leased, as it would have been.
-    let red = saying(
-        "work-result",
-        json!({ "green_tests": [], "changed_files": [] }),
-    );
-    assert_eq!(
-        way_out(&table, &item_in("queued"), Some(Input::new(&red)), &(), 0),
-        moved("queued", "leased")
-    );
-    // And the lease of an item that heard only a red result runs out.
-    assert_eq!(
-        way_out(&table, &leased, None, &(), after(lease_ms())),
-        moved("leased", "queued")
-    );
-    Ok(())
-}
-
-/// **`LOOM-guard`.** What replies to a work item names what failed: the
-/// item's tests the result does not say are green, or the files the
-/// result changed outside the item's paths.
-#[test]
-fn looms_guard_passing_result_names_what_failed() -> TestResult {
-    let passing_result = passing_result()?;
-    let reason = |result: Value| {
-        let input = saying("work-result", result);
-        passing_result.check_with(&item_in("leased"), Some(Input::new(&input)), None, 0)
-    };
-
-    assert_eq!(
-        reason(json!({ "green_tests": [], "changed_files": [] })),
-        Some("tests still red: login".to_string())
-    );
-    assert_eq!(
-        reason(json!({ "green_tests": ["login"], "changed_files": ["docs/a.md"] })),
-        Some("changed files outside allowed paths: docs/a.md".to_string())
-    );
-    assert_eq!(
-        reason(json!({ "changed_files": [] })),
-        Some("the input has no field `green_tests`".to_string())
-    );
-    assert_eq!(
-        passing_result.check(&item_in("leased"), 0),
-        Some("no `work-result` arrived".to_string())
-    );
-    Ok(())
-}
-
-/// **`LOOM-input`.** `done` has no way out: a reply that arrives late
-/// leaves a work item `done`. Neither have the states the other records
-/// end in, or are held in.
-#[test]
-fn looms_input_dev_done_and_the_ends_listen_for_nothing() -> TestResult {
-    let table = table()?;
-    let late = [
-        arriving("work-result"),
-        arriving("admission"),
-        arriving("rejection"),
-    ];
-    for state in ["done", "candidate", "refused", "admitted", "rejected"] {
-        for input in late.iter().map(|late| Some(Input::new(late))).chain([None]) {
-            assert_eq!(
-                way_out(
-                    &table,
-                    &item_in(state),
-                    input,
-                    &(),
-                    Times::at(u64::MAX).entered(0)
-                ),
-                WayOut::Stays,
-                "state {state}"
-            );
+/// Ask until `done` holds of what `ask` gives.
+async fn wait_until<T, F>(
+    mut ask: impl FnMut() -> F,
+    done: impl Fn(&T) -> bool,
+) -> Result<T, Failure>
+where
+    F: Future<Output = Result<T, Failure>>,
+{
+    for _ in 0..TRIES {
+        let asked = ask().await?;
+        if done(&asked) {
+            return Ok(asked);
         }
+        tokio::time::sleep(PAUSE).await;
+    }
+    Err("it never came to pass".into())
+}
+
+/// Post one piece of work to the dev example as `definition` writes it,
+/// with `work` and `check` as its commands, and wait for it to come to
+/// rest in a state with no command: the record as it is then.
+async fn ended(definition: Definition, work: &str, check: &str) -> Result<Value, Failure> {
+    let loom = serve(definition, work, check).await?;
+    let client = reqwest::Client::new();
+    let base = loom.base_url().to_string();
+    let posted = client
+        .post(format!("{base}{RECORDS_PATH}"))
+        .json(&work_item("w-1"))
+        .send()
+        .await?;
+    assert_eq!(posted.status().as_u16(), 201);
+
+    let held = wait_until(
+        || held(&client, &base),
+        |held| held.len() == 1 && !matches!(held[0]["state"].as_str(), Some("queued" | "checking")),
+    )
+    .await?;
+    loom.shutdown().await;
+    Ok(held[0].clone())
+}
+
+/// [`ended`], for the dev example as its file writes it.
+async fn ended_in_dev(work: &str, check: &str) -> Result<Value, Failure> {
+    ended(example::definition("dev")?, work, check).await
+}
+
+/// **`LOOM-take`** / **`LOOM-stdin`** / **`LOOM-exit`.** A `work` that
+/// prints a green record and a `check` that exits 0 take the piece of work
+/// to `done`. `work` was handed the record, and what it printed is the
+/// record now: the fields that came in and the ones the work added. `check`
+/// was handed the record `work` printed.
+#[tokio::test]
+async fn looms_take_dev_green_work_that_checks_out_is_done() -> TestResult {
+    let record = ended_in_dev(GREEN_WORK, CHECK_SEES_THE_WORK).await?;
+    assert_eq!(record["state"], "done");
+    assert_eq!(record["id"], "w-1");
+    assert_eq!(record["red_tests"], json!(["login"]));
+    assert_eq!(record["branch"], "work/w-1");
+    assert_eq!(record["green_tests"], json!(["login"]));
+    Ok(())
+}
+
+/// **`LOOM-exit`** / **`LOOM-take`.** A `work` that exits 1 takes the
+/// piece of work to `failed`, as it was: nothing it printed is read, and
+/// `check` is never run.
+#[tokio::test]
+async fn looms_exit_dev_work_that_exits_1_has_failed() -> TestResult {
+    let work = r#"cat >/dev/null; echo '{"branch":"work/w-1"}'; echo still red >&2; exit 1"#;
+    let record = ended_in_dev(work, "exit 0").await?;
+    assert_eq!(record["state"], "failed");
+    assert_eq!(record["id"], "w-1");
+    assert_eq!(record.get("branch"), None);
+    Ok(())
+}
+
+/// **`LOOM-exit`.** Green work that `check` exits 1 for is `rejected`, as
+/// `work` left it.
+#[tokio::test]
+async fn looms_exit_dev_work_that_does_not_check_out_is_rejected() -> TestResult {
+    let check = "cat >/dev/null; echo changed files outside allowed paths >&2; exit 1";
+    let record = ended_in_dev(GREEN_WORK, check).await?;
+    assert_eq!(record["state"], "rejected");
+    assert_eq!(record["branch"], "work/w-1");
+    Ok(())
+}
+
+/// **`LOOM-take`.** A `work` that exits 0 having printed nothing that
+/// reads as one JSON object did not do what `take` says: the piece of
+/// work is `failed`, as it was.
+#[tokio::test]
+async fn looms_take_dev_work_that_prints_nothing_readable_has_failed() -> TestResult {
+    for printed in ["", "not a record", "[1, 2]", r#"{"a": 1} {"b": 2}"#] {
+        let work = format!("cat >/dev/null; printf '%s' '{printed}'");
+        let record = ended_in_dev(&work, "exit 0").await?;
+        assert_eq!(record["state"], "failed", "printed {printed:?}");
+        assert_eq!(record["id"], "w-1", "printed {printed:?}");
     }
     Ok(())
 }
 
-/// **`LOOM-guard`.** A returned work-result is the candidate when every
-/// red test it names is green and every file it changed is under an
-/// allowed path, and is refused otherwise.
-#[test]
-fn looms_guard_dev_work_result_gates_itself_on_its_own_fields() -> TestResult {
-    let table = table()?;
-    let green = returned(
-        &["login", "signup"],
-        &["login", "signup"],
-        &["src/login.rs", "src/signup.rs"],
-    );
-    let nothing = returned(&[], &[], &[]);
-    for result in [green, nothing] {
-        assert_eq!(
-            way_out(&table, &result, None, &(), 0),
-            moved("returned", "candidate")
-        );
-    }
-
-    let still_red = returned(&["login", "signup"], &["login"], &["src/login.rs"]);
-    let outside = returned(&["login"], &["login"], &["src/login.rs", "docs/README.md"]);
-    let says_nothing = json!({ "state": "returned" });
-    for result in [still_red, outside, says_nothing] {
-        assert_eq!(
-            way_out(&table, &result, None, &(), 0),
-            moved("returned", "refused")
-        );
-    }
-    Ok(())
-}
-
-/// **`LOOM-guard`.** The finish gate's error names every red test, and
-/// every file outside the allowed paths.
-#[test]
-fn looms_guard_finish_expr_names_what_failed() -> TestResult {
-    let finish_expr = finish_expr()?;
-    let reason = |result: Value| finish_expr.check(&result, 0);
-
-    assert_eq!(
-        reason(returned(&["login", "signup"], &["other"], &[])),
-        Some("tests still red: login, signup".to_string())
-    );
-    assert_eq!(
-        reason(returned(
-            &[],
-            &["login"],
-            &["docs/README.md", "src/lib.rs", "Cargo.toml"]
-        )),
-        Some("changed files outside allowed paths: docs/README.md, Cargo.toml".to_string())
-    );
-    let mut no_paths = returned(&["login"], &["login"], &["src/login.rs"]);
-    no_paths["allowed_paths"] = json!([]);
-    assert_eq!(
-        reason(no_paths),
-        Some("changed files outside allowed paths: src/login.rs".to_string())
-    );
-    assert_eq!(reason(returned(&["a"], &["a"], &["src/a.rs"])), None);
-    Ok(())
-}
-
-/// **`LOOM-ladder`.** The lease is as long as the definition writes it:
-/// with a lease of 20 milliseconds, a leased item is queued again after 20.
-#[test]
-fn looms_ladder_dev_lease_is_as_long_as_the_definition_says() -> TestResult {
-    let table = table_of(example::definition_with("dev", Duration::from_millis(20))?)?;
-    let item = item_in("leased");
-
-    assert_eq!(way_out(&table, &item, None, &(), after(19)), WayOut::Stays);
-    assert_eq!(
-        way_out(&table, &item, None, &(), after(20)),
-        moved("leased", "queued")
-    );
+/// **`LOOM-timeout`** / **`LOOM-exit`.** Work still running when the time
+/// `queued` writes passes is `abandoned`, and its ending, had it come, is
+/// shown to nothing.
+#[tokio::test]
+async fn looms_timeout_dev_work_that_runs_too_long_is_abandoned() -> TestResult {
+    let definition = example::definition_with("dev", Duration::from_millis(50))?;
+    let record = ended(definition, "cat >/dev/null; sleep 600", "exit 0").await?;
+    assert_eq!(record["state"], "abandoned");
     Ok(())
 }
