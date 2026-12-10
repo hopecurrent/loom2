@@ -4,7 +4,7 @@ For the session that picks this up. Read `AGENTS.md` first, then this.
 
 ## Where loom stands
 
-Three decisions were made today and are not yet built:
+Four decisions were made today and are not yet built:
 
 - **0018, one start, three verbs.** A state has at most one command, run
   with `run`, `take` or `query`. The ways out after it are `passed` and
@@ -21,6 +21,9 @@ Three decisions were made today and are not yet built:
   comparison takes a field's name, then a value. `{ "query": … }` reads
   what `query` brought back. A command is a string or a list. No side
   channel is declared: a sender names any state. `define` is dropped.
+- **0021.** `passed`, `failed` and `otherwise` hold the state the way out
+  goes to: `{ "passed": "queued" }`. `go` is written beside `when` and
+  `after`.
 
 The code is still as decisions 0014 and 0016 made it, apart from what is
 listed under "Built today".
@@ -76,7 +79,7 @@ the host, not the engine, drops a record sent twice.
   loopback unless told; tests out of source files; the documents agree with
   the tree.
 - 22.2 to 22.6, 22.27 and 22.28.
-- Decisions 0018, 0019 and 0020.
+- Decisions 0018, 0019, 0020 and 0021.
 - Finding 46, from 22.7: nothing changes a store's table that already
   exists, so a Worker's store made before 22.7 has no `command` column.
 - `./check` passed on main after 22.27, at 98.29% of lines.

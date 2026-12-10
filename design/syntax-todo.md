@@ -2,7 +2,9 @@
 
 **Done, 2026-12-09: every question here is decided, in decision 0020
 (`design/decisions/0020-how-loomcode-is-written.md`). This file is kept as
-the record of the chat. The decision is what counts.**
+the record of the chat. The decision is what counts. Decision 0021 then
+changed one thing: `passed`, `failed` and `otherwise` hold the state, in
+place of `true` and `go`.**
 
 Date: 2026-12-09. Decision 0019 settled what loomcode means. How it is
 written is not settled. The owner: "we've talked about semantics. syntax is
