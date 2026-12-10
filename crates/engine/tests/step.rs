@@ -233,13 +233,6 @@ impl Store<Parcel> for Watched {
         Ok(holds)
     }
 
-    fn named(&self, arrival: &Envelope) -> Result<Option<Held<Parcel>>, Broken> {
-        self.check()?;
-        let Ok(held) = self.inner.named(arrival);
-        self.read.set(self.read.get() + usize::from(held.is_some()));
-        Ok(held)
-    }
-
     fn number(&mut self) -> Result<u64, Broken> {
         self.check()?;
         let Ok(number) = self.inner.number();
@@ -306,6 +299,33 @@ fn looms_step_record_parked_loom_needs_no_wake_and_stepping_it_reads_no_record()
         assert_eq!(stepped.wake, None, "at {now}");
         assert!(stepped.produced.is_empty(), "at {now}");
     }
+    assert_eq!(engine.store().read.get(), 0);
+    Ok(())
+}
+
+/// **`LOOM-entry`.** A record whose `dependsOn` names a held record is
+/// placed as a record of its own, and nothing else happens because it
+/// arrived: the parcel it names stays where it is, entered when it was, and
+/// the step reads no held record at all.
+#[test]
+fn looms_entry_a_record_that_names_a_held_one_does_not_move_it() -> TestResult {
+    let mut engine = Engine::new(loom()?, Watched::default());
+    engine.step(&[posted("p1")], &[], 1_000)?;
+    assert_eq!(
+        stands(&engine.store().inner, "p1"),
+        Some(("shelved".to_string(), 1_000))
+    );
+    engine.store().read.set(0);
+
+    let signed = Arrival::handed(envelope("s1", "signature", 20, &["p1"]));
+    let stepped = engine.step(&[signed], &[], 1_020)?;
+
+    assert_eq!(stepped.outcomes, [Outcome::Accepted]);
+    assert!(stepped.produced.is_empty());
+    assert_eq!(stepped.wake, Some(1_050));
+    let store = &engine.store().inner;
+    assert_eq!(stands(store, "p1"), Some(("shelved".to_string(), 1_000)));
+    assert_eq!(stands(store, "s1"), Some(("noted".to_string(), 1_020)));
     assert_eq!(engine.store().read.get(), 0);
     Ok(())
 }

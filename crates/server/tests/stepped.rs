@@ -21,7 +21,7 @@ use std::time::Duration;
 use loom_core::{Envelope, Stateful};
 use loom_engine::construct::{Binding, Loom, LoomParts};
 use loom_engine::define::Definition;
-use loom_engine::{Arrival, Engine, MemoryStore, Outcome, Stepped, Store};
+use loom_engine::{Arrival, Engine, MemoryStore, Outcome, Stepped};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -302,16 +302,6 @@ fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started()
     assert!(again.produced.is_empty());
     assert_eq!(state_of(&runner, &second[0].id).as_deref(), Some("working"));
     assert_eq!(runner.store().len(), 2);
-
-    // A result that names either lease names the work item.
-    for lease in [&first[0], &second[0]] {
-        let result = envelope("r", "work-result", "runner", &[&lease.id], json!({}));
-        let named = dev.store().named(&result)?;
-        assert_eq!(
-            named.map(|held| held.id().to_string()).as_deref(),
-            Some("wi-1")
-        );
-    }
     Ok(())
 }
 

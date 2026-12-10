@@ -1,10 +1,9 @@
 //! The store a loom's records live in, as the engine sees it.
 //!
-//! **`LOOM-step-record`.** The engine asks a store for three things: the
-//! record an arrival is about, which is whether its ID is held already and
-//! which held record it names; the record a command's ending is about,
-//! found by the number it handed the command; and the records whose wake
-//! time has passed.
+//! **`LOOM-step-record`.** The engine asks a store for three things:
+//! whether an arrival's ID is held already; the record a command's ending
+//! is about, found by the number it handed the command; and the records
+//! whose wake time has passed.
 //! It never asks for every record, so a loom with a great many parked
 //! records costs nothing to step. It saves each record it stepped with the
 //! time the record next needs looking at, appends what was produced, and
@@ -36,28 +35,6 @@ pub trait Store<R> {
     ///
     /// When the store cannot be read.
     fn holds(&self, id: &str) -> Result<bool, Self::Error>;
-
-    /// **`LOOM-input`.** The held record `arrival` names, when it names
-    /// one: the first of its `dependsOn` that is known to the store.
-    ///
-    /// An ID is known when it is a held record's, or that of an envelope a
-    /// held record produced: naming something a record produced names that
-    /// record. A work item's `<id>::lease::<since>` was produced by the
-    /// work item, so a result that depends on it names the work item,
-    /// whichever of the item's leases it was.
-    ///
-    /// A held record that itself names one is a reply, and naming a reply,
-    /// or a record it produced on entering a state, names the record the
-    /// reply was to (decision 0014, point 5). The store writes that down as each record is saved and each envelope appended
-    /// ([`append`](Store::append)), so finding the record is one read by key
-    /// and no chain is walked.
-    ///
-    /// An arrival does not name itself.
-    ///
-    /// # Errors
-    ///
-    /// When the store cannot be read.
-    fn named(&self, arrival: &Envelope) -> Result<Option<Held<R>>, Self::Error>;
 
     /// **`LOOM-exit`.** A new number for a command: one this store has
     /// never handed out before, also across a reopen. The loom hands it
@@ -96,8 +73,8 @@ pub trait Store<R> {
     fn save(&mut self, held: Held<R>, wake: Option<u64>) -> Result<(), Self::Error>;
 
     /// **`LOOM-gone`.** The record held under `id` is no longer held: it
-    /// has no wake time, its command's number finds nothing, and naming it,
-    /// or anything it produced, names nothing. Nothing of it is kept, also
+    /// has no wake time and its command's number finds nothing. Nothing of
+    /// it is kept, also
     /// across a reopen. An `id` that is not held is not an error.
     ///
     /// # Errors
@@ -113,12 +90,6 @@ pub trait Store<R> {
     /// `producedAt` is not past the last one appended is given one past it.
     /// An envelope with the ID of one appended before takes its place: the
     /// latest of an ID is the one kept.
-    ///
-    /// Naming an envelope appended names the record its last `dependsOn`
-    /// is: the record the record that produced it names, when the envelope
-    /// carries that ID too, else the record that produced it. A last
-    /// `dependsOn` that is not a held record's ID names what naming it
-    /// names.
     ///
     /// # Errors
     ///
@@ -152,10 +123,6 @@ pub struct MemoryStore<R> {
     index: HashMap<String, usize>,
     /// Each wake time saved, with the ID of the record it is for.
     wakes: BTreeSet<(u64, String)>,
-    /// The ID of the held record that naming an ID names, by that ID: the
-    /// ID of each envelope a held record produced, and of each held record
-    /// that itself names one.
-    about: HashMap<String, String>,
     /// What was produced, the latest of each ID, in the order first
     /// appended.
     produced: Vec<Envelope>,
@@ -176,7 +143,6 @@ impl<R> Default for MemoryStore<R> {
             kept: Vec::new(),
             index: HashMap::new(),
             wakes: BTreeSet::new(),
-            about: HashMap::new(),
             produced: Vec::new(),
             produced_at: 0,
             numbered: 0,
@@ -247,21 +213,9 @@ impl<R> MemoryStore<R> {
         &self.produced
     }
 
-    /// The ID of the held record that naming `id` names.
-    fn resolve(&self, id: &String) -> Option<&str> {
-        self.about
-            .get(id)
-            .or_else(|| self.index.get_key_value(id).map(|(held, _)| held))
-            .map(String::as_str)
-    }
-
     /// Keep `held` to be looked at again at `wake`.
     fn keep(&mut self, held: Held<R>, wake: Option<u64>) {
         let id = held.id().to_string();
-        // Naming this record names the one it names.
-        if let Some(names) = &held.names {
-            self.about.insert(id.clone(), names.clone());
-        }
         if let Some(wake) = wake {
             self.wakes.insert((wake, id.clone()));
         }
@@ -292,7 +246,6 @@ impl<R> MemoryStore<R> {
     /// Let the record held under `id` go, from what is kept and from every
     /// index.
     fn drop_record(&mut self, id: &str) {
-        self.about.retain(|named, about| named != id && about != id);
         let Some(at) = self.index.remove(id) else {
             return;
         };
@@ -317,15 +270,6 @@ impl<R: Clone> Store<R> for MemoryStore<R> {
 
     fn holds(&self, id: &str) -> Result<bool, Infallible> {
         Ok(self.index.contains_key(id))
-    }
-
-    fn named(&self, arrival: &Envelope) -> Result<Option<Held<R>>, Infallible> {
-        let id = arrival
-            .depends_on
-            .iter()
-            .find_map(|id| self.resolve(id))
-            .filter(|id| *id != arrival.id);
-        Ok(id.and_then(|id| self.get(id)).cloned())
     }
 
     fn number(&mut self) -> Result<u64, Infallible> {
@@ -363,17 +307,6 @@ impl<R: Clone> Store<R> for MemoryStore<R> {
         for mut envelope in produced {
             self.produced_at = envelope.produced_at.max(self.produced_at.saturating_add(1));
             envelope.produced_at = self.produced_at;
-            // Naming the envelope names the record it came from, or the one
-            // that record names when the envelope carries that ID: its last
-            // `dependsOn`. That is a held record's ID; one that is not is
-            // followed to the record naming it names.
-            if let Some(last) = envelope.depends_on.last() {
-                let from = match self.index.get_key_value(last) {
-                    Some((held, _)) => held.clone(),
-                    None => self.about.get(last).unwrap_or(last).clone(),
-                };
-                self.about.insert(envelope.id.clone(), from);
-            }
             match self
                 .produced
                 .iter_mut()

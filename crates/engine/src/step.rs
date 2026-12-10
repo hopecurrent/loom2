@@ -9,8 +9,7 @@
 //! through the [`Store`] it was built with.
 //!
 //! Stepping a loom is [`step_record`] applied to each record that arrived,
-//! to the record each one names, and to each record whose wake time has
-//! passed. All of it, as decision 0014 writes it:
+//! and to each record whose wake time has passed. All of it, as decision 0014 writes it:
 //!
 //! ```c
 //! void arrive(Record in, Time now) {
@@ -20,20 +19,15 @@
 //!     in.entered_at = now;
 //!     store.put(in);
 //!     move(&in, NULL, now);
-//!
-//!     Record *named = store.get(in.names);
-//!     if (named) move(named, NULL, now);
 //! }
 //! ```
 //!
 //! **`LOOM-arrival`.** An arrival whose ID is already held is the same
-//! record again: nothing is placed, nothing is stepped, and it is shown to
-//! no record.
+//! record again: nothing is placed and nothing is stepped.
 //!
-//! **`LOOM-input`.** The one place two records touch is here: an arrival is
-//! routed to the record it names, which is one lookup by key, and that
-//! record is stepped once more. No guard is handed the arrival (decision
-//! 0019), and nothing is copied from one to the other.
+//! **`LOOM-entry`.** An arrival is placed as a record of its own, and
+//! nothing else happens because it arrived: no held record is stepped
+//! because another names it (decision 0019).
 //!
 //! **`LOOM-ladder`.** A record takes at most one transition each time its
 //! ways out are tried. A record that could take another at once is saved
@@ -188,10 +182,9 @@ where
     /// of its own: in the state its sender named, when it named one; else
     /// in the state the host binds its source and type to, or, bound to
     /// none, at the start (`LOOM-entry`, `LOOM-start`).
-    /// It takes the first open way out of that state (`LOOM-ladder`). Then, when it names a
-    /// held record, that record's ways out are tried once more
-    /// (`LOOM-input`). An arrival whose ID is held already
-    /// does none of this (`LOOM-arrival`).
+    /// It takes the first open way out of that state (`LOOM-ladder`), and
+    /// nothing else happens because it arrived. An arrival whose ID is held
+    /// already does none of this (`LOOM-arrival`).
     ///
     /// Then every record whose wake time has passed, and that has not
     /// arrived or moved in this step, takes its first open way out.
@@ -310,14 +303,10 @@ where
                 Some(named) => Some(named.as_str()),
                 None => loom.entry_state(&arrival.source, record_type),
             };
-            let input_to = self.store.named(envelope).map_err(StepError::Store)?;
-            let names = input_to.as_ref().map(|held| held.id().to_string());
-
             if let Some(state) = state {
-                let names = names.as_deref();
                 // Placed twice, which is reading it twice: once to be saved
                 // and once to be stepped.
-                let placed = || place(envelope, state, names, now);
+                let placed = || place(envelope, state, now);
                 let (mut as_placed, mut held) = match (placed(), placed()) {
                     (Ok(as_placed), Ok(held)) => (as_placed, held),
                     (Err(unreadable), _) | (_, Err(unreadable)) => {
@@ -343,19 +332,6 @@ where
                 let wake = wake_of(&loom, &as_placed, now);
                 self.store.save(as_placed, wake).map_err(StepError::Store)?;
                 if step.moved {
-                    let (envelopes, began) =
-                        append_and_save(&mut self.store, step).map_err(StepError::Store)?;
-                    produced.extend(envelopes);
-                    started.extend(began);
-                }
-            }
-
-            if let Some(named) = input_to {
-                let step = step_record(&loom, named, now).map_err(StepError::Unwritable)?;
-                // A record that did not move is as it was: there is nothing
-                // to save.
-                if step.moved {
-                    stepped.insert(step.held.id().to_string());
                     let (envelopes, began) =
                         append_and_save(&mut self.store, step).map_err(StepError::Store)?;
                     produced.extend(envelopes);

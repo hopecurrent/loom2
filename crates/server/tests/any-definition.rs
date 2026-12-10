@@ -253,11 +253,6 @@ impl Store<Parcel> for NoRoom {
         Ok(holds)
     }
 
-    fn named(&self, arrival: &Envelope) -> Result<Option<Held<Parcel>>, Full> {
-        let Ok(named) = self.0.named(arrival);
-        Ok(named)
-    }
-
     fn number(&mut self) -> Result<u64, Full> {
         let Ok(number) = self.0.number();
         Ok(number)

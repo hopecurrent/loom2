@@ -90,13 +90,6 @@ pub struct Held<R> {
     /// When the record entered the state it is in, in Unix milliseconds: the
     /// time it was placed, or the time of the step that last moved it.
     pub entered_at: u64,
-    /// **`LOOM-input`.** The ID of the held record this one names, when it
-    /// named one as it arrived: the record it is a reply to, or is about.
-    /// It is found once, when the record arrives, and never changes. What
-    /// this record produces carries it, so the next loom can find its own
-    /// record without knowing this loom's IDs.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub names: Option<String>,
     /// **`LOOM-exit`.** The number of the command started for the record's
     /// present stay, when one was. The store handed it out; how the command
     /// ended is reported by it, and finds this record only while it is
@@ -108,7 +101,7 @@ pub struct Held<R> {
 impl<R> Held<R> {
     /// `record` held under `id` as it is, in the state it carries, which it
     /// entered at `entered_at`: a record a loom starts with, which did not
-    /// arrive and so was not placed. It names no record.
+    /// arrive and so was not placed.
     #[must_use]
     pub fn starting(id: impl Into<String>, record: R, entered_at: u64) -> Self {
         Self {
@@ -122,7 +115,6 @@ impl<R> Held<R> {
                 record,
             },
             entered_at,
-            names: None,
             command: None,
         }
     }
@@ -367,23 +359,13 @@ impl std::error::Error for Unwritable {}
 /// to ([`Defined::entry_state`]). Nothing checks that a sender is who its
 /// envelope says: authenticating senders is not this function's part.
 ///
-/// `names` is the ID of the held record the arrival names, when it names
-/// one; whoever holds the records finds it. It is kept with the record and
-/// nothing is read from the record it names: no field of one record is ever
-/// written from another.
-///
 /// The state the sender wrote in the record is never read.
 ///
 /// # Errors
 ///
 /// [`Unreadable`] when the arriving record is not a JSON object, or is not,
 /// set in its entry state, a record of type `R`.
-pub fn place<R>(
-    envelope: &Envelope,
-    state: &str,
-    names: Option<&str>,
-    now: u64,
-) -> Result<Held<R>, Unreadable>
+pub fn place<R>(envelope: &Envelope, state: &str, now: u64) -> Result<Held<R>, Unreadable>
 where
     R: Stateful + DeserializeOwned,
 {
@@ -407,7 +389,6 @@ where
             record,
         },
         entered_at: now,
-        names: names.map(str::to_string),
         command: None,
     })
 }
@@ -551,9 +532,8 @@ impl Started {
 /// by a host stopped between appending and saving, produces the same record
 /// twice.
 ///
-/// Its `producedAt` is `now`. Its `dependsOn` is the record's own ID, then
-/// `names`: the ID of the record that one names, so whoever receives the
-/// envelope finds its own record by either. Its `record` is the loom's
+/// Its `producedAt` is `now`. Its `dependsOn` is the record's own ID, so
+/// whoever receives the envelope finds its own record by it. Its `record` is the loom's
 /// payload for the type, of the record as it stands and of `now`, or the
 /// record itself when the loom gives none.
 ///
@@ -564,7 +544,6 @@ fn envelope_of<R: Serialize, P>(
     record_type: &str,
     held: &Held<R>,
     (since, now): (u64, u64),
-    names: Option<&str>,
 ) -> Result<Envelope, Unwritable> {
     let payload = loom.payloads.and_then(|payloads| payloads.of(record_type));
     let unwritable = |cause: String| Unwritable {
@@ -583,10 +562,7 @@ fn envelope_of<R: Serialize, P>(
         schema_version: SCHEMA_VERSION,
         produced_by: loom.loom_id.to_string(),
         produced_at: now,
-        depends_on: std::iter::once(held.id())
-            .chain(names)
-            .map(str::to_string)
-            .collect(),
+        depends_on: vec![held.id().to_string()],
         record,
     })
 }
@@ -727,10 +703,7 @@ where
         .produces_on_entering
         .iter()
         .filter(|produced| produced.on_entering == new_state)
-        .map(|produced| {
-            let names = held.names.as_deref();
-            envelope_of(loom, &produced.record_type, &held, (since, now), names)
-        })
+        .map(|produced| envelope_of(loom, &produced.record_type, &held, (since, now)))
         .collect::<Result<Vec<_>, _>>()?;
     // Entering a state with a command starts it, for the stay begun here.
     let started = Started::of(loom, &new_state, &held)?;
