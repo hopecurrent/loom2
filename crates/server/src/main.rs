@@ -111,7 +111,6 @@ impl Cli {
                     let leaf = WrittenLeaf {
                         command: Some(command.clone()),
                         limit: None,
-                        results: None,
                     };
                     (effect.clone(), leaf)
                 })
@@ -183,7 +182,7 @@ async fn run<F: Future>(
     for endpoint in register_upstreams(&bound_upstreams(&host.bindings))? {
         println!("polling upstream {endpoint}");
     }
-    for binding in host.bindings.iter().chain(&host.leaves.bindings()) {
+    for binding in &host.bindings {
         println!(
             "{}: {:?} records enter at {:?}",
             binding.source, binding.record_type, binding.state

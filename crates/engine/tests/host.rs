@@ -1,23 +1,13 @@
 //! What every host is told: a leaf, the leaves, the default limit, and
 //! the host document.
 //!
-//! **`LOOM-leaf`** / **`LOOM-entry`** / **`LOOM-host`.** Both hosts read
+//! **`LOOM-leaf`** / **`LOOM-host`.** Both hosts read
 //! these, so what one host makes of a leaf or a document the other makes
 //! of it too.
 
 use std::time::Duration;
 
-use loom_engine::construct::{Binding, Run};
 use loom_engine::host::{DEFAULT_LIMIT, HostDocument, Leaf, Leaves, WrittenLeaf};
-
-/// A run of `effect` declaring `worked`, carrying `sh` when it has one.
-fn run(effect: &str, sh: Option<&str>) -> Run {
-    Run {
-        effect: effect.to_string(),
-        results: vec!["worked".to_string()],
-        sh: sh.map(str::to_string),
-    }
-}
 
 /// **`LOOM-leaf`.** The first leaf given for an effect is the one kept,
 /// however it is given, and an effect no leaf was given for has none.
@@ -41,75 +31,6 @@ fn looms_leaf_given_twice_keeps_the_first() {
         ("tell".to_string(), Leaf::command("false")),
     ]);
     assert_eq!(collected.of("tell"), Some(&quick));
-}
-
-/// **`LOOM-entry`.** A leaf's results are bound to their entry states with
-/// the leaf's effect as the source.
-#[test]
-fn looms_entry_leaf_results_are_bindings_from_the_leaf() {
-    let leaves = Leaves::none().bound(
-        "work",
-        Leaf::command("scripts/work")
-            .result("worked", "reported")
-            .result("work-failed", "failed"),
-    );
-
-    assert_eq!(
-        leaves.bindings(),
-        [
-            Binding::leaf("work", "work-failed", "failed"),
-            Binding::leaf("work", "worked", "reported"),
-        ]
-    );
-}
-
-/// **`LOOM-leaf`.** The command for an effect is the leaf's, else the `sh`
-/// a run of it carries, else what `file` gives; a leaf found so keeps the
-/// limit and results the leaf named.
-#[test]
-fn looms_leaf_completed_prefers_the_leaf_then_the_run_then_the_file() -> Result<(), String> {
-    let slow = Leaf::unnamed()
-        .limited(Duration::from_secs(9))
-        .result("worked", "reported");
-    let leaves = Leaves::none()
-        .with("named", "from-the-leaf")
-        .bound("carried", slow.clone())
-        .completed(
-            &[
-                run("named", Some("from-the-run")),
-                run("carried", Some("from-the-run")),
-                run("filed", None),
-            ],
-            |effect| Ok(format!("leaves/{effect}")),
-        )?;
-
-    assert_eq!(leaves.of("named"), Some(&Leaf::command("from-the-leaf")));
-    assert_eq!(
-        leaves.of("carried"),
-        Some(&Leaf {
-            command: Some("from-the-run".to_string()),
-            ..slow
-        })
-    );
-    assert_eq!(leaves.of("filed"), Some(&Leaf::command("leaves/filed")));
-    assert_eq!(
-        leaves.effects().collect::<Vec<_>>(),
-        ["carried", "filed", "named"]
-    );
-    Ok(())
-}
-
-/// **`LOOM-leaf`.** An effect with no command from the leaf or the run is
-/// `file`'s to find, and `file`'s error is the error.
-#[test]
-fn looms_leaf_completed_says_what_file_says() {
-    let completed = Leaves::none()
-        .bound("bare", Leaf::unnamed())
-        .completed(&[run("ran", Some("true"))], |effect| {
-            Err(format!("{effect} has no command"))
-        });
-
-    assert_eq!(completed, Err("bare has no command".to_string()));
 }
 
 /// What `file` finds for a state's command: the files `check` and `lint`
@@ -174,27 +95,30 @@ fn looms_command_line_named_by_nothing_is_run_as_written() {
     );
 }
 
-/// **`LOOM-leaf`.** A written leaf with no limit has [`DEFAULT_LIMIT`] and
-/// binds no result; one with a key it does not know does not parse, and
-/// the error names `results`.
+/// **`LOOM-leaf`.** A written leaf with no limit has [`DEFAULT_LIMIT`];
+/// one that writes only a limit names no command. One with a key it does
+/// not know does not parse, and the error names the keys a leaf has: a
+/// leaf's `done` and its `results` are gone.
 #[test]
 fn looms_leaf_written_with_no_limit_has_the_default() -> Result<(), serde_json::Error> {
     let written: WrittenLeaf = serde_json::from_str(r#"{ "command": "scripts/work" }"#)?;
     assert_eq!(written.leaf(), Leaf::command("scripts/work"));
     assert_eq!(Leaf::command("x").limit, DEFAULT_LIMIT);
 
-    let limited: WrittenLeaf =
-        serde_json::from_str(r#"{ "limit": "10m", "results": { "worked": "reported" } }"#)?;
+    let limited: WrittenLeaf = serde_json::from_str(r#"{ "limit": "10m" }"#)?;
     assert_eq!(
         limited.leaf(),
-        Leaf::unnamed()
-            .limited(Duration::from_secs(600))
-            .result("worked", "reported")
+        Leaf::unnamed().limited(Duration::from_secs(600))
     );
 
-    let old = serde_json::from_str::<WrittenLeaf>(r#"{ "command": "x", "done": "worked" }"#);
-    let error = old.err().map(|error| error.to_string()).unwrap_or_default();
-    assert!(error.contains("results"), "{error}");
+    for old in [
+        r#"{ "command": "x", "done": "worked" }"#,
+        r#"{ "command": "x", "results": { "worked": "reported" } }"#,
+    ] {
+        let error = serde_json::from_str::<WrittenLeaf>(old).err();
+        let error = error.map(|error| error.to_string()).unwrap_or_default();
+        assert!(error.contains("expected `command` or `limit`"), "{error}");
+    }
     assert!(serde_json::from_str::<WrittenLeaf>(r#"{ "limit": "soon" }"#).is_err());
     Ok(())
 }
@@ -227,21 +151,21 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
         (r#"{ "posted": ["work-item"] }"#, "invalid type"),
         (
             r#"{ "leaves": { "work": { "command": "cat", "timeout": "1m" } } }"#,
-            "unknown field `timeout`, expected one of `command`, `limit`, `results`",
+            "unknown field `timeout`, expected `command` or `limit`",
         ),
-        // A leaf's `done` and `failed` are gone, and the error says what
-        // stands in their place.
+        // A leaf's `done`, `failed` and `results` are gone, and the error
+        // says the keys a leaf has.
         (
             r#"{ "leaves": { "work": { "command": "cat", "done": "reported" } } }"#,
-            "unknown field `done`, expected one of `command`, `limit`, `results`",
+            "unknown field `done`, expected `command` or `limit`",
         ),
         (
             r#"{ "leaves": { "work": { "command": "cat", "failed": "failed" } } }"#,
-            "unknown field `failed`, expected one of `command`, `limit`, `results`",
+            "unknown field `failed`, expected `command` or `limit`",
         ),
         (
-            r#"{ "leaves": { "work": { "command": "cat", "results": ["worked"] } } }"#,
-            "invalid type",
+            r#"{ "leaves": { "work": { "command": "cat", "results": { "worked": "reported" } } } }"#,
+            "unknown field `results`, expected `command` or `limit`",
         ),
         (
             r#"{ "leaves": { "work": { "http": "http://127.0.0.1:9" } } }"#,

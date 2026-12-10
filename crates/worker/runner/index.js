@@ -20,11 +20,11 @@
 // classes are any Worker host's, and know no loom:
 //
 //   CommandObject  One Durable Object for each command, named by a state's
-//                  command's number, or by the effect envelope's ID. It
-//                  starts the container with the internet off, keeps the
-//                  time limit on its alarm, tells the loom's object how the
-//                  command ended, by the number it was told and never with
-//                  a record, destroys the container, and forgets it.
+//                  command's number. It starts the container with the
+//                  internet off, keeps the time limit on its alarm, tells
+//                  the loom's object how the command ended, by the number
+//                  it was told and never with a record, destroys the
+//                  container, and forgets it.
 //                  Everything it knows is in its storage, so it may be
 //                  dropped at any moment.
 //   Command        An address that exists only inside the container, where
@@ -95,12 +95,10 @@ export class CommandObject extends DurableObject {
   // Run `command` in a container, a line or a list, to be handed `record`,
   // for no longer than `limit_ms`; `file` is what the container runs in
   // its place when its image has it. A state's command is told its
-  // `number`, which is said back with how it ended. An effect's command is
-  // told the effect envelope as `effect` in place of the record and the
-  // number, and is handed the envelope. Told a second time, nothing is
-  // started. When the container cannot be started nothing is kept, and the
-  // reply says why.
-  async start({ number = null, command, file = null, record = null, effect = null, limit_ms }) {
+  // `number`, which is said back with how it ended. Told a second time,
+  // nothing is started. When the container cannot be started nothing is
+  // kept, and the reply says why.
+  async start({ number, command, file = null, record = null, limit_ms }) {
     const storage = this.ctx.storage;
     if (await storage.get("work")) {
       return said(200, "already started");
@@ -110,15 +108,13 @@ export class CommandObject extends DurableObject {
       number,
       command,
       file,
-      record: effect ?? record,
-      effect,
+      record,
       deadline,
     });
     await storage.setAlarm(deadline);
     try {
-      // This deployment's ways out read the repository from the record, or
-      // from the record an effect envelope carries.
-      await this.run(effect ? effect.record : record, limit_ms);
+      // This deployment's ways out read the repository from the record.
+      await this.run(record, limit_ms);
     } catch (error) {
       await storage.deleteAlarm();
       await storage.deleteAll();
@@ -209,20 +205,18 @@ export class CommandObject extends DurableObject {
   }
 
   // Tell the loom's object how the command ended: by the number it was
-  // told, never with a record, or by the effect envelope for an effect's
-  // command. It is told again, by the alarm, only when it could not keep
-  // the result.
+  // told, never with a record. It is told again, by the alarm, only when
+  // it could not keep the ending.
   async hand_over() {
     const storage = this.ctx.storage;
     const work = await storage.get("work");
     const ended = await storage.get("ended");
-    const told = work.effect ? { effect: work.effect } : { number: work.number };
     const loom_object = this.env.LOOM_OBJECT.getByName(this.env.LOOM || "loom");
     try {
       const result = await loom_object.fetch("https://loom/results", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...told, ended }),
+        body: JSON.stringify({ number: work.number, ended }),
       });
       if (result.status < 500) {
         if (!result.ok) {
@@ -261,7 +255,7 @@ export class Command extends WorkerEntrypoint {
 //                  first item, when the image has it; empty when there is
 //                  none
 //   /record        what the command is handed on its standard input, as
-//                  JSON: the record, or an effect's envelope
+//                  JSON: the record
 function serve(work, pathname) {
   const list = Array.isArray(work.command) ? work.command : null;
   if (pathname === "/form") {

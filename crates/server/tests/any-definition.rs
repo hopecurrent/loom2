@@ -328,26 +328,22 @@ async fn looms_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResul
 }
 
 /// **`LOOM-construct`.** Parts that do not make a loom do not start one: the
-/// start replies with each reason, and nothing is served.
+/// start replies with each reason, and nothing is served. A binding to a
+/// state the loom does not have is one.
 #[tokio::test]
 async fn looms_host_does_not_start_what_is_not_a_loom() -> TestResult {
-    let mut parts = post_parts()?;
-    if let Some(row) = parts.table.first_mut() {
-        row.effects.push("shout".to_string());
-    }
-
     let started = weave::start_at(
         ("127.0.0.1", 0),
-        parts,
+        post_parts()?,
         MemoryStore::new(),
-        &[],
+        &[Binding::posted("parcel", "nowhere")],
         HostConfig::default(),
     )
     .await;
 
     let Err(error) = started else {
-        return Err("a loom naming an effect nothing carries out was started".into());
+        return Err("a loom binding a record to a state it does not have was started".into());
     };
-    assert!(error.to_string().contains("shout"), "{error}");
+    assert!(error.to_string().contains("nowhere"), "{error}");
     Ok(())
 }

@@ -48,22 +48,15 @@
 //! `upstreams`. A notification may be lost, and `poll` is what brings the record
 //! then: with notifications it may be long, `"1h"`. With `"off"` nothing does.
 //!
-//! A leaf is what the host binds to an effect. Today there is one kind, a
-//! command: `command` is the command line, run as [`crate::command`] says,
-//! and `limit` how long it may run, [`crate::command::DEFAULT_LIMIT`] when
-//! it is left out. A leaf with no `command` has the one the definition's
-//! run carries, or the file `leaves/<effect>` (decision 0017); an effect
-//! with no leaf here is found the same way. A document is no longer
-//! needed for a command.
-//! A leaf says its kind by the key it has, so another kind is another key.
-//! A leaf's results are records that arrive. `results` binds a result to an
-//! entry state, by the result's record type, where the result has a way of
-//! its own to go; `<effect>-failed`, the result the host makes when the
-//! command broke, is bound the same way. A result it binds to nothing,
-//! the failure included, is still accepted: it is the input to the
-//! record that asked, and it is not kept. A leaf that says `done` or
-//! `failed`, as leaves once did, is refused: those keys are gone, and the
-//! error lists `results` among the keys a leaf has.
+//! A leaf is what the host binds to a name a state's command line may be:
+//! `command` is the command line, run as [`crate::command`] says, and
+//! `limit` how long it may run, [`crate::command::DEFAULT_LIMIT`] when it
+//! is left out. A leaf with no `command` keeps its limit, and its command
+//! is the file `leaves/<line>`, or the line itself (decision 0017); a line
+//! with no leaf here is found the same way. A document is no longer needed
+//! for a command. A leaf that says `done`, `failed` or `results`, as leaves
+//! once did, is refused: those keys are gone, and the error lists the keys
+//! a leaf has.
 //!
 //! A length of time is a whole number and a unit, `ms`, `s`, `m`, `h` or
 //! `d`. A path is read from the directory the host is started in, as a
@@ -83,9 +76,9 @@
 //!
 //! The command line builds this same document from its flags, and a flag
 //! given beside a document stands over what the document says
-//! ([`HostDocument::over`]). No flag binds a source: `posted`, `upstreams`
-//! and a leaf's `results` are said in a document only. So is
-//! `notify`, and a `poll` that is off.
+//! ([`HostDocument::over`]). No flag binds a source: `posted` and
+//! `upstreams` are said in a document only. So is `notify`, and a `poll`
+//! that is off.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -180,8 +173,7 @@ pub struct Host {
     /// told another.
     pub listen: String,
     /// **`LOOM-entry`.** The state each record type that may be posted is
-    /// placed in, then each type each upstream is asked for. What a leaf
-    /// results is bound by the leaf.
+    /// placed in, then each type each upstream is asked for.
     pub bindings: Vec<Binding>,
     /// The address of each downstream to notify.
     pub notify: Vec<String>,
