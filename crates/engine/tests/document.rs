@@ -127,7 +127,9 @@ fn looms_construct_definition_round_trips_through_json() -> TestResult {
 }
 
 /// **`LOOM-construct`.** The document is written by state, in the builder's
-/// words, each state listing its ways out in order: this is the whole of it.
+/// words: each state under `state` is one object, its ways out in order
+/// under `move`, and an unconditioned way out after another holds its state
+/// under `otherwise` (decisions 0020 and 0021). This is the whole of it.
 #[test]
 fn looms_construct_definition_is_written_by_state() -> TestResult {
     let written: Value = serde_json::from_str(&code().to_json())?;
@@ -138,28 +140,34 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
             "loom": "code",
             "gate": "tests green",
             "entries": ["queued", "returned", "candidate"],
-            "states": {
-                "queued": [{ "go": "leased" }],
-                "leased": [
-                    { "after": "1m", "go": "lost" },
-                    { "otherwise": true, "go": "running" }
-                ],
-                "running": [{ "after": "1500ms", "go": "lost", "named": "timeout" }],
-                "returned": [
-                    {
-                        "when": { "field": "green" },
-                        "go": "candidate",
-                        "run": [
-                            { "effect": "tell", "results": [] },
-                            { "effect": "log", "results": [] }
-                        ]
-                    },
-                    {
-                        "unless": { "lt": [{ "since_entered": true }, 5] },
-                        "go": "lost"
-                    }
-                ],
-                "candidate": []
+            "state": {
+                "queued": { "move": [{ "go": "leased" }] },
+                "leased": {
+                    "move": [
+                        { "after": "1m", "go": "lost" },
+                        { "otherwise": "running" }
+                    ]
+                },
+                "running": {
+                    "move": [{ "after": "1500ms", "go": "lost", "named": "timeout" }]
+                },
+                "returned": {
+                    "move": [
+                        {
+                            "when": { "field": "green" },
+                            "go": "candidate",
+                            "run": [
+                                { "effect": "tell", "results": [] },
+                                { "effect": "log", "results": [] }
+                            ]
+                        },
+                        {
+                            "unless": { "lt": [{ "since_entered": true }, 5] },
+                            "go": "lost"
+                        }
+                    ]
+                },
+                "candidate": {}
             },
             "consumes": ["work-item", "admission"],
             "produces": [
@@ -187,15 +195,17 @@ fn looms_construct_definition_document_is_laid_out_to_be_read() {
     let text = code().to_json();
 
     let line = |wanted: &str| text.lines().any(|line| line == wanted);
-    assert!(line(r#"    "queued": [{ "go": "leased" }],"#), "{text}");
-    assert!(line(r#"      { "after": "1m", "go": "lost" },"#), "{text}");
     assert!(
-        line(r#"      { "otherwise": true, "go": "running" }"#),
+        line(r#"    "queued": { "move": [{ "go": "leased" }] },"#),
         "{text}"
     );
-    assert!(line(r#"    "candidate": []"#), "{text}");
+    assert!(
+        line(r#"      "move": [{ "after": "1m", "go": "lost" }, { "otherwise": "running" }]"#),
+        "{text}"
+    );
+    assert!(line(r#"    "candidate": {}"#), "{text}");
     assert!(text.lines().all(|line| line.len() <= 80), "{text}");
-    let at = |state: &str| text.find(&format!("\"{state}\": ["));
+    let at = |state: &str| text.find(&format!("\"{state}\": {{"));
     assert!(at("queued") < at("leased") && at("leased") < at("running"));
     assert!(at("running") < at("returned") && at("returned") < at("candidate"));
 
@@ -226,11 +236,13 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
         r#"{
             "loom": "faulty",
             "entries": ["nowhere"],
-            "states": {
-                "queued": [
-                    { "go": "leased" },
-                    { "when": { "field": "green" }, "go": "lost" }
-                ]
+            "state": {
+                "queued": {
+                    "move": [
+                        { "go": "leased" },
+                        { "when": { "field": "green" }, "go": "lost" }
+                    ]
+                }
             },
             "consumes": ["work-item"]
         }"#,
@@ -252,7 +264,8 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
     );
     assert_eq!(parts(built).err().unwrap_or_default(), errors);
 
-    let nowhere_to_enter = r#"{ "loom": "bare", "states": { "queued": [{ "go": "leased" }] } }"#;
+    let nowhere_to_enter =
+        r#"{ "loom": "bare", "state": { "queued": { "move": [{ "go": "leased" }] } } }"#;
     let bare = Definition::from_json(nowhere_to_enter)?;
     assert_eq!(
         bare,
@@ -288,8 +301,10 @@ fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestR
         r#"{
             "loom": "post",
             "entries": ["sorting"],
-            "states": {
-                "sorting": [{ "go": "shelved", "run": [{ "effect": "weigh", "results": [] }] }]
+            "state": {
+                "sorting": {
+                    "move": [{ "go": "shelved", "run": [{ "effect": "weigh", "results": [] }] }]
+                }
             },
             "consumes": ["parcel"]
         }"#,
@@ -316,11 +331,13 @@ fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestR
 
 /// **`LOOM-construct`.** A document that is not one is refused when it is
 /// read, with words that say what is wrong: a key it does not know, a way
-/// out with two conditions, `otherwise` written false, a length of time
-/// that is not one, a condition that is not an expression.
+/// out with two conditions, `otherwise` written false, `go` beside
+/// `otherwise`, a way out that goes nowhere, a length of time that is not
+/// one, a condition that is not an expression, a state that is not one.
 #[test]
 fn looms_construct_definition_document_errors_say_what_is_wrong() {
-    let way = |way: &str| format!(r#"{{ "loom": "x", "states": {{ "a": [{way}] }} }}"#);
+    let way =
+        |way: &str| format!(r#"{{ "loom": "x", "state": {{ "a": {{ "move": [{way}] }} }} }}"#);
     let cases = [
         (r#"{ "loom": "x", "tabel": [] }"#.to_string(), "tabel"),
         (way(r#"{ "go": "b", "name": "n" }"#), "name"),
@@ -329,17 +346,25 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
             "state \"a\": the way out to \"b\" has more than one condition",
         ),
         (
-            way(r#"{ "otherwise": true, "after": "1m", "go": "b" }"#),
+            way(r#"{ "otherwise": "b", "after": "1m" }"#),
             "more than one condition",
         ),
         (
             way(r#"{ "otherwise": false, "go": "b" }"#),
-            "`otherwise` is false",
+            "`otherwise` is false; it holds the state it goes to: write { \"otherwise\": \"b\" }",
         ),
+        (
+            way(r#"{ "otherwise": "b", "go": "c" }"#),
+            "`go` \"c\" beside `otherwise` \"b\"",
+        ),
+        (way(r#"{ "otherwise": 3 }"#), "the state the way out goes to"),
         (way(r#"{ "after": "soon", "go": "b" }"#), "a length of time"),
         (way(r#"{ "after": 60, "go": "b" }"#), "expected a string"),
         (way(r#"{ "when": "green", "go": "b" }"#), "an expression is"),
-        (way(r#"{ "when": { "field": "f" } }"#), "missing field `go`"),
+        (
+            way(r#"{ "when": { "field": "f" } }"#),
+            "state \"a\": a way out has no `go`",
+        ),
         (way(r#"{ "go": "b", "effects": ["tell"] }"#), "effects"),
         (
             way(r#"{ "go": "b", "run": [{ "effect": "tell" }] }"#),
@@ -349,7 +374,15 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
             way(r#"{ "go": "b", "run": [{ "effect": "tell", "results": [], "to": "x" }] }"#),
             "unknown field `to`",
         ),
-        (r#"{ "loom": "x", "states": [] }"#.to_string(), "each state"),
+        (r#"{ "loom": "x", "state": [] }"#.to_string(), "each state"),
+        (
+            r#"{ "loom": "x", "state": { "a": { "moves": [] } } }"#.to_string(),
+            "unknown field `moves`, expected `move`",
+        ),
+        (
+            r#"{ "loom": "x", "state": { "a": "b" } }"#.to_string(),
+            "a state: one object, its ways out a list under `move`",
+        ),
         (
             r#"{ "loom": "x", "produces": [{ "record": "r", "on_entering": "a", "carries": { "copy": [] } }] }"#
                 .to_string(),
@@ -373,12 +406,16 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
 #[test]
 fn looms_construct_definition_document_has_one_spelling() -> TestResult {
     let plain = Definition::from_json(
-        r#"{ "loom": "x", "states": { "a": [{ "after": "1s", "go": "b" }, { "go": "c" }] } }"#,
+        r#"{ "loom": "x", "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "go": "c" }] } } }"#,
     )?;
     let otherwise = Definition::from_json(
-        r#"{ "loom": "x", "states": { "a": [{ "after": "1s", "go": "b" }, { "otherwise": true, "go": "c" }] } }"#,
+        r#"{ "loom": "x", "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": "c" }] } } }"#,
     )?;
     assert_eq!(plain, otherwise);
+    let first = Definition::from_json(
+        r#"{ "loom": "x", "state": { "a": { "move": [{ "otherwise": "c" }] } } }"#,
+    )?;
+    assert_eq!(first, Loom::define("x").state("a").go("c").into());
 
     #[rustfmt::skip]
     let twice: Definition = Loom::define("x")
@@ -391,13 +428,15 @@ fn looms_construct_definition_document_has_one_spelling() -> TestResult {
         .into();
     let written: Value = serde_json::from_str(&twice.to_json())?;
     assert_eq!(
-        written["states"],
+        written["state"],
         json!({
-            "a": [
-                { "when": { "field": "green" }, "go": "b" },
-                { "otherwise": true, "go": "c" }
-            ],
-            "b": [{ "go": "a" }]
+            "a": {
+                "move": [
+                    { "when": { "field": "green" }, "go": "b" },
+                    { "otherwise": "c" }
+                ]
+            },
+            "b": { "move": [{ "go": "a" }] }
         })
     );
 
@@ -498,7 +537,7 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
         r#"{
             "loom": "dev",
             "entries": ["queued"],
-            "states": { "queued": [{ "go": "leased" }] },
+            "state": { "queued": { "move": [{ "go": "leased" }] } },
             "consumes": ["work-item"],
             "produces": [
                 {
@@ -526,5 +565,29 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
             &json!({ "id": "wi-1", "state": "leased" }),
         ]
     );
+    Ok(())
+}
+
+/// **`LOOM-construct`.** Until every definition in the tree is written the
+/// new way, the old form still reads: `"states"`, each state a list, and
+/// `"otherwise": true` beside `go`. It reads as the new form does, and is
+/// written the new way. The two together are refused.
+#[test]
+fn looms_construct_definition_old_form_still_reads() -> TestResult {
+    let old = Definition::from_json(
+        r#"{ "loom": "x", "states": { "a": [{ "after": "1s", "go": "b" }, { "otherwise": true, "go": "c" }] } }"#,
+    )?;
+    let new = Definition::from_json(
+        r#"{ "loom": "x", "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": "c" }] } } }"#,
+    )?;
+    assert_eq!(old, new);
+    assert_eq!(old.to_json(), new.to_json());
+
+    let both =
+        Definition::from_json(r#"{ "loom": "x", "state": { "a": {} }, "states": { "b": [] } }"#)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+    assert!(both.contains("written once, under `state`"), "{both}");
     Ok(())
 }

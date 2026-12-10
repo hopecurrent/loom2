@@ -58,7 +58,7 @@ pub fn definition(name: &str) -> io::Result<Definition> {
 pub fn condition(name: &str, state: &str, way: usize) -> io::Result<Expr> {
     let document: serde_json::Value = serde_json::from_str(&json(name)?)?;
     Ok(serde_json::from_value(
-        document["states"][state][way]["when"].clone(),
+        document["state"][state]["move"][way]["when"].clone(),
     )?)
 }
 

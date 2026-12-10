@@ -2,27 +2,36 @@
   "loom": "runner",
   "gate": "red tests reported green",
   "entries": ["queued", "reported", "failed"],
-  "states": {
-    "queued": [
-      { "go": "working", "run": [{ "effect": "work", "results": ["worked"] }] }
-    ],
-    "working": [
-      { "when": { "arrived": "worked" }, "go": "ended" },
-      { "when": { "failed": "work" }, "go": "ended" },
-      { "after": "30m", "go": "abandoned" }
-    ],
-    "reported": [
-      {
-        "when": {
-          "subset": { "field": "red_tests" },
-          "of": { "field": "green_tests" },
-          "message": "tests still red"
+  "state": {
+    "queued": {
+      "move": [
+        {
+          "go": "working",
+          "run": [{ "effect": "work", "results": ["worked"] }]
+        }
+      ]
+    },
+    "working": {
+      "move": [
+        { "when": { "arrived": "worked" }, "go": "ended" },
+        { "when": { "failed": "work" }, "go": "ended" },
+        { "after": "30m", "go": "abandoned" }
+      ]
+    },
+    "reported": {
+      "move": [
+        {
+          "when": {
+            "subset": { "field": "red_tests" },
+            "of": { "field": "green_tests" },
+            "message": "tests still red"
+          },
+          "go": "finished"
         },
-        "go": "finished"
-      },
-      { "otherwise": true, "go": "unfinished" }
-    ],
-    "failed": []
+        { "otherwise": "unfinished" }
+      ]
+    },
+    "failed": {}
   },
   "consumes": ["lease"],
   "produces": [

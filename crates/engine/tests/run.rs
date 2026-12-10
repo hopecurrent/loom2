@@ -99,7 +99,7 @@ fn looms_construct_a_way_out_runs_each_effect_in_order() -> TestResult {
 
     let written: Value = serde_json::from_str(&told.to_json())?;
     assert_eq!(
-        written["states"]["new"],
+        written["state"]["new"]["move"],
         json!([{
             "go": "told",
             "run": [
@@ -121,11 +121,11 @@ fn looms_construct_a_run_is_written_in_json() -> TestResult {
     let written: Value = serde_json::from_str(&built.to_json())?;
 
     assert_eq!(
-        written["states"]["queued"],
+        written["state"]["queued"]["move"],
         json!([{ "go": "checking", "run": [{ "effect": "check", "results": ["checked"] }] }])
     );
     assert_eq!(
-        written["states"]["checking"][0],
+        written["state"]["checking"]["move"][0],
         json!({
             "when": { "all": [{ "arrived": "checked" }, { "input": "green" }] },
             "go": "landing",
@@ -133,7 +133,7 @@ fn looms_construct_a_run_is_written_in_json() -> TestResult {
         })
     );
     assert_eq!(
-        written["states"]["checking"][2],
+        written["state"]["checking"]["move"][2],
         json!({ "when": { "failed": "check" }, "go": "queued" })
     );
 
@@ -399,7 +399,7 @@ fn looms_construct_a_run_carries_its_command() -> TestResult {
     let written: Value = serde_json::from_str(&built.to_json())?;
 
     assert_eq!(
-        written["states"]["asked"],
+        written["state"]["asked"]["move"],
         json!([{
             "go": "checking",
             "run": [{ "effect": "check", "results": ["green", "red"], "sh": "./check" }]

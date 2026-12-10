@@ -61,20 +61,24 @@
 //!   "loom": "code",
 //!   "gate": "tests green",
 //!   "entries": ["queued", "returned"],
-//!   "states": {
-//!     "queued": [{ "go": "leased" }],
-//!     "leased": [
-//!       { "after": "1m", "go": "lost" },
-//!       { "otherwise": true, "go": "running" }
-//!     ],
-//!     "running": [{ "after": "1m", "go": "lost", "named": "timeout" }],
-//!     "returned": [
-//!       {
-//!         "when": { "field": "green" },
-//!         "go": "candidate",
-//!         "run": [{ "effect": "tell", "results": [] }]
-//!       }
-//!     ]
+//!   "state": {
+//!     "queued": { "move": [{ "go": "leased" }] },
+//!     "leased": {
+//!       "move": [
+//!         { "after": "1m", "go": "lost" },
+//!         { "otherwise": "running" }
+//!       ]
+//!     },
+//!     "running": { "move": [{ "after": "1m", "go": "lost", "named": "timeout" }] },
+//!     "returned": {
+//!       "move": [
+//!         {
+//!           "when": { "field": "green" },
+//!           "go": "candidate",
+//!           "run": [{ "effect": "tell", "results": [] }]
+//!         }
+//!       ]
+//!     }
 //!   },
 //!   "consumes": ["work-item"],
 //!   "produces": [
@@ -91,11 +95,14 @@
 //! }
 //! ```
 //!
-//! - `states` names each state and lists its ways out, top rung first. A way
-//!   out has `go`, at most one of `when`, `unless`, `after` and `otherwise`,
-//!   and may have `named` and `run`. `when` and `unless` hold an
-//!   expression, written as [`loom_core::Expr`] documents. `otherwise` is
-//!   written `true`; a way out with no condition is the same thing.
+//! - `state` names each state (decision 0020). A state is one object, and
+//!   its ways out are one list under `move`, top rung first; a state with
+//!   none is written `{}`. A way out has `go`, the state it goes to, and at
+//!   most one of `when`, `unless` and `after`, or else it is `otherwise`,
+//!   which holds the state it goes to in place of `go` (decision 0021). It
+//!   may have `named` and `run`. `when` and `unless` hold an expression,
+//!   written as [`loom_core::Expr`] documents. A way out with no condition
+//!   is the same as `otherwise`.
 //! - `run` lists the effects a way out runs, each with the results its
 //!   command may give: `{ "effect": "check", "results": ["checked"] }`.
 //!   Both keys are written, `"results": []` for an effect not waited for.

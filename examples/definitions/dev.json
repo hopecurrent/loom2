@@ -2,75 +2,83 @@
   "loom": "dev",
   "gate": "tests green, allowed paths only",
   "entries": ["queued", "returned", "admitted", "rejected"],
-  "states": {
-    "queued": [
-      {
-        "when": {
-          "all": [
-            { "arrived": "work-result" },
-            {
-              "subset": { "field": "red_tests" },
-              "of": { "input": "green_tests" },
-              "message": "tests still red"
-            },
-            {
-              "prefixed": { "input": "changed_files" },
-              "prefixes": { "field": "allowed_paths" },
-              "message": "changed files outside allowed paths"
-            }
-          ]
+  "state": {
+    "queued": {
+      "move": [
+        {
+          "when": {
+            "all": [
+              { "arrived": "work-result" },
+              {
+                "subset": { "field": "red_tests" },
+                "of": { "input": "green_tests" },
+                "message": "tests still red"
+              },
+              {
+                "prefixed": { "input": "changed_files" },
+                "prefixes": { "field": "allowed_paths" },
+                "message": "changed files outside allowed paths"
+              }
+            ]
+          },
+          "go": "checking"
         },
-        "go": "checking"
-      },
-      { "otherwise": true, "go": "leased" }
-    ],
-    "leased": [
-      {
-        "when": {
-          "all": [
-            { "arrived": "work-result" },
-            {
-              "subset": { "field": "red_tests" },
-              "of": { "input": "green_tests" },
-              "message": "tests still red"
-            },
-            {
-              "prefixed": { "input": "changed_files" },
-              "prefixes": { "field": "allowed_paths" },
-              "message": "changed files outside allowed paths"
-            }
-          ]
+        { "otherwise": "leased" }
+      ]
+    },
+    "leased": {
+      "move": [
+        {
+          "when": {
+            "all": [
+              { "arrived": "work-result" },
+              {
+                "subset": { "field": "red_tests" },
+                "of": { "input": "green_tests" },
+                "message": "tests still red"
+              },
+              {
+                "prefixed": { "input": "changed_files" },
+                "prefixes": { "field": "allowed_paths" },
+                "message": "changed files outside allowed paths"
+              }
+            ]
+          },
+          "go": "checking"
         },
-        "go": "checking"
-      },
-      { "after": "30m", "go": "queued" }
-    ],
-    "checking": [
-      { "when": { "arrived": "admission" }, "go": "done" },
-      { "when": { "arrived": "rejection" }, "go": "queued" }
-    ],
-    "returned": [
-      {
-        "when": {
-          "all": [
-            {
-              "subset": { "field": "red_tests" },
-              "of": { "field": "green_tests" },
-              "message": "tests still red"
-            },
-            {
-              "prefixed": { "field": "changed_files" },
-              "prefixes": { "field": "allowed_paths" },
-              "message": "changed files outside allowed paths"
-            }
-          ]
+        { "after": "30m", "go": "queued" }
+      ]
+    },
+    "checking": {
+      "move": [
+        { "when": { "arrived": "admission" }, "go": "done" },
+        { "when": { "arrived": "rejection" }, "go": "queued" }
+      ]
+    },
+    "returned": {
+      "move": [
+        {
+          "when": {
+            "all": [
+              {
+                "subset": { "field": "red_tests" },
+                "of": { "field": "green_tests" },
+                "message": "tests still red"
+              },
+              {
+                "prefixed": { "field": "changed_files" },
+                "prefixes": { "field": "allowed_paths" },
+                "message": "changed files outside allowed paths"
+              }
+            ]
+          },
+          "go": "candidate"
         },
-        "go": "candidate"
-      },
-      { "otherwise": true, "go": "refused" }
-    ],
-    "admitted": [],
-    "rejected": []
+        { "otherwise": "refused" }
+      ]
+    },
+    "admitted": {},
+    "rejected": {}
   },
   "consumes": ["work-item", "work-result", "admission", "rejection"],
   "produces": [

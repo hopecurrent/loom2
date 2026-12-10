@@ -9,7 +9,7 @@ use std::fmt;
 use std::time::Duration;
 
 use loom_core::Expr;
-use serde::de::{Error as _, MapAccess, Visitor};
+use serde::de::{Error as _, MapAccess, SeqAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -89,7 +89,11 @@ pub(super) struct Document {
     #[serde(default)]
     entries: Vec<String>,
     #[serde(default)]
-    states: States,
+    state: States,
+    /// The states as they were written before decision 0020: read, and
+    /// never written.
+    #[serde(default, skip_serializing)]
+    states: Option<States>,
     #[serde(default)]
     consumes: Vec<String>,
     #[serde(default)]
@@ -107,9 +111,65 @@ impl Serialize for States {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(Some(self.0.len()))?;
         for (state, ways) in &self.0 {
-            map.serialize_entry(state, ways)?;
+            map.serialize_entry(state, &Moves(ways))?;
         }
         map.end()
+    }
+}
+
+/// A state as it is written: one object, its ways out a list under `move`,
+/// and `{}` when it has none.
+struct Moves<'a>(&'a [Way]);
+
+impl Serialize for Moves<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        if !self.0.is_empty() {
+            map.serialize_entry("move", self.0)?;
+        }
+        map.end()
+    }
+}
+
+/// The ways out of one state, read from its object, or from the list it was
+/// written as before decision 0020.
+struct Ways(Vec<Way>);
+
+impl<'de> Deserialize<'de> for Ways {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct OneState;
+
+        impl<'de> Visitor<'de> for OneState {
+            type Value = Ways;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "a state: one object, its ways out a list under `move`")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Ways, A::Error> {
+                let mut ways = Vec::new();
+                while let Some(way) = seq.next_element()? {
+                    ways.push(way);
+                }
+                Ok(Ways(ways))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Ways, A::Error> {
+                let mut ways = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    if key != "move" {
+                        return Err(A::Error::unknown_field(&key, &["move"]));
+                    }
+                    if ways.is_some() {
+                        return Err(A::Error::duplicate_field("move"));
+                    }
+                    ways = Some(map.next_value()?);
+                }
+                Ok(Ways(ways.unwrap_or_default()))
+            }
+        }
+
+        deserializer.deserialize_any(OneState)
     }
 }
 
@@ -126,8 +186,8 @@ impl<'de> Deserialize<'de> for States {
 
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<States, A::Error> {
                 let mut states = Vec::new();
-                while let Some(entry) = map.next_entry()? {
-                    states.push(entry);
+                while let Some((state, Ways(ways))) = map.next_entry()? {
+                    states.push((state, ways));
                 }
                 Ok(States(states))
             }
@@ -148,8 +208,9 @@ struct Way {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     after: Option<Span>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    otherwise: Option<bool>,
-    go: String,
+    otherwise: Option<Otherwise>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    go: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     named: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -165,13 +226,16 @@ impl Way {
             unless: None,
             after: None,
             otherwise: None,
-            go: way.to.clone(),
+            go: Some(way.to.clone()),
             named: way.event.clone(),
             run: way.runs.clone(),
         };
         match &way.condition {
             Condition::Always if first => {}
-            Condition::Always => written.otherwise = Some(true),
+            Condition::Always => {
+                written.otherwise = Some(Otherwise::State(way.to.clone()));
+                written.go = None;
+            }
             Condition::When(expr) => written.when = Some(expr.clone()),
             Condition::Unless(expr) => written.unless = Some(expr.clone()),
             Condition::After(duration) => written.after = Some(Span(*duration)),
@@ -181,27 +245,90 @@ impl Way {
 
     /// The way out this writes, leaving `state`.
     fn way_out(self, state: &str) -> Result<WayOut, String> {
-        let to = &self.go;
-        let one = || format!("state {state:?}: the way out to {to:?} has more than one condition");
-        let condition = match (self.when, self.unless, self.after, self.otherwise) {
-            (None, None, None, None | Some(true)) => Condition::Always,
-            (Some(expr), None, None, None) => Condition::When(expr),
-            (None, Some(expr), None, None) => Condition::Unless(expr),
-            (None, None, Some(span), None) => Condition::After(span.0),
-            (None, None, None, Some(false)) => {
+        let (to, otherwise) = match (self.otherwise, self.go) {
+            (Some(Otherwise::State(to)), None) => (to, true),
+            (Some(Otherwise::State(to)), Some(go)) => {
                 return Err(format!(
-                    "state {state:?}: the way out to {to:?} says `otherwise` is false; write `true` or leave it out"
+                    "state {state:?}: `go` {go:?} beside `otherwise` {to:?}; `otherwise` holds the state it goes to: write {{ \"otherwise\": {to:?} }}"
                 ));
             }
-            _ => return Err(one()),
+            // Written before decision 0021: read until 22.40.d refuses it.
+            (Some(Otherwise::Flag(true)), Some(go)) => (go, true),
+            (Some(Otherwise::Flag(flag)), go) => {
+                let to = go.unwrap_or_else(|| "<state>".to_string());
+                return Err(format!(
+                    "state {state:?}: `otherwise` is {flag}; it holds the state it goes to: write {{ \"otherwise\": {to:?} }}"
+                ));
+            }
+            (None, Some(go)) => (go, false),
+            (None, None) => {
+                return Err(format!(
+                    "state {state:?}: a way out has no `go`, the state it goes to"
+                ));
+            }
+        };
+        let condition = match (self.when, self.unless, self.after, otherwise) {
+            (None, None, None, _) => Condition::Always,
+            (Some(expr), None, None, false) => Condition::When(expr),
+            (None, Some(expr), None, false) => Condition::Unless(expr),
+            (None, None, Some(span), false) => Condition::After(span.0),
+            _ => {
+                return Err(format!(
+                    "state {state:?}: the way out to {to:?} has more than one condition"
+                ));
+            }
         };
         Ok(WayOut {
             from: state.to_string(),
             condition,
-            to: self.go,
+            to,
             event: self.named,
             runs: self.run,
         })
+    }
+}
+
+/// What `otherwise` holds: the state the way out goes to (decision 0021),
+/// or, as it was written before, `true` beside `go`.
+#[derive(Debug)]
+enum Otherwise {
+    /// The state the way out goes to.
+    State(String),
+    /// `true` or `false`, as written before decision 0021.
+    Flag(bool),
+}
+
+impl Serialize for Otherwise {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::State(to) => serializer.serialize_str(to),
+            // A way out is only ever written with the state.
+            Self::Flag(flag) => serializer.serialize_bool(*flag),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Otherwise {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct StateOrFlag;
+
+        impl Visitor<'_> for StateOrFlag {
+            type Value = Otherwise;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "the state the way out goes to")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, to: &str) -> Result<Otherwise, E> {
+                Ok(Otherwise::State(to.to_string()))
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, flag: bool) -> Result<Otherwise, E> {
+                Ok(Otherwise::Flag(flag))
+            }
+        }
+
+        deserializer.deserialize_any(StateOrFlag)
     }
 }
 
@@ -256,7 +383,8 @@ impl From<Definition> for Document {
             loom: definition.name,
             gate: definition.gate,
             entries: definition.entries,
-            states: States(states),
+            state: States(states),
+            states: None,
             consumes: definition.consumes,
             produces,
         }
@@ -279,7 +407,14 @@ impl TryFrom<Document> for Definition {
             consumes: document.consumes,
             ..Self::default()
         };
-        for (state, ways) in document.states.0 {
+        let states = match (document.states, document.state.0.is_empty()) {
+            (Some(_), false) => {
+                return Err("the states are written once, under `state`".to_string());
+            }
+            (Some(states), true) => states.0,
+            (None, _) => document.state.0,
+        };
+        for (state, ways) in states {
             for way in ways {
                 definition.ways.push(way.way_out(&state)?);
             }

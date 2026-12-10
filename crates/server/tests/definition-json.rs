@@ -325,8 +325,8 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
 #[test]
 fn looms_construct_dev_document_with_a_dead_way_out_is_refused() -> TestResult {
     let document = checked_in("dev")?.replace(
-        r#"{ "otherwise": true, "go": "leased" }"#,
-        r#"{ "otherwise": true, "go": "leased" }, { "after": "1m", "go": "lost" }"#,
+        r#"{ "otherwise": "leased" }"#,
+        r#"{ "otherwise": "leased" }, { "after": "1m", "go": "lost" }"#,
     );
 
     let errors = Definition::from_json(&document)?
