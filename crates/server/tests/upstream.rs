@@ -17,15 +17,26 @@ use axum::http::StatusCode;
 use axum::{Json, Router, routing::get};
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::failure::FailureKind;
-use loom_server::domains::ci::Candidate;
 use loom_server::http::{self, MANIFEST_PATH, RECORDS_BY_TYPE_PATH};
 use loom_server::upstream::{HttpUpstream, UpstreamError};
+use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const CANDIDATE: &str = "candidate";
+
+/// A queued candidate whose checks have not passed yet.
+fn candidate(id: &str) -> Value {
+    json!({
+        "id": id,
+        "state": "queued",
+        "merge_ok": false,
+        "type_ok": false,
+        "lint_ok": false,
+    })
+}
 
 /// A loom serving on a random localhost port until it is dropped.
 struct Loom {
@@ -92,11 +103,11 @@ fn envelope(id: &str, record_type: &str, produced_at: u64) -> Result<Envelope, B
         produced_by: "dev-loom::upstream-test".to_string(),
         produced_at,
         depends_on: vec![format!("work-item-of-{id}")],
-        record: serde_json::to_value(Candidate::new(id))?,
+        record: candidate(id),
     })
 }
 
-fn ids(envelopes: &[Envelope<Candidate>]) -> Vec<&str> {
+fn ids(envelopes: &[Envelope<Value>]) -> Vec<&str> {
     envelopes
         .iter()
         .map(|envelope| envelope.id.as_str())
@@ -152,7 +163,7 @@ async fn looms_weave_http_upstream_polls_a_running_loom() -> TestResult {
     loom.hold(envelope("finding-1", "finding", 300)?)?;
 
     let upstream = HttpUpstream::new(format!("{}/", loom.base), [CANDIDATE]);
-    let envelopes: Vec<Envelope<Candidate>> = upstream.poll(0).await?;
+    let envelopes: Vec<Envelope<Value>> = upstream.poll(0).await?;
 
     assert_eq!(upstream.endpoint(), loom.base);
     assert_eq!(ids(&envelopes), ["cand-1", "cand-2"]);
@@ -162,7 +173,7 @@ async fn looms_weave_http_upstream_polls_a_running_loom() -> TestResult {
     assert_eq!(first.produced_by, "dev-loom::upstream-test");
     assert_eq!(first.produced_at, 100);
     assert_eq!(first.depends_on, ["work-item-of-cand-1"]);
-    assert_eq!(first.record, Candidate::new("cand-1"));
+    assert_eq!(first.record, candidate("cand-1"));
 
     Ok(())
 }
@@ -176,8 +187,8 @@ async fn looms_envelope_http_upstream_polls_from_the_cursor() -> TestResult {
     loom.hold(envelope("cand-2", CANDIDATE, 200)?)?;
     let upstream = HttpUpstream::new(loom.base.clone(), [CANDIDATE]);
 
-    let after_first: Vec<Envelope<Candidate>> = upstream.poll(100).await?;
-    let after_last: Vec<Envelope<Candidate>> = upstream.poll(200).await?;
+    let after_first: Vec<Envelope<Value>> = upstream.poll(100).await?;
+    let after_last: Vec<Envelope<Value>> = upstream.poll(200).await?;
 
     assert_eq!(ids(&after_first), ["cand-2"]);
     assert!(after_last.is_empty());
@@ -194,7 +205,7 @@ async fn looms_weave_http_upstream_asks_only_for_what_the_manifest_produces() ->
     loom.hold(envelope("cand-1", CANDIDATE, 100)?)?;
     let upstream = HttpUpstream::new(loom.base.clone(), [CANDIDATE]);
 
-    let envelopes: Vec<Envelope<Candidate>> = upstream.poll(0).await?;
+    let envelopes: Vec<Envelope<Value>> = upstream.poll(0).await?;
 
     assert!(envelopes.is_empty());
 
@@ -209,7 +220,7 @@ async fn looms_weave_http_upstream_reads_the_manifest_once() -> TestResult {
     let upstream = HttpUpstream::new(base, [CANDIDATE]);
 
     for _ in 0..3 {
-        let envelopes: Vec<Envelope<Candidate>> = upstream.poll(0).await?;
+        let envelopes: Vec<Envelope<Value>> = upstream.poll(0).await?;
         assert!(envelopes.is_empty());
     }
     server.abort();
@@ -226,7 +237,7 @@ async fn looms_weave_http_upstream_on_a_closed_port_is_unreachable() -> TestResu
     let endpoint = format!("http://{}", closed_port().await?);
     let upstream = HttpUpstream::new(endpoint.clone(), [CANDIDATE]);
 
-    let polled: Result<Vec<Envelope<Candidate>>, UpstreamError> = upstream.poll(0).await;
+    let polled: Result<Vec<Envelope<Value>>, UpstreamError> = upstream.poll(0).await;
 
     let Err(error) = polled else {
         return Err("a closed port replied to a poll".into());
@@ -248,13 +259,13 @@ async fn looms_weave_http_upstream_finds_a_loom_that_starts_later() -> TestResul
     let address = closed_port().await?;
     let upstream = HttpUpstream::new(format!("http://{address}"), [CANDIDATE]);
 
-    let before: Result<Vec<Envelope<Candidate>>, UpstreamError> = upstream.poll(0).await;
+    let before: Result<Vec<Envelope<Value>>, UpstreamError> = upstream.poll(0).await;
     assert!(matches!(before, Err(UpstreamError::Unreachable { .. })));
 
     let loom = Loom::start_at(TcpListener::bind(address).await?, &[CANDIDATE])?;
     assert_eq!(loom.address, address);
     loom.hold(envelope("cand-late", CANDIDATE, 100)?)?;
-    let after: Vec<Envelope<Candidate>> = upstream.poll(0).await?;
+    let after: Vec<Envelope<Value>> = upstream.poll(0).await?;
 
     assert_eq!(ids(&after), ["cand-late"]);
 
@@ -271,7 +282,7 @@ async fn looms_weave_http_upstream_that_never_replies_times_out() -> TestResult 
     let upstream =
         HttpUpstream::new(endpoint.clone(), [CANDIDATE]).with_timeout(Duration::from_millis(100));
 
-    let polled: Result<Vec<Envelope<Candidate>>, UpstreamError> = upstream.poll(0).await;
+    let polled: Result<Vec<Envelope<Value>>, UpstreamError> = upstream.poll(0).await;
 
     let Err(error) = polled else {
         return Err("a silent upstream replied to a poll".into());
@@ -293,7 +304,7 @@ async fn looms_weave_http_upstream_error_status_is_not_an_empty_poll() -> TestRe
     let (base, _asked, server) = stub(&[CANDIDATE], StatusCode::INTERNAL_SERVER_ERROR).await?;
     let upstream = HttpUpstream::new(base, [CANDIDATE]);
 
-    let polled: Result<Vec<Envelope<Candidate>>, UpstreamError> = upstream.poll(0).await;
+    let polled: Result<Vec<Envelope<Value>>, UpstreamError> = upstream.poll(0).await;
     server.abort();
 
     assert!(
@@ -311,7 +322,7 @@ async fn looms_envelope_http_upstream_malformed_body_is_not_an_empty_poll() -> T
     let (base, _asked, server) = stub(&[CANDIDATE], StatusCode::OK).await?;
     let upstream = HttpUpstream::new(base, [CANDIDATE]);
 
-    let polled: Result<Vec<Envelope<Candidate>>, UpstreamError> = upstream.poll(0).await;
+    let polled: Result<Vec<Envelope<Value>>, UpstreamError> = upstream.poll(0).await;
     server.abort();
 
     assert!(

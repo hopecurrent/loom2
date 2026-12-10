@@ -1,6 +1,13 @@
 // One Worker is one loom: one Durable Object, with SQLite storage.
 //
 // Nothing here names an account. `wrangler deploy` asks who is logged in.
+//
+// The Worker knows no definition by name. It is handed the one it serves as
+// data, in the variable DEFINITION, when it is started, here the dev example:
+//
+//   npx wrangler deploy --var "DEFINITION:$(cat ../../examples/definitions/dev.json)"
+//
+// `wrangler dev` takes the same `--var`.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "loom-dev",
@@ -14,8 +21,6 @@
 
   // What the host is told. All of it is data.
   "vars": {
-    // The definition: dev, ci or runner (examples/definitions).
-    "LOOM": "dev",
     // The address this Worker is reached at, with no trailing slash. It is
     // the manifest's `endpoint`, and part of the `producedBy` of everything
     // the loom produces. Set it to the Worker's own address before deploying.

@@ -1,5 +1,5 @@
 {
-  "loom": "ci",
+  "loom": "examples/definitions/ci.json",
   "port": 3001,
   "upstreams": {
     "http://127.0.0.1:3000": { "candidate": "queued" }

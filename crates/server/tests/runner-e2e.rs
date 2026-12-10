@@ -1,13 +1,16 @@
 //! The work is done: a dev loom, a ci loom and a runner loom, on one machine.
 //!
-//! **`LOOM-weave-cycle`** / **`LOOM-effects`.** The three built-in looms are
-//! started on random localhost ports and told each other's address. The
+//! **`LOOM-weave-cycle`** / **`LOOM-effects`.** The three example looms are
+//! started from their files in `examples/definitions/` on random localhost
+//! ports and told each other's address. The
 //! runner's host is told one thing more: the command for its `work` effect
 //! is `scripts/work`, with a stand-in agent that is one line of shell. The
 //! repository the work is done in is a bare git repository in the temporary
 //! directory, so nothing here leaves the machine.
 //!
 //! A test posts one work item to the dev loom and then only watches.
+
+mod example;
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -16,16 +19,19 @@ use std::time::{Duration, Instant};
 
 use loom_core::Envelope;
 use loom_engine::MemoryStore;
-use loom_engine::construct::Binding;
+use loom_engine::construct::{Binding, LoomParts};
 use loom_server::command::{Leaf, Leaves};
-use loom_server::domains::{self, dev};
+use loom_server::host;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::{self, HostConfig, Poll, RunningLoom};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
+
+/// How long a lease lasts in the dev example.
+const LEASE: Duration = example::THIRTY_MINUTES;
 
 /// How many times a wait asks before it gives up, [`PAUSE`] apart.
 const TRIES: usize = 3_000;
@@ -163,16 +169,19 @@ async fn start_with(
         Binding::upstream(&ci_url, "admission", "admitted"),
         Binding::upstream(&ci_url, "rejection", "rejected"),
     ];
+    let dev_parts: LoomParts<Value> = example::definition_with("dev", lease)?
+        .parts()
+        .map_err(|errors| weave::refused(&errors))?;
     let dev = weave::start(
         dev_listener,
-        domains::dev_parts_with(lease)?,
+        dev_parts,
         MemoryStore::new(),
         &to_dev,
         polling(downstream(&[&ci_url, &runner_url])),
     )?;
     let to_ci = [Binding::upstream(&dev_url, "candidate", "queued")];
-    let ci = domains::start_on(
-        "ci",
+    let ci = host::start_on(
+        &example::path("ci"),
         ci_listener,
         None,
         &to_ci,
@@ -189,7 +198,13 @@ async fn start_with(
         document: true,
     };
     let to_runner = [Binding::upstream(&dev_url, "lease", "queued")];
-    let runner = domains::start_on("runner", runner_listener, None, &to_runner, with_work)?;
+    let runner = host::start_on(
+        &example::path("runner"),
+        runner_listener,
+        None,
+        &to_runner,
+        with_work,
+    )?;
     Ok(Weave { dev, ci, runner })
 }
 
@@ -302,7 +317,7 @@ async fn looms_weave_posted_work_item_comes_back_as_a_candidate_naming_a_pushed_
     let (repository, base) = seeded_repository(&scratch.0)?;
     // The agent is handed the brief on stdin, and writes what it says.
     let agent = "mkdir -p src && cat >src/result.txt";
-    let looms = start(dev::LEASE, work_command(&scratch.0, agent)).await?;
+    let looms = start(LEASE, work_command(&scratch.0, agent)).await?;
     let client = reqwest::Client::new();
 
     post(
@@ -435,7 +450,7 @@ async fn looms_weave_notified_looms_finish_the_work_long_before_any_poll() -> Te
     let agent = "mkdir -p src && cat >src/result.txt";
     let hourly = Poll::Every(Duration::from_secs(3_600));
     let work = work_command(&scratch.0, agent);
-    let looms = start_with(dev::LEASE, work, hourly, true).await?;
+    let looms = start_with(LEASE, work, hourly, true).await?;
     let client = reqwest::Client::new();
     let item = work_item("wi-notified", &repository, &base);
 
@@ -503,7 +518,7 @@ async fn looms_effects_work_done_in_a_container_is_pushed_from_outside_it() -> T
         repository.display()
     );
     let work = work_command_in("container", &shared, &agent);
-    let looms = start(dev::LEASE, work).await?;
+    let looms = start(LEASE, work).await?;
     let client = reqwest::Client::new();
 
     post(
@@ -719,7 +734,7 @@ async fn looms_guard_runner_sends_no_result_while_a_red_test_is_red() -> TestRes
     let scratch = Scratch::new("red")?;
     let (repository, base) = seeded_repository(&scratch.0)?;
     let agent = "mkdir -p src && echo wrong >src/result.txt";
-    let looms = start(dev::LEASE, work_command(&scratch.0, agent)).await?;
+    let looms = start(LEASE, work_command(&scratch.0, agent)).await?;
     let client = reqwest::Client::new();
 
     post(

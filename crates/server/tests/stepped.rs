@@ -1,6 +1,6 @@
-//! **`LOOM-step`.** The dev and ci looms, stepped by hand.
+//! **`LOOM-step`.** The dev, ci and runner examples, stepped by hand.
 //!
-//! Each test builds the loom from its definition, keeps its records in a
+//! Each test builds the loom from its file in `examples/definitions/`, keeps its records in a
 //! store in memory, and calls `Engine::step` at times the test chooses. No
 //! test here sleeps, sets a timer, speaks HTTP or has an upstream: what
 //! would be polled is handed in as an arrival, and the clock is a number.
@@ -12,16 +12,15 @@
 //! dev loom's lease is `after(lease)` on `leased`, and a state with no
 //! timeout parks its records for as long as nothing arrives for them.
 
+mod example;
+
 use std::error::Error;
+use std::time::Duration;
 
 use loom_core::{Envelope, Stateful};
 use loom_engine::construct::{Binding, Loom, LoomParts};
 use loom_engine::define::Definition;
 use loom_engine::{Arrival, Engine, MemoryStore, Outcome, Stepped, Store};
-use loom_server::domains::ci::{self, Candidate};
-use loom_server::domains::dev::{self, LEASE, WorkItem};
-use loom_server::domains::runner;
-use loom_server::effects::Lease;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -29,6 +28,12 @@ use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn Error>>;
 
 type Dev = Engine<Value, MemoryStore<Value>>;
+
+/// How long a lease lasts in the dev example.
+const LEASE: Duration = example::THIRTY_MINUTES;
+
+/// The effect the runner example runs.
+const WORK: &str = "work";
 
 /// How long the dev loom's lease lasts, in milliseconds: a record held from
 /// the time 0 has been in its state that long at this time.
@@ -63,26 +68,26 @@ fn loom<R: Serialize + 'static>(definition: Definition) -> Result<Loom<R>, Strin
 }
 
 /// The dev loom with nothing held.
-fn dev_engine() -> Result<Dev, String> {
+fn dev_engine() -> Result<Dev, Box<dyn Error>> {
     Ok(Engine::new(
-        loom(dev::definition(LEASE))?,
+        loom(example::definition("dev")?)?,
         MemoryStore::new(),
     ))
 }
 
 /// The dev loom holding `record` alone, under the ID `r1`, in a state it
 /// entered at the time 0.
-fn dev_holding(record: Value) -> Result<Dev, String> {
+fn dev_holding(record: Value) -> Result<Dev, Box<dyn Error>> {
     let mut store = MemoryStore::new();
     store.insert("r1", record, 0);
-    Ok(Engine::new(loom(dev::definition(LEASE))?, store))
+    Ok(Engine::new(loom(example::definition("dev")?)?, store))
 }
 
 /// The ci loom holding `candidate` alone, under the ID `r1`.
-fn ci_holding(candidate: Candidate) -> Result<Engine<Candidate, MemoryStore<Candidate>>, String> {
+fn ci_holding(candidate: Value) -> Result<Dev, Box<dyn Error>> {
     let mut store = MemoryStore::new();
     store.insert("r1", candidate, 0);
-    Ok(Engine::new(loom(ci::definition())?, store))
+    Ok(Engine::new(loom(example::definition("ci")?)?, store))
 }
 
 /// Step with nothing arriving at `now`, and return the state `r1` is left
@@ -122,13 +127,14 @@ fn record(state: &str, red: &[&str], green: &[&str]) -> Value {
 }
 
 /// A candidate in `testing` whose lint check is `lint_ok`.
-fn testing_candidate(lint_ok: bool) -> Candidate {
-    let mut candidate = Candidate::new("cand-1");
-    candidate.state = "testing".to_string();
-    candidate.merge_ok = true;
-    candidate.type_ok = true;
-    candidate.lint_ok = lint_ok;
-    candidate
+fn testing_candidate(lint_ok: bool) -> Value {
+    json!({
+        "id": "cand-1",
+        "state": "testing",
+        "merge_ok": true,
+        "type_ok": true,
+        "lint_ok": lint_ok,
+    })
 }
 
 fn envelope(
@@ -167,7 +173,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
         Some(held.record().state().to_string())
     };
 
-    let item = serde_json::to_value(WorkItem::new("wi-1", "fix", vec!["login".into()], vec![]))?;
+    let item = example::work_item("wi-1", "fix", &["login"], &[]);
     let arrived = dev.step(
         &[Arrival::handed(envelope(
             "wi-1",
@@ -183,8 +189,10 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
     assert_eq!(state(&dev, "wi-1").as_deref(), Some("leased"));
     assert_eq!(arrived.produced.len(), 1);
     assert_eq!(arrived.produced[0].id, format!("wi-1::lease::{T}"));
-    let lease: Lease = serde_json::from_value(arrived.produced[0].record.clone())?;
-    assert_eq!(lease.lease_expiry, T + lease_ms());
+    assert_eq!(
+        arrived.produced[0].record["lease_expiry"].as_u64(),
+        Some(T + lease_ms())
+    );
     // One leased record: the loom returns the moment its lease ends.
     let lease_ends = T + lease_ms();
     assert_eq!(arrived.wake, Some(lease_ends));
@@ -238,17 +246,17 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
 
 /// The runner loom with nothing held, as a host that polls the dev loom and
 /// has a leaf for the `work` effect binds it.
-fn runner_engine() -> Result<Dev, String> {
-    let mut parts: LoomParts<Value> = runner::definition(runner::PATIENCE)
+fn runner_engine() -> Result<Dev, Box<dyn Error>> {
+    let mut parts: LoomParts<Value> = example::definition("runner")?
         .parts()
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "runner::stepped-test".to_string();
     parts.manifest.endpoint = "http://runner.test".to_string();
-    parts.effects = vec![runner::WORK.to_string()];
+    parts.effects = vec![WORK.to_string()];
     parts.bindings = vec![
         Binding::upstream(DEV, "lease", "queued"),
-        Binding::leaf(runner::WORK, "worked", "reported"),
-        Binding::leaf(runner::WORK, "work-failed", "failed"),
+        Binding::leaf(WORK, "worked", "reported"),
+        Binding::leaf(WORK, "work-failed", "failed"),
     ];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     Ok(Engine::new(loom, MemoryStore::new()))
@@ -263,13 +271,13 @@ fn state_of(loom: &Dev, id: &str) -> Option<String> {
 /// The work item `wi-1`, whose red test is `login` and whose work may
 /// change what is under `src/`, as it is posted.
 fn posted_item() -> Result<Arrival, serde_json::Error> {
-    let item = WorkItem::new("wi-1", "fix", vec!["login".into()], vec!["src/".into()]);
+    let item = example::work_item("wi-1", "fix", &["login"], &["src/"]);
     Ok(Arrival::handed(envelope(
         "wi-1",
         "work-item",
         "inbox",
         &[],
-        serde_json::to_value(item)?,
+        item,
     )))
 }
 

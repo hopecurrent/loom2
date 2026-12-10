@@ -318,8 +318,10 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     };
 
     let absent = refused(json!({ "loom": "no/such/club.json", "port": 0 })).await;
-    assert!(absent.contains("no built-in loom is called"), "{absent}");
-    assert!(absent.contains("definition no/such/club.json"), "{absent}");
+    assert!(
+        absent.starts_with("definition no/such/club.json: "),
+        "{absent}"
+    );
 
     let misspelt = Scratch::holding("misspelt.json", &CLUB.replace("entries", "starts_at"))?;
     let error = refused(json!({ "loom": misspelt.path(), "port": 0 })).await;
@@ -351,7 +353,7 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     Ok(())
 }
 
-/// The path of the checked-in document of a built-in definition.
+/// The path of the checked-in document of an example definition.
 fn checked_in(name: &str) -> String {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/definitions")
@@ -505,8 +507,8 @@ async fn looms_entry_one_definition_file_runs_under_two_host_documents() -> Test
 
 /// **`LOOM-weave-cycle`** / **`LOOM-host`.** The dev and ci looms, each
 /// served from its checked-in definition file and so with no Rust type
-/// between them, are each other's upstream and do what the built-in ones
-/// do: a work item and the result of the work on it go in at the dev loom,
+/// between them, are each other's upstream under host documents of their
+/// own: a work item and the result of the work on it go in at the dev loom,
 /// the ci loom admits the candidate that comes out, and the admission
 /// brings the work item to `done`.
 #[tokio::test]

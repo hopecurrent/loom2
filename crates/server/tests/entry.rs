@@ -7,10 +7,12 @@
 //! a held one is shown to it as an input (`LOOM-input`), and nothing is
 //! copied from one to the other.
 //!
-//! These tests place envelopes on the dev loom's definition, directly with
+//! These tests place envelopes on the dev example's definition, directly with
 //! `loom_engine::place` where the state a record is placed in has to be
 //! seen, and through `Engine::step` where what the step then does with it is
 //! the point: a step places what arrived and tries it in the same step.
+
+mod example;
 
 use std::error::Error;
 
@@ -18,7 +20,6 @@ use loom_core::Envelope;
 use loom_engine::construct::{Binding, Loom, LoomParts, Source};
 use loom_engine::failure::FailureKind;
 use loom_engine::{Arrival, Engine, Held, MemoryStore, Outcome, Store, place, step_record};
-use loom_server::domains::dev::{self, WorkItem};
 use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -55,8 +56,8 @@ const CI: &str = "http://ci.test";
 /// posted `work-item` is placed in `queued`, the runner's `work-result` in
 /// `returned`, and the ci loom's `admission` and `rejection` in `admitted`
 /// and `rejected`. Every time in this file is well inside a lease.
-fn dev_loom() -> Result<Loom<Value>, String> {
-    let mut parts: LoomParts<Value> = dev::definition(dev::LEASE)
+fn dev_loom() -> Result<Loom<Value>, Box<dyn Error>> {
+    let mut parts: LoomParts<Value> = example::definition("dev")?
         .parts()
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::entry-test".to_string();
@@ -68,7 +69,7 @@ fn dev_loom() -> Result<Loom<Value>, String> {
         Binding::upstream(CI, "admission", "admitted"),
         Binding::upstream(CI, "rejection", "rejected"),
     ];
-    Loom::new(parts).map_err(|errors| format!("{errors:?}"))
+    Ok(Loom::new(parts).map_err(|errors| format!("{errors:?}"))?)
 }
 
 /// The record `arrival` is, placed where `loom` binds its source and type.
@@ -88,14 +89,9 @@ fn placed(
 
 /// The work item `wi-1` in `state`.
 fn item(state: &str) -> Result<Value, serde_json::Error> {
-    let mut item = WorkItem::new(
-        "wi-1",
-        "fix",
-        vec!["login".to_string()],
-        vec!["src/".to_string()],
-    );
-    item.state = state.to_string();
-    serde_json::to_value(item)
+    let mut item = example::work_item("wi-1", "fix", &["login"], &["src/"]);
+    item["state"] = json!(state);
+    Ok(item)
 }
 
 /// The lease `wi-1` produces when it is claimed at the time 1000.
@@ -234,15 +230,15 @@ fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult
 #[test]
 fn looms_entry_record_is_placed_in_its_entry_state_whatever_its_sender_wrote() -> TestResult {
     let loom = dev_loom()?;
-    let mut sent = WorkItem::new("wi-new", "fix", Vec::new(), Vec::new());
-    sent.state = "done".to_string();
+    let mut sent = example::work_item("wi-new", "fix", &[], &[]);
+    sent["state"] = json!("done");
     let arriving = Arrival::handed(envelope(
         "wi-new",
         "work-item",
         "inbox::desk",
         1_000,
         &[],
-        serde_json::to_value(sent)?,
+        sent,
     ));
 
     let placed = placed(&loom, &arriving, None, 1_500)?;
@@ -539,7 +535,7 @@ fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
         "inbox",
         1_003,
         &[],
-        serde_json::to_value(WorkItem::new("wi-good", "fix", Vec::new(), Vec::new()))?,
+        example::work_item("wi-good", "fix", &[], &[]),
     );
     let arrivals = [not_an_object, good].map(Arrival::handed);
     let stepped = dev.step(&arrivals, &[], 2_000)?;

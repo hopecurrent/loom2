@@ -10,6 +10,7 @@
 //! arrives, when an upstream poll returns records, and when the wake time
 //! the last step returned passes.
 
+mod example;
 mod support;
 
 use std::error::Error;
@@ -18,10 +19,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::construct::Binding;
 use loom_server::command::Leaves;
-use loom_server::domains::dev::{LEASE, WorkItem};
-use loom_server::domains::start_at;
+use loom_server::host::start_at;
 use loom_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use loom_server::weave::{ENTERED_AT, HostConfig, Poll, RunningLoom};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -48,9 +49,17 @@ const STILL: HostConfig = HostConfig {
     document: true,
 };
 
-/// How long the dev loom's lease lasts, in milliseconds.
+/// How long the dev loom's lease lasts, in milliseconds: the dev example's
+/// thirty minutes.
 fn lease_ms() -> Result<u64, Failure> {
-    Ok(u64::try_from(LEASE.as_millis())?)
+    Ok(u64::try_from(example::THIRTY_MINUTES.as_millis())?)
+}
+
+/// What these tests read of a work item the dev loom holds.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+struct WorkItem {
+    id: String,
+    state: String,
 }
 
 /// How many times a wait asks before it gives up, [`PAUSE`] apart.
@@ -66,7 +75,14 @@ async fn dev(config: HostConfig) -> Result<RunningLoom, std::io::Error> {
         Binding::posted("admission", "admitted"),
         Binding::posted("rejection", "rejected"),
     ];
-    start_at("dev", ("127.0.0.1", 0), None, &posted, config).await
+    start_at(
+        &example::path("dev"),
+        ("127.0.0.1", 0),
+        None,
+        &posted,
+        config,
+    )
+    .await
 }
 
 /// A dev loom that takes a posted `work-item`, and one from the upstream at
@@ -76,7 +92,14 @@ async fn dev_polling(inbox: &str, config: HostConfig) -> Result<RunningLoom, std
         Binding::posted("work-item", "queued"),
         Binding::upstream(inbox, "work-item", "queued"),
     ];
-    start_at("dev", ("127.0.0.1", 0), None, &bindings, config).await
+    start_at(
+        &example::path("dev"),
+        ("127.0.0.1", 0),
+        None,
+        &bindings,
+        config,
+    )
+    .await
 }
 
 fn envelope(id: &str, record_type: &str, record: Value) -> Envelope {
@@ -94,9 +117,9 @@ fn envelope(id: &str, record_type: &str, record: Value) -> Envelope {
 
 /// A work-item envelope whose record is in `state`, with nothing red.
 fn work_item(id: &str, state: &str) -> Result<Envelope, serde_json::Error> {
-    let mut item = WorkItem::new(id, "fix", Vec::new(), vec!["src/".to_string()]);
-    item.state = state.to_string();
-    Ok(envelope(id, "work-item", serde_json::to_value(item)?))
+    let mut item = example::work_item(id, "fix", &[], &["src/"]);
+    item["state"] = json!(state);
+    Ok(envelope(id, "work-item", item))
 }
 
 async fn post(

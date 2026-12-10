@@ -134,8 +134,7 @@ pub struct HostConfig {
     /// does not start.
     pub leaves: Leaves,
     /// The folder `leaves/` is looked for in: the directory of the
-    /// definition's file, or for a built-in definition the host document's
-    /// directory. None is the directory the host was started in.
+    /// definition's file. None is the directory the host was started in.
     pub folder: Option<PathBuf>,
     /// Whether the host was given a host document. A host given none places
     /// a posted record of a type the definition consumes in its one entry

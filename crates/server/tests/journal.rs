@@ -1,10 +1,12 @@
 //! `Journal`: what a loom held before a restart, it holds after it.
 //!
-//! **`LOOM-host`** / **`LOOM-step`.** The first tests step the dev loom by
+//! **`LOOM-host`** / **`LOOM-step`.** The first tests step the dev example by
 //! hand over a journal, drop it, which is all a restart is to a store with
 //! no shutdown step, and open the same file again. The file is written to
 //! directly where a test needs the state a killed process leaves behind.
 //! The last test is a whole loom over real HTTP, stopped and started again.
+
+mod example;
 
 use std::{
     error::Error,
@@ -15,10 +17,10 @@ use std::{
 };
 
 use loom_core::Envelope;
-use loom_engine::construct::{Binding, Loom};
+use loom_engine::construct::{Binding, Loom, LoomParts};
 use loom_engine::{Arrival, Engine, Outcome, Store};
 use loom_server::{
-    domains,
+    host,
     http::{HELD_PATH, RECORDS_PATH},
     journal::Journal,
     weave::HostConfig,
@@ -63,7 +65,9 @@ type Dev = Engine<Value, Journal<Value>>;
 
 /// The dev loom over the journal at `path`, as it is when a process starts.
 fn dev(path: &Path) -> Result<Dev, Failure> {
-    let mut parts = domains::dev_parts()?;
+    let mut parts: LoomParts<Value> = example::definition("dev")?
+        .parts()
+        .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::journal-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
     parts.bindings = vec![Binding::posted("work-item", "queued")];
@@ -281,9 +285,10 @@ async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestRes
     let file = JournalFile::new("restart");
     let client = reqwest::Client::new();
     let posted = [Binding::posted("work-item", "queued")];
+    let dev = example::path("dev");
     let start = || {
-        domains::start_at(
-            "dev",
+        host::start_at(
+            &dev,
             ("127.0.0.1", 0),
             Some(file.path()),
             &posted,
