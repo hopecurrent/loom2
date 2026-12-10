@@ -437,7 +437,7 @@ Ends when no row is open.
 | 21.4 | decide and write down: `"poll": "off"` leaves a lost notification never made up for | XS | — | — |
 | 21.5 | write down what is built and in no decision: a result is for the stay that ran its effect; a command is given its input; `/held`; two runs of one effect agree | XS | — | — |
 | 21.6 | remove the failure-policy type nothing uses; check 5.5 is already done and mark it | XS | — | — |
-| 21.7 | records saved before 2026-12-09 that wait on a result rely on their timeout; say so where a host is upgraded | XS | — | — |
+| 21.7 | records saved before 2026-12-09 that wait on a result rely on their timeout; say so where a host is upgraded | XS | overtaken by 22.24 | — |
 
 **§21 after decision 0018.** 21.1, 21.4 and 21.6 still apply. 21.2 is
 question 13 of 22.1 and is built in 22.7. 21.3 is overtaken by 22.17: a
@@ -586,9 +586,9 @@ removes; 22.21 deletes it.
 | [22.31](../design/work/22.31-no-record-types.md) | engine, language and hosts: no record types, and `step` is not told who sent a record: `consumes`, `Source`, `Binding`, the engine's reading of an envelope's `type`, the host document's `posted`, and `/held/{type}` go; `step` is handed the state a record is placed in | M | done, #144 | 22.30 | — |
 | [22.32](../design/work/22.32-a-loom-produces-nothing.md) | engine and language: a loom produces nothing: `produces`, `carrying`, `set` and `entered_at_plus` go, with what makes an envelope from a record and `Stepped.produced` | S | done, #145 | 22.31 | — |
 | [22.38](../design/work/22.38-nothing-produced-is-kept-or-served.md) | stores, serving and hosts: nothing produced is kept or served: `Store::append`, each store's list of what was produced, `GET /records/{type}` and `Served::produced_of` go | S | done, #146 | 22.32 | — |
-| [22.33](../design/work/22.33-the-language-is-its-four-parts.md) | core and language: `gate`, `unless`, `subset`, `prefixed`, `now`, `since_entered` and a way out's `named` go; `after` is read without `since_entered`; one test names every word of the language, and the JSON form and the Rust calls have no other | S | — | 22.38 | — |
-| [22.34](../design/work/22.34-the-engine-reads-no-envelope.md) | engine, stores and hosts: the engine holds a record, not an envelope; the store hands out the ID; the host keeps the envelope IDs it has handed on, and drops a record sent twice (R16) | M | — | 22.33 | — |
-| [22.24](../design/work/22.24-records-from-before.md) | a store saved before §22 is not read: the README says to remove it before upgrading | XS | — | 22.34 | — |
+| [22.33](../design/work/22.33-the-language-is-its-four-parts.md) | core and language: `gate`, `unless`, `subset`, `prefixed`, `now`, `since_entered` and a way out's `named` go; `after` is read without `since_entered`; one test names every word of the language, and the JSON form and the Rust calls have no other | S | done, #148 | 22.38 | — |
+| [22.34](../design/work/22.34-the-engine-reads-no-envelope.md) | engine, stores and hosts: the engine holds a record, not an envelope; the store hands out the ID; the host keeps the envelope IDs it has handed on, and drops a record sent twice (R16) | M | done, #149, #150 | 22.33 | — |
+| [22.24](../design/work/22.24-records-from-before.md) | a store saved before §22 is not read: the README says to remove it before upgrading | XS | done, #151 | 22.34 | — |
 | [22.35](../design/work/22.35-the-engine-is-measured-and-split.md) | the engine's lines are counted against the aim of near 500, and the language, the build checks, serving and the host document are split from it as internal modules, as Q3 says; a test holds the count | M | — | 22.24 | Q3 |
 | [22.39](../design/work/22.39-what-internal-means-for-the-rules.md) | what follows from the Rust being internal for the repository's own rules (`AGENTS.md`, the workspace lints): a proposal for the owner of what relaxes; nothing changes until the owner says | S | — | 22.35 | the owner, on 22.39's proposal |
 | [22.25](../design/work/22.25-the-spec-says-the-rest.md) | `specs/loom.md`: the ids the decisions settle are written as built, and the ids of results, inputs, record types and the loom-to-loom parts are removed | S | — | 22.39 | — |

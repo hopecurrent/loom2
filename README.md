@@ -210,6 +210,12 @@ of each, and nothing is copied onto it. Each loom keeps its records in a `.journ
 in this directory, so stopping one loses nothing; delete the three files
 to start again from nothing.
 
+A store saved before 2026-12-10 is not read. A loom now holds a record
+under an ID of its own and keeps nothing else about it, so a journal file
+or a Worker's storage written earlier does not open. Remove the journal
+file named by `data` before upgrading, and on a Worker the object's
+storage, then post the work again.
+
 The runner's definition runs one effect, `work`, on its way out of
 `queued`, and declares the one result its command gives:
 `.run("work", ["worked"])`. The `work` leaf tells the runner's host which
