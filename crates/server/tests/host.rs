@@ -32,6 +32,7 @@ const CONFIG: HostConfig = HostConfig {
     folder: None,
     token: None,
     adapters: Vec::new(),
+    log_keep: None,
     draft_sha256: None,
 };
 

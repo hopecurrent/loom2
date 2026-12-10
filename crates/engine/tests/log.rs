@@ -179,7 +179,8 @@ fn a_stderr_is_kept_as_the_events_keep_it() {
 /// Decision 0025, "A reason is one of", and finding 75. A command the host
 /// killed at its time limit, said in [`Ending::timed_out`], is `TimedOut`
 /// in the log where its way out is the one for a failure; one that passed
-/// is `Completed` whatever the host says.
+/// is `Completed` whatever the host says. The step's move says the same
+/// as the log (item 23.7b): a host maps nothing itself.
 #[test]
 fn a_command_killed_at_its_limit_is_timed_out_in_the_log() -> Result<(), String> {
     let timed_out = Ending {
@@ -189,16 +190,21 @@ fn a_command_killed_at_its_limit_is_timed_out_in_the_log() -> Result<(), String>
     let mut failed = posted()?;
     let mut passed = posted()?;
 
-    failed
+    let failed_moved = failed
         .step(&[], &[ended(Exited::Failed, timed_out.clone())], 20)
-        .map_err(|error| error.to_string())?;
-    passed
+        .map_err(|error| error.to_string())?
+        .moved;
+    let passed_moved = passed
         .step(&[], &[ended(Exited::Passed, timed_out)], 20)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?
+        .moved;
 
     let reason = |engine: &Looming| log(engine).get(2).map(|entry| entry.reason);
     assert_eq!(reason(&failed), Some(Reason::TimedOut));
     assert_eq!(reason(&passed), Some(Reason::Completed));
+    let said = |moved: &[loom_engine::step::Moved]| moved.first().map(|moved| moved.reason);
+    assert_eq!(said(&failed_moved), Some(Reason::TimedOut));
+    assert_eq!(said(&passed_moved), Some(Reason::Completed));
     Ok(())
 }
 

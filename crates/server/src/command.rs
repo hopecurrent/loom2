@@ -199,6 +199,9 @@ pub struct Ran {
     pub stdout: Vec<u8>,
     /// What it printed on its standard error: empty when it has no exit.
     pub stderr: Vec<u8>,
+    /// Whether it was still running at its time limit and was killed: the
+    /// host says `TimedOut` of it.
+    pub timed_out: bool,
 }
 
 impl Ran {
@@ -235,6 +238,7 @@ impl Ran {
             exit: Err(why),
             stdout: Vec::new(),
             stderr: Vec::new(),
+            timed_out: false,
         }
     }
 }
@@ -305,7 +309,10 @@ async fn run_command(mut command: Command, limit: Duration, input: Vec<u8>) -> R
 
     let Ok(output) = tokio::time::timeout(limit, &mut ended).await else {
         drop(group);
-        return Ran::none(command_out_of_time(limit));
+        return Ran {
+            timed_out: true,
+            ..Ran::none(command_out_of_time(limit))
+        };
     };
     group.done();
     match output {
@@ -313,6 +320,7 @@ async fn run_command(mut command: Command, limit: Duration, input: Vec<u8>) -> R
             exit: Ok(output.status),
             stdout: output.stdout,
             stderr: output.stderr,
+            timed_out: false,
         },
         Err(error) => Ran::none(format!("the command could not be waited for: {error}")),
     }

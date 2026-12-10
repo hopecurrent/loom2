@@ -74,7 +74,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use loom_core::LoomManifest;
 use loom_engine::host::Token;
-use loom_engine::serve::{self, Draft};
+use loom_engine::serve::{self, Draft, WithLog};
 use loom_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -91,8 +91,7 @@ use crate::{
     events::{self, Events},
     http::{self, Records, SubmitError, unix_ms},
 };
-use loom_engine::event::Event;
-use loom_engine::serve::command_out_of_time;
+use loom_engine::event::{Event, LOG_KEEP};
 use loom_engine::step::Ending;
 use loom_engine::{
     construct::{ConstructionError, Loom, LoomParts},
@@ -114,6 +113,10 @@ pub struct HostConfig {
     pub token: Option<Token>,
     /// Who is told each event the host says ([`events`]): none when empty.
     pub adapters: Vec<events::Adapter>,
+    /// How much of the end of one command's stderr is kept, in bytes, in
+    /// the record's log and in the events: the threading's `log_keep`.
+    /// None keeps [`LOG_KEEP`].
+    pub log_keep: Option<usize>,
     /// The SHA-256 of the draft's bytes as the host was handed them, which
     /// `GET /health` says; none when it was handed a loom's parts alone.
     pub draft_sha256: Option<String>,
@@ -260,6 +263,8 @@ struct Hosted<R, S> {
     events: Events,
     /// The loom's start: where a record sent to no state is placed.
     start: String,
+    /// How much of the end of one command's stderr is kept, in bytes.
+    log_keep: usize,
 }
 
 impl<R, S> Hosted<R, S>
@@ -276,9 +281,7 @@ where
     /// each arrival.
     ///
     /// What the step did is said as events (decision 0025): each arrival
-    /// posted or refused, each move and each record gone. A move of the
-    /// record `timed_out`, whose command the host killed at its limit, is
-    /// said with `TimedOut` where the step says `Failed`.
+    /// posted or refused, each move and each record gone.
     ///
     /// This is the only place the host calls `step`.
     ///
@@ -295,7 +298,6 @@ where
         arrivals: &[Arrival],
         ended: &[Ended],
         key: Option<&str>,
-        timed_out: Option<&str>,
     ) -> Result<Vec<Outcome>, String> {
         let stepped = {
             // A poisoned lock is taken anyway: a step changes the store only
@@ -321,8 +323,7 @@ where
         match stepped {
             Ok(stepped) => {
                 self.wake.send_replace(stepped.wake);
-                self.events
-                    .stepped(arrivals, &stepped, &self.start, key, timed_out);
+                self.events.stepped(arrivals, &stepped, &self.start, key);
                 for started in stepped.started {
                     self.start_command(started);
                 }
@@ -406,26 +407,47 @@ where
             if !said.is_empty() {
                 eprintln!("loom: command {number}: {said}");
             }
-            // Killed at its limit is the one end with no exit the host made
-            // itself, and its words are the ones it wrote.
-            let timed_out = matches!(&ran.exit, Err(why) if *why == command_out_of_time(limit));
+            let timed_out = ran.timed_out;
             let took = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+            // What the record's log is told of this ending, and the event
+            // says the same: its exit, the kept end of its stderr, and
+            // whether it was killed at its limit. One with no exit status
+            // to wait for has no stderr either.
+            let none = Ending {
+                timed_out,
+                ..Ending::default()
+            };
+            let ending = match &ran.exit {
+                Ok(status) => Ending {
+                    exit: status.code(),
+                    ..none
+                }
+                .stderr(&ran.stderr, hosted.log_keep),
+                Err(_) => none,
+            };
             let told = Event::ended(&id, &from, &written, took);
-            hosted.events.ended(told, &ran, timed_out);
+            hosted.events.ended(told, &ran, &ending);
             let ended = Ended {
                 number,
                 exited: ran.exited(),
                 printed: ran.stdout,
-                // 23.7b: what the record's log is told of this ending, its
-                // exit, the kept end of its stderr (`Ending::stderr` with
-                // the threading's `log_keep`) and `timed_out`. Nothing yet:
-                // its entry carries what the engine knows.
-                ending: Ending::default(),
+                ending,
             };
             // A step that failed has set its retry, and its error is the
             // step's: the ending it could not keep is lost, as `step` says.
-            let _ = hosted.step(&[], &[ended], None, timed_out.then_some(id.as_str()));
+            let _ = hosted.step(&[], &[ended], None);
         });
+    }
+}
+
+/// A step's error as a [`StoreError`]. The step's error says
+/// `record store:` itself, so the store's own words are what it is given.
+fn store_error<E: std::fmt::Display>(error: StepError<E>) -> StoreError {
+    match error {
+        StepError::Store(error) => StoreError::Unreadable {
+            cause: error.to_string(),
+        },
+        StepError::Unwritable(unwritable) => StoreError::Unwritable(unwritable),
     }
 }
 
@@ -438,12 +460,12 @@ where
         let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
         // The step's error says `record store:` itself, so the store's own
         // words are what `StoreError` is given.
-        serve::held(&engine).map_err(|error| match error {
-            StepError::Store(error) => StoreError::Unreadable {
-                cause: error.to_string(),
-            },
-            StepError::Unwritable(unwritable) => StoreError::Unwritable(unwritable),
-        })
+        serve::held(&engine).map_err(store_error)
+    }
+
+    fn record(&self, id: &str) -> Result<Option<WithLog>, StoreError> {
+        let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        serve::record(&engine, id).map_err(store_error)
     }
 
     /// Call `step` with the record, sent to `state` when the sender named
@@ -477,7 +499,7 @@ where
             None => Arrival::handed(record),
         };
         let result = self
-            .step(&[arrival], &[], key.as_deref(), None)
+            .step(&[arrival], &[], key.as_deref())
             .map(|results| results.into_iter().next());
         let held = serve::verdict(result)?;
         if let Some(key) = key {
@@ -535,7 +557,7 @@ where
                 // A store that failed is asked again: `step` set the time.
                 () = slept => {
                     // Its error is the step's: it has set the time to try again.
-                    let _ = hosted.step(&[], &[], None, None);
+                    let _ = hosted.step(&[], &[], None);
                 }
                 _ = wake.changed() => {}
                 _ = stopped.changed() => break,
@@ -587,6 +609,7 @@ where
     let (events, mut tasks) = Events::start(&manifest.name, config.adapters, &stop.subscribe());
     let hosted = Arc::new(Hosted {
         start: loom.start().to_string(),
+        log_keep: config.log_keep.unwrap_or(LOG_KEEP),
         events,
         engine: Mutex::new(Engine::new(loom, store)),
         wake: watch::Sender::new(due),

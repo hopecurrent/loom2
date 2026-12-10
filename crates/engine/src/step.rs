@@ -129,11 +129,10 @@ pub enum Outcome {
 /// `Gone` is a record's that is let go.
 ///
 /// A command's time limit is the host's to keep, and the host reports a
-/// command that ran out of time as [`Exited::Failed`], so its move is
-/// [`Reason::Failed`] in [`Stepped::moved`]. A host that knows the command
-/// it ended ran out of time says `TimedOut` in place of the `Failed` of
-/// that record's move; told so in [`Ending::timed_out`], the engine says
-/// it in the record's log.
+/// command that ran out of time as [`Exited::Failed`]. A host that knows
+/// the command it ended ran out of time says so in [`Ending::timed_out`],
+/// and the engine says `TimedOut` in place of the `Failed` of that
+/// record's move, in [`Stepped::moved`] and in the record's log alike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Reason {
     /// A record arrived and is held.
@@ -145,8 +144,8 @@ pub enum Reason {
     Completed,
     /// The state's command failed, and a way out after it was taken.
     Failed,
-    /// The state's command ran out of time. Said by the host, and in a
-    /// record's log when the host told the engine so.
+    /// The state's command ran out of time: said of a move when the host
+    /// told the engine so.
     TimedOut,
     /// A way out written `when` was taken: its condition held.
     When,
@@ -179,8 +178,10 @@ pub struct Moved {
     pub from: String,
     /// The state it entered.
     pub to: String,
-    /// Why the way out was open: never [`Reason::TimedOut`], nor any reason
-    /// that is not a move's.
+    /// Why the way out was open, as the record's log says it: `TimedOut`
+    /// for the way out after `Failed` when the host said its command ran
+    /// out of time ([`Ending::timed_out`]); never a reason that is not a
+    /// move's.
     pub reason: Reason,
 }
 
@@ -547,7 +548,12 @@ impl Moved {
         now: u64,
         ran: Option<Ran<'_>>,
     ) -> Option<Self> {
-        let reason = Reason::from(step.reason?);
+        let mut reason = Reason::from(step.reason?);
+        // The way out after `Failed`, taken because the host killed the
+        // command at its limit: the move and its entry say `TimedOut`.
+        if ran.as_ref().is_some_and(|ran| ran.ending.timed_out) && reason == Reason::Failed {
+            reason = Reason::TimedOut;
+        }
         let moved = Self {
             id: step.held.id().to_string(),
             from: from.to_string(),
@@ -565,9 +571,6 @@ impl Moved {
             cut: false,
         };
         if let Some(Ran { line, ending }) = ran {
-            if ending.timed_out && reason == Reason::Failed {
-                entry.reason = Reason::TimedOut;
-            }
             entry.command = line;
             entry.exit = ending.exit;
             entry.stderr.clone_from(&ending.stderr);
