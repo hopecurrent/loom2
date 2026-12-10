@@ -360,7 +360,7 @@ where
         // The record is in the state whose command this is, and stays in it
         // while the command runs.
         let id = started.id;
-        let from = started.record.state().to_string();
+        let from = started.state.clone();
         let written = started.line.clone();
         self.events.say(&Event::started(&id, &from, &written));
         let (line, limit) = match started.line {

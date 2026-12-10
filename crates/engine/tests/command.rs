@@ -270,6 +270,7 @@ fn looms_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(
         Some(Started {
             number: 0,
             id: "w1".to_string(),
+            state: "checking".to_string(),
             verb: Verb::Run,
             line: "./check".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
@@ -367,6 +368,7 @@ fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
         [Started {
             number: 1,
             id: "1".to_string(),
+            state: "checking".to_string(),
             verb: Verb::Take,
             line: "./check".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
@@ -422,6 +424,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
         [Started {
             number: 1,
             id: "1".to_string(),
+            state: "queued".to_string(),
             verb: Verb::Query,
             line: "./ask".into(),
             record: json!({ "state": "queued", "sha": "abc" }),
@@ -432,6 +435,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
         [Started {
             number: 2,
             id: "1".to_string(),
+            state: "checking".to_string(),
             verb: Verb::Run,
             line: "./check".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
@@ -1217,6 +1221,7 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
         [Started {
             number: 2,
             id: "1".to_string(),
+            state: "checking".to_string(),
             verb: Verb::Query,
             line: "./count-open".into(),
             record: json!({ "state": "checking", "sha": "abc" }),

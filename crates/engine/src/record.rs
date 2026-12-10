@@ -352,6 +352,10 @@ pub struct Started {
     /// only: the host still reports the ending by [`number`](Self::number),
     /// and the command is not handed it.
     pub id: String,
+    /// The state whose command this is: the one the record entered, and
+    /// stays in while the command runs. Kept beside the record, as the
+    /// record's state is (decision 0025, point 8).
+    pub state: String,
     /// The verb, as the state's [`Command`] gives it.
     pub verb: Verb,
     /// The line, as the state's [`Command`] gives it, kept as written: a
@@ -387,6 +391,7 @@ impl Started {
         Ok(Some(Self {
             number: 0,
             id: held.id().to_string(),
+            state: state.to_string(),
             verb: command.verb,
             line: command.line.clone(),
             record,

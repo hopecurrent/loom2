@@ -282,6 +282,7 @@ fn started(line: Line) -> Started {
     Started {
         number: 7,
         id: "c1".to_string(),
+        state: "checking".to_string(),
         verb: Verb::Run,
         line,
         record: json!({ "id": "c1" }),
