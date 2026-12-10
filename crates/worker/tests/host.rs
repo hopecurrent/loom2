@@ -14,8 +14,9 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::Envelope;
+use loom_engine::Line;
 use loom_engine::construct::Binding;
-use loom_engine::host::DEFAULT_POLL;
+use loom_engine::host::{DEFAULT_LIMIT, DEFAULT_POLL};
 use loom_engine::serve::Poll;
 use loom_engine::{Served, Store};
 use loom_worker::host::{Alarm, Config, Host, name_of};
@@ -988,5 +989,282 @@ fn looms_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
     let mut told = config;
     told.name = "dev".to_string();
     assert_eq!(Host::start(&told, Sqlite::new()?)?.manifest().name, "dev");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 22.16: a state's command
+// ---------------------------------------------------------------------------
+
+/// A change is placed in `checking`, the start, whose command is
+/// `command`, run with `run`: it goes to `landing` when the command passed
+/// and to `queued` when it failed.
+fn checks(command: &Value) -> String {
+    json!({
+        "start": "checking",
+        "state": {
+            "checking": {
+                "run": command,
+                "move": [{ "passed": "landing" }, { "failed": "queued" }]
+            },
+            "landing": {},
+            "queued": {}
+        },
+        "consumes": ["change"],
+        "produces": []
+    })
+    .to_string()
+}
+
+/// The host for [`checks`] with `command`, given `leaves` in its host
+/// document, over `sql`.
+fn checking_over(command: &Value, leaves: &Value, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
+    let document = json!({ "posted": { "change": "checking" }, "poll": "off", "leaves": leaves });
+    let config = Config::document(&document.to_string(), &checks(command), ENDPOINT)?;
+    Host::start(&config, sql.clone())
+}
+
+/// A change of ID `id`.
+fn change(id: &str) -> Envelope {
+    carrying(
+        envelope(id, "change", 1_000, &[]),
+        json!({ "id": id, "size": 3 }),
+    )
+}
+
+/// **`LOOM-verb`** / **`LOOM-host`.** A definition whose start has a
+/// command gives one container start for each record placed there: named
+/// by the command's number, with the line as written, the record as it
+/// stands in the state, and the default limit, the host document giving no
+/// leaf for the line. It is said once: asked again, there is nothing to
+/// start. The record waits in its state.
+#[test]
+fn looms_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestResult {
+    let sql = Sqlite::new()?;
+    let mut host = checking_over(&json!("./check --strict"), &json!({}), &sql)?;
+
+    let (response, _) = host.fetch(&post(&change("c1"))?, 2_000);
+    assert_eq!(response.status, 201, "{}", response.body);
+    let (response, _) = host.fetch(&post(&change("c2"))?, 2_000);
+    assert_eq!(response.status, 201, "{}", response.body);
+
+    let commands = host.commands();
+    assert_eq!(commands.len(), 2);
+    let first = &commands[0];
+    assert_eq!(first.name(), first.number.to_string());
+    assert_ne!(first.number, commands[1].number);
+    assert_eq!(first.command, Line::from("./check --strict"));
+    assert_eq!(first.file, None);
+    assert_eq!(first.limit, DEFAULT_LIMIT);
+    assert_eq!(first.record["id"], "c1");
+    assert_eq!(first.record["size"], 3);
+    let body: Value = serde_json::from_str(&first.body())?;
+    assert_eq!(body["number"], first.number);
+    assert_eq!(body["command"], "./check --strict");
+    assert_eq!(body["file"], Value::Null);
+    assert_eq!(body["record"], first.record);
+    assert_eq!(body["limit_ms"], 30 * 60 * 1_000);
+    assert!(host.commands().is_empty());
+    assert!(host.starts().is_empty());
+    assert_eq!(states(&mut host, "change")?, ["checking", "checking"]);
+    Ok(())
+}
+
+/// **`LOOM-command`** / **`LOOM-host`.** The line is looked up as a name in
+/// the host document's leaves (R8): the leaf's command and its limit are
+/// what the container is told. A leaf that writes only a limit keeps the
+/// line, its limit, and the file `leaves/<line>` for the container to look
+/// for. A list is told as a list.
+#[test]
+fn looms_command_host_documents_leaf_is_the_containers_command_on_a_worker() -> TestResult {
+    let leaves = json!({ "check": { "command": "scripts/check", "limit": "5m" } });
+    let mut host = checking_over(&json!("check"), &leaves, &Sqlite::new()?)?;
+    host.fetch(&post(&change("c1"))?, 2_000);
+    let told = host.commands().remove(0);
+    assert_eq!(told.command, Line::from("scripts/check"));
+    assert_eq!(told.file, None);
+    assert_eq!(told.limit, Duration::from_secs(300));
+
+    let leaves = json!({ "check": { "limit": "2m" } });
+    let mut host = checking_over(&json!("check"), &leaves, &Sqlite::new()?)?;
+    host.fetch(&post(&change("c1"))?, 2_000);
+    let told = host.commands().remove(0);
+    assert_eq!(told.command, Line::from("check"));
+    assert_eq!(told.file.as_deref(), Some("leaves/check"));
+    assert_eq!(told.limit, Duration::from_secs(120));
+
+    let mut host = checking_over(&json!(["check", "a b"]), &json!({}), &Sqlite::new()?)?;
+    host.fetch(&post(&change("c1"))?, 2_000);
+    let told = host.commands().remove(0);
+    let list = vec!["check".to_string(), "a b".to_string()];
+    assert_eq!(told.command, Line::List(list));
+    assert_eq!(told.file.as_deref(), Some("leaves/check"));
+    let body: Value = serde_json::from_str(&told.body())?;
+    assert_eq!(body["command"], json!(["check", "a b"]));
+    assert_eq!(body["file"], "leaves/check");
+    Ok(())
+}
+
+/// What a container object says at the results path of command `number`:
+/// `ended`, as JSON.
+fn ending(number: u64, ended: &Value) -> Vec<u8> {
+    json!({ "number": number, "ended": ended })
+        .to_string()
+        .into_bytes()
+}
+
+/// A command that ran to its end with `status`, printing `stdout` and
+/// `stderr`.
+fn ran(status: i32, stdout: &str, stderr: &str) -> Value {
+    json!({ "ran": { "status": status, "stdout": stdout, "stderr": stderr } })
+}
+
+/// A host for [`checks`] with `./check`, holding the change `c1` in
+/// `checking`, and the number of its command.
+fn one_checking() -> Result<(Host<Sqlite>, Sqlite, u64), Box<dyn Error>> {
+    let sql = Sqlite::new()?;
+    let mut host = checking_over(&json!("./check"), &json!({}), &sql)?;
+    host.fetch(&post(&change("c1"))?, 2_000);
+    let number = host.commands().remove(0).number;
+    Ok((host, sql, number))
+}
+
+/// **`LOOM-exit`** / **`LOOM-host`.** How command N ended, said at the
+/// results path with its number and no record (R10), moves the record by
+/// its way out: status 0 by `passed`, any other status by `failed`, and a
+/// limit that passed, a container that was lost, or one never started by
+/// `failed` too. The reply is 204. The end of the command's standard
+/// error is a line for the Worker's log with its number, and so is why a
+/// command has no exit (R11); a command that wrote nothing there has none.
+#[test]
+fn looms_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResult {
+    let (mut host, _, number) = one_checking()?;
+    let (response, _) = host.finished(&ending(number, &ran(0, "", "")), 3_000);
+    assert_eq!(response.status, 204, "{}", response.body);
+    assert_eq!(states(&mut host, "change")?, ["landing"]);
+    assert!(host.log().is_empty());
+
+    let (mut host, _, number) = one_checking()?;
+    let failed = ran(2, "ignored", "first\nlast words\n");
+    let (response, _) = host.finished(&ending(number, &failed), 3_000);
+    assert_eq!(response.status, 204, "{}", response.body);
+    assert_eq!(states(&mut host, "change")?, ["queued"]);
+    assert_eq!(
+        host.log(),
+        [format!("loom: command {number}: first\nlast words")]
+    );
+
+    let others = [
+        (json!("limit"), "ran out of time"),
+        (json!({ "lost": 137 }), "status 137"),
+        (
+            json!({ "not_started": "no image" }),
+            "could not be started: no image",
+        ),
+    ];
+    for (ended, says) in others {
+        let (mut host, _, number) = one_checking()?;
+        let (response, _) = host.finished(&ending(number, &ended), 3_000);
+        assert_eq!(response.status, 204, "{}", response.body);
+        assert_eq!(states(&mut host, "change")?, ["queued"], "{ended}");
+        let log = host.log();
+        assert_eq!(log.len(), 1, "{ended}");
+        assert!(log[0].starts_with(&format!("loom: command {number}: ")));
+        assert!(log[0].contains(says), "{}", log[0]);
+    }
+    Ok(())
+}
+
+/// **`LOOM-exit`** / **`LOOM-host`.** The same ending said twice moves the
+/// record once: the second finds the number no longer the record's, and is
+/// shown to nothing. An ending for a number no record holds is shown to
+/// nothing: the reply is 204, and no record moves.
+#[test]
+fn looms_exit_ending_said_twice_or_for_no_record_moves_nothing_on_a_worker() -> TestResult {
+    let (mut host, _, number) = one_checking()?;
+    let passed = ending(number, &ran(0, "", ""));
+    assert_eq!(host.finished(&passed, 3_000).0.status, 204);
+    assert_eq!(states(&mut host, "change")?, ["landing"]);
+    let failed = ending(number, &ran(1, "", ""));
+    assert_eq!(host.finished(&passed, 4_000).0.status, 204);
+    assert_eq!(host.finished(&failed, 4_000).0.status, 204);
+    assert_eq!(states(&mut host, "change")?, ["landing"]);
+
+    let (mut host, _, number) = one_checking()?;
+    let stranger = ending(number + 1_000, &ran(1, "", ""));
+    assert_eq!(host.finished(&stranger, 3_000).0.status, 204);
+    assert_eq!(states(&mut host, "change")?, ["checking"]);
+    assert!(host.commands().is_empty());
+    assert!(host.log().is_empty());
+    Ok(())
+}
+
+/// **`LOOM-host`.** An ending the store could not keep is 503, so the
+/// container object says it again, and the record has not moved; said
+/// again, it moves. A body that is neither ending is 422.
+#[test]
+fn looms_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> TestResult {
+    let (mut host, sql, number) = one_checking()?;
+    let passed = ending(number, &ran(0, "", ""));
+    sql.fail_after(0);
+    let (response, _) = host.finished(&passed, 3_000);
+    assert_eq!(response.status, 503, "{}", response.body);
+    sql.mend();
+    assert_eq!(states(&mut host, "change")?, ["checking"]);
+    assert_eq!(host.finished(&passed, 3_000).0.status, 204);
+    assert_eq!(states(&mut host, "change")?, ["landing"]);
+
+    let neither = json!({ "number": number, "ended": "limit", "record": {} }).to_string();
+    let (response, _) = host.finished(neither.as_bytes(), 3_000);
+    assert_eq!(response.status, 422);
+    assert!(
+        response.body.contains("not a leaf's result"),
+        "{}",
+        response.body
+    );
+    Ok(())
+}
+
+/// **`LOOM-take`** / **`LOOM-exit`.** What the command printed reaches
+/// `step`: a `take` that passed replaces the record with it.
+#[test]
+fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> TestResult {
+    let definition = checks(&json!("./size")).replace("\"run\"", "\"take\"");
+    let document = json!({ "posted": { "change": "checking" }, "poll": "off" });
+    let config = Config::document(&document.to_string(), &definition, ENDPOINT)?;
+    let mut host = Host::start(&config, Sqlite::new()?)?;
+    host.fetch(&post(&change("c1"))?, 2_000);
+    let number = host.commands().remove(0).number;
+
+    let printed = json!({ "id": "c1", "size": 4 }).to_string();
+    let (response, _) = host.finished(&ending(number, &ran(0, &printed, "")), 3_000);
+    assert_eq!(response.status, 204, "{}", response.body);
+    let records = held(&mut host, "change")?;
+    assert_eq!(records[0]["record"]["state"], "landing");
+    assert_eq!(records[0]["record"]["size"], 4);
+    Ok(())
+}
+
+/// **`LOOM-gone`** / **`LOOM-host`.** A command that ended the way its
+/// state writes no way out for leaves its record gone, and the Worker's
+/// log has one line for it, with the state it left, as the native host
+/// writes it.
+#[test]
+fn looms_gone_record_is_a_line_in_the_workers_log() -> TestResult {
+    let mut definition: Value = serde_json::from_str(&checks(&json!("./check")))?;
+    definition["state"]["checking"]["move"] = json!([{ "passed": "landing" }]);
+    let document = json!({ "posted": { "change": "checking" }, "poll": "off" });
+    let config = Config::document(&document.to_string(), &definition.to_string(), ENDPOINT)?;
+    let mut host = Host::start(&config, Sqlite::new()?)?;
+    host.fetch(&post(&change("c1"))?, 2_000);
+    let number = host.commands().remove(0).number;
+
+    let (response, _) = host.finished(&ending(number, &ran(1, "", "")), 3_000);
+    assert_eq!(response.status, 204, "{}", response.body);
+    assert!(held(&mut host, "change")?.is_empty());
+    assert_eq!(
+        host.log(),
+        ["loom: a record left \"checking\" for nowhere and is gone"]
+    );
     Ok(())
 }
