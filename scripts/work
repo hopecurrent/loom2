@@ -3,7 +3,7 @@
 #
 # A runner loom's host runs this for the `work` effect:
 #
-#     loom --loom runner --run work=scripts/work ...
+#     loom --loom examples/definitions/runner.json --run work=scripts/work ...
 #
 # This is the outside part. It clones the repository, hands a checkout to
 # scripts/work-inside, which runs your agent and the tests, and afterwards
