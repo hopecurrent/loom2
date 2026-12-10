@@ -268,7 +268,9 @@ fn looms_entry_a_definition_that_says_what_it_consumes_is_not_read() {
         .map(|error| error.to_string())
         .unwrap_or_default();
     assert!(
-        error.starts_with("unknown field `consumes`, expected one of `loom`, `start`, `entries`"),
+        error.starts_with(
+            "unknown field `consumes`, expected one of `weavecode`, `loom`, `start`, `entries`"
+        ),
         "{error}"
     );
     assert!(
@@ -294,10 +296,58 @@ fn looms_no_produce_a_definition_that_says_what_it_produces_is_not_read() {
         .unwrap_or_default();
     assert!(
         error.starts_with(
-            "unknown field `produces`, expected one of `loom`, `start`, `entries`, `state`, `states`"
+            "unknown field `produces`, expected one of `weavecode`, `loom`, `start`, `entries`, `state`, `states`"
         ),
         "{error}"
     );
+}
+
+/// A draft may say which weavecode it is written in, `"weavecode": 1` at the
+/// top (decision 0025, point 12). With it, the draft reads as the same draft
+/// without it, and a draft without it is still read (item 23.15 makes it
+/// required). It is not written back.
+#[test]
+fn a_draft_that_says_weavecode_1_is_read_as_without_it() -> TestResult {
+    let bare = r#"{ "start": "queued", "state": { "queued": { "move": [{ "go": "done" }] } } }"#;
+    let said = r#"{
+        "weavecode": 1,
+        "start": "queued",
+        "state": { "queued": { "move": [{ "go": "done" }] } }
+    }"#;
+    let without = Definition::from_json(bare)?;
+    let with = Definition::from_json(said)?;
+    assert_eq!(with, without);
+    assert!(!with.to_json().contains("weavecode"), "{}", with.to_json());
+    Ok(())
+}
+
+/// A draft that says any weavecode but `1` (decision 0025, point 12) is a
+/// read error that names the version written and the versions this loom
+/// reads: another number, the string `"1"`, `null`, and a number that is
+/// not whole are all refused.
+#[test]
+fn a_draft_that_says_another_weavecode_is_not_read() {
+    for (version, shown) in [
+        ("2", "2"),
+        ("\"1\"", "\"1\""),
+        ("null", "null"),
+        ("1.5", "1.5"),
+        ("[1]", "[1]"),
+    ] {
+        let draft = format!(
+            r#"{{ "weavecode": {version}, "start": "queued", "state": {{ "queued": {{}} }} }}"#
+        );
+        let error = Definition::from_json(&draft)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(
+            error.starts_with(&format!(
+                "`weavecode` {shown} is not read: this loom reads weavecode 1, written as \"weavecode\": 1"
+            )),
+            "{version}: {error}"
+        );
+    }
 }
 
 /// **`LOOM-start`** / **`LOOM-construct`.** A definition names its start
