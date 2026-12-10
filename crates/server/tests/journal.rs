@@ -113,7 +113,7 @@ fn stands(dev: &Dev, id: &str) -> Option<(String, u64)> {
         .into_iter()
         .find(|held| held.id() == id)?;
     let state = held.record().get("state")?.as_str()?;
-    Some((state.to_string(), held.entered_at))
+    Some((state.to_string(), held.since))
 }
 
 /// **`LOOM-host`.** A loom stepped over a journal and opened again holds

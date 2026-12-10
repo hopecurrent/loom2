@@ -80,7 +80,8 @@ pub struct Held<R> {
     pub record: R,
     /// When the record entered the state it is in, in Unix milliseconds: the
     /// time it was placed, or the time of the step that last moved it.
-    pub entered_at: u64,
+    #[serde(rename = "entered_at")]
+    pub since: u64,
     /// **`LOOM-exit`.** The number of the command started for the record's
     /// present stay, when one was. The store handed it out; how the command
     /// ended is reported by it, and finds this record only while it is
@@ -91,13 +92,13 @@ pub struct Held<R> {
 
 impl<R> Held<R> {
     /// `record` held under `id` as it is, in the state it carries, which it
-    /// entered at `entered_at`, with no command started for its stay.
+    /// entered at `since`, with no command started for its stay.
     #[must_use]
-    pub fn new(id: impl Into<String>, record: R, entered_at: u64) -> Self {
+    pub fn new(id: impl Into<String>, record: R, since: u64) -> Self {
         Self {
             id: id.into(),
             record,
-            entered_at,
+            since,
             command: None,
         }
     }
@@ -378,7 +379,7 @@ impl Started {
 /// timeout's length. A record in a state with no timeout, and no way out
 /// open, needs no look until something arrives for it.
 pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
-    let at = Times::at(now).entered(held.entered_at);
+    let at = Times::at(now).entered(held.since);
     if matches!(
         way_out(loom.table, held.record(), &(), at),
         WayOut::Open { .. }
@@ -388,7 +389,7 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
     loom.timeouts
         .iter()
         .filter(|timeout| timeout.state == held.record().state())
-        .map(|timeout| held.entered_at.saturating_add(timeout.after))
+        .map(|timeout| held.since.saturating_add(timeout.after))
         .filter(|opens| *opens > now)
         .min()
 }
@@ -424,7 +425,7 @@ pub fn step_record<R>(
 where
     R: Stateful + Serialize,
 {
-    let at = Times::at(now).entered(held.entered_at);
+    let at = Times::at(now).entered(held.since);
     let way = way_out(loom.table, held.record(), &(), at);
     take(loom, held, way, now)
 }
@@ -462,7 +463,7 @@ pub fn step_after<R>(
 where
     R: Stateful + Serialize,
 {
-    let at = Times::at(now).entered(held.entered_at);
+    let at = Times::at(now).entered(held.since);
     let way = way_out_after(loom.table, held.record(), exited, came_back, &(), at);
     let gone = matches!(way, WayOut::Stays);
     let mut step = take(loom, held, way, now)?;
@@ -492,7 +493,7 @@ where
     };
 
     held.record.set_state(new_state.clone());
-    held.entered_at = now;
+    held.since = now;
     // The command of the stay left is done with: an ending reported for it
     // finds no record.
     held.command = None;

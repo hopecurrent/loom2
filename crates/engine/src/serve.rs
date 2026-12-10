@@ -290,7 +290,7 @@ pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Result<AsItStands, Unwritab
         cause: error.to_string(),
     })?;
     if let Some(fields) = record.as_object_mut() {
-        fields.insert(ENTERED_AT.to_string(), Value::from(held.entered_at));
+        fields.insert(ENTERED_AT.to_string(), Value::from(held.since));
     }
     Ok(AsItStands {
         id: held.id().to_string(),

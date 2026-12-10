@@ -20,9 +20,9 @@ use support::Sqlite;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// A record held under `id`, which entered `state` at `entered_at`.
-fn held(id: &str, entered_at: u64, state: &str) -> Held<Value> {
-    Held::new(id, json!({ "id": id, "state": state }), entered_at)
+/// A record held under `id`, which entered `state` at `since`.
+fn held(id: &str, since: u64, state: &str) -> Held<Value> {
+    Held::new(id, json!({ "id": id, "state": state }), since)
 }
 
 /// Whether `store` holds a record under `id`: whether `GET /held` serves
@@ -60,7 +60,7 @@ fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<
     assert_eq!(store.every_held()?, [first, second.clone()]);
 
     let mut moved = held("a", 10, "sent");
-    moved.entered_at = 500;
+    moved.since = 500;
     store.save(moved.clone(), Some(700))?;
 
     assert!(holds(&*store, "a")?);
@@ -130,14 +130,14 @@ fn a_command_is_found_by_its_number<S: Served<Value>>(store: &mut S) -> Result<(
 
     // `a` moves into another stay with a command: the number of the last
     // one finds nothing.
-    a.entered_at = 20;
+    a.since = 20;
     a.command = Some(third);
     store.save(a.clone(), None)?;
     assert!(store.commanded(first)?.is_none());
     assert_eq!(store.commanded(third)?, Some(a));
 
     // `b` moves into a state with none.
-    b.entered_at = 30;
+    b.since = 30;
     b.command = None;
     store.save(b, None)?;
     assert!(store.commanded(second)?.is_none());

@@ -511,7 +511,7 @@ fn ended(number: u64, exited: Exited) -> Ended {
 /// Where `1` is held, as its fields stand, and since when.
 fn where_is(engine: &Engine<Value, MemoryStore<Value>>) -> Option<(Value, u64)> {
     let held = engine.store().get("1")?;
-    Some((held.record().clone(), held.entered_at))
+    Some((held.record().clone(), held.since))
 }
 
 /// **`LOOM-exit`** / **`LOOM-verb`.** A `run` command that passed takes the

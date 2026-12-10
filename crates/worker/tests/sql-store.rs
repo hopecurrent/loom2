@@ -63,7 +63,7 @@ fn looms_host_sqlite_store_that_cannot_write_keeps_the_record_as_it_was() -> Tes
     let mut store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
     store.save(held("a"), Some(700))?;
     let mut moved = held("a");
-    moved.entered_at = 900;
+    moved.since = 900;
 
     // The record's own row is not written.
     sql.fail_after(0);
