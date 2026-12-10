@@ -36,7 +36,7 @@
 //!   one named by the effect envelope's ID ([`Start::name`]), of the class
 //!   bound as [`CONTAINERS`].
 //! - **It says how the command ended once**, to the host's own object at
-//!   [`RESULTS_PATH`], as an [`Finished`]: the effect envelope it was
+//!   [`RESULTS_PATH`], as a [`Finished::Effect`]: the effect envelope it was
 //!   given, and one [`Ended`]. Keeping the time is the container object's
 //!   part: when the limit passes it destroys the container and says
 //!   [`Ended::Limit`].
@@ -77,13 +77,24 @@
 //! file: a Worker has no files to look at, so the host document's leaf for
 //! the line is looked for here, and the file `leaves/<line>` by the
 //! container, which runs it in place of the line when its image has it.
+//!
+//! Its container object says how it ended at [`RESULTS_PATH`] too (R10),
+//! as a [`Finished::Command`]: the number it was told, and one [`Ended`],
+//! never a record. The host calls `step` with no arrival and how command N
+//! ended ([`Ended::exited`], `LOOM-exit`), and writes the end of its
+//! standard error to the Worker's log with its number ([`Ended::said`],
+//! R11). Said twice, the second changes nothing: the number is no longer
+//! the record's. The container of a command whose record has left its
+//! state runs to its end, and that ending is shown to nothing (R4).
 
 use std::cell::RefCell;
 use std::future::Future;
 use std::time::Duration;
 
-use loom_core::Envelope;
-use loom_engine::serve::{Exit, Said, command_not_started, command_out_of_time, command_outcome};
+use loom_core::{Envelope, Exited};
+use loom_engine::serve::{
+    self, Exit, STDERR_TAIL, Said, command_not_started, command_out_of_time, command_outcome,
+};
 use loom_engine::{Line, Started};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -114,14 +125,9 @@ pub fn outcome(leaf: &Leaf, ended: Ended) -> Result<Said, String> {
             stderr,
         } => command_outcome(Exit::Status(status), stdout.as_bytes(), stderr.as_bytes()),
         Ended::Limit => Err(command_out_of_time(leaf.limit)),
-        Ended::Lost(Some(status)) => Err(format!(
-            "the command could not be waited for: its container ended with status {status} and said nothing of it"
-        )),
-        Ended::Lost(None) => Err(
-            "the command could not be waited for: its container ended and said nothing of it"
-                .to_string(),
-        ),
-        Ended::NotStarted(reason) => Err(command_not_started(&reason)),
+        Ended::Lost(_) | Ended::NotStarted(_) => {
+            Err(lost_or_not_started(&ended).unwrap_or_default())
+        }
     }
 }
 
@@ -283,39 +289,154 @@ pub enum Ended {
     NotStarted(String),
 }
 
-/// What a container object says to the host at [`RESULTS_PATH`].
+impl Ended {
+    /// **`LOOM-exit`.** How a state's command ended, as a way out reads it
+    /// ([`serve::exited`]): passed on status 0, failed on any other status,
+    /// and failed when it has none, as when its limit passed, its container
+    /// was lost, or it was never started.
+    #[must_use]
+    pub fn exited(&self) -> Exited {
+        match self {
+            Self::Ran { status, .. } => serve::exited(Some(Exit::Status(*status))),
+            Self::Limit | Self::Lost(_) | Self::NotStarted(_) => serve::exited(None),
+        }
+    }
+
+    /// **`LOOM-host`.** What the host writes of the command to its log
+    /// (R11): the end of what it wrote on stderr, [`STDERR_TAIL`] bytes at
+    /// most, trimmed; or why it has no exit status. Empty when it ran and
+    /// wrote nothing there.
+    #[must_use]
+    pub fn said(&self) -> String {
+        match self {
+            Self::Ran { stderr, .. } => {
+                let from = stderr.len().saturating_sub(STDERR_TAIL);
+                let tail = stderr.as_bytes().get(from..).unwrap_or_default();
+                String::from_utf8_lossy(tail).trim().to_string()
+            }
+            Self::Limit => "the command ran out of time: it was still running after its limit, \
+                            and its container was destroyed"
+                .to_string(),
+            Self::Lost(_) | Self::NotStarted(_) => lost_or_not_started(self).unwrap_or_default(),
+        }
+    }
+
+    /// What the command printed on its standard output: nothing, when it
+    /// has no exit status.
+    #[must_use]
+    pub fn printed(self) -> Vec<u8> {
+        match self {
+            Self::Ran { stdout, .. } => stdout.into_bytes(),
+            Self::Limit | Self::Lost(_) | Self::NotStarted(_) => Vec::new(),
+        }
+    }
+}
+
+/// Why a command whose container was lost, or never started, has no exit
+/// status, in the native leaf's words. `None` for any other ending.
+fn lost_or_not_started(ended: &Ended) -> Option<String> {
+    match ended {
+        Ended::Lost(Some(status)) => Some(format!(
+            "the command could not be waited for: its container ended with status {status} and said nothing of it"
+        )),
+        Ended::Lost(None) => Some(
+            "the command could not be waited for: its container ended and said nothing of it"
+                .to_string(),
+        ),
+        Ended::NotStarted(reason) => Some(command_not_started(reason)),
+        Ended::Ran { .. } | Ended::Limit => None,
+    }
+}
+
+/// What a container object says to the host at [`RESULTS_PATH`]: what it
+/// was told to start with, and how the command ended.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Finished {
-    /// The effect envelope the object was told to start with.
-    pub effect: Envelope,
-    /// How its command ended.
-    pub ended: Ended,
+#[serde(untagged, deny_unknown_fields)]
+pub enum Finished {
+    /// An effect's command: `{"effect": {…}, "ended": …}`.
+    Effect {
+        /// The effect envelope the object was told to start with.
+        effect: Envelope,
+        /// How its command ended.
+        ended: Ended,
+    },
+    /// **`LOOM-exit`.** A state's command (R10): `{"number": 7, "ended":
+    /// …}`. It carries the number and how the command ended, never a
+    /// record.
+    Command {
+        /// The command's number, as the object was told it.
+        number: u64,
+        /// How the command ended.
+        ended: Ended,
+    },
+}
+
+/// What a container object is told to start with: an effect's command
+/// ([`Start`]) or a state's ([`CommandStart`]).
+pub trait Told {
+    /// The name of the container object.
+    fn name(&self) -> String;
+    /// What the object is told, as JSON.
+    fn body(&self) -> String;
+    /// What the host is handed when the object could not be told, and this
+    /// is why: the command was never started.
+    fn not_started(self, reason: String) -> Finished;
+}
+
+impl Told for Start {
+    fn name(&self) -> String {
+        Self::name(self).to_string()
+    }
+
+    fn body(&self) -> String {
+        Self::body(self)
+    }
+
+    fn not_started(self, reason: String) -> Finished {
+        Finished::Effect {
+            effect: self.effect,
+            ended: Ended::NotStarted(reason),
+        }
+    }
+}
+
+impl Told for CommandStart {
+    fn name(&self) -> String {
+        Self::name(self)
+    }
+
+    fn body(&self) -> String {
+        Self::body(self)
+    }
+
+    fn not_started(self, reason: String) -> Finished {
+        Finished::Command {
+            number: self.number,
+            ended: Ended::NotStarted(reason),
+        }
+    }
 }
 
 /// A way to tell a container object to start: the Worker's bindings, or a
 /// test's stand-in.
 pub trait Containers {
-    /// Tell the object `start` names to start, with [`Start::body`].
+    /// Tell the object named `name` to start, with `body`.
     ///
     /// # Errors
     ///
     /// Why it was not told: no such binding, no result, or a result that
     /// is not a success.
-    fn start(&self, start: &Start) -> impl Future<Output = Result<(), String>>;
+    fn start(&self, name: &str, body: &str) -> impl Future<Output = Result<(), String>>;
 }
 
 /// Tell the container object of each of `starts` to start, and return, for
-/// each that could not be told: an [`Finished`] saying it was never
+/// each that could not be told: a [`Finished`] saying it was never
 /// started, for the host to take as it takes any other.
-pub async fn start(containers: &impl Containers, starts: Vec<Start>) -> Vec<Finished> {
+pub async fn start<T: Told>(containers: &impl Containers, starts: Vec<T>) -> Vec<Finished> {
     let mut lost = Vec::new();
     for start in starts {
-        if let Err(reason) = containers.start(&start).await {
-            lost.push(Finished {
-                effect: start.effect,
-                ended: Ended::NotStarted(reason),
-            });
+        if let Err(reason) = containers.start(&start.name(), &start.body()).await {
+            lost.push(start.not_started(reason));
         }
     }
     lost

@@ -54,6 +54,16 @@
 //! `step` with it as an arrival from that leaf. An effect with no
 //! leaf is not carried out: its envelope is kept in the store and is not
 //! served, and the definition's timeout is the record's way out.
+//!
+//! **A state's command** (`LOOM-verb`, `LOOM-exit`). A step also returns
+//! the commands it started, each with its number. The host says which to
+//! start ([`Host::commands`]), each found in the host document's leaves
+//! (R8), and the Worker tells a container object for each, named by the
+//! number. How command N ended comes back to [`Host::finished`] with the
+//! number and no record (R10), which calls `step` with no arrival and that
+//! ending. The host never learns which record a command was for. What the
+//! Worker writes to its log, the end of a command's standard error and a
+//! line for each record that is gone, the host says ([`Host::log`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -62,7 +72,7 @@ use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
 use loom_engine::define::Definition;
 use loom_engine::host::{DEFAULT_POLL, HostDocument, RETRY_MS};
 use loom_engine::serve::{self, NOTIFIED, Poll, Reply};
-use loom_engine::{Arrival, Engine, Outcome, StepError, Stepped, Store};
+use loom_engine::{Arrival, Ended, Engine, Outcome, StepError, Stepped, Store};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -306,6 +316,8 @@ pub struct Host<Q: Sql> {
     /// The state's commands to start that have not been asked for yet: one
     /// for each a step started.
     commands: Vec<CommandStart>,
+    /// The lines for the Worker's log that have not been asked for yet.
+    log: Vec<String>,
 }
 
 impl<Q: Sql> Host<Q> {
@@ -362,6 +374,7 @@ impl<Q: Sql> Host<Q> {
             starts: Vec::new(),
             lines: config.leaves.clone(),
             commands: Vec::new(),
+            log: Vec::new(),
         })
     }
 
@@ -414,18 +427,22 @@ impl<Q: Sql> Host<Q> {
         (response, self.sooner(now))
     }
 
-    /// A container object says how its command ended: `body` is an
+    /// A container object says how its command ended: `body` is a
     /// [`Finished`], as JSON. Call `step` at the time `now` with the leaf's
-    /// result as an arrival, and reply as [`fetch`](Self::fetch) does: a
+    /// result as an arrival, or, for a state's command, with no arrival and
+    /// how command N ended; and reply as [`fetch`](Self::fetch) does: a
     /// response for the container object, and the time to set the alarm to
     /// when it needs setting.
     ///
     /// The response is 204 when the result is held, whether it was kept
     /// now or the same effect envelope was replied to before: then the first
-    /// result stands and this one changes nothing. It is 422, with the
-    /// reason, for a body that is not an [`Finished`], an effect the host
-    /// has no leaf for, and a result the loom refuses; and 503 when the
-    /// store could not keep it, which is the one case worth saying again.
+    /// result stands and this one changes nothing. For a state's command it
+    /// is 204 when `step` was told: an ending for a number no record holds,
+    /// one said a second time among them, is shown to nothing (R4). It is
+    /// 422, with the reason, for a body that is not a [`Finished`], an
+    /// effect the host has no leaf for, and a result the loom refuses; and
+    /// 503 when the store could not keep it, which is the one case worth
+    /// saying again.
     pub fn finished(&mut self, body: &[u8], now: u64) -> (Response, Option<u64>) {
         match serde_json::from_slice(body) {
             Ok(finished) => self.ended(finished, now),
@@ -439,17 +456,52 @@ impl<Q: Sql> Host<Q> {
     /// [`finished`](Self::finished), with the result already read: the
     /// Worker says it itself for a command it could not have started.
     pub fn ended(&mut self, finished: Finished, now: u64) -> (Response, Option<u64>) {
-        let response = match self.take(finished, now) {
+        let taken = match finished {
+            Finished::Effect { effect, ended } => self.take(effect, ended, now),
+            Finished::Command { number, ended } => self.command_ended(number, ended, now),
+        };
+        let response = match taken {
             Ok(()) => Response::empty(NOTIFIED, None),
             Err((status, reason)) => Response::text(status, reason),
         };
         (response, self.sooner(now))
     }
 
+    /// **`LOOM-exit`.** Call `step` with no arrival and how command
+    /// `number` ended (R10), and write the end of its standard error, or
+    /// why it has no exit, to the log with its number (R11). The error is
+    /// the status to reply with, and why: the store could not keep it.
+    fn command_ended(
+        &mut self,
+        number: u64,
+        ended: leaf::Ended,
+        now: u64,
+    ) -> Result<(), (u16, String)> {
+        let said = ended.said();
+        if !said.is_empty() {
+            self.log.push(format!("loom: command {number}: {said}"));
+        }
+        let ended = Ended {
+            number,
+            exited: ended.exited(),
+            printed: ended.printed(),
+        };
+        let stepped = self
+            .engine
+            .step(&[], &[ended], now)
+            .map_err(|error| (503, error.to_string()))?;
+        self.stepped(stepped);
+        Ok(())
+    }
+
     /// Hand `step` the leaf's result. The error is the status to reply with
     /// with, and why.
-    fn take(&mut self, finished: Finished, now: u64) -> Result<(), (u16, String)> {
-        let Finished { effect, ended } = finished;
+    fn take(
+        &mut self,
+        effect: Envelope,
+        ended: leaf::Ended,
+        now: u64,
+    ) -> Result<(), (u16, String)> {
         let name = effect.envelope_type.clone();
         let leaf = self
             .leaves
@@ -595,12 +647,27 @@ impl<Q: Sql> Host<Q> {
         std::mem::take(&mut self.commands)
     }
 
-    /// What a step did: [`Self::produced`], and a [`CommandStart`] for
-    /// each command it started, found in the host document's leaves (R8).
+    /// The lines for the Worker's log since this was last asked: the end of
+    /// a state's command's standard error, with its number (R11), and one
+    /// for each record that is gone, with the state it left (`LOOM-gone`).
+    /// Nothing of either is kept.
+    pub fn log(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.log)
+    }
+
+    /// What a step did: [`Self::produced`], a [`CommandStart`] for each
+    /// command it started, found in the host document's leaves (R8), and a
+    /// line for the log for each record that is gone (`LOOM-gone`), as the
+    /// native host writes it.
     fn stepped(&mut self, stepped: Stepped) {
         self.produced(&stepped.produced);
         for started in stepped.started {
             self.commands.push(CommandStart::of(started, &self.lines));
+        }
+        for state in stepped.gone {
+            self.log.push(format!(
+                "loom: a record left {state:?} for nowhere and is gone"
+            ));
         }
     }
 

@@ -154,14 +154,12 @@ struct StandIn {
 }
 
 impl Containers for StandIn {
-    async fn start(&self, start: &Start) -> Result<(), String> {
+    async fn start(&self, name: &str, body: &str) -> Result<(), String> {
         if let Some(reason) = self.refuses {
             return Err(reason.to_string());
         }
-        let body = serde_json::from_str(&start.body()).map_err(|error| error.to_string())?;
-        self.told
-            .borrow_mut()
-            .push((start.name().to_string(), body));
+        let body = serde_json::from_str(body).map_err(|error| error.to_string())?;
+        self.told.borrow_mut().push((name.to_string(), body));
         Ok(())
     }
 }
@@ -407,8 +405,13 @@ async fn looms_effects_command_that_cannot_be_started_has_failed() -> TestResult
     let mut lost = leaf::start(&containers, vec![start.clone()]).await;
 
     assert_eq!(lost.len(), 1);
-    assert_eq!(lost[0].effect, start.effect);
-    assert_eq!(lost[0].ended, Ended::NotStarted("status 500".to_string()));
+    assert_eq!(
+        lost[0],
+        Finished::Effect {
+            effect: start.effect,
+            ended: Ended::NotStarted("status 500".to_string()),
+        }
+    );
     let (response, _) = host.ended(lost.remove(0), 3_000);
     assert_eq!(response.status, 204);
     let failed = held(&mut host, "work-failed")?;
@@ -930,12 +933,19 @@ fn ending_is_written_one_way() -> TestResult {
         assert_eq!(serde_json::from_value::<Ended>(json)?, ended);
     }
 
-    let replied = Finished {
+    let replied = Finished::Effect {
         effect: envelope("w1::work", "work", 1_000, &["w1"]),
         ended: Ended::Limit,
     };
     let read: Finished = serde_json::from_str(&serde_json::to_string(&replied)?)?;
     assert_eq!(read, replied);
+    let replied = Finished::Command {
+        number: 7,
+        ended: Ended::Limit,
+    };
+    let written = serde_json::to_value(&replied)?;
+    assert_eq!(written, json!({ "number": 7, "ended": "limit" }));
+    assert_eq!(serde_json::from_value::<Finished>(written)?, replied);
     assert_eq!(RESULTS_PATH, "/results");
     Ok(())
 }
@@ -1084,4 +1094,61 @@ fn looms_command_is_found_on_a_worker_as_on_the_native_host() {
     let as_is = of(list(&["./lint", "a b"]));
     assert_eq!(as_is.command, list(&["./lint", "a b"]));
     assert_eq!(as_is.file, None);
+}
+
+/// A loom whose start, `checking`, runs `./check`: `landing` when it
+/// passed, `queued` when it failed.
+const CHECKS: &str = r#"{
+    "entries": ["checking"],
+    "state": {
+        "checking": { "run": "./check", "move": [{ "passed": "landing" }, { "failed": "queued" }] },
+        "landing": {}, "queued": {}
+    },
+    "consumes": ["change"],
+    "produces": []
+}"#;
+
+/// **`LOOM-verb`** / **`LOOM-exit`.** A state's command is told to the
+/// container object named by its number, with what [`CommandStart::body`]
+/// says. One that could not be told was never started: the host takes
+/// that as how command N ended, and the record goes by `failed`.
+#[tokio::test]
+async fn looms_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> TestResult {
+    let document = json!({ "posted": { "change": "checking" }, "poll": "off" });
+    let config = Config::document(&document.to_string(), CHECKS, ENDPOINT)?;
+    let mut host = Host::start(&config, Sqlite::new()?)?;
+    let change = carrying(envelope("c1", "change", 1_000, &[]), json!({ "id": "c1" }));
+    let request = Request::post("/records", serde_json::to_vec(&change)?);
+    assert_eq!(host.fetch(&request, 2_000).0.status, 201);
+    let commands = host.commands();
+    let number = commands[0].number;
+
+    let containers = StandIn::default();
+    assert!(leaf::start(&containers, commands.clone()).await.is_empty());
+    let told = containers.told.take();
+    assert_eq!(told[0].0, number.to_string());
+    assert_eq!(told[0].1["command"], "./check");
+    assert_eq!(told[0].1["record"]["id"], "c1");
+
+    let refusing = StandIn {
+        refuses: Some("status 500"),
+        ..StandIn::default()
+    };
+    let mut lost = leaf::start(&refusing, commands).await;
+    assert_eq!(
+        lost,
+        [Finished::Command {
+            number,
+            ended: Ended::NotStarted("status 500".to_string()),
+        }]
+    );
+    assert_eq!(host.ended(lost.remove(0), 3_000).0.status, 204);
+    assert_eq!(states(&mut host, "change")?, ["queued"]);
+    assert_eq!(
+        host.log(),
+        [format!(
+            "loom: command {number}: the command could not be started: status 500"
+        )]
+    );
+    Ok(())
 }
