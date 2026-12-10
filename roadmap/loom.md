@@ -462,7 +462,7 @@ differ, this one stands.
 - **21.6** still applies.
 - **21.7** is overtaken by 22.24.
 
-## 22. Loomcode (thirty-seven items)
+## 22. Loomcode (thirty-eight items)
 
 [Decision 0018](../design/decisions/0018-one-start-three-verbs.md) and
 [decision 0019](../design/decisions/0019-loomcode.md). Ends when:
@@ -482,8 +482,10 @@ differ, this one stands.
 - nothing is produced, and the hosts' serving of produced records, polling
   of an upstream and notifying of a downstream are gone;
 - the engine's lines are counted against the owner's aim of near 500, and
-  the language, the build checks, serving and the host document are parts
-  apart from it;
+  the language, the build checks, serving and the host document are
+  internal modules apart from it;
+- the repository's own rules say what follows from loom being a program,
+  not a library, as far as the owner agrees (22.39);
 - nothing of decision 0016's results is left in the tree.
 
 **Redone on 2026-12-09 against decision 0019.** This section was first
@@ -508,7 +510,8 @@ rewritten, dropped or new:
   has them), 22.17, 22.18, 22.19, 22.20, 22.22, 22.24.
 - **Brought up to date:** 22.8 to 22.11, 22.14 to 22.16, 22.21, 22.23,
   22.25, 22.26.
-- **New:** 22.28 (the spec says what 0019 settles); 22.29 to 22.34 (what
+- **New:** 22.39 (what "internal" means for the repository's own rules,
+  a proposal for the owner); 22.28 (the spec says what 0019 settles); 22.29 to 22.34 (what
   0019 removes); 22.35 (the engine is measured, and the parts around it are
   split from it); 22.36 to 22.38 (the loom-to-loom parts go, now that
   `produce` is gone).
@@ -581,8 +584,9 @@ removes; 22.21 deletes it.
 | [22.33](../design/work/22.33-the-language-is-its-four-parts.md) | core and language: `gate`, `unless`, `subset`, `prefixed`, `now`, `since_entered` and a way out's `named` go; `after` is read without `since_entered`; one test names every word of the language, and the JSON form and the Rust calls have no other | S | — | 22.38 | — |
 | [22.34](../design/work/22.34-the-engine-reads-no-envelope.md) | engine, stores and hosts: the engine holds a record, not an envelope; the store hands out the ID; the host keeps the envelope IDs it has handed on, and drops a record sent twice (R16) | M | — | 22.33 | — |
 | [22.24](../design/work/22.24-records-from-before.md) | a store saved before §22 is not read: the README says to remove it before upgrading | XS | — | 22.34 | — |
-| [22.35](../design/work/22.35-the-engine-is-measured-and-split.md) | the engine's lines are counted against the aim of near 500, and the language, the build checks, serving and the host document are split from it as Q3 says; `./check` holds the count | M | — | 22.24 | Q3 |
-| [22.25](../design/work/22.25-the-spec-says-the-rest.md) | `specs/loom.md`: the ids the decisions settle are written as built, and the ids of results, inputs, record types and the loom-to-loom parts are removed | S | — | 22.35 | — |
+| [22.35](../design/work/22.35-the-engine-is-measured-and-split.md) | the engine's lines are counted against the aim of near 500, and the language, the build checks, serving and the host document are split from it as internal modules, as Q3 says; a test holds the count | M | — | 22.24 | Q3 |
+| [22.39](../design/work/22.39-what-internal-means-for-the-rules.md) | what follows from the Rust being internal for the repository's own rules (`AGENTS.md`, the workspace lints): a proposal for the owner of what relaxes; nothing changes until the owner says | S | — | 22.35 | the owner, on 22.39's proposal |
+| [22.25](../design/work/22.25-the-spec-says-the-rest.md) | `specs/loom.md`: the ids the decisions settle are written as built, and the ids of results, inputs, record types and the loom-to-loom parts are removed | S | — | 22.39 | — |
 | [22.26](../design/work/22.26-the-docs-say-what-was-built.md) | `README.md`, `design/glossary.md`, `design/seams/`, `design/hosts.md`, `guides/` and `AGENTS.md` say what was built | S | — | 22.25 | — |
 
 ### 22.1 — The owner decides
@@ -603,7 +607,12 @@ the syntax as a whole is one question, settled in conversation. Then:
 loomcode is written as JSON ("json is what we'll use"), and it is the only
 form a host reads; the Rust calls stay for tests ("i think we can keep the
 rust calls for tests"), written to mirror the JSON form exactly. They are a
-part outside the engine, and do not count toward its lines.
+part outside the engine, and do not count toward its lines. Then: loom is
+a program that reads JSON. What it offers outside itself is three things:
+the JSON definition, HTTP for records, and commands that are handed a
+record and exit with a status. The Rust beneath is internal, not offered as
+a library, with nothing promised outside this repository; both hosts are
+inside that line.
 
 #### The eighteen questions of 0018, after 0019
 
@@ -679,18 +688,24 @@ name it?** 22.18 waits on it; until then 22.17 reads as R17 says.
 they need: about 1,000 lines of code on 2026-12-09, counted without blank
 lines or comments. The language, the build checks, serving and the host
 document are about 2,600 more, in the same two crates. The owner's aim is
-near 500 for the engine. 22.35 waits on it.
+near 500 for the engine. The Rust is internal (the owner, above): the split
+is of internal modules, and no part makes a promise outside this
+repository. 22.35 waits on it.
 
-1. Two crates. `loom-engine` holds the engine and nothing else.
-   `loom-core` holds what is added around it, each part a module: the
-   language (the JSON form, the fields, and the Rust calls for tests), the build checks,
-   serving, and the host document. Recommended: the owner, "500ish for
-   engine, core quite a bit more. core is additive". A crate's edge is what
-   lets `./check` hold the engine's size.
-2. A crate for each part: the engine, the language, the build checks,
-   serving, the host document.
-3. The crates stay as they are. The engine is a list of files, and a
-   check counts their lines.
+1. One module for the engine, with the parts around it as modules beside
+   it: the language (the JSON form, the fields, and the Rust calls for
+   tests), the build checks, serving, and the host document. The engine
+   module shows the parts only what they use, and a test counts the engine
+   module's lines. A crate's edge is kept only where the build needs one:
+   the code the Worker builds for WebAssembly, and the binary.
+   Recommended: the owner, "500ish for engine, core quite a bit more. core
+   is additive"; the engine is one place to read and to count, and nothing
+   is offered outside the repository, so a crate's edge buys nothing more.
+2. Two internal crates: the engine in one, the parts around it in the
+   other. The edge between them is enforced by the build, but neither is
+   offered outside the repository.
+3. The files stay where they are, and a test counts the engine's files by
+   name.
 
 #### Read as
 
@@ -811,6 +826,7 @@ item.
 | `specs/loom.md` | 22.2 (done), 22.28, 22.25 |
 | README, glossary, seams, `design/hosts.md`, guides, `AGENTS.md` | 22.26 |
 | the engine measured, and the parts around it split | 22.35 |
+| the Rust is internal: what the repository's own rules relax | 22.39 |
 | stores saved before the change | 22.24 |
 
 ### The loom-to-loom parts
@@ -889,7 +905,7 @@ up `dev`, `ci` and `runner` as three looms (`weave-e2e.rs`, `ci-e2e.rs`,
 22.8, 22.11, 22.14, 22.16, 22.17 → 22.19
 22.9, 22.11, 22.14, 22.15, 22.18 → 22.20
 22.19, 22.20 → 22.21 → 22.22 → 22.23 → 22.36 → 22.37 → 22.29 → 22.30
-22.30 → 22.31 → 22.32 → 22.38 → 22.33 → 22.34 → 22.24 → 22.35 → 22.25 → 22.26
+22.30 → 22.31 → 22.32 → 22.38 → 22.33 → 22.34 → 22.24 → 22.35 → 22.39 → 22.25 → 22.26
 22.35 → 20.9          22.14 → 20.10.e          22.26 ← 20.8.a
 ```
 
