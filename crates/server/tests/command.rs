@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_engine::MemoryStore;
-use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::construct::{Binding, LoomParts};
 use loom_engine::define::{Definition, arrived, failed, minutes};
 use loom_server::command::{Leaf, Leaves};
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
@@ -37,7 +37,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// A declined result has a way of its own: it is `filed`.
 #[rustfmt::skip]
 fn desk() -> Definition {
-    Loom::define("desk")
+    Definition::new()
         .entry("new")
         .entry("heard")
         .entry("unheard")
@@ -73,7 +73,9 @@ fn asking(command: &str) -> Leaf {
 /// The desk loom on a random localhost port, its host given `leaves`. A
 /// posted question is placed in `new`.
 async fn serve(leaves: Leaves) -> Result<RunningLoom, Failure> {
-    let parts: LoomParts<Value> = desk().parts().map_err(|errors| format!("{errors:?}"))?;
+    let parts: LoomParts<Value> = desk()
+        .parts("desk")
+        .map_err(|errors| format!("{errors:?}"))?;
     let config = HostConfig {
         leaves,
         ..HostConfig::default()
@@ -464,7 +466,7 @@ async fn looms_effects_exit_status_picks_the_result() -> TestResult {
 /// the question is consumed.
 #[rustfmt::skip]
 fn relay() -> Definition {
-    Loom::define("relay")
+    Definition::new()
         .entry("new")
         .entry("heard")
         .state("new")
@@ -487,7 +489,9 @@ fn relay() -> Definition {
 /// keeps none of the result's fields.
 #[tokio::test]
 async fn looms_input_command_is_given_the_result_that_opened_its_way_out() -> TestResult {
-    let parts: LoomParts<Value> = relay().parts().map_err(|errors| format!("{errors:?}"))?;
+    let parts: LoomParts<Value> = relay()
+        .parts("relay")
+        .map_err(|errors| format!("{errors:?}"))?;
     let leaves = Leaves::none()
         .with(
             "ask",
@@ -522,7 +526,7 @@ async fn looms_input_command_is_given_the_result_that_opened_its_way_out() -> Te
 /// `checked` when the check results.
 #[rustfmt::skip]
 fn revision() -> Definition {
-    Loom::define("revision")
+    Definition::new()
         .entry("new")
         .entry("fresh")
         .state("new")
@@ -548,7 +552,9 @@ fn revision() -> Definition {
 #[tokio::test]
 async fn looms_input_result_held_in_an_entry_state_hears_the_result_to_its_own_effect() -> TestResult
 {
-    let parts: LoomParts<Value> = revision().parts().map_err(|errors| format!("{errors:?}"))?;
+    let parts: LoomParts<Value> = revision()
+        .parts("revision")
+        .map_err(|errors| format!("{errors:?}"))?;
     let revise = r#"cat >/dev/null; echo '{"text": "is it open now?"}'"#;
     let leaves = Leaves::none()
         .bound("revise", Leaf::command(revise).result("revised", "fresh"))

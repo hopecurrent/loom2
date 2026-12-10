@@ -77,6 +77,10 @@ use crate::upstream::{Notifications, Polled, Polling};
 pub struct Config {
     /// The loom's definition, as its JSON document.
     pub definition: String,
+    /// The loom's name, which its manifest carries. A definition has no
+    /// name (decision 0020): [`Config::read`] names the loom after its
+    /// endpoint ([`name_of`]).
+    pub name: String,
     /// The address the loom is reached at, with no trailing slash.
     pub endpoint: String,
     /// **`LOOM-entry`.** The entry state of each record type that may be
@@ -142,7 +146,8 @@ impl Config {
     /// ```
     ///
     /// Empty, it binds nothing: every record is refused and no upstream is
-    /// polled. `poll` is a length of time as a definition writes one
+    /// polled. The loom is named after `endpoint` ([`name_of`]). `poll` is
+    /// a length of time as a definition writes one
     /// (`10s`, `1m`), or `off`; empty is [`DEFAULT_POLL`]. `notify` is
     /// the address of each downstream to notify, as a JSON array:
     ///
@@ -179,6 +184,7 @@ impl Config {
         };
         Ok(Self {
             definition: definition.to_string(),
+            name: name_of(endpoint),
             endpoint: endpoint.trim().trim_end_matches('/').to_string(),
             bindings: sources.bindings(),
             poll,
@@ -244,6 +250,23 @@ impl Config {
     }
 }
 
+/// The name of the loom a Worker reached at `endpoint` serves: the first
+/// label of the endpoint's host. A Worker reached at workers.dev is reached
+/// at the name its configuration gives it, so the Worker configured as
+/// `loom-dev` and reached at `https://loom-dev.example.workers.dev` serves
+/// the loom `loom-dev`.
+#[must_use]
+pub fn name_of(endpoint: &str) -> String {
+    let endpoint = endpoint.trim();
+    let host = endpoint
+        .split_once("://")
+        .map_or(endpoint, |(_, host)| host);
+    host.split(['.', ':', '/'])
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
 /// What the host wants of the object's alarm after an alarm has fired.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Alarm {
@@ -301,7 +324,9 @@ impl<Q: Sql> Host<Q> {
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
         let definition = Definition::from_json(&config.definition)
             .map_err(|error| format!("definition: {error}"))?;
-        let mut parts = definition.parts::<Value, ()>().map_err(join_reasons)?;
+        let mut parts = definition
+            .parts::<Value, ()>(&config.name)
+            .map_err(join_reasons)?;
         parts.manifest.id = format!("{}::{}", parts.manifest.name, config.endpoint);
         parts.manifest.endpoint.clone_from(&config.endpoint);
         parts.upstreams = bound_upstreams(&config.bindings);

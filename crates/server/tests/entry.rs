@@ -58,7 +58,7 @@ const CI: &str = "http://ci.test";
 /// and `rejected`. Every time in this file is well inside a lease.
 fn dev_loom() -> Result<Loom<Value>, Box<dyn Error>> {
     let mut parts: LoomParts<Value> = example::definition("dev")?
-        .parts()
+        .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::entry-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();

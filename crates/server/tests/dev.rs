@@ -19,7 +19,7 @@ const LEASE: Duration = example::THIRTY_MINUTES;
 /// The table `definition` builds.
 fn table_of(definition: Definition) -> Result<Vec<Transition<Value>>, String> {
     definition
-        .parts()
+        .parts("dev")
         .map(|parts: LoomParts<Value>| parts.table)
         .map_err(|errors| format!("{errors:?}"))
 }

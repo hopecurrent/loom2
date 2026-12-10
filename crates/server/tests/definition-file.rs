@@ -34,32 +34,31 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// it names is then being read, when the announcement reached anyone. A
 /// book that does not get the votes in time is dropped.
 const CLUB: &str = r#"{
-  "loom": "club",
   "gate": "three votes, in time",
   "entries": ["proposed", "announced", "unannounced"],
-  "states": {
-    "proposed": [
+  "state": {
+    "proposed": { "move": [
       {
-        "when": { "ge": [{ "field": "votes" }, { "value": 3 }] },
+        "when": { "ge": ["votes", 3] },
         "go": "chosen",
         "run": [{ "effect": "announce", "results": ["announce-done"] }]
       },
       { "after": "60ms", "go": "dropped" }
-    ],
-    "chosen": [
+    ] },
+    "chosen": { "move": [
       {
         "when": {
           "all": [
             { "arrived": "announce-done" },
-            { "ge": [{ "input": "announced_to" }, { "value": 1 }] }
+            { "ge": [{ "input": "announced_to" }, 1] }
           ]
         },
         "go": "reading"
       },
       { "when": { "failed": "announce" }, "go": "dropped" }
-    ],
-    "announced": [{ "go": "told" }],
-    "unannounced": []
+    ] },
+    "announced": { "move": [{ "go": "told" }] },
+    "unannounced": {}
   },
   "consumes": ["book", "announce-done"],
   "produces": [
@@ -220,7 +219,9 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         .await?
         .json()
         .await?;
-    assert_eq!(manifest.name, "club");
+    // The loom is named after its definition's file, without `.json`.
+    let file = format!("loom-definition-file-{}-club", std::process::id());
+    assert_eq!(manifest.name, file);
     assert_eq!(manifest.gate, "three votes, in time");
     assert_eq!(manifest.consumes, ["book", "announce-done"]);
     assert_eq!(manifest.produces, ["pick"]);
@@ -328,8 +329,8 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     assert!(error.contains("unknown field `starts_at`"), "{error}");
 
     let dead = CLUB.replace(
-        r#""announced": [{ "go": "told" }]"#,
-        r#""announced": [{ "go": "told" }, { "after": "1s", "go": "dropped" }]"#,
+        r#""announced": { "move": [{ "go": "told" }] }"#,
+        r#""announced": { "move": [{ "go": "told" }, { "after": "1s", "go": "dropped" }] }"#,
     );
     let dead = Scratch::holding("dead.json", &dead)?;
     let error = refused(json!({

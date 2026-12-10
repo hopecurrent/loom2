@@ -376,7 +376,7 @@ fn looms_guard_expr_round_trips_through_json() -> Result<(), serde_json::Error> 
         Expr::prefixed(Expr::field("files"), Expr::field("paths"), "outside"),
         Expr::Any(vec![
             Expr::negate(Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"))),
-            Expr::literal(false),
+            Expr::field("stale"),
         ]),
         waited(60_000),
     ]);
@@ -452,7 +452,7 @@ fn looms_guard_expr_is_written_in_json_by_its_words() -> Result<(), serde_json::
         Expr::prefixed(Expr::field("files"), Expr::field("paths"), "outside"),
         Expr::Any(vec![
             Expr::negate(Expr::compare(Op::Gt, Expr::Now, Expr::field("fence"))),
-            Expr::literal(false),
+            Expr::field("stale"),
         ]),
         waited(60),
         Expr::compare(Op::Eq, Expr::field("state"), Expr::literal("running")),
@@ -464,14 +464,14 @@ fn looms_guard_expr_is_written_in_json_by_its_words() -> Result<(), serde_json::
         { "subset": { "field": "red" }, "of": { "field": "green" }, "message": "still red" },
         { "prefixed": { "field": "files" }, "prefixes": { "field": "paths" }, "message": "outside" },
         { "any": [
-            { "not": { "gt": ["now", { "field": "fence" }] } },
-            { "value": false }
+            { "not": { "gt": [{ "now": true }, { "field": "fence" }] } },
+            { "field": "stale" }
         ] },
-        { "ge": ["since_entered", { "value": 60 }] },
-        { "eq": [{ "field": "state" }, { "value": "running" }] },
-        { "ne": [{ "field": "state" }, { "value": null }] },
-        { "lt": [{ "field": "ratio" }, { "value": 2 }] },
-        { "le": [{ "field": "ratio" }, { "value": 1.5 }] }
+        { "ge": [{ "since_entered": true }, 60] },
+        { "eq": ["state", "running"] },
+        { "ne": ["state", null] },
+        { "lt": ["ratio", 2] },
+        { "le": ["ratio", 1.5] }
     ] });
 
     assert_eq!(serde_json::to_value(&every_block)?, written);
@@ -488,13 +488,22 @@ fn looms_guard_expr_is_written_in_json_by_its_words() -> Result<(), serde_json::
 #[test]
 fn looms_guard_expr_json_that_is_not_one_is_refused_in_words() {
     let cases = [
-        (json!("soon"), "an expression is \"now\", \"since_entered\""),
+        (json!("soon"), "an expression is an object"),
+        (json!("now"), "an expression is an object"),
         (json!(7), "not 7"),
         (
             json!({}),
-            "exactly one of field, input, arrived, failed, value",
+            "exactly one of field, input, arrived, failed, now, since_entered",
         ),
-        (json!({ "field": "a", "value": 1 }), "exactly one of"),
+        (json!({ "field": "a", "input": "b" }), "exactly one of"),
+        (
+            json!({ "now": "yes" }),
+            "`now` is written `true`, not \"yes\"",
+        ),
+        (
+            json!({ "since_entered": false }),
+            "`since_entered` is written `true`, not false",
+        ),
         (json!({ "feild": "a" }), "exactly one of"),
         (
             json!({ "field": "a", "of": [] }),
@@ -519,14 +528,19 @@ fn looms_guard_expr_json_that_is_not_one_is_refused_in_words() {
             "exactly one of",
         ),
         (
-            json!({ "eq": [{ "value": 1 }] }),
-            "`eq` compares exactly two values",
+            json!({ "eq": ["a"] }),
+            "`eq` compares exactly two: a field's name, then a value",
         ),
+        (json!({ "eq": ["a", 1, 1] }), "exactly two"),
         (
-            json!({ "eq": [{ "value": 1 }, { "value": 1 }, { "value": 1 }] }),
-            "exactly two",
+            json!({ "ge": "now" }),
+            "`ge` is a list of a field's name, then a value",
         ),
-        (json!({ "ge": "now" }), "`ge` is a list of expressions"),
+        (json!({ "ge": [3, "size"] }), "an expression is an object"),
+        (
+            json!({ "ge": ["size", { "field": 3 }] }),
+            "`field` is a field's name",
+        ),
         (json!({ "all": { "field": "a" } }), "`all` is a list"),
         (json!({ "any": ["never"] }), "an expression is"),
         (json!({ "not": 1 }), "an expression is"),
@@ -759,4 +773,101 @@ fn looms_guard_and_is_all_of_both_in_the_order_written() {
         both.check_with(&record(), Some(Input::new(&red)), 0),
         Some("the input's `green` is false".to_string())
     );
+}
+
+/// **`LOOM-guard`** / **`LOOM-words`.** Each comparison is written with a
+/// field's name, then a value written as itself (decision 0020), and it is
+/// read back as it was written.
+#[test]
+fn looms_words_each_comparison_is_written_name_then_value() -> Result<(), serde_json::Error> {
+    for (op, word) in [
+        (Op::Eq, "eq"),
+        (Op::Ne, "ne"),
+        (Op::Lt, "lt"),
+        (Op::Le, "le"),
+        (Op::Gt, "gt"),
+        (Op::Ge, "ge"),
+    ] {
+        for value in [
+            json!(3),
+            json!("draft"),
+            json!(null),
+            json!([1, 2]),
+            json!({ "a": 1 }),
+        ] {
+            let expr = Expr::compare(op, Expr::field("size"), Expr::literal(value.clone()));
+            let written = json!({ word: ["size", value] });
+
+            assert_eq!(serde_json::to_value(&expr)?, written);
+            assert_eq!(serde_json::from_value::<Expr>(written)?, expr);
+        }
+    }
+    Ok(())
+}
+
+/// **`LOOM-guard`** / **`LOOM-words`.** On the right, a string is a value,
+/// and `{"field": …}` is the record's field: the two sides of
+/// `{"ge": ["size", {"field": "limit"}]}` are both fields of the record.
+#[test]
+fn looms_words_a_field_on_the_right_reads_the_records_field() -> Result<(), serde_json::Error> {
+    let two_fields: Expr = serde_json::from_value(json!({ "ge": ["size", { "field": "limit" }] }))?;
+    assert_eq!(
+        two_fields,
+        Expr::compare(Op::Ge, Expr::field("size"), Expr::field("limit"))
+    );
+    assert_eq!(two_fields.check(&json!({ "size": 3, "limit": 3 }), 0), None);
+    assert_eq!(
+        two_fields.check(&json!({ "size": 2, "limit": 3 }), 0),
+        Some("expected `size` >= `limit`, got 2 and 3".to_string())
+    );
+
+    let named: Expr = serde_json::from_value(json!({ "eq": ["state", "fence"] }))?;
+    assert_eq!(
+        named,
+        Expr::compare(Op::Eq, Expr::field("state"), Expr::literal("fence"))
+    );
+    assert!(named.check(&record(), 0).is_some());
+
+    let timed: Expr = serde_json::from_value(json!({ "lt": ["fence", { "now": true }] }))?;
+    assert_eq!(
+        timed,
+        Expr::compare(Op::Lt, Expr::field("fence"), Expr::Now)
+    );
+    assert_eq!(timed.check(&record(), 101), None);
+    Ok(())
+}
+
+/// **`LOOM-guard`** / **`LOOM-words`.** `value` is not a word: `{"value": …}`
+/// is a read error wherever it is written, and the error says a value is
+/// written as itself. A value that stands alone, or one that would be read
+/// back as a block, cannot be written.
+#[test]
+fn looms_words_value_is_a_read_error() {
+    for written in [
+        json!({ "value": 3 }),
+        json!({ "ge": ["size", { "value": 3 }] }),
+        json!({ "ge": [{ "value": 3 }, 3] }),
+        json!({ "any": [{ "value": false }] }),
+    ] {
+        let error = serde_json::from_value::<Expr>(written.clone())
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(
+            error.contains("`value` is not read: a value is written as itself"),
+            "{written}: {error:?}"
+        );
+    }
+
+    for unwritable in [
+        Expr::literal(false),
+        Expr::compare(Op::Lt, Expr::literal("abc"), Expr::field("state")),
+        Expr::compare(
+            Op::Eq,
+            Expr::field("a"),
+            Expr::literal(json!({ "field": "b" })),
+        ),
+    ] {
+        assert!(serde_json::to_value(&unwritable).is_err(), "{unwritable:?}");
+    }
 }

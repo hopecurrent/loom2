@@ -63,7 +63,7 @@ fn item_in(id: &str, state: &str) -> Value {
 /// its ID from the time 0.
 fn dev_holding(items: Vec<(&str, Value)>) -> Result<Dev, Box<dyn Error>> {
     let mut parts: LoomParts<Value> = example::definition_with("dev", LEASE)?
-        .parts()
+        .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = DEV.to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
@@ -176,7 +176,7 @@ fn looms_effects_ci_loom_produces_an_admission_or_a_rejection() -> TestResult {
         })
     };
     let mut parts: LoomParts<Value> = example::definition("ci")?
-        .parts()
+        .parts("ci")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = CI.to_string();
     parts.manifest.endpoint = "http://ci.test".to_string();

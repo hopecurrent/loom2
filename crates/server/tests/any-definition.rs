@@ -12,7 +12,7 @@ use std::fmt;
 use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest, Stateful};
-use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::construct::{Binding, LoomParts};
 use loom_engine::define::Definition;
 use loom_engine::{Held, MemoryStore, Store};
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
@@ -52,7 +52,7 @@ impl Stateful for Parcel {
 /// shelf, and is then held for collection, which produces a notice.
 #[rustfmt::skip]
 fn post() -> Definition {
-    Loom::define("post")
+    Definition::new()
         .entry("sorting")
         .state("sorting")
             .go("shelved")
@@ -65,7 +65,9 @@ fn post() -> Definition {
 
 /// The parts of [`post`], with its gate in words.
 fn post_parts() -> Result<LoomParts<Parcel>, Failure> {
-    let mut parts: LoomParts<Parcel> = post().parts().map_err(|errors| format!("{errors:?}"))?;
+    let mut parts: LoomParts<Parcel> = post()
+        .parts("post")
+        .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.gate = "none: every parcel is taken".to_string();
     Ok(parts)
 }

@@ -55,9 +55,10 @@ struct Cli {
     #[arg(long = "listen", value_name = "ADDRESS")]
     listen: Option<String>,
 
-    /// Loom name, e.g. dev-loom.
-    #[arg(long = "name", value_name = "NAME", default_value = "loom")]
-    name: String,
+    /// The loom's name, which its manifest carries, e.g. dev-loom. The
+    /// definition's file name without `.json` when it is not given.
+    #[arg(long = "name", value_name = "NAME")]
+    name: Option<String>,
 
     /// The definition to serve: the path of a definition's JSON document, as
     /// `examples/definitions/dev.json`.
@@ -176,7 +177,8 @@ async fn run<F: Future>(
         Some(file) => flags.over(host::read(file)?),
         None => flags,
     };
-    let host = host::settle(document)?;
+    let mut host = host::settle(document)?;
+    host.name.clone_from(&cli.name);
     println!("loom: {}", host.loom);
 
     for endpoint in register_upstreams(&bound_upstreams(&host.bindings))? {
@@ -211,7 +213,7 @@ async fn run<F: Future>(
 
     let manifest = loom.manifest();
     println!("bound to {}", loom.bound());
-    println!("{} listening on {}", cli.name, loom.base_url());
+    println!("{} listening on {}", manifest.name, loom.base_url());
     println!(
         "manifest: {name} consumes {consumes:?}, produces {produces:?}, gate {gate:?}",
         name = manifest.name,

@@ -18,7 +18,7 @@ use loom_engine::construct::Binding;
 use loom_engine::host::DEFAULT_POLL;
 use loom_engine::serve::Poll;
 use loom_engine::{Served, Store};
-use loom_worker::host::{Alarm, Config, Host};
+use loom_worker::host::{Alarm, Config, Host, name_of};
 use loom_worker::http::{Request, Response};
 use loom_worker::upstream::{self, Fetch};
 use serde_json::{Value, json};
@@ -51,13 +51,13 @@ fn sources(loom: &str, upstreams: &[&str]) -> String {
     json!({ "posted": bound, "upstreams": upstreams }).to_string()
 }
 
-/// The host for the definition `loom` over `sql`, polling `upstreams`.
+/// The host for the definition `loom` over `sql`, polling `upstreams`. The
+/// Worker is told the loom's name: the definition's own.
 fn host_over(loom: &str, upstreams: &[&str], sql: &Sqlite) -> Result<Host<Sqlite>, String> {
     let sources = sources(loom, upstreams);
-    Host::start(
-        &Config::read(example(loom), ENDPOINT, &sources, "5s", "")?,
-        sql.clone(),
-    )
+    let mut config = Config::read(example(loom), ENDPOINT, &sources, "5s", "")?;
+    config.name = loom.to_string();
+    Host::start(&config, sql.clone())
 }
 
 /// A host for `loom` over a database of its own.
@@ -844,7 +844,8 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
         r#"["https://dev.test/", " https://runner.test "]"#,
     )?;
 
-    assert!(config.definition.contains("\"loom\": \"ci\""));
+    assert!(config.definition.contains("\"admitted\""));
+    assert_eq!(config.name, "ci");
     assert_eq!(config.endpoint, "https://ci.test");
     assert_eq!(
         config.bindings,
@@ -955,5 +956,38 @@ fn looms_effects_definition_with_effects_starts_with_no_leaf() -> TestResult {
     let (host, _) = host("runner")?;
 
     assert_eq!(host.manifest().name, "runner");
+    Ok(())
+}
+
+/// **`LOOM-http-manifest`** / **`LOOM-host`.** A definition has no name
+/// (decision 0020). A Worker names the loom it serves after the endpoint
+/// its configuration gives: the first label of its host, which on
+/// workers.dev is the Worker's name. The manifest carries it, and a name
+/// set on the configuration stands over it.
+#[test]
+fn looms_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
+    assert_eq!(name_of("https://loom-dev.example.workers.dev"), "loom-dev");
+    assert_eq!(name_of(" https://ci.test/ "), "ci");
+    assert_eq!(name_of("http://runner:8787/"), "runner");
+    assert_eq!(name_of("desk.test"), "desk");
+
+    let config = Config::read(
+        example("dev"),
+        "https://loom-dev.example.workers.dev",
+        "",
+        "",
+        "",
+    )?;
+    assert_eq!(config.name, "loom-dev");
+    let host = Host::start(&config, Sqlite::new()?)?;
+    assert_eq!(host.manifest().name, "loom-dev");
+    assert_eq!(
+        host.manifest().id,
+        "loom-dev::https://loom-dev.example.workers.dev"
+    );
+
+    let mut told = config;
+    told.name = "dev".to_string();
+    assert_eq!(Host::start(&told, Sqlite::new()?)?.manifest().name, "dev");
     Ok(())
 }
