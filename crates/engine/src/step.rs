@@ -50,7 +50,8 @@ use serde::de::DeserializeOwned;
 
 use crate::construct::{Loom, Source, Verb};
 use crate::record::{
-    Arrival, RecordStep, Unreadable, Unwritable, place, step_after, step_record, taken, wake_of,
+    Arrival, RecordStep, Unreadable, Unwritable, came_back, place, step_after, step_record, taken,
+    wake_of,
 };
 use crate::store::Store;
 
@@ -252,8 +253,17 @@ where
     /// shown to the record whose present command has its number
     /// ([`Store::commanded`]): the record takes its first open way out by
     /// [`way_out_after`](loom_core::way_out_after), and moves, produces and
-    /// starts as any move does. With `run` the record is otherwise as it
-    /// was, and `query` is read as `run` is for now.
+    /// starts as any move does. With `run` and `query` the record is
+    /// otherwise as it was.
+    ///
+    /// **`LOOM-query`.** With `query`, a command that passed has printed
+    /// one JSON object ([`Ended::printed`]): what came back. It is handed
+    /// to the ways out of the record's state for this one try, so a
+    /// condition may read it, and then it is gone: nothing of it is written
+    /// to the record, the store or what the step returns, and the next try,
+    /// by the timer or by an arrival, has none. A command that passed and
+    /// printed nothing that reads as one JSON object counts as failed. Of a
+    /// command that failed nothing printed is read.
     ///
     /// **`LOOM-take`.** With `take`, a command that passed has printed the
     /// whole record ([`Ended::printed`]): it is read as an arriving record
@@ -412,20 +422,32 @@ where
             };
             stepped.insert(held.id().to_string());
             let mut exited = end.exited;
-            let takes = loom.commands.iter().any(|command| {
-                command.state == held.record().state() && command.verb == Verb::Take
-            });
+            let verb = loom
+                .commands
+                .iter()
+                .find(|command| command.state == held.record().state())
+                .map(|command| command.verb);
             let mut replaced = false;
-            if takes && exited == Exited::Passed {
-                match taken(&held, &end.printed) {
-                    Some(record) => {
-                        held.envelope.record = record;
-                        replaced = true;
-                    }
-                    None => exited = Exited::Failed,
+            // What a `query` brought back, for this one try only.
+            let mut brought = None;
+            if exited == Exited::Passed {
+                match verb {
+                    Some(Verb::Take) => match taken(&held, &end.printed) {
+                        Some(record) => {
+                            held.envelope.record = record;
+                            replaced = true;
+                        }
+                        None => exited = Exited::Failed,
+                    },
+                    Some(Verb::Query) => match came_back(&end.printed) {
+                        Some(json) => brought = Some(json),
+                        None => exited = Exited::Failed,
+                    },
+                    Some(Verb::Run) | None => {}
                 }
             }
-            let step = step_after(&loom, held, exited, now).map_err(StepError::Unwritable)?;
+            let step = step_after(&loom, held, exited, brought.as_ref(), now)
+                .map_err(StepError::Unwritable)?;
             // Nowhere to go: the record is let go, and nothing of it is
             // kept, the record `take` printed included.
             if step.gone {

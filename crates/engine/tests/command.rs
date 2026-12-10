@@ -3,7 +3,7 @@
 //! loom's parts by hand, and push the command onto them; one reads them from
 //! the JSON form.
 
-use loom_core::{Envelope, Exited, Stateful, Transition};
+use loom_core::{Envelope, Exited, Expr, Op, Stateful, Transition};
 use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts, Timeout};
 use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
@@ -423,7 +423,8 @@ fn looms_verb_step_starts_nothing_for_a_state_with_no_command() -> Result<(), St
 /// placed in an entry state with a command starts it, and when that command
 /// passes and the record moves into another state with a command, starts
 /// that too. `queued` leaves only by its command, as a state with a command
-/// does (`LOOM-exit`).
+/// does (`LOOM-exit`); its `query` passed and printed one JSON object, as a
+/// `query` that passed does (`LOOM-query`).
 #[test]
 fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Result<(), String> {
     let mut parts = parts()?;
@@ -440,7 +441,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
         .step(&[change("c1")], &[], 10)
         .map_err(|error| error.to_string())?;
     let moved = engine
-        .step(&[], &[ended(1, Exited::Passed)], 20)
+        .step(&[], &[printing(1, Exited::Passed, "{}")], 20)
         .map_err(|error| error.to_string())?;
 
     assert_eq!(
@@ -848,7 +849,7 @@ fn looms_exit_a_record_back_in_the_same_millisecond_has_a_new_number() -> Result
 /// `row`, with a guard that is open when the record's `green` is true.
 fn when_green(row: Transition<Value>) -> Transition<Value> {
     Transition {
-        guard: Some(Box::new(|record: &Value, _, _: &(), _| {
+        guard: Some(Box::new(|record: &Value, _, _, _: &(), _| {
             (record["green"] != json!(true)).then(|| "not green".to_string())
         })),
         ..row
@@ -1119,6 +1120,163 @@ fn looms_take_a_take_that_passed_printing_no_record_counts_as_failed() -> Result
             where_is(&engine),
             Some((json!({ "state": "queued", "sha": "abc" }), 20)),
             "{printed:?}"
+        );
+    }
+    Ok(())
+}
+
+/// `{ "eq": [{ "query": "open" }, open] }`: what came back has `open` open.
+fn came_back_open(open: u64) -> Expr {
+    Expr::compare(Op::Eq, Expr::query("open"), Expr::literal(open))
+}
+
+/// An engine for [`checks`] with `./count-open` queried in `checking`: when
+/// it passes and what came back has none open the record goes to
+/// `landing`; when it passes otherwise the record goes round to `checking`
+/// again, to ask again; and when it fails back to `queued`. Beside the
+/// command, a timeout's way out to `queued` opens a minute in when what
+/// came back has two open, which it never has: what came back is gone by
+/// then. A change `c1` posted at 10 is in `checking`, with `./count-open`
+/// started as command 1.
+fn querying() -> Result<Engine<Value, MemoryStore<Value>>, String> {
+    let late = Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(60_000));
+    let beside = Transition {
+        guard: Some(late.and(came_back_open(2)).into_guard()),
+        exited: None,
+        ..after(Exited::Passed, "checking", "queued")
+    };
+    let mut parts = checked_by(vec![
+        Transition {
+            guard: Some(came_back_open(0).into_guard()),
+            ..after(Exited::Passed, "checking", "landing")
+        },
+        after(Exited::Passed, "checking", "checking"),
+        after(Exited::Failed, "checking", "queued"),
+        beside,
+    ])?;
+    parts.commands = vec![command("checking", Verb::Query, "./count-open")];
+    parts.timeouts.push(Timeout {
+        state: "checking".to_string(),
+        after: 60_000,
+    });
+    let mut engine = engine(bound(parts)?);
+    engine
+        .step(&[change("c1")], &[], 10)
+        .map_err(|error| error.to_string())?;
+    Ok(engine)
+}
+
+/// **`LOOM-query`** / **`LOOM-exit`.** A passed way out whose condition
+/// reads a field that came back opens when the field holds, and not
+/// otherwise: with none open the record goes to `landing`, and with two
+/// open the next passed way out is taken, round to `checking` again.
+/// Either way the record is untouched by what came back.
+#[test]
+fn looms_query_a_way_out_reading_what_came_back_opens_when_it_holds() -> Result<(), String> {
+    let mut none_open = querying()?;
+    let mut two_open = querying()?;
+
+    none_open
+        .step(&[], &[printing(1, Exited::Passed, r#"{ "open": 0 }"#)], 20)
+        .map_err(|error| error.to_string())?;
+    two_open
+        .step(&[], &[printing(1, Exited::Passed, r#"{ "open": 2 }"#)], 20)
+        .map_err(|error| error.to_string())?;
+
+    assert_eq!(
+        where_is(&none_open),
+        Some((json!({ "state": "landing", "sha": "abc" }), 20))
+    );
+    assert_eq!(
+        where_is(&two_open),
+        Some((json!({ "state": "checking", "sha": "abc" }), 20))
+    );
+    Ok(())
+}
+
+/// **`LOOM-query`.** What came back lasts for one decision: after the step
+/// it was handed to, the record, the store, what is served and the command
+/// started again hold no field of it, and nothing is produced of it. The
+/// next step, by the timer, does not see it: the timeout's way out, which
+/// opens a minute in when two came back open, stays shut, and the record
+/// waits.
+#[test]
+fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> {
+    let mut engine = querying()?;
+
+    let stepped = engine
+        .step(
+            &[],
+            &[printing(
+                1,
+                Exited::Passed,
+                r#"{ "open": 2, "sha": "def" }"#,
+            )],
+            20,
+        )
+        .map_err(|error| error.to_string())?;
+
+    assert_eq!(
+        stepped.started,
+        [Started {
+            number: 2,
+            verb: Verb::Query,
+            line: "./count-open".to_string(),
+            record: json!({ "state": "checking", "sha": "abc" }),
+        }]
+    );
+    assert!(stepped.produced.is_empty());
+    assert!(engine.store().produced().is_empty());
+    assert_eq!(
+        where_is(&engine),
+        Some((json!({ "state": "checking", "sha": "abc" }), 20))
+    );
+    let shown = serve::held(&engine, "change").map_err(|error| error.to_string())?;
+    assert_eq!(shown.len(), 1);
+    assert_eq!(
+        shown[0].record,
+        json!({ "state": "checking", "sha": "abc", "entered_at": 20 })
+    );
+
+    let timed = engine
+        .step(&[], &[], 60_020)
+        .map_err(|error| error.to_string())?;
+
+    assert!(timed.started.is_empty());
+    assert_eq!(
+        where_is(&engine),
+        Some((json!({ "state": "checking", "sha": "abc" }), 20))
+    );
+    let held = engine.store().get("c1").ok_or("c1 is not held")?;
+    assert_eq!(held.command, Some(2));
+    Ok(())
+}
+
+/// **`LOOM-query`** / **`LOOM-exit`.** A `query` that passed and printed
+/// nothing that reads as one JSON object counts as failed: the failed way
+/// out is taken. Nothing, text, a list, and two objects are each not one.
+/// Of a `query` that failed nothing printed is read, so the failed way out
+/// is taken though what it printed has none open.
+#[test]
+fn looms_query_exit_0_with_nothing_readable_takes_the_failed_way_out() -> Result<(), String> {
+    let failed = [
+        (Exited::Passed, ""),
+        (Exited::Passed, "0"),
+        (Exited::Passed, r#"[{ "open": 0 }]"#),
+        (Exited::Passed, r#"{ "open": 0 } { "open": 0 }"#),
+        (Exited::Failed, r#"{ "open": 0 }"#),
+    ];
+    for (exited, printed) in failed {
+        let mut engine = querying()?;
+
+        engine
+            .step(&[], &[printing(1, exited, printed)], 20)
+            .map_err(|error| error.to_string())?;
+
+        assert_eq!(
+            where_is(&engine),
+            Some((json!({ "state": "queued", "sha": "abc" }), 20)),
+            "{exited:?} {printed:?}"
         );
     }
     Ok(())
