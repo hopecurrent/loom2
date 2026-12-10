@@ -8,7 +8,7 @@ mod support;
 
 use std::error::Error;
 
-use loom_core::Envelope;
+use loom_engine::AsItStands;
 use loom_worker::host::{Config, Host};
 use loom_worker::http::{Request, Response, Route, route};
 use serde_json::{Value, json};
@@ -181,20 +181,20 @@ fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn
 
     let (response, _) = host.fetch(&Request::get("/held"), 2_000);
     assert_eq!(response.status, 200);
-    let held: Vec<Envelope> = serde_json::from_str(&response.body)?;
+    let held: Vec<AsItStands> = serde_json::from_str(&response.body)?;
     let mut states: Vec<(String, Value)> = held
         .into_iter()
         .map(|envelope| (envelope.id, envelope.record["state"].clone()))
         .collect();
     states.sort_by(|a, b| a.0.cmp(&b.0));
-    // Sent to no state: placed at the start, `queued`, where `work` is
-    // started.
+    // Held under the IDs the store handed out, in the order posted. Sent
+    // to no state: placed at the start, `queued`, where `work` is started.
     assert_eq!(
         states,
         [
-            ("wi-escaped".to_string(), json!("checking")),
-            ("wi-named".to_string(), json!("done")),
-            ("wi-unnamed".to_string(), json!("queued")),
+            ("1".to_string(), json!("done")),
+            ("2".to_string(), json!("checking")),
+            ("3".to_string(), json!("queued")),
         ]
     );
     Ok(())
@@ -210,6 +210,7 @@ fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn
 fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> Result<(), Box<dyn Error>> {
     let config = Config::read(DEV, "https://loom.test");
     let mut host = Host::start(&config, Sqlite::new()?)?;
+    let mut held_as = Vec::new();
     for (id, record_type) in [
         ("wi-typed", "work-item"),
         ("wi-untyped", ""),
@@ -222,11 +223,14 @@ fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> Result<(), 
         let request = Request::post("/records", serde_json::to_vec(&work_item)?);
         let (response, _) = host.fetch(&request, 2_000);
         assert_eq!(response.status, 201, "{id}: {}", response.body);
+        held_as.push(serde_json::from_str::<Value>(&response.body)?["id"].clone());
     }
+    // Each reply is the ID the store handed out for the record.
+    assert_eq!(held_as, [json!("1"), json!("2"), json!("3")]);
 
     let (response, _) = host.fetch(&Request::get("/held"), 2_000);
     assert_eq!(response.status, 200);
-    let held: Vec<Envelope> = serde_json::from_str(&response.body)?;
+    let held: Vec<AsItStands> = serde_json::from_str(&response.body)?;
     let mut states: Vec<(String, Value)> = held
         .into_iter()
         .map(|envelope| (envelope.id, envelope.record["state"].clone()))
@@ -235,9 +239,9 @@ fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> Result<(), 
     assert_eq!(
         states,
         [
-            ("wi-typed".to_string(), json!("queued")),
-            ("wi-untyped".to_string(), json!("queued")),
-            ("wi-weather".to_string(), json!("queued")),
+            ("1".to_string(), json!("queued")),
+            ("2".to_string(), json!("queued")),
+            ("3".to_string(), json!("queued")),
         ]
     );
     for by_type in ["/held/work-item", "/held/weather", "/held/anything"] {

@@ -3,7 +3,7 @@
 //! loom's parts by hand, and push the command onto them; one reads them from
 //! the JSON form.
 
-use loom_core::{Envelope, Exited, Expr, Guard, Op, Stateful, Times, Transition, all};
+use loom_core::{Exited, Expr, Guard, Op, Stateful, Times, Transition, all};
 use loom_engine::construct::{ConstructionError, Loom, LoomParts, Timeout};
 use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
@@ -258,7 +258,7 @@ fn commanded() -> Result<Loom<Value>, String> {
 #[test]
 fn looms_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(), String> {
     let loom = commanded()?;
-    let queued = Held::starting("w1", json!({ "state": "queued", "sha": "abc" }), 5);
+    let queued = Held::new("w1", json!({ "state": "queued", "sha": "abc" }), 5);
 
     let step = step_record(&loom.defined(), queued, 10).map_err(|error| error.to_string())?;
 
@@ -283,8 +283,8 @@ fn looms_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(
 fn looms_verb_a_record_moved_into_a_state_with_no_command_starts_nothing() -> Result<(), String> {
     let plain: Loom<Value> = Loom::new(parts()?).map_err(|errors| format!("{errors:?}"))?;
     let loom = commanded()?;
-    let queued = Held::starting("w1", json!({ "state": "queued" }), 5);
-    let checking = Held::starting("w2", json!({ "state": "checking" }), 5);
+    let queued = Held::new("w1", json!({ "state": "queued" }), 5);
+    let checking = Held::new("w2", json!({ "state": "checking" }), 5);
 
     let moved = step_record(&plain.defined(), queued, 10).map_err(|e| e.to_string())?;
     let waits = step_record(&loom.defined(), checking, 10).map_err(|e| e.to_string())?;
@@ -329,7 +329,7 @@ fn looms_verb_a_record_that_cannot_be_handed_to_its_command_is_an_error() -> Res
     parts
         .commands
         .push(command("checking", Verb::Run, "./check"));
-    let queued = Held::starting(
+    let queued = Held::new(
         "w1",
         Unprintable {
             state: "queued".to_string(),
@@ -355,17 +355,10 @@ fn built(parts: LoomParts<Value>) -> Result<Loom<Value>, String> {
     Loom::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
-/// A change posted as `id`, with one field of its own.
-fn change(id: &str) -> Arrival {
-    Arrival::handed(Envelope {
-        id: id.to_string(),
-        envelope_type: "change".to_string(),
-        schema_version: 1,
-        produced_by: "sender".to_string(),
-        produced_at: 1,
-        depends_on: Vec::new(),
-        record: json!({ "sha": "abc" }),
-    })
+/// A change posted, with one field of its own. The store hands out the ID
+/// it is held under: `1` for the first, `2` for the next.
+fn change() -> Arrival {
+    Arrival::handed(json!({ "sha": "abc" }))
 }
 
 /// **`LOOM-verb`** / **`LOOM-effects`** / **`LOOM-exit`.** `step` returns
@@ -381,7 +374,7 @@ fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
     let mut engine = engine(built(parts)?);
 
     let stepped = engine
-        .step(&[change("c1")], &[], 10)
+        .step(&[change()], &[], 10)
         .map_err(|error| error.to_string())?;
 
     assert_eq!(
@@ -394,7 +387,7 @@ fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
         }]
     );
     assert_eq!(engine.store().len(), 1);
-    let held = engine.store().get("c1").ok_or("c1 is not held")?;
+    let held = engine.store().get("1").ok_or("1 is not held")?;
     assert_eq!(held.command, Some(1));
     Ok(())
 }
@@ -406,7 +399,7 @@ fn looms_verb_step_starts_nothing_for_a_state_with_no_command() -> Result<(), St
     let mut engine = engine(built(parts()?)?);
 
     let stepped = engine
-        .step(&[change("c1")], &[], 10)
+        .step(&[change()], &[], 10)
         .map_err(|error| error.to_string())?;
 
     assert!(stepped.started.is_empty());
@@ -432,7 +425,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
     let mut engine = engine(built(parts)?);
 
     let placed = engine
-        .step(&[change("c1")], &[], 10)
+        .step(&[change()], &[], 10)
         .map_err(|error| error.to_string())?;
     let moved = engine
         .step(&[], &[printing(1, Exited::Passed, "{}")], 20)
@@ -468,7 +461,7 @@ fn looms_verb_a_record_the_timer_moves_starts_its_command() -> Result<(), String
         .commands
         .push(command("checking", Verb::Run, "./check"));
     let mut store = MemoryStore::new();
-    store.insert("w1", json!({ "state": "queued" }), 5);
+    let id = store.insert(json!({ "state": "queued" }), 5);
     let mut engine = Engine::new(built(parts)?, store);
 
     let stepped = engine
@@ -476,7 +469,7 @@ fn looms_verb_a_record_the_timer_moves_starts_its_command() -> Result<(), String
         .map_err(|error| error.to_string())?;
 
     assert_eq!(numbers(&stepped.started), [1]);
-    let held = engine.store().get("w1").ok_or("w1 is not held")?;
+    let held = engine.store().get(&id).ok_or("the record is not held")?;
     assert_eq!(held.command, Some(1));
     Ok(())
 }
@@ -486,7 +479,7 @@ fn numbers(started: &[Started]) -> Vec<u64> {
     started.iter().map(|started| started.number).collect()
 }
 
-/// An engine for [`commanded`], with a change `c1` posted at 10: it is in
+/// An engine for [`commanded`], with a change `1` posted at 10: it is in
 /// `checking`, with `./check` started as command 1.
 fn checking() -> Result<Engine<Value, MemoryStore<Value>>, String> {
     let mut parts = parts()?;
@@ -501,7 +494,7 @@ fn checking() -> Result<Engine<Value, MemoryStore<Value>>, String> {
         .push(after(Exited::Failed, "checking", "queued"));
     let mut engine = engine(built(parts)?);
     engine
-        .step(&[change("c1")], &[], 10)
+        .step(&[change()], &[], 10)
         .map_err(|error| error.to_string())?;
     Ok(engine)
 }
@@ -515,9 +508,9 @@ fn ended(number: u64, exited: Exited) -> Ended {
     }
 }
 
-/// Where `c1` is held, as its fields stand, and since when.
+/// Where `1` is held, as its fields stand, and since when.
 fn where_is(engine: &Engine<Value, MemoryStore<Value>>) -> Option<(Value, u64)> {
-    let held = engine.store().get("c1")?;
+    let held = engine.store().get("1")?;
     Some((held.record().clone(), held.entered_at))
 }
 
@@ -619,24 +612,22 @@ fn looms_exit_the_same_exit_twice_moves_the_record_once() -> Result<(), String> 
 }
 
 /// An engine for [`checks`] with `./check` run in `checking` and `rows`
-/// after it, and a change `c1` posted at 10: it is in `checking`, with
+/// after it, and a change `1` posted at 10: it is in `checking`, with
 /// `./check` started as command 1.
 fn checking_by(rows: Vec<Transition<Value>>) -> Result<Engine<Value, MemoryStore<Value>>, String> {
     let mut engine = engine(built(checked_by(rows)?)?);
     engine
-        .step(&[change("c1")], &[], 10)
+        .step(&[change()], &[], 10)
         .map_err(|error| error.to_string())?;
     Ok(engine)
 }
 
-/// `c1` is gone from `engine`: it is not held, by its ID or its command's
+/// `1` is gone from `engine`: it is not held, by its ID or its command's
 /// number, `held` does not serve it, and nothing is due for it.
 fn is_gone(engine: &Engine<Value, MemoryStore<Value>>) -> Result<(), String> {
     let store = engine.store();
-    let (Ok(holds), Ok(commanded), Ok(due)) =
-        (store.holds("c1"), store.commanded(1), store.due(u64::MAX));
-    assert!(store.get("c1").is_none());
-    assert!(!holds);
+    let (Ok(commanded), Ok(due)) = (store.commanded(1), store.due(u64::MAX));
+    assert!(store.get("1").is_none());
     assert!(commanded.is_none());
     assert!(due.is_empty());
     assert!(store.is_empty());
@@ -723,7 +714,7 @@ fn looms_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String>
     let rows = vec![after(Exited::Passed, "checking", "landing")];
     let mut engine = engine(built(checked_by(rows)?)?);
     engine
-        .step(&[change("c1"), change("c2")], &[], 10)
+        .step(&[change(), change()], &[], 10)
         .map_err(|error| error.to_string())?;
 
     let stepped = engine
@@ -739,8 +730,8 @@ fn looms_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String>
 
     assert_eq!(stepped.gone, ["checking"]);
     assert!(again.gone.is_empty());
-    assert!(engine.store().get("c1").is_none());
-    let c2 = engine.store().get("c2").ok_or("c2 is not held")?;
+    assert!(engine.store().get("1").is_none());
+    let c2 = engine.store().get("2").ok_or("2 is not held")?;
     assert_eq!(c2.record()["state"], "landing");
     Ok(())
 }
@@ -753,7 +744,7 @@ fn looms_gone_a_record_in_a_state_with_no_command_and_no_way_out_is_held() -> Re
     let mut engine = engine(built(parts()?)?);
 
     let placed = engine
-        .step(&[change("c1")], &[], 10)
+        .step(&[change()], &[], 10)
         .map_err(|error| error.to_string())?;
     let later = engine
         .step(&[], &[], 1_000_000)
@@ -784,12 +775,12 @@ fn looms_exit_two_records_starting_commands_in_one_step_get_two_numbers() -> Res
     let mut engine = engine(built(parts)?);
 
     let stepped = engine
-        .step(&[change("c1"), change("c2")], &[], 10)
+        .step(&[change(), change()], &[], 10)
         .map_err(|error| error.to_string())?;
 
     assert_eq!(numbers(&stepped.started), [1, 2]);
     let command = |id: &str| engine.store().get(id).and_then(|held| held.command);
-    assert_eq!((command("c1"), command("c2")), (Some(1), Some(2)));
+    assert_eq!((command("1"), command("2")), (Some(1), Some(2)));
 
     engine
         .step(&[], &[ended(2, Exited::Passed)], 20)
@@ -799,8 +790,8 @@ fn looms_exit_two_records_starting_commands_in_one_step_get_two_numbers() -> Res
         let held = engine.store().get(id)?;
         Some((held.record()["state"].clone(), held.command))
     };
-    assert_eq!(state("c1"), Some((json!("checking"), Some(1))));
-    assert_eq!(state("c2"), Some((json!("landing"), None)));
+    assert_eq!(state("1"), Some((json!("checking"), Some(1))));
+    assert_eq!(state("2"), Some((json!("landing"), None)));
     Ok(())
 }
 
@@ -1011,7 +1002,7 @@ fn looms_exit_a_state_with_a_command_and_a_timeout_builds() -> Result<(), String
 
 /// An engine for [`checks`] with `./fix` taken in `checking`: when it
 /// passes and the record it printed is green the record goes to `landing`,
-/// and when it fails back to `queued`. A change `c1` posted at 10 is in
+/// and when it fails back to `queued`. A change `1` posted at 10 is in
 /// `checking`, with `./fix` started as command 1.
 fn taking() -> Result<Engine<Value, MemoryStore<Value>>, String> {
     let mut parts = checked_by(vec![
@@ -1021,7 +1012,7 @@ fn taking() -> Result<Engine<Value, MemoryStore<Value>>, String> {
     parts.commands = vec![command("checking", Verb::Take, "./fix")];
     let mut engine = engine(built(parts)?);
     engine
-        .step(&[change("c1")], &[], 10)
+        .step(&[change()], &[], 10)
         .map_err(|error| error.to_string())?;
     Ok(engine)
 }
@@ -1128,7 +1119,7 @@ fn came_back_open(open: u64) -> Expr {
 /// again, to ask again; and when it fails back to `queued`. Beside the
 /// command, a timeout's way out to `queued` opens a minute in when what
 /// came back has two open, which it never has: what came back is gone by
-/// then. A change `c1` posted at 10 is in `checking`, with `./count-open`
+/// then. A change `1` posted at 10 is in `checking`, with `./count-open`
 /// started as command 1.
 fn querying() -> Result<Engine<Value, MemoryStore<Value>>, String> {
     let late: Guard<Value> = Box::new(|_: &Value, _: Option<&Value>, _: &(), at: Times| {
@@ -1155,7 +1146,7 @@ fn querying() -> Result<Engine<Value, MemoryStore<Value>>, String> {
     });
     let mut engine = engine(built(parts)?);
     engine
-        .step(&[change("c1")], &[], 10)
+        .step(&[change()], &[], 10)
         .map_err(|error| error.to_string())?;
     Ok(engine)
 }
@@ -1239,7 +1230,7 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
         where_is(&engine),
         Some((json!({ "state": "checking", "sha": "abc" }), 20))
     );
-    let held = engine.store().get("c1").ok_or("c1 is not held")?;
+    let held = engine.store().get("1").ok_or("1 is not held")?;
     assert_eq!(held.command, Some(2));
     Ok(())
 }

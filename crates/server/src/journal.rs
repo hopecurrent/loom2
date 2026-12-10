@@ -37,6 +37,9 @@ enum Line<R> {
     /// out again, so a number is never handed out twice, across a restart
     /// too.
     Numbered,
+    /// An ID handed out for a record placed: the next one. A replay hands
+    /// it out again, as for [`Line::Numbered`].
+    Identified,
     /// A record let go (`LOOM-gone`): nothing of it is held after this
     /// line.
     Forgotten(String),
@@ -49,6 +52,8 @@ enum Wrote<'a, R> {
     Saved(&'a Held<R>, Option<u64>),
     /// See [`Line::Numbered`].
     Numbered,
+    /// See [`Line::Identified`].
+    Identified,
     /// See [`Line::Forgotten`].
     Forgotten(&'a str),
 }
@@ -125,6 +130,9 @@ where
                 Line::Numbered => {
                     let Ok(_) = kept.number();
                 }
+                Line::Identified => {
+                    let Ok(_) = kept.id();
+                }
                 Line::Forgotten(id) => {
                     let Ok(()) = kept.forget(&id);
                 }
@@ -170,9 +178,12 @@ where
 {
     type Error = io::Error;
 
-    fn holds(&self, id: &str) -> io::Result<bool> {
-        let Ok(holds) = self.kept.holds(id);
-        Ok(holds)
+    /// Write the line that an ID was handed out and flush it, then hand
+    /// it out, as [`Store::number`] does.
+    fn id(&mut self) -> io::Result<String> {
+        self.write(&Wrote::Identified)?;
+        let Ok(id) = self.kept.id();
+        Ok(id)
     }
 
     /// Write the line that a number was handed out and flush it, then
@@ -219,8 +230,8 @@ impl<R> Served<R> for Journal<R>
 where
     R: Clone + Serialize + DeserializeOwned,
 {
-    fn held_of(&self, since: u64) -> io::Result<Vec<Held<R>>> {
-        let Ok(held) = self.kept.held_of(since);
+    fn every_held(&self) -> io::Result<Vec<Held<R>>> {
+        let Ok(held) = self.kept.every_held();
         Ok(held)
     }
 }

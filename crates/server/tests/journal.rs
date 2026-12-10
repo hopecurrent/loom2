@@ -17,7 +17,7 @@ use std::{
 use loom_core::Envelope;
 use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::define::Definition;
-use loom_engine::{Arrival, Engine, Outcome, Store};
+use loom_engine::{Arrival, AsItStands, Engine, Outcome, Store};
 use loom_server::{
     host,
     http::{HELD_PATH, RECORDS_PATH},
@@ -118,78 +118,69 @@ fn stands(dev: &Dev, id: &str) -> Option<(String, u64)> {
 
 /// **`LOOM-host`.** A loom stepped over a journal and opened again holds
 /// what it held: each record in its state with the time it entered it, and
-/// the next wake time. The steps after the restart carry
-/// on from there, and a record held before it is still held
-/// (`LOOM-arrival`).
+/// the next wake time. The steps after the restart carry on from there, and
+/// an ID handed out before it is not handed out again (`LOOM-arrival`).
 #[test]
 fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let file = JournalFile::new("holds");
 
     let mut before = dev(file.path())?;
-    let arrived = before.step(&[Arrival::handed(work_item("wi-1"))], &[], T)?;
-    assert_eq!(arrived.outcomes, [Outcome::Accepted]);
-    assert_eq!(stands(&before, "wi-1"), Some(("leased".to_string(), T)));
+    let arrived = before.step(&[Arrival::handed(work_item("wi-1").record)], &[], T)?;
+    assert_eq!(arrived.outcomes, [Outcome::Accepted("1".to_string())]);
+    assert_eq!(stands(&before, "1"), Some(("leased".to_string(), T)));
     assert!(arrived.wake.is_some());
     drop(before);
 
     // Stopped with the item leased: it is leased when the loom is back.
     let mut after = dev(file.path())?;
-    assert_eq!(stands(&after, "wi-1"), Some(("leased".to_string(), T)));
+    assert_eq!(stands(&after, "1"), Some(("leased".to_string(), T)));
     assert_eq!(after.store().next_wake()?, arrived.wake);
-
-    // The same work item again is a record held before the restart: one
-    // record, still leased.
-    let again = after.step(&[Arrival::handed(work_item("wi-1"))], &[], T + 2)?;
-    assert_eq!(again.outcomes, [Outcome::Accepted]);
-    assert_eq!(after.store().held().len(), 1);
-    assert_eq!(stands(&after, "wi-1"), Some(("leased".to_string(), T)));
+    // Another work item is held under an ID not handed out before.
+    let next = after.step(&[Arrival::handed(work_item("wi-2").record)], &[], T + 2)?;
+    assert_eq!(next.outcomes, [Outcome::Accepted("2".to_string())]);
+    assert_eq!(after.store().held().len(), 2);
+    assert_eq!(stands(&after, "1"), Some(("leased".to_string(), T)));
 
     // The lease is counted from the entry the journal kept.
     let lease_ends = arrived.wake.ok_or("a leased item has no wake time")?;
     after.step(&[], &[], lease_ends)?;
     assert_eq!(
-        stands(&after, "wi-1"),
+        stands(&after, "1"),
         Some(("queued".to_string(), lease_ends))
     );
     drop(after);
 
     let last = dev(file.path())?;
-    assert_eq!(
-        stands(&last, "wi-1"),
-        Some(("queued".to_string(), lease_ends))
-    );
+    assert_eq!(stands(&last, "1"), Some(("queued".to_string(), lease_ends)));
     Ok(())
 }
 
 /// **`LOOM-host`.** A process killed after a record was saved as it was
 /// placed, and before its move was saved, finds the record as it was
-/// placed, and the sender, never replied to, sends again: the record is
-/// stepped again and moves, and nothing is lost.
+/// placed, due at once: the next step moves it, and nothing is lost.
 #[test]
 fn looms_host_journal_killed_before_a_move_is_saved_steps_the_record_again() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let file = JournalFile::new("between");
 
     let mut before = dev(file.path())?;
-    before.step(&[Arrival::handed(work_item("wi-1"))], &[], T)?;
+    before.step(&[Arrival::handed(work_item("wi-1").record)], &[], T)?;
     drop(before);
     // The file as the kill left it: the work item as it was placed, and no
     // line for the record the step went on to save.
     let whole = fs::read_to_string(file.path())?;
     let lines: Vec<&str> = whole.lines().collect();
-    assert_eq!(lines.len(), 2, "{whole}");
-    assert!(lines[0].contains("Saved"), "{}", lines[0]);
+    assert_eq!(lines.len(), 3, "{whole}");
+    assert_eq!(lines[0], "\"Identified\"");
     assert!(lines[1].contains("Saved"), "{}", lines[1]);
-    fs::write(file.path(), format!("{}\n", lines[0]))?;
+    assert!(lines[2].contains("Saved"), "{}", lines[2]);
+    fs::write(file.path(), format!("{}\n{}\n", lines[0], lines[1]))?;
 
     let mut after = dev(file.path())?;
-    assert_eq!(stands(&after, "wi-1"), Some(("queued".to_string(), T)));
-
-    // The sender was never replied to, and sends again.
-    let again = after.step(&[Arrival::handed(work_item("wi-1"))], &[], T + 5)?;
-    assert_eq!(again.outcomes, [Outcome::Accepted]);
-    assert_eq!(stands(&after, "wi-1"), Some(("leased".to_string(), T + 5)));
+    assert_eq!(stands(&after, "1"), Some(("queued".to_string(), T)));
+    after.step(&[], &[], T + 5)?;
+    assert_eq!(stands(&after, "1"), Some(("leased".to_string(), T + 5)));
     assert_eq!(after.store().held().len(), 1);
     Ok(())
 }
@@ -203,22 +194,21 @@ fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
     let file = JournalFile::new("torn");
 
     let mut before = dev(file.path())?;
-    before.step(&[Arrival::handed(work_item("wi-1"))], &[], T)?;
+    before.step(&[Arrival::handed(work_item("wi-1").record)], &[], T)?;
     drop(before);
     let whole = fs::read(file.path())?;
-    file.add_bytes(br#"{"Saved":[{"envelope":{"id":"wi-2","#)?;
+    file.add_bytes(br#"{"Saved":[{"id":"7","#)?;
 
     let mut after = dev(file.path())?;
     assert_eq!(after.store().held().len(), 1);
-    assert_eq!(stands(&after, "wi-1"), Some(("leased".to_string(), T)));
+    assert_eq!(stands(&after, "1"), Some(("leased".to_string(), T)));
     assert_eq!(fs::read(file.path())?, whole);
-
     // What is written next starts on a line of its own.
-    after.step(&[Arrival::handed(work_item("wi-3"))], &[], T + 1)?;
+    after.step(&[Arrival::handed(work_item("wi-3").record)], &[], T + 1)?;
     drop(after);
     let last = dev(file.path())?;
-    assert_eq!(stands(&last, "wi-1"), Some(("leased".to_string(), T)));
-    assert_eq!(stands(&last, "wi-3"), Some(("leased".to_string(), T + 1)));
+    assert_eq!(stands(&last, "1"), Some(("leased".to_string(), T)));
+    assert_eq!(stands(&last, "2"), Some(("leased".to_string(), T + 1)));
     Ok(())
 }
 
@@ -226,7 +216,7 @@ fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
 /// damage, not a crash: the journal does not open, and says which line. A
 /// path that is not a file does not open either. **`LOOM-no-produce`.** A
 /// line of what a step produced is a store saved before (R12): it is not
-/// read either.
+/// read either, nor is a record saved with the envelope it arrived in.
 #[test]
 fn looms_host_journal_does_not_guess_past_a_damaged_line() -> TestResult {
     let file = JournalFile::new("damaged");
@@ -245,33 +235,31 @@ fn looms_host_journal_does_not_guess_past_a_damaged_line() -> TestResult {
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert!(error.to_string().starts_with("line 2: "), "{error}");
 
+    let enveloped = r#"{"Saved":[{"envelope":{"id":"wi-1","record":{}},"entered_at":0},null]}"#;
+    fs::write(file.path(), format!("{enveloped}\n"))?;
+    let Err(error) = Journal::<Value>::open(file.path()) else {
+        return Err("a journal saved with envelopes opened".into());
+    };
+    assert!(error.to_string().starts_with("line 1: "), "{error}");
     assert!(Journal::<Value>::open(std::env::temp_dir()).is_err());
     Ok(())
 }
 
-/// The records of `record_type` the loom at the address holds, as they stand:
-/// of what `GET /held` serves, those that arrived as that type.
-async fn holds(
-    client: &reqwest::Client,
-    base: &str,
-    record_type: &str,
-) -> Result<Vec<Envelope>, reqwest::Error> {
-    let held: Vec<Envelope> = client
+/// The records the loom at the address holds, as they stand: what
+/// `GET /held` serves.
+async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, reqwest::Error> {
+    client
         .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
-        .await?;
-    Ok(held
-        .into_iter()
-        .filter(|envelope| envelope.envelope_type == record_type)
-        .collect())
+        .await
 }
 
 /// Poll until the one work item the loom at `base` holds is `leased`.
-async fn leased(client: &reqwest::Client, base: &str) -> Result<Envelope, Failure> {
+async fn leased(client: &reqwest::Client, base: &str) -> Result<AsItStands, Failure> {
     for _ in 0..1_000 {
-        let held = holds(client, base, "work-item").await?;
+        let held = holds(client, base).await?;
         assert_eq!(held.len(), 1, "{held:?}");
         if held[0].record.get("state") == Some(&json!("leased")) {
             return Ok(held[0].clone());
@@ -284,9 +272,9 @@ async fn leased(client: &reqwest::Client, base: &str) -> Result<Envelope, Failur
 
 /// **`LOOM-host`** / **`LOOM-http-submit`.** A loom started with a journal,
 /// stopped and started again from the same file loses nothing it replied
-/// 201 for: the work item is served as it stood, and the same post again
-/// changes nothing. A loom that
-/// starts with a record already due steps it without being asked.
+/// 201 for: the work item is served as it stood, under the ID the reply
+/// gave. A loom that starts with a record already due steps it without
+/// being asked.
 #[tokio::test]
 async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestResult {
     let file = JournalFile::new("restart");
@@ -311,25 +299,18 @@ async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestRes
         .send()
         .await?;
     assert_eq!(posted.status().as_u16(), 201);
+    let reply: Value = posted.json().await?;
+    assert_eq!(reply, json!({ "id": "1" }));
     // Stopped the moment the post is replied to: the work item is claimed.
     first.shutdown().await;
 
     let second = start().await?;
     let item = leased(&client, second.base_url()).await?;
-    assert_eq!(item.id, "wi-kept");
+    assert_eq!(item.id, "1");
     second.shutdown().await;
 
     let third = start().await?;
-    let again = client
-        .post(format!("{}{RECORDS_PATH}", third.base_url()))
-        .json(&work_item("wi-kept"))
-        .send()
-        .await?;
-    assert_eq!(again.status().as_u16(), 201);
     assert_eq!(leased(&client, third.base_url()).await?, item);
-    assert_eq!(
-        holds(&client, third.base_url(), "work-item").await?.len(),
-        1
-    );
+    assert_eq!(holds(&client, third.base_url()).await?.len(), 1);
     Ok(())
 }

@@ -20,8 +20,8 @@ use std::fmt::{self, Display};
 use std::time::Duration;
 
 use loom_core::{Envelope, Exited, LoomManifest, Stateful};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::record::{Arrival, Held, Unwritable};
@@ -143,23 +143,29 @@ impl std::error::Error for SubmitError {}
 /// `GET /held`, which asks for every record the loom holds. A store replies
 /// from wherever it keeps them.
 pub trait Served<R>: Store<R> {
-    /// Each record held that arrived in an envelope produced after
-    /// `since`, whatever its type, in the order each was first saved.
+    /// Every record held, in the order each was first saved.
     ///
     /// # Errors
     ///
     /// When the store cannot be read.
-    fn held_of(&self, since: u64) -> Result<Vec<Held<R>>, Self::Error>;
+    fn every_held(&self) -> Result<Vec<Held<R>>, Self::Error>;
 }
 
 impl<R: Clone> Served<R> for MemoryStore<R> {
-    fn held_of(&self, since: u64) -> Result<Vec<Held<R>>, Self::Error> {
-        Ok(self
-            .iter()
-            .filter(|held| held.envelope.produced_at > since)
-            .cloned()
-            .collect())
+    fn every_held(&self) -> Result<Vec<Held<R>>, Self::Error> {
+        Ok(self.iter().cloned().collect())
     }
+}
+
+/// **`LOOM-http-held`.** A held record as `GET /held` shows it: the ID the
+/// store handed out for it, and the record as it stands now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AsItStands {
+    /// The ID the record is held under.
+    pub id: String,
+    /// The record as it stands, with the time it entered its state as
+    /// [`ENTERED_AT`].
+    pub record: Value,
 }
 
 /// What a host sends back: a status and a JSON body.
@@ -182,13 +188,13 @@ impl Reply {
         }
     }
 
-    /// `POST /records`, as replied to: 201 and the envelope's `id` when it was
-    /// taken, the same for the same envelope again; else the status the
+    /// `POST /records`, as replied to: 201 and the `id` the store handed
+    /// out for the record when it was taken; else the status the
     /// [`SubmitError`] names and a body carrying its message.
     #[must_use]
-    pub fn submitted(id: &str, result: &Result<(), SubmitError>) -> Self {
+    pub fn submitted(result: &Result<String, SubmitError>) -> Self {
         match result {
-            Ok(()) => Self {
+            Ok(id) => Self {
                 status: 201,
                 body: json!({ "id": id }),
             },
@@ -199,16 +205,16 @@ impl Reply {
         }
     }
 
-    /// `GET /held`, as replied to: 200 and the envelopes. A
+    /// `GET /held`, as replied to: 200 and the records as they stand. A
     /// store that could not be read is a 500 with the same JSON error body a
     /// refused submit gets: the failure is this loom's, not the caller's.
     #[must_use]
-    pub fn held<E: Display>(result: Result<Vec<Envelope>, E>) -> Self {
+    pub fn held<E: Display>(result: Result<Vec<AsItStands>, E>) -> Self {
         match result {
-            Ok(envelopes) => Self {
+            Ok(held) => Self {
                 status: 200,
-                // Envelopes are strings, numbers and JSON values, which are always written.
-                body: serde_json::to_value(envelopes).unwrap_or_default(),
+                // An ID and a JSON value, which are always written.
+                body: serde_json::to_value(held).unwrap_or_default(),
             },
             Err(error) => Self {
                 status: 500,
@@ -247,8 +253,9 @@ pub fn shape(envelope: &Envelope) -> Result<(), SubmitError> {
 /// it. The gate's error is a gate error. A step that failed is
 /// [`SubmitError::Local`] carrying the step's error as it reads: a store
 /// that could not write starts `record store:` ([`StepError`]). A sender
-/// is never told a record is held when it is not.
-pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<(), SubmitError> {
+/// is never told a record is held when it is not. A record held is told
+/// the ID the store handed out for it.
+pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<String, SubmitError> {
     match stepped {
         Err(error) => Err(SubmitError::Local {
             message: error.to_string(),
@@ -257,7 +264,10 @@ pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<(), Su
         Ok(Some(Outcome::Unreadable(_))) => Err(SubmitError::Shape {
             field: "record".to_string(),
         }),
-        Ok(Some(Outcome::Accepted) | None) => Ok(()),
+        Ok(Some(Outcome::Accepted(id))) => Ok(id),
+        Ok(None) => Err(SubmitError::Local {
+            message: "the step gave no outcome for the record".to_string(),
+        }),
     }
 }
 
@@ -281,23 +291,22 @@ where
     R: Stateful + Serialize + DeserializeOwned,
     S: Store<R>,
 {
-    let id = envelope.id.clone();
     if let Err(error) = shape(&envelope) {
-        return (Reply::submitted(&id, &Err(error)), None);
+        return (Reply::submitted(&Err(error)), None);
     }
     let arrival = match state {
-        Some(state) => Arrival::sent(envelope, state),
-        None => Arrival::handed(envelope),
+        Some(state) => Arrival::sent(envelope.record, state),
+        None => Arrival::handed(envelope.record),
     };
     let (outcome, stepped) = match engine.step(&[arrival], &[], now) {
         Ok(mut stepped) => (Ok(stepped.outcomes.pop()), Some(stepped)),
         Err(error) => (Err(error), None),
     };
-    (Reply::submitted(&id, &verdict(outcome)), stepped)
+    (Reply::submitted(&verdict(outcome)), stepped)
 }
 
-/// The envelope a record arrived in, carrying the record as it stands now
-/// (`LOOM-http-held`: computed from the domain record).
+/// A held record as it stands now, under the ID the store handed out for
+/// it (`LOOM-http-held`: computed from the domain record).
 ///
 /// The served record also says when it entered the state it is in, as
 /// [`ENTERED_AT`] in Unix milliseconds, so a person reading it can see how
@@ -309,28 +318,22 @@ where
 ///
 /// [`Unwritable`] when the record cannot be written as JSON: it is not
 /// served as `null`.
-pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Result<Envelope, Unwritable> {
-    let arrived = &held.envelope;
-    let mut record = serde_json::to_value(&arrived.record).map_err(|error| Unwritable {
+pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Result<AsItStands, Unwritable> {
+    let mut record = serde_json::to_value(held.record()).map_err(|error| Unwritable {
         record: held.id().to_string(),
         cause: error.to_string(),
     })?;
     if let Some(fields) = record.as_object_mut() {
         fields.insert(ENTERED_AT.to_string(), Value::from(held.entered_at));
     }
-    Ok(Envelope {
-        id: arrived.id.clone(),
-        envelope_type: arrived.envelope_type.clone(),
-        schema_version: arrived.schema_version,
-        produced_by: arrived.produced_by.clone(),
-        produced_at: arrived.produced_at,
-        depends_on: arrived.depends_on.clone(),
+    Ok(AsItStands {
+        id: held.id().to_string(),
         record,
     })
 }
 
-/// **`LOOM-http-held`.** `GET /held`: every record the loom holds, whatever
-/// type it arrived as, as it stands now ([`as_it_stands`]): with its ID,
+/// **`LOOM-http-held`.** `GET /held`: every record the loom holds, as it
+/// stands now ([`as_it_stands`]): with the ID the store handed out,
 /// its state and the time it entered that state, in the order each was
 /// first saved.
 ///
@@ -338,12 +341,12 @@ pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Result<Envelope, Unwritable
 ///
 /// [`StepError::Store`], the store's error, when it could not be read;
 /// [`StepError::Unwritable`] when a record held cannot be written as JSON.
-pub fn held<R, S>(engine: &Engine<R, S>) -> Result<Vec<Envelope>, StepError<S::Error>>
+pub fn held<R, S>(engine: &Engine<R, S>) -> Result<Vec<AsItStands>, StepError<S::Error>>
 where
     R: Stateful + Serialize + DeserializeOwned,
     S: Served<R>,
 {
-    let held = engine.store().held_of(0).map_err(StepError::Store)?;
+    let held = engine.store().every_held().map_err(StepError::Store)?;
     held.iter()
         .map(|held| as_it_stands(held).map_err(StepError::Unwritable))
         .collect()

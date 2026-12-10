@@ -12,6 +12,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use loom_core::Envelope;
+use loom_engine::AsItStands;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -123,7 +124,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
         .send()
         .await?;
     assert_eq!(posted.status().as_u16(), 201);
-    let held: Vec<Envelope> = client
+    let held: Vec<AsItStands> = client
         .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
@@ -250,7 +251,7 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
     }
     let mut states = Vec::new();
     for _ in 0..2_000 {
-        let held: Vec<Envelope> = client
+        let held: Vec<AsItStands> = client
             .get(format!("{base}{HELD_PATH}"))
             .send()
             .await?

@@ -92,7 +92,7 @@ pub struct HostConfig {
     pub folder: Option<PathBuf>,
 }
 
-pub use loom_engine::serve::{ENTERED_AT, Served};
+pub use loom_engine::serve::{AsItStands, ENTERED_AT, Served};
 
 /// A loom serving its manifest and records, with a host calling its `step`.
 ///
@@ -319,7 +319,7 @@ where
     R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Served<R> + Send + 'static,
 {
-    fn held(&self) -> Result<Vec<Envelope>, StoreError> {
+    fn held(&self) -> Result<Vec<AsItStands>, StoreError> {
         let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
         // The step's error says `record store:` itself, so the store's own
         // words are what `StoreError` is given.
@@ -336,12 +336,13 @@ where
     /// outcome (`LOOM-host`).
     ///
     /// A record this loom cannot read is a shape error, and nothing is held
-    /// for it. The same envelope again changes nothing. A store that could
-    /// not write is [`SubmitError::Local`], replied with 500.
-    fn submit(&self, envelope: Envelope, state: Option<&str>) -> Result<(), SubmitError> {
+    /// for it. A store that could not write is [`SubmitError::Local`],
+    /// replied with 500. A record held is replied with the ID the store
+    /// handed out for it.
+    fn submit(&self, envelope: Envelope, state: Option<&str>) -> Result<String, SubmitError> {
         let arrival = match state {
-            Some(state) => Arrival::sent(envelope, state),
-            None => Arrival::handed(envelope),
+            Some(state) => Arrival::sent(envelope.record, state),
+            None => Arrival::handed(envelope.record),
         };
         let result = self
             .step(&[arrival], &[])

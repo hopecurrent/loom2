@@ -9,6 +9,7 @@ use std::error::Error;
 
 use axum::http::StatusCode;
 use loom_core::{Envelope, LoomManifest};
+use loom_engine::AsItStands;
 use loom_server::command::Leaves;
 use loom_server::host;
 use loom_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
@@ -165,7 +166,7 @@ async fn loom_http_plain_store_holds_nothing() -> TestResult {
         .await?;
 
     assert_eq!(response.status().as_u16(), 200);
-    let envelopes: Vec<Envelope> = serde_json::from_str(&response.text().await?)?;
+    let envelopes: Vec<AsItStands> = serde_json::from_str(&response.text().await?)?;
     assert!(envelopes.is_empty());
     Ok(())
 }
@@ -316,7 +317,7 @@ async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
     let body: serde_json::Value = refused.json().await?;
     assert_eq!(body["error"], "\"nowhere\" is not a state the loom has");
 
-    let held: Vec<Envelope> = client
+    let held: Vec<AsItStands> = client
         .get(format!("{}{HELD_PATH}", loom.base_url()))
         .send()
         .await?
@@ -327,13 +328,14 @@ async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
         .map(|envelope| (envelope.id.clone(), envelope.record["state"].to_string()))
         .collect();
     states.sort();
-    // Sent to no state: placed at the start, `queued`, where `work` runs.
+    // Held under the IDs the store handed out, in the order posted. Sent
+    // to no state: placed at the start, `queued`, where `work` runs.
     assert_eq!(
         states,
         [
-            ("wi-escaped".to_string(), "\"checking\"".to_string()),
-            ("wi-named".to_string(), "\"done\"".to_string()),
-            ("wi-unnamed".to_string(), "\"queued\"".to_string()),
+            ("1".to_string(), "\"done\"".to_string()),
+            ("2".to_string(), "\"checking\"".to_string()),
+            ("3".to_string(), "\"queued\"".to_string()),
         ]
     );
     loom.shutdown().await;
@@ -362,16 +364,19 @@ async fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> TestR
     untyped.envelope_type = String::new();
     let mut weather = work_item("wi-weather");
     weather.envelope_type = "weather".to_string();
-    for envelope in [work_item("wi-typed"), untyped, weather] {
+    for (envelope, id) in [(work_item("wi-typed"), "1"), (untyped, "2"), (weather, "3")] {
         let posted = client
             .post(format!("{base}{RECORDS_PATH}"))
             .json(&envelope)
             .send()
             .await?;
         assert_eq!(posted.status().as_u16(), 201, "{}", envelope.id);
+        // The reply is the ID the store handed out for the record.
+        let reply: serde_json::Value = posted.json().await?;
+        assert_eq!(reply, serde_json::json!({ "id": id }));
     }
 
-    let held: Vec<Envelope> = client
+    let held: Vec<AsItStands> = client
         .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
@@ -385,9 +390,9 @@ async fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> TestR
     assert_eq!(
         states,
         [
-            ("wi-typed".to_string(), "\"queued\"".to_string()),
-            ("wi-untyped".to_string(), "\"queued\"".to_string()),
-            ("wi-weather".to_string(), "\"queued\"".to_string()),
+            ("1".to_string(), "\"queued\"".to_string()),
+            ("2".to_string(), "\"queued\"".to_string()),
+            ("3".to_string(), "\"queued\"".to_string()),
         ]
     );
     for by_type in ["work-item", "weather", "anything"] {

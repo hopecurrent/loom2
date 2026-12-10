@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use loom_core::{Envelope, LoomManifest};
+use loom_engine::AsItStands;
 use loom_server::host::{self, HostDocument};
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use loom_server::weave::RunningLoom;
@@ -104,37 +105,29 @@ async fn post(client: &reqwest::Client, base: &str, envelope: &Envelope) -> Resu
     Ok(posted.status().as_u16())
 }
 
-/// The records of `record_type` the loom at the address holds, as they stand:
-/// of what `GET /held` serves, those that arrived as that type.
-async fn holds(
-    client: &reqwest::Client,
-    base: &str,
-    record_type: &str,
-) -> Result<Vec<Envelope>, Failure> {
-    let held: Vec<Envelope> = client
+/// The records the loom at the address holds, as they stand: what
+/// `GET /held` serves.
+async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, Failure> {
+    let held: Vec<AsItStands> = client
         .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
         .await?;
-    Ok(held
-        .into_iter()
-        .filter(|envelope| envelope.envelope_type == record_type)
-        .collect())
+    Ok(held)
 }
 
-/// Poll `record_type` at `base` until the record under `id` is in `state`,
-/// and reply with it: a bounded wait.
+/// Poll `base` until the record under `id` is in `state`, and reply with
+/// it: a bounded wait.
 async fn wait_for(
     client: &reqwest::Client,
     base: &str,
-    record_type: &str,
     id: &str,
     state: &str,
 ) -> Result<Value, Failure> {
     let mut last = Value::Null;
     for _ in 0..TRIES {
-        let held = holds(client, base, record_type).await?;
+        let held = holds(client, base).await?;
         if let Some(found) = held.into_iter().find(|envelope| envelope.id == id) {
             if found.record["state"] == state {
                 return Ok(found.record);
@@ -183,7 +176,8 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     let file = format!("loom-definition-file-{}-club", std::process::id());
     assert_eq!(manifest.name, file);
 
-    // The state a sender writes is not read: every book is proposed.
+    // The state a sender writes is not read: every book is proposed. The
+    // store hands out the IDs, `1` to `3` in the order posted.
     let books = [
         (
             "b-1",
@@ -197,19 +191,19 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         assert_eq!(status, 201, "{id}");
     }
 
-    let read = wait_for(&client, &base, "book", "b-1", "reading").await?;
+    let read = wait_for(&client, &base, "1", "reading").await?;
     assert_eq!(read["title"], "Middlemarch");
     assert_eq!(read["votes"], 5);
     assert_eq!(read["announced_to"], 12);
     assert!(read["entered_at"].is_u64(), "{read}");
 
-    for id in ["b-2", "b-3"] {
-        wait_for(&client, &base, "book", id, "dropped").await?;
+    for id in ["2", "3"] {
+        wait_for(&client, &base, id, "dropped").await?;
     }
 
     loom.shutdown().await;
     let again = start(&document).await?;
-    let held = holds(&client, again.base_url(), "book").await?;
+    let held = holds(&client, again.base_url()).await?;
     let states: Vec<(&str, &Value)> = held
         .iter()
         .map(|envelope| (envelope.id.as_str(), &envelope.record["state"]))
@@ -217,9 +211,9 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     assert_eq!(
         states,
         [
-            ("b-1", &json!("reading")),
-            ("b-2", &json!("dropped")),
-            ("b-3", &json!("dropped")),
+            ("1", &json!("reading")),
+            ("2", &json!("dropped")),
+            ("3", &json!("dropped")),
         ]
     );
     Ok(())

@@ -15,6 +15,7 @@ use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use loom_core::Envelope;
+use loom_engine::AsItStands;
 use loom_engine::MemoryStore;
 use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
@@ -91,28 +92,21 @@ async fn post(
         .await
 }
 
-/// The records of `record_type` the loom at the address holds, as they stand:
-/// of what `GET /held` serves, those that arrived as that type.
-async fn holds(
-    client: &reqwest::Client,
-    base: &str,
-    record_type: &str,
-) -> Result<Vec<Envelope>, reqwest::Error> {
-    let held: Vec<Envelope> = client
+/// The records the loom at the address holds, as they stand: what
+/// `GET /held` serves.
+async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, reqwest::Error> {
+    let held: Vec<AsItStands> = client
         .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
         .await?;
-    Ok(held
-        .into_iter()
-        .filter(|envelope| envelope.envelope_type == record_type)
-        .collect())
+    Ok(held)
 }
 
 /// The one work item the loom at `base` holds, as it stands now.
 async fn the_work_item(client: &reqwest::Client, base: &str) -> Result<WorkItem, Failure> {
-    let held = holds(client, base, "work-item").await?;
+    let held = holds(client, base).await?;
     assert_eq!(held.len(), 1, "{held:?}");
     Ok(serde_json::from_value(held[0].record.clone())?)
 }
@@ -192,25 +186,6 @@ async fn looms_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further
     Ok(())
 }
 
-/// **`LOOM-http-submit`** / **`LOOM-entry`.** The same envelope submitted
-/// twice is idempotent: the second is replied to with 201, one work item is held, and
-/// it was claimed once.
-#[tokio::test]
-async fn looms_http_submit_same_envelope_twice_holds_one_work_item() -> TestResult {
-    let loom = dev(CONFIG).await?;
-    let client = reqwest::Client::new();
-
-    for time in ["first", "second"] {
-        let result = post(&client, loom.base_url(), &work_item("wi-twice", "queued")?).await?;
-        assert_eq!(result.status().as_u16(), 201, "{time}");
-    }
-
-    let item = the_work_item(&client, loom.base_url()).await?;
-    assert!(CLAIMED.contains(&item.state.as_str()), "{}", item.state);
-
-    Ok(())
-}
-
 /// **`LOOM-entry`.** The state a sender wrote is not read. A fresh work item
 /// posted with `"state": "done"` is placed in `queued`, and one posted with
 /// no state at all is too: each is claimed from there, as only a queued work
@@ -241,9 +216,9 @@ async fn looms_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestR
         assert_eq!(result.status().as_u16(), 201, "{}", posted.id);
     }
 
-    let held = holds(&client, loom.base_url(), "work-item").await?;
+    let held = holds(&client, loom.base_url()).await?;
     let ids: Vec<&str> = held.iter().map(|held| held.id.as_str()).collect();
-    assert_eq!(ids, ["wi-says-done", "wi-says-nothing"]);
+    assert_eq!(ids, ["1", "2"]);
     for held in &held {
         let state = held.record.get("state").and_then(Value::as_str);
         assert!(
@@ -272,11 +247,7 @@ async fn looms_http_submit_unreadable_record_replies_400_and_names_record() -> T
         body.get("error").and_then(Value::as_str),
         Some("invalid record")
     );
-    assert!(
-        holds(&client, loom.base_url(), "work-item")
-            .await?
-            .is_empty()
-    );
+    assert!(holds(&client, loom.base_url()).await?.is_empty());
 
     Ok(())
 }
@@ -374,7 +345,7 @@ async fn looms_host_shutdown_stops_the_stepping_and_the_server() -> TestResult {
 /// When the one work item the loom at `base` holds entered its state, as
 /// the loom serves it.
 async fn served_entry(client: &reqwest::Client, base: &str) -> Result<(String, u64), Failure> {
-    let held = holds(client, base, "work-item").await?;
+    let held = holds(client, base).await?;
     assert_eq!(held.len(), 1, "{held:?}");
     let state = held[0].record.get("state").and_then(Value::as_str);
     let entered_at = held[0].record.get(ENTERED_AT).and_then(Value::as_u64);

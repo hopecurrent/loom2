@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use loom_core::Envelope;
+use loom_engine::AsItStands;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 
 use super::*;
@@ -335,7 +336,7 @@ async fn post_work_items(url: String, ids: [&str; 3]) -> Result<(), Failure> {
 
 /// The ID of each work item the loom at `url` serves.
 async fn work_items(url: String) -> Result<Vec<String>, Failure> {
-    let held: Vec<Envelope> = reqwest::Client::new()
+    let held: Vec<AsItStands> = reqwest::Client::new()
         .get(format!("{url}{HELD_PATH}"))
         .send()
         .await?
@@ -375,7 +376,7 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     let _ = std::fs::remove_file(&file);
 
     assert!(written? > 0);
-    assert_eq!(after??, ids);
+    assert_eq!(after??, ["1", "2", "3"]);
     assert_eq!(without??, [""; 0]);
     Ok(())
 }
@@ -400,6 +401,6 @@ fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(),
         let status = posted.status().as_u16();
         Ok::<_, Failure>((status, work_items(url).await?))
     })??;
-    assert_eq!(replied, (201, vec!["wi-unbound".to_string()]));
+    assert_eq!(replied, (201, vec!["1".to_string()]));
     Ok(())
 }
