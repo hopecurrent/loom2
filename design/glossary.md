@@ -22,7 +22,6 @@ meant the gated thing since the first commit and appears in `RecordSet`, the
 cost a sweep across code, seams and spec for no behaviour. The collision is
 recorded here rather than resolved, and the org table wants one line at its next
 pass.
-| **envelope** | the wire form of a record, what travels between looms | "message", "payload", "event" |
 | **table** | the transitions a loom allows. The ways out of one state are tried in the order written and the first open one is taken; the order of states decides nothing (decision 0008) | "rules", "policy", "config", "state machine" |
 | **transition** | one row: from, event, guard, to, and the effects it runs. The event is the row's name; a guard that passes is what moves a record. In prose and in a diagram, an **edge** | "step", "rule" |
 | **definition** | everything that makes one loom that loom: its table, what it consumes and produces, its entry states, and perhaps the commands its runs carry. Data, not code (decision 0003). A loom with no upstreams starts from its definition alone (decision 0017) | "config", "spec", "schema" for the same idea |
