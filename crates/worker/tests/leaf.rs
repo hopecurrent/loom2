@@ -258,6 +258,7 @@ fn looms_exit_ending_is_written_one_way() -> TestResult {
 fn started(line: Line) -> Started {
     Started {
         number: 7,
+        id: "c1".to_string(),
         verb: Verb::Run,
         line,
         record: json!({ "id": "c1" }),

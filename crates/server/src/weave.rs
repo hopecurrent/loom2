@@ -299,8 +299,11 @@ where
                 }
                 // `LOOM-gone`: nothing of a record that is gone is kept,
                 // and this line is all that is said of it.
-                for state in stepped.gone {
-                    eprintln!("loom: a record left {state:?} for nowhere and is gone");
+                for gone in stepped.gone {
+                    eprintln!(
+                        "loom: a record left {:?} for nowhere and is gone",
+                        gone.from
+                    );
                 }
                 Ok(stepped.outcomes)
             }

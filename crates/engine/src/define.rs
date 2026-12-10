@@ -347,6 +347,7 @@ impl Definition {
                 guard: way.condition.open_when(),
                 to: way.to.clone(),
                 exited: way.condition.exited(),
+                timeout: matches!(way.condition, Condition::After(_)),
             })
             .collect();
 
