@@ -1,5 +1,9 @@
 # Syntax: to do
 
+**Done, 2026-12-09: every question here is decided, in decision 0020
+(`design/decisions/0020-how-loomcode-is-written.md`). This file is kept as
+the record of the chat. The decision is what counts.**
+
 Date: 2026-12-09. Decision 0019 settled what loomcode means. How it is
 written is not settled. The owner: "we've talked about semantics. syntax is
 probably worth a chat." This file is the list for that chat. It is plan item
@@ -18,10 +22,123 @@ probably worth a chat." This file is the list for that chat. It is plan item
 - A side channel has no word in a definition. It is declared from outside.
 - A command's number has no word. The loom hands it out and reads it back.
 
-## To settle
+## Replies, 2026-12-09
 
-Each is a question for the owner, in order. The first was asked on
-2026-12-09 and not replied to.
+The owner's replies in the syntax chat, in order. Written as the next
+decision when the list is done.
+
+- **Question 1: a state is one object with named parts.** The owner:
+  "let's do object for now."
+- **Question 2: `define` and `start` are both at the top, and `start` names
+  the state.** The states are under `state`.
+
+  ```json
+  { "define": "intake",
+    "start": "received",
+    "state": { "received": { … }, "building": { … } } }
+  ```
+- **Question 3: a state's ways out are one list under `move`, each way out
+  a small object.** The owner: "I think I want number 2, but replace the
+  \"go\" key with \"move\"". `move` is a new word: decision 0019 lists
+  fifteen and says nothing else is a word, so the next decision adds it.
+  `go` keeps one meaning, the state a way out goes to.
+
+  ```json
+  "triage": {
+    "move": [
+      { "when": …, "go": "building" },
+      { "when": …, "go": "refused" },
+      { "otherwise": true, "go": "parked" },
+      { "after": "30m", "go": "stale" }
+    ]
+  }
+  ```
+- **Question 4: `passed` and `failed` are entries in `move`, like every
+  other way out.** The owner: "1, in move". The command is a key of the
+  state. A condition sits beside `passed` or `failed` as `when`.
+
+  ```json
+  "received": {
+    "run": "./validate",
+    "move": [
+      { "passed": true, "when": …, "go": "building" },
+      { "passed": true, "go": "queued" },
+      { "failed": true, "go": "refused" },
+      { "after": "30m", "go": "stale" }
+    ]
+  }
+  ```
+- **Question 5: a comparison takes a field's name, then a value.** The
+  owner: "1, name then value". The left is always a field and the right is
+  always a value; a field on the right is written `{ "field": "limit" }`.
+  `value` is not written. The six comparisons stay: `eq`, `ne`, `lt`, `le`,
+  `gt`, `ge`. `all` and `any` hold a list, `not` holds one condition.
+
+  ```json
+  "when": { "all": [
+    { "ge": ["size", 3] },
+    { "not": { "eq": ["kind", "draft"] } }
+  ] }
+  ```
+- **Question 6: what `query` brought back is read with
+  `{ "query": "open" }` in place of the field's name.** The owner: "1, mark
+  with query". No word is added. A bare name is always the record's field,
+  so one condition can read both.
+
+  ```json
+  "checking": {
+    "query": "./count-open",
+    "move": [
+      { "passed": true, "when": { "eq": [{ "query": "open" }, 0] }, "go": "done" },
+      { "passed": true, "go": "waiting" },
+      { "failed": true, "go": "refused" }
+    ]
+  }
+  ```
+- **Question 7: a command is written as a string or as a list.** The
+  owner: "allow both for commands. choice 3". A string is the line to run.
+  A list is the program and each argument.
+
+  ```json
+  "run": "./validate --strict"
+  "run": ["./validate", "--strict"]
+  ```
+
+  Read without asking, for the owner to correct: a list's first item is
+  looked up as a name is (decision 0017), and a list is never handed to
+  `sh -c`, so nothing in it is split or quoted.
+
+  Noted, not decided: the owner is "seriously questioning" where a command
+  comes from as decision 0017 has it (the host document's `leaves`, then
+  the `leaves` folder, then `sh -c`). It stands until the owner says
+  otherwise.
+- **Question 8: nothing is declared; a sender may name any state.** The
+  owner: "honestly i can see all these being useful, but the loosest seems
+  the best at the moment." `POST /records` places a record at the start.
+  `POST /records?state=ruling` places it in that state. A state the
+  definition does not have is refused. The host document gets no
+  `channels`. Listing the open states, or naming a channel apart from its
+  state, may come back later: the owner sees a use for each.
+
+- **After the eight: `define` is dropped.** The owner, of
+  `"define": "intake"`: "is that doing anything for us", then "1, drop it".
+  Nothing in the language refers to the loom's name and the engine never
+  reads it. The name comes from where the loom is started: `--name`, or
+  else the definition's file name. This overrides question 2's reply as far
+  as `define` goes, and takes a word from decision 0019's fifteen. Contact
+  is one word, `start`.
+
+  ```json
+  { "start": "received",
+    "state": { "received": { … }, "building": { … } } }
+  ```
+
+All eight are replied to. The replies are decision 0020, and the briefs
+that waited (22.9, 22.13, 22.14, 22.17, 22.18) are brought up to date.
+
+## The questions, as they were asked
+
+Each was a question for the owner, in order. The replies are above.
 
 1. **Is a state an ordered list of small objects, or one object with named
    parts?**
@@ -85,6 +202,5 @@ Each is a question for the owner, in order. The first was asked on
 
 ## Waiting on this
 
-Plan items 22.9, 22.13, 22.14 and 22.17 wait on questions 1 to 7. Item 22.18
-waits on question 8. When the owner has settled them, the replies are
-written as the next decision and those briefs are brought up to date.
+Nothing. Plan items 22.9, 22.13, 22.14, 22.17 and 22.18 waited on these
+questions, and no longer do.

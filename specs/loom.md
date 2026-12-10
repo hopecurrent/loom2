@@ -346,14 +346,16 @@ and the host MUST NOT be told which record the command is for.
 
 **`LOOM-stdin`.** A command MUST be handed the record on its standard input.
 
-**`LOOM-words`.** The language MUST have these words and no other: `define`,
-`start`; `state`, `go`, `when`, `otherwise`, `after`; `run`, `take`,
-`query`, `passed`, `failed`; a field, a value, a comparison, `all`, `any`,
-`not`. It MUST be written as JSON.
+**`LOOM-words`.** The language MUST have these words and no other: `start`;
+`state`, `move`, `go`, `when`, `otherwise`, `after`; `run`, `take`, `query`,
+`passed`, `failed`; `field`, a comparison (`eq`, `ne`, `lt`, `le`, `gt`,
+`ge`), `all`, `any`, `not`. It MUST be written as JSON (decision 0020).
 
-**`LOOM-side-channel`.** A side channel MUST be declared from outside the
-definition, where the loom is invoked or described. The definition MUST have
-no word for it.
+**`LOOM-side-channel`.** A sender MAY name the state a record is placed in,
+and a record sent with no state named MUST be placed at the start. A record
+sent to a state the definition does not have MUST be refused, and nothing
+held. Nothing declares which states a sender may name, and the definition
+MUST have no word for it (decision 0020).
 
 **`LOOM-no-produce`.** A loom MUST NOT produce records. Nothing in the
 language says that a record leaves: a record reaches a receiver only because

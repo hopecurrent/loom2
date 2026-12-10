@@ -4,6 +4,8 @@ Date: 2026-12-09. Decided by the owner, and corrected by the owner the same day.
 part of decisions 0018 (points 1 and 2, and the first line of "What
 stands"), 0014 (points 5, 6 and 7, and the host binding a record type to an
 entry state), 0007 (`unless`) and 0003 (what a definition declares).
+Superseded in part by decision 0020 (the words of point 1, and two lines of
+point 5).
 
 ## Decision
 
@@ -17,6 +19,9 @@ entry state), 0007 (`unless`) and 0003 (what a definition declares).
    | fields | reading a record's fields | a field, a value, a comparison, `all`, `any`, `not` |
 
    Nothing else is a word of the language.
+
+   Superseded by decision 0020, point 10: `define` and a value go, and
+   `move` is added.
 
    **Loomcode is written as JSON.** The owner: "json is what we'll use".
    A host reads a definition as a JSON document and nothing else, so it is
@@ -56,12 +61,15 @@ entry state), 0007 (`unless`) and 0003 (what a definition declares).
    stay by a record's ID and the time it entered its state.
 
 5. **Contact.**
-   - `define(name)` names the loom.
+   - `define(name)` names the loom. Superseded by decision 0020, point 9:
+     `define` is dropped.
    - `start` marks the state an arriving record is placed in.
    - A side channel is declared from outside the definition, where the loom
      is invoked or described. The owner: it "associates record source from
      outside with a state inside. just names a state". The definition has
      no word for it.
+     Superseded by decision 0020, point 8: nothing is declared, and a
+     sender may name any state.
    - There are no record types. `consumes` is removed for now, and `gate`
      is dropped.
    - `produces` is gone, with `carrying`, `set` and `entered_at_plus`.
