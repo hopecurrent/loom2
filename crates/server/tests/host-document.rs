@@ -28,7 +28,6 @@ const WHOLE: &str = r#"{
   "upstreams": {
     "http://127.0.0.1:3000/": { "lease": "queued" }
   },
-  "notify": ["http://127.0.0.1:3000/"],
   "data": "runner.journal",
   "poll": "250ms",
   "leaves": {
@@ -140,7 +139,6 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         listen: Some("0.0.0.0".to_string()),
         posted: Some(bound(&[("candidate", "queued")])),
         upstreams: Some(elsewhere.clone()),
-        notify: Some(vec!["http://127.0.0.1:4001".to_string()]),
         data: Some(PathBuf::from("other.journal")),
         poll: Some(Poll::Off),
         leaves: [
@@ -165,7 +163,6 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     assert_eq!(both.upstreams, Some(elsewhere));
     assert_eq!(both.data, Some(PathBuf::from("other.journal")));
     assert_eq!(both.poll, Some(Poll::Off));
-    assert_eq!(both.notify, Some(vec!["http://127.0.0.1:4001".to_string()]));
     assert_eq!(
         both.leaves,
         [
@@ -195,11 +192,11 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
 }
 
 /// **`LOOM-host`.** `"poll": "off"` is a host that polls no upstream on a
-/// timer, and `notify` the downstreams it tells, as they are written.
+/// timer.
 #[test]
 fn looms_host_document_poll_may_be_off() -> TestResult {
     let host = host::settle(HostDocument::from_json(
-        r#"{ "loom": "../../examples/definitions/dev.json", "poll": "off", "notify": ["http://127.0.0.1:3000"] }"#,
+        r#"{ "loom": "../../examples/definitions/dev.json", "poll": "off" }"#,
     )?)?;
 
     assert_eq!(host.poll, Poll::Off);
@@ -258,7 +255,7 @@ fn example(name: &str) -> std::io::Result<HostDocument> {
 /// one loom the README runs, `dev`, on port 3000, with its records kept in
 /// `dev.journal`. It binds the two commands its definition names to the
 /// scripts that do them, the work for ten minutes at most, and asks no
-/// upstream and notifies no one.
+/// upstream.
 ///
 /// **`LOOM-entry`.** It places a posted `work-item` at the start. It names
 /// its definition by the path of its file, from the root of the

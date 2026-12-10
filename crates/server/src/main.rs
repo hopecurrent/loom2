@@ -97,7 +97,6 @@ impl Cli {
             listen: self.listen.clone(),
             posted: None,
             upstreams: None,
-            notify: None,
             data: self.data.clone(),
             poll: self
                 .poll_ms
