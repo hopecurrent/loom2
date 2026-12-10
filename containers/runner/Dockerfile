@@ -1,16 +1,16 @@
-# A worked example: the image a runner loom on a Worker runs its commands in.
+# A worked example: the image the dev loom on a Worker runs its commands in.
 #
 # It starts from the base image, which holds the entry that runs a leaf's
 # command (containers/command/Dockerfile; build it first, with
-# scripts/build-command-image). Everything below is the runner's own: what
-# its one command, `scripts/work`, needs to do a piece of work. Nothing
-# below is loom's.
+# scripts/build-command-image). Everything below is the dev loom's own:
+# what its commands, `scripts/work` and `scripts/check`, need to do a piece
+# of work and check it. Nothing below is loom's.
 #
-# The runner's host document binds the `work` effect to the command
-# `scripts/work`. A command runs in the working directory, /work, so that
-# is where the script is put.
+# The host document binds `work` to the command `scripts/work` and `check`
+# to `scripts/check`. A command runs in the working directory, /work, so
+# that is where the scripts are put.
 #
-# crates/worker/wrangler.runner.jsonc names this file, and `wrangler dev`
+# crates/worker/wrangler.jsonc names this file, and `wrangler dev`
 # and `wrangler deploy` build it. The build context is the repository;
 # Dockerfile.dockerignore, beside this file, hands the build only the files
 # copied below.
@@ -58,9 +58,9 @@ ENV HOME=/home/agent \
     CARGO_HOME=/home/agent/.cargo
 COPY --chown=agent:agent containers/agent/models.json /home/agent/.pi/agent/models.json
 
-# The command, where the host document says it is, and the part of it that
-# runs the agent and the tests.
-COPY scripts/work scripts/work-inside /work/scripts/
+# The commands, where the host document says they are, and the part of
+# `work` that runs the agent and the tests.
+COPY scripts/work scripts/work-inside scripts/check /work/scripts/
 
 # With no docker in here, scripts/work does the whole of the work itself.
 # The agent it runs, unless the deployment sets LOOM_AGENT, is pi with a
