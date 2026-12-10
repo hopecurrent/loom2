@@ -30,7 +30,6 @@ fn held(id: &str, record_type: &str, produced_at: u64, state: &str) -> Held<Valu
         envelope: arrived,
         entered_at: produced_at,
         names: None,
-        ran: Vec::new(),
         command: None,
     }
 }
@@ -55,9 +54,8 @@ fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error
     Ok(())
 }
 
-/// **`LOOM-arrival`.** A record saved is held under its ID, whole, the
-/// effect envelopes that began its stay included (`LOOM-result-input`);
-/// saved again it takes the place of the one held, and keeps its place in
+/// **`LOOM-arrival`.** A record saved is held under its ID, whole; saved
+/// again it takes the place of the one held, and keeps its place in
 /// the order records are served. An arrival that names it reads it as it
 /// was last saved.
 fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
@@ -71,12 +69,8 @@ fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<
     let naming_a = envelope("reply", "receipt", 99, &["a"]);
     assert_eq!(store.named(&naming_a)?, Some(first));
 
-    // What the stay was begun with is kept with the record, so a result is
-    // still shown to the stay that ran its effect after the store is read
-    // again (`LOOM-result-input`).
     let mut moved = held("a", "parcel", 10, "sent");
     moved.entered_at = 500;
-    moved.ran = vec!["a::post::10".to_string()];
     store.save(moved.clone(), Some(700))?;
 
     assert!(store.holds("a")?);
@@ -113,9 +107,7 @@ fn due_is_by_wake_time<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> 
 /// **`LOOM-input`.** An arrival names the first of its `dependsOn` that is
 /// a held record or an envelope one produced. A held record that itself
 /// names one is a reply: naming it, or what it produced, names the record
-/// the reply was to; naming an effect's envelope a reply produced, which
-/// carries only the reply's ID, names the reply, which ran the effect.
-/// Each is one read by key. An arrival does not name
+/// the reply was to. Each is one read by key. An arrival does not name
 /// itself, and an envelope that was produced is not thereby held.
 fn names_follow_what_was_produced_and_what_a_reply_names<S: Served<Value>>(
     store: &mut S,
@@ -134,13 +126,6 @@ fn names_follow_what_was_produced_and_what_a_reply_names<S: Served<Value>>(
         &["item::result", "item"],
     )])?;
     store.save(reply, None)?;
-    // An effect the reply ran.
-    store.append(vec![envelope(
-        "item::result::check",
-        "check",
-        45,
-        &["item::result"],
-    )])?;
     // What was produced from what was produced still names the record.
     store.append(vec![envelope(
         "item::result::candidate::note",
@@ -157,10 +142,6 @@ fn names_follow_what_was_produced_and_what_a_reply_names<S: Served<Value>>(
     assert_eq!(named(store, &["item"])?.as_deref(), Some("item"));
     assert_eq!(named(store, &["item::lease"])?.as_deref(), Some("item"));
     assert_eq!(named(store, &["item::result"])?.as_deref(), Some("item"));
-    assert_eq!(
-        named(store, &["item::result::check"])?.as_deref(),
-        Some("item::result")
-    );
     assert_eq!(
         named(store, &["item::result::candidate"])?.as_deref(),
         Some("item")

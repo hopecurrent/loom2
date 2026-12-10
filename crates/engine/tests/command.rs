@@ -200,10 +200,10 @@ fn looms_construct_command_faults_follow_the_table_faults() -> Result<(), String
     let mut parts = parts()?;
     parts.table.push(after(Exited::Failed, "queued", "landing"));
     parts.table.push(Transition {
-        effects: vec!["nobody".to_string()],
+        event: String::new(),
         ..after(Exited::Passed, "landing", "queued")
     });
-    let unknown = parts.table.len() - 1;
+    let unnamed = parts.table.len() - 1;
     parts.commands.push(command("landing", Verb::Run, "./land"));
     parts
         .commands
@@ -216,9 +216,9 @@ fn looms_construct_command_faults_follow_the_table_faults() -> Result<(), String
     assert_eq!(
         faults(parts),
         [
-            ConstructionError::UnknownEffect {
-                row: unknown,
-                effect: "nobody".to_string(),
+            ConstructionError::EmptyField {
+                row: unnamed,
+                field: "event",
             },
             ConstructionError::TwoCommands {
                 state: "landing".to_string()
@@ -361,7 +361,6 @@ fn bound(mut parts: LoomParts<Value>) -> Result<Loom<Value>, String> {
 /// A change posted as `id`, with one field of its own.
 fn change(id: &str) -> Arrival {
     Arrival::handed(Envelope {
-        input: None,
         id: id.to_string(),
         envelope_type: "change".to_string(),
         schema_version: 1,

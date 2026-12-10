@@ -206,7 +206,6 @@ fn times() -> [Times; 4] {
 /// rejection.
 fn inputs() -> Vec<Option<Envelope>> {
     let arriving = |record_type: &str, record: Value| Envelope {
-        input: None,
         id: format!("{record_type}-1"),
         envelope_type: record_type.to_string(),
         schema_version: 1,
@@ -735,14 +734,6 @@ fn looms_construct_definition_faults_are_construction_failures() {
             },
             "posted: \"work-item\" records are bound to \"leased\", which is not a state the loom has",
         ),
-        (
-            ConstructionError::NotAnEntryState {
-                source: Source::Leaf("work".to_string()),
-                record_type: "worked".to_string(),
-                state: state(),
-            },
-            "leaf \"work\": \"worked\" records are bound to \"leased\", which is not a state the loom has",
-        ),
     ];
 
     for (error, message) in cases {
@@ -822,7 +813,6 @@ fn looms_construct_parts_carry_the_start_and_what_is_produced() -> TestResult {
     };
     assert_eq!(parts.timeouts, [timeout("leased")]);
     assert!(parts.upstreams.is_empty());
-    assert!(parts.effects.is_empty());
     Ok(())
 }
 
@@ -1044,7 +1034,6 @@ fn looms_construct_dev_definition_names_no_effect_on_any_way_out() -> TestResult
     let short = Duration::from_millis(20);
     let parts = parts::<Value>(woven::definition_with("dev", short)?)?;
 
-    assert!(parts.effects.is_empty());
     for row in &parts.table {
         assert!(
             row.effects.is_empty(),

@@ -167,7 +167,6 @@ fn looms_construct_the_decisions_example_builds() -> TestResult {
     for definition in [landing(), Definition::from_json(&landing().to_json())?] {
         let mut parts = parts(definition)?;
         parts.manifest.endpoint = "http://landing.test".to_string();
-        parts.effects = vec!["check".to_string(), "land".to_string()];
         let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
         assert_eq!(loom.runs().len(), 2);
     }

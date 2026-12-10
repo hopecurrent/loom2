@@ -46,10 +46,6 @@
 //! many records it produced, and the Worker sends them
 //! ([`crate::upstream::notify`]).
 //!
-//! **Effects.** A step returns each effect a way out names as an envelope
-//! produced. Nothing carries one out: its envelope is kept in the store and
-//! is not served.
-//!
 //! **A state's command** (`LOOM-verb`, `LOOM-exit`). A step also returns
 //! the commands it started, each with its number. The host says which to
 //! start ([`Host::commands`]), each found in the host document's leaves
@@ -313,8 +309,7 @@ impl<Q: Sql> Host<Q> {
     /// `sql`.
     ///
     /// The manifest's `id` is the loom's name and the address, and its
-    /// `endpoint` the address. Every effect the definition names is
-    /// declared.
+    /// `endpoint` the address.
     ///
     /// A database that already holds records is carried on with.
     ///
@@ -333,12 +328,6 @@ impl<Q: Sql> Host<Q> {
         parts.manifest.endpoint.clone_from(&config.endpoint);
         parts.upstreams = bound_upstreams(&config.bindings);
         parts.bindings.clone_from(&config.bindings);
-        let named: Vec<String> = parts
-            .table
-            .iter()
-            .flat_map(|row| row.effects.iter().cloned())
-            .collect();
-        parts.effects.extend(named);
         let loom = Loom::new(parts).map_err(join_reasons)?;
         let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
         Ok(Self {
@@ -605,7 +594,7 @@ impl<Q: Sql> Host<Q> {
     /// What a step produced: note whether a downstream could poll any of
     /// it.
     fn produced(&mut self, produced: &[Envelope]) {
-        if serve::news(&self.engine, produced) {
+        if serve::news(produced) {
             self.news = true;
         }
     }

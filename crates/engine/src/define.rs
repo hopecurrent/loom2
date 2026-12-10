@@ -487,10 +487,9 @@ impl Definition {
     /// The manifest is derived: its `name` and `id` are `name`, the name the
     /// loom is started with, its `consumes` and `produces` what the definition says. Its
     /// `gate` is the definition's words, or empty when it gives none. Its
-    /// `endpoint` is empty, and so are the parts' upstreams, bindings and
-    /// declared effects: where a loom runs, what it is wired to and where
-    /// its records come from are not part of what it is, and the caller
-    /// fills them in. Each `after` is also one of
+    /// `endpoint` is empty, and so are the parts' upstreams and bindings:
+    /// where a loom runs, what it is wired to and where its records come
+    /// from are not part of what it is, and the caller fills them in. Each `after` is also one of
     /// the parts' timeouts (**`LOOM-timeout`**), and each [`Carries`] the
     /// payload of its record type. Each [`State::run`] is one of the parts'
     /// runs, with its results, and its effect is one of its row's effects.
@@ -596,7 +595,6 @@ impl Definition {
             },
             table,
             upstreams: Vec::new(),
-            effects: Vec::new(),
             start: self.start,
             states,
             bindings: Vec::new(),

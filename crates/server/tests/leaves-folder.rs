@@ -92,7 +92,6 @@ async fn start(document: Option<&Value>, loom: &Path) -> Result<RunningLoom, Fai
 async fn asked(url: &str) -> Result<String, Failure> {
     let client = reqwest::Client::new();
     let question = Envelope {
-        input: None,
         id: "q-1".to_string(),
         envelope_type: "question".to_string(),
         schema_version: 1,

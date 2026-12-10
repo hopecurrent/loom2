@@ -15,10 +15,10 @@ use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_engine::Line;
+use loom_engine::Served;
 use loom_engine::construct::Binding;
 use loom_engine::host::{DEFAULT_LIMIT, DEFAULT_POLL};
 use loom_engine::serve::Poll;
-use loom_engine::{Served, Store};
 use loom_worker::host::{Alarm, Config, Host, name_of};
 use loom_worker::http::{Request, Response};
 use loom_worker::upstream::{self, Fetch};
@@ -604,7 +604,7 @@ async fn looms_host_step_that_produced_notifies_each_downstream_once() -> TestRe
     alone.fetch(&post(&work_item("w1"))?, 2_000);
     assert_eq!(alone.notifications(), None);
 
-    // An effect is the host's own business: the runner's `work` is no news.
+    // A way out's effect produces nothing: the runner's `work` is no news.
     let mut runner = Host::start(
         &Config::read(
             woven("runner"),
@@ -623,15 +623,15 @@ async fn looms_host_step_that_produced_notifies_each_downstream_once() -> TestRe
         2_000,
     );
     assert_eq!(taken.status, 201);
-    assert_eq!(runner.store().produced_of("work", 0)?.len(), 1);
+    assert!(runner.store().produced_of("work", 0)?.is_empty());
     assert_eq!(runner.notifications(), None);
     Ok(())
 }
 
 /// **`LOOM-envelope-poll`** / **`LOOM-effects`** / **`LOOM-entry`.** The
 /// alarm polls each upstream for the types bound for it and steps with what
-/// arrived, each placed in the entry state bound for that upstream. The
-/// effect the step produced has no leaf here: it is kept, and not served.
+/// arrived, each placed in the entry state bound for that upstream. A way
+/// out's effect produces nothing, so nothing of it is kept or served.
 #[tokio::test]
 async fn looms_host_alarm_polls_upstreams_and_steps_with_what_arrived() -> TestResult {
     let sql = Sqlite::new()?;
@@ -660,17 +660,7 @@ async fn looms_host_alarm_polls_upstreams_and_steps_with_what_arrived() -> TestR
     );
     assert_eq!(states(&mut host, "lease")?, ["working", "working"]);
     assert_eq!(next, Alarm::At(11_000));
-    // The effect is kept where a result to it finds its record: an
-    // result names the effect envelope, and so the lease that produced it.
-    let work = host.store().produced_of("work", 0)?;
-    assert_eq!(work.len(), 2);
-    let result = envelope("an-result", "worked", 7_000, &[&work[0].id]);
-    assert_eq!(
-        host.store()
-            .named(&result)?
-            .map(|held| held.id().to_string()),
-        Some("w1::lease".to_string())
-    );
+    assert!(host.store().produced_of("work", 0)?.is_empty());
     assert!(served(&mut host, "work")?.is_empty());
 
     // The manifest is not asked for twice, and the poll carries on from

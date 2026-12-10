@@ -48,7 +48,7 @@ use loom_core::{Envelope, Exited, Input, Stateful};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::construct::{Loom, Source, Verb};
+use crate::construct::{Loom, Verb};
 use crate::record::{
     Arrival, RecordStep, Unreadable, Unwritable, came_back, place, step_after, step_record, taken,
     wake_of,
@@ -96,8 +96,8 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stepped {
     /// The envelopes produced, as the store appended them: for each record
-    /// that moved, one for each effect its way out names, then one for each
-    /// record type the definition produces on entering the new state.
+    /// that moved, one for each record type the definition produces on
+    /// entering the new state.
     pub produced: Vec<Envelope>,
     /// **`LOOM-verb`** / **`LOOM-effects`.** The commands the host is to
     /// start, in the order the records entered their states: one for each
@@ -176,13 +176,8 @@ where
     /// the loom's records; return what was produced and when to wake next.
     ///
     /// Each arrival gets an outcome, in order. One of a type the loom does not
-    /// consume is [`Outcome::Refused`] with the gate's error, unless it is a
-    /// leaf's result that the run of its effect declares, or the failure of
-    /// that effect: a declared result is received whether or not it is
-    /// consumed ([`Loom::declares_result`]). A leaf's result the host
-    /// binds to no state is accepted and is not held: it is the input to
-    /// the record it names, and nothing more. One whose record cannot be
-    /// read is [`Outcome::Unreadable`]. None costs the step the arrivals
+    /// consume is [`Outcome::Refused`] with the gate's error. One whose
+    /// record cannot be read is [`Outcome::Unreadable`]. None costs the step the arrivals
     /// beside it (`LOOM-weave-reverify`).
     ///
     /// **`LOOM-side-channel`.** An arrival sent to a state the loom does
@@ -191,44 +186,12 @@ where
     ///
     /// Any other arrival whose ID is not held already is placed as a record
     /// of its own: in the state its sender named, when it named one; else
-    /// in the state the host binds its source and type to, or, posted or
-    /// polled and bound to none, at the start (`LOOM-entry`, `LOOM-start`).
+    /// in the state the host binds its source and type to, or, bound to
+    /// none, at the start (`LOOM-entry`, `LOOM-start`).
     /// It takes the first open way out of that state (`LOOM-ladder`). Then, when it names a
     /// held record, that record's ways out are tried once with the arrival
     /// as the input (`LOOM-input`). An arrival whose ID is held already
     /// does none of this (`LOOM-arrival`).
-    ///
-    /// **`LOOM-failed`. Only the host makes a failure.** The input is
-    /// handed to the guards with the leaf it came from, when it came from
-    /// one ([`Input`]), and `failed(effect)` holds only for the failure the
-    /// leaf of that effect gave. A record of type `<effect>-failed` that was
-    /// posted or polled is an ordinary record of that type: it is received
-    /// as any other, by what the loom consumes and the host binds, and
-    /// `failed` does not see it.
-    ///
-    /// **`LOOM-result-input`. A leaf's result is the input only in the stay
-    /// that ran its effect.** It is shown to the record it names only while
-    /// that record's present stay was begun by the way out that produced
-    /// the effect envelope the result names: the envelope's ID is one of
-    /// [`Held::ran`](crate::Held::ran). The ID carries the record and the
-    /// stay it left to run the effect, so no time is compared. A record
-    /// that has moved since, because of this result or anything else, is in
-    /// another stay: a result from an earlier run of the effect, also one
-    /// that turns up after the record left and came back within the same
-    /// millisecond, and a repeat of a result that moved it, are accepted
-    /// and shown to nothing. A bound result is held either way. A record
-    /// that leaves a state and runs the same effect out of it again, all
-    /// within the millisecond it entered that state, produces the same
-    /// effect envelope again, under the same ID: that is one effect, not
-    /// two, and its result is the input to the stay it began last.
-    ///
-    /// A result that opens no way out leaves the record where it was, in
-    /// the same stay, and nothing about it is kept (`LOOM-input`). So the
-    /// same result again, unbound and so not held, is shown again: to the
-    /// same record, in the same state, with the same input. That changes
-    /// nothing unless a way out also reads the time, which may have opened
-    /// since. A bound result is held, so its repeat is the same record
-    /// again and is shown to nothing (`LOOM-arrival`).
     ///
     /// Then every record whose wake time has passed, and that has not
     /// arrived or moved in this step, takes its first open way out, with no
@@ -320,11 +283,7 @@ where
         for arrival in arrivals {
             let envelope = &arrival.envelope;
             let record_type = &envelope.envelope_type;
-            let declared_result = match &arrival.source {
-                Source::Leaf(effect) => self.loom.declares_result(effect, record_type),
-                Source::Posted | Source::Upstream(_) => false,
-            };
-            if !declared_result && !consumes.contains(record_type) {
+            if !consumes.contains(record_type) {
                 outcomes.push(Outcome::Refused {
                     reason: format!(
                         "this loom does not consume {record_type:?} records: it consumes {consumes:?}"
@@ -347,22 +306,13 @@ where
                 continue;
             }
             // Sent to a state, a record is placed there. Bound to no state,
-            // a posted or polled record is placed at the start, and a
-            // leaf's result is not placed.
+            // it is placed at the start.
             let state = match &arrival.state {
                 Some(named) => Some(named.as_str()),
                 None => loom.entry_state(&arrival.source, record_type),
             };
-            let from_leaf = matches!(arrival.source, Source::Leaf(_));
-            let named = self.store.named(envelope).map_err(StepError::Store)?;
-            // A leaf's result is the input only within the stay that ran
-            // its effect: the stay whose entering produced the effect
-            // envelope it names. One that comes after the record has moved,
-            // a repeat or a result from an earlier stay, is shown to nothing.
-            let names = named.as_ref().map(|held| held.id().to_string());
-            let input_to = named.filter(|held| {
-                !from_leaf || envelope.depends_on.iter().any(|id| held.ran.contains(id))
-            });
+            let input_to = self.store.named(envelope).map_err(StepError::Store)?;
+            let names = input_to.as_ref().map(|held| held.id().to_string());
 
             if let Some(state) = state {
                 let names = names.as_deref();
@@ -402,12 +352,7 @@ where
             }
 
             if let Some(named) = input_to {
-                // Which leaf gave it is said by where it came from, and by
-                // nothing it carries: only the host makes a failure.
-                let input = match &arrival.source {
-                    Source::Leaf(effect) => Input::from_leaf(envelope, effect),
-                    Source::Posted | Source::Upstream(_) => Input::new(envelope),
-                };
+                let input = Input::new(envelope);
                 let step =
                     step_record(&loom, named, Some(input), now).map_err(StepError::Unwritable)?;
                 // A record no input moved is as it was: there is nothing to

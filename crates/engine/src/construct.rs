@@ -11,7 +11,7 @@
 
 use std::fmt;
 
-use loom_core::{Exited, LoomManifest, Transition, failure_type};
+use loom_core::{Exited, LoomManifest, Transition};
 use serde::{Deserialize, Serialize};
 
 use crate::failure::FailureKind;
@@ -29,8 +29,6 @@ pub struct LoomParts<R, P = ()> {
     pub table: Vec<Transition<R, P>>,
     /// The address of each upstream the loom polls.
     pub upstreams: Vec<String>,
-    /// The name of every effect the loom's adapters declare.
-    pub effects: Vec<String>,
     /// **`LOOM-start`.** The start: the state a record that comes in is
     /// placed in when nothing places it elsewhere (decision 0018, point 2).
     pub start: String,
@@ -83,9 +81,6 @@ pub enum Source {
     /// It was polled from the upstream at this address, with no trailing
     /// slash.
     Upstream(String),
-    /// It is the result of the leaf the host binds to the effect of this
-    /// name.
-    Leaf(String),
 }
 
 impl Source {
@@ -101,7 +96,6 @@ impl fmt::Display for Source {
         match self {
             Self::Posted => write!(f, "posted"),
             Self::Upstream(address) => write!(f, "upstream {address:?}"),
-            Self::Leaf(effect) => write!(f, "leaf {effect:?}"),
         }
     }
 }
@@ -110,8 +104,7 @@ impl fmt::Display for Source {
 /// a record of `record_type` arriving from `source` is placed in `state`.
 ///
 /// A posted or polled record of a type no binding names is placed at the
-/// start (decision 0020, point 8). A leaf's result no binding names is not
-/// placed.
+/// start (decision 0020, point 8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
     /// Where the record arrives from.
@@ -143,21 +136,6 @@ impl Binding {
     ) -> Self {
         Self {
             source: Source::upstream(address),
-            record_type: record_type.into(),
-            state: state.into(),
-        }
-    }
-
-    /// A record of `record_type` given by the leaf of `effect` is placed
-    /// in `state`.
-    #[must_use]
-    pub fn leaf(
-        effect: impl Into<String>,
-        record_type: impl Into<String>,
-        state: impl Into<String>,
-    ) -> Self {
-        Self {
-            source: Source::Leaf(effect.into()),
             record_type: record_type.into(),
             state: state.into(),
         }
@@ -328,7 +306,6 @@ pub struct Loom<R, P = ()> {
     manifest: LoomManifest,
     table: Vec<Transition<R, P>>,
     upstreams: Vec<String>,
-    effects: Vec<String>,
     start: String,
     states: Vec<String>,
     bindings: Vec<Binding>,
@@ -375,7 +352,6 @@ impl<R, P> Loom<R, P> {
             manifest,
             table,
             upstreams,
-            effects,
             start,
             states,
             bindings,
@@ -386,7 +362,7 @@ impl<R, P> Loom<R, P> {
             commands,
         } = parts;
 
-        let mut errors = check_table(&table, &effects);
+        let mut errors = check_table(&table);
         check_commands(&commands, &table, &mut errors);
         check_beside_commands(&commands, &table, &timeouts, &mut errors);
         check_manifest(&manifest, &mut errors);
@@ -400,7 +376,6 @@ impl<R, P> Loom<R, P> {
             manifest,
             table,
             upstreams,
-            effects,
             start,
             states,
             bindings,
@@ -428,12 +403,6 @@ impl<R, P> Loom<R, P> {
     #[must_use]
     pub fn upstreams(&self) -> &[String] {
         &self.upstreams
-    }
-
-    /// The name of every effect the loom's adapters declare.
-    #[must_use]
-    pub fn effects(&self) -> &[String] {
-        &self.effects
     }
 
     /// **`LOOM-start`.** The start: where a record that comes in is placed
@@ -486,34 +455,6 @@ impl<R, P> Loom<R, P> {
         &self.runs
     }
 
-    /// The results the run of `effect` declares, in the order written: the
-    /// ones its command may give, and the order its exit status picks them
-    /// in. Empty when the run declares none, or no way out runs `effect`.
-    /// Every way out that runs an effect declares the same results
-    /// ([`ConstructionError::RunsDisagree`]).
-    #[must_use]
-    pub fn results(&self, effect: &str) -> &[String] {
-        self.runs
-            .iter()
-            .find(|run| run.effect == effect)
-            .map_or(&[], |run| run.results.as_slice())
-    }
-
-    /// **`LOOM-entry`.** Whether a record of `record_type` given by the
-    /// leaf of `effect` is one the loom receives: a result the run of
-    /// `effect` declares, or the host's record that its command broke. A
-    /// declared result need not be consumed: the manifest's `consumes` says
-    /// what other looms may send.
-    #[must_use]
-    pub fn declares_result(&self, effect: &str, record_type: &str) -> bool {
-        self.runs.iter().any(|run| run.effect == effect)
-            && (self
-                .results(effect)
-                .iter()
-                .any(|result| result == record_type)
-                || record_type == failure_type(effect))
-    }
-
     /// **`LOOM-verb`.** Each state's command, at most one for a state.
     #[must_use]
     pub fn commands(&self) -> &[Command] {
@@ -540,9 +481,9 @@ impl<R, P> Loom<R, P> {
     }
 }
 
-/// Every fault in `table`, in row order; within a row: empty fields, a dead
-/// row, then undeclared effects in declaration order.
-fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<ConstructionError> {
+/// Every fault in `table`, in row order; within a row: empty fields, then
+/// a dead row.
+fn check_table<R, P>(table: &[Transition<R, P>]) -> Vec<ConstructionError> {
     let mut errors = Vec::new();
 
     if table.is_empty() {
@@ -563,15 +504,6 @@ fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<Cons
 
         if let Some(first) = winning_row(table, row) {
             errors.push(ConstructionError::DeadRow { row, first });
-        }
-
-        for effect in &transition.effects {
-            if !effects.contains(effect) {
-                errors.push(ConstructionError::UnknownEffect {
-                    row,
-                    effect: effect.clone(),
-                });
-            }
         }
     }
 
@@ -828,13 +760,6 @@ pub enum ConstructionError {
         /// The index of the earlier row that always wins.
         first: usize,
     },
-    /// A row names an effect no adapter declares.
-    UnknownEffect {
-        /// The row's index in the table.
-        row: usize,
-        /// The effect's name, as the row declares it.
-        effect: String,
-    },
     /// The manifest's `name` is empty, or is not `[a-z0-9-]+`.
     InvalidName {
         /// The name, as the manifest gives it.
@@ -994,9 +919,6 @@ impl fmt::Display for ConstructionError {
                 f,
                 "row {row}: never matches, row {first} has the same `from` and `event` and no guard"
             ),
-            Self::UnknownEffect { row, effect } => {
-                write!(f, "row {row}: no adapter declares effect {effect:?}")
-            }
             Self::InvalidName { name } => {
                 write!(f, "manifest name {name:?} is empty or is not [a-z0-9-]+")
             }

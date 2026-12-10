@@ -30,7 +30,6 @@ fn sample_manifest() -> LoomManifest {
 
 fn sample_envelope(id: &str, record_type: &str, produced_at: u64) -> Envelope {
     Envelope {
-        input: None,
         id: id.into(),
         envelope_type: record_type.into(),
         schema_version: 1,

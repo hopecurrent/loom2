@@ -351,8 +351,8 @@ fn looms_start_a_definition_with_a_start_and_no_side_channel_builds() -> TestRes
 }
 
 /// **`LOOM-construct`.** What `Loom::new` checks, it checks of a definition
-/// read from JSON as of any other: an effect nothing declares is refused by
-/// name, with the row that names it.
+/// read from JSON as of any other: a loom with no address of its own is
+/// refused, and the same one with an address is built.
 #[test]
 fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestResult {
     let read = Definition::from_json(
@@ -371,18 +371,16 @@ fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestR
         parts
     };
 
-    let undeclared = located(parts(read.clone()).map_err(|errors| format!("{errors:?}"))?);
+    let nowhere = parts(read.clone()).map_err(|errors| format!("{errors:?}"))?;
     assert_eq!(
-        Loom::new(undeclared).err().unwrap_or_default(),
-        [ConstructionError::UnknownEffect {
-            row: 0,
-            effect: "weigh".to_string(),
+        Loom::new(nowhere).err().unwrap_or_default(),
+        [ConstructionError::InvalidEndpoint {
+            endpoint: String::new(),
         }]
     );
 
-    let mut declared = located(parts(read).map_err(|errors| format!("{errors:?}"))?);
-    declared.effects = vec!["weigh".to_string()];
-    assert!(Loom::new(declared).is_ok());
+    let located = located(parts(read).map_err(|errors| format!("{errors:?}"))?);
+    assert!(Loom::new(located).is_ok());
     Ok(())
 }
 
