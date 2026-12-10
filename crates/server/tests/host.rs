@@ -32,6 +32,7 @@ type TestResult = Result<(), Failure>;
 const CONFIG: HostConfig = HostConfig {
     leaves: Leaves::none(),
     folder: None,
+    token: None,
 };
 
 /// What these tests read of a work item the dev loom holds.

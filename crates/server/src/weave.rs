@@ -66,6 +66,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use loom_core::{Envelope, LoomManifest, Stateful};
+use loom_engine::host::Token;
 use loom_engine::serve;
 use loom_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError, Store};
 use serde::Serialize;
@@ -96,6 +97,9 @@ pub struct HostConfig {
     /// The folder `leaves/` is looked for in: the directory of the
     /// definition's file. None is the directory the host was started in.
     pub folder: Option<PathBuf>,
+    /// The token every request but `GET /health` must carry; none serves
+    /// every request ([`http::guarded`]).
+    pub token: Option<Token>,
 }
 
 pub use loom_engine::serve::{AsItStands, ENTERED_AT, Served};
@@ -517,7 +521,10 @@ where
         sent: Mutex::new(sent.into_iter().collect()),
     });
 
-    let app = http::router(manifest.clone(), Arc::clone(&hosted));
+    let app = http::guarded(
+        http::router(manifest.clone(), Arc::clone(&hosted)),
+        config.token,
+    );
     let tasks = vec![
         spawn_server(listener, app, stop.subscribe()),
         spawn_waker(Arc::clone(&hosted), stop.subscribe()),

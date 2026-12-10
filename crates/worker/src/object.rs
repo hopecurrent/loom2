@@ -41,6 +41,8 @@ use worker::{
     Result, SqlStorage, SqlStorageValue, State, console_log, durable_object, event,
 };
 
+use loom_engine::host::Token;
+
 use crate::git;
 use crate::host::{Alarm, Config, Host};
 use crate::http;
@@ -146,10 +148,21 @@ fn read_config(env: &Env) -> std::result::Result<Config, String> {
             .or_else(|_| said(name))
     };
     let definition = json("DEFINITION").map_err(|_| "DEFINITION: not set".to_string())?;
-    if let Ok(document) = json("HOST") {
-        return Config::document(&document, &definition, &needed("ENDPOINT")?);
+    let mut config = match json("HOST") {
+        Ok(document) => Config::document(&document, &definition, &needed("ENDPOINT")?)?,
+        Err(_) => Config::read(&definition, &needed("ENDPOINT")?),
+    };
+    // Decision 0025, point 9: the one shared token, a secret of the Worker's.
+    config.token = env
+        .secret("STOE_TOKEN")
+        .ok()
+        .and_then(|secret| Token::new(secret.to_string()));
+    if config.token.is_none() {
+        console_log!(
+            "loom: no token is set: STOE_TOKEN is not a secret of this Worker, and this loom is open"
+        );
     }
-    Ok(Config::read(&definition, &needed("ENDPOINT")?))
+    Ok(config)
 }
 
 /// The host's response, as the Worker sends it.
@@ -160,6 +173,9 @@ fn to_response(response: http::Response) -> Result<Response> {
     }
     if let Some(allow) = response.allow {
         builder = builder.with_header("allow", allow)?;
+    }
+    if let Some(challenge) = response.challenge {
+        builder = builder.with_header("www-authenticate", challenge)?;
     }
     if response.content_type.is_none() {
         return Ok(builder.empty());
@@ -244,6 +260,7 @@ impl DurableObject for LoomObject {
             path: url.path().to_string(),
             query: url.query().map(str::to_string),
             content_type: req.headers().get("content-type")?,
+            authorization: req.headers().get("authorization")?,
             body: req.bytes().await?,
         };
 

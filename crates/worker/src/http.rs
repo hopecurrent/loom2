@@ -26,6 +26,8 @@ pub struct Request {
     pub query: Option<String>,
     /// The `Content-Type` header, when there is one.
     pub content_type: Option<String>,
+    /// The `Authorization` header, when there is one.
+    pub authorization: Option<String>,
     /// The body.
     pub body: Vec<u8>,
 }
@@ -52,9 +54,9 @@ impl Request {
         Self {
             method: "POST".to_string(),
             path: path.to_string(),
-            query: None,
             content_type: Some("application/json".to_string()),
             body: body.into(),
+            ..Self::default()
         }
     }
 }
@@ -70,6 +72,9 @@ pub struct Response {
     pub body: String,
     /// The `Allow` header of a 405: the methods the path does take.
     pub allow: Option<&'static str>,
+    /// The `WWW-Authenticate` header of a 401: the scheme the token is sent
+    /// with, `Bearer`.
+    pub challenge: Option<&'static str>,
 }
 
 impl Response {
@@ -80,6 +85,7 @@ impl Response {
             content_type: Some("text/plain; charset=utf-8"),
             body,
             allow: None,
+            challenge: None,
         }
     }
 
@@ -90,6 +96,7 @@ impl Response {
             content_type: None,
             body: String::new(),
             allow,
+            challenge: None,
         }
     }
 }
@@ -101,6 +108,7 @@ impl From<Reply> for Response {
             content_type: Some("application/json"),
             body: reply.body.to_string(),
             allow: None,
+            challenge: None,
         }
     }
 }
