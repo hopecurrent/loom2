@@ -88,7 +88,8 @@ impl Arrival {
 ///
 /// Nor is anything kept of an input. What is kept of the record's own stay
 /// is which effects began it ([`Held::ran`]), so a result is shown to the
-/// stay that ran its effect and to no other.
+/// stay that ran its effect and to no other, and the number of the command
+/// it started ([`Held::command`]), so an ending is too.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Held<R> {
     /// The envelope the record arrived in, carrying the record as it stands
@@ -450,7 +451,10 @@ pub struct RecordStep<R> {
     pub moved: bool,
     /// **`LOOM-verb`.** The command the record's move started: set when it
     /// moved into a state that has one. Not a record: nothing of it is
-    /// produced or kept.
+    /// produced or kept. A record's step has no store, so its
+    /// [`number`](Started::number) is 0 here, and [`Held::command`] is
+    /// `None`: [`Engine::step`](crate::Engine::step) takes a number from
+    /// the store and sets it on both.
     pub started: Option<Started>,
 }
 
@@ -460,30 +464,25 @@ pub struct RecordStep<R> {
 /// the store, not produced, and not served.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Started {
-    /// The identity of the record that entered the state.
-    pub record: String,
-    /// The stay the command is for: `<record id>::<time it entered the
-    /// state>`. How the command ends counts for this stay only.
-    pub stay: String,
+    /// **`LOOM-exit`.** The command's number. The loom hands it out and
+    /// reads it back: the host only passes it on, in the
+    /// [`Ended`](crate::Ended) it reports, and knows nothing of which record
+    /// the command is for. How the command ends counts for the stay that
+    /// started it, and for no other.
+    pub number: u64,
     /// The verb, as the state's [`Command`] gives it.
     pub verb: Verb,
     /// The line, as the state's [`Command`] gives it, kept as written.
     pub line: String,
     /// The record as it stands in the state it entered, as JSON, for the
     /// host to hand the command.
-    pub held: Value,
-}
-
-/// **`LOOM-exit`.** The stay `held` is in: `<record id>::<time it entered
-/// the state>`. A command started on entering is for this stay, and its
-/// exit counts only while the record is still in it.
-pub(crate) fn stay_of<R>(held: &Held<R>) -> String {
-    format!("{}::{}", held.id(), held.entered_at)
+    pub record: Value,
 }
 
 impl Started {
     /// The command of `state`, when `loom` gives it one, started for the
-    /// stay `held` began when it entered `state`.
+    /// stay `held` began when it entered `state`. Its number is 0 until
+    /// whoever holds the store gives it one.
     ///
     /// # Errors
     ///
@@ -502,11 +501,10 @@ impl Started {
             cause: error.to_string(),
         })?;
         Ok(Some(Self {
-            record: held.id().to_string(),
-            stay: stay_of(held),
+            number: 0,
             verb: command.verb,
             line: command.line.clone(),
-            held: record,
+            record,
         }))
     }
 }
@@ -653,7 +651,8 @@ where
 /// is.
 ///
 /// Whether the exit is for the record's present stay is not this
-/// function's to say: whoever holds the record checks it first.
+/// function's to say: whoever holds the record finds it by the command's
+/// number first.
 ///
 /// # Errors
 ///
@@ -703,6 +702,9 @@ where
     let since = held.entered_at;
     held.envelope.record.set_state(new_state.clone());
     held.entered_at = now;
+    // The command of the stay left is done with: an ending reported for it
+    // finds no record.
+    held.command = None;
     let entering = loom
         .produces_on_entering
         .iter()

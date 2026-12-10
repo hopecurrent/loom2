@@ -253,10 +253,6 @@ where
         Ok(None)
     }
 
-    fn held(&self, id: &str) -> Stored<Option<Held<R>>, Q> {
-        self.get(id)
-    }
-
     /// The one row of `numbers` goes up by one, in the statement that
     /// reads it back.
     fn number(&mut self) -> Stored<u64, Q> {

@@ -50,22 +50,21 @@ use serde::de::DeserializeOwned;
 
 use crate::construct::{Loom, Source};
 use crate::record::{
-    Arrival, RecordStep, Unreadable, Unwritable, place, stay_of, step_after, step_record, wake_of,
+    Arrival, RecordStep, Unreadable, Unwritable, place, step_after, step_record, wake_of,
 };
 use crate::store::Store;
 
 pub use crate::record::Started;
 
 /// **`LOOM-exit`.** What the host says of a command it started: which one,
-/// and how it ended.
+/// by its number, and how it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ended {
-    /// The record that started the command: the `record` of its
-    /// [`Started`].
-    pub record: String,
-    /// The stay the command was started for: the `stay` of its
-    /// [`Started`]. The exit counts for this stay only.
-    pub stay: String,
+    /// The command's number: the `number` of its [`Started`]. The loom
+    /// handed it out and reads it back; the host only passes it on. The
+    /// ending counts for the stay that started the command, and for no
+    /// other.
+    pub number: u64,
     /// How the command ended, as [`serve::exited`](crate::serve::exited)
     /// reads its exit: passed on status 0, failed on any other end.
     pub exited: Exited,
@@ -102,7 +101,8 @@ pub struct Stepped {
     /// **`LOOM-verb`** / **`LOOM-effects`.** The commands the host is to
     /// start, in the order the records entered their states: one for each
     /// record that moved into a state with a command, or was placed in one.
-    /// None is a record, and none is kept.
+    /// None is a record, and none is kept. Each has a number the store has
+    /// not handed out before, which the host passes back in its [`Ended`].
     pub started: Vec<Started>,
     /// An outcome for each arrival, in the order the arrivals were given.
     pub outcomes: Vec<Outcome>,
@@ -235,18 +235,24 @@ where
     ///
     /// **`LOOM-verb`.** A record that enters a state with a command, by a
     /// move or by being placed, starts it: [`Stepped::started`] says which,
-    /// for the host to run. Nothing is run here, and nothing of it is kept.
+    /// for the host to run. Nothing is run here. The command is given a
+    /// number by the store ([`Store::number`]), kept with the record as
+    /// [`Held::command`](crate::Held::command) for as long as it stays: the
+    /// number is the loom's, and the host only passes it back. A record
+    /// that moves drops its number, and entering a state with a command
+    /// takes a new one.
     ///
     /// `ended` is what the host says of each command a step started that
     /// has ended since (`LOOM-exit`). After the arrivals, each, in order, is
-    /// shown to the record it names, when that record is held, is still in
-    /// the stay the command was started for, and its state has a command:
-    /// the record takes its first open way out by
+    /// shown to the record whose present command has its number
+    /// ([`Store::commanded`]): the record takes its first open way out by
     /// [`way_out_after`](loom_core::way_out_after), and moves, produces and
     /// starts as any move does. With `run` the record is otherwise as it
-    /// was; `take` and `query` are read as `run` is for now. An exit for a
-    /// record not held, or for a stay it has left, is shown to nothing and
-    /// changes nothing. A record that takes no way out stays as it is.
+    /// was; `take` and `query` are read as `run` is for now. An ending
+    /// whose number no record holds, because its record has left the stay
+    /// that started the command, even within the same millisecond, or is
+    /// not held, is shown to nothing and changes nothing. A record that
+    /// takes no way out stays as it is.
     ///
     /// `arrivals` may be empty: that is a timer.
     ///
@@ -318,7 +324,7 @@ where
                 // Placed twice, which is reading it twice: once to be saved
                 // and once to be stepped.
                 let placed = || place(envelope, state, names, now);
-                let (as_placed, held) = match (placed(), placed()) {
+                let (mut as_placed, mut held) = match (placed(), placed()) {
                     (Ok(as_placed), Ok(held)) => (as_placed, held),
                     (Err(unreadable), _) | (_, Err(unreadable)) => {
                         outcomes.push(Outcome::Unreadable(unreadable));
@@ -328,8 +334,13 @@ where
                 stepped.insert(envelope.id.clone());
                 // Being placed is entering: an entry state with a command
                 // starts it, whether or not the record moves on at once.
-                started
-                    .extend(Started::of(&loom, state, &as_placed).map_err(StepError::Unwritable)?);
+                let began = Started::of(&loom, state, &as_placed).map_err(StepError::Unwritable)?;
+                if let Some(mut began) = began {
+                    began.number = self.store.number().map_err(StepError::Store)?;
+                    as_placed.command = Some(began.number);
+                    held.command = Some(began.number);
+                    started.push(began);
+                }
                 // Held from here, as it was placed: stopped after this, the
                 // host finds the record in its entry state, entered at `now`.
                 // Stepped before it is saved, so a record that cannot be
@@ -368,16 +379,12 @@ where
         }
 
         for end in ended {
-            // An exit counts only for the stay that started the command: a
-            // record not held, or one that has left that stay, is shown
-            // nothing.
-            let Some(held) = self.store.held(&end.record).map_err(StepError::Store)? else {
+            // An ending counts only for the stay that started the command:
+            // a record that has left it dropped the number, so no record is
+            // found, and the ending is shown to nothing.
+            let Some(held) = self.store.commanded(end.number).map_err(StepError::Store)? else {
                 continue;
             };
-            let commanded = self.loom.command(held.record().state()).is_some();
-            if !commanded || stay_of(&held) != end.stay {
-                continue;
-            }
             stepped.insert(held.id().to_string());
             let step = step_after(&loom, held, end.exited, now).map_err(StepError::Unwritable)?;
             // A record no exit moved is as it was: there is nothing to save.
@@ -411,13 +418,18 @@ where
     }
 }
 
-/// Append what `step` produced to `store`, then save its record with its
-/// wake time. Replies with the envelopes as they were appended, and the
-/// command the step started, which is not appended.
+/// Give the command `step` started, if any, a number from `store`, kept on
+/// the record too; append what it produced to `store`, then save its record
+/// with its wake time. Replies with the envelopes as they were appended,
+/// and the command the step started, which is not appended.
 fn append_and_save<R, S: Store<R>>(
     store: &mut S,
-    step: RecordStep<R>,
+    mut step: RecordStep<R>,
 ) -> Result<(Vec<Envelope>, Option<Started>), S::Error> {
+    if let Some(started) = &mut step.started {
+        started.number = store.number()?;
+        step.held.command = Some(started.number);
+    }
     let produced = if step.produced.is_empty() {
         Vec::new()
     } else {

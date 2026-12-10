@@ -61,14 +61,6 @@ pub trait Store<R> {
     /// When the store cannot be read.
     fn named(&self, arrival: &Envelope) -> Result<Option<Held<R>>, Self::Error>;
 
-    /// **`LOOM-exit`.** The record held under `id`, when one is: the record
-    /// a command's exit is about.
-    ///
-    /// # Errors
-    ///
-    /// When the store cannot be read.
-    fn held(&self, id: &str) -> Result<Option<Held<R>>, Self::Error>;
-
     /// **`LOOM-exit`.** A new number for a command: one this store has
     /// never handed out before, also across a reopen. The loom hands it
     /// out and reads it back; the host only passes it on.
@@ -303,10 +295,6 @@ impl<R: Clone> Store<R> for MemoryStore<R> {
             .find_map(|id| self.resolve(id))
             .filter(|id| *id != arrival.id);
         Ok(id.and_then(|id| self.get(id)).cloned())
-    }
-
-    fn held(&self, id: &str) -> Result<Option<Held<R>>, Infallible> {
-        Ok(self.get(id).cloned())
     }
 
     fn number(&mut self) -> Result<u64, Infallible> {
