@@ -1,0 +1,9 @@
+{
+  "loom": "examples/issues/issues.json",
+  "port": 3000,
+  "leaves": {
+    "work": {
+      "command": "r=$(cat); if printf '%s' \"$r\" | grep -q '\"wontfix\":true'; then exit 1; fi; printf '%s' \"$r\""
+    }
+  }
+}
