@@ -302,6 +302,10 @@ impl Store<Value> for OneNumber {
         self.0.save(held, wake)
     }
 
+    fn forget(&mut self, id: &str) -> Result<(), Infallible> {
+        self.0.forget(id)
+    }
+
     fn append(&mut self, produced: Vec<Envelope>) -> Result<Vec<Envelope>, Infallible> {
         self.0.append(produced)
     }

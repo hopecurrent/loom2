@@ -288,6 +288,12 @@ impl Store<Parcel> for Watched {
         Ok(())
     }
 
+    fn forget(&mut self, id: &str) -> Result<(), Broken> {
+        self.check()?;
+        let Ok(()) = self.inner.forget(id);
+        Ok(())
+    }
+
     fn append(&mut self, produced: Vec<Envelope>) -> Result<Vec<Envelope>, Broken> {
         self.check()?;
         let Ok(appended) = self.inner.append(produced);
