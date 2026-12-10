@@ -19,15 +19,18 @@
 // What is here is the platform's API, called in order. The first two
 // classes are any Worker host's, and know no loom:
 //
-//   CommandObject  One Durable Object for each command, named by the effect
-//                  envelope's ID. It starts the container with the internet
-//                  off, keeps the time limit on its alarm, tells the loom's
-//                  object how the command ended, destroys the container,
-//                  and forgets it. Everything it knows is in its storage,
-//                  so it may be dropped at any moment.
+//   CommandObject  One Durable Object for each command, named by a state's
+//                  command's number, or by the effect envelope's ID. It
+//                  starts the container with the internet off, keeps the
+//                  time limit on its alarm, tells the loom's object how the
+//                  command ended, by the number it was told and never with
+//                  a record, destroys the container, and forgets it.
+//                  Everything it knows is in its storage, so it may be
+//                  dropped at any moment.
 //   Command        An address that exists only inside the container, where
-//                  `loom-command` asks for the command line and the
-//                  envelope and says how the command ended.
+//                  `loom-command` asks for the command, a line or a list,
+//                  and the record it is handed, and says how the command
+//                  ended.
 //
 // The other two are this deployment's: what the runner's work may reach.
 //
@@ -77,11 +80,11 @@ export class CommandObject extends DurableObject {
     if (!work) {
       return said(409, "no command is running here");
     }
-    if (request.method === "GET" && pathname === "/command") {
-      return new Response(work.command);
-    }
-    if (request.method === "GET" && pathname === "/effect") {
-      return Response.json(work.effect);
+    if (request.method === "GET") {
+      const served = serve(work, pathname);
+      if (served) {
+        return served;
+      }
     }
     if (request.method === "POST" && pathname === "/ended") {
       return this.ended(await request.formData());
@@ -89,20 +92,33 @@ export class CommandObject extends DurableObject {
     return said(404, "Not Found");
   }
 
-  // Run `command` in a container, to be handed the effect envelope
-  // `effect`, for no longer than `limit_ms`. Told a second time, nothing is
+  // Run `command` in a container, a line or a list, to be handed `record`,
+  // for no longer than `limit_ms`; `file` is what the container runs in
+  // its place when its image has it. A state's command is told its
+  // `number`, which is said back with how it ended. An effect's command is
+  // told the effect envelope as `effect` in place of the record and the
+  // number, and is handed the envelope. Told a second time, nothing is
   // started. When the container cannot be started nothing is kept, and the
   // reply says why.
-  async start({ command, effect, limit_ms }) {
+  async start({ number = null, command, file = null, record = null, effect = null, limit_ms }) {
     const storage = this.ctx.storage;
     if (await storage.get("work")) {
       return said(200, "already started");
     }
     const deadline = Date.now() + limit_ms;
-    await storage.put("work", { command, effect, deadline });
+    await storage.put("work", {
+      number,
+      command,
+      file,
+      record: effect ?? record,
+      effect,
+      deadline,
+    });
     await storage.setAlarm(deadline);
     try {
-      await this.run(effect, limit_ms);
+      // This deployment's ways out read the repository from the record, or
+      // from the record an effect envelope carries.
+      await this.run(effect ? effect.record : record, limit_ms);
     } catch (error) {
       await storage.deleteAlarm();
       await storage.deleteAll();
@@ -113,12 +129,12 @@ export class CommandObject extends DurableObject {
 
   // The container itself: its ways out, then the image's entry,
   // `loom-command`, with the deployment's variables.
-  async run(effect, limit_ms) {
+  async run(record, limit_ms) {
     const container = this.ctx.container;
     const out = this.ctx.exports;
     const id = this.ctx.id.toString();
     await intercept(container, AT, out.Command({ props: { id } }));
-    await egress(container, out, this.env, effect);
+    await egress(container, out, this.env, record);
 
     const env = { ...JSON.parse(this.env.CONTAINER_ENV || "{}"), LOOM_COMMAND_AT: AT };
     container.start({ enableInternet: false, env });
@@ -192,18 +208,21 @@ export class CommandObject extends DurableObject {
     }
   }
 
-  // Tell the loom's object how the command ended. It is told again, by the
-  // alarm, only when it could not keep the result.
+  // Tell the loom's object how the command ended: by the number it was
+  // told, never with a record, or by the effect envelope for an effect's
+  // command. It is told again, by the alarm, only when it could not keep
+  // the result.
   async hand_over() {
     const storage = this.ctx.storage;
     const work = await storage.get("work");
     const ended = await storage.get("ended");
+    const told = work.effect ? { effect: work.effect } : { number: work.number };
     const loom_object = this.env.LOOM_OBJECT.getByName(this.env.LOOM || "loom");
     try {
       const result = await loom_object.fetch("https://loom/results", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ effect: work.effect, ended }),
+        body: JSON.stringify({ ...told, ended }),
       });
       if (result.status < 500) {
         if (!result.ok) {
@@ -230,6 +249,43 @@ export class Command extends WorkerEntrypoint {
   }
 }
 
+// What `loom-command` asks of the command it runs, from `work`, what the
+// object was told; null for a path that is none of these:
+//
+//   /form          `line` when the command is a string, `list` when it is a
+//                  list: the program and each argument
+//   /command       the line, when the command is a string
+//   /arguments     how many items the list has, when it is a list
+//   /argument/<i>  item i of the list, the first 0
+//   /file          the file to run in place of the line, or of the list's
+//                  first item, when the image has it; empty when there is
+//                  none
+//   /record        what the command is handed on its standard input, as
+//                  JSON: the record, or an effect's envelope
+function serve(work, pathname) {
+  const list = Array.isArray(work.command) ? work.command : null;
+  if (pathname === "/form") {
+    return new Response(list ? "list" : "line");
+  }
+  if (pathname === "/command" && !list) {
+    return new Response(work.command);
+  }
+  if (pathname === "/arguments" && list) {
+    return new Response(String(list.length));
+  }
+  const item = /^\/argument\/(\d+)$/.exec(pathname);
+  if (item && list && Number(item[1]) < list.length) {
+    return new Response(list[Number(item[1])]);
+  }
+  if (pathname === "/file") {
+    return new Response(work.file ?? "");
+  }
+  if (pathname === "/record") {
+    return Response.json(work.record);
+  }
+  return null;
+}
+
 // Send what the container asks of `origin`, and nothing else it asks, to
 // `handler`.
 async function intercept(container, origin, handler) {
@@ -247,13 +303,13 @@ async function intercept(container, origin, handler) {
 
 // The ways out of a container that does the runner's work, beside the one
 // to its host. This is the one place that reads a record: the repository a
-// container may fetch and push to is the one its lease names.
-async function egress(container, out, env, effect) {
+// container may fetch and push to is the one the record it is handed names.
+async function egress(container, out, env, record) {
   if (env.MODEL_ORIGIN) {
     await intercept(container, env.MODEL_ORIGIN, out.ModelApi({ props: {} }));
   }
   if (env.GIT_ORIGIN) {
-    const props = { repository: String(effect.record?.repository ?? "") };
+    const props = { repository: String(record?.repository ?? "") };
     await intercept(container, env.GIT_ORIGIN, out.GitHost({ props }));
   }
 }

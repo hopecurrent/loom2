@@ -1,23 +1,33 @@
 #!/bin/sh
-# loom-command — run one leaf's command in a container.
+# loom-command — run one command in a container.
 #
-# A host on a Worker has no shell, so it runs each leaf's command in a
-# container that exists only while the command runs. This is what that
-# container runs, and all an image needs of loom. It is the ENTRYPOINT of
-# the base image (containers/command/Dockerfile), which your image starts
-# from.
+# A host on a Worker has no shell, so it runs each command in a container
+# that exists only while the command runs. This is what that container
+# runs, and all an image needs of loom. It is the ENTRYPOINT of the base
+# image (containers/command/Dockerfile), which your image starts from.
 #
-# The contract with the command is the native host's, unchanged: it is run
-# as `sh -c <command>`, in the image's working directory, with the effect
-# envelope on its stdin. It prints one JSON object on stdout, or prints
-# nothing and lets its exit status pick its result. Its status is passed to
-# the host unchanged, and the host reads it: a status other than 0 after
-# printing something, or one that picks no result, is a failure, and the end
-# of stderr says why.
+# The contract with the command is the native host's, unchanged. It is run
+# in the image's working directory, with the record it is handed on its
+# stdin: a state's command is handed its record, an effect's command the
+# effect envelope. Which command runs (R8):
 #
-# The command line and the envelope are asked of the host, and the
-# command's status, stdout and the end of its stderr are sent back to it.
-# The host is reached at an address that exists only inside this container.
+#   - A line: the file the host names, `leaves/<line>`, when the image has
+#     it and it is executable; else `sh -c <line>`.
+#   - A list, the program and each argument: the file the host names,
+#     `leaves/<first item>`, in place of the first item when the image has
+#     it and it is executable; else the list as it is. It is never handed
+#     to `sh -c`: nothing in it is split or quoted.
+#
+# The host looks up the line, or the list's first item, in the host
+# document's leaves before it tells the container anything; it names a
+# file only when the line or the item is a name the host document gives no
+# command for. The command's status is passed to the host unchanged, with
+# what it printed on stdout and the end of its stderr, and the host reads
+# them as the native host does.
+#
+# The command and the record are asked of the host, and how the command
+# ended is sent back to it. The host is reached at an address that exists
+# only inside this container.
 #
 # env     LOOM_COMMAND_AT  The address the host is reached at.
 #
@@ -40,12 +50,59 @@ if [ -f "$ca" ]; then
 fi
 
 kept=$(mktemp -d "${TMPDIR:-/tmp}/loom-command.XXXXXX") || exit 1
-ask() { curl --fail --silent --show-error --max-time 60 --retry 3 "$at$1" --output "$kept/$1"; }
-ask command || exit 1
-ask effect || exit 1
+# Ask the host for $1, and keep what it says in the file $2.
+ask() { curl --fail --silent --show-error --max-time 60 --retry 3 "$at$1" --output "$kept/$2"; }
+# What the file $1 holds, to the last byte: a trailing newline is kept.
+held() { said=$(cat "$kept/$1" 2>/dev/null; printf x); said=${said%x}; }
+
+ask form form || exit 1
+ask record record || exit 1
+ask file file || exit 1
+held form; form=$said
+held file; file=$said
+# The file the host names runs only when the image has it, executable.
+[ -n "$file" ] && [ -f "$file" ] && [ -x "$file" ] || file=
+
+case $form in
+line)
+    ask command command || exit 1
+    held command; line=$said
+    set --
+    ;;
+list)
+    ask arguments arguments || exit 1
+    held arguments; items=$said
+    case $items in '' | *[!0-9]*) echo "the host did not say how long the list is" >&2; exit 1 ;; esac
+    set --
+    i=0
+    while [ "$i" -lt "$items" ]; do
+        ask "argument/$i" item || exit 1
+        held item
+        set -- "$@" "$said"
+        i=$((i + 1))
+    done
+    [ "$#" -gt 0 ] || { echo "the host's list is empty" >&2; exit 1; }
+    ;;
+*)
+    echo "the host said the command is neither a line nor a list: $form" >&2
+    exit 1
+    ;;
+esac
+
+# The command, as the host and the image say: its arguments are "$@".
+run() {
+    if [ "$form" = line ]; then
+        if [ -n "$file" ]; then "./$file"; else sh -c "$line"; fi
+    elif [ -n "$file" ]; then
+        shift
+        "./$file" "$@"
+    else
+        "$@"
+    fi
+}
 
 status=0
-sh -c "$(cat "$kept/command")" <"$kept/effect" >"$kept/stdout" 2>"$kept/stderr" || status=$?
+run "$@" <"$kept/record" >"$kept/stdout" 2>"$kept/stderr" || status=$?
 
 # The whole of stderr is for whoever reads the container's log; the host is
 # sent its end.
