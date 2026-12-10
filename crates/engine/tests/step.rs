@@ -590,6 +590,7 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         number,
         exited,
         printed: Vec::new(),
+        ending: loom_engine::step::Ending::default(),
     };
     let second = engine.step(
         &[posted()],
@@ -675,6 +676,7 @@ fn looms_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending
         number: started.number,
         exited: Exited::Passed,
         printed: Vec::new(),
+        ending: loom_engine::step::Ending::default(),
     };
     engine.step(&[], &[ended], 1_060)?;
     assert_eq!(record(&engine, id), stands("done"));

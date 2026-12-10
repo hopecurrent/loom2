@@ -27,6 +27,7 @@ use serde_json::{Map, Value};
 
 use crate::construct::{Command, Line, Timeout, Verb};
 use crate::failure::FailureKind;
+use crate::step::Reason;
 
 /// Something that arrived for a loom: a record, and the state it is sent
 /// to. Nothing of the post it came in reaches the engine (decision
@@ -66,8 +67,8 @@ impl Arrival {
 /// facts of it (decision 0025, point 8): the ID the store handed out for
 /// it, the state it is in, and since when it has been in that state
 /// (decision 0014, point 1). A store keeps it as JSON in this shape,
-/// `{"id", "state", "since", "record", …}`, so a store saved before `state`
-/// or `since` was kept beside the record is not read.
+/// `{"id", "state", "since", "log", "record", …}`, so a store saved before
+/// `state`, `since` or `log` was kept beside the record is not read.
 ///
 /// What is beside the record is not a field of it, so no record type
 /// declares it, and a command handed the record is not handed it. Nothing
@@ -88,6 +89,11 @@ pub struct Held<R> {
     /// milliseconds: the time of the step that placed it, or of the step
     /// that last moved it.
     pub since: u64,
+    /// **The record's log** (decisions 0024 and 0025, points 5 and 6): one
+    /// [`Entry`] for every move it made, in order, being placed the first.
+    /// Only a step writes it, and a command is never handed it. It goes
+    /// when the record goes.
+    pub log: Vec<Entry>,
     /// The record as it stands now.
     pub record: R,
     /// **`LOOM-exit`.** The number of the command started for the record's
@@ -108,6 +114,7 @@ impl<R> Held<R> {
             state: state.into(),
             record,
             since,
+            log: Vec::new(),
             command: None,
         }
     }
@@ -122,6 +129,58 @@ impl<R> Held<R> {
     #[must_use]
     pub fn record(&self) -> &R {
         &self.record
+    }
+}
+
+/// One entry of a record's log (decisions 0024 and 0025, points 5 and 6):
+/// a move it made, or its being placed, and, where the move came after the
+/// command of the state it left ended, that command and what the host said
+/// of how it ended. Kept as JSON in this shape, a field that does not apply
+/// left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    /// The time of the step that made the move, in Unix milliseconds.
+    pub at: u64,
+    /// The state the record left; none for being placed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The state the record entered.
+    pub to: String,
+    /// Why: `Posted` for being placed, else why the way out was open; and
+    /// `TimedOut` in place of `Failed` where the host killed the command at
+    /// its time limit, as the host's events say it.
+    pub reason: Reason,
+    /// The command line of the state left, as the draft writes it, a list
+    /// its items with a space between: set where the move came after that
+    /// command ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The command's exit status, when the host said it exited with one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit: Option<i32>,
+    /// The kept end of the command's stderr, as the host cut it
+    /// ([`kept_end`](crate::event::kept_end)), when the host said it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stderr: Option<String>,
+    /// Whether the command wrote more on its stderr than was kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+}
+
+impl Entry {
+    /// Being placed in `to` at `at`: a log's first entry.
+    #[must_use]
+    pub fn posted(to: impl Into<String>, at: u64) -> Self {
+        Self {
+            at,
+            from: None,
+            to: to.into(),
+            reason: Reason::Posted,
+            command: None,
+            exit: None,
+            stderr: None,
+            cut: false,
+        }
     }
 }
 
