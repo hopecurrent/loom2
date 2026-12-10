@@ -82,8 +82,8 @@ use std::time::Duration;
 
 use loom_core::{Envelope, Exited};
 use loom_engine::serve::{
-    self, Exit, LEAF_SENDER, Said, command_not_started, command_out_of_time, command_outcome,
-    leaf_result,
+    self, Exit, LEAF_SENDER, STDERR_TAIL, Said, command_not_started, command_out_of_time,
+    command_outcome, leaf_result,
 };
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
@@ -112,6 +112,13 @@ pub(crate) fn leaf_file(effect: &str, folder: &Path) -> Result<String, String> {
         "effect {effect:?} has no command: the host document names none for it, no run of it in the definition carries \"sh\", and there is no file {}",
         file.display()
     ))
+}
+
+/// **`LOOM-command`.** The leaf that runs the state's command `line`, as
+/// [`Leaves::for_line`] finds it: the host's leaf named `line`, else the
+/// file `leaves/<line>` in `folder` ([`leaf_file`]), else `line` itself.
+pub(crate) fn for_line(leaves: &Leaves, line: &str, folder: &Path) -> Leaf {
+    leaves.for_line(line, |name| leaf_file(name, folder).ok())
 }
 
 /// Read one `<effect>=<command>`, as the `--run` flag gives it: the effect's
@@ -198,6 +205,21 @@ impl Ran {
         };
         let words = status.to_string();
         serve::exited(Some(exit_of(*status, &words)))
+    }
+
+    /// **`LOOM-host`.** What the host writes of the command to its own
+    /// standard error: the end of what the command wrote there,
+    /// [`STDERR_TAIL`] bytes at most, trimmed; or why it has no exit.
+    #[must_use]
+    pub fn said(&self) -> String {
+        match &self.exit {
+            Ok(_) => {
+                let from = self.stderr.len().saturating_sub(STDERR_TAIL);
+                let tail = self.stderr.get(from..).unwrap_or_default();
+                String::from_utf8_lossy(tail).trim().to_string()
+            }
+            Err(why) => why.clone(),
+        }
     }
 
     /// A command with no exit, for the reason `why`, that printed nothing.

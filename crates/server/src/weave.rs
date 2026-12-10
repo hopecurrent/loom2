@@ -38,6 +38,25 @@
 //!   the host stops is killed and is not run again when the host starts:
 //!   the definition's timeout is the record's way out.
 //!
+//! **A state's command** (`LOOM-verb`, `LOOM-exit`, `LOOM-command`). A
+//! step also returns the commands it started, one for each record that
+//! entered a state with a command, each with its number. For each, the
+//! host finds the leaf for its line ([`Leaves::for_line`]): the host
+//! document's leaf of that name, else the file `leaves/<line>` beside the
+//! definition, else the line itself, run with `sh -c`, for no longer than
+//! the leaf's limit. It runs the command off to one side, the record as
+//! JSON and nothing else on its standard input, and calls `step` with no
+//! arrival and how command N ended: passed on status 0, failed on any
+//! other end, a kill at its limit among them, with what it printed. It
+//! never learns which record the command was for: it passes the number
+//! back. The end of the command's standard error is written to the host's
+//! standard error with its number, and nothing of it is kept. A command
+//! whose number is running is not started again. A command runs to its
+//! end when its record has left the state, and `step` shows that ending to
+//! nothing. A command still running when the host stops is killed, and is
+//! not run again when the host starts: the state's `after` is the record's
+//! way out.
+//!
 //! **`LOOM-entry`.** The host knows where each record arrived from: it was
 //! posted, or polled from the upstream at an address, or given by the
 //! leaf of an effect. It is told an entry state for each of those and each
@@ -83,13 +102,13 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use loom_core::{Envelope, LoomManifest, Stateful};
 use loom_engine::serve;
-use loom_engine::{Arrival, Engine, Outcome, StepError, Store};
+use loom_engine::{Arrival, Ended, Engine, Outcome, Started, StepError, Store};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -261,6 +280,10 @@ struct Hosted<R, S> {
     leaves: Leaves,
     /// The ID of each effect envelope a command is running for.
     running: Mutex<HashSet<String>>,
+    /// The number of each state's command that is running.
+    commands: Mutex<HashSet<u64>>,
+    /// The folder `leaves/` is looked for in.
+    folder: PathBuf,
     /// Told to stop when the loom is: a command still running is killed.
     stopped: watch::Receiver<()>,
     /// One for each downstream to notify, told when a step produced
@@ -283,10 +306,11 @@ where
     R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Store<R> + Send + 'static,
 {
-    /// Call `step` with `arrivals` at the time now, keep the wake time it
-    /// returns, have each downstream notified when it produced
-    /// something to poll, start the command for each effect it produced,
-    /// and return its result for each arrival.
+    /// Call `step` with `arrivals`, and how each command in `ended` ended,
+    /// at the time now, keep the wake time it returns, have each downstream
+    /// notified when it produced something to poll, start the command for
+    /// each effect it produced and each command it started, and return its
+    /// result for each arrival.
     ///
     /// This is the only place the host calls `step`.
     ///
@@ -297,13 +321,17 @@ where
     /// calls again in a second. Nothing else is done with it here: a
     /// result handed in with a step that failed is not kept, and is lost
     /// ([`Self::carry_out`]).
-    fn step(self: &Arc<Self>, arrivals: &[Arrival]) -> Result<Vec<Outcome>, String> {
+    fn step(
+        self: &Arc<Self>,
+        arrivals: &[Arrival],
+        ended: &[Ended],
+    ) -> Result<Vec<Outcome>, String> {
         let (stepped, news) = {
             // A poisoned lock is taken anyway: a step changes the store only
             // through the store, which keeps itself whole.
             let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
             self.steps.fetch_add(1, Ordering::Relaxed);
-            let stepped = engine.step(arrivals, &[], unix_ms());
+            let stepped = engine.step(arrivals, ended, unix_ms());
             let news = stepped
                 .as_ref()
                 .is_ok_and(|stepped| serve::news(&engine, &stepped.produced));
@@ -321,6 +349,9 @@ where
                 }
                 for produced in stepped.produced {
                     self.carry_out(produced);
+                }
+                for started in stepped.started {
+                    self.start_command(started);
                 }
                 Ok(stepped.outcomes)
             }
@@ -373,8 +404,60 @@ where
                 let effect = produced.envelope_type.as_str();
                 // A step that failed has set its retry, and its error is the
                 // step's: the result it could not keep is lost, as `step` says.
-                let _ = hosted.step(&[Arrival::leaf(result, effect)]);
+                let _ = hosted.step(&[Arrival::leaf(result, effect)], &[]);
             }
+        });
+    }
+
+    /// **`LOOM-verb`** / **`LOOM-exit`.** Run the command `step` started,
+    /// off to one side, with its record as JSON on its standard input, and
+    /// call `step` with how it ended, by its number.
+    ///
+    /// A command whose number is running already starts nothing. The end
+    /// of its standard error is written to the host's, with its number
+    /// (R11). An ending the store could not keep is lost, and the state's
+    /// `after` is the record's way out. A command still running when the
+    /// loom stops is killed, and `step` is not told of it.
+    fn start_command(self: &Arc<Self>, started: Started) {
+        let number = started.number;
+        let mut commands = self.commands.lock().unwrap_or_else(PoisonError::into_inner);
+        if !commands.insert(number) {
+            return;
+        }
+        drop(commands);
+        let leaf = command::for_line(&self.leaves, &started.line, &self.folder);
+        // A record read from JSON is written as JSON.
+        let input = serde_json::to_vec(&started.record).unwrap_or_default();
+
+        let hosted = Arc::clone(self);
+        let mut stopped = self.stopped.clone();
+        tokio::spawn(async move {
+            // `for_line` always gives a leaf with a command.
+            let line = leaf.command.as_deref().unwrap_or(&started.line);
+            let ran = tokio::select! {
+                ran = command::run_line(line, leaf.limit, input) => Some(ran),
+                _ = stopped.changed() => None,
+            };
+            hosted
+                .commands
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&number);
+            let Some(ran) = ran else {
+                return;
+            };
+            let said = ran.said();
+            if !said.is_empty() {
+                eprintln!("loom: command {number}: {said}");
+            }
+            let ended = Ended {
+                number,
+                exited: ran.exited(),
+                printed: ran.stdout,
+            };
+            // A step that failed has set its retry, and its error is the
+            // step's: the ending it could not keep is lost, as `step` says.
+            let _ = hosted.step(&[], &[ended]);
         });
     }
 }
@@ -426,7 +509,7 @@ where
             }
         }
         let result = self
-            .step(&[Arrival::handed(envelope)])
+            .step(&[Arrival::handed(envelope)], &[])
             .map(|results| results.into_iter().next());
         serve::verdict(result)
     }
@@ -532,7 +615,7 @@ where
                 // A store that failed is asked again: `step` set the time.
                 () = slept => {
                     // Its error is the step's: it has set the time to try again.
-                    let _ = hosted.step(&[]);
+                    let _ = hosted.step(&[], &[]);
                 }
                 _ = wake.changed() => {}
                 _ = stopped.changed() => break,
@@ -580,7 +663,7 @@ async fn poll_and_step<R, S>(
         cursors.push((at, cursor));
     }
 
-    if !arrivals.is_empty() && hosted.step(&arrivals).is_ok() {
+    if !arrivals.is_empty() && hosted.step(&arrivals, &[]).is_ok() {
         for (at, cursor) in cursors {
             if let Some(polled) = upstreams.get_mut(at) {
                 polled.cursor = cursor;
@@ -693,10 +776,10 @@ where
     parts.manifest.endpoint = base_url;
     parts.upstreams = bound_upstreams(bindings);
     parts.bindings = bindings.to_vec();
-    let folder = config.folder.as_deref().unwrap_or_else(|| Path::new(""));
+    let folder = config.folder.clone().unwrap_or_default();
     let leaves = config
         .leaves
-        .completed(&parts.runs, |effect| command::leaf_file(effect, folder))
+        .completed(&parts.runs, |effect| command::leaf_file(effect, &folder))
         .map_err(std::io::Error::other)?;
     parts.bindings.extend(leaves.bindings());
     parts.effects.extend(leaves.effects().map(str::to_string));
@@ -747,6 +830,8 @@ where
         steps: AtomicU64::new(0),
         leaves: leaves.clone(),
         running: Mutex::new(HashSet::new()),
+        commands: Mutex::new(HashSet::new()),
+        folder,
         stopped: stop.subscribe(),
         downstreams: told.clone(),
         notified: Mutex::new(BTreeSet::new()),
