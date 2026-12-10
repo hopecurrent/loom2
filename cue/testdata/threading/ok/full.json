@@ -1,0 +1,1 @@
+{"loom":"d.json","port":3000,"listen":"0.0.0.0","data":"d.journal","leaves":{"work":{"command":"scripts/work","limit":"10m"},"check":{}},"token":{"env":"LOOM_TOKEN"},"adapters":[{"command":"cat >> events.log","events":["stoelzl.record.moved"]},{"url":"https://ch.example/","headers":{"X-Key":{"env":"CH_KEY"},"X-Db":"stoe"}}]}
