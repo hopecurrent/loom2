@@ -36,10 +36,12 @@ COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
-# The agent: pi. Another agent goes here in its place.
+# The agent: pi. Another agent goes here in its place. The npm cache is
+# removed with rm, not `npm cache clean`: on an Apple-silicon machine this
+# image is built under emulation, where that npm command crashes.
 ARG PI_VERSION=1.8.0
 RUN npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSION}" \
-    && npm cache clean --force
+    && rm -rf /root/.npm
 
 # Rust, for repositories whose tests are `cargo`. Leave it out if yours are
 # not: it is most of the image.
