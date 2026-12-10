@@ -562,7 +562,6 @@ impl Definition {
             produces_on_entering: self.produces,
             timeouts,
             payloads,
-            runs: Vec::new(),
             commands: self.commands,
         })
     }

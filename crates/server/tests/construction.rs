@@ -64,7 +64,6 @@ fn parts<R>(table: Vec<Transition<R>>) -> LoomParts<R> {
         produces_on_entering: Vec::new(),
         timeouts: Vec::new(),
         payloads: Payloads::new(),
-        runs: Vec::new(),
         commands: Vec::new(),
     }
 }

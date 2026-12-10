@@ -1074,7 +1074,7 @@ fn looms_construct_an_arrival_nothing_causes_is_refused() -> TestResult {
     assert_eq!(
         errors[0].to_string(),
         "state \"waiting\": a way out waits for \"letter\" to arrive, and nothing can cause \
-         one; declare \"letter\" as a result of a run, or say the definition consumes it"
+         one; say the definition consumes it"
     );
     Ok(())
 }
