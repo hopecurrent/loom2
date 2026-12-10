@@ -1,8 +1,8 @@
 //! `Journal`: a loom's store that survives a restart.
 //!
 //! The engine's [`Store`] over one append-only file. Every record a step
-//! saves, everything it produces and each number it hands a command is one
-//! line of JSON, written and flushed
+//! saves or lets go, everything it produces and each number it hands a
+//! command is one line of JSON, written and flushed
 //! to the disk before the step is replied to; opening the file again replays
 //! it, so the loom holds after a restart what it held before, each record in
 //! its state with the time it entered it and its wake time (`LOOM-host`).
@@ -41,6 +41,9 @@ enum Line<R> {
     /// out again, so a number is never handed out twice, across a restart
     /// too.
     Numbered,
+    /// A record let go (`LOOM-gone`): nothing of it is held after this
+    /// line.
+    Forgotten(String),
 }
 
 /// A [`Line`] as it is written, borrowing what it carries.
@@ -52,6 +55,8 @@ enum Wrote<'a, R> {
     Produced(&'a [Envelope]),
     /// See [`Line::Numbered`].
     Numbered,
+    /// See [`Line::Forgotten`].
+    Forgotten(&'a str),
 }
 
 /// A loom's records and what it produced, kept in one file.
@@ -128,6 +133,9 @@ where
                 }
                 Line::Numbered => {
                     let Ok(_) = kept.number();
+                }
+                Line::Forgotten(id) => {
+                    let Ok(()) = kept.forget(&id);
                 }
             }
         }
@@ -209,6 +217,14 @@ where
     fn save(&mut self, held: Held<R>, wake: Option<u64>) -> io::Result<()> {
         self.write(&Wrote::Saved(&held, wake))?;
         let Ok(()) = self.kept.save(held, wake);
+        Ok(())
+    }
+
+    /// Write the line that the record is let go and flush it, then let it
+    /// go.
+    fn forget(&mut self, id: &str) -> io::Result<()> {
+        self.write(&Wrote::Forgotten(id))?;
+        let Ok(()) = self.kept.forget(id);
         Ok(())
     }
 

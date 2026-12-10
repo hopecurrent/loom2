@@ -355,6 +355,71 @@ where
     Ok(())
 }
 
+/// **`LOOM-gone`.** A record let go is not held: it is due nothing, wakes
+/// for nothing, its command's number finds nothing, naming it or what it
+/// produced names nothing, and it is not served. The records beside it are
+/// held as they were. Letting go a record that is not held changes nothing.
+fn forgotten_record_is_gone<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
+    let number = store.number()?;
+    let mut a = held("a", "parcel", 10, "ringing");
+    a.command = Some(number);
+    store.save(a, Some(50))?;
+    let b = held("b", "parcel", 20, "shelved");
+    store.save(b.clone(), Some(60))?;
+    store.append(vec![envelope("a::note", "note", 30, &["a"])])?;
+
+    store.forget("a")?;
+    store.forget("never")?;
+
+    assert!(!store.holds("a")?);
+    assert!(store.commanded(number)?.is_none());
+    assert!(
+        store
+            .named(&envelope("r1", "receipt", 99, &["a"]))?
+            .is_none()
+    );
+    assert!(
+        store
+            .named(&envelope("r2", "receipt", 99, &["a::note"]))?
+            .is_none()
+    );
+    assert_eq!(ids(&store.due(u64::MAX)?), vec!["b"]);
+    assert_eq!(store.next_wake()?, Some(60));
+    assert_eq!(ids(&store.held_of("parcel", 0)?), vec!["b"]);
+    assert_eq!(
+        store.named(&envelope("r3", "receipt", 99, &["b"]))?,
+        Some(b)
+    );
+    Ok(())
+}
+
+/// **`LOOM-gone`.** A store opened again keeps a record let go gone, and
+/// holds the record beside it.
+fn gone_is_kept_across_a_reopen<S: Served<Value>>(
+    before: &mut S,
+    reopen: impl FnOnce(&S) -> Result<S, Box<dyn Error>>,
+) -> TestResult
+where
+    S::Error: 'static,
+{
+    let number = before.number()?;
+    let mut a = held("a", "parcel", 10, "ringing");
+    a.command = Some(number);
+    before.save(a, Some(50))?;
+    before.save(held("b", "parcel", 20, "shelved"), None)?;
+    before.forget("a")?;
+
+    let after = reopen(before)?;
+
+    assert!(!after.holds("a")?);
+    assert!(after.holds("b")?);
+    assert!(after.commanded(number)?.is_none());
+    assert!(after.due(u64::MAX)?.is_empty());
+    assert_eq!(after.next_wake()?, None);
+    assert_eq!(ids(&after.held_of("parcel", 0)?), vec!["b"]);
+    Ok(())
+}
+
 /// Every part of the contract, each on a store of its own from `open`.
 fn contract<S>(mut open: impl FnMut() -> Result<S, Box<dyn Error>>) -> TestResult
 where
@@ -369,6 +434,7 @@ where
     append_stamps_and_replaces(&mut open()?)?;
     served_by_type_and_since(&mut open()?)?;
     a_command_is_found_by_its_number(&mut open()?)?;
+    forgotten_record_is_gone(&mut open()?)?;
     Ok(())
 }
 
@@ -441,4 +507,30 @@ fn looms_exit_store_in_sqlite_keeps_numbers_across_a_reopen() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before = SqlStore::<Sqlite, Value>::open(sql.clone())?;
     numbers_are_kept_across_a_reopen(&mut before, |_| Ok(SqlStore::open(sql)?))
+}
+
+/// **`LOOM-gone`.** The store in memory, written as JSON and read back,
+/// keeps a record let go gone.
+#[test]
+fn looms_gone_store_in_memory_keeps_it_gone_across_a_reopen() -> TestResult {
+    gone_is_kept_across_a_reopen(&mut MemoryStore::<Value>::new(), |before| {
+        Ok(serde_json::from_str(&serde_json::to_string(before)?)?)
+    })
+}
+
+/// **`LOOM-gone`.** The journal opened again over the same file.
+#[test]
+fn looms_gone_journal_keeps_it_gone_across_a_reopen() -> TestResult {
+    let mut files = Files(Vec::new());
+    let path = files.next();
+    let mut before = Journal::<Value>::open(&path)?;
+    gone_is_kept_across_a_reopen(&mut before, |_| Ok(Journal::open(&path)?))
+}
+
+/// **`LOOM-gone`.** The SQLite store opened again over the same database.
+#[test]
+fn looms_gone_store_in_sqlite_keeps_it_gone_across_a_reopen() -> TestResult {
+    let sql = Sqlite::new()?;
+    let mut before = SqlStore::<Sqlite, Value>::open(sql.clone())?;
+    gone_is_kept_across_a_reopen(&mut before, |_| Ok(SqlStore::open(sql)?))
 }
