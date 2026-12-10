@@ -450,10 +450,24 @@ pub(crate) fn taken<R>(held: &Held<R>, printed: &[u8]) -> Option<R>
 where
     R: Stateful + DeserializeOwned,
 {
-    let Ok(Value::Object(fields)) = serde_json::from_slice(printed) else {
-        return None;
-    };
-    read_in(fields, held.record().state()).ok()
+    read_in(one_object(printed)?, held.record().state()).ok()
+}
+
+/// **`LOOM-query`.** What a `query` that passed brought back: the one JSON
+/// object it printed (R6). `None` when `printed` is empty or is not one
+/// JSON object. It is handed to the ways out for one try, and never read
+/// in as a record.
+pub(crate) fn came_back(printed: &[u8]) -> Option<Value> {
+    one_object(printed).map(Value::Object)
+}
+
+/// The fields of the one JSON object `printed` is, when it is one: what
+/// [`taken`] and [`came_back`] share.
+fn one_object(printed: &[u8]) -> Option<Map<String, Value>> {
+    match serde_json::from_slice(printed) {
+        Ok(Value::Object(fields)) => Some(fields),
+        _ => None,
+    }
 }
 
 /// What stepping one record came to.
@@ -685,6 +699,10 @@ where
 /// [`gone`](RecordStep::gone); it is as it was, and nothing is assumed in
 /// place of the way out not written.
 ///
+/// **`LOOM-query`.** `came_back` is what the state's `query` brought back,
+/// when it did: [`way_out_after`] hands it to each guard for this one try.
+/// Nothing of it is written to the record or to what the step returns.
+///
 /// Whether the exit is for the record's present stay is not this
 /// function's to say: whoever holds the record finds it by the command's
 /// number first.
@@ -696,13 +714,14 @@ pub fn step_after<R>(
     loom: &Defined<'_, R>,
     held: Held<R>,
     exited: Exited,
+    came_back: Option<&Value>,
     now: u64,
 ) -> Result<RecordStep<R>, Unwritable>
 where
     R: Stateful + Serialize,
 {
     let at = Times::at(now).entered(held.entered_at);
-    let way = way_out_after(loom.table, held.record(), exited, &(), at);
+    let way = way_out_after(loom.table, held.record(), exited, came_back, &(), at);
     let gone = matches!(way, WayOut::Stays);
     let mut step = take(loom, held, way, None, now)?;
     step.gone = gone;

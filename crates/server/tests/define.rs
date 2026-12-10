@@ -125,7 +125,7 @@ fn open(table: &[Transition<Ticket>], event: &str, record: &Ticket) -> Result<bo
     Ok(row
         .guard
         .as_ref()
-        .is_none_or(|guard| guard(record, None, &(), Times::at(0)).is_none()))
+        .is_none_or(|guard| guard(record, None, None, &(), Times::at(0)).is_none()))
 }
 
 /// A row from `from` to `to`, named as an unnamed way out is.
@@ -952,8 +952,8 @@ fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Tes
         let at = Times::at(waited).entered(0);
         let waiting = ticket("waiting", false, false);
         assert_eq!(
-            built(&waiting, None, &(), at),
-            by_hand(&waiting, None, &(), at)
+            built(&waiting, None, None, &(), at),
+            by_hand(&waiting, None, None, &(), at)
         );
     }
 
@@ -1078,8 +1078,8 @@ fn looms_construct_dev_definition_names_no_effect_on_any_way_out() -> TestResult
     for row in &parts.table {
         let Some(guard) = &row.guard else { continue };
         let item = json!({ "id": "work-1", "state": row.from, "red_tests": ["login"] });
-        let shut = guard(&item, None, &(), Times::at(1_019).entered(1_000)).is_some();
-        let open = guard(&item, None, &(), Times::at(1_020).entered(1_000)).is_none();
+        let shut = guard(&item, None, None, &(), Times::at(1_019).entered(1_000)).is_some();
+        let open = guard(&item, None, None, &(), Times::at(1_020).entered(1_000)).is_none();
         if shut && open {
             timeouts.push(row.event.as_str());
         }

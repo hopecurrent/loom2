@@ -453,7 +453,7 @@ fn looms_construct_dead_row_is_refused() -> TestResult {
 #[test]
 fn looms_construct_guarded_rows_are_not_dead() {
     let mut guarded = row("queued", "claim", "lost");
-    guarded.guard = Some(Box::new(|_ticket, _input, _params, _now| None));
+    guarded.guard = Some(Box::new(|_ticket, _input, _came_back, _params, _now| None));
     let table = vec![row("queued", "claim", "leased"), guarded];
 
     assert!(Loom::new(parts(table, &[])).is_ok());
