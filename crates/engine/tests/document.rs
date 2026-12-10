@@ -704,7 +704,7 @@ fn looms_exit_passed_and_failed_are_read_and_written_as_written() -> TestResult 
             state: "checking".to_string(),
             green,
         };
-        guard.map(|guard| guard(&ticket, None, &(), Times::at(0)).is_none())
+        guard.map(|guard| guard(&ticket, None, None, &(), Times::at(0)).is_none())
     };
     assert_eq!(opens(true), Some(true));
     assert_eq!(opens(false), Some(false));

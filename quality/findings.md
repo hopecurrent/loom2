@@ -90,3 +90,4 @@ the table says nothing about them:
 - what the journal and the SQL store do when the host stops mid-write
 - the tasks in `crates/server/src/weave.rs` running at once
 - the dependencies in `Cargo.lock`
+| 52 | 2026-12-10, 22.17 | break | `crates/engine/tests/document.rs`, `crates/engine/tests/command.rs` | `main` is red after #125 (22.14) and #126 (22.9) merged one after the other: each test was written against `main` without the other, so a guard is called with four arguments where 22.9 made it five, and a `Started.line` is a `String` where 22.14 made it a `Line`. Neither pull request's check saw the other | ran: `cargo nextest run -p loom-engine`, and the `check` run on `main` for #126 | 22.17 | fixed, 22.17 |

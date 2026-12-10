@@ -1221,7 +1221,7 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
         [Started {
             number: 2,
             verb: Verb::Query,
-            line: "./count-open".to_string(),
+            line: "./count-open".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
         }]
     );
