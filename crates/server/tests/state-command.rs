@@ -22,7 +22,7 @@ use loom_engine::define::Definition;
 use loom_engine::{Command, Held, Line, MemoryStore, Served, Store, Verb};
 use loom_server::command::{Leaf, Leaves, run_line, run_list};
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
-use loom_server::weave::{self, HostConfig, RunningLoom};
+use loom_server::weave::{self, HostConfig, RunningLoom, Sent};
 use serde_json::{Value, json};
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -77,7 +77,7 @@ async fn serve<S>(
     folder: &Path,
 ) -> Result<RunningLoom, Failure>
 where
-    S: Served<Value> + Send + 'static,
+    S: Sent<Value> + Send + 'static,
 {
     let config = HostConfig {
         leaves,
@@ -218,7 +218,10 @@ async fn looms_exit_start_command_moves_the_record_by_how_it_ended() -> TestResu
 
 /// **`LOOM-gone`** / **`LOOM-host`.** A command that failed, in a start
 /// with only a passed way out, leaves its record nowhere to go: the host
-/// holds it no longer, and serves it no longer.
+/// holds it no longer, and serves it no longer. **`LOOM-arrival`.** The
+/// host keeps the envelope's ID all the same: the same envelope sent again
+/// is replied to with the ID its record was held under, and is not held
+/// again (R16). Another envelope is another record, under another ID.
 #[tokio::test]
 async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> TestResult {
     let scratch = Scratch::new("gone")?;
@@ -234,6 +237,19 @@ async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> Tes
 
     post(&client, &base, &change("c-1")).await?;
     wait_until(|| states(&client, &base), Vec::is_empty).await?;
+
+    let sent = |envelope: Envelope| {
+        client
+            .post(format!("{base}{RECORDS_PATH}"))
+            .json(&envelope)
+            .send()
+    };
+    let again = sent(change("c-1")).await?;
+    assert_eq!(again.status().as_u16(), 201);
+    assert_eq!(again.json::<Value>().await?, json!({ "id": "1" }));
+    assert!(states(&client, &base).await?.is_empty());
+    let other = sent(change("c-2")).await?;
+    assert_eq!(other.json::<Value>().await?, json!({ "id": "2" }));
     loom.shutdown().await;
     Ok(())
 }
@@ -373,6 +389,8 @@ impl Store<Value> for OneNumber {
         self.0.next_wake()
     }
 }
+
+impl Sent<Value> for OneNumber {}
 
 impl Served<Value> for OneNumber {
     fn every_held(&self) -> Result<Vec<Held<Value>>, Infallible> {

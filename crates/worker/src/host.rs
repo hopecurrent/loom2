@@ -9,8 +9,12 @@
 //! The host calls `step` on three occasions and no other:
 //!
 //! - **A record arrives.** [`Host::fetch`] given a `POST /records` calls
-//!   `step` with the envelope, at the time now, and replies with the step's
-//!   result, as the native host does.
+//!   `step` with the envelope's record, at the time now, and replies with
+//!   the step's result, as the native host does. An envelope whose ID was
+//!   handed to `step` before is not handed again: it is replied to with the
+//!   ID its record was held under, also when that record is gone
+//!   (**`LOOM-arrival`**, R16). The store keeps those IDs in a table of
+//!   their own.
 //! - **The alarm fires.** [`Host::alarm`] calls `step` with nothing: that
 //!   is a timer.
 //! - **A state's command ends.** [`Host::finished`]: see below.
@@ -37,12 +41,12 @@
 //! Worker writes to its log, the end of a command's standard error and a
 //! line for each record that is gone, the host says ([`Host::log`]).
 
-use loom_core::LoomManifest;
+use loom_core::{Envelope, LoomManifest};
 use loom_engine::construct::Loom;
 use loom_engine::define::Definition;
 use loom_engine::host::{HostDocument, RETRY_MS};
-use loom_engine::serve::{self, Reply};
-use loom_engine::{Ended, Engine, StepError, Stepped, Store};
+use loom_engine::serve::{self, Reply, SubmitError};
+use loom_engine::{Arrival, Ended, Engine, StepError, Stepped, Store};
 use serde_json::Value;
 
 use crate::http::{Request, Response, Route, route};
@@ -220,16 +224,53 @@ impl<Q: Sql> Host<Q> {
                 Reply::held(held).into()
             }
             Ok(Route::Submit { envelope, state }) => {
-                let (reply, stepped) =
-                    serve::submit(&mut self.engine, envelope, state.as_deref(), now);
-                if let Some(stepped) = stepped {
-                    self.stepped(stepped);
-                }
-                reply.into()
+                Reply::submitted(&self.submit(envelope, state.as_deref(), now)).into()
             }
         };
 
         (response, self.sooner(now))
+    }
+
+    /// `POST /records`: check the envelope's shape, call `step` with its
+    /// record at `now`, sent to `state` when the sender named one, and say
+    /// the ID the store handed out for it, or why it was refused.
+    ///
+    /// **`LOOM-arrival`.** An envelope whose ID was handed to `step` before
+    /// is not handed again: the reply is the ID its record was held under,
+    /// whether or not that record is held still. The ID is kept with the
+    /// step's saves, once the record is held; an envelope that was refused
+    /// may be sent again.
+    fn submit(
+        &mut self,
+        envelope: Envelope,
+        state: Option<&str>,
+        now: u64,
+    ) -> Result<String, SubmitError> {
+        serve::shape(&envelope)?;
+        let local = |error: crate::store::SqlStoreError<Q::Error>| SubmitError::Local {
+            message: format!("record store: {error}"),
+        };
+        if let Some(held) = self.engine.store().sent(&envelope.id).map_err(local)? {
+            return Ok(held);
+        }
+        let arrival = match state {
+            Some(state) => Arrival::sent(envelope.record, state),
+            None => Arrival::handed(envelope.record),
+        };
+        let outcome = match self.engine.step(&[arrival], &[], now) {
+            Ok(mut stepped) => {
+                let outcome = stepped.outcomes.pop();
+                self.stepped(stepped);
+                Ok(outcome)
+            }
+            Err(error) => Err(error),
+        };
+        let held = serve::verdict(outcome)?;
+        self.engine
+            .store_mut()
+            .keep_sent(&envelope.id, &held)
+            .map_err(local)?;
+        Ok(held)
     }
 
     /// A container object says how its command ended: `body` is a

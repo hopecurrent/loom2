@@ -8,11 +8,16 @@
 //!
 //! The host calls `step` on three occasions and no other:
 //!
-//! - **A record arrives.** `POST /records` calls `step` with the envelope,
-//!   at the time now, and replies with the step's outcome: accepted, the
-//!   gate's error, or a record the loom cannot read. The record is placed
-//!   in its entry state (`LOOM-entry`) and takes its first open way out in
-//!   that same step, so it does not wait to move.
+//! - **A record arrives.** `POST /records` calls `step` with the
+//!   envelope's record, at the time now, and replies with the step's
+//!   outcome: the ID the store handed out, the gate's error, or a record
+//!   the loom cannot read. The record is placed in its entry state
+//!   (`LOOM-entry`) and takes its first open way out in that same step, so
+//!   it does not wait to move. An envelope whose ID the host handed to
+//!   `step` before is not handed again: it is replied to with the ID its
+//!   record was held under, also when that record is gone
+//!   (**`LOOM-arrival`**, R16). The host keeps those IDs in its store
+//!   ([`Sent`]).
 //! - **The wake time passes.** Every `step` returns the next time a record
 //!   needs looking at, or none. The host sleeps until the time the last
 //!   step returned and calls `step` with nothing. With no wake time it does
@@ -53,6 +58,7 @@
 //! stands now, with its ID, the state the last step left it in and, as
 //! `entered_at`, when it entered that state.
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -93,6 +99,34 @@ pub struct HostConfig {
 }
 
 pub use loom_engine::serve::{AsItStands, ENTERED_AT, Served};
+
+/// **`LOOM-arrival`.** What a host's store keeps of the envelopes the host
+/// handed to `step` (R16): each one's ID, with the ID the store handed out
+/// for its record, a record that is gone included. A sender that tries
+/// again does not make two records.
+///
+/// What a store does not keep, the host keeps in memory for as long as it
+/// runs: that is all a store in memory does.
+pub trait Sent<R>: Served<R> {
+    /// Each envelope ID kept, with the ID its record was held under, as the
+    /// store read them when it was opened.
+    fn sent(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
+    /// Keep that the envelope `envelope` was handed to `step`, and its
+    /// record held under `held`.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not keep it.
+    fn keep_sent(&mut self, envelope: &str, held: &str) -> Result<(), Self::Error> {
+        let _ = (envelope, held);
+        Ok(())
+    }
+}
+
+impl<R: Clone> Sent<R> for loom_engine::MemoryStore<R> {}
 
 /// A loom serving its manifest and records, with a host calling its `step`.
 ///
@@ -192,6 +226,9 @@ struct Hosted<R, S> {
     folder: PathBuf,
     /// Told to stop when the loom is: a command still running is killed.
     stopped: watch::Receiver<()>,
+    /// **`LOOM-arrival`.** Each envelope ID handed to `step`, with the ID
+    /// its record was held under, as the store kept them ([`Sent`]).
+    sent: Mutex<HashMap<String, String>>,
 }
 
 impl<R, S> Hosted<R, S>
@@ -317,7 +354,7 @@ where
 impl<R, S> Records for Arc<Hosted<R, S>>
 where
     R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Served<R> + Send + 'static,
+    S: Sent<R> + Send + 'static,
 {
     fn held(&self) -> Result<Vec<AsItStands>, StoreError> {
         let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
@@ -339,7 +376,19 @@ where
     /// for it. A store that could not write is [`SubmitError::Local`],
     /// replied with 500. A record held is replied with the ID the store
     /// handed out for it.
+    ///
+    /// **`LOOM-arrival`.** An envelope whose ID was handed to `step` before
+    /// is not handed again: it is replied to with the ID its record was
+    /// held under, whether or not that record is held still. The ID is kept
+    /// once the record is held; an envelope that was refused may be sent
+    /// again.
     fn submit(&self, envelope: Envelope, state: Option<&str>) -> Result<String, SubmitError> {
+        // Held across the step, so the same envelope posted twice at once
+        // is stepped once.
+        let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(held) = sent.get(&envelope.id) {
+            return Ok(held.clone());
+        }
         let arrival = match state {
             Some(state) => Arrival::sent(envelope.record, state),
             None => Arrival::handed(envelope.record),
@@ -347,7 +396,16 @@ where
         let result = self
             .step(&[arrival], &[])
             .map(|results| results.into_iter().next());
-        serve::verdict(result)
+        let held = serve::verdict(result)?;
+        let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        engine
+            .store_mut()
+            .keep_sent(&envelope.id, &held)
+            .map_err(|error| SubmitError::Local {
+                message: format!("record store: {error}"),
+            })?;
+        sent.insert(envelope.id, held.clone());
+        Ok(held)
     }
 }
 
@@ -432,7 +490,7 @@ pub fn start<R, S>(
 ) -> Result<RunningLoom, std::io::Error>
 where
     R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Served<R> + Send + 'static,
+    S: Sent<R> + Send + 'static,
 {
     let bound = listener.local_addr()?;
     let base_url = base_url(&listener)?;
@@ -446,6 +504,7 @@ where
     let due = store
         .next_wake()
         .map_err(|error| std::io::Error::other(error.to_string()))?;
+    let sent = store.sent();
     let (stop, _) = watch::channel(());
     let hosted = Arc::new(Hosted {
         engine: Mutex::new(Engine::new(loom, store)),
@@ -455,6 +514,7 @@ where
         commands: Mutex::new(HashSet::new()),
         folder,
         stopped: stop.subscribe(),
+        sent: Mutex::new(sent.into_iter().collect()),
     });
 
     let app = http::router(manifest.clone(), Arc::clone(&hosted));
@@ -488,7 +548,7 @@ pub async fn start_at<R, S>(
 ) -> Result<RunningLoom, std::io::Error>
 where
     R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Served<R> + Send + 'static,
+    S: Sent<R> + Send + 'static,
 {
     start(TcpListener::bind(address).await?, parts, store, config)
 }

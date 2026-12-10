@@ -22,6 +22,7 @@ fn looms_host_journal_that_cannot_write_keeps_nothing() -> Result<(), Box<dyn Er
         file: File::open(&path)?,
         len: 0,
         kept: MemoryStore::new(),
+        sent: Vec::new(),
     };
     let saved = journal.save(Held::new("r1", json!({}), 0), Some(5));
     let on_disk = fs::read(&path);
@@ -50,6 +51,7 @@ fn looms_gone_journal_that_cannot_write_keeps_the_record() -> Result<(), Box<dyn
         file: File::open(&path)?,
         len: 0,
         kept,
+        sent: Vec::new(),
     };
 
     let forgot = journal.forget("r1");

@@ -25,7 +25,7 @@ use std::{
 use loom_engine::{Held, MemoryStore, Store};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::weave::Served;
+use crate::weave::{Sent, Served};
 
 /// One line of the file: what one call to the store was handed.
 #[derive(Deserialize)]
@@ -43,6 +43,9 @@ enum Line<R> {
     /// A record let go (`LOOM-gone`): nothing of it is held after this
     /// line.
     Forgotten(String),
+    /// **`LOOM-arrival`.** An envelope the host handed to `step`, by its
+    /// ID, with the ID its record was held under (R16).
+    Sent(String, String),
 }
 
 /// A [`Line`] as it is written, borrowing what it carries.
@@ -56,6 +59,8 @@ enum Wrote<'a, R> {
     Identified,
     /// See [`Line::Forgotten`].
     Forgotten(&'a str),
+    /// See [`Line::Sent`].
+    Sent(&'a str, &'a str),
 }
 
 /// A loom's records, kept in one file.
@@ -72,6 +77,9 @@ pub struct Journal<R> {
     len: u64,
     /// The replay of the file.
     kept: MemoryStore<R>,
+    /// Each envelope the host handed to `step`, with the ID its record was
+    /// held under, in the order the file says.
+    sent: Vec<(String, String)>,
 }
 
 impl<R> Journal<R>
@@ -112,6 +120,7 @@ where
         }
 
         let mut kept = MemoryStore::new();
+        let mut sent = Vec::new();
         for (number, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
             if line.is_empty() {
                 continue;
@@ -136,6 +145,7 @@ where
                 Line::Forgotten(id) => {
                     let Ok(()) = kept.forget(&id);
                 }
+                Line::Sent(envelope, held) => sent.push((envelope, held)),
             }
         }
 
@@ -143,6 +153,7 @@ where
             file,
             len: whole as u64,
             kept,
+            sent,
         })
     }
 
@@ -223,6 +234,23 @@ where
     fn next_wake(&self) -> io::Result<Option<u64>> {
         let Ok(wake) = self.kept.next_wake();
         Ok(wake)
+    }
+}
+
+impl<R> Sent<R> for Journal<R>
+where
+    R: Clone + Serialize + DeserializeOwned,
+{
+    fn sent(&self) -> Vec<(String, String)> {
+        self.sent.clone()
+    }
+
+    /// Write the line that the envelope was handed to `step` and flush it,
+    /// then keep it.
+    fn keep_sent(&mut self, envelope: &str, held: &str) -> io::Result<()> {
+        self.write(&Wrote::Sent(envelope, held))?;
+        self.sent.push((envelope.to_string(), held.to_string()));
+        Ok(())
     }
 }
 

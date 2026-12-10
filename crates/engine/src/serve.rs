@@ -7,9 +7,9 @@
 //! response. A [`Reply`] is a status and a JSON body, and the host sends it.
 //!
 //! - [`Reply::manifest`]: the manifest, as it is served.
-//! - [`submit`]: one posted envelope, checked for shape, handed to `step`,
-//!   and replied to. A host that calls `step` somewhere else uses the parts:
-//!   [`shape`], [`verdict`] and [`Reply::submitted`].
+//! - One posted envelope is checked for shape ([`shape`]), its record
+//!   handed to `step` by the host, which drops one it handed before
+//!   (`LOOM-arrival`), and replied to ([`verdict`], [`Reply::submitted`]).
 //! - [`held`] and [`Reply::held`]: every record the loom holds, each as it
 //!   stands now, at [`HELD_PATH`]. It reads the store through [`Served`].
 //!
@@ -24,8 +24,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::record::{Arrival, Held, Unwritable};
-use crate::step::{Engine, Outcome, StepError, Stepped};
+use crate::record::{Held, Unwritable};
+use crate::step::{Engine, Outcome, StepError};
 use crate::store::{MemoryStore, Store};
 
 /// Where a loom serves its manifest (`LOOM-http-manifest`).
@@ -269,40 +269,6 @@ pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<String
             message: "the step gave no outcome for the record".to_string(),
         }),
     }
-}
-
-/// `POST /records`: check the envelope's shape, call `step` with it at
-/// `now`, and reply as the step decided (`LOOM-host`).
-///
-/// The envelope arrives as posted. Sent to `state`, it is placed there,
-/// and refused with the gate's error when the loom has no such state
-/// (`LOOM-side-channel`). Sent to none, it is placed at the start. An
-/// envelope of
-/// the wrong shape is not stepped. The step is given back with the reply
-/// when there was one and the store kept it, for what the host does next:
-/// the commands it started, and when to wake.
-pub fn submit<R, S>(
-    engine: &mut Engine<R, S>,
-    envelope: Envelope,
-    state: Option<&str>,
-    now: u64,
-) -> (Reply, Option<Stepped>)
-where
-    R: Stateful + Serialize + DeserializeOwned,
-    S: Store<R>,
-{
-    if let Err(error) = shape(&envelope) {
-        return (Reply::submitted(&Err(error)), None);
-    }
-    let arrival = match state {
-        Some(state) => Arrival::sent(envelope.record, state),
-        None => Arrival::handed(envelope.record),
-    };
-    let (outcome, stepped) = match engine.step(&[arrival], &[], now) {
-        Ok(mut stepped) => (Ok(stepped.outcomes.pop()), Some(stepped)),
-        Err(error) => (Err(error), None),
-    };
-    (Reply::submitted(&verdict(outcome)), stepped)
 }
 
 /// A held record as it stands now, under the ID the store handed out for

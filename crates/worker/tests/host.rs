@@ -204,7 +204,9 @@ fn looms_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
 // ---------------------------------------------------------------------------
 
 /// **`LOOM-host`.** Three records posted are read back after everything
-/// the host held in memory is gone.
+/// the host held in memory is gone. **`LOOM-arrival`.** The same envelope
+/// posted again then is replied to with the ID its record was held under,
+/// and is not held again: the store kept its ID (R16).
 #[test]
 fn looms_host_three_posted_are_held_after_the_object_is_dropped() -> TestResult {
     let sql = Sqlite::new()?;
@@ -222,6 +224,12 @@ fn looms_host_three_posted_are_held_after_the_object_is_dropped() -> TestResult 
 
     assert_eq!(held(&mut after)?, held_before);
     assert_eq!(held_before.len(), 3);
+
+    let (again, _) = after.fetch(&post(&work_item("w2"))?, 2_500);
+
+    assert_eq!(again.status, 201);
+    assert_eq!(body(&again)?, json!({ "id": "2" }));
+    assert_eq!(held(&mut after)?, held_before);
     Ok(())
 }
 
@@ -706,7 +714,10 @@ fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> Te
 /// **`LOOM-gone`** / **`LOOM-host`.** A command that ended the way its
 /// state writes no way out for leaves its record gone, and the Worker's
 /// log has one line for it, with the state it left, as the native host
-/// writes it.
+/// writes it. **`LOOM-arrival`.** The host keeps the envelope's ID all the
+/// same: the same envelope sent again is replied to with the ID its record
+/// was held under, and is not held again (R16); another envelope is
+/// another record, under another ID.
 #[test]
 fn looms_gone_record_is_a_line_in_the_workers_log() -> TestResult {
     let mut definition: Value = serde_json::from_str(&checks(&json!("./check")))?;
@@ -724,5 +735,14 @@ fn looms_gone_record_is_a_line_in_the_workers_log() -> TestResult {
         host.log(),
         ["loom: a record left \"checking\" for nowhere and is gone"]
     );
+
+    let (again, alarm) = host.fetch(&post(&change("c1"))?, 4_000);
+    assert_eq!((again.status, body(&again)?), (201, json!({ "id": "1" })));
+    assert_eq!(alarm, None);
+    assert!(held(&mut host)?.is_empty());
+    assert!(host.commands().is_empty());
+    let (other, _) = host.fetch(&post(&change("c2"))?, 4_000);
+    assert_eq!(body(&other)?, json!({ "id": "2" }));
+    assert_eq!(held(&mut host)?.len(), 1);
     Ok(())
 }

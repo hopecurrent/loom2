@@ -17,7 +17,7 @@ use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
 use loom_engine::{Held, MemoryStore, Store};
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use loom_server::weave::{self, ENTERED_AT, HostConfig, RunningLoom, Served};
+use loom_server::weave::{self, ENTERED_AT, HostConfig, RunningLoom, Sent, Served};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -72,7 +72,7 @@ fn post_parts() -> Result<LoomParts<Parcel>, Failure> {
 /// The post loom, served on a random localhost port over `store`.
 async fn serve<S>(store: S) -> Result<RunningLoom, Failure>
 where
-    S: Served<Parcel> + Send + 'static,
+    S: Sent<Parcel> + Send + 'static,
 {
     let config = HostConfig::default();
     Ok(weave::start_at(("127.0.0.1", 0), post_parts()?, store, config).await?)
@@ -203,9 +203,10 @@ impl fmt::Display for Full {
 
 impl Error for Full {}
 
-/// A store that refuses every record.
+/// A store that refuses every record, or, when it is `true`, keeps them
+/// and refuses only to keep that an envelope was sent.
 #[derive(Default)]
-struct NoRoom(MemoryStore<Parcel>);
+struct NoRoom(MemoryStore<Parcel>, bool);
 
 impl Store<Parcel> for NoRoom {
     type Error = Full;
@@ -230,8 +231,12 @@ impl Store<Parcel> for NoRoom {
         Ok(due)
     }
 
-    fn save(&mut self, _held: Held<Parcel>, _wake: Option<u64>) -> Result<(), Full> {
-        Err(Full)
+    fn save(&mut self, held: Held<Parcel>, wake: Option<u64>) -> Result<(), Full> {
+        if !self.1 {
+            return Err(Full);
+        }
+        let Ok(()) = self.0.save(held, wake);
+        Ok(())
     }
 
     fn forget(&mut self, id: &str) -> Result<(), Full> {
@@ -241,6 +246,12 @@ impl Store<Parcel> for NoRoom {
 
     fn next_wake(&self) -> Result<Option<u64>, Full> {
         Ok(None)
+    }
+}
+
+impl Sent<Parcel> for NoRoom {
+    fn keep_sent(&mut self, _envelope: &str, _held: &str) -> Result<(), Full> {
+        Err(Full)
     }
 }
 
@@ -254,7 +265,9 @@ impl Served<Parcel> for NoRoom {
 /// **`LOOM-host`** / **`LOOM-http-submit`.** The store is the host's, and
 /// any store will do. A post the store could not keep is a 500, the loom's own
 /// failure, so a sender is never told a record is held when it is not: the
-/// result carries the store's own words, and the loom holds no parcel.
+/// result carries the store's own words, and the loom holds no parcel. A
+/// store that held the parcel and could not keep that its envelope was
+/// sent (`LOOM-arrival`) is a 500 too.
 #[tokio::test]
 async fn looms_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResult {
     let loom = serve(NoRoom::default()).await?;
@@ -270,6 +283,12 @@ async fn looms_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResul
     );
     assert!(holds(&client, loom.base_url()).await?.is_empty());
     assert_eq!(loom.steps(), 1);
+
+    let unnoted = serve(NoRoom(MemoryStore::new(), true)).await?;
+    let result = post_to(&client, unnoted.base_url(), &parcel("p-1", 250)).await?;
+    assert_eq!(result.status().as_u16(), 500);
+    let body: Value = result.json().await?;
+    assert_eq!(body["error"], "record store: the shelf is full");
     Ok(())
 }
 
