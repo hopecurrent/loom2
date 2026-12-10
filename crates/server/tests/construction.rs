@@ -6,7 +6,7 @@
 
 use std::error::Error;
 
-use loom_core::{LoomManifest, Transition};
+use loom_core::{Exited, LoomManifest, Transition};
 use loom_engine::Payloads;
 use loom_engine::{
     construct::{Binding, ConstructionError, Loom, LoomParts, Source, register_upstreams},
@@ -300,6 +300,33 @@ fn looms_construct_manifest_and_upstream_reasons_name_what_is_wrong() {
         assert_eq!(error.kind(), FailureKind::Construction);
         let reason = error.to_string();
         assert!(reason.contains(carried), "{reason}");
+    }
+}
+
+/// **`LOOM-construct`** / **`LOOM-exit`.** A way out after a command that
+/// can never be taken, and a way out beside a command, are construction
+/// failures, and each reason names the state and the way out.
+#[test]
+fn looms_construct_command_reasons_name_what_is_wrong() {
+    let errors = [
+        ConstructionError::DeadAfterCommand {
+            state: "checking".to_string(),
+            exited: Exited::Failed,
+            to: "landing".to_string(),
+        },
+        ConstructionError::BesideCommand {
+            state: "checking".to_string(),
+            to: "landing".to_string(),
+        },
+    ];
+
+    for error in errors {
+        assert_eq!(error.kind(), FailureKind::Construction);
+        let reason = error.to_string();
+        assert!(
+            reason.contains("\"checking\"") && reason.contains("\"landing\""),
+            "{reason}"
+        );
     }
 }
 
