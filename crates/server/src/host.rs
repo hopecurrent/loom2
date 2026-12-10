@@ -26,6 +26,7 @@
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
 //! | `token` | `{ "env": "NAME" }`: the variable holding the token every request but `GET /health` carries | the host is open, and says so on stderr |
 //! | `adapters` | who is told each event: `{ "command": … }` or `{ "url": …, "headers": … }`, each with an optional `events` list ([`crate::events`]) | no event is said |
+//! | `log_keep` | how much of the end of one command's stderr is kept, in the record's log and in the events: a whole number and `b`, `kb` or `mb`, as in `"8kb"` | 8 KB ([`loom_engine::event::LOG_KEEP`]) |
 //!
 //! **`LOOM-entry`.** A definition names its start, and this document says
 //! nothing of where a record is placed. **`LOOM-start`.** A posted record
@@ -124,6 +125,7 @@ pub fn settle_with(
     document: HostDocument,
     lookup: impl Fn(&str) -> Option<String>,
 ) -> Result<Host, String> {
+    let log_keep = document.log_keep();
     let token = document
         .token
         .as_ref()
@@ -156,6 +158,7 @@ pub fn settle_with(
         folder: document.folder,
         token,
         adapters,
+        log_keep,
     })
 }
 
@@ -184,6 +187,9 @@ pub struct Host {
     pub token: Option<Token>,
     /// Who is told each event, each header's variable read.
     pub adapters: Vec<events::Adapter>,
+    /// How much of the end of one command's stderr is kept, in bytes, in
+    /// the record's log and in the events.
+    pub log_keep: usize,
 }
 
 impl Host {
@@ -210,6 +216,7 @@ impl Host {
             folder: self.folder,
             token: self.token,
             adapters: self.adapters,
+            log_keep: Some(self.log_keep),
             draft_sha256: None,
         };
         let path = Path::new(&self.loom);

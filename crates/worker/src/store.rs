@@ -275,4 +275,10 @@ where
     fn every_held(&self) -> Stored<Vec<Held<R>>, Q> {
         self.read_json_column("SELECT held FROM records ORDER BY seq", Vec::new())
     }
+
+    fn held_under(&self, id: &str) -> Stored<Option<Held<R>>, Q> {
+        let held =
+            self.read_json_column("SELECT held FROM records WHERE id = ?", vec![id.into()])?;
+        Ok(held.into_iter().next())
+    }
 }

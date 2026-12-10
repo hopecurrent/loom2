@@ -146,6 +146,12 @@ pub enum Route {
     /// `GET /health`: that the loom is running, and what it is (decision
     /// 0025).
     Health,
+    /// `GET /records/{id}`: the record held under `id`, with its log
+    /// (decision 0025, point 7).
+    Record {
+        /// The ID asked for, percent-decoded.
+        id: String,
+    },
 }
 
 /// What `request` asks.
@@ -187,6 +193,21 @@ pub fn route(request: &Request) -> Result<Route, Response> {
     if path == HELD_PATH {
         return if reading {
             Ok(Route::Held)
+        } else {
+            Err(Response::empty(405, Some("GET,HEAD")))
+        };
+    }
+    // One segment after `/records/`: a record's ID. Nothing produced is
+    // served, so a deeper path is not served at all (`LOOM-no-produce`).
+    if let Some(id) = path
+        .strip_prefix(RECORDS_PATH)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .filter(|id| !id.is_empty() && !id.contains('/'))
+    {
+        return if reading {
+            Ok(Route::Record {
+                id: percent_decode(id),
+            })
         } else {
             Err(Response::empty(405, Some("GET,HEAD")))
         };

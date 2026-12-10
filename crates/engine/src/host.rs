@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer};
 
 use crate::define::read_duration;
-use crate::event::Kind;
+use crate::event::{Kind, LOG_KEEP};
 
 /// How long a command may run when its leaf writes no limit: thirty minutes.
 ///
@@ -77,6 +77,31 @@ fn deserialize_duration<'de, D: Deserializer<'de>>(
     read_duration(&text)
         .map(Some)
         .map_err(serde::de::Error::custom)
+}
+
+/// The units a size is written in, as a threading writes one, and each
+/// one's length in bytes.
+const SIZE_UNITS: [(&str, usize); 3] = [("b", 1), ("kb", 1024), ("mb", 1024 * 1024)];
+
+/// Read a size as a threading writes one: a whole number and a unit, `b`,
+/// `kb` or `mb`, as in `"8kb"`. A kilobyte is 1024 bytes.
+fn read_size(text: &str) -> Result<usize, String> {
+    let expected =
+        || format!("a size is a whole number and b, kb or mb, as in \"8kb\", not {text:?}");
+    let digits = text.chars().take_while(char::is_ascii_digit).count();
+    let (number, unit) = text.split_at(digits);
+    let number: usize = number.parse().map_err(|_| expected())?;
+    let (_, length) = SIZE_UNITS
+        .iter()
+        .find(|(name, _)| *name == unit)
+        .ok_or_else(expected)?;
+    Ok(number.saturating_mul(*length))
+}
+
+/// Read a size written as a threading writes one, when it is there.
+fn deserialize_size<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<usize>, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    read_size(&text).map(Some).map_err(serde::de::Error::custom)
 }
 
 /// A leaf as it is written: a command, and its time limit when it says
@@ -230,6 +255,12 @@ pub struct HostDocument {
     /// when it lists none.
     #[serde(default)]
     pub adapters: Vec<Adapter>,
+    /// How much of the end of one command's stderr is kept, in bytes, in
+    /// the record's log and in the events (decision 0025, point 5): a size
+    /// such as `"8kb"`. None when it says nothing: [`LOG_KEEP`], as
+    /// [`HostDocument::log_keep`] says.
+    #[serde(default, deserialize_with = "deserialize_size")]
+    pub log_keep: Option<usize>,
     /// The directory the document is read from: the directory of its
     /// file, or, for a document not read from a file, the working
     /// directory, an empty path. None when there is no document, only the
@@ -281,8 +312,16 @@ impl HostDocument {
             } else {
                 self.adapters
             },
+            log_keep: self.log_keep.or(under.log_keep),
             folder: self.folder.or(under.folder),
         }
+    }
+
+    /// How much of the end of one command's stderr is kept, in bytes: what
+    /// the document says, [`LOG_KEEP`] when it says nothing.
+    #[must_use]
+    pub fn log_keep(&self) -> usize {
+        self.log_keep.unwrap_or(LOG_KEEP)
     }
 }
 

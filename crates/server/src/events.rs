@@ -25,8 +25,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use loom_engine::event::{CONTENT_TYPE, Event, LOG_KEEP, kept_end};
+use loom_engine::event::{CONTENT_TYPE, Event};
 use loom_engine::host::{Adapter as Written, AdapterTo};
+use loom_engine::step::Ending;
 use loom_engine::{Arrival, Outcome, Stepped};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -165,13 +166,14 @@ impl Events {
 
     /// Say that a command ended: `told`, an event [`Event::ended`], with
     /// what applies of how it `ran`: its exit and the kept end of its
-    /// stderr ([`LOG_KEEP`] bytes), or why it has none. `timed_out` when the
-    /// host killed it at its limit: the ending says `TimedOut`.
-    pub fn ended(&self, mut told: Event, ran: &Ran, timed_out: bool) {
+    /// stderr as `ending` keeps it for the record's log (the threading's
+    /// `log_keep`), or why it has none. One the host killed at its limit
+    /// ([`Ending::timed_out`]) says `TimedOut`.
+    pub fn ended(&self, mut told: Event, ran: &Ran, ending: &Ending) {
         match &ran.exit {
             Ok(status) => {
-                told.data.exit = status.code();
-                told.data.stderr = Some(kept_end(&ran.stderr, LOG_KEEP));
+                told.data.exit = ending.exit;
+                told.data.stderr.clone_from(&ending.stderr);
                 // Ended by a signal: no exit status, and the words say which.
                 if status.code().is_none() {
                     told.data.message = Some(status.to_string());
@@ -179,7 +181,11 @@ impl Events {
             }
             Err(why) => told.data.message = Some(why.clone()),
         }
-        self.say(&if timed_out { told.timed_out() } else { told });
+        self.say(&if ending.timed_out {
+            told.timed_out()
+        } else {
+            told
+        });
     }
 
     /// Say what one step did: an event `posted` or `refused` for each of
@@ -187,17 +193,9 @@ impl Events {
     ///
     /// An arrival placed with no state named was placed in `start`; one
     /// refused is called by `key`, the post's `Idempotency-Key`, or by
-    /// nothing when it had none. A move
-    /// of the record `timed_out`, whose command the host killed at its time
-    /// limit, says `TimedOut` where the step says `Failed`.
-    pub fn stepped(
-        &self,
-        arrivals: &[Arrival],
-        stepped: &Stepped,
-        start: &str,
-        key: Option<&str>,
-        timed_out: Option<&str>,
-    ) {
+    /// nothing when it had none. A move says the reason the step says:
+    /// `TimedOut` for a command the host killed at its time limit.
+    pub fn stepped(&self, arrivals: &[Arrival], stepped: &Stepped, start: &str, key: Option<&str>) {
         let sender = key.unwrap_or_default();
         for (arrival, outcome) in arrivals.iter().zip(&stepped.outcomes) {
             let event = match outcome {
@@ -210,12 +208,7 @@ impl Events {
             self.say(&event);
         }
         for moved in &stepped.moved {
-            let event = Event::moved(moved);
-            if timed_out == Some(moved.id.as_str()) {
-                self.say(&event.timed_out());
-            } else {
-                self.say(&event);
-            }
+            self.say(&Event::moved(moved));
         }
         for gone in &stepped.gone {
             self.say(&Event::gone(gone));

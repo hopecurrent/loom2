@@ -51,3 +51,20 @@ loom: command 2: title: empty
 body: missing
 labels: not an array
 ```
+
+The same words are kept in the rejected issue's log, beside the move they
+explain. `GET /records/{id}` serves one issue with its log:
+
+```sh
+curl localhost:3000/records/2
+```
+
+```json
+{"id":"2","log":[{"at":"2026-12-10T23:46:06.477Z","reason":"Posted","to":"posted"},{"at":"2026-12-10T23:46:06.494Z","command":"validate","exit":1,"from":"posted","reason":"Failed","stderr":"title: empty\nbody: missing\nlabels: not an array","to":"rejected"}],"record":{"labels":"bug","title":""},"since":"2026-12-10T23:46:06.494Z","state":"rejected"}
+```
+
+Being placed is the first entry, and each move is the next. How much of the
+end of a command's stderr is kept is the threading's `log_keep`, 8 KB when
+it says nothing; an entry that was cut says `"cut": true`. An ID nothing is
+held under is answered 404, `{"error":"no record is held under \"7\""}`.
+`GET /held` lists the issues without their logs.

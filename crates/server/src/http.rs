@@ -2,8 +2,10 @@
 //!
 //! Implements the wire requirements in `LOOM-http-manifest`,
 //! `LOOM-http-held`, and `LOOM-http-submit`, and says at `GET /health` that
-//! the loom is running and what it is (decision 0025). Nothing produced is served:
-//! `GET /records/{type}` is 404 (`LOOM-no-produce`). The records are read and written
+//! the loom is running and what it is (decision 0025). `GET /records/{id}`
+//! serves the record held under that ID with its log (decision 0025, point
+//! 7). Nothing produced is served: a path under `/records` that is not a
+//! record's ID is 404 (`LOOM-no-produce`). The records are read and written
 //! through [`Records`], which the host in `weave.rs` implements; this adapter
 //! keeps no records of its own.
 
@@ -14,7 +16,7 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{Query, Request, State},
+    extract::{Path, Query, Request, State},
     http::{
         HeaderMap, HeaderValue, StatusCode,
         header::{AUTHORIZATION, CONTENT_TYPE},
@@ -25,7 +27,7 @@ use axum::{
 };
 use loom_core::LoomManifest;
 use loom_engine::host::{CHALLENGE, Token, allows};
-use loom_engine::serve::{self, AsItStands, Draft, HEALTH_PATH, HEALTH_TYPE, Reply};
+use loom_engine::serve::{self, AsItStands, Draft, HEALTH_PATH, HEALTH_TYPE, Reply, WithLog};
 use serde_json::Value;
 
 use loom_engine::failure::StoreError;
@@ -55,6 +57,13 @@ pub trait Records: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// The record held under `id`, with its log (decision 0025, point 7):
+    /// none when nothing is held under it, which is the default.
+    fn record(&self, id: &str) -> Result<Option<WithLog>, StoreError> {
+        let _ = id;
+        Ok(None)
+    }
+
     /// Ingest one record, sent to `state` when its sender named one
     /// (`LOOM-side-channel`), and reply with the ID the store handed out
     /// for it. `key` is the post's `Idempotency-Key`, when it has one
@@ -81,6 +90,7 @@ pub fn router<S: Records + 'static>(manifest: LoomManifest, records: S, draft: D
         .route(HEALTH_PATH, get(health))
         .route(RECORDS_PATH, post(submit))
         .route(HELD_PATH, get(held))
+        .route(&format!("{RECORDS_PATH}/{{id}}"), get(record))
         .with_state(state)
 }
 
@@ -139,6 +149,13 @@ async fn serve_manifest(State(state): State<AppState>) -> Json<LoomManifest> {
 /// holds, each with its ID, its state and the time it entered that state.
 async fn held(State(state): State<AppState>) -> Response {
     to_response(Reply::held(state.records.held()))
+}
+
+/// **Decision 0025, point 7.** `GET /records/{id}` — the record held under
+/// `id`, with its log: `{"id", "state", "since", "log", "record"}`. 404, in
+/// words, when nothing is held under it, a record let go included.
+async fn record(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    to_response(Reply::record(&id, state.records.record(&id)))
 }
 
 /// The reply as axum sends it: its status, and its body as JSON.
