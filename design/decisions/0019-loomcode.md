@@ -25,6 +25,17 @@ entry state), 0007 (`unless`) and 0003 (what a definition declares).
    calls for tests". They are no part of the engine, and say exactly what
    the JSON says.
 
+   **Loom is a program that reads JSON.** The owner: "rust is fine i just
+   don't think it's worth exposing. just say it's a program that reads
+   json." And: "the tool is systems glue. not a programmers tool, really.
+   if i'm doing rust programming and need this it's gonna be so i/o heavy
+   i might as well go out of the process." What loom offers outside itself
+   is three things: the JSON definition, HTTP for records, and commands
+   that are handed a record and exit with a status. The Rust beneath is
+   internal. It is not offered as a library, and nothing outside this
+   repository is promised any of it. Both hosts are in this repository,
+   and are inside that line.
+
 2. **A record stands alone.** A record moves only by its own table and its
    own commands. An arriving record does not name a held record and is not
    its input. `arrived(...)`, a condition that reads another record's
