@@ -77,11 +77,13 @@
 //! onto the record that asked.
 
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
+use std::time::Duration;
 
-use loom_core::Envelope;
+use loom_core::{Envelope, Exited};
 use loom_engine::serve::{
-    Exit, LEAF_SENDER, Said, command_not_started, command_out_of_time, command_outcome, leaf_result,
+    self, Exit, LEAF_SENDER, STDERR_TAIL, Said, command_not_started, command_out_of_time,
+    command_outcome, leaf_result,
 };
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
@@ -110,6 +112,13 @@ pub(crate) fn leaf_file(effect: &str, folder: &Path) -> Result<String, String> {
         "effect {effect:?} has no command: the host document names none for it, no run of it in the definition carries \"sh\", and there is no file {}",
         file.display()
     ))
+}
+
+/// **`LOOM-command`.** The leaf that runs the state's command `line`, as
+/// [`Leaves::for_line`] finds it: the host's leaf named `line`, else the
+/// file `leaves/<line>` in `folder` ([`leaf_file`]), else `line` itself.
+pub(crate) fn for_line(leaves: &Leaves, line: &str, folder: &Path) -> Leaf {
+    leaves.for_line(line, |name| leaf_file(name, folder).ok())
 }
 
 /// Read one `<effect>=<command>`, as the `--run` flag gives it: the effect's
@@ -171,28 +180,91 @@ impl Drop for Group {
     }
 }
 
-/// Run `leaf`'s command with `effect` on its stdin, and read the object it
-/// printed.
+/// How a command run by [`run_line`] came to its end, and what it printed.
+#[derive(Debug)]
+pub struct Ran {
+    /// How it ended: its exit status, or, for a command that could not be
+    /// started, could not be waited for, or was still running at its time
+    /// limit and was killed, why not. [`Ran::exited`] reads it as
+    /// [`serve::exited`] does, where such a command has no exit.
+    pub exit: Result<ExitStatus, String>,
+    /// What it printed on its standard output: empty when it has no exit.
+    pub stdout: Vec<u8>,
+    /// What it printed on its standard error: empty when it has no exit.
+    pub stderr: Vec<u8>,
+}
+
+impl Ran {
+    /// **`LOOM-exit`.** How the command ended, as a way out reads it:
+    /// passed on status 0, failed on any other end, and failed when it was
+    /// not started or was killed at its limit.
+    #[must_use]
+    pub fn exited(&self) -> Exited {
+        let Ok(status) = &self.exit else {
+            return serve::exited(None);
+        };
+        let words = status.to_string();
+        serve::exited(Some(exit_of(*status, &words)))
+    }
+
+    /// **`LOOM-host`.** What the host writes of the command to its own
+    /// standard error: the end of what the command wrote there,
+    /// [`STDERR_TAIL`] bytes at most, trimmed; or why it has no exit.
+    #[must_use]
+    pub fn said(&self) -> String {
+        match &self.exit {
+            Ok(_) => {
+                let from = self.stderr.len().saturating_sub(STDERR_TAIL);
+                let tail = self.stderr.get(from..).unwrap_or_default();
+                String::from_utf8_lossy(tail).trim().to_string()
+            }
+            Err(why) => why.clone(),
+        }
+    }
+
+    /// A command with no exit, for the reason `why`, that printed nothing.
+    const fn none(why: String) -> Self {
+        Self {
+            exit: Err(why),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        }
+    }
+}
+
+/// `status` as an [`Exit`]: its code, or `words` for a command that ended
+/// some other way, as by a signal.
+fn exit_of(status: ExitStatus, words: &str) -> Exit<'_> {
+    status.code().map_or(Exit::Otherwise(words), Exit::Status)
+}
+
+/// Run `line` with `sh -c`, `stdin` on its standard input, for no longer
+/// than `limit`, and say how it ended.
 ///
-/// The command leads a process group of its own. When `leaf`'s limit passes
+/// The command leads a process group of its own. When `limit` passes
 /// before the command is done, or this future is dropped, as it is when the
-/// host stops, the whole group is killed.
-async fn run(leaf: &Leaf, effect: &Envelope) -> Result<Said, String> {
-    // An envelope that was read from JSON is written as JSON.
-    let input = serde_json::to_vec(effect).unwrap_or_default();
-    let Some(command) = &leaf.command else {
-        return Err(command_not_started("the leaf names no command"));
-    };
-    let mut child = Command::new("sh")
-        .arg("-c")
-        .arg(command)
+/// host stops, the whole group is killed. This never fails: a command that
+/// could not be started or was killed is a [`Ran`] with no exit.
+pub async fn run_line(line: &str, limit: Duration, stdin: Vec<u8>) -> Ran {
+    let mut command = Command::new("sh");
+    command.arg("-c").arg(line);
+    run_command(command, limit, stdin).await
+}
+
+/// Run `command`, `input` on its standard input, for no longer than
+/// `limit`: the body of [`run_line`], for any way of starting a program.
+async fn run_command(mut command: Command, limit: Duration, input: Vec<u8>) -> Ran {
+    let spawned = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
         .kill_on_drop(true)
-        .spawn()
-        .map_err(|error| command_not_started(&error.to_string()))?;
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) => return Ran::none(command_not_started(&error.to_string())),
+    };
     let id = child.id();
 
     // Written while the output is read, so neither side waits on a full
@@ -210,17 +282,35 @@ async fn run(leaf: &Leaf, effect: &Envelope) -> Result<Said, String> {
     // while its leader's ID is still the leader's.
     let group = Group::led_by(id);
 
-    let Ok(output) = tokio::time::timeout(leaf.limit, &mut ended).await else {
+    let Ok(output) = tokio::time::timeout(limit, &mut ended).await else {
         drop(group);
-        return Err(command_out_of_time(leaf.limit));
+        return Ran::none(command_out_of_time(limit));
     };
     group.done();
-    let output = output.map_err(|error| format!("the command could not be waited for: {error}"))?;
+    match output {
+        Ok(output) => Ran {
+            exit: Ok(output.status),
+            stdout: output.stdout,
+            stderr: output.stderr,
+        },
+        Err(error) => Ran::none(format!("the command could not be waited for: {error}")),
+    }
+}
 
-    let words = output.status.to_string();
-    let exit = output
-        .status
-        .code()
-        .map_or(Exit::Otherwise(&words), Exit::Status);
-    command_outcome(exit, &output.stdout, &output.stderr)
+/// Run `leaf`'s command with `effect` on its stdin, and read the object it
+/// printed.
+///
+/// The command leads a process group of its own. When `leaf`'s limit passes
+/// before the command is done, or this future is dropped, as it is when the
+/// host stops, the whole group is killed.
+async fn run(leaf: &Leaf, effect: &Envelope) -> Result<Said, String> {
+    // An envelope that was read from JSON is written as JSON.
+    let input = serde_json::to_vec(effect).unwrap_or_default();
+    let Some(command) = &leaf.command else {
+        return Err(command_not_started("the leaf names no command"));
+    };
+    let ran = run_line(command, leaf.limit, input).await;
+    let status = ran.exit?;
+    let words = status.to_string();
+    command_outcome(exit_of(status, &words), &ran.stdout, &ran.stderr)
 }
