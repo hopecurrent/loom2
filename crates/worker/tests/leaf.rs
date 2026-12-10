@@ -16,11 +16,13 @@ use std::time::Duration;
 use loom_core::Envelope;
 use loom_engine::construct::Binding;
 use loom_engine::serve::Poll;
+use loom_engine::{Line, Started, Verb};
 use loom_server::host::{self, HostDocument};
 use loom_worker::host::{Config, Host};
 use loom_worker::http::{Request, Response};
 use loom_worker::leaf::{
-    self, CONTAINERS, Containers, DEFAULT_LIMIT, Ended, Finished, Leaf, RESULTS_PATH, Start,
+    self, CONTAINERS, CommandStart, Containers, DEFAULT_LIMIT, Ended, Finished, Leaf, RESULTS_PATH,
+    Start,
 };
 use serde_json::{Value, json};
 
@@ -1006,4 +1008,80 @@ fn looms_input_result_held_in_an_entry_state_hears_the_result_to_its_own_effect_
     assert_eq!(states(&mut host, "revised")?, ["checked"]);
     assert_eq!(states(&mut host, "question")?, ["superseded"]);
     Ok(())
+}
+
+/// Command 7, for the record `{"id": "c1"}`, written as `line`.
+fn started(line: Line) -> Started {
+    Started {
+        number: 7,
+        verb: Verb::Run,
+        line,
+        record: json!({ "id": "c1" }),
+    }
+}
+
+/// A list of words, as a command's list.
+fn list(words: &[&str]) -> Line {
+    Line::List(words.iter().map(|word| (*word).to_string()).collect())
+}
+
+/// **`LOOM-command`** / **`LOOM-verb`.** A state's command is found as the
+/// native host finds it (R8), all but the file, which the container looks
+/// for: the host document's leaf for the line, or for a list's first item,
+/// with its limit; else the file `leaves/<name>` when the line or the item
+/// is a name; else the line or the list as written. A list whose first
+/// item the host document names is run by `sh -c` with that command and
+/// `"$@"`, the rest its arguments, as the native host runs it. The record
+/// and the number are passed on as they are.
+#[test]
+fn looms_command_is_found_on_a_worker_as_on_the_native_host() {
+    let leaves: leaf::Leaves = [(
+        "check".to_string(),
+        Leaf::command("scripts/check --all").limited(Duration::from_secs(60)),
+    )]
+    .into_iter()
+    .collect();
+    let of = |line: Line| CommandStart::of(started(line), &leaves);
+
+    let named = of(Line::from("check"));
+    assert_eq!(named.command, Line::from("scripts/check --all"));
+    assert_eq!(named.file, None);
+    assert_eq!(named.limit, Duration::from_secs(60));
+    assert_eq!(named.number, 7);
+    assert_eq!(named.name(), "7");
+    assert_eq!(named.record, json!({ "id": "c1" }));
+
+    let filed = of(Line::from("lint"));
+    assert_eq!(filed.command, Line::from("lint"));
+    assert_eq!(filed.file.as_deref(), Some("leaves/lint"));
+    assert_eq!(filed.limit, DEFAULT_LIMIT);
+
+    for line in ["./lint", "lint --all", ""] {
+        let as_is = of(Line::from(line));
+        assert_eq!(as_is.command, Line::from(line));
+        assert_eq!(as_is.file, None, "{line:?}");
+    }
+
+    let hosted = of(list(&["check", "a b", "$c"]));
+    assert_eq!(
+        hosted.command,
+        list(&[
+            "sh",
+            "-c",
+            "scripts/check --all \"$@\"",
+            "check",
+            "a b",
+            "$c"
+        ])
+    );
+    assert_eq!(hosted.file, None);
+    assert_eq!(hosted.limit, Duration::from_secs(60));
+
+    let filed = of(list(&["lint", "a b"]));
+    assert_eq!(filed.command, list(&["lint", "a b"]));
+    assert_eq!(filed.file.as_deref(), Some("leaves/lint"));
+
+    let as_is = of(list(&["./lint", "a b"]));
+    assert_eq!(as_is.command, list(&["./lint", "a b"]));
+    assert_eq!(as_is.file, None);
 }

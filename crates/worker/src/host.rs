@@ -62,12 +62,12 @@ use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
 use loom_engine::define::Definition;
 use loom_engine::host::{DEFAULT_POLL, HostDocument, RETRY_MS};
 use loom_engine::serve::{self, NOTIFIED, Poll, Reply};
-use loom_engine::{Arrival, Engine, Outcome, StepError, Store};
+use loom_engine::{Arrival, Engine, Outcome, StepError, Stepped, Store};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::http::{Request, Response, Route, route};
-use crate::leaf::{self, Finished, Leaves, Start};
+use crate::leaf::{self, CommandStart, Finished, Leaves, Start};
 use crate::sql::Sql;
 use crate::store::SqlStore;
 use crate::upstream::{Notifications, Polled, Polling};
@@ -300,6 +300,12 @@ pub struct Host<Q: Sql> {
     /// The commands to start that have not been asked for yet: one for
     /// each effect envelope a step produced that a leaf carries out.
     starts: Vec<Start>,
+    /// The leaves the host document gives, as it gives them: where a
+    /// state's command is looked for (R8).
+    lines: Leaves,
+    /// The state's commands to start that have not been asked for yet: one
+    /// for each a step started.
+    commands: Vec<CommandStart>,
 }
 
 impl<Q: Sql> Host<Q> {
@@ -354,6 +360,8 @@ impl<Q: Sql> Host<Q> {
             armed: None,
             leaves,
             starts: Vec::new(),
+            lines: config.leaves.clone(),
+            commands: Vec::new(),
         })
     }
 
@@ -391,7 +399,7 @@ impl<Q: Sql> Host<Q> {
             Ok(Route::Submit(envelope)) => {
                 let (reply, stepped) = serve::submit(&mut self.engine, envelope, now);
                 if let Some(stepped) = stepped {
-                    self.produced(&stepped.produced);
+                    self.stepped(stepped);
                 }
                 reply.into()
             }
@@ -462,7 +470,7 @@ impl<Q: Sql> Host<Q> {
             Some(Outcome::Unreadable(reason)) => Some(reason.to_string()),
             Some(Outcome::Accepted) | None => None,
         };
-        self.produced(&stepped.produced);
+        self.stepped(stepped);
         refused.map_or(Ok(()), |reason| Err((422, reason)))
     }
 
@@ -530,7 +538,7 @@ impl<Q: Sql> Host<Q> {
 
         let kept = match self.engine.step(&arrivals, &[], now) {
             Ok(stepped) => {
-                self.produced(&stepped.produced);
+                self.stepped(stepped);
                 self.moved(&cursors)
             }
             Err(_) => None,
@@ -578,6 +586,22 @@ impl<Q: Sql> Host<Q> {
     /// Worker tells a container object for each ([`crate::leaf::start`]).
     pub fn starts(&mut self) -> Vec<Start> {
         std::mem::take(&mut self.starts)
+    }
+
+    /// **`LOOM-verb`.** The state's commands to start now: one for each a
+    /// step has started since this was last asked. The Worker tells a
+    /// container object for each, named by its number.
+    pub fn commands(&mut self) -> Vec<CommandStart> {
+        std::mem::take(&mut self.commands)
+    }
+
+    /// What a step did: [`Self::produced`], and a [`CommandStart`] for
+    /// each command it started, found in the host document's leaves (R8).
+    fn stepped(&mut self, stepped: Stepped) {
+        self.produced(&stepped.produced);
+        for started in stepped.started {
+            self.commands.push(CommandStart::of(started, &self.lines));
+        }
     }
 
     /// What a step produced: note whether a downstream could poll any of

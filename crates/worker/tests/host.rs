@@ -14,8 +14,9 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::Envelope;
+use loom_engine::Line;
 use loom_engine::construct::Binding;
-use loom_engine::host::DEFAULT_POLL;
+use loom_engine::host::{DEFAULT_LIMIT, DEFAULT_POLL};
 use loom_engine::serve::Poll;
 use loom_engine::{Served, Store};
 use loom_worker::host::{Alarm, Config, Host, name_of};
@@ -989,5 +990,117 @@ fn looms_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
     let mut told = config;
     told.name = "dev".to_string();
     assert_eq!(Host::start(&told, Sqlite::new()?)?.manifest().name, "dev");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 22.16: a state's command
+// ---------------------------------------------------------------------------
+
+/// A change is placed in `checking`, the start, whose command is
+/// `command`, run with `run`: it goes to `landing` when the command passed
+/// and to `queued` when it failed.
+fn checks(command: &Value) -> String {
+    json!({
+        "entries": ["checking"],
+        "state": {
+            "checking": {
+                "run": command,
+                "move": [{ "passed": "landing" }, { "failed": "queued" }]
+            },
+            "landing": {},
+            "queued": {}
+        },
+        "consumes": ["change"],
+        "produces": []
+    })
+    .to_string()
+}
+
+/// The host for [`checks`] with `command`, given `leaves` in its host
+/// document, over `sql`.
+fn checking_over(command: &Value, leaves: &Value, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
+    let document = json!({ "posted": { "change": "checking" }, "poll": "off", "leaves": leaves });
+    let config = Config::document(&document.to_string(), &checks(command), ENDPOINT)?;
+    Host::start(&config, sql.clone())
+}
+
+/// A change of ID `id`.
+fn change(id: &str) -> Envelope {
+    carrying(
+        envelope(id, "change", 1_000, &[]),
+        json!({ "id": id, "size": 3 }),
+    )
+}
+
+/// **`LOOM-verb`** / **`LOOM-host`.** A definition whose start has a
+/// command gives one container start for each record placed there: named
+/// by the command's number, with the line as written, the record as it
+/// stands in the state, and the default limit, the host document giving no
+/// leaf for the line. It is said once: asked again, there is nothing to
+/// start. The record waits in its state.
+#[test]
+fn looms_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestResult {
+    let sql = Sqlite::new()?;
+    let mut host = checking_over(&json!("./check --strict"), &json!({}), &sql)?;
+
+    let (response, _) = host.fetch(&post(&change("c1"))?, 2_000);
+    assert_eq!(response.status, 201, "{}", response.body);
+    let (response, _) = host.fetch(&post(&change("c2"))?, 2_000);
+    assert_eq!(response.status, 201, "{}", response.body);
+
+    let commands = host.commands();
+    assert_eq!(commands.len(), 2);
+    let first = &commands[0];
+    assert_eq!(first.name(), first.number.to_string());
+    assert_ne!(first.number, commands[1].number);
+    assert_eq!(first.command, Line::from("./check --strict"));
+    assert_eq!(first.file, None);
+    assert_eq!(first.limit, DEFAULT_LIMIT);
+    assert_eq!(first.record["id"], "c1");
+    assert_eq!(first.record["size"], 3);
+    let body: Value = serde_json::from_str(&first.body())?;
+    assert_eq!(body["command"], "./check --strict");
+    assert_eq!(body["file"], Value::Null);
+    assert_eq!(body["record"], first.record);
+    assert_eq!(body["limit_ms"], 30 * 60 * 1_000);
+    assert!(host.commands().is_empty());
+    assert!(host.starts().is_empty());
+    assert_eq!(states(&mut host, "change")?, ["checking", "checking"]);
+    Ok(())
+}
+
+/// **`LOOM-command`** / **`LOOM-host`.** The line is looked up as a name in
+/// the host document's leaves (R8): the leaf's command and its limit are
+/// what the container is told. A leaf that writes only a limit keeps the
+/// line, its limit, and the file `leaves/<line>` for the container to look
+/// for. A list is told as a list.
+#[test]
+fn looms_command_host_documents_leaf_is_the_containers_command_on_a_worker() -> TestResult {
+    let leaves = json!({ "check": { "command": "scripts/check", "limit": "5m" } });
+    let mut host = checking_over(&json!("check"), &leaves, &Sqlite::new()?)?;
+    host.fetch(&post(&change("c1"))?, 2_000);
+    let told = host.commands().remove(0);
+    assert_eq!(told.command, Line::from("scripts/check"));
+    assert_eq!(told.file, None);
+    assert_eq!(told.limit, Duration::from_secs(300));
+
+    let leaves = json!({ "check": { "limit": "2m" } });
+    let mut host = checking_over(&json!("check"), &leaves, &Sqlite::new()?)?;
+    host.fetch(&post(&change("c1"))?, 2_000);
+    let told = host.commands().remove(0);
+    assert_eq!(told.command, Line::from("check"));
+    assert_eq!(told.file.as_deref(), Some("leaves/check"));
+    assert_eq!(told.limit, Duration::from_secs(120));
+
+    let mut host = checking_over(&json!(["check", "a b"]), &json!({}), &Sqlite::new()?)?;
+    host.fetch(&post(&change("c1"))?, 2_000);
+    let told = host.commands().remove(0);
+    let list = vec!["check".to_string(), "a b".to_string()];
+    assert_eq!(told.command, Line::List(list));
+    assert_eq!(told.file.as_deref(), Some("leaves/check"));
+    let body: Value = serde_json::from_str(&told.body())?;
+    assert_eq!(body["command"], json!(["check", "a b"]));
+    assert_eq!(body["file"], "leaves/check");
     Ok(())
 }
