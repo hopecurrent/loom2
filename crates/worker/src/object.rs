@@ -3,7 +3,7 @@
 //! Nothing is decided here. A request is read into a
 //! [`Request`](crate::http::Request) and the host's result written back;
 //! the object's SQLite storage is the host's [`Sql`]; the alarm is set to
-//! the time the host says; an upstream is fetched with the Worker's `fetch`. This module is built for WebAssembly only, so no native test
+//! the time the host says. This module is built for WebAssembly only, so no native test
 //! reaches it.
 //!
 //! One Worker serves one loom. Its variables say which, and the Worker
@@ -13,9 +13,8 @@
 //! |---|---|---|
 //! | `DEFINITION` | the loom's definition, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
 //! | `ENDPOINT` | the address the Worker is reached at | no request is replied to |
-//! | `SOURCES` | as JSON, the entry state of each record type that is posted (`posted`) and of each type each upstream is asked for (`upstreams`, by address) | every record is refused and none is polled |
-//! | `POLL` | how long between two polls of each upstream, as `10s` or `1m`, or `off`: none is polled | one second |
-//! | `HOST` | a host document, as JSON: the one a native host is started with. It stands in place of `SOURCES` and `POLL`, and is the only way to say `leaves`. Its `loom` is not read: the definition is `DEFINITION` | the two variables are read |
+//! | `SOURCES` | as JSON, the entry state of each record type that is posted (`posted`) | every record is refused |
+//! | `HOST` | a host document, as JSON: the one a native host is started with. It stands in place of `SOURCES`, and is the only way to say `leaves`. Its `loom` is not read: the definition is `DEFINITION` | `SOURCES` is read |
 //!
 //! Every request goes to the one object, [`OBJECT`], so the loom has one
 //! writer (decision 0009).
@@ -31,7 +30,7 @@
 //! configuration.
 //!
 //! The host is borrowed only between two awaits, never across one: while a
-//! fetch to an upstream is awaited the object may be handed another
+//! container object is told to start the object may be handed another
 //! request, and that request finds the host free.
 
 use std::cell::RefCell;
@@ -39,7 +38,7 @@ use std::cell::RefCell;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 use worker::{
-    Context, Date, DurableObject, Env, Fetch, Method, Request, RequestInit, Response,
+    Context, Date, DurableObject, Env, Method, Request, RequestInit, Response,
     ResponseBuilder, Result, SqlStorage, SqlStorageValue, State, console_log, durable_object,
     event,
 };
@@ -49,7 +48,6 @@ use crate::host::{Alarm, Config, Host};
 use crate::http;
 use crate::leaf::{self, CONTAINERS, RESULTS_PATH};
 use crate::sql::{Sql, SqlValue};
-use crate::upstream;
 
 /// The binding the Worker reaches its Durable Object by.
 const BINDING: &str = "LOOM_OBJECT";
@@ -89,24 +87,6 @@ impl Sql for ObjectSql {
                 Ok(row.collect())
             })
             .collect()
-    }
-}
-
-/// The Worker's `fetch`, as the way an upstream is asked.
-struct WorkerFetch;
-
-impl upstream::Fetch for WorkerFetch {
-    async fn get(&self, url: &str) -> std::result::Result<String, String> {
-        let request = Request::new(url, Method::Get).map_err(|error| error.to_string())?;
-        let mut response = Fetch::Request(request)
-            .send()
-            .await
-            .map_err(|error| error.to_string())?;
-        let status = response.status_code();
-        if !(200..300).contains(&status) {
-            return Err(format!("status {status}"));
-        }
-        response.text().await.map_err(|error| error.to_string())
     }
 }
 
@@ -177,7 +157,6 @@ fn read_config(env: &Env) -> std::result::Result<Config, String> {
         // A variable that is not set is empty, and empty is the default
         // each one documents.
         &said("SOURCES").unwrap_or_default(),
-        &said("POLL").unwrap_or_default(),
     )
 }
 
@@ -300,21 +279,12 @@ impl DurableObject for LoomObject {
         }
     }
 
-    /// Poll each upstream, hand the host what arrived, and set the alarm
-    /// to the time it returns, or to none.
+    /// Have the host step, and set the alarm to the time it returns, or to
+    /// none.
     async fn alarm(&self) -> Result<Response> {
-        let asked = match &mut *self.host.borrow_mut() {
-            Ok(host) => Some(host.polls()),
-            Err(_) => None,
-        };
-        let Some(upstreams) = asked else {
-            return Response::empty();
-        };
-        let polled = upstream::poll(&WorkerFetch, upstreams).await;
-
         let alarm = match &mut *self.host.borrow_mut() {
-            Ok(host) => host.alarm(polled, Date::now().as_millis()),
-            Err(_) => Alarm::None,
+            Ok(host) => host.alarm(Date::now().as_millis()),
+            Err(_) => return Response::empty(),
         };
         match alarm {
             Alarm::At(at) => self.set_alarm(at).await?,
