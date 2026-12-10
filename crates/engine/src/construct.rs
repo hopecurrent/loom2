@@ -861,9 +861,9 @@ pub enum ConstructionError {
         /// The first upstream registered.
         upstream: String,
     },
-    /// The definition names no entry state, so an arriving record has
-    /// nowhere to be placed.
-    NoEntryState,
+    /// **`LOOM-start`.** The definition names no start, so a record that
+    /// comes in has nowhere to be placed.
+    NoStart,
     /// A way out is written after a way out of the same state that has no
     /// condition. The ways out of a state are a ladder and the unconditioned
     /// one is always open, so this one can never be taken (decision 0008).
@@ -873,10 +873,10 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
-    /// An entry state is one the loom does not have: the definition never
-    /// opens it and no way out leads to it.
-    UnknownEntryState {
-        /// The entry state, as the definition gives it.
+    /// **`LOOM-start`.** The start is a state the loom does not have: the
+    /// definition never opens it and no way out leads to it.
+    UnknownStart {
+        /// The start, as the definition gives it.
         state: String,
     },
     /// A way out runs an effect into `state`, declaring `result` as one of
@@ -1012,13 +1012,13 @@ impl fmt::Display for ConstructionError {
                 f,
                 "upstream {upstream:?} is registered but the manifest consumes nothing"
             ),
-            Self::NoEntryState => write!(f, "the definition names no entry state"),
+            Self::NoStart => write!(f, "the definition names no start"),
             Self::DeadWayOut { state, to } => write!(
                 f,
                 "state {state:?}: the way out to {to:?} can never be taken, it is written after a way out with no condition"
             ),
-            Self::UnknownEntryState { state } => {
-                write!(f, "entry state {state:?} is not a state the loom has")
+            Self::UnknownStart { state } => {
+                write!(f, "the start {state:?} is not a state the loom has")
             }
             Self::ResultNotWaitedFor {
                 state,

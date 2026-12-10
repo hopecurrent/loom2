@@ -52,8 +52,6 @@ fn parcel(state: &str) -> Parcel {
 fn post() -> Definition {
     Definition::new()
         .entry("sorting")
-        .entry("returned")
-        .entry("noted")
         .state("sorting")
             .go("shelved").run("weigh", []).run("label", [])
         .state("shelved")
@@ -909,7 +907,6 @@ fn looms_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> Te
 fn desk() -> Definition {
     Definition::new()
         .entry("new")
-        .entry("noted")
         .state("new")
             .go("asked").run("ask", ["ask-done"])
         .state("asked")
@@ -1070,7 +1067,6 @@ fn looms_entry_bound_result_is_held_and_is_the_input_in_its_own_stay() -> TestRe
 fn nudged_desk() -> Definition {
     Definition::new()
         .entry("new")
-        .entry("nudges")
         .state("new")
             .after(Duration::from_millis(10)).go("asked").run("ask", ["ask-done"])
         .state("asked")

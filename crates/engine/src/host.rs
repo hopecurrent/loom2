@@ -32,13 +32,13 @@ pub const DEFAULT_POLL: Duration = Duration::from_secs(1);
 /// failed, in milliseconds.
 pub const RETRY_MS: u64 = 1_000;
 
-/// The entry state of each of a leaf's results that has a way of its own,
-/// by the result's record type.
+/// The state each of a leaf's results that has a way of its own is placed
+/// in, by the result's record type.
 pub type Results = BTreeMap<String, String>;
 
 /// A leaf: what a host binds to one effect. Today it is a command, how
-/// long the command may run, and the entry state of each of its results
-/// that has a way of its own.
+/// long the command may run, and the state each of its results that has a
+/// way of its own is placed in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Leaf {
     /// The command line, run with `sh -c`. None when the host document
@@ -47,8 +47,8 @@ pub struct Leaf {
     pub command: Option<String>,
     /// How long the command may run before it is killed.
     pub limit: Duration,
-    /// **`LOOM-entry`.** The entry state of each result bound to one, by
-    /// its record type: `<effect>-failed` among them when the failure has a
+    /// **`LOOM-entry`.** The state each result bound to one is placed in,
+    /// by its record type: `<effect>-failed` among them when the failure has a
     /// way of its own. A result bound to none is the input to the record
     /// that ran the effect, and is not kept.
     pub results: Results,
@@ -56,7 +56,7 @@ pub struct Leaf {
 
 impl Leaf {
     /// The leaf that runs `command`, for no longer than [`DEFAULT_LIMIT`],
-    /// with no result bound to an entry state.
+    /// with no result bound to a state.
     #[must_use]
     pub fn command(command: impl Into<String>) -> Self {
         Self {
@@ -120,8 +120,8 @@ pub struct WrittenLeaf {
     /// How long the command may run, when the leaf says.
     #[serde(default, deserialize_with = "deserialize_duration")]
     pub limit: Option<Duration>,
-    /// The entry state of each result that has a way of its own, by the
-    /// result's record type, when the leaf says.
+    /// The state each result that has a way of its own is placed in, by
+    /// the result's record type, when the leaf says.
     #[serde(default)]
     pub results: Option<Results>,
 }
@@ -291,7 +291,9 @@ fn deserialize_poll<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option
         .map_err(serde::de::Error::custom)
 }
 
-/// An entry state for each record type, by the type's name.
+/// A state for each record type, by the type's name: where a record of the
+/// type is placed. A type bound to none, posted or polled, is placed at the
+/// start.
 pub type Bound = BTreeMap<String, String>;
 
 /// What a host is told, as it was written: each thing is there or is not.
@@ -312,11 +314,11 @@ pub struct HostDocument {
     /// The address to listen on; left out, loopback.
     #[serde(default)]
     pub listen: Option<String>,
-    /// The entry state of each record type that may be posted.
+    /// The state each record type that may be posted is placed in.
     #[serde(default)]
     pub posted: Option<Bound>,
-    /// For each upstream, by its address, the entry state of each record
-    /// type it is asked for.
+    /// For each upstream, by its address, the state each record type it is
+    /// asked for is placed in.
     #[serde(default)]
     pub upstreams: Option<BTreeMap<String, Bound>>,
     /// The address of each downstream to notify.

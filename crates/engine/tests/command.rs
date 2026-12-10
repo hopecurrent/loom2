@@ -87,7 +87,7 @@ fn looms_verb_a_state_given_one_command_builds() -> Result<(), String> {
 fn looms_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(), String> {
     let definition = Definition::from_json(
         r#"{
-          "entries": ["checking"],
+          "start": "checking",
           "state": {
             "checking": {
               "run": "./check",

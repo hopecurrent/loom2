@@ -52,13 +52,12 @@ fn parcel(state: &str) -> Parcel {
 
 /// A parcel is sorted at once, which names two effects and produces a
 /// receipt, and waits on the shelf: it is collected when a signature for it
-/// arrives, and held after 50 milliseconds otherwise. `returned` is an
-/// entry state too, and one placed there goes straight through `sorting`.
+/// arrives, and held after 50 milliseconds otherwise. `sorting` is the
+/// start; a parcel placed in `returned` goes straight through `sorting`.
 #[rustfmt::skip]
 fn post() -> Definition {
     Definition::new()
         .entry("sorting")
-        .entry("returned")
         .state("sorting")
             .go("shelved").run("weigh", []).run("label", [])
         .state("shelved")

@@ -39,8 +39,6 @@ fn code() -> Definition {
     Definition::new()
         .gate("tests green")
         .entry("queued")
-        .entry("returned")
-        .entry("candidate")
         .state("queued")
             .go("leased")
         .state("leased")
@@ -138,8 +136,8 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
     assert_eq!(
         written,
         json!({
+            "start": "queued",
             "gate": "tests green",
-            "entries": ["queued", "returned", "candidate"],
             "state": {
                 "queued": { "move": [{ "go": "leased" }] },
                 "leased": {
@@ -217,12 +215,13 @@ fn looms_construct_definition_document_is_laid_out_to_be_read() {
 
 /// **`LOOM-construct`.** A definition read from JSON with a way out that can
 /// never be taken gets the error a Rust one gets, and so does one whose
-/// entry state it does not have, and one that names no entry state: every
-/// fault, in the same order.
+/// start is not a state it has, and one that names no start: every fault,
+/// in the same order (**`LOOM-start`**).
 ///
-/// **`LOOM-entry`.** A document names its entry states and no upstream: the
-/// keys that named one, `enters_at` and `enters`, are keys the document does
-/// not know.
+/// **`LOOM-entry`.** A document names its start and no upstream: the keys
+/// that named one, `enters_at` and `enters`, are keys the document does not
+/// know, and `entries`, which listed the states a record came in at, is
+/// refused in words that say `start` is written in its place.
 #[test]
 fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResult {
     #[rustfmt::skip]
@@ -234,7 +233,7 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
         .consumes("work-item");
     let read = Definition::from_json(
         r#"{
-            "entries": ["nowhere"],
+            "start": "nowhere",
             "state": {
                 "queued": {
                     "move": [
@@ -256,19 +255,34 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
                 state: "queued".to_string(),
                 to: "lost".to_string(),
             },
-            ConstructionError::UnknownEntryState {
+            ConstructionError::UnknownStart {
                 state: "nowhere".to_string(),
             },
         ]
     );
     assert_eq!(parts(built).err().unwrap_or_default(), errors);
+    assert_eq!(
+        errors[1].to_string(),
+        "the start \"nowhere\" is not a state the loom has"
+    );
 
     let nowhere_to_enter = r#"{ "state": { "queued": { "move": [{ "go": "leased" }] } } }"#;
     let bare = Definition::from_json(nowhere_to_enter)?;
     assert_eq!(bare, Definition::new().state("queued").go("leased").into());
     let errors = parts(bare).err().unwrap_or_default();
-    assert_eq!(errors, [ConstructionError::NoEntryState]);
-    assert_eq!(errors[0].to_string(), "the definition names no entry state");
+    assert_eq!(errors, [ConstructionError::NoStart]);
+    assert_eq!(errors[0].to_string(), "the definition names no start");
+
+    let listed = "{ \"entries\": [\"queued\", \"returned\"], \"state\": { \"queued\": {} } }";
+    let error = Definition::from_json(listed)
+        .err()
+        .map(|error| error.to_string());
+    assert!(
+        error.as_deref().is_some_and(|error| error.starts_with(
+            "`entries` is not read: a definition names its one start, as in \"start\": \"received\""
+        )),
+        "{error:?}"
+    );
 
     for gone in [
         r#"{ "enters_at": "queued" }"#,
@@ -287,6 +301,55 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
     Ok(())
 }
 
+/// **`LOOM-start`** / **`LOOM-construct`.** A definition names its start
+/// at the top, `"start": "<state>"`, and no other state a record may come
+/// in at (decision 0020, points 2 and 8): it builds, and the loom knows its
+/// start and its states. A second start cannot be written: the key said
+/// twice is a read error.
+#[test]
+fn looms_start_a_definition_with_a_start_and_no_side_channel_builds() -> TestResult {
+    let read = Definition::from_json(
+        r#"{
+            "start": "received",
+            "state": {
+                "received": { "move": [{ "when": { "field": "green" }, "go": "ruled" }] },
+                "ruling": { "move": [{ "go": "ruled" }] }
+            }
+        }"#,
+    )?;
+    assert_eq!(
+        read,
+        Definition::new()
+            .entry("received")
+            .state("received")
+            .when(Expr::field("green"))
+            .go("ruled")
+            .state("ruling")
+            .go("ruled")
+            .into()
+    );
+    let mut parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://court.test".to_string();
+
+    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
+
+    assert_eq!(loom.start(), "received");
+    assert_eq!(loom.states(), ["received", "ruling", "ruled"]);
+    assert!(loom.bindings().is_empty());
+
+    let twice = r#"{ "start": "received", "start": "ruling", "state": { "received": {} } }"#;
+    let error = Definition::from_json(twice)
+        .err()
+        .map(|error| error.to_string());
+    assert!(
+        error
+            .as_deref()
+            .is_some_and(|error| error.starts_with("duplicate field `start`")),
+        "{error:?}"
+    );
+    Ok(())
+}
+
 /// **`LOOM-construct`.** What `Loom::new` checks, it checks of a definition
 /// read from JSON as of any other: an effect nothing declares is refused by
 /// name, with the row that names it.
@@ -294,7 +357,7 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
 fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestResult {
     let read = Definition::from_json(
         r#"{
-            "entries": ["sorting"],
+            "start": "sorting",
             "state": {
                 "sorting": {
                     "move": [{ "go": "shelved", "run": [{ "effect": "weigh", "results": [] }] }]
@@ -530,7 +593,7 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
 
     let read = Definition::from_json(
         r#"{
-            "entries": ["queued"],
+            "start": "queued",
             "state": { "queued": { "move": [{ "go": "leased" }] } },
             "consumes": ["work-item"],
             "produces": [
@@ -607,7 +670,7 @@ fn looms_construct_definition_old_form_is_refused_in_words() {
 /// to `landing`, a failed one to `queued` and a timeout to `queued`.
 fn commanded(verb: &str, line: &Value) -> String {
     json!({
-        "entries": ["checking"],
+        "start": "checking",
         "state": {
             "checking": {
                 verb: line,
@@ -717,7 +780,7 @@ fn looms_exit_passed_and_failed_are_read_and_written_as_written() -> TestResult 
 #[test]
 fn looms_exit_dead_way_out_after_a_command_is_for_loom_new() -> TestResult {
     let read = Definition::from_json(
-        r#"{ "entries": ["a"], "state": { "a": { "run": "./check", "move": [{ "passed": "b" }, { "passed": "c" }] } } }"#,
+        r#"{ "start": "a", "state": { "a": { "run": "./check", "move": [{ "passed": "b" }, { "passed": "c" }] } } }"#,
     )?;
     let mut parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://code.test".to_string();

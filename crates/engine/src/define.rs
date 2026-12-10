@@ -10,7 +10,6 @@
 //!
 //! let definition = Definition::new()
 //!     .entry("queued")
-//!     .entry("returned")
 //!     .state("queued")
 //!         .go("leased")
 //!     .state("leased")
@@ -37,11 +36,15 @@
 //! it is written, and no state has to have one: a record in a state with no
 //! timeout waits there until something else moves it.
 //!
-//! A definition names its entry states with `entry`: the states an arriving
-//! record may be placed in. It names no upstream and no sender. Which
-//! source and record type is placed in which entry state is the host's to
-//! say ([`crate::construct::Binding`]), so one definition runs unchanged
-//! wherever its records come from (**`LOOM-entry`**).
+//! A definition names its start with `entry` (decision 0018, point 2): the
+//! state a record that comes in is placed in, and the only state a
+//! definition must have (**`LOOM-start`**). It names no upstream and no
+//! sender, and no other state a record may come in at: a sender may name
+//! any state the loom has (decision 0020, point 8). Which source and record
+//! type is placed in which state is the host's to say
+//! ([`crate::construct::Binding`]); one bound to none is placed at the
+//! start. So one definition runs unchanged wherever its records come from
+//! (**`LOOM-entry`**).
 //!
 //! [`Definition::parts`] yields what [`Loom::new`](crate::construct::Loom::new) validates, or every reason
 //! the definition cannot be a loom (**`LOOM-construct`**).
@@ -61,8 +64,8 @@
 //!
 //! ```json
 //! {
+//!   "start": "queued",
 //!   "gate": "tests green",
-//!   "entries": ["queued", "returned"],
 //!   "state": {
 //!     "queued": { "move": [{ "go": "leased" }] },
 //!     "leased": {
@@ -135,8 +138,11 @@
 //!   `"sh": "./check"` (decision 0017).
 //! - A length of time is a whole number and a unit: `ms`, `s`, `m`, `h` or
 //!   `d`.
-//! - `entries` lists the entry states. A document names no upstream: the
-//!   host binds each source and record type to one of these.
+//! - `start` names the start, at the top of the document (decision 0020,
+//!   point 2). There is one, and no list of other states a record may come
+//!   in at. A document names no upstream: the host binds each source and
+//!   record type to a state, or leaves it to the start. `entries` is an
+//!   error that says `start` is written in its place.
 //! - `carries` says what a produced record holds: see [`Carries`]. Without
 //!   it the produced record is the record that produced it, as it stands.
 //! - The document names no loom: `"loom"` is an error that says the host
@@ -344,8 +350,8 @@ impl WayOut {
     }
 }
 
-/// A loom's definition, being written: its states and the ways out of each,
-/// its entry states, and what it consumes and produces.
+/// A loom's definition, being written: its start, its states and the ways
+/// out of each, and what it consumes and produces.
 ///
 /// Nothing is checked while it is written. [`Definition::parts`] checks it
 /// and yields the parts [`Loom::new`](crate::construct::Loom::new) validates.
@@ -353,7 +359,8 @@ impl WayOut {
 #[serde(try_from = "document::Document", into = "document::Document")]
 pub struct Definition {
     gate: String,
-    entries: Vec<String>,
+    /// **`LOOM-start`.** The start; empty until it is named.
+    start: String,
     states: Vec<String>,
     ways: Vec<WayOut>,
     consumes: Vec<String>,
@@ -405,13 +412,14 @@ impl Definition {
         self
     }
 
-    /// **`LOOM-entry`.** `state` is an entry state: a state an arriving
-    /// record may be placed in. Said for each one the loom has. Which
-    /// source and record type is placed in it is the host's to say, not the
+    /// **`LOOM-start`.** `state` is the start: where a record that comes
+    /// in is placed when nothing places it elsewhere. A definition has one
+    /// start: said twice, the last one stands. Which source and record type
+    /// is placed in another state is the host's to say, not the
     /// definition's.
     #[must_use]
     pub fn entry(mut self, state: impl Into<String>) -> Self {
-        self.entries.push(state.into());
+        self.start = state.into();
         self
     }
 
@@ -473,10 +481,10 @@ impl Definition {
     ///
     /// # Errors
     ///
-    /// Every fault in the definition, not only the first: no entry state;
+    /// Every fault in the definition, not only the first: no start;
     /// then each way out written after an unconditioned one of its state,
-    /// in the order written, ways out after a command aside; then each entry state the definition never
-    /// mentions, in the order named; then, for each run that declares
+    /// in the order written, ways out after a command aside; then a start
+    /// that is not a state the definition opens or a way out goes to; then, for each run that declares
     /// results, in the order written, each result the state it leads to
     /// does not wait for and a failure of its effect that state does not
     /// handle (decision 0016); then each run of an effect that declares
@@ -496,8 +504,8 @@ impl Definition {
         P: 'static,
     {
         let mut errors = self.faults();
-        if self.entries.is_empty() {
-            errors.insert(0, ConstructionError::NoEntryState);
+        if self.start.is_empty() {
+            errors.insert(0, ConstructionError::NoStart);
         }
         if !errors.is_empty() {
             return Err(errors);
@@ -543,9 +551,8 @@ impl Definition {
             .flat_map(|way| way.runs.iter().cloned())
             .collect();
 
-        let start = self.entries.first().cloned().unwrap_or_default();
         let mut states: Vec<String> = Vec::new();
-        let named = self.entries.iter().chain(&self.states);
+        let named = std::iter::once(&self.start).chain(&self.states);
         for state in named.chain(self.ways.iter().map(|way| &way.to)) {
             if !states.contains(state) {
                 states.push(state.clone());
@@ -573,7 +580,7 @@ impl Definition {
             table,
             upstreams: Vec::new(),
             effects: Vec::new(),
-            start,
+            start: self.start,
             states,
             bindings: Vec::new(),
             produces_on_entering: self.produces,
@@ -584,7 +591,7 @@ impl Definition {
         })
     }
 
-    /// Every fault but having no entry state, in the order
+    /// Every fault but having no start, in the order
     /// [`Definition::parts`] documents.
     fn faults(&self) -> Vec<ConstructionError> {
         let mut errors = Vec::new();
@@ -608,14 +615,12 @@ impl Definition {
             }
         }
 
-        for state in &self.entries {
-            let mentioned =
-                self.states.contains(state) || self.ways.iter().any(|way| way.to == *state);
-            if !mentioned {
-                errors.push(ConstructionError::UnknownEntryState {
-                    state: state.clone(),
-                });
-            }
+        let start = &self.start;
+        let mentioned = self.states.contains(start) || self.ways.iter().any(|way| way.to == *start);
+        if !start.is_empty() && !mentioned {
+            errors.push(ConstructionError::UnknownStart {
+                state: start.clone(),
+            });
         }
 
         let mut once = |error: ConstructionError| {
@@ -787,8 +792,7 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         }
     }
 
-    /// Close this state and name an entry state; see
-    /// [`Definition::entry`].
+    /// Close this state and name the start; see [`Definition::entry`].
     #[must_use]
     pub fn entry(self, state: impl Into<String>) -> Definition {
         self.definition.entry(state)
