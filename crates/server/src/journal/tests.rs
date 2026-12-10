@@ -48,3 +48,29 @@ fn looms_host_journal_that_cannot_write_keeps_nothing() -> Result<(), Box<dyn Er
     assert!(on_disk?.is_empty());
     Ok(())
 }
+
+/// **`LOOM-gone`.** A record whose letting go cannot be written is held as
+/// it was: a restart would find it, so the store does not let it go.
+#[test]
+fn looms_gone_journal_that_cannot_write_keeps_the_record() -> Result<(), Box<dyn Error>> {
+    let path = std::env::temp_dir().join(format!(
+        "loom-journal-{}-cannot-forget.jsonl",
+        std::process::id()
+    ));
+    fs::write(&path, b"")?;
+    let mut kept = MemoryStore::new();
+    let Ok(()) = kept.save(Held::starting("r1", json!({}), 0), Some(5));
+    let mut journal: Journal<Value> = Journal {
+        file: File::open(&path)?,
+        len: 0,
+        kept,
+    };
+
+    let forgot = journal.forget("r1");
+    fs::remove_file(&path)?;
+
+    assert!(forgot.is_err());
+    assert!(journal.holds("r1")?);
+    assert_eq!(journal.next_wake()?, Some(5));
+    Ok(())
+}

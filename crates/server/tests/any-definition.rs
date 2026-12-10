@@ -278,6 +278,11 @@ impl Store<Parcel> for NoRoom {
         Err(Full)
     }
 
+    fn forget(&mut self, id: &str) -> Result<(), Full> {
+        let Ok(()) = self.0.forget(id);
+        Ok(())
+    }
+
     fn append(&mut self, produced: Vec<Envelope>) -> Result<Vec<Envelope>, Full> {
         let Ok(appended) = self.0.append(produced);
         Ok(appended)

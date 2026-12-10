@@ -97,6 +97,16 @@ pub trait Store<R> {
     /// not stepped: the store holds it as it was.
     fn save(&mut self, held: Held<R>, wake: Option<u64>) -> Result<(), Self::Error>;
 
+    /// **`LOOM-gone`.** The record held under `id` is no longer held: it
+    /// has no wake time, its command's number finds nothing, and naming it,
+    /// or anything it produced, names nothing. Nothing of it is kept, also
+    /// across a reopen. An `id` that is not held is not an error.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not let the record go: it holds it as it was.
+    fn forget(&mut self, id: &str) -> Result<(), Self::Error>;
+
     /// Append what a record produced, in order, and reply with the
     /// envelopes as they were appended.
     ///
@@ -281,6 +291,30 @@ impl<R> MemoryStore<R> {
     }
 }
 
+impl<R> MemoryStore<R> {
+    /// Let the record held under `id` go, from what is kept and from every
+    /// index.
+    fn drop_record(&mut self, id: &str) {
+        self.about.retain(|named, about| named != id && about != id);
+        let Some(at) = self.index.remove(id) else {
+            return;
+        };
+        let gone = self.kept.remove(at);
+        if let Some(wake) = gone.wake {
+            self.wakes.remove(&(wake, id.to_string()));
+        }
+        if let Some(number) = gone.held.command {
+            self.commands.remove(&number);
+        }
+        // The records after it moved up one place.
+        for place in self.index.values_mut() {
+            if *place > at {
+                *place -= 1;
+            }
+        }
+    }
+}
+
 impl<R: Clone> Store<R> for MemoryStore<R> {
     type Error = Infallible;
 
@@ -319,6 +353,11 @@ impl<R: Clone> Store<R> for MemoryStore<R> {
 
     fn save(&mut self, held: Held<R>, wake: Option<u64>) -> Result<(), Infallible> {
         self.keep(held, wake);
+        Ok(())
+    }
+
+    fn forget(&mut self, id: &str) -> Result<(), Infallible> {
+        self.drop_record(id);
         Ok(())
     }
 

@@ -7,7 +7,7 @@ use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts, Timeou
 use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
 use loom_engine::{
-    Arrival, Command, Ended, Engine, Held, MemoryStore, Started, Verb, serve, step_record,
+    Arrival, Command, Ended, Engine, Held, MemoryStore, Started, Store, Verb, serve, step_record,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -575,31 +575,154 @@ fn looms_exit_the_same_exit_twice_moves_the_record_once() -> Result<(), String> 
     Ok(())
 }
 
-/// **`LOOM-exit`.** A record told its command ended, with no way out written
-/// for that ending, stays where it is, in the same stay.
-#[test]
-fn looms_exit_a_record_with_no_way_out_for_the_ending_stays() -> Result<(), String> {
-    let mut parts = parts()?;
-    parts
-        .commands
-        .push(command("checking", Verb::Run, "./check"));
-    parts
-        .table
-        .push(after(Exited::Passed, "checking", "landing"));
-    let mut engine = engine(bound(parts)?);
+/// An engine for [`checks`] with `./check` run in `checking` and `rows`
+/// after it, and a change `c1` posted at 10: it is in `checking`, with
+/// `./check` started as command 1.
+fn checking_by(rows: Vec<Transition<Value>>) -> Result<Engine<Value, MemoryStore<Value>>, String> {
+    let mut engine = engine(bound(checked_by(rows)?)?);
     engine
         .step(&[change("c1")], &[], 10)
         .map_err(|error| error.to_string())?;
+    Ok(engine)
+}
+
+/// `c1` is gone from `engine`: it is not held, by its ID or its command's
+/// number, `held` does not serve it, and nothing is due for it.
+fn is_gone(engine: &Engine<Value, MemoryStore<Value>>) -> Result<(), String> {
+    let store = engine.store();
+    let (Ok(holds), Ok(commanded), Ok(due)) =
+        (store.holds("c1"), store.commanded(1), store.due(u64::MAX));
+    assert!(store.get("c1").is_none());
+    assert!(!holds);
+    assert!(commanded.is_none());
+    assert!(due.is_empty());
+    assert!(store.is_empty());
+    let shown = serve::held(engine, "change").map_err(|error| error.to_string())?;
+    assert!(shown.is_empty(), "{shown:?}");
+    Ok(())
+}
+
+/// **`LOOM-gone`.** A `run` command with only a passed way out written: on
+/// a failure the record has nowhere to go. It is not held, nothing goes out
+/// for it, and the step names the state it left.
+#[test]
+fn looms_gone_a_failure_with_only_a_passed_way_out_lets_the_record_go() -> Result<(), String> {
+    let mut engine = checking_by(vec![after(Exited::Passed, "checking", "landing")])?;
 
     let stepped = engine
         .step(&[], &[ended(1, Exited::Failed)], 20)
         .map_err(|error| error.to_string())?;
 
     assert!(stepped.produced.is_empty() && stepped.started.is_empty());
+    assert_eq!(stepped.gone, ["checking"]);
+    assert_eq!(stepped.wake, None);
+    is_gone(&engine)
+}
+
+/// **`LOOM-gone`.** A `run` command with only a failed way out written: on
+/// a pass the record is gone.
+#[test]
+fn looms_gone_a_pass_with_only_a_failed_way_out_lets_the_record_go() -> Result<(), String> {
+    let mut engine = checking_by(vec![after(Exited::Failed, "checking", "queued")])?;
+
+    let stepped = engine
+        .step(&[], &[ended(1, Exited::Passed)], 20)
+        .map_err(|error| error.to_string())?;
+
+    assert!(stepped.produced.is_empty() && stepped.started.is_empty());
+    assert_eq!(stepped.gone, ["checking"]);
+    is_gone(&engine)
+}
+
+/// **`LOOM-gone`.** A `run` command with neither way out written: the
+/// record is gone however the command ended. Nothing is assumed in place
+/// of the ways out not written.
+#[test]
+fn looms_gone_a_command_with_no_way_out_lets_the_record_go_either_way() -> Result<(), String> {
+    for exited in [Exited::Passed, Exited::Failed] {
+        let mut engine = checking_by(Vec::new())?;
+
+        let stepped = engine
+            .step(&[], &[ended(1, exited)], 20)
+            .map_err(|error| error.to_string())?;
+
+        assert!(stepped.produced.is_empty() && stepped.started.is_empty());
+        assert_eq!(stepped.gone, ["checking"], "{exited:?}");
+        is_gone(&engine)?;
+    }
+    Ok(())
+}
+
+/// **`LOOM-gone`.** A passed way out is written, and its condition does not
+/// hold: on a pass no way out is open, and the record is gone as when none
+/// is written (R2).
+#[test]
+fn looms_gone_a_pass_whose_way_out_is_not_open_lets_the_record_go() -> Result<(), String> {
+    let mut engine = checking_by(vec![
+        when_green(after(Exited::Passed, "checking", "landing")),
+        after(Exited::Failed, "checking", "queued"),
+    ])?;
+
+    let stepped = engine
+        .step(&[], &[ended(1, Exited::Passed)], 20)
+        .map_err(|error| error.to_string())?;
+
+    assert_eq!(stepped.gone, ["checking"]);
+    is_gone(&engine)
+}
+
+/// **`LOOM-gone`.** Only the record with nowhere to go is let go: the
+/// record beside it is held as it was, and its command's ending still moves
+/// it. The ending of the gone record's command, told again, is shown to
+/// nothing.
+#[test]
+fn looms_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String> {
+    let rows = vec![after(Exited::Passed, "checking", "landing")];
+    let mut engine = engine(bound(checked_by(rows)?)?);
+    engine
+        .step(&[change("c1"), change("c2")], &[], 10)
+        .map_err(|error| error.to_string())?;
+
+    let stepped = engine
+        .step(&[], &[ended(1, Exited::Failed)], 20)
+        .map_err(|error| error.to_string())?;
+    let again = engine
+        .step(
+            &[],
+            &[ended(1, Exited::Failed), ended(2, Exited::Passed)],
+            30,
+        )
+        .map_err(|error| error.to_string())?;
+
+    assert_eq!(stepped.gone, ["checking"]);
+    assert!(again.gone.is_empty());
+    assert!(engine.store().get("c1").is_none());
+    let c2 = engine.store().get("c2").ok_or("c2 is not held")?;
+    assert_eq!(c2.record()["state"], "landing");
+    Ok(())
+}
+
+/// **`LOOM-gone`.** A record in a state with no command and no way out is
+/// held there: it has nowhere to go, but no command ended, so it is not
+/// gone.
+#[test]
+fn looms_gone_a_record_in_a_state_with_no_command_and_no_way_out_is_held() -> Result<(), String> {
+    let mut engine = engine(bound(parts()?)?);
+
+    let placed = engine
+        .step(&[change("c1")], &[], 10)
+        .map_err(|error| error.to_string())?;
+    let later = engine
+        .step(&[], &[], 1_000_000)
+        .map_err(|error| error.to_string())?;
+
+    assert!(placed.gone.is_empty() && later.gone.is_empty());
     assert_eq!(
         where_is(&engine),
         Some((json!({ "state": "checking", "sha": "abc" }), 10))
     );
+    let shown = serve::held(&engine, "change").map_err(|error| error.to_string())?;
+    assert_eq!(shown.len(), 1);
     Ok(())
 }
 
@@ -892,14 +1015,14 @@ fn looms_take_a_take_that_passed_replaces_its_record() -> Result<(), String> {
     Ok(())
 }
 
-/// **`LOOM-take`.** A record a `take` replaced, and that no way out takes,
-/// is saved replaced: it keeps its ID, its state, when it entered it and
-/// its command's number, and `held` shows the new fields.
+/// **`LOOM-take`** / **`LOOM-gone`.** A record a `take` replaced, and that
+/// no way out takes, has nowhere to go: it is gone, and nothing of it is
+/// kept, the record printed included.
 #[test]
-fn looms_take_a_replaced_record_no_way_out_takes_is_saved_replaced() -> Result<(), String> {
+fn looms_take_a_replaced_record_no_way_out_takes_is_gone() -> Result<(), String> {
     let mut engine = taking()?;
 
-    engine
+    let stepped = engine
         .step(
             &[],
             &[printing(1, Exited::Passed, r#"{ "sha": "def" }"#)],
@@ -907,18 +1030,8 @@ fn looms_take_a_replaced_record_no_way_out_takes_is_saved_replaced() -> Result<(
         )
         .map_err(|error| error.to_string())?;
 
-    assert_eq!(
-        where_is(&engine),
-        Some((json!({ "state": "checking", "sha": "def" }), 10))
-    );
-    let held = engine.store().get("c1").ok_or("c1 is not held")?;
-    assert_eq!(held.command, Some(1));
-    let shown = serve::held(&engine, "change").map_err(|error| error.to_string())?;
-    assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].id, "c1");
-    assert_eq!(shown[0].record["sha"], "def");
-    assert_eq!(shown[0].record["state"], "checking");
-    Ok(())
+    assert_eq!(stepped.gone, ["checking"]);
+    is_gone(&engine)
 }
 
 /// **`LOOM-take`** / **`LOOM-exit`.** A `take` that failed leaves the record
@@ -968,11 +1081,12 @@ fn came_back_open(open: u64) -> Expr {
 
 /// An engine for [`checks`] with `./count-open` queried in `checking`: when
 /// it passes and what came back has none open the record goes to
-/// `landing`, and when it fails back to `queued`. Beside the command, a
-/// timeout's way out to `queued` opens a minute in when what came back has
-/// two open, which it never has: what came back is gone by then. A change
-/// `c1` posted at 10 is in `checking`, with `./count-open` started as
-/// command 1.
+/// `landing`; when it passes otherwise the record goes round to `checking`
+/// again, to ask again; and when it fails back to `queued`. Beside the
+/// command, a timeout's way out to `queued` opens a minute in when what
+/// came back has two open, which it never has: what came back is gone by
+/// then. A change `c1` posted at 10 is in `checking`, with `./count-open`
+/// started as command 1.
 fn querying() -> Result<Engine<Value, MemoryStore<Value>>, String> {
     let late = Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(60_000));
     let beside = Transition {
@@ -985,6 +1099,7 @@ fn querying() -> Result<Engine<Value, MemoryStore<Value>>, String> {
             guard: Some(came_back_open(0).into_guard()),
             ..after(Exited::Passed, "checking", "landing")
         },
+        after(Exited::Passed, "checking", "checking"),
         after(Exited::Failed, "checking", "queued"),
         beside,
     ])?;
@@ -1003,8 +1118,8 @@ fn querying() -> Result<Engine<Value, MemoryStore<Value>>, String> {
 /// **`LOOM-query`** / **`LOOM-exit`.** A passed way out whose condition
 /// reads a field that came back opens when the field holds, and not
 /// otherwise: with none open the record goes to `landing`, and with two
-/// open it stays in `checking` as it was. Either way the record is
-/// untouched by what came back.
+/// open the next passed way out is taken, round to `checking` again.
+/// Either way the record is untouched by what came back.
 #[test]
 fn looms_query_a_way_out_reading_what_came_back_opens_when_it_holds() -> Result<(), String> {
     let mut none_open = querying()?;
@@ -1023,16 +1138,17 @@ fn looms_query_a_way_out_reading_what_came_back_opens_when_it_holds() -> Result<
     );
     assert_eq!(
         where_is(&two_open),
-        Some((json!({ "state": "checking", "sha": "abc" }), 10))
+        Some((json!({ "state": "checking", "sha": "abc" }), 20))
     );
     Ok(())
 }
 
 /// **`LOOM-query`.** What came back lasts for one decision: after the step
-/// it was handed to, the record, the store and what is served hold no field
-/// of it, and the step starts and produces nothing of it. The next step, by
-/// the timer, does not see it: the timeout's way out, which opens a minute
-/// in when two came back open, stays shut, and the record waits.
+/// it was handed to, the record, the store, what is served and the command
+/// started again hold no field of it, and nothing is produced of it. The
+/// next step, by the timer, does not see it: the timeout's way out, which
+/// opens a minute in when two came back open, stays shut, and the record
+/// waits.
 #[test]
 fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> {
     let mut engine = querying()?;
@@ -1049,30 +1165,39 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
         )
         .map_err(|error| error.to_string())?;
 
-    assert!(stepped.started.is_empty());
+    assert_eq!(
+        stepped.started,
+        [Started {
+            number: 2,
+            verb: Verb::Query,
+            line: "./count-open".to_string(),
+            record: json!({ "state": "checking", "sha": "abc" }),
+        }]
+    );
     assert!(stepped.produced.is_empty());
+    assert!(engine.store().produced().is_empty());
     assert_eq!(
         where_is(&engine),
-        Some((json!({ "state": "checking", "sha": "abc" }), 10))
+        Some((json!({ "state": "checking", "sha": "abc" }), 20))
     );
-    let held = engine.store().get("c1").ok_or("c1 is not held")?;
-    assert_eq!(held.command, Some(1));
     let shown = serve::held(&engine, "change").map_err(|error| error.to_string())?;
     assert_eq!(shown.len(), 1);
     assert_eq!(
         shown[0].record,
-        json!({ "state": "checking", "sha": "abc", "entered_at": 10 })
+        json!({ "state": "checking", "sha": "abc", "entered_at": 20 })
     );
 
     let timed = engine
-        .step(&[], &[], 60_010)
+        .step(&[], &[], 60_020)
         .map_err(|error| error.to_string())?;
 
     assert!(timed.started.is_empty());
     assert_eq!(
         where_is(&engine),
-        Some((json!({ "state": "checking", "sha": "abc" }), 10))
+        Some((json!({ "state": "checking", "sha": "abc" }), 20))
     );
+    let held = engine.store().get("c1").ok_or("c1 is not held")?;
+    assert_eq!(held.command, Some(2));
     Ok(())
 }
 
