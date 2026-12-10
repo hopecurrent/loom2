@@ -21,7 +21,9 @@ entry state), 0007 (`unless`) and 0003 (what a definition declares).
    **Loomcode is written as JSON.** The owner: "json is what we'll use".
    A host reads a definition as a JSON document and nothing else, so it is
    the form with the least around it. The calls in Rust that build a
-   definition are not given the new words, and go.
+   definition stay, for tests. The owner: "i think we can keep the rust
+   calls for tests". They are no part of the engine, and say exactly what
+   the JSON says.
 
 2. **A record stands alone.** A record moves only by its own table and its
    own commands. An arriving record does not name a held record and is not
@@ -118,7 +120,6 @@ out.
 - With nothing produced, what the hosts did with produced records: serving
   them, polling an upstream for them, and notifying a downstream.
 - `gate`, `unless`, `subset`, `prefixed`, `now`, `since_entered`.
-- The calls in Rust that build a definition.
 - The built-in definitions (done: pull request 105).
 
 ## What stands
