@@ -77,11 +77,7 @@ const EVERY_KEY: &str = r#"{
     "data": "dev.journal",
     "poll": "1h",
     "leaves": {
-        "work": {
-            "command": "scripts/work",
-            "limit": "10m",
-            "results": { "worked": "done", "work-failed": "failed" }
-        }
+        "work": { "command": "scripts/work", "limit": "10m" }
     }
 }"#;
 
@@ -124,9 +120,7 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
         let (theirs, ours) = (theirs.ok_or("no leaf")?, ours.ok_or("no leaf")?);
         assert_eq!(ours.command, theirs.command, "{name}");
         assert_eq!(ours.limit, theirs.limit, "{name}");
-        assert_eq!(ours.results, theirs.results, "{name}");
     }
-    assert_eq!(config.leaves.bindings(), native.leaves.bindings());
     let work = config.leaves.of("work").ok_or("no leaf")?;
     assert_eq!(work.command.as_deref(), Some("scripts/work"));
     assert_eq!(work.limit, Duration::from_secs(600));
@@ -152,8 +146,9 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
 }
 
 /// **`LOOM-host`.** What is wrong with a host document is wrong on both
-/// hosts: a key the document or a leaf does not know, a leaf's `done` or
-/// `failed`, which are gone, a length of time that is not one. A Worker's
+/// hosts: a key the document or a leaf does not know, a leaf's `done`,
+/// `failed` or `results`, which are gone, a length of time that is not
+/// one. A Worker's
 /// error names its `HOST` variable. A Worker does not read the document's
 /// `loom`: a definition handed to it that is not one has nothing to serve.
 #[test]
@@ -192,7 +187,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     );
     assert!(error.err().unwrap_or_default().starts_with("HOST: "));
 
-    for retired in ["done", "failed"] {
+    for retired in ["done", "failed", "results"] {
         let wrong =
             json!({ "loom": "dev", "leaves": { "work": { "command": "c", retired: "reported" } } })
                 .to_string();
@@ -202,8 +197,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
         let native = HostDocument::from_json(&wrong)
             .err()
             .map(|error| error.to_string());
-        let says_this =
-            format!("unknown field `{retired}`, expected one of `command`, `limit`, `results`");
+        let says_this = format!("unknown field `{retired}`, expected `command` or `limit`");
         assert!(error.contains(&says_this), "{error}");
         assert!(native.unwrap_or_default().contains(&says_this));
     }

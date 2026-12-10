@@ -32,7 +32,7 @@ use nix::unistd::Pid;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-pub use loom_engine::host::{DEFAULT_LIMIT, Leaf, Leaves, Results};
+pub use loom_engine::host::{DEFAULT_LIMIT, Leaf, Leaves};
 
 /// **`LOOM-command`.** The leaf that runs the state's command `line`, as
 /// [`Leaves::for_line`] finds it: the host's leaf named `line`, else the
