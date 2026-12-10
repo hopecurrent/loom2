@@ -1,6 +1,6 @@
 {
+  "start": "posted",
   "gate": "every angle finds nothing wrong, or the owner has ruled",
-  "entries": ["posted", "ruling", "conflict"],
   "state": {
     "posted": { "move": [
       { "go": "checking", "run": [{ "effect": "check", "results": ["ok", "malformed"] }] }

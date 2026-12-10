@@ -216,8 +216,11 @@ pub struct Defined<'a, R, P = ()> {
     pub table: &'a [Transition<R, P>],
     /// **`LOOM-verb`.** Each state's command, at most one for a state.
     pub commands: &'a [Command],
-    /// Where the host places what arrives: an entry state for each source
-    /// and record type it binds.
+    /// **`LOOM-start`.** The start, where a posted or polled record bound
+    /// to no state is placed, when the loom has one.
+    pub start: Option<&'a str>,
+    /// Where the host places what arrives: a state for each source and
+    /// record type it binds.
     pub bindings: &'a [Binding],
     /// The record types the loom produces, each with the state a record
     /// enters to produce it.
@@ -233,13 +236,14 @@ pub struct Defined<'a, R, P = ()> {
 }
 
 impl<'a, R, P> Defined<'a, R, P> {
-    /// A loom that is `table`, has no command, has no source bound to an
-    /// entry state, produces nothing and has no timeout.
+    /// A loom that is `table`, has no command, no start and no source bound
+    /// to a state, produces nothing and has no timeout.
     #[must_use]
     pub fn new(table: &'a [Transition<R, P>]) -> Self {
         Self {
             table,
             commands: &[],
+            start: None,
             bindings: &[],
             produces_on_entering: &[],
             timeouts: &[],
@@ -252,6 +256,13 @@ impl<'a, R, P> Defined<'a, R, P> {
     #[must_use]
     pub fn commanding(mut self, commands: &'a [Command]) -> Self {
         self.commands = commands;
+        self
+    }
+
+    /// The same loom, with `start` as its start.
+    #[must_use]
+    pub fn starting(mut self, start: &'a str) -> Self {
+        self.start = Some(start);
         self
     }
 
@@ -292,15 +303,22 @@ impl<'a, R, P> Defined<'a, R, P> {
 
     /// **`LOOM-entry`.** The state a record of `record_type` arriving from
     /// `source` is placed in: the one the host binds that source and type
-    /// to. There is no default: `None` when the host binds it to none. A
-    /// leaf's result bound to none is not placed at all: it is the input to
-    /// the record that ran the effect, and is not held.
+    /// to. A posted or polled record bound to none is placed at the start
+    /// (**`LOOM-start`**; decision 0020, point 8), and `None` only when the
+    /// loom has no start. A leaf's result bound to none is not placed at
+    /// all: it is the input to the record that ran the effect, and is not
+    /// held.
     #[must_use]
     pub fn entry_state(&self, source: &Source, record_type: &str) -> Option<&'a str> {
-        self.bindings
+        let bound = self
+            .bindings
             .iter()
             .find(|binding| binding.source == *source && binding.record_type == record_type)
-            .map(|binding| binding.state.as_str())
+            .map(|binding| binding.state.as_str());
+        match source {
+            Source::Leaf(_) => bound,
+            Source::Posted | Source::Upstream(_) => bound.or(self.start),
+        }
     }
 }
 

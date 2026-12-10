@@ -39,7 +39,6 @@ const FAST: HostConfig = HostConfig {
     notify: Vec::new(),
     leaves: Leaves::none(),
     folder: None,
-    document: true,
 };
 
 /// What these tests read of a work item the dev loom holds.

@@ -49,12 +49,19 @@ fn manifest(name: &str) -> LoomManifest {
 
 /// Parts with nothing wrong in them but what `table` and `effects` bring.
 fn parts<R>(table: Vec<Transition<R>>, effects: &[&str]) -> LoomParts<R> {
+    let mut states = vec!["queued".to_string()];
+    for state in table.iter().flat_map(|row| [&row.from, &row.to]) {
+        if !states.contains(state) {
+            states.push(state.clone());
+        }
+    }
     LoomParts {
         manifest: manifest("test-loom"),
         table,
         upstreams: Vec::new(),
         effects: effects.iter().map(|effect| (*effect).to_string()).collect(),
-        entries: vec!["queued".to_string()],
+        start: "queued".to_string(),
+        states,
         bindings: Vec::new(),
         produces_on_entering: Vec::new(),
         timeouts: Vec::new(),
@@ -596,16 +603,17 @@ fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-construct`.** A host binds each source and
-/// record type to an entry state the definition names. A binding to any
-/// other state is refused when the loom is built, each one reported, and
-/// the reason names the source, the type and the state. A binding to an
-/// entry state is kept, an upstream's address without its trailing slash,
-/// and says which types that upstream is asked for.
+/// **`LOOM-entry`** / **`LOOM-construct`.** A host may bind a source and
+/// record type to any state the loom has, the start or another. A binding
+/// to a state the loom does not have is refused when the loom is built,
+/// each one reported, and the reason names the source, the type and the
+/// state. A binding to a state the loom has is kept, an upstream's address
+/// without its trailing slash, and says which types that upstream is asked
+/// for.
 #[test]
-fn looms_entry_binding_to_a_state_that_is_no_entry_state_is_refused() -> TestResult {
+fn looms_entry_binding_to_a_state_the_loom_does_not_have_is_refused() -> TestResult {
     let mut bound = sound();
-    bound.entries = vec!["queued".to_string(), "returned".to_string()];
+    bound.states.push("returned".to_string());
     bound.upstreams = vec!["http://runner.test".to_string()];
     bound.bindings = vec![
         Binding::posted("work-item", "queued"),
@@ -613,10 +621,10 @@ fn looms_entry_binding_to_a_state_that_is_no_entry_state_is_refused() -> TestRes
         Binding::upstream("http://runner.test", "note", "queued"),
     ];
     let mut unbound = sound();
-    unbound.entries.clone_from(&bound.entries);
     unbound.bindings = vec![
         Binding::posted("work-item", "queued"),
         Binding::posted("work-result", "leased"),
+        Binding::posted("note", "returned"),
         Binding::upstream("http://runner.test/", "work-result", "candidate"),
         Binding::leaf("work", "worked", "reported"),
     ];
@@ -631,7 +639,7 @@ fn looms_entry_binding_to_a_state_that_is_no_entry_state_is_refused() -> TestRes
     assert_eq!(
         errors,
         vec![
-            not_an_entry(Source::Posted, "work-result", "leased"),
+            not_an_entry(Source::Posted, "note", "returned"),
             not_an_entry(
                 Source::Upstream("http://runner.test".to_string()),
                 "work-result",
@@ -642,13 +650,14 @@ fn looms_entry_binding_to_a_state_that_is_no_entry_state_is_refused() -> TestRes
     );
     assert_eq!(
         errors[1].to_string(),
-        "upstream \"http://runner.test\": \"work-result\" records are bound to \"candidate\", which the definition does not name as an entry state"
+        "upstream \"http://runner.test\": \"work-result\" records are bound to \"candidate\", which is not a state the loom has"
     );
 
     let Ok(loom) = Loom::new(bound) else {
-        return Err("bindings to entry states did not construct".into());
+        return Err("bindings to states the loom has did not construct".into());
     };
-    assert_eq!(loom.entries(), ["queued", "returned"]);
+    assert_eq!(loom.start(), "queued");
+    assert_eq!(loom.states(), ["queued", "leased", "returned"]);
     let runner = Source::Upstream("http://runner.test".to_string());
     assert_eq!(loom.bindings()[1].source, runner);
     assert_eq!(
@@ -663,6 +672,10 @@ fn looms_entry_binding_to_a_state_that_is_no_entry_state_is_refused() -> TestRes
         loom.defined().entry_state(&runner, "work-result"),
         Some("returned")
     );
-    assert_eq!(loom.defined().entry_state(&Source::Posted, "note"), None);
+    // **`LOOM-start`.** A posted type bound to nothing goes to the start.
+    assert_eq!(
+        loom.defined().entry_state(&Source::Posted, "note"),
+        Some("queued")
+    );
     Ok(())
 }

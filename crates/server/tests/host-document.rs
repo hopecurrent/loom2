@@ -93,8 +93,8 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
 
 /// **`LOOM-host`.** What a document leaves out is filled in when it is
 /// settled: port 3000, nothing bound, so no upstream and no posted record,
-/// records in memory, a poll every second, no leaf. The definition has no default: a document that names none is
-/// refused, and the error says how to name one.
+/// records in memory, a poll every second, no leaf. A document that names
+/// no definition is refused, and the error says how to name one.
 #[test]
 fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
     let host = host::settle(HostDocument::from_json(

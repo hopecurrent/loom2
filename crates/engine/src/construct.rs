@@ -31,13 +31,17 @@ pub struct LoomParts<R, P = ()> {
     pub upstreams: Vec<String>,
     /// The name of every effect the loom's adapters declare.
     pub effects: Vec<String>,
-    /// **`LOOM-entry`.** The states the definition names as its entry
-    /// states: the only states an arriving record may be placed in.
-    pub entries: Vec<String>,
-    /// **`LOOM-entry`.** Where the host places what arrives: one entry
-    /// state for each source and record type it binds. A definition gives
-    /// none: where a loom's records come from is not part of what it is,
-    /// and the host fills these in.
+    /// **`LOOM-start`.** The start: the state a record that comes in is
+    /// placed in when nothing places it elsewhere (decision 0018, point 2).
+    pub start: String,
+    /// Every state the loom has, each once: the start, each state the
+    /// definition opens, and each state a way out goes to.
+    pub states: Vec<String>,
+    /// **`LOOM-entry`.** Where the host places what arrives: one state for
+    /// each source and record type it binds. A definition gives none: where
+    /// a loom's records come from is not part of what it is, and the host
+    /// fills these in. A posted or polled record bound to no state is
+    /// placed at the start.
     pub bindings: Vec<Binding>,
     /// The record types the loom produces, each with the state a record
     /// enters to produce it.
@@ -62,6 +66,7 @@ impl<R, P> LoomParts<R, P> {
     pub fn defined(&self) -> Defined<'_, R, P> {
         Defined::new(&self.table)
             .commanding(&self.commands)
+            .starting(&self.start)
             .bound(&self.bindings)
             .producing(&self.produces_on_entering)
             .timing(&self.timeouts)
@@ -104,15 +109,16 @@ impl fmt::Display for Source {
 /// **`LOOM-entry`.** One thing a host says about where records are placed:
 /// a record of `record_type` arriving from `source` is placed in `state`.
 ///
-/// There is no default: a record from a source and of a type no binding
-/// names is refused.
+/// A posted or polled record of a type no binding names is placed at the
+/// start (decision 0020, point 8). A leaf's result no binding names is not
+/// placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
     /// Where the record arrives from.
     pub source: Source,
     /// The record type the binding is for.
     pub record_type: String,
-    /// The entry state the record is placed in.
+    /// The state the record is placed in: any state the loom has.
     pub state: String,
 }
 
@@ -323,7 +329,8 @@ pub struct Loom<R, P = ()> {
     table: Vec<Transition<R, P>>,
     upstreams: Vec<String>,
     effects: Vec<String>,
-    entries: Vec<String>,
+    start: String,
+    states: Vec<String>,
     bindings: Vec<Binding>,
     produces_on_entering: Vec<Produced>,
     timeouts: Vec<Timeout>,
@@ -349,11 +356,11 @@ impl<R, P> Loom<R, P> {
     /// The loom keeps each upstream without its trailing slash.
     ///
     /// **`LOOM-entry`.** A binding places what arrives in a state, and that
-    /// state must be one the definition names as an entry state: a binding
-    /// to any other is a fault, which names the binding and the state. An
-    /// entry state need not be a state a row leaves or leads to: a record
-    /// that arrives may be parked where it is placed. A definition says
-    /// which states it has; see
+    /// state must be one the loom has, the start or one of its states: a
+    /// binding to any other is a fault, which names the binding and the
+    /// state. A bound state need not be one a row leaves or leads to: a
+    /// record that arrives may be parked where it is placed. A definition
+    /// says which states it has and which is the start; see
     /// [`Definition::parts`](crate::define::Definition::parts). What is
     /// produced on entering a state is kept as given.
     ///
@@ -369,7 +376,8 @@ impl<R, P> Loom<R, P> {
             table,
             upstreams,
             effects,
-            entries,
+            start,
+            states,
             bindings,
             produces_on_entering,
             timeouts,
@@ -383,7 +391,7 @@ impl<R, P> Loom<R, P> {
         check_beside_commands(&commands, &table, &timeouts, &mut errors);
         check_manifest(&manifest, &mut errors);
         let upstreams = check_upstreams(&upstreams, &manifest, &mut errors);
-        let bindings = check_bindings(bindings, &entries, &mut errors);
+        let bindings = check_bindings(bindings, &start, &states, &mut errors);
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -393,7 +401,8 @@ impl<R, P> Loom<R, P> {
             table,
             upstreams,
             effects,
-            entries,
+            start,
+            states,
             bindings,
             produces_on_entering,
             timeouts,
@@ -427,14 +436,21 @@ impl<R, P> Loom<R, P> {
         &self.effects
     }
 
-    /// The states the definition names as its entry states.
+    /// **`LOOM-start`.** The start: where a record that comes in is placed
+    /// when nothing places it elsewhere.
     #[must_use]
-    pub fn entries(&self) -> &[String] {
-        &self.entries
+    pub fn start(&self) -> &str {
+        &self.start
     }
 
-    /// Where the host places what arrives: an entry state for each source
-    /// and record type it binds.
+    /// Every state the loom has, as its parts give them.
+    #[must_use]
+    pub fn states(&self) -> &[String] {
+        &self.states
+    }
+
+    /// Where the host places what arrives: a state for each source and
+    /// record type it binds.
     #[must_use]
     pub fn bindings(&self) -> &[Binding] {
         &self.bindings
@@ -515,6 +531,7 @@ impl<R, P> Loom<R, P> {
     pub fn defined(&self) -> Defined<'_, R, P> {
         Defined::new(&self.table)
             .commanding(&self.commands)
+            .starting(&self.start)
             .bound(&self.bindings)
             .producing(&self.produces_on_entering)
             .timing(&self.timeouts)
@@ -729,12 +746,13 @@ fn check_upstreams(
     endpoints
 }
 
-/// Add to `errors` each binding to a state that is not one of `entries`, in
-/// the order the bindings are given, and return the bindings with each
-/// upstream's address without a trailing slash.
+/// Add to `errors` each binding to a state that is neither `start` nor one
+/// of `states`, in the order the bindings are given, and return the
+/// bindings with each upstream's address without a trailing slash.
 fn check_bindings(
     bindings: Vec<Binding>,
-    entries: &[String],
+    start: &str,
+    states: &[String],
     errors: &mut Vec<ConstructionError>,
 ) -> Vec<Binding> {
     bindings
@@ -743,7 +761,7 @@ fn check_bindings(
             if let Source::Upstream(address) = &binding.source {
                 binding.source = Source::upstream(address);
             }
-            if !entries.contains(&binding.state) {
+            if binding.state != start && !states.contains(&binding.state) {
                 errors.push(ConstructionError::NotAnEntryState {
                     source: binding.source.clone(),
                     record_type: binding.record_type.clone(),
@@ -843,9 +861,9 @@ pub enum ConstructionError {
         /// The first upstream registered.
         upstream: String,
     },
-    /// The definition names no entry state, so an arriving record has
-    /// nowhere to be placed.
-    NoEntryState,
+    /// **`LOOM-start`.** The definition names no start, so a record that
+    /// comes in has nowhere to be placed.
+    NoStart,
     /// A way out is written after a way out of the same state that has no
     /// condition. The ways out of a state are a ladder and the unconditioned
     /// one is always open, so this one can never be taken (decision 0008).
@@ -855,10 +873,10 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
-    /// An entry state is one the loom does not have: the definition never
-    /// opens it and no way out leads to it.
-    UnknownEntryState {
-        /// The entry state, as the definition gives it.
+    /// **`LOOM-start`.** The start is a state the loom does not have: the
+    /// definition never opens it and no way out leads to it.
+    UnknownStart {
+        /// The start, as the definition gives it.
         state: String,
     },
     /// A way out runs an effect into `state`, declaring `result` as one of
@@ -947,8 +965,8 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
-    /// The host binds a source and record type to a state the definition
-    /// does not name as an entry state.
+    /// The host binds a source and record type to a state the loom does not
+    /// have.
     NotAnEntryState {
         /// Where the bound records arrive from.
         source: Source,
@@ -994,13 +1012,13 @@ impl fmt::Display for ConstructionError {
                 f,
                 "upstream {upstream:?} is registered but the manifest consumes nothing"
             ),
-            Self::NoEntryState => write!(f, "the definition names no entry state"),
+            Self::NoStart => write!(f, "the definition names no start"),
             Self::DeadWayOut { state, to } => write!(
                 f,
                 "state {state:?}: the way out to {to:?} can never be taken, it is written after a way out with no condition"
             ),
-            Self::UnknownEntryState { state } => {
-                write!(f, "entry state {state:?} is not a state the loom has")
+            Self::UnknownStart { state } => {
+                write!(f, "the start {state:?} is not a state the loom has")
             }
             Self::ResultNotWaitedFor {
                 state,
@@ -1058,7 +1076,7 @@ impl fmt::Display for ConstructionError {
                 state,
             } => write!(
                 f,
-                "{source}: {record_type:?} records are bound to {state:?}, which the definition does not name as an entry state"
+                "{source}: {record_type:?} records are bound to {state:?}, which is not a state the loom has"
             ),
         }
     }

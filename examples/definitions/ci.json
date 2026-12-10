@@ -1,6 +1,6 @@
 {
+  "start": "queued",
   "gate": "merge, type, and lint checks green",
-  "entries": ["queued"],
   "state": {
     "queued": { "move": [{ "go": "testing" }] },
     "testing": {
