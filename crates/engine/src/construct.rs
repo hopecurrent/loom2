@@ -11,7 +11,7 @@
 
 use std::fmt;
 
-use loom_core::{LoomManifest, Transition, failure_type};
+use loom_core::{Exited, LoomManifest, Transition, failure_type};
 use serde::{Deserialize, Serialize};
 
 use crate::failure::FailureKind;
@@ -268,7 +268,10 @@ impl<R, P> Loom<R, P> {
     /// **`LOOM-construct`.** Every fault is reported, not only the first:
     /// table faults in row order, then each state given more than one
     /// command, then each way out after a command out of a state with none
-    /// (`LOOM-verb`), then the manifest's name and endpoint,
+    /// (`LOOM-verb`), then each way out after a command that can never be
+    /// taken (`LOOM-exit`), in row order, then each way out of a state with
+    /// a command that is neither after it nor its timeout, in row order,
+    /// then the manifest's name and endpoint,
     /// then the upstreams in the order given, then the bindings in the
     /// order given. Construction does no IO: no clock, no socket, no fetch.
     /// An upstream's own manifest is not read here.
@@ -307,6 +310,7 @@ impl<R, P> Loom<R, P> {
 
         let mut errors = check_table(&table, &effects);
         check_commands(&commands, &table, &mut errors);
+        check_beside_commands(&commands, &table, &timeouts, &mut errors);
         check_manifest(&manifest, &mut errors);
         let upstreams = check_upstreams(&upstreams, &manifest, &mut errors);
         let bindings = check_bindings(bindings, &entries, &mut errors);
@@ -488,21 +492,27 @@ fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<Cons
 }
 
 /// The earliest row that always wins over row `row`, if there is one: the same
-/// `from` and `event`, and no guard on either row.
+/// `from` and `event`, and no guard on either row. A way out after a command
+/// is not a row this finds dead: which of those can never be taken is
+/// [`ConstructionError::DeadAfterCommand`]'s to say.
 fn winning_row<R, P>(table: &[Transition<R, P>], row: usize) -> Option<usize> {
     let dead = table.get(row)?;
-    if dead.guard.is_some() {
+    if dead.guard.is_some() || dead.exited.is_some() {
         return None;
     }
 
     table.iter().take(row).position(|earlier| {
-        earlier.guard.is_none() && earlier.from == dead.from && earlier.event == dead.event
+        earlier.guard.is_none()
+            && earlier.exited.is_none()
+            && earlier.from == dead.from
+            && earlier.event == dead.event
     })
 }
 
 /// **`LOOM-verb`.** Add the commands' faults to `errors`: each state given
 /// more than one command, once, in the order first named; then each way out
-/// after a command out of a state that has none, in row order.
+/// after a command out of a state that has none, in row order; then each way
+/// out after a command that can never be taken, in row order.
 fn check_commands<R, P>(
     commands: &[Command],
     table: &[Transition<R, P>],
@@ -531,6 +541,67 @@ fn check_commands<R, P>(
         let commanded = commands.iter().any(|command| command.state == row.from);
         if row.exited.is_some() && !commanded {
             errors.push(ConstructionError::NoCommand {
+                state: row.from.clone(),
+                to: row.to.clone(),
+            });
+        }
+    }
+
+    // **`LOOM-exit`.** The passed ways out of a state are a ladder, and so
+    // are the failed ones (decision 0008): one written after a way out of
+    // the same ending with no condition is never reached.
+    for (index, row) in table.iter().enumerate() {
+        let Some(exited) = row.exited else {
+            continue;
+        };
+        let commanded = commands.iter().any(|command| command.state == row.from);
+        let closed = table.iter().take(index).any(|earlier| {
+            earlier.from == row.from && earlier.exited == Some(exited) && earlier.guard.is_none()
+        });
+        if commanded && closed {
+            errors.push(ConstructionError::DeadAfterCommand {
+                state: row.from.clone(),
+                exited,
+                to: row.to.clone(),
+            });
+        }
+    }
+}
+
+/// **`LOOM-exit`.** Add to `errors`, in row order, each way out of a state
+/// with a command that is not after the command and is not its timeout:
+/// only `passed`, `failed` and `after` may leave such a state (decision
+/// 0021), for any other could take the record away before its command ends.
+///
+/// The parts say a timeout by its state alone, and its way out is a row with
+/// a guard and no ending, as a `when` is. So in a state with a command, as
+/// many guarded rows with no ending as the state has timeouts are read as
+/// its timeouts, the last ones written; every other row with no ending is
+/// refused.
+fn check_beside_commands<R, P>(
+    commands: &[Command],
+    table: &[Transition<R, P>],
+    timeouts: &[Timeout],
+    errors: &mut Vec<ConstructionError>,
+) {
+    let beside = |row: &Transition<R, P>| {
+        row.exited.is_none() && commands.iter().any(|command| command.state == row.from)
+    };
+    for (index, row) in table.iter().enumerate() {
+        if !beside(row) {
+            continue;
+        }
+        let timed = timeouts
+            .iter()
+            .filter(|timeout| timeout.state == row.from)
+            .count();
+        let later = table
+            .iter()
+            .skip(index + 1)
+            .filter(|later| later.from == row.from && later.guard.is_some() && beside(later))
+            .count();
+        if row.guard.is_none() || later >= timed {
+            errors.push(ConstructionError::BesideCommand {
                 state: row.from.clone(),
                 to: row.to.clone(),
             });
@@ -783,6 +854,29 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
+    /// **`LOOM-exit`.** A way out after a command is written after one of
+    /// the same ending, out of the same state, that has no condition. The
+    /// passed ways out are a ladder, as are the failed ones, and the
+    /// unconditioned one is always open, so this one can never be taken
+    /// (decision 0008).
+    DeadAfterCommand {
+        /// The state the way out leaves.
+        state: String,
+        /// The ending the way out is after.
+        exited: Exited,
+        /// The state the way out goes to.
+        to: String,
+    },
+    /// **`LOOM-exit`.** A way out of a state with a command is not after
+    /// the command, and is not the state's timeout. Only `passed`, `failed`
+    /// and `after` may leave a state with a command: any other could take
+    /// the record away before its command ends.
+    BesideCommand {
+        /// The state the way out leaves.
+        state: String,
+        /// The state the way out goes to.
+        to: String,
+    },
     /// The host binds a source and record type to a state the definition
     /// does not name as an entry state.
     NotAnEntryState {
@@ -873,6 +967,20 @@ impl fmt::Display for ConstructionError {
             Self::NoCommand { state, to } => write!(
                 f,
                 "state {state:?}: a way out to {to:?} is after a command, and the state has none"
+            ),
+            Self::DeadAfterCommand { state, exited, to } => {
+                let ending = match exited {
+                    Exited::Passed => "passed",
+                    Exited::Failed => "failed",
+                };
+                write!(
+                    f,
+                    "state {state:?}: the {ending} way out to {to:?} can never be taken: it is written after one with no condition"
+                )
+            }
+            Self::BesideCommand { state, to } => write!(
+                f,
+                "state {state:?} has a command, and its way out to {to:?} is not after it: only passed, failed and after may leave a state with a command"
             ),
             Self::NotAnEntryState {
                 source,
