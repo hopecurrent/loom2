@@ -14,9 +14,11 @@
 //! - [`serve`]: what a host replies over HTTP, decided with no HTTP in it.
 //! - [`failure`]: the kinds of failure a loom can meet.
 //! - [`host`]: what every host is told, whichever host it is.
+//! - [`event`]: the six events a host says, as CloudEvents.
 
 pub mod construct;
 pub mod define;
+pub mod event;
 pub mod failure;
 pub mod host;
 pub mod record;

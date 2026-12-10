@@ -46,6 +46,12 @@
 //! not run again when the host starts: the state's `after` is the record's
 //! way out.
 //!
+//! **Events** (decision 0025). After each step the host says what it did,
+//! and it says each command it starts and each that ends, with its exit,
+//! the end of its stderr and how long it ran, to the threading's adapters
+//! ([`events`]). A command the host killed at its limit is said `TimedOut`,
+//! in its ending and in the move after it. Saying an event never waits.
+//!
 //! **`LOOM-entry`.** Every record the host is handed was posted, and it
 //! tells the engine only the state its sender named. **`LOOM-start`.** A
 //! posted record sent to no state is placed at the start (decision 0020,
@@ -80,8 +86,11 @@ use tokio::{
 
 use crate::{
     command::{self, Leaves},
+    events::{self, Events},
     http::{self, Records, SubmitError, unix_ms},
 };
+use loom_engine::event::Event;
+use loom_engine::serve::command_out_of_time;
 use loom_engine::{
     construct::{ConstructionError, Loom, LoomParts},
     failure::StoreError,
@@ -100,6 +109,8 @@ pub struct HostConfig {
     /// The token every request but `GET /health` must carry; none serves
     /// every request ([`http::guarded`]).
     pub token: Option<Token>,
+    /// Who is told each event the host says ([`events`]): none when empty.
+    pub adapters: Vec<events::Adapter>,
 }
 
 pub use loom_engine::serve::{AsItStands, Served};
@@ -239,6 +250,10 @@ struct Hosted<R, S> {
     /// **`LOOM-arrival`.** Each envelope ID handed to `step`, with the ID
     /// its record was held under, as the store kept them ([`Sent`]).
     sent: Mutex<HashMap<String, String>>,
+    /// Where each event is said (decision 0025).
+    events: Events,
+    /// The loom's start: where a record sent to no state is placed.
+    start: String,
 }
 
 impl<R, S> Hosted<R, S>
@@ -253,6 +268,11 @@ where
     /// started, write one line to standard error for each record that is
     /// gone, with the state it left (`LOOM-gone`), and return its result for
     /// each arrival.
+    ///
+    /// What the step did is said as events (decision 0025): each arrival
+    /// posted or refused, each move and each record gone. A move of the
+    /// record `timed_out`, whose command the host killed at its limit, is
+    /// said with `TimedOut` where the step says `Failed`.
     ///
     /// This is the only place the host calls `step`.
     ///
@@ -269,6 +289,7 @@ where
         arrivals: &[Arrival],
         ended: &[Ended],
         envelope: Option<&str>,
+        timed_out: Option<&str>,
     ) -> Result<Vec<Outcome>, String> {
         let stepped = {
             // A poisoned lock is taken anyway: a step changes the store only
@@ -294,6 +315,8 @@ where
         match stepped {
             Ok(stepped) => {
                 self.wake.send_replace(stepped.wake);
+                self.events
+                    .stepped(arrivals, &stepped, &self.start, envelope, timed_out);
                 for started in stepped.started {
                     self.start_command(started);
                 }
@@ -331,6 +354,12 @@ where
             return;
         }
         drop(commands);
+        // The record is in the state whose command this is, and stays in it
+        // while the command runs.
+        let id = started.id;
+        let from = started.record.state().to_string();
+        let written = started.line.clone();
+        self.events.say(&Event::started(&id, &from, &written));
         let (line, limit) = match started.line {
             Line::String(line) => {
                 let leaf = command::for_line(&self.leaves, &line, &self.folder);
@@ -348,6 +377,7 @@ where
         let hosted = Arc::clone(self);
         let mut stopped = self.stopped.clone();
         tokio::spawn(async move {
+            let began = std::time::Instant::now();
             let running = async {
                 match &line {
                     Line::String(line) => command::run_line(line, limit, input).await,
@@ -370,6 +400,12 @@ where
             if !said.is_empty() {
                 eprintln!("loom: command {number}: {said}");
             }
+            // Killed at its limit is the one end with no exit the host made
+            // itself, and its words are the ones it wrote.
+            let timed_out = matches!(&ran.exit, Err(why) if *why == command_out_of_time(limit));
+            let took = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let told = Event::ended(&id, &from, &written, took);
+            hosted.events.ended(told, &ran, timed_out);
             let ended = Ended {
                 number,
                 exited: ran.exited(),
@@ -377,7 +413,7 @@ where
             };
             // A step that failed has set its retry, and its error is the
             // step's: the ending it could not keep is lost, as `step` says.
-            let _ = hosted.step(&[], &[ended], None);
+            let _ = hosted.step(&[], &[ended], None, timed_out.then_some(id.as_str()));
         });
     }
 }
@@ -425,7 +461,7 @@ where
             None => Arrival::handed(envelope.record),
         };
         let result = self
-            .step(&[arrival], &[], Some(&envelope.id))
+            .step(&[arrival], &[], Some(&envelope.id), None)
             .map(|results| results.into_iter().next());
         let held = serve::verdict(result)?;
         sent.insert(envelope.id, held.clone());
@@ -481,7 +517,7 @@ where
                 // A store that failed is asked again: `step` set the time.
                 () = slept => {
                     // Its error is the step's: it has set the time to try again.
-                    let _ = hosted.step(&[], &[], None);
+                    let _ = hosted.step(&[], &[], None, None);
                 }
                 _ = wake.changed() => {}
                 _ = stopped.changed() => break,
@@ -530,7 +566,10 @@ where
         .map_err(|error| std::io::Error::other(error.to_string()))?;
     let sent = store.sent();
     let (stop, _) = watch::channel(());
+    let (events, mut tasks) = Events::start(&manifest.name, config.adapters, &stop.subscribe());
     let hosted = Arc::new(Hosted {
+        start: loom.start().to_string(),
+        events,
         engine: Mutex::new(Engine::new(loom, store)),
         wake: watch::Sender::new(due),
         steps: AtomicU64::new(0),
@@ -545,10 +584,8 @@ where
         http::router(manifest.clone(), Arc::clone(&hosted)),
         config.token,
     );
-    let tasks = vec![
-        spawn_server(listener, app, stop.subscribe()),
-        spawn_waker(Arc::clone(&hosted), stop.subscribe()),
-    ];
+    tasks.push(spawn_server(listener, app, stop.subscribe()));
+    tasks.push(spawn_waker(Arc::clone(&hosted), stop.subscribe()));
 
     Ok(RunningLoom {
         base_url: manifest.endpoint.clone(),

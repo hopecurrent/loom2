@@ -33,6 +33,7 @@ const CONFIG: HostConfig = HostConfig {
     leaves: Leaves::none(),
     folder: None,
     token: None,
+    adapters: Vec::new(),
 };
 
 /// What these tests read of a work item the dev loom holds.
