@@ -7,7 +7,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Exited, Expr, Op, Stateful, Times, WayOut, way_out};
+use loom_core::{Exited, Expr, Op, Times, WayOut, way_out};
 use loom_engine::construct::{ConstructionError, Loom, LoomParts};
 use loom_engine::define::{Definition, days, minutes, read_duration, write_duration};
 use loom_engine::{Command, Line, Verb};
@@ -16,21 +16,11 @@ use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// A record with a state and one field a condition reads.
+/// A record with one field a condition reads. The state it is in is
+/// handed in beside it (decision 0025, point 8).
 #[derive(Debug, Clone, Serialize)]
 struct Ticket {
-    state: String,
     green: bool,
-}
-
-impl Stateful for Ticket {
-    fn state(&self) -> &str {
-        &self.state
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        self.state = new_state;
-    }
 }
 
 /// A definition that uses every word the builder has.
@@ -88,15 +78,12 @@ fn looms_construct_definition_round_trips_through_json() -> TestResult {
     for state in ["queued", "leased", "running", "returned", "candidate"] {
         for green in [true, false] {
             for waited in [0, 4, 5, 1_499, 1_500, 60_000] {
-                let ticket = Ticket {
-                    state: state.to_string(),
-                    green,
-                };
+                let ticket = Ticket { green };
                 let at = Times::at(10_000 + waited).entered(10_000);
-                let taken: WayOut = way_out(&read.table, &ticket, &(), at);
+                let taken: WayOut = way_out(&read.table, state, &ticket, &(), at);
                 assert_eq!(
                     taken,
-                    way_out(&built.table, &ticket, &(), at),
+                    way_out(&built.table, state, &ticket, &(), at),
                     "{state} {green} {waited}"
                 );
             }
@@ -701,10 +688,7 @@ fn looms_exit_passed_and_failed_are_read_and_written_as_written() -> TestResult 
     let parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
     let guard = parts.table.first().and_then(|row| row.guard.as_ref());
     let opens = |green: bool| {
-        let ticket = Ticket {
-            state: "checking".to_string(),
-            green,
-        };
+        let ticket = Ticket { green };
         guard.map(|guard| guard(&ticket, None, &(), Times::at(0)).is_none())
     };
     assert_eq!(opens(true), Some(true));
