@@ -8,7 +8,7 @@ mod support;
 use std::error::Error;
 
 use axum::http::StatusCode;
-use loom_core::{Envelope, LoomManifest};
+use loom_core::LoomManifest;
 use loom_engine::AsItStands;
 use loom_server::command::Leaves;
 use loom_server::host;
@@ -23,18 +23,6 @@ fn sample_manifest() -> LoomManifest {
         name: "dev-loom".into(),
         id: "dev-loom::test".into(),
         endpoint: "http://127.0.0.1:3001".into(),
-    }
-}
-
-fn sample_envelope(id: &str, record_type: &str, produced_at: u64) -> Envelope {
-    Envelope {
-        id: id.into(),
-        envelope_type: record_type.into(),
-        schema_version: 1,
-        produced_by: "dev-loom::test".into(),
-        produced_at,
-        depends_on: Vec::new(),
-        record: serde_json::json!({"id": id}),
     }
 }
 
@@ -117,8 +105,9 @@ async fn looms_http_held_poisoned_store_replies_500() -> TestResult {
 }
 
 // -----------------------------------------------------------------------
-// **`LOOM-http-submit`.** `POST /records` ingests an envelope, replies
-// 201 with its ID, and keeps only one copy of a duplicate ID.
+// **`LOOM-http-submit`.** `POST /records` ingests the record that is its
+// body, replies 201 with its ID, and keeps only one copy of a post whose
+// `Idempotency-Key` it was sent before (`LOOM-arrival`).
 // -----------------------------------------------------------------------
 
 #[tokio::test]
@@ -126,13 +115,13 @@ async fn loom_http_submit_returns_201_and_duplicate_id_is_idempotent() -> TestRe
     let records = StandIn::new();
     let server = start(sample_manifest(), records.clone()).await?;
     let client = reqwest::Client::new();
-    let envelope = sample_envelope("ev-001", "candidate", 100);
-    let body = serde_json::to_vec(&envelope)?;
+    let body = serde_json::to_vec(&serde_json::json!({ "id": "ev-001" }))?;
 
     for _ in 0..2 {
         let response = client
             .post(format!("{}{RECORDS_PATH}", server.base))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header("Idempotency-Key", r#""ev-001""#)
             .body(body.clone())
             .send()
             .await?;
@@ -148,16 +137,16 @@ async fn loom_http_submit_returns_201_and_duplicate_id_is_idempotent() -> TestRe
 
     let kept = records.kept();
     assert_eq!(kept.len(), 1);
-    assert_eq!(kept[0].id, "ev-001");
+    assert_eq!(kept[0].0, "ev-001");
     Ok(())
 }
 
-/// A store of envelopes alone holds no record in a state: what it keeps it
+/// A store of records alone holds no record in a state: what it keeps it
 /// does not hold.
 #[tokio::test]
 async fn loom_http_plain_store_holds_nothing() -> TestResult {
     let records = StandIn::new();
-    records.hold(sample_envelope("known", "candidate", 100));
+    records.hold("known", serde_json::json!({ "id": "known" }));
 
     let server = start(sample_manifest(), records).await?;
     let response = reqwest::Client::new()
@@ -166,21 +155,24 @@ async fn loom_http_plain_store_holds_nothing() -> TestResult {
         .await?;
 
     assert_eq!(response.status().as_u16(), 200);
-    let envelopes: Vec<AsItStands> = serde_json::from_str(&response.text().await?)?;
-    assert!(envelopes.is_empty());
+    let held: Vec<AsItStands> = serde_json::from_str(&response.text().await?)?;
+    assert!(held.is_empty());
     Ok(())
 }
 
 // -----------------------------------------------------------------------
-// **`LOOM-http-submit`.** A shape error replies with 400 and names the field.
+// **`LOOM-http-submit`.** A shape error replies with 400 and says what is
+// wrong.
 // -----------------------------------------------------------------------
 
 #[test]
-fn loom_http_submit_shape_error_is_400_and_names_the_field() {
-    let error = SubmitError::Shape { field: "id".into() };
+fn loom_http_submit_shape_error_is_400_and_says_what_is_wrong() {
+    let error = SubmitError::Shape {
+        message: "invalid record".into(),
+    };
 
     assert_eq!(error.status(), StatusCode::BAD_REQUEST.as_u16());
-    assert_eq!(error.to_string(), "invalid id");
+    assert_eq!(error.to_string(), "invalid record");
 }
 
 // -----------------------------------------------------------------------
@@ -198,54 +190,64 @@ fn loom_http_submit_gate_error_is_422_and_carries_the_message() {
     assert_eq!(error.to_string(), "tests are red");
 }
 
-// -----------------------------------------------------------------------
-// **`LOOM-envelope-fields`** / **`LOOM-http-submit`.** A well-formed JSON
-// body whose envelope has an empty field is refused as malformed: 400, and
-// the body names the field. The gate is never asked.
+// **`LOOM-http-submit`.** A body that is not a JSON object, or an
+// `Idempotency-Key` that is not a Structured Field String, is refused as
+// malformed: 400, and the body says what is wrong in words. The gate is
+// never asked (decision 0025, the standing rule).
 // -----------------------------------------------------------------------
 
-/// POST `envelope` and check it is refused as a shape error naming `field`,
-/// with nothing stored.
-async fn assert_shape_refusal(envelope: Envelope, field: &str) -> TestResult {
+/// POST `body` with `key` and check it is refused as a shape error saying
+/// `said`, with nothing stored.
+async fn assert_shape_refusal(body: &str, key: Option<&str>, said: &str) -> TestResult {
     let records = StandIn::new();
     let server = start(sample_manifest(), records.clone()).await?;
 
-    let response = reqwest::Client::new()
+    let mut request = reqwest::Client::new()
         .post(format!("{}{RECORDS_PATH}", server.base))
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(serde_json::to_vec(&envelope)?)
-        .send()
-        .await?;
+        .header(reqwest::header::CONTENT_TYPE, "application/json");
+    if let Some(key) = key {
+        request = request.header("Idempotency-Key", key);
+    }
+    let response = request.body(body.to_string()).send().await?;
 
     assert_eq!(response.status().as_u16(), 400);
-
-    let expected = format!("invalid {field}");
     let body: serde_json::Value = serde_json::from_str(&response.text().await?)?;
     assert_eq!(
         body.get("error").and_then(|error| error.as_str()),
-        Some(expected.as_str())
+        Some(said)
     );
 
     assert!(records.kept().is_empty());
     Ok(())
 }
 
-/// **`LOOM-http-submit`.** An empty `id` is refused, and the body names it.
+/// **`LOOM-http-submit`.** A body that is not a JSON object is refused,
+/// in words.
 #[tokio::test]
-async fn loom_http_submit_empty_id_replies_400_and_names_id() -> TestResult {
-    let mut envelope = sample_envelope("ev-empty-id", "candidate", 100);
-    envelope.id = String::new();
-
-    assert_shape_refusal(envelope, "id").await
+async fn loom_http_submit_a_body_not_an_object_replies_400_in_words() -> TestResult {
+    let said = "the body is the record, and a record is a JSON object, not";
+    for (body, kind) in [
+        ("7", "a number"),
+        ("[]", "an array"),
+        (r#""w""#, "a string"),
+        ("true", "a boolean"),
+        ("null", "null"),
+    ] {
+        assert_shape_refusal(body, None, &format!("{said} {kind}")).await?;
+    }
+    Ok(())
 }
 
-/// **`LOOM-http-submit`.** A `producedAt` of 0 is refused, and the body
-/// names it.
+/// **`LOOM-arrival`.** An `Idempotency-Key` that is not a Structured Field
+/// String is refused, in words: the draft makes it one.
 #[tokio::test]
-async fn loom_http_submit_zero_produced_at_replies_400_and_names_produced_at() -> TestResult {
-    let envelope = sample_envelope("ev-zero-time", "candidate", 0);
-
-    assert_shape_refusal(envelope, "producedAt").await
+async fn loom_http_submit_a_key_not_a_string_replies_400_in_words() -> TestResult {
+    let said =
+        r#"Idempotency-Key is a string in double quotes, as Idempotency-Key: "8e03978e", not"#;
+    for key in ["ev-001", r#""ev-001"#, r#""a\b""#, "\"a\tb\""] {
+        assert_shape_refusal("{}", Some(key), &format!("{said} {key}")).await?;
+    }
+    Ok(())
 }
 
 // -----------------------------------------------------------------------
@@ -270,11 +272,8 @@ async fn loom_http_unknown_path_returns_404() -> TestResult {
 // -----------------------------------------------------------------------
 
 /// A work item, `id`, as the dev example's loom reads one.
-fn work_item(id: &str) -> Envelope {
-    let mut envelope = sample_envelope(id, "work-item", 1_000);
-    envelope.produced_by = "inbox".into();
-    envelope.record = example::work_item(id, "fix", &["weave-login"], &[]);
-    envelope
+fn work_item(id: &str) -> serde_json::Value {
+    example::work_item(id, "fix", &["weave-login"], &[])
 }
 
 /// **`LOOM-side-channel`** / **`LOOM-http-submit`.** On the native host, a
@@ -325,7 +324,7 @@ async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
         .await?;
     let mut states: Vec<(String, String)> = held
         .iter()
-        .map(|envelope| (envelope.id.clone(), envelope.record["state"].to_string()))
+        .map(|one| (one.id.clone(), one.record["state"].to_string()))
         .collect();
     states.sort();
     // Held under the IDs the store handed out, in the order posted. Sent
@@ -360,17 +359,17 @@ async fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> TestR
     let loom = host::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
     let client = reqwest::Client::new();
     let base = loom.base_url();
-    let mut untyped = work_item("wi-untyped");
-    untyped.envelope_type = String::new();
+    let mut typed = work_item("wi-typed");
+    typed["type"] = "work-item".into();
     let mut weather = work_item("wi-weather");
-    weather.envelope_type = "weather".to_string();
-    for (envelope, id) in [(work_item("wi-typed"), "1"), (untyped, "2"), (weather, "3")] {
+    weather["type"] = "weather".into();
+    for (record, id) in [(typed, "1"), (work_item("wi-untyped"), "2"), (weather, "3")] {
         let posted = client
             .post(format!("{base}{RECORDS_PATH}"))
-            .json(&envelope)
+            .json(&record)
             .send()
             .await?;
-        assert_eq!(posted.status().as_u16(), 201, "{}", envelope.id);
+        assert_eq!(posted.status().as_u16(), 201, "{}", record["id"]);
         // The reply is the ID the store handed out for the record.
         let reply: serde_json::Value = posted.json().await?;
         assert_eq!(reply, serde_json::json!({ "id": id }));
@@ -384,7 +383,7 @@ async fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> TestR
         .await?;
     let mut states: Vec<(String, String)> = held
         .iter()
-        .map(|envelope| (envelope.id.clone(), envelope.record["state"].to_string()))
+        .map(|one| (one.id.clone(), one.record["state"].to_string()))
         .collect();
     states.sort();
     assert_eq!(

@@ -1,5 +1,5 @@
 //! What the tests stand in for a Durable Object with: a SQLite database in
-//! memory behind [`Sql`], and envelopes to hand a loom.
+//! memory behind [`Sql`], and posts to hand a loom.
 
 // Each test file uses its own part of this.
 #![allow(dead_code)]
@@ -8,8 +8,8 @@ use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
 
-use loom_core::Envelope;
 use loom_engine::define::{Definition, minutes};
+use loom_worker::http::Request;
 use loom_worker::sql::{Sql, SqlValue};
 use rusqlite::types::{Value as Bound, ValueRef};
 use rusqlite::{Connection, params_from_iter};
@@ -143,21 +143,40 @@ impl Sql for Sqlite {
     }
 }
 
-/// An envelope of `record_type` produced at `produced_at`.
-pub fn envelope(id: &str, record_type: &str, produced_at: u64, depends_on: &[&str]) -> Envelope {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: record_type.to_string(),
-        schema_version: 1,
-        produced_by: "inbox".to_string(),
-        produced_at,
-        depends_on: depends_on.iter().map(ToString::to_string).collect(),
-        record: serde_json::json!({ "id": id }),
+/// A post to a loom: the record that is its body, and the post's own ID,
+/// sent as its `Idempotency-Key` (decision 0025, the standing rule).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Post {
+    /// The post's own ID.
+    pub id: String,
+    /// The record posted.
+    pub record: Value,
+}
+
+impl Post {
+    /// A post with the key `id`, of a record that is `{"id": id}`.
+    pub fn new(id: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            record: serde_json::json!({ "id": id }),
+        }
+    }
+
+    /// The key as the header carries it: a Structured Field String.
+    pub fn key(&self) -> String {
+        format!("\"{}\"", self.id)
+    }
+
+    /// `POST /records` of the record, with the key.
+    pub fn request(&self) -> Request {
+        let mut request = Request::post("/records", self.record.to_string());
+        request.idempotency_key = Some(self.key());
+        request
     }
 }
 
-/// The same envelope carrying `record`.
-pub fn carrying(mut envelope: Envelope, record: Value) -> Envelope {
-    envelope.record = record;
-    envelope
+/// The same post carrying `record`.
+pub fn carrying(mut post: Post, record: Value) -> Post {
+    post.record = record;
+    post
 }

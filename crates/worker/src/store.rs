@@ -11,7 +11,7 @@
 //! | `records` | a record held: the ID the store handed out for it, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON, with `since` beside it | `commanded`, `due`, `next_wake`, `GET /held`; `forget` deletes it |
 //! | `numbers` | one row: the last number handed out for a command | `number` |
 //! | `ids` | one row: the last ID handed out for a record, as a number | `id` |
-//! | `sent` | an envelope the host handed to `step`: its ID, and the ID its record was held under, a record that is gone included (**`LOOM-arrival`**, R16) | [`SqlStore::sent`]; [`SqlStore::keep_sent`] writes it |
+//! | `sent` | a post the host handed to `step`: its `Idempotency-Key`, and the ID its record was held under, a record that is gone included (**`LOOM-arrival`**, R16) | [`SqlStore::sent`]; [`SqlStore::keep_sent`] writes it |
 //!
 //! A store saved before the engine read no envelope has a `records` table
 //! with a `produced_at` column, and no `ids`: it is not read (R12). Nor is
@@ -140,27 +140,29 @@ impl<Q: Sql, R> SqlStore<Q, R> {
         })
     }
 
-    /// **`LOOM-arrival`.** The ID the record of the envelope `envelope` was
-    /// held under, when the host handed that envelope to `step` before.
+    /// **`LOOM-arrival`.** The ID the record of the post whose
+    /// `Idempotency-Key` is `key` was held under, when the host handed that
+    /// post to `step` before.
     ///
     /// # Errors
     ///
     /// When the table cannot be read.
-    pub fn sent(&self, envelope: &str) -> Stored<Option<String>, Q> {
-        let held = self.first_value("SELECT held FROM sent WHERE id = ?", vec![envelope.into()])?;
+    pub fn sent(&self, key: &str) -> Stored<Option<String>, Q> {
+        let held = self.first_value("SELECT held FROM sent WHERE id = ?", vec![key.into()])?;
         Ok(held.and_then(SqlValue::into_text))
     }
 
-    /// **`LOOM-arrival`.** Keep that the host handed the envelope
-    /// `envelope` to `step`, and its record is held under `held`.
+    /// **`LOOM-arrival`.** Keep that the host handed the post whose
+    /// `Idempotency-Key` is `key` to `step`, and its record is held under
+    /// `held`.
     ///
     /// # Errors
     ///
     /// When the row could not be written.
-    pub fn keep_sent(&mut self, envelope: &str, held: &str) -> Stored<(), Q> {
+    pub fn keep_sent(&mut self, key: &str, held: &str) -> Stored<(), Q> {
         self.run(
             "INSERT INTO sent (id, held) VALUES (?, ?)",
-            vec![envelope.into(), held.into()],
+            vec![key.into(), held.into()],
         )?;
         Ok(())
     }

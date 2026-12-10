@@ -16,9 +16,10 @@
 //! [`Journal::open`] cuts that tail off and carries on.
 //!
 //! A host may hold a step's writes ([`Sent::hold`]) and write them, with
-//! the envelope the step was handed, as one line ([`Sent::write_held`]):
-//! a file cut anywhere in that line holds all of them or none, so a
-//! record is never held without its envelope's ID (`LOOM-arrival`).
+//! the `Idempotency-Key` of the post the step was handed, as one line
+//! ([`Sent::write_held`]): a file cut anywhere in that line holds all of
+//! them or none, so a record is never held without its key
+//! (`LOOM-arrival`).
 //!
 //! Nothing produced is kept (**`LOOM-no-produce`**): a file with a line of
 //! what a step produced is not one this store writes.
@@ -50,8 +51,8 @@ enum Line<R> {
     /// A record let go (`LOOM-gone`): nothing of it is held after this
     /// line.
     Forgotten(String),
-    /// **`LOOM-arrival`.** An envelope the host handed to `step`, by its
-    /// ID, with the ID its record was held under (R16).
+    /// **`LOOM-arrival`.** A post the host handed to `step`, by its
+    /// `Idempotency-Key`, with the ID its record was held under (R16).
     Sent(String, String),
     /// One step's lines, written as one: replayed in order, all of them or,
     /// when the line was cut, none.
@@ -99,7 +100,7 @@ pub struct Journal<R> {
     len: u64,
     /// The replay of the file.
     kept: MemoryStore<R>,
-    /// Each envelope the host handed to `step`, with the ID its record was
+    /// Each post's key the host handed to `step`, with the ID its record was
     /// held under, in the order the file says.
     sent: Vec<(String, String)>,
     /// A step's writes, while the host holds them.
@@ -122,7 +123,7 @@ fn replay<R: Clone>(line: Line<R>, kept: &mut MemoryStore<R>, sent: &mut Vec<(St
         Line::Forgotten(id) => {
             let Ok(()) = kept.forget(&id);
         }
-        Line::Sent(envelope, held) => sent.push((envelope, held)),
+        Line::Sent(key, held) => sent.push((key, held)),
         Line::Step(lines) => {
             for line in lines {
                 replay(line, kept, sent);
@@ -301,9 +302,9 @@ where
         }
     }
 
-    /// Write the lines held, with the line that `envelope` was handed to
-    /// `step` and held under `held` when there is one, as one
-    /// [`Line::Step`], and flush it; then keep the envelope. Nothing held
+    /// Write the lines held, with the line that the post whose key is in
+    /// `sent` was handed to `step` and held under `held` when there is one,
+    /// as one [`Line::Step`], and flush it; then keep the key. Nothing held
     /// writes nothing.
     ///
     /// A line that cannot be written leaves the file as it was, and the
@@ -313,8 +314,8 @@ where
             Some(Holding { lines, before }) => (lines, Some(before)),
             None => (Vec::new(), None),
         };
-        if let Some((envelope, held)) = sent {
-            lines.push(serde_json::to_value(Wrote::<R>::Sent(envelope, held))?);
+        if let Some((key, held)) = sent {
+            lines.push(serde_json::to_value(Wrote::<R>::Sent(key, held))?);
         }
         if lines.is_empty() {
             return Ok(());
@@ -325,8 +326,8 @@ where
             }
             return Err(error);
         }
-        if let Some((envelope, held)) = sent {
-            self.sent.push((envelope.to_string(), held.to_string()));
+        if let Some((key, held)) = sent {
+            self.sent.push((key.to_string(), held.to_string()));
         }
         Ok(())
     }

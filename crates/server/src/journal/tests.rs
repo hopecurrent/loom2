@@ -66,7 +66,7 @@ fn looms_gone_journal_that_cannot_write_keeps_the_record() -> Result<(), Box<dyn
 }
 
 /// **`LOOM-arrival`.** A step's writes held that cannot be written as one
-/// line are not kept, nor is the envelope's ID: the store holds what it
+/// line are not kept, nor is the post's key: the store holds what it
 /// held before the step, and the ID it handed out is handed out again.
 #[test]
 fn looms_arrival_journal_that_cannot_write_a_step_keeps_none_of_it() -> Result<(), Box<dyn Error>> {
@@ -104,8 +104,8 @@ fn looms_arrival_journal_that_cannot_write_a_step_keeps_none_of_it() -> Result<(
     Ok(())
 }
 
-/// **`LOOM-arrival`.** Nothing held, and no envelope, writes nothing; an
-/// envelope alone is written on a line of its own.
+/// **`LOOM-arrival`.** Nothing held, and no key, writes nothing; a
+/// key alone is written on a line of its own.
 #[test]
 fn looms_arrival_journal_writes_nothing_for_nothing_held() -> Result<(), Box<dyn Error>> {
     let path = std::env::temp_dir().join(format!(

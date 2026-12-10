@@ -13,7 +13,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use loom_core::Envelope;
 use loom_engine::AsItStands;
 use loom_server::host::{self, HostDocument};
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
@@ -91,15 +90,7 @@ async fn start(document: Option<&Value>, loom: &Path) -> Result<RunningLoom, Fai
 /// `checking`: the state it is in then.
 async fn asked(url: &str) -> Result<String, Failure> {
     let client = reqwest::Client::new();
-    let question = Envelope {
-        id: "q-1".to_string(),
-        envelope_type: "question".to_string(),
-        schema_version: 1,
-        produced_by: "asker".to_string(),
-        produced_at: 1_000,
-        depends_on: Vec::new(),
-        record: json!({ "id": "q-1" }),
-    };
+    let question = json!({ "id": "q-1" });
     let posted = client
         .post(format!("{url}{RECORDS_PATH}"))
         .json(&question)
@@ -115,7 +106,7 @@ async fn asked(url: &str) -> Result<String, Failure> {
             .await?;
         let state = held
             .first()
-            .and_then(|envelope| envelope.record["state"].as_str())
+            .and_then(|one| one.record["state"].as_str())
             .unwrap_or_default()
             .to_string();
         if !["", "checking"].contains(&state.as_str()) {

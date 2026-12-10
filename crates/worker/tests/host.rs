@@ -11,7 +11,6 @@ mod support;
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::Envelope;
 use loom_engine::AsItStands;
 use loom_engine::Line;
 use loom_engine::host::DEFAULT_LIMIT;
@@ -19,7 +18,7 @@ use loom_worker::host::{Alarm, Config, Host, name_of};
 use loom_worker::http::{Request, Response};
 use serde_json::{Value, json};
 
-use support::{Sqlite, carrying, ci, dev, envelope};
+use support::{Post, Sqlite, carrying, ci, dev};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -40,8 +39,9 @@ fn host(loom: &str) -> Result<(Host<Sqlite>, Sqlite), Box<dyn Error>> {
     Ok((host_over(loom, &sql)?, sql))
 }
 
-fn post(envelope: &Envelope) -> Result<Request, serde_json::Error> {
-    Ok(Request::post("/records", serde_json::to_vec(envelope)?))
+/// `POST /records` of `post`'s record, with its key.
+fn post(post: &Post) -> Result<Request, serde_json::Error> {
+    Ok(post.request())
 }
 
 fn body(response: &Response) -> Result<Value, serde_json::Error> {
@@ -60,21 +60,21 @@ fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
     let records = held(host)?;
     Ok(records
         .iter()
-        .filter_map(|envelope| envelope["record"]["state"].as_str())
+        .filter_map(|one| one["record"]["state"].as_str())
         .map(str::to_string)
         .collect())
 }
 
-fn work_item(id: &str) -> Envelope {
+fn work_item(id: &str) -> Post {
     carrying(
-        envelope(id, "work-item", 1_000, &[]),
+        Post::new(id),
         json!({ "id": id, "repository": "loom2", "red_tests": ["a"] }),
     )
 }
 
-fn candidate(id: &str) -> Envelope {
+fn candidate(id: &str) -> Post {
     carrying(
-        envelope(id, "candidate", 1_000, &[]),
+        Post::new(id),
         json!({ "id": id, "merge_ok": true, "type_ok": true, "lint_ok": true }),
     )
 }
@@ -123,31 +123,49 @@ fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
 }
 
 /// **`LOOM-http-submit`.** What is wrong with a post is replied to as the
-/// native host replies to it: 400 for a shape, 422 for a state the loom
-/// does not have. A post needs no type, and an envelope's type is not read
-/// by the engine: a `weather` record is placed at the start as a work item
-/// is (R13).
+/// native host replies to it: 400, in words, for a body that is not a JSON
+/// object or an `Idempotency-Key` that is not a Structured Field String
+/// (decision 0025, the standing rule), and 422 for a state the loom does
+/// not have. A record needs no `type`: a `weather` record is placed at the
+/// start as a work item is (R13).
 #[test]
 fn looms_http_submit_shape_and_gate_errors() -> TestResult {
     let (mut host, _) = host("dev")?;
     let mut results = Vec::new();
-    let mut unnamed = work_item("");
-    let mut untyped = work_item("w");
-    untyped.envelope_type = String::new();
-    let mut undated = work_item("w");
-    undated.produced_at = 0;
     let not_an_object = carrying(work_item("w"), json!(7));
-    unnamed.produced_at = 0;
+    let a_list = carrying(work_item("w"), json!([{ "id": "w" }]));
+    let mut unquoted = post(&work_item("w"))?;
+    unquoted.idempotency_key = Some("w".to_string());
 
-    for envelope in [unnamed, undated, not_an_object] {
-        let (response, alarm) = host.fetch(&post(&envelope)?, 2_000);
+    for request in [post(&not_an_object)?, post(&a_list)?, unquoted] {
+        let (response, alarm) = host.fetch(&request, 2_000);
         assert_eq!(alarm, None);
         results.push((response.status, body(&response)?["error"].clone()));
     }
 
-    assert_eq!(results[0], (400, json!("invalid id")));
-    assert_eq!(results[1], (400, json!("invalid producedAt")));
-    assert_eq!(results[2], (400, json!("invalid record")));
+    assert_eq!(
+        results[0],
+        (
+            400,
+            json!("the body is the record, and a record is a JSON object, not a number")
+        )
+    );
+    assert_eq!(
+        results[1],
+        (
+            400,
+            json!("the body is the record, and a record is a JSON object, not an array")
+        )
+    );
+    assert_eq!(
+        results[2],
+        (
+            400,
+            json!(
+                "Idempotency-Key is a string in double quotes, as Idempotency-Key: \"8e03978e\", not w"
+            )
+        )
+    );
     assert!(held(&mut host)?.is_empty());
 
     let mut nowhere = post(&work_item("w2"))?;
@@ -158,12 +176,38 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
         (422, json!("\"nowhere\" is not a state the loom has"))
     );
     assert!(held(&mut host)?.is_empty());
-    let (weather, _) = host.fetch(&post(&envelope("x", "weather", 1_000, &[]))?, 2_000);
+    let weather = carrying(Post::new("x"), json!({ "type": "weather" }));
+    let (weather, _) = host.fetch(&post(&weather)?, 2_000);
     assert_eq!(weather.status, 201, "{:?}", body(&weather));
     assert_eq!(states(&mut host)?, ["leased"]);
-    let (typeless, _) = host.fetch(&post(&untyped)?, 2_000);
-    assert_eq!(typeless.status, 201, "{:?}", body(&typeless));
-    assert_eq!(states(&mut host)?, ["leased", "leased"]);
+    Ok(())
+}
+
+/// **`LOOM-arrival`.** A post with no `Idempotency-Key` is always new: the
+/// same record posted twice with none is two records, under two IDs. The
+/// old seven-field body is a record like any other: it is held as it was
+/// posted, its `id` and `record` fields as its own (decision 0025, the
+/// standing rule).
+#[test]
+fn looms_arrival_a_post_with_no_key_is_always_new() -> TestResult {
+    let (mut host, _) = host("dev")?;
+    let mut keyless = post(&work_item("w"))?;
+    keyless.idempotency_key = None;
+    let (first, _) = host.fetch(&keyless, 2_000);
+    let (second, _) = host.fetch(&keyless, 2_000);
+    assert_eq!(body(&first)?, json!({ "id": "1" }));
+    assert_eq!(body(&second)?, json!({ "id": "2" }));
+
+    let old = json!({
+        "id": "w9", "type": "work-item", "schemaVersion": 1, "producedBy": "inbox",
+        "producedAt": 1_000, "dependsOn": [], "record": { "id": "w9" }
+    });
+    let (third, _) = host.fetch(&Request::post("/records", old.to_string()), 2_000);
+    assert_eq!(body(&third)?, json!({ "id": "3" }));
+    let records = held(&mut host)?;
+    assert_eq!(records.len(), 3);
+    assert_eq!(records[2]["record"]["record"], json!({ "id": "w9" }));
+    assert_eq!(records[2]["record"]["producedBy"], json!("inbox"));
     Ok(())
 }
 
@@ -175,9 +219,7 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
 fn looms_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
     let (mut host, _) = host("dev")?;
     host.fetch(&post(&work_item("w1"))?, 2_000);
-    let mut later = work_item("w2");
-    later.produced_at = 3_000;
-    host.fetch(&post(&later)?, 4_000);
+    host.fetch(&post(&work_item("w2"))?, 4_000);
 
     let ids = |host: &mut Host<Sqlite>, target: &str| -> Result<Vec<String>, Box<dyn Error>> {
         let (response, _) = host.fetch(&Request::get(target), 5_000);
@@ -205,7 +247,7 @@ fn looms_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
 // ---------------------------------------------------------------------------
 
 /// **`LOOM-host`.** Three records posted are read back after everything
-/// the host held in memory is gone. **`LOOM-arrival`.** The same envelope
+/// the host held in memory is gone. **`LOOM-arrival`.** The same key
 /// posted again then is replied to with the ID its record was held under,
 /// and is not held again: the store kept its ID (R16).
 #[test]
@@ -487,11 +529,8 @@ fn checking_over(command: &Value, leaves: &Value, sql: &Sqlite) -> Result<Host<S
 }
 
 /// A change of ID `id`.
-fn change(id: &str) -> Envelope {
-    carrying(
-        envelope(id, "change", 1_000, &[]),
-        json!({ "id": id, "size": 3 }),
-    )
+fn change(id: &str) -> Post {
+    carrying(Post::new(id), json!({ "id": id, "size": 3 }))
 }
 
 /// **`LOOM-verb`** / **`LOOM-host`.** A definition whose start has a
@@ -715,9 +754,9 @@ fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> Te
 /// **`LOOM-gone`** / **`LOOM-host`.** A command that ended the way its
 /// state writes no way out for leaves its record gone, and the Worker's
 /// log has one line for it, with the state it left, as the native host
-/// writes it. **`LOOM-arrival`.** The host keeps the envelope's ID all the
-/// same: the same envelope sent again is replied to with the ID its record
-/// was held under, and is not held again (R16); another envelope is
+/// writes it. **`LOOM-arrival`.** The host keeps the post's key all the
+/// same: the same key sent again is replied to with the ID its record
+/// was held under, and is not held again (R16); another key is
 /// another record, under another ID.
 #[test]
 fn looms_gone_record_is_a_line_in_the_workers_log() -> TestResult {

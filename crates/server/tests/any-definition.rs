@@ -13,7 +13,7 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-use loom_core::{Envelope, LoomManifest, Stateful};
+use loom_core::{LoomManifest, Stateful};
 use loom_engine::AsItStands;
 use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
@@ -80,27 +80,24 @@ where
     Ok(weave::start_at(("127.0.0.1", 0), post_parts()?, store, config).await?)
 }
 
-fn parcel(id: &str, grams: u64) -> Envelope {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: "parcel".to_string(),
-        schema_version: 1,
-        produced_by: "counter".to_string(),
-        produced_at: 1_000,
-        depends_on: Vec::new(),
-        // The state a sender writes is not read.
-        record: json!({ "state": "held", "grams": grams }),
-    }
+/// A parcel of `grams`, posted with the `Idempotency-Key` `id`.
+fn parcel(id: &str, grams: u64) -> (String, Value) {
+    // The state a sender writes is not read.
+    (
+        format!("\"{id}\""),
+        json!({ "state": "held", "grams": grams }),
+    )
 }
 
 async fn post_to(
     client: &reqwest::Client,
     base: &str,
-    envelope: &Envelope,
+    (key, record): &(String, Value),
 ) -> Result<reqwest::Response, reqwest::Error> {
     client
         .post(format!("{base}{RECORDS_PATH}"))
-        .json(envelope)
+        .header("Idempotency-Key", key)
+        .json(record)
         .send()
         .await
 }
@@ -117,8 +114,8 @@ async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, 
     Ok(held)
 }
 
-fn state_of(envelope: &AsItStands) -> Option<&str> {
-    envelope.record.get("state").and_then(Value::as_str)
+fn state_of(held: &AsItStands) -> Option<&str> {
+    held.record.get("state").and_then(Value::as_str)
 }
 
 /// **`LOOM-host`.** A third loom, defined in this file, is served by the
@@ -144,7 +141,7 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
 
     let result = post_to(&client, loom.base_url(), &parcel("p-1", 250)).await?;
     assert_eq!(result.status().as_u16(), 201);
-    // The reply is the ID the store handed out, not the envelope's.
+    // The reply is the ID the store handed out, not the post's key.
     let reply: Value = result.json().await?;
     assert_eq!(reply, json!({ "id": "1" }));
 
@@ -183,9 +180,9 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(loom.steps(), steps);
 
-    // An envelope's type is not read: a letter is taken as a parcel is.
+    // A record's type is not read: a letter is taken as a parcel is.
     let mut letter = parcel("l-1", 20);
-    letter.envelope_type = "letter".to_string();
+    letter.1["type"] = json!("letter");
     let result = post_to(&client, loom.base_url(), &letter).await?;
     assert_eq!(result.status().as_u16(), 201);
     let reply: Value = result.json().await?;
@@ -206,7 +203,7 @@ impl fmt::Display for Full {
 impl Error for Full {}
 
 /// A store that refuses every record, or, when it is `true`, keeps them
-/// and refuses only the write that says an envelope was sent.
+/// and refuses only the write that says a post's key was sent.
 #[derive(Default)]
 struct NoRoom(MemoryStore<Parcel>, bool);
 
@@ -271,7 +268,7 @@ impl Served<Parcel> for NoRoom {
 /// any store will do. A post the store could not keep is a 500, the loom's own
 /// failure, so a sender is never told a record is held when it is not: the
 /// result carries the store's own words, and the loom holds no parcel. A
-/// store that held the parcel and could not keep that its envelope was
+/// store that held the parcel and could not keep that its post's key was
 /// sent (`LOOM-arrival`) is a 500 too.
 #[tokio::test]
 async fn looms_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResult {

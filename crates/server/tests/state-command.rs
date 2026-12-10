@@ -15,7 +15,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use loom_core::{Envelope, Exited, Transition};
+use loom_core::{Exited, Transition};
 use loom_engine::AsItStands;
 use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
@@ -127,24 +127,21 @@ impl Drop for Scratch {
 }
 
 /// A change of ID `id`, posted.
-fn change(id: &str) -> Envelope {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: "change".to_string(),
-        schema_version: 1,
-        produced_by: "author".to_string(),
-        produced_at: 1_000,
-        depends_on: Vec::new(),
-        record: json!({ "size": 3 }),
-    }
+fn change(id: &str) -> Value {
+    json!({ "id": id, "size": 3 })
 }
 
-async fn post(client: &reqwest::Client, base: &str, envelope: &Envelope) -> TestResult {
-    let posted = client
+/// Post `change`, its `Idempotency-Key` its ID.
+fn sent(client: &reqwest::Client, base: &str, change: &Value) -> reqwest::RequestBuilder {
+    let id = change["id"].as_str().unwrap_or_default();
+    client
         .post(format!("{base}{RECORDS_PATH}"))
-        .json(envelope)
-        .send()
-        .await?;
+        .header("Idempotency-Key", format!("\"{id}\""))
+        .json(change)
+}
+
+async fn post(client: &reqwest::Client, base: &str, change: &Value) -> TestResult {
+    let posted = sent(client, base, change).send().await?;
     assert_eq!(posted.status().as_u16(), 201);
     Ok(())
 }
@@ -159,9 +156,9 @@ async fn states(client: &reqwest::Client, base: &str) -> Result<Vec<(String, Str
         .await?;
     Ok(held
         .into_iter()
-        .map(|envelope| {
-            let state = envelope.record["state"].as_str().unwrap_or_default();
-            (envelope.id, state.to_string())
+        .map(|one| {
+            let state = one.record["state"].as_str().unwrap_or_default();
+            (one.id, state.to_string())
         })
         .collect())
 }
@@ -221,9 +218,9 @@ async fn looms_exit_start_command_moves_the_record_by_how_it_ended() -> TestResu
 /// **`LOOM-gone`** / **`LOOM-host`.** A command that failed, in a start
 /// with only a passed way out, leaves its record nowhere to go: the host
 /// holds it no longer, and serves it no longer. **`LOOM-arrival`.** The
-/// host keeps the envelope's ID all the same: the same envelope sent again
-/// is replied to with the ID its record was held under, and is not held
-/// again (R16). Another envelope is another record, under another ID.
+/// host keeps the post's `Idempotency-Key` all the same: the same key sent
+/// again is replied to with the ID its record was held under, and is not
+/// held again (R16). Another key is another record, under another ID.
 #[tokio::test]
 async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> TestResult {
     let scratch = Scratch::new("gone")?;
@@ -240,17 +237,11 @@ async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> Tes
     post(&client, &base, &change("c-1")).await?;
     wait_until(|| states(&client, &base), Vec::is_empty).await?;
 
-    let sent = |envelope: Envelope| {
-        client
-            .post(format!("{base}{RECORDS_PATH}"))
-            .json(&envelope)
-            .send()
-    };
-    let again = sent(change("c-1")).await?;
+    let again = sent(&client, &base, &change("c-1")).send().await?;
     assert_eq!(again.status().as_u16(), 201);
     assert_eq!(again.json::<Value>().await?, json!({ "id": "1" }));
     assert!(states(&client, &base).await?.is_empty());
-    let other = sent(change("c-2")).await?;
+    let other = sent(&client, &base, &change("c-2")).send().await?;
     assert_eq!(other.json::<Value>().await?, json!({ "id": "2" }));
     loom.shutdown().await;
     Ok(())
@@ -280,7 +271,10 @@ async fn looms_host_start_command_is_handed_the_record() -> TestResult {
 
     let written = scratch.read("handed").unwrap_or_default();
     let record: Value = serde_json::from_str(&written)?;
-    assert_eq!(record, json!({ "size": 3, "state": "checking" }));
+    assert_eq!(
+        record,
+        json!({ "id": "c-1", "size": 3, "state": "checking" })
+    );
     Ok(())
 }
 

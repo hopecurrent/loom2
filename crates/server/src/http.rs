@@ -14,14 +14,16 @@ use std::{
 use axum::{
     Json, Router,
     extract::{Query, Request, State},
+    http::HeaderMap,
     http::{StatusCode, header::AUTHORIZATION},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use loom_core::{Envelope, LoomManifest};
+use loom_core::LoomManifest;
 use loom_engine::host::{CHALLENGE, Token, allows};
 use loom_engine::serve::{self, AsItStands, Reply};
+use serde_json::Value;
 
 use loom_engine::failure::StoreError;
 
@@ -50,10 +52,16 @@ pub trait Records: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Ingest one envelope, sent to `state` when its sender named one
+    /// Ingest one record, sent to `state` when its sender named one
     /// (`LOOM-side-channel`), and reply with the ID the store handed out
-    /// for its record.
-    fn submit(&self, envelope: Envelope, state: Option<&str>) -> Result<String, SubmitError>;
+    /// for it. `key` is the post's `Idempotency-Key`, when it has one
+    /// (`LOOM-arrival`).
+    fn submit(
+        &self,
+        record: Value,
+        key: Option<String>,
+        state: Option<&str>,
+    ) -> Result<String, SubmitError>;
 }
 
 /// Build the router for a loom with `manifest`, backed by any [`Records`].
@@ -120,13 +128,14 @@ fn to_response(reply: Reply) -> Response {
     (status, Json(reply.body)).into_response()
 }
 
-/// `POST /records` — ingest an envelope, and reply with the ID the store
-/// handed out for its record. A refused envelope is
-/// replied with the status its [`SubmitError`] names — 400 for a shape error,
-/// 422 for a gate error — and a body carrying the error's message.
+/// `POST /records` — ingest the record that is the body, and reply with
+/// the ID the store handed out for it. A refused record is replied with
+/// the status its [`SubmitError`] names — 400 for a shape error, 422 for a
+/// gate error — and a body carrying the error's message.
 ///
-/// An envelope with no `id`, no `type`, or a `producedAt` of 0 never reaches
-/// the records; it is refused as a shape error before the gate is asked.
+/// A body that is not a JSON object, or an `Idempotency-Key` that is not a
+/// Structured Field String, never reaches the records: it is refused as a
+/// shape error, in words, before the gate is asked.
 ///
 /// **`LOOM-side-channel`.** `POST /records?state=<state>` sends the record
 /// to that state, percent-decoded; with no `state` it goes to the start. A
@@ -135,14 +144,20 @@ fn to_response(reply: Reply) -> Response {
 async fn submit(
     State(state): State<AppState>,
     Query(query): Query<Vec<(String, String)>>,
-    Json(envelope): Json<Envelope>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
 ) -> Response {
     let sent_to = query
         .into_iter()
         .filter(|(key, _)| key == "state")
         .map(|(_, value)| value)
         .next_back();
-    let result =
-        serve::shape(&envelope).and_then(|()| state.records.submit(envelope, sent_to.as_deref()));
+    let key = headers
+        .get(serve::IDEMPOTENCY_KEY)
+        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
+    let result = serve::posted(body).and_then(|record| {
+        let key = serve::idempotency_key(key.as_deref())?;
+        state.records.submit(record, key, sent_to.as_deref())
+    });
     to_response(Reply::submitted(&result))
 }
