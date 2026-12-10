@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 #[rustfmt::skip]
 fn checks() -> Definition {
     Definition::new()
-        .entry("queued")
+        .start("queued")
         .state("queued")
             .go("checking")
         .state("checking")

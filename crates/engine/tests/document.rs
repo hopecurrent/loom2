@@ -38,7 +38,7 @@ impl Stateful for Ticket {
 fn code() -> Definition {
     Definition::new()
         .gate("tests green")
-        .entry("queued")
+        .start("queued")
         .state("queued")
             .go("leased")
         .state("leased")
@@ -229,7 +229,7 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
         .state("queued")
             .go("leased")
             .when(Expr::field("green")).go("lost")
-        .entry("nowhere")
+        .start("nowhere")
         .consumes("work-item");
     let read = Definition::from_json(
         r#"{
@@ -320,7 +320,7 @@ fn looms_start_a_definition_with_a_start_and_no_side_channel_builds() -> TestRes
     assert_eq!(
         read,
         Definition::new()
-            .entry("received")
+            .start("received")
             .state("received")
             .when(Expr::field("green"))
             .go("ruled")
@@ -903,7 +903,7 @@ fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
         )
     };
     for word in ["run", "take", "query"] {
-        let state = Definition::new().entry("checking").state("checking");
+        let state = Definition::new().start("checking").state("checking");
         let built = match word {
             "run" => state.run("./check"),
             "take" => state.take("./check"),
@@ -916,7 +916,7 @@ fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
     }
 
     let built = Definition::new()
-        .entry("checking")
+        .start("checking")
         .state("checking")
         .run(["./check", "--strict"]);
     let json = document(r#""run": ["./check", "--strict"]"#);
@@ -931,7 +931,7 @@ fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
 #[rustfmt::skip]
 fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResult {
     let built = Definition::new()
-        .entry("checking")
+        .start("checking")
         .state("checking")
             .run("./check")
             .passed("landing").when(Expr::compare(Op::Eq, Expr::field("green"), Expr::literal(true)))
@@ -961,7 +961,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
     mirrors(&built.into(), json)?;
 
     let built = Definition::new()
-        .entry("checking")
+        .start("checking")
         .state("checking")
             .take("./check")
             .failed("queued").when(Expr::field("green"))
@@ -983,6 +983,28 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
     mirrors(&built.into(), json)
 }
 
+/// **`LOOM-start`** / **`LOOM-construct`.** `.start(state)` is `start` at
+/// the top of the document, on the definition or after a state; said
+/// twice, the last one stands, as a definition has one start: the
+/// definition the calls write is the one its JSON reads as, and writes
+/// that JSON.
+#[test]
+fn looms_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
+    let json = "{\n  \"start\": \"checking\",\n  \"state\": { \"checking\": { \"move\": [{ \"go\": \"done\" }] } },\n  \"consumes\": [],\n  \"produces\": []\n}";
+    let built = Definition::new()
+        .start("checking")
+        .state("checking")
+        .go("done");
+    mirrors(&built.into(), json)?;
+
+    let built = Definition::new()
+        .start("done")
+        .state("checking")
+        .go("done")
+        .start("checking");
+    mirrors(&built, json)
+}
+
 /// **`LOOM-construct`.** `.otherwise(state)` holds the state, as
 /// `otherwise` does in the document (decision 0021): the definition the
 /// calls write is the one its JSON reads as, and writes that JSON.
@@ -990,7 +1012,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
 #[rustfmt::skip]
 fn looms_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult {
     let built = Definition::new()
-        .entry("ruling")
+        .start("ruling")
         .state("ruling")
             .when(Expr::field("green")).go("building")
             .otherwise("parked");

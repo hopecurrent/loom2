@@ -57,7 +57,7 @@ fn parcel(state: &str) -> Parcel {
 #[rustfmt::skip]
 fn post() -> Definition {
     Definition::new()
-        .entry("sorting")
+        .start("sorting")
         .state("sorting")
             .go("shelved").run("weigh", []).run("label", [])
         .state("shelved")

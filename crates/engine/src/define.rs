@@ -9,7 +9,7 @@
 //! use loom_engine::define::{Definition, minutes};
 //!
 //! let definition = Definition::new()
-//!     .entry("queued")
+//!     .start("queued")
 //!     .state("queued")
 //!         .go("leased")
 //!     .state("leased")
@@ -38,7 +38,7 @@
 //! use loom_core::Expr;
 //!
 //! let definition = Definition::new()
-//!     .entry("checking")
+//!     .start("checking")
 //!     .state("checking")
 //!         .run("./check")
 //!         .passed("landing").when(Expr::field("green"))
@@ -54,7 +54,7 @@
 //! it is written, and no state has to have one: a record in a state with no
 //! timeout waits there until something else moves it.
 //!
-//! A definition names its start with `entry` (decision 0018, point 2): the
+//! A definition names its start with `start` (decision 0018, point 2): the
 //! state a record that comes in is placed in, and the only state a
 //! definition must have (**`LOOM-start`**). It names no upstream and no
 //! sender, and no other state a record may come in at: a sender may name
@@ -430,13 +430,12 @@ impl Definition {
         self
     }
 
-    /// **`LOOM-start`.** `state` is the start: where a record that comes
-    /// in is placed when nothing places it elsewhere. A definition has one
-    /// start: said twice, the last one stands. Which source and record type
-    /// is placed in another state is the host's to say, not the
-    /// definition's.
+    /// **`LOOM-start`.** `"start": state`: where a record that comes in is
+    /// placed when nothing places it elsewhere. A definition has one start:
+    /// said twice, the last one stands. Which source and record type is
+    /// placed in another state is the host's to say, not the definition's.
     #[must_use]
-    pub fn entry(mut self, state: impl Into<String>) -> Self {
+    pub fn start(mut self, state: impl Into<String>) -> Self {
         self.start = state.into();
         self
     }
@@ -832,10 +831,10 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         }
     }
 
-    /// Close this state and name the start; see [`Definition::entry`].
+    /// Close this state and name the start; see [`Definition::start`].
     #[must_use]
-    pub fn entry(self, state: impl Into<String>) -> Definition {
-        self.definition.entry(state)
+    pub fn start(self, state: impl Into<String>) -> Definition {
+        self.definition.start(state)
     }
 
     /// Close this state and open the state `name`; see

@@ -32,7 +32,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 #[rustfmt::skip]
 fn relay() -> Definition {
     Definition::new()
-        .entry("new")
+        .start("new")
         .state("new")
             .when(Expr::field("good")).go("passed")
             .otherwise("refused")
