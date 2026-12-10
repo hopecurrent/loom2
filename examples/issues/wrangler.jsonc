@@ -1,0 +1,69 @@
+// The issues draft on a Worker. Its one command, `validate`, runs in a
+// container that exists only while it runs.
+//
+// Two Durable Object classes, as for the dev example
+// (crates/worker/wrangler.jsonc): `LoomObject` is the loom, the Rust host
+// in crates/worker, and `CommandObject` is where a command runs, each in a
+// container of its own. The Worker is built in that crate, so `main` and
+// the build point there. This file sits beside the draft because what it
+// says is the draft's: which image, which variables.
+//
+// The Worker knows no draft by name. It is handed the one it serves as
+// data, in the variable DEFINITION, each time it is started, from this
+// directory:
+//
+//   npx wrangler dev --var "DEFINITION:$(cat issues.json)"
+//
+// Nothing here names an account, and no secret is here. The token,
+// STOE_TOKEN, is a secret: for `wrangler dev` it is a line of `.dev.vars`
+// beside this file, which is never committed. With none, the loom is open
+// to anyone, and says so in its log. There is no model key and no git
+// token: `validate` reaches nothing.
+{
+  "name": "loom-issues",
+  "main": "../../crates/worker/runner/index.js",
+  "compatibility_date": "2026-12-01",
+
+  // Builds the Worker crate for WebAssembly and writes its `build/`,
+  // which runner/index.js exports from.
+  "build": {
+    "command": "cargo install -q \"worker-build@^0.9\" && worker-build --release",
+    "cwd": "../../crates/worker",
+    "watch_dir": "../../crates/worker/src"
+  },
+
+  "vars": {
+    // The address this Worker is reached at, with no trailing slash: the
+    // manifest's `endpoint`. `wrangler dev` serves on this one.
+    "ENDPOINT": "http://localhost:8787",
+
+    // The host document, as threading.json beside it says it to the
+    // laptop host. Its `loom` is not read: the draft is DEFINITION. It
+    // gives no command for `validate`, so the container runs the file
+    // `leaves/validate` of its image (the Dockerfile beside this file).
+    // An adapter here is a "url"; crates/worker/wrangler.jsonc says how.
+    "HOST": {}
+  },
+
+  "containers": [
+    {
+      // The class in crates/worker/runner/index.js that owns a container.
+      "class_name": "CommandObject",
+      // Starts FROM loom-command:local: build that first
+      // (scripts/build-command-image).
+      "image": "./Dockerfile",
+      // A quarter vCPU and 1 GiB: jq needs no more.
+      "instance_type": "basic",
+      "max_instances": 5
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "LOOM_OBJECT", "class_name": "LoomObject" },
+      { "name": "COMMAND_OBJECT", "class_name": "CommandObject" }
+    ]
+  },
+
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LoomObject", "CommandObject"] }]
+}
