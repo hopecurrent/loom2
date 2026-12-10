@@ -133,9 +133,9 @@ failing is not the fault. The fault is in how it is reported:
 
 What Stoe does:
 
-- When a command fails, its exit status and the end of what it wrote to
-  stderr go with the record, as the reason and the message, and in the
-  event. They stay as long as the record does.
+- Every command's exit status and what it wrote to stderr stay with the
+  record, in order, for as long as the record lives: its whole log
+  (decision 0024). The owner: "it's whole 'log' stays with it".
 - A retry keeps the last failure's message and the count. Nothing is
   tried again unless the draft says so.
 - A reason is one of a short fixed list of words. A message is plain
@@ -214,11 +214,23 @@ would be worth doing. Sizes are guesses.
 | G | The Worker is run on a laptop, and what breaks is fixed | M |
 | H | One script deploys; a button on GitHub runs it. Needs the owner's word to add a file under `.github/` | S |
 
+**Usability**, asked for by the owner on 2026-12-10: say no at the moment
+the mistake is made, to whoever made it, and keep the reason where it
+will be looked for.
+
+| item | what | size |
+|---|---|---|
+| U.1 | A loom refuses to start when a command its draft names cannot be found. Check first what the hosts do today | XS |
+| U.2 | An unknown word in a threading is a read error that says what to write, as in a draft. Check first what is done today | XS |
+| U.3 | `loom check`: read a draft and its threading and say everything wrong with them, without starting. For a person, a script, or an agent that wrote the draft | S |
+| U.4 | A record keeps its log: every command's exit status and stderr, in order (decision 0024). After I | M |
+| U.5 | Stoe's limits are written down and said in words where they are met: the size of a record, of a log, of a post | S |
+
 **Later**
 
 | item | what | size |
 |---|---|---|
-| I | Stoe's facts sit beside the record: its ID, state, when it arrived, the last reason and message, the tries | M |
+| I | Stoe's facts sit beside the record: its ID, state, when it arrived, its log, the tries. U.4 needs it, so it may come sooner | M |
 | J | `retry` in weavecode. After I, which keeps the count | S |
 | K | A draft may carry a comment | XS |
 | L | Watching, and labels | not sized |
