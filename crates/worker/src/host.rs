@@ -390,7 +390,7 @@ impl<Q: Sql> Host<Q> {
                 Reply::polled(held).into()
             }
             Ok(Route::Submit(envelope)) => {
-                let (reply, stepped) = serve::submit(&mut self.engine, envelope, now);
+                let (reply, stepped) = serve::submit(&mut self.engine, envelope, None, now);
                 if let Some(stepped) = stepped {
                     self.produced(&stepped.produced);
                 }
