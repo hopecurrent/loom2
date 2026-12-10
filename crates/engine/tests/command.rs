@@ -5,6 +5,7 @@
 use loom_core::{Envelope, Exited, Stateful, Transition};
 use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts};
 use loom_engine::define::Definition;
+use loom_engine::failure::FailureKind;
 use loom_engine::{Arrival, Command, Ended, Engine, Held, MemoryStore, Started, Verb, step_record};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -653,6 +654,98 @@ fn looms_exit_a_record_back_in_the_same_millisecond_has_a_new_number() -> Result
     assert_eq!(
         where_is(&engine),
         Some((json!({ "state": "landing", "sha": "abc" }), 10))
+    );
+    Ok(())
+}
+
+/// `row`, with a guard that is open when the record's `green` is true.
+fn when_green(row: Transition<Value>) -> Transition<Value> {
+    Transition {
+        guard: Some(Box::new(|record: &Value, _, _: &(), _| {
+            (record["green"] != json!(true)).then(|| "not green".to_string())
+        })),
+        ..row
+    }
+}
+
+/// [`parts`], with `./check` run in `checking` and `rows` after it.
+fn checked_by(rows: Vec<Transition<Value>>) -> Result<LoomParts<Value>, String> {
+    let mut parts = parts()?;
+    parts
+        .commands
+        .push(command("checking", Verb::Run, "./check"));
+    parts.table.extend(rows);
+    Ok(parts)
+}
+
+/// **`LOOM-exit`** / **`LOOM-construct`.** A condition may stand beside
+/// `passed` or `failed`: a guarded passed way out, then an unguarded one,
+/// builds, as does the same for failed. A passed and a failed way out to the
+/// same state, neither guarded, build too: they are after different
+/// endings, and neither hides the other.
+#[test]
+fn looms_exit_a_guarded_way_out_after_a_command_then_an_unguarded_one_builds() -> Result<(), String>
+{
+    let parts = checked_by(vec![
+        when_green(after(Exited::Passed, "checking", "landing")),
+        after(Exited::Passed, "checking", "queued"),
+        when_green(after(Exited::Failed, "checking", "landing")),
+        after(Exited::Failed, "checking", "queued"),
+    ])?;
+    let same = checked_by(vec![
+        after(Exited::Passed, "checking", "landing"),
+        after(Exited::Failed, "checking", "landing"),
+    ])?;
+
+    assert_eq!(faults(parts), []);
+    assert_eq!(faults(same), []);
+    Ok(())
+}
+
+/// **`LOOM-exit`** / **`LOOM-construct`.** A passed way out written after a
+/// passed one with no condition can never be taken, and is refused, and the
+/// same for failed; the refusal names the state, the ending and the way out.
+/// A guarded way out after the unguarded one is as dead as an unguarded one.
+#[test]
+fn looms_exit_a_way_out_after_an_unguarded_one_of_the_same_ending_is_refused() -> Result<(), String>
+{
+    let parts = checked_by(vec![
+        after(Exited::Passed, "checking", "landing"),
+        after(Exited::Failed, "checking", "queued"),
+        after(Exited::Passed, "checking", "queued"),
+        when_green(after(Exited::Failed, "checking", "landing")),
+    ])?;
+
+    let faults = faults(parts);
+
+    assert_eq!(
+        faults,
+        [
+            ConstructionError::DeadAfterCommand {
+                state: "checking".to_string(),
+                exited: Exited::Passed,
+                to: "queued".to_string(),
+            },
+            ConstructionError::DeadAfterCommand {
+                state: "checking".to_string(),
+                exited: Exited::Failed,
+                to: "landing".to_string(),
+            },
+        ]
+    );
+    assert_eq!(
+        faults[0].to_string(),
+        "state \"checking\": the passed way out to \"queued\" can never be taken: it is written after one with no condition"
+    );
+    assert!(
+        faults[1]
+            .to_string()
+            .contains("state \"checking\": the failed way out to \"landing\"")
+    );
+    assert!(
+        faults
+            .iter()
+            .all(|fault| fault.kind() == FailureKind::Construction)
     );
     Ok(())
 }
