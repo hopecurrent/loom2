@@ -367,7 +367,7 @@ async fn leased(client: &reqwest::Client, base: &str) -> Result<AsItStands, Fail
     for _ in 0..1_000 {
         let held = holds(client, base).await?;
         assert_eq!(held.len(), 1, "{held:?}");
-        if held[0].record.get("state") == Some(&json!("leased")) {
+        if held[0].state == "leased" {
             return Ok(held[0].clone());
         }
         tokio::time::sleep(Duration::from_millis(5)).await;

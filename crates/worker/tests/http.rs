@@ -186,7 +186,7 @@ fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn
     let held: Vec<AsItStands> = serde_json::from_str(&response.body)?;
     let mut states: Vec<(String, Value)> = held
         .into_iter()
-        .map(|one| (one.id, one.record["state"].clone()))
+        .map(|one| (one.id, Value::String(one.state)))
         .collect();
     states.sort_by(|a, b| a.0.cmp(&b.0));
     // Held under the IDs the store handed out, in the order posted. Sent
@@ -238,7 +238,7 @@ fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> Result<(), 
     let held: Vec<AsItStands> = serde_json::from_str(&response.body)?;
     let mut states: Vec<(String, Value)> = held
         .into_iter()
-        .map(|one| (one.id, one.record["state"].clone()))
+        .map(|one| (one.id, Value::String(one.state)))
         .collect();
     states.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(

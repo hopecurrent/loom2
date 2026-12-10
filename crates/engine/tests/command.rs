@@ -273,10 +273,28 @@ fn looms_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(
             state: "checking".to_string(),
             verb: Verb::Run,
             line: "./check".into(),
-            record: json!({ "state": "checking", "sha": "abc" }),
+            record: json!({ "sha": "abc" }),
         })
     );
     assert_eq!(step.held.command, None);
+    Ok(())
+}
+
+/// **`LOOM-verb`.** A command is handed the record without the state it is
+/// in: the state is beside it, in [`Started::state`]. A `state` field its
+/// sender wrote is its own, and is handed as it was sent (decision 0025,
+/// point 8).
+#[test]
+fn decision_0025_a_command_is_handed_the_record_without_its_state() -> Result<(), String> {
+    let loom = commanded()?;
+    let sent = json!({ "state": "mine", "sha": "abc" });
+    let queued = Held::new("w1", "queued", sent.clone(), 5);
+
+    let step = step_record(&loom.defined(), queued, 10).map_err(|error| error.to_string())?;
+
+    let started = step.started.ok_or("no command started")?;
+    assert_eq!(started.state, "checking");
+    assert_eq!(started.record, sent);
     Ok(())
 }
 
@@ -371,7 +389,7 @@ fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
             state: "checking".to_string(),
             verb: Verb::Take,
             line: "./check".into(),
-            record: json!({ "state": "checking", "sha": "abc" }),
+            record: json!({ "sha": "abc" }),
         }]
     );
     assert_eq!(engine.store().len(), 1);
@@ -427,7 +445,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
             state: "queued".to_string(),
             verb: Verb::Query,
             line: "./ask".into(),
-            record: json!({ "state": "queued", "sha": "abc" }),
+            record: json!({ "sha": "abc" }),
         }]
     );
     assert_eq!(
@@ -438,7 +456,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
             state: "checking".to_string(),
             verb: Verb::Run,
             line: "./check".into(),
-            record: json!({ "state": "checking", "sha": "abc" }),
+            record: json!({ "sha": "abc" }),
         }]
     );
     Ok(())
@@ -501,16 +519,16 @@ fn ended(number: u64, exited: Exited) -> Ended {
     }
 }
 
-/// Where `1` is held, as its fields stand, and since when. The state it is
-/// in, kept beside the record, is written into its fields as `state`, as
-/// `GET /held` serves it until 23.6b.
-fn where_is(engine: &Engine<Value, MemoryStore<Value>>) -> Option<(Value, u64)> {
+/// Where `1` is held: the state it is in, kept beside it, its fields as
+/// they stand, and since when.
+fn where_is(engine: &Engine<Value, MemoryStore<Value>>) -> Option<(String, Value, u64)> {
     let held = engine.store().get("1")?;
-    let mut fields = held.record().clone();
-    fields
-        .as_object_mut()?
-        .insert("state".to_string(), json!(held.state));
-    Some((fields, held.since))
+    Some((held.state.clone(), held.record().clone(), held.since))
+}
+
+/// `state`, `record` and `since`, as [`where_is`] gives them.
+fn at(state: &str, record: Value, since: u64) -> Option<(String, Value, u64)> {
+    Some((state.to_string(), record, since))
 }
 
 /// **`LOOM-exit`** / **`LOOM-verb`.** A `run` command that passed takes the
@@ -531,12 +549,9 @@ fn looms_exit_a_run_command_moves_its_record_by_how_it_ended() -> Result<(), Str
 
     assert_eq!(
         where_is(&passed),
-        Some((json!({ "state": "landing", "sha": "abc" }), 20))
+        at("landing", json!({ "sha": "abc" }), 20)
     );
-    assert_eq!(
-        where_is(&failed),
-        Some((json!({ "state": "queued", "sha": "abc" }), 20))
-    );
+    assert_eq!(where_is(&failed), at("queued", json!({ "sha": "abc" }), 20));
     Ok(())
 }
 
@@ -562,7 +577,7 @@ fn looms_exit_an_exit_for_an_earlier_stay_changes_nothing() -> Result<(), String
     assert!(late.started.is_empty());
     assert_eq!(
         where_is(&engine),
-        Some((json!({ "state": "checking", "sha": "abc" }), 30))
+        at("checking", json!({ "sha": "abc" }), 30)
     );
     Ok(())
 }
@@ -580,7 +595,7 @@ fn looms_exit_an_exit_for_a_record_not_held_changes_nothing() -> Result<(), Stri
     assert!(stepped.started.is_empty());
     assert_eq!(
         where_is(&engine),
-        Some((json!({ "state": "checking", "sha": "abc" }), 10))
+        at("checking", json!({ "sha": "abc" }), 10)
     );
     assert_eq!(engine.store().len(), 1);
     Ok(())
@@ -601,10 +616,7 @@ fn looms_exit_the_same_exit_twice_moves_the_record_once() -> Result<(), String> 
         .step(&[], &[passed], 30)
         .map_err(|error| error.to_string())?;
 
-    assert_eq!(
-        once,
-        Some((json!({ "state": "landing", "sha": "abc" }), 20))
-    );
+    assert_eq!(once, at("landing", json!({ "sha": "abc" }), 20));
     assert_eq!(where_is(&engine), once);
     assert!(twice.started.is_empty() && again.started.is_empty());
     Ok(())
@@ -760,7 +772,7 @@ fn looms_gone_a_record_in_a_state_with_no_command_and_no_way_out_is_held() -> Re
     assert!(placed.gone.is_empty() && later.gone.is_empty());
     assert_eq!(
         where_is(&engine),
-        Some((json!({ "state": "checking", "sha": "abc" }), 10))
+        at("checking", json!({ "sha": "abc" }), 10)
     );
     let shown = serve::held(&engine).map_err(|error| error.to_string())?;
     assert_eq!(shown.len(), 1);
@@ -816,7 +828,7 @@ fn looms_exit_a_record_back_in_the_same_millisecond_has_a_new_number() -> Result
         .step(&[], &[], 10)
         .map_err(|error| error.to_string())?;
     assert_eq!(numbers(&back.started), [2]);
-    let checking = Some((json!({ "state": "checking", "sha": "abc" }), 10));
+    let checking = at("checking", json!({ "sha": "abc" }), 10);
     assert_eq!(where_is(&engine), checking);
 
     let late = engine
@@ -831,7 +843,7 @@ fn looms_exit_a_record_back_in_the_same_millisecond_has_a_new_number() -> Result
         .map_err(|error| error.to_string())?;
     assert_eq!(
         where_is(&engine),
-        Some((json!({ "state": "landing", "sha": "abc" }), 10))
+        at("landing", json!({ "sha": "abc" }), 10)
     );
     Ok(())
 }
@@ -1051,16 +1063,11 @@ fn looms_take_a_take_that_passed_replaces_its_record() -> Result<(), String> {
     assert!(stepped.started.is_empty());
     assert_eq!(
         where_is(&engine),
-        Some((
-            json!({ "state": "landing", "sha": "def", "green": true }),
+        at(
+            "landing",
+            json!({ "state": "queued", "sha": "def", "green": true }),
             20
-        ))
-    );
-    let held = engine.store().get("1").ok_or("1 is not held")?;
-    assert_eq!(held.state, "landing");
-    assert_eq!(
-        held.record,
-        json!({ "state": "queued", "sha": "def", "green": true })
+        )
     );
     Ok(())
 }
@@ -1095,10 +1102,7 @@ fn looms_take_a_take_that_failed_leaves_its_record_as_it_was() -> Result<(), Str
         .step(&[], &[printing(1, Exited::Failed, printed)], 20)
         .map_err(|error| error.to_string())?;
 
-    assert_eq!(
-        where_is(&engine),
-        Some((json!({ "state": "queued", "sha": "abc" }), 20))
-    );
+    assert_eq!(where_is(&engine), at("queued", json!({ "sha": "abc" }), 20));
     Ok(())
 }
 
@@ -1117,7 +1121,7 @@ fn looms_take_a_take_that_passed_printing_no_record_counts_as_failed() -> Result
 
         assert_eq!(
             where_is(&engine),
-            Some((json!({ "state": "queued", "sha": "abc" }), 20)),
+            at("queued", json!({ "sha": "abc" }), 20),
             "{printed:?}"
         );
     }
@@ -1186,11 +1190,11 @@ fn looms_query_a_way_out_reading_what_came_back_opens_when_it_holds() -> Result<
 
     assert_eq!(
         where_is(&none_open),
-        Some((json!({ "state": "landing", "sha": "abc" }), 20))
+        at("landing", json!({ "sha": "abc" }), 20)
     );
     assert_eq!(
         where_is(&two_open),
-        Some((json!({ "state": "checking", "sha": "abc" }), 20))
+        at("checking", json!({ "sha": "abc" }), 20)
     );
     Ok(())
 }
@@ -1225,19 +1229,17 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
             state: "checking".to_string(),
             verb: Verb::Query,
             line: "./count-open".into(),
-            record: json!({ "state": "checking", "sha": "abc" }),
+            record: json!({ "sha": "abc" }),
         }]
     );
     assert_eq!(
         where_is(&engine),
-        Some((json!({ "state": "checking", "sha": "abc" }), 20))
+        at("checking", json!({ "sha": "abc" }), 20)
     );
     let shown = serve::held(&engine).map_err(|error| error.to_string())?;
     assert_eq!(shown.len(), 1);
-    assert_eq!(
-        shown[0].record,
-        json!({ "state": "checking", "sha": "abc" })
-    );
+    assert_eq!(shown[0].state, "checking");
+    assert_eq!(shown[0].record, json!({ "sha": "abc" }));
 
     let timed = engine
         .step(&[], &[], 60_020)
@@ -1246,7 +1248,7 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
     assert!(timed.started.is_empty());
     assert_eq!(
         where_is(&engine),
-        Some((json!({ "state": "checking", "sha": "abc" }), 20))
+        at("checking", json!({ "sha": "abc" }), 20)
     );
     let held = engine.store().get("1").ok_or("1 is not held")?;
     assert_eq!(held.command, Some(2));
@@ -1276,7 +1278,7 @@ fn looms_query_exit_0_with_nothing_readable_takes_the_failed_way_out() -> Result
 
         assert_eq!(
             where_is(&engine),
-            Some((json!({ "state": "queued", "sha": "abc" }), 20)),
+            at("queued", json!({ "sha": "abc" }), 20),
             "{exited:?} {printed:?}"
         );
     }

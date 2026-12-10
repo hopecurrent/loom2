@@ -1,14 +1,20 @@
 # Issues
 
-A draft that holds issues (decision 0025, point 10). An issue is posted to
-`open`, waits there to be taken by `work`, and is `done` when `work` passes,
-`failed` when it fails, and `stale` when nothing has taken it in seven days.
+A draft that takes an issue in and checks that it follows a format
+(decision 0025, point 10). An issue is posted to `posted`, where the
+command `validate` is run on it: it is `accepted` when it follows the
+format, and `rejected` when it does not. The format is a `title`, a string
+of 1 to 120 characters, a `body`, a string that is not empty, and, if it is
+there, `labels`, an array of strings. `validate` is a small sh script in
+`leaves/` that checks the issue with `jq`, says on stderr every rule it
+breaks, and leaves the issue as it was posted.
 
 - `issues.json` — the draft.
-- `threading.json` — the laptop host's threading. Its `work` stands in for
-  whoever takes an issue: it hands the issue back as it came, and fails one
-  that says `"wontfix":true`. It ends at once, so here no issue goes
-  stale.
+- `threading.json` — the laptop host's threading: the draft and the port.
+  It names no leaf: the host finds `validate` in `leaves/`, beside the
+  draft.
+- `leaves/validate` — the check. It needs `jq`, and says so when it is not
+  installed.
 
 From the root of the repository:
 
@@ -16,18 +22,32 @@ From the root of the repository:
 cargo run --bin loom -- --host examples/issues/threading.json
 ```
 
-Post an issue, post one that will fail, and see where each is held:
+Post an issue that follows the format, one that does not, and see where
+each is held:
 
 ```sh
-curl -X POST localhost:3000/records -H 'content-type: application/json' -H 'Idempotency-Key: "issue-1"' -d '{"title":"The login page is slow"}'
-curl -X POST localhost:3000/records -H 'content-type: application/json' -H 'Idempotency-Key: "issue-2"' -d '{"title":"Make it purple","wontfix":true}'
+curl -X POST localhost:3000/records -H 'content-type: application/json' -H 'Idempotency-Key: "issue-1"' -d '{"title":"The login page is slow","body":"It takes ten seconds to load.","labels":["bug"]}'
+curl -X POST localhost:3000/records -H 'content-type: application/json' -d '{"title":"","labels":"bug"}'
 curl localhost:3000/held
 ```
 
-The body is the issue itself: any JSON object. `Idempotency-Key` is the
-post's own ID, a string in double quotes: sent again with the same key, a
-post is answered as it was the first time and no second issue is held. It
-may be left out, and then every post is a new issue.
+The body is the issue itself. `Idempotency-Key` is the post's own ID, a
+string in double quotes: sent again with the same key, a post is answered
+as it was the first time and no second issue is held. It may be left out,
+as in the second post, and then every post is a new issue.
 
-The first two answer `{"id":"1"}` and `{"id":"2"}`, the IDs the loom gave
-them. The last answers the first issue in `done` and the second in `failed`.
+The first two answer `{"id":"1"}` and `{"id":"2"}`. The last answers each
+issue beside its state:
+
+```json
+[{"id":"1","record":{"body":"It takes ten seconds to load.","labels":["bug"],"title":"The login page is slow"},"since":"2026-12-10T23:22:32.868Z","state":"accepted"},
+ {"id":"2","record":{"labels":"bug","title":""},"since":"2026-12-10T23:22:32.873Z","state":"rejected"}]
+```
+
+The host prints what `validate` said of the second issue on its own stderr:
+
+```text
+loom: command 2: title: empty
+body: missing
+labels: not an array
+```

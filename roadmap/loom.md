@@ -894,9 +894,33 @@ and alone, so that the items before them can be built side by side.
 | [23.17](../design/work/23.17-the-sweep-of-words.md) | The documents say the words of decision 0022 | S | — | 23.16 | — |
 | [23.18](../design/work/23.18-deploy.md) | One script deploys, and a button runs it | S | — | 23.13, 23.16 | — |
 
-Not before the first deploy: `retry`, a comment in a draft, `loom check`,
+Not before the first deploy: `retry`, a comment in a draft,
 written limits, watching, labels (`design/what-stoe-learns.md`), and
 22.35, 22.25 and 22.26.
+
+## 24. Stoe says what it does (fourteen items)
+
+Decision 0026. The owner, 2026-12-10: "communication is key". 24.1 to
+24.6 come before the first deploy and share no file with section 23 but
+the binary's list of commands; the dashboard and the editors wait on what
+section 23 serves.
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [24.1](../design/work/24.1-check-says-every-fault.md) | `sto check` prints every fault in a draft, each with its line and column, and exits 1 when there is one | S | — | — | — |
+| [24.2](../design/work/24.2-check-as-data.md) | `sto check --json` prints the faults as data | XS | — | 24.1 | — |
+| [24.3](../design/work/24.3-check-finds-commands.md) | `sto check`, given a threading, says each command it cannot find and where it looked | XS | — | 24.1, 23.8 | — |
+| [24.4](../design/work/24.4-graph-as-mermaid.md) | `sto graph` prints a draft as Mermaid: waiting and running states apart, the start and the ends marked | S | — | — | — |
+| [24.5](../design/work/24.5-graph-as-dot-and-svg.md) | `sto graph --format dot` and `--format svg` | S | — | 24.4 | — |
+| [24.6](../design/work/24.6-check-runs-check-and-graph.md) | `./check` runs `sto check` and `sto graph` on every draft under `examples/` | XS | — | 24.2, 24.4 | — |
+| [24.7](../design/work/24.7-a-schema-for-weavecode.md) | A JSON Schema for weavecode, matched to `*.sto.json` | S | — | 23.15 | — |
+| [24.8](../design/work/24.8-lsp-says-the-faults.md) | `sto lsp` says every fault `sto check` finds, as the draft is typed | S | — | 24.2 | — |
+| [24.9](../design/work/24.9-lsp-goes-renames-hovers.md) | `sto lsp` goes to the state a way out names, renames a state everywhere, and says on hover what a state does | S | — | 24.8 | — |
+| [24.10](../design/work/24.10-a-vs-code-extension.md) | A VS Code extension: the language server and the schema | S | — | 24.7, 24.8 | — |
+| [24.11](../design/work/24.11-the-extension-draws.md) | The extension draws the draft beside it, and the drawing changes as it is typed | S | — | 24.4, 24.10 | — |
+| [24.12](../design/work/24.12-dash-health-and-held.md) | `sto dash`, given threadings, shows each loom's health and what it holds, as the drawing with a count in each state | S | — | 23.3, 23.6, 24.4 | — |
+| [24.13](../design/work/24.13-dash-a-records-log.md) | `sto dash` shows a record's log, and the records waiting longest | XS | — | 23.7, 24.12 | — |
+| [24.14](../design/work/24.14-dash-what-happened.md) | `sto dash` shows what happened, from the file adapter's file and from ClickHouse | S | — | 23.11, 24.12 | — |
 
 ## Dependency graph
 

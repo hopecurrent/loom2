@@ -106,7 +106,7 @@ async fn asked(url: &str) -> Result<String, Failure> {
             .await?;
         let state = held
             .first()
-            .and_then(|one| one.record["state"].as_str())
+            .map(|one| one.state.as_str())
             .unwrap_or_default()
             .to_string();
         if !["", "checking"].contains(&state.as_str()) {

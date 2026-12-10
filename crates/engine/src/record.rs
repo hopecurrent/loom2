@@ -339,19 +339,6 @@ where
     read_in(one_object(printed)?).ok()
 }
 
-/// **23.6a: the edge 23.6b deletes.** `record` as JSON with the state it is
-/// in written into it as `state`, as a host served it and a command was
-/// handed it before the state was kept beside the record: what `GET /held`
-/// serves and a command is handed stay as they were until 23.6b changes
-/// them. A record that is not a JSON object has no field to write, and is
-/// as it is.
-pub(crate) fn with_state(mut record: Value, state: &str) -> Value {
-    if let Some(fields) = record.as_object_mut() {
-        fields.insert("state".to_string(), Value::String(state.to_string()));
-    }
-    record
-}
-
 /// **`LOOM-query`.** What a `query` that passed brought back: the one JSON
 /// object it printed (R6). `None` when `printed` is empty or is not one
 /// JSON object. It is handed to the ways out for one try, and never read
@@ -421,7 +408,9 @@ pub struct Started {
     /// string or a list.
     pub line: Line,
     /// The record as it stands in the state it entered, as JSON, for the
-    /// host to hand the command.
+    /// host to hand the command. The state is not written into it: it is
+    /// beside it, in [`state`](Self::state), and a `state` field the record
+    /// has is its own (decision 0025, point 8).
     pub record: Value,
 }
 
@@ -446,7 +435,6 @@ impl Started {
             record: held.id().to_string(),
             cause: error.to_string(),
         })?;
-        let record = with_state(record, &held.state);
         Ok(Some(Self {
             number: 0,
             id: held.id().to_string(),
