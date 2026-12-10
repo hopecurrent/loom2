@@ -1,7 +1,8 @@
 //! The HTTP adapter: a loom's manifest and its records, served over HTTP.
 //!
 //! Implements the wire requirements in `LOOM-http-manifest`,
-//! `LOOM-http-held`, and `LOOM-http-submit`. Nothing produced is served:
+//! `LOOM-http-held`, and `LOOM-http-submit`, and says at `GET /health` that
+//! the loom is running and what it is (decision 0025). Nothing produced is served:
 //! `GET /records/{type}` is 404 (`LOOM-no-produce`). The records are read and written
 //! through [`Records`], which the host in `weave.rs` implements; this adapter
 //! keeps no records of its own.
@@ -14,14 +15,17 @@ use std::{
 use axum::{
     Json, Router,
     extract::{Query, Request, State},
-    http::{StatusCode, header::AUTHORIZATION},
+    http::{
+        HeaderValue, StatusCode,
+        header::{AUTHORIZATION, CONTENT_TYPE},
+    },
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::host::{CHALLENGE, Token, allows};
-use loom_engine::serve::{self, AsItStands, Reply};
+use loom_engine::serve::{self, AsItStands, Draft, HEALTH_PATH, HEALTH_TYPE, Reply};
 
 use loom_engine::failure::StoreError;
 
@@ -56,15 +60,18 @@ pub trait Records: Send + Sync {
     fn submit(&self, envelope: Envelope, state: Option<&str>) -> Result<String, SubmitError>;
 }
 
-/// Build the router for a loom with `manifest`, backed by any [`Records`].
-pub fn router<S: Records + 'static>(manifest: LoomManifest, records: S) -> Router {
+/// Build the router for a loom with `manifest`, backed by any [`Records`],
+/// that says at `GET /health` it runs `draft`.
+pub fn router<S: Records + 'static>(manifest: LoomManifest, records: S, draft: Draft) -> Router {
     let state = AppState {
         manifest: Arc::new(manifest),
         records: Arc::new(records),
+        draft: Arc::new(draft),
     };
 
     Router::new()
         .route(MANIFEST_PATH, get(serve_manifest))
+        .route(HEALTH_PATH, get(health))
         .route(RECORDS_PATH, post(submit))
         .route(HELD_PATH, get(held))
         .with_state(state)
@@ -101,6 +108,19 @@ pub fn guarded(router: Router, token: Option<Token>) -> Router {
 struct AppState {
     manifest: Arc<LoomManifest>,
     records: Arc<dyn Records>,
+    draft: Arc<Draft>,
+}
+
+/// `GET /health` — 200, as `application/health+json`: the loom is running,
+/// its build, the weavecode version, and the draft it runs (decision 0025).
+/// It is served with or without the token ([`guarded`]).
+async fn health(State(state): State<AppState>) -> Response {
+    let reply = Reply::health(&state.draft);
+    let mut response = to_response(reply);
+    response
+        .headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static(HEALTH_TYPE));
+    response
 }
 
 /// `GET /.well-known/loom.json` — return this loom's manifest.

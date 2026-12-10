@@ -38,7 +38,8 @@
 //! is left out. A leaf with no `command` keeps its limit, and its command
 //! is the file `leaves/<line>`, or the line itself (decision 0017); a line
 //! with no leaf here is found the same way. A document is no longer needed
-//! for a command. A leaf that says `done`, `failed` or `results`, as leaves
+//! for a command. A name that is in neither, or a file there that cannot
+//! be run, refuses the start ([`start_on`]). A leaf that says `done`, `failed` or `results`, as leaves
 //! once did, is refused: those keys are gone, and the error lists the keys
 //! a leaf has.
 //!
@@ -69,10 +70,11 @@ use std::path::{Path, PathBuf};
 
 use loom_engine::MemoryStore;
 use loom_engine::define::Definition;
+use loom_engine::serve::sha256;
 use serde_json::Value;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
-use crate::command::Leaves;
+use crate::command::{self, Leaves};
 use crate::events;
 use crate::journal::Journal;
 use crate::weave::{self, HostConfig, RunningLoom};
@@ -208,6 +210,7 @@ impl Host {
             folder: self.folder,
             token: self.token,
             adapters: self.adapters,
+            draft_sha256: None,
         };
         let path = Path::new(&self.loom);
         let name = self.name.unwrap_or_else(|| name_of(path));
@@ -228,18 +231,21 @@ pub fn name_of(path: &Path) -> String {
     file.strip_suffix(".json").unwrap_or(&file).to_string()
 }
 
-/// The definition written in the JSON document at `path`.
+/// The definition written in the JSON document at `path`, and the SHA-256
+/// of the document's bytes.
 ///
 /// # Errors
 ///
 /// An [`io::Error`] that names the file: it could not be read, or it is not
 /// a definition's document.
-fn read_definition(path: &Path) -> io::Result<Definition> {
+fn read_definition(path: &Path) -> io::Result<(Definition, String)> {
     let named = |error: &dyn std::fmt::Display| {
         io::Error::other(format!("definition {}: {error}", path.display()))
     };
-    let json = std::fs::read_to_string(path).map_err(|error| named(&error))?;
-    Definition::from_json(&json).map_err(|error| named(&error))
+    let bytes = std::fs::read(path).map_err(|error| named(&error))?;
+    let json = String::from_utf8(bytes).map_err(|error| named(&error))?;
+    let definition = Definition::from_json(&json).map_err(|error| named(&error))?;
+    Ok((definition, sha256(json.as_bytes())))
 }
 
 /// Start the loom whose definition is the JSON document at `path` on
@@ -259,10 +265,16 @@ fn read_definition(path: &Path) -> io::Result<Definition> {
 /// host looks for an effect's command when the host document names none and
 /// the run carries none (decision 0017).
 ///
+/// **`LOOM-command`.** A command that would be run as a file, in that
+/// folder or at a path a list names, is looked for before the loom starts:
+/// one that is not there or cannot be run is refused, as
+/// [`command::missing`] says, and the loom does not start.
+///
 /// # Errors
 ///
 /// An [`io::Error`] when the definition's document cannot be read or is not
-/// a loom, when the journal cannot be opened, and as [`weave::start`].
+/// a loom, when a command it names is missing, when the journal cannot be
+/// opened, and as [`weave::start`].
 pub fn start_on(
     path: &Path,
     listener: TcpListener,
@@ -280,10 +292,21 @@ fn start_named(
     journal: Option<&Path>,
     mut config: HostConfig,
 ) -> io::Result<RunningLoom> {
-    let parts = read_definition(path)?
+    let (definition, sha256) = read_definition(path)?;
+    let parts = definition
         .parts::<Value, _>(name)
         .map_err(|errors| weave::refused(&errors))?;
+    config.draft_sha256 = Some(sha256);
     config.folder = path.parent().map(Path::to_path_buf);
+    let folder = config.folder.clone().unwrap_or_default();
+    let missing = command::missing(&config.leaves, &parts.commands, &folder);
+    if !missing.is_empty() {
+        return Err(io::Error::other(format!(
+            "definition {}: {}",
+            path.display(),
+            missing.join("; ")
+        )));
+    }
     match journal {
         Some(file) => weave::start(listener, parts, Journal::open(file)?, config),
         None => weave::start(listener, parts, MemoryStore::new(), config),

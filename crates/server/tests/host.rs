@@ -34,6 +34,7 @@ const CONFIG: HostConfig = HostConfig {
     folder: None,
     token: None,
     adapters: Vec::new(),
+    draft_sha256: None,
 };
 
 /// What these tests read of a work item the dev loom holds.

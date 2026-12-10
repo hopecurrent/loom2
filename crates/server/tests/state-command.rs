@@ -85,6 +85,7 @@ where
         folder: Some(folder.to_path_buf()),
         token: None,
         adapters: Vec::new(),
+        draft_sha256: None,
     };
     Ok(weave::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
 }

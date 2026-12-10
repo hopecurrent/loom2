@@ -17,6 +17,7 @@ use loom_engine::Line;
 use loom_engine::host::DEFAULT_LIMIT;
 use loom_worker::host::{Alarm, Config, Host, name_of};
 use loom_worker::http::{Request, Response};
+use loom_worker::sql::Sql;
 use serde_json::{Value, json};
 
 use support::{Sqlite, carrying, ci, dev, envelope};
@@ -361,6 +362,37 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
     sql.mend();
     assert!(held(&mut host)?.is_empty());
     assert_eq!(host.alarm(3_500), Alarm::None);
+    Ok(())
+}
+
+/// **`LOOM-arrival`** (R16; finding 72). A post whose `sent` row cannot be
+/// written keeps nothing of its step: no record, no ID handed out, no
+/// `sent` row. The reply is a 500, and the same post sent again is held
+/// once, under the ID the first would have had.
+#[test]
+fn looms_host_post_whose_sent_row_fails_keeps_nothing_of_its_step() -> TestResult {
+    let (mut host, sql) = host("dev")?;
+    sql.refuse("INTO sent");
+
+    let (posted, _) = host.fetch(&post(&work_item("w1"))?, 2_000);
+
+    assert_eq!(posted.status, 500);
+    assert_eq!(
+        body(&posted)?,
+        json!({ "error": "record store: sql: the disk is gone" })
+    );
+    sql.mend();
+    for table in ["records", "ids", "numbers", "sent"] {
+        let rows = sql.exec(&format!("SELECT * FROM {table}"), Vec::new())?;
+        assert!(rows.is_empty(), "{table} holds {rows:?}");
+    }
+    assert!(held(&mut host)?.is_empty());
+
+    let (again, _) = host.fetch(&post(&work_item("w1"))?, 2_500);
+
+    assert_eq!(again.status, 201);
+    assert_eq!(body(&again)?, json!({ "id": "1" }));
+    assert_eq!(held(&mut host)?.len(), 1);
     Ok(())
 }
 

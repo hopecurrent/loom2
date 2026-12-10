@@ -13,6 +13,9 @@
 //! - [`held`] and [`Reply::held`]: every record the loom holds, each as it
 //!   stands now, at [`HELD_PATH`]. It reads the store through [`Served`].
 //!
+//! - [`Reply::health`]: that the loom is running, and what it is, at
+//!   [`HEALTH_PATH`].
+//!
 //! **`LOOM-no-produce`.** Nothing produced is served: a loom serves no
 //! `GET /records/{type}`.
 
@@ -37,6 +40,69 @@ pub const RECORDS_PATH: &str = "/records";
 /// Where a loom serves every record it holds: `GET /held`
 /// (`LOOM-http-held`).
 pub const HELD_PATH: &str = "/held";
+
+/// Where a loom says it is running and what it is: `GET /health`, served
+/// with or without the token (decision 0025).
+pub const HEALTH_PATH: &str = crate::host::OPEN_PATH;
+
+/// The media type the health reply is sent as, from the IETF draft
+/// "Health Check Response Format for HTTP APIs".
+pub const HEALTH_TYPE: &str = "application/health+json";
+
+/// The weavecode version a loom says in its health reply.
+pub const WEAVECODE_VERSION: u64 = 1;
+
+/// The build of this loom: the crate's version and, when the build was
+/// told one in `GITHUB_SHA` or `WORKERS_CI_COMMIT_SHA`, its git commit, as
+/// semver build metadata: `0.1.0+1a2b3c4d5e6f`.
+#[must_use]
+pub fn release_id() -> String {
+    let commit = option_env!("GITHUB_SHA").or(option_env!("WORKERS_CI_COMMIT_SHA"));
+    release_of(env!("CARGO_PKG_VERSION"), commit)
+}
+
+/// The release of `version` built from `commit`: the commit's first twelve
+/// characters after a `+`, or the version alone with no commit.
+#[must_use]
+pub fn release_of(version: &str, commit: Option<&str>) -> String {
+    match commit.map(str::trim).filter(|commit| !commit.is_empty()) {
+        Some(commit) => format!("{version}+{}", commit.get(..12).unwrap_or(commit)),
+        None => version.to_string(),
+    }
+}
+
+/// What a loom says of the draft it runs: its name, and the SHA-256 of
+/// the draft's bytes as the host was handed them, in lower-case hex.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Draft {
+    /// The loom's name, as its manifest says it.
+    pub name: String,
+    /// The SHA-256 of the draft's bytes; none when the host was handed no
+    /// bytes, only a loom's parts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+impl Draft {
+    /// The draft called `name` whose bytes are `bytes`.
+    #[must_use]
+    pub fn of(name: impl Into<String>, bytes: &[u8]) -> Self {
+        Self {
+            name: name.into(),
+            sha256: Some(sha256(bytes)),
+        }
+    }
+}
+
+/// The SHA-256 of `bytes`, in lower-case hex.
+#[must_use]
+pub fn sha256(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
 
 /// How a command that ran came to its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +252,23 @@ impl Reply {
             status: 200,
             // A manifest is strings and lists of them, which are always written.
             body: serde_json::to_value(manifest).unwrap_or_default(),
+        }
+    }
+
+    /// `GET /health`: 200, and that the loom is running and what it is, in
+    /// the health check response format, sent as [`HEALTH_TYPE`]:
+    /// `status` `pass`, `releaseId` the build ([`release_id`]), `version`
+    /// the weavecode version, and `draft`.
+    #[must_use]
+    pub fn health(draft: &Draft) -> Self {
+        Self {
+            status: 200,
+            body: json!({
+                "status": "pass",
+                "releaseId": release_id(),
+                "version": WEAVECODE_VERSION.to_string(),
+                "draft": draft,
+            }),
         }
     }
 
