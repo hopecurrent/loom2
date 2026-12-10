@@ -470,8 +470,8 @@ differ, this one stands.
 - the language is loomcode's four parts and nothing else: `define`,
   `start`; `state`, `go`, `when`, `otherwise`, `after`; `run`, `take`,
   `query`, `passed`, `failed`; a field, a value, a comparison, `all`,
-  `any`, `not`; it is written as JSON, the one form, and the Rust builder
-  is gone;
+  `any`, `not`; it is written as JSON, the one form a host reads, and the
+  Rust calls tests use mirror it exactly, as a part outside the engine;
 - a record stands alone: it moves only by its own table and its own
   commands, and no record names another or is its input;
 - a state has at most one command, run with `run`, `take` or `query`, and
@@ -503,9 +503,9 @@ rewritten, dropped or new:
   word of 2026-12-09 settle most of them or take away what they were about.
   22.1 below says which, asks three, and lists what the plan reads without
   asking.
-- **Rewritten for 0019:** 22.7, 22.13 (it no longer adds the verbs to the
-  Rust builder; it removes the builder), 22.17, 22.18, 22.19, 22.20, 22.22,
-  22.24.
+- **Rewritten for 0019:** 22.7, 22.13 (the Rust calls are for tests now,
+  and mirror the JSON form; they get the new words after the JSON form
+  has them), 22.17, 22.18, 22.19, 22.20, 22.22, 22.24.
 - **Brought up to date:** 22.8 to 22.11, 22.14 to 22.16, 22.21, 22.23,
   22.25, 22.26.
 - **New:** 22.28 (the spec says what 0019 settles); 22.29 to 22.34 (what
@@ -520,14 +520,15 @@ order they are built.
    which in `waits on`, and is not built before the owner decides it.
 2. **The new model beside the old** (22.28, then 22.7 to 22.18). The engine
    grows here, once: a command's number, `take`, `query`, a record that is
-   gone. Then the JSON form of the verbs, `start` and side channels, and
-   both hosts running a state's command. The old way out's `run` keeps
+   gone. Then the JSON form of the verbs and of `start`, the Rust calls for
+   tests mirroring it, side channels, and both hosts running a state's
+   command. The old way out's `run` keeps
    working beside it.
 3. **The examples** (22.19, 22.20) are written in loomcode, or go, so
    nothing in the tree uses a word or a part that is about to be removed.
-4. **Removal, from the outside in** (22.13, 22.21 to 22.34). Each item
-   only removes: the Rust builder first, so each later removal is made in
-   the JSON form only; then the hosts' path for results, then what the engine keeps for
+4. **Removal, from the outside in** (22.21 to 22.34). Each item only
+   removes, from the JSON form and the Rust calls together: the hosts' path
+   for results, then what the engine keeps for
    results, then the loom-to-loom parts, then each thing 0019 removes. The
    engine crate is smaller after each, and never larger. Then the stores
    saved before (22.24), the count and the split (22.35), the spec (22.25)
@@ -561,15 +562,15 @@ removes; 22.21 deletes it.
 | [22.11](../design/work/22.11-a-record-with-nowhere-to-go-is-gone.md) | engine and stores: when a command ends a way with no way out written, or none open, the record is gone; nothing of it is kept, and the host writes one line | S | — | 22.7, 22.10 | — |
 | [22.14](../design/work/22.14-the-json-form-writes-the-verbs.md) | the JSON form writes `run`, `take`, `query`, `passed` and `failed` | S | — | 22.10 | Q1 |
 | [22.17](../design/work/22.17-the-start.md) | `start` marks the start, in the JSON form; `"entries"` goes; the engine is handed the side channels from outside, and places a record at the start or at the side channel it is sent to | M | — | 22.14 | Q1 |
+| [22.13](../design/work/22.13-the-rust-calls-mirror-the-json-form.md) | the Rust calls tests use get `start`, `run`, `take`, `query`, `passed` and `failed`, written to mirror the JSON form exactly; `.entry` goes | S | — | 22.14, 22.17 | Q1 |
 | [22.15](../design/work/22.15-the-native-host-runs-a-states-command.md) | the native host runs a state's command, hands it the record on standard input, and tells `step` how command N ended | S | — | 22.7 | — |
 | [22.16](../design/work/22.16-the-worker-runs-a-states-command.md) | the Worker does the same in a container | S | — | 22.14, 22.15 | — |
 | [22.18](../design/work/22.18-side-channels-are-declared-outside.md) | both hosts: side channels are declared where the loom is started, and a sender names one when it sends a record | S | — | 22.17 | Q2 |
 | [22.19](../design/work/22.19-the-examples.md) | `dev` is written as one loom with a `take` and a `run`; `runner` and `ci` go, with the tests that stood up three looms (R14) | S | — | 22.8, 22.11, 22.14, 22.16, 22.17 | — |
 | [22.20](../design/work/22.20-the-intake-example.md) | `examples/intake` is written with `query`, `take` and a side channel | S | — | 22.9, 22.11, 22.14, 22.15, 22.18 | — |
-| [22.13](../design/work/22.13-the-rust-builder-goes.md) | the Rust builder goes: `Definition::define` and its calls (`state`, `when`, `go`, `run` and the rest); the 104 tests in nine files that use it, and one more in `definition-json.rs`, build their definitions from JSON | M | — | 22.19, 22.20 | — |
-| [22.21](../design/work/22.21-the-hosts-read-no-result.md) | both hosts: the path that carries a command's result into a loom goes, and the host makes no `<effect>-failed` | S | — | 22.13 | — |
+| [22.21](../design/work/22.21-the-hosts-read-no-result.md) | both hosts: the path that carries a command's result into a loom goes, and the host makes no `<effect>-failed` | S | — | 22.19, 22.20 | — |
 | [22.22](../design/work/22.22-step-holds-no-result.md) | engine: a result is no longer a record, kept or not, bound or not: a leaf as a source, `Held::ran`, an envelope's `input`, and effect envelopes produced go | S | — | 22.21 | — |
-| [22.23](../design/work/22.23-a-way-out-runs-nothing.md) | core and the JSON form: a way out runs nothing: `run(effect, [results])`, `sh`, its build refusals, `failed("effect")` and more than one command started by one move go | S | — | 22.22 | — |
+| [22.23](../design/work/22.23-a-way-out-runs-nothing.md) | core, the JSON form and the Rust calls: a way out runs nothing: `run(effect, [results])`, `sh`, its build refusals, `failed("effect")` and more than one command started by one move go | S | — | 22.22 | — |
 | [22.36](../design/work/22.36-no-downstream-is-notified.md) | both hosts and serving: no downstream is notified: `POST /notify`, the notifier, `notify` in the host document, `news` go | S | — | 22.23 | — |
 | [22.37](../design/work/22.37-no-upstream-is-polled.md) | both hosts, serving and engine: no upstream is polled: the pollers, cursors, `upstreams` and `poll` in the host document, `--poll-ms`, `Source::Upstream` and the upstream bindings go | S | — | 22.36 | — |
 | [22.29](../design/work/22.29-no-condition-reads-another-record.md) | core and language: no condition reads another record: `arrived(...)` and `input(...)` go, and a guard is handed no input | S | — | 22.37 | — |
@@ -577,7 +578,7 @@ removes; 22.21 deletes it.
 | [22.31](../design/work/22.31-no-record-types.md) | engine, language and hosts: no record types, and `step` is not told who sent a record: `consumes`, `Source`, `Binding`, the engine's reading of an envelope's `type`, the host document's `posted`, and `/held/{type}` go; `step` is handed the state a record is placed in | M | — | 22.30 | — |
 | [22.32](../design/work/22.32-a-loom-produces-nothing.md) | engine and language: a loom produces nothing: `produces`, `carrying`, `set` and `entered_at_plus` go, with what makes an envelope from a record and `Stepped.produced` | S | — | 22.31 | — |
 | [22.38](../design/work/22.38-nothing-produced-is-kept-or-served.md) | stores, serving and hosts: nothing produced is kept or served: `Store::append`, each store's list of what was produced, `GET /records/{type}` and `Served::produced_of` go | S | — | 22.32 | — |
-| [22.33](../design/work/22.33-the-language-is-its-four-parts.md) | core and language: `gate`, `unless`, `subset`, `prefixed`, `now`, `since_entered` and a way out's `named` go; `after` is read without `since_entered`; one test names every word of the language, and the JSON form has no other | S | — | 22.38 | — |
+| [22.33](../design/work/22.33-the-language-is-its-four-parts.md) | core and language: `gate`, `unless`, `subset`, `prefixed`, `now`, `since_entered` and a way out's `named` go; `after` is read without `since_entered`; one test names every word of the language, and the JSON form and the Rust calls have no other | S | — | 22.38 | — |
 | [22.34](../design/work/22.34-the-engine-reads-no-envelope.md) | engine, stores and hosts: the engine holds a record, not an envelope; the store hands out the ID; the host keeps the envelope IDs it has handed on, and drops a record sent twice (R16) | M | — | 22.33 | — |
 | [22.24](../design/work/22.24-records-from-before.md) | a store saved before §22 is not read: the README says to remove it before upgrading | XS | — | 22.34 | — |
 | [22.35](../design/work/22.35-the-engine-is-measured-and-split.md) | the engine's lines are counted against the aim of near 500, and the language, the build checks, serving and the host document are split from it as Q3 says; `./check` holds the count | M | — | 22.24 | Q3 |
@@ -599,8 +600,10 @@ not set aside; the loom hands out a command's number and reads it back, and
 the definition never names it and the host only passes it on; a command is
 handed the record on its standard input; `start` is written `start`; and
 the syntax as a whole is one question, settled in conversation. Then:
-loomcode is written as JSON ("json is what we'll use"). No item adds a word
-to the Rust builder; 22.13 removes it.
+loomcode is written as JSON ("json is what we'll use"), and it is the only
+form a host reads; the Rust calls stay for tests ("i think we can keep the
+rust calls for tests"), written to mirror the JSON form exactly. They are a
+part outside the engine, and do not count toward its lines.
 
 #### The eighteen questions of 0018, after 0019
 
@@ -611,7 +614,7 @@ to the Rust builder; 22.13 removes it.
 | Q3 | whether the host document binds a record type to an entry state | gone: 0019 point 5 and "What this removes": there are no record types |
 | Q4 | what a command is handed on standard input | settled by the owner's word: the record. 4b (the arrival handed with it) is gone: 0019 point 2 |
 | Q5 | whether a verb names a command or an effect looked up | settled by 0019 "What stands" (0017 points 1, 2 and 4); 5b and 5c read as R8 |
-| Q6 | how the verbs are spelled | the builder is gone (the owner: loomcode is written as JSON); the JSON spelling is the syntax, Q1 below |
+| Q6 | how the verbs are spelled | loomcode is written as JSON, and the Rust calls for tests mirror it (the owner); the JSON spelling is the syntax, Q1 below |
 | Q7 | what a way out after a command may test | 7a read as R1; 7b (how a condition reads what `query` brought back) is part of the syntax, Q1 below; 7c read as R2 |
 | Q8 | what else a state with a command may have | 8a read as R3; 8b read as R4 |
 | Q9 | what `take` reads | 9a settled by 0018 point 4 ("replaced"); 9b read as R5 |
@@ -632,8 +635,8 @@ owner's: no item builds it until the owner says.
 
 **Q1. What is the syntax?** Loomcode is written as JSON. The question is
 how each word is spelled in JSON, and how a condition reads what `query`
-brought back. The owner settles it in conversation. 22.9, 22.14 and 22.17
-wait on it.
+brought back. The Rust calls for tests mirror whatever it is. The owner
+settles it in conversation. 22.9, 22.13, 22.14 and 22.17 wait on it.
 
 1. As the plan sketches it, so the owner has something to strike out. A
    definition is an object: the loom's name under `define`, and its states
@@ -680,7 +683,7 @@ near 500 for the engine. 22.35 waits on it.
 
 1. Two crates. `loom-engine` holds the engine and nothing else.
    `loom-core` holds what is added around it, each part a module: the
-   language (the JSON form and the fields), the build checks,
+   language (the JSON form, the fields, and the Rust calls for tests), the build checks,
    serving, and the host document. Recommended: the owner, "500ish for
    engine, core quite a bit more. core is additive". A crate's edge is what
    lets `./check` hold the engine's size.
@@ -698,7 +701,7 @@ it.
   before `go`. The passed ways out are tried in the order written and the
   first open one is taken (decision 0008), and so are the failed ones.
   Without it, the ways out after `take` and `query` could test nothing
-  (decision 0018 point 4). How it is spelled is Q1. 22.10, 22.14.
+  (decision 0018 point 4). How it is spelled is Q1. 22.10, 22.13, 22.14.
 - **R2.** When a command ended and none of the ways out written for that
   ending is open, the record is gone, as when none is written (decision
   0018 point 10). 22.11.
@@ -775,7 +778,7 @@ item.
 | 0019 contact: `define` | 22.33, kept; the test of the language's words names it |
 | 0019 contact: `start` | 22.17 |
 | 0019 movement: `state`, `go`, `when`, `otherwise`, `after` | 22.33, kept; the test names each. `when` and `otherwise` after `passed` or `failed` are built in 22.10 |
-| 0019 commands: `run`, `take`, `query`, `passed`, `failed` | 22.14, in the JSON form |
+| 0019 commands: `run`, `take`, `query`, `passed`, `failed` | 22.14, in the JSON form; 22.13 mirrors them in the Rust calls |
 | 0019 fields: a field, a value, a comparison, `all`, `any`, `not` | 22.33, kept; the test names each |
 | 0019 point 3: the engine assumes `state` only, reads no envelope, and the ID is the store's; a record sent twice | 22.34 |
 | 0019 point 4: a command is known by a number, in place of the stay | 22.7 |
@@ -798,11 +801,11 @@ item.
 | 0018 removes: a result as a record, kept or not, bound or not | 22.22 |
 | 0018 removes: the list of results on a run, its build refusals, `failed("effect")`, more than one command started by one move | 22.23 |
 | no word of loomcode: `"entries"` | 22.17 |
-| no word of loomcode: `.entry`, which 22.17 makes set the start until the builder goes | 22.13 |
+| no word of loomcode: `.entry`, which 22.17 makes set the start until `.start()` replaces it | 22.13 |
 | no word of loomcode: `sh` | 22.23 |
 | no word of loomcode: a way out's `named` | 22.33 |
-| the JSON form, the one form | 22.14, and 22.17 for `start` |
-| the Rust builder goes (the owner: loomcode is written as JSON) | 22.13 |
+| the JSON form, the one form a host reads | 22.14, and 22.17 for `start` |
+| the Rust calls for tests, mirroring the JSON form | 22.13 |
 | both hosts | 22.15, 22.16, 22.18 |
 | the examples | 22.19, 22.20 |
 | `specs/loom.md` | 22.2 (done), 22.28, 22.25 |
@@ -878,14 +881,14 @@ up `dev`, `ci` and `runner` as three looms (`weave-e2e.rs`, `ci-e2e.rs`,
 
 20.1 → 20.2, 20.6, 20.9, 20.10      20.3, 20.4, 20.5, 20.7, 20.8 (anytime)
 
-22.1 (the owner) ─ decides ─→ Q1: 22.9, 22.14, 22.17   Q2: 22.18   Q3: 22.35
+22.1 (the owner) ─ decides ─→ Q1: 22.9, 22.13, 22.14, 22.17   Q2: 22.18   Q3: 22.35
 22.2 to 22.6, 22.27 done        22.28 (anytime)
 22.6 → 22.7 → 22.8, 22.9, 22.11, 22.15 → 22.16
-22.4 → 22.10 → 22.9, 22.11, 22.14 → 22.17 → 22.18
+22.4 → 22.10 → 22.9, 22.11, 22.14 → 22.17 → 22.13, 22.18
 22.14 → 22.16
 22.8, 22.11, 22.14, 22.16, 22.17 → 22.19
 22.9, 22.11, 22.14, 22.15, 22.18 → 22.20
-22.19, 22.20 → 22.13 → 22.21 → 22.22 → 22.23 → 22.36 → 22.37 → 22.29 → 22.30
+22.19, 22.20 → 22.21 → 22.22 → 22.23 → 22.36 → 22.37 → 22.29 → 22.30
 22.30 → 22.31 → 22.32 → 22.38 → 22.33 → 22.34 → 22.24 → 22.35 → 22.25 → 22.26
 22.35 → 20.9          22.14 → 20.10.e          22.26 ← 20.8.a
 ```
