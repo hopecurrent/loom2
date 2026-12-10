@@ -16,8 +16,7 @@ use std::time::Duration;
 use loom_core::{Envelope, Stateful};
 use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::{Engine, MemoryStore, Stepped};
-use loom_server::http;
-use loom_server::upstream::HttpUpstream;
+use loom_server::http::{self, RECORDS_PATH};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -344,7 +343,11 @@ async fn looms_envelope_produced_candidate_is_polled_over_http() -> TestResult {
         let _ = axum::serve(listener, app).await;
     });
 
-    let polled: Vec<Envelope<Value>> = HttpUpstream::new(base, ["candidate"]).poll(0).await?;
+    let polled: Vec<Envelope<Value>> =
+        reqwest::get(format!("{base}{RECORDS_PATH}/candidate?since=0"))
+            .await?
+            .json()
+            .await?;
     server.abort();
 
     assert_eq!(polled.len(), 1);

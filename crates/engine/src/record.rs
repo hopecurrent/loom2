@@ -75,16 +75,6 @@ impl Arrival {
             state: Some(state.into()),
         }
     }
-
-    /// An envelope polled from the upstream at `address`.
-    #[must_use]
-    pub fn polled(envelope: Envelope, address: &str) -> Self {
-        Self {
-            envelope,
-            source: Source::upstream(address),
-            state: None,
-        }
-    }
 }
 
 /// A record as a loom holds it: its identity and data, which are the
@@ -211,8 +201,8 @@ pub struct Defined<'a, R, P = ()> {
     pub table: &'a [Transition<R, P>],
     /// **`LOOM-verb`.** Each state's command, at most one for a state.
     pub commands: &'a [Command],
-    /// **`LOOM-start`.** The start, where a posted or polled record bound
-    /// to no state is placed, when the loom has one.
+    /// **`LOOM-start`.** The start, where a posted record bound to no state
+    /// is placed, when the loom has one.
     pub start: Option<&'a str>,
     /// Where the host places what arrives: a state for each source and
     /// record type it binds.

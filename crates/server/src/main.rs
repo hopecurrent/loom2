@@ -5,8 +5,9 @@
 //! ([`loom_server::host`]): `--host <file>` reads one, and every other flag
 //! says one thing a document says, so the flags build a document too, and a
 //! flag given beside a file stands over the file. No flag binds a source to
-//! a state (`LOOM-entry`): what is posted, each upstream and what a
-//! leaf gives as its result are bound in a host document only, so `--upstream` is gone.
+//! a state (`LOOM-entry`): what is posted is bound in a host document
+//! only, so `--upstream` is gone, and nothing is polled, so `--poll-ms` is
+//! gone too.
 //!
 //! A definition alone is enough to start a loom: `loom <definition.json>`.
 //! Each effect's command is then the `sh` its run carries or the file
@@ -22,14 +23,11 @@ use std::error::Error;
 use std::future::Future;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Duration;
 
 use clap::Parser;
-use loom_engine::construct::{bound_upstreams, register_upstreams};
 use loom_engine::define::write_duration;
 use loom_server::command;
 use loom_server::host::{self, HostDocument, WrittenLeaf};
-use loom_server::weave::Poll;
 use tokio::signal::unix::{SignalKind, signal};
 
 /// The command line.
@@ -38,8 +36,7 @@ use tokio::signal::unix::{SignalKind, signal};
 struct Cli {
     /// A host document: one JSON file that says everything the flags below
     /// say, and what no flag says: the entry state of each record type that
-    /// is posted, polled from each upstream or given by a leaf, and each
-    /// leaf's time limit. A flag given too stands over it.
+    /// is posted, and each leaf's time limit. A flag given too stands over it.
     #[arg(long = "host", value_name = "FILE")]
     host: Option<PathBuf>,
 
@@ -66,13 +63,6 @@ struct Cli {
     #[arg(value_name = "DEFINITION", conflicts_with = "loom")]
     definition: Option<String>,
 
-    /// Milliseconds between two polls of each upstream. It paces nothing
-    /// else: a posted record, and a record whose time has come, moves then.
-    /// 1000 when neither this nor the host document says. A host document
-    /// may say `"off"`.
-    #[arg(long = "poll-ms", value_name = "MS")]
-    poll_ms: Option<u64>,
-
     /// File to keep the loom's records in, so a restart loses none. Without
     /// it they are kept in memory.
     #[arg(long = "data", value_name = "FILE")]
@@ -96,11 +86,7 @@ impl Cli {
             port: self.port,
             listen: self.listen.clone(),
             posted: None,
-            upstreams: None,
             data: self.data.clone(),
-            poll: self
-                .poll_ms
-                .map(|ms| Poll::Every(Duration::from_millis(ms))),
             leaves: self
                 .run
                 .iter()
@@ -176,18 +162,11 @@ async fn run<F: Future>(
     host.name.clone_from(&cli.name);
     println!("loom: {}", host.loom);
 
-    for endpoint in register_upstreams(&bound_upstreams(&host.bindings))? {
-        println!("polling upstream {endpoint}");
-    }
     for binding in &host.bindings {
         println!(
             "{}: {:?} records enter at {:?}",
             binding.source, binding.record_type, binding.state
         );
-    }
-    match host.poll {
-        Poll::Every(period) => println!("polling every {}", write_duration(period)),
-        Poll::Off => println!("polling never"),
     }
 
     // Port 0 lets the OS pick one; the manifest then carries the port actually

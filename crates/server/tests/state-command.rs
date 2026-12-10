@@ -82,7 +82,6 @@ where
     let config = HostConfig {
         leaves,
         folder: Some(folder.to_path_buf()),
-        ..HostConfig::default()
     };
     let posted = [Binding::posted("change", "checking")];
     Ok(weave::start_at(

@@ -125,29 +125,24 @@ fn looms_leaf_written_with_no_limit_has_the_default() -> Result<(), serde_json::
 
 /// **`LOOM-host`.** A key the document does not know is an error, with the
 /// key named and the keys there are listed: at the top, and in a leaf. A
-/// leaf of a kind there is not yet, `http`, is such a key, and so is
-/// `notify`, which named downstreams to notify. So is a value of the wrong
-/// kind, and a length of time that is not one.
+/// leaf of a kind there is not yet, `http`, is such a key, and so are
+/// `notify`, which named downstreams to notify, and `upstreams` and
+/// `poll`, which named upstreams to poll and how often: none is polled. So
+/// is a value of the wrong kind, and a length of time that is not one.
 #[test]
 fn looms_host_document_unknown_keys_are_errors_that_name_them() {
     let cases = [
         (
             r#"{ "loom": "dev", "prot": 3000 }"#,
-            "unknown field `prot`, expected one of `loom`, `port`, `listen`, `posted`, `upstreams`, `data`, `poll`, `leaves`",
+            "unknown field `prot`, expected one of `loom`, `port`, `listen`, `posted`, `data`, `leaves`",
         ),
         (
             r#"{ "loom": "dev", "upstream": {} }"#,
             "unknown field `upstream`",
         ),
-        // **`LOOM-entry`.** An upstream is an address with what it is asked
-        // for: a list of addresses binds nothing, and is not read.
         (
-            r#"{ "loom": "dev", "upstreams": ["http://127.0.0.1:3001"] }"#,
-            "invalid type",
-        ),
-        (
-            r#"{ "upstreams": { "http://127.0.0.1:3001": "returned" } }"#,
-            "invalid type",
+            r#"{ "loom": "dev", "upstreams": { "http://127.0.0.1:3001": { "lease": "queued" } } }"#,
+            "unknown field `upstreams`, expected one of `loom`, `port`, `listen`, `posted`, `data`, `leaves`",
         ),
         (r#"{ "posted": ["work-item"] }"#, "invalid type"),
         (
@@ -178,12 +173,11 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
         ),
         (r#"{ "port": "3000" }"#, "invalid type"),
         (r#"{ "port": 70000 }"#, "invalid value"),
-        (r#"{ "poll": 1000 }"#, "invalid type"),
-        (r#"{ "poll": "often" }"#, "a length of time"),
-        (r#"{ "poll": "often" }"#, "or \"off\""),
+        (r#"{ "poll": "off" }"#, "unknown field `poll`"),
+        (r#"{ "poll": "1s" }"#, "unknown field `poll`"),
         (
             r#"{ "notify": ["http://127.0.0.1:1"] }"#,
-            "unknown field `notify`, expected one of `loom`, `port`, `listen`, `posted`, `upstreams`, `data`, `poll`, `leaves`",
+            "unknown field `notify`, expected one of `loom`, `port`, `listen`, `posted`, `data`, `leaves`",
         ),
         (
             r#"{ "leaves": { "work": { "command": "cat", "limit": "10" } } }"#,

@@ -6,28 +6,24 @@
 //! transition and evaluates no guard: every one of those is the engine's
 //! `step`. A record is the JSON that arrived.
 //!
-//! The host calls `step` on two occasions and no other:
+//! The host calls `step` on three occasions and no other:
 //!
 //! - **A record arrives.** [`Host::fetch`] given a `POST /records` calls
 //!   `step` with the envelope, at the time now, and replies with the step's
 //!   result, as the native host does.
+//! - **The alarm fires.** [`Host::alarm`] calls `step` with nothing: that
+//!   is a timer.
+//! - **A state's command ends.** [`Host::finished`]: see below.
 //!
-//! **`LOOM-entry`.** The definition names its start and no upstream. What
-//! the host is told may bind a source and record type to any state the
-//! loom has ([`Config::bindings`]): what is posted, and what each upstream
-//! hands over. **`LOOM-start`.** A record from a source and of a type bound
-//! to nothing is placed at the start, as on the native host (decision 0020,
-//! point 8), and an upstream is asked for the types bound for it and no
-//! other.
-//! - **The alarm fires.** The Worker polls each upstream ([`Host::polls`],
-//!   [`crate::upstream::poll`]) and [`Host::alarm`] calls `step` with what
-//!   arrived, which may be nothing: that is a timer.
+//! **`LOOM-entry`.** The definition names its start. What the host is told
+//! may bind each record type that is posted to any state the loom has
+//! ([`Config::bindings`]). **`LOOM-start`.** A record of a type bound to
+//! nothing is placed at the start, as on the native host (decision 0020,
+//! point 8). No upstream is polled (decision 0019).
 //!
 //! **The alarm.** A Durable Object has one alarm. After every request and
 //! every alarm the host says when it next needs one: the wake time the step
-//! replied, or one poll interval from now when the loom has upstreams and
-//! polls them on a timer, whichever is sooner. A loom with no record due,
-//! and no upstream or a poll that is off, needs none, and is idle until
+//! replied. A loom with no record due needs none, and is idle until
 //! something arrives. Nothing but the store
 //! decides the wake time, so a host that was stopped at any moment sets the
 //! right alarm on the next request.
@@ -42,14 +38,14 @@
 //! Worker writes to its log, the end of a command's standard error and a
 //! line for each record that is gone, the host says ([`Host::log`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use loom_core::LoomManifest;
-use loom_engine::construct::{Binding, Loom, Source, bound_upstreams};
+use loom_engine::construct::{Binding, Loom};
 use loom_engine::define::Definition;
-use loom_engine::host::{DEFAULT_POLL, HostDocument, RETRY_MS};
-use loom_engine::serve::{self, Poll, Reply};
-use loom_engine::{Arrival, Ended, Engine, StepError, Stepped, Store};
+use loom_engine::host::{HostDocument, RETRY_MS};
+use loom_engine::serve::{self, Reply};
+use loom_engine::{Ended, Engine, StepError, Stepped, Store};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -57,7 +53,6 @@ use crate::http::{Request, Response, Route, route};
 use crate::leaf::{self, CommandStart, Finished, Leaves};
 use crate::sql::Sql;
 use crate::store::SqlStore;
-use crate::upstream::{Polled, Polling};
 
 /// What a host is told when it starts. All of it is data.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,45 +66,30 @@ pub struct Config {
     /// The address the loom is reached at, with no trailing slash.
     pub endpoint: String,
     /// **`LOOM-entry`.** The state each record type that may be posted is
-    /// placed in, and each type each upstream is asked for; one bound to
-    /// none is placed at the start.
+    /// placed in; one bound to none is placed at the start.
     pub bindings: Vec<Binding>,
-    /// How long between two polls of each upstream, or that none is polled
-    /// on a timer.
-    pub poll: Poll,
     /// The leaf for each name a state's command line may be: the command
     /// it names, and its limit.
     pub leaves: Leaves,
 }
 
 /// Where a loom's records come from, as a Worker's `SOURCES` variable
-/// writes it: the same two keys a native host document has.
+/// writes it: the same key a native host document has.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Sources {
     /// The state each record type that may be posted is placed in.
     #[serde(default)]
     posted: BTreeMap<String, String>,
-    /// For each upstream, by its address, the state each record type it is
-    /// asked for is placed in.
-    #[serde(default)]
-    upstreams: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Sources {
-    /// The bindings these write: what is posted, then each upstream.
+    /// The bindings these write: what is posted.
     fn bindings(self) -> Vec<Binding> {
-        let mut bindings: Vec<Binding> = self
-            .posted
+        self.posted
             .into_iter()
             .map(|(record_type, state)| Binding::posted(record_type, state))
-            .collect();
-        for (address, bound) in self.upstreams {
-            for (record_type, state) in bound {
-                bindings.push(Binding::upstream(&address, record_type, state));
-            }
-        }
-        bindings
+            .collect()
     }
 }
 
@@ -120,36 +100,20 @@ impl Config {
     /// Worker knows no definition by name, and is handed the one it serves
     /// as data. It is read when the host starts ([`Host::start`]).
     /// `endpoint` is the address the Worker is reached at. `sources` binds
-    /// each source and record type to a state, as JSON:
+    /// each record type that is posted to a state, as JSON:
     ///
     /// ```json
-    /// {
-    ///   "posted": { "work-item": "queued" },
-    ///   "upstreams": {
-    ///     "https://runner.example": { "work-result": "returned" }
-    ///   }
-    /// }
+    /// { "posted": { "work-item": "queued" } }
     /// ```
     ///
-    /// Empty, it binds nothing: every record is refused and no upstream is
-    /// polled. The loom is named after `endpoint` ([`name_of`]). `poll` is
-    /// a length of time as a definition writes one
-    /// (`10s`, `1m`), or `off`; empty is [`DEFAULT_POLL`].
+    /// Empty, it binds nothing: a posted record is placed at the start, or
+    /// in the state its sender names. The loom is named after `endpoint`
+    /// ([`name_of`]).
     ///
     /// # Errors
     ///
     /// Which variable is wrong, and how.
-    pub fn read(
-        definition: &str,
-        endpoint: &str,
-        sources: &str,
-        poll: &str,
-    ) -> Result<Self, String> {
-        let poll = if poll.trim().is_empty() {
-            Poll::Every(DEFAULT_POLL)
-        } else {
-            Poll::read(poll.trim()).map_err(|error| format!("POLL: {error}"))?
-        };
+    pub fn read(definition: &str, endpoint: &str, sources: &str) -> Result<Self, String> {
         let sources = if sources.trim().is_empty() {
             Sources::default()
         } else {
@@ -160,7 +124,6 @@ impl Config {
             name: name_of(endpoint),
             endpoint: endpoint.trim().trim_end_matches('/').to_string(),
             bindings: sources.bindings(),
-            poll,
             leaves: Leaves::default(),
         })
     }
@@ -172,8 +135,7 @@ impl Config {
     ///
     /// ```json
     /// {
-    ///   "upstreams": { "https://dev.example": { "lease": "queued" } },
-    ///   "poll": "1h",
+    ///   "posted": { "work-item": "queued" },
     ///   "leaves": {
     ///     "work": { "command": "scripts/work", "limit": "10m" }
     ///   }
@@ -182,8 +144,7 @@ impl Config {
     ///
     /// `loom`, `port`, `listen` and `data` are read and not used: a Worker
     /// is handed its definition as data, is reached at its own address, and
-    /// keeps its records in its object's storage. `poll` left out is
-    /// [`DEFAULT_POLL`]. A state's command is run in a container
+    /// keeps its records in its object's storage. A state's command is run in a container
     /// ([`crate::leaf`]). A key the document does not know is an error, as
     /// it is on the native host.
     ///
@@ -194,11 +155,9 @@ impl Config {
         let document = HostDocument::from_json(json).map_err(|error| format!("HOST: {error}"))?;
         let sources = Sources {
             posted: document.posted.unwrap_or_default(),
-            upstreams: document.upstreams.unwrap_or_default(),
         };
-        let mut config = Self::read(definition, endpoint, "", "")?;
+        let mut config = Self::read(definition, endpoint, "")?;
         config.bindings = sources.bindings();
-        config.poll = document.poll.unwrap_or(Poll::Every(DEFAULT_POLL));
         config.leaves = document
             .leaves
             .into_iter()
@@ -237,12 +196,6 @@ pub enum Alarm {
 /// A loom, hosted: its engine over a store in SQLite.
 pub struct Host<Q: Sql> {
     engine: Engine<Value, SqlStore<Q, Value>>,
-    /// How long between two polls of each upstream, or that none is polled
-    /// on a timer.
-    poll: Poll,
-    /// The manifest of each upstream that has replied with one, by its
-    /// endpoint. Kept in memory: a host that starts again asks again.
-    manifests: HashMap<String, LoomManifest>,
     /// The time the alarm was last set to, as far as this host knows.
     armed: Option<u64>,
     /// The leaves the host document gives, as it gives them: where a
@@ -277,14 +230,11 @@ impl<Q: Sql> Host<Q> {
             .map_err(join_reasons)?;
         parts.manifest.id = format!("{}::{}", parts.manifest.name, config.endpoint);
         parts.manifest.endpoint.clone_from(&config.endpoint);
-        parts.upstreams = bound_upstreams(&config.bindings);
         parts.bindings.clone_from(&config.bindings);
         let loom = Loom::new(parts).map_err(join_reasons)?;
         let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
         Ok(Self {
             engine: Engine::new(loom, store),
-            poll: config.poll,
-            manifests: HashMap::new(),
             armed: None,
             lines: config.leaves.clone(),
             commands: Vec::new(),
@@ -409,75 +359,19 @@ impl<Q: Sql> Host<Q> {
         wanted
     }
 
-    /// The upstreams to poll when the alarm fires, each with the record
-    /// types bound for it and how far it has been polled: every upstream
-    /// when the loom polls on a timer, and none with [`Poll::Off`].
-    pub fn polls(&mut self) -> Vec<Polling> {
-        let every = matches!(self.poll, Poll::Every(_));
-        let loom = self.engine.loom();
-        loom.upstreams()
-            .iter()
-            .filter(|_| every)
-            .filter_map(|endpoint| {
-                let source = Source::Upstream(endpoint.clone());
-                // An upstream whose cursor cannot be read is not polled this
-                // time: the alarm asks again, and a poll from 0 would fetch
-                // everything the upstream ever produced.
-                let cursor = self.engine.store().cursor(endpoint).ok()?;
-                Some(Polling {
-                    endpoint: endpoint.clone(),
-                    types: loom.bound_types(&source).map(str::to_string).collect(),
-                    cursor,
-                    manifest: self.manifests.get(endpoint).cloned(),
-                })
-            })
-            .collect()
-    }
-
-    /// The alarm fired: call `step` at the time `now` with what the poll of
-    /// each upstream handed over, and return what the alarm is set to next.
-    ///
-    /// When the step kept what arrived, each upstream's cursor moves to
-    /// where its poll ended. When the store failed, no cursor moves, the
-    /// alarm is set a second on, and that alarm polls the same upstreams
-    /// again.
-    pub fn alarm(&mut self, polled: Vec<Polled>, now: u64) -> Alarm {
-        let mut arrivals: Vec<Arrival> = Vec::new();
-        let mut cursors = Vec::with_capacity(polled.len());
-        for upstream in polled {
-            arrivals.extend(upstream.arrivals);
-            if let Some(manifest) = upstream.manifest {
-                self.manifests.insert(upstream.endpoint.clone(), manifest);
-            }
-            cursors.push((upstream.endpoint, upstream.cursor));
-        }
-
-        let kept = match self.engine.step(&arrivals, &[], now) {
+    /// The alarm fired: call `step` at the time `now` with nothing, and
+    /// return what the alarm is set to next. When the store failed, the
+    /// alarm is set a second on.
+    pub fn alarm(&mut self, now: u64) -> Alarm {
+        let wanted = match self.engine.step(&[], &[], now) {
             Ok(stepped) => {
                 self.stepped(stepped);
-                self.moved(&cursors)
+                self.wanted(now)
             }
-            Err(_) => None,
-        };
-        let wanted = if kept.is_some() {
-            self.wanted(now)
-        } else {
-            Some(now.saturating_add(RETRY_MS))
+            Err(_) => Some(now.saturating_add(RETRY_MS)),
         };
         self.armed = wanted;
         wanted.map_or(Alarm::None, Alarm::At)
-    }
-
-    /// Keep where each upstream's poll ended. `None` when one could not be
-    /// kept: a store error here is "not kept", and the alarm retries.
-    fn moved(&self, cursors: &[(String, u64)]) -> Option<()> {
-        for (endpoint, cursor) in cursors {
-            let store = self.engine.store();
-            if store.cursor(endpoint).ok()? != *cursor {
-                store.set_cursor(endpoint, *cursor).ok()?;
-            }
-        }
-        Some(())
     }
 
     /// **`LOOM-verb`.** The state's commands to start now: one for each a
@@ -510,24 +404,12 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// When the host next needs its alarm, as the store stands: the
-    /// earliest wake time among the records, or one poll interval from `now` when
-    /// there are upstreams and they are polled on a timer, whichever is
-    /// sooner. A store that cannot be read is asked again in a second.
+    /// earliest wake time among the records. A store that cannot be read is
+    /// asked again in a second.
     fn wanted(&self, now: u64) -> Option<u64> {
-        let wake = match self.engine.store().next_wake() {
+        match self.engine.store().next_wake() {
             Ok(wake) => wake,
             Err(_) => Some(now.saturating_add(RETRY_MS)),
-        };
-        let poll = match self.poll {
-            Poll::Every(period) if !self.engine.loom().upstreams().is_empty() => {
-                let period = u64::try_from(period.as_millis()).unwrap_or(u64::MAX);
-                Some(now.saturating_add(period.max(1)))
-            }
-            Poll::Every(_) | Poll::Off => None,
-        };
-        match (wake, poll) {
-            (Some(wake), Some(poll)) => Some(wake.min(poll)),
-            (wake, poll) => wake.or(poll),
         }
     }
 }

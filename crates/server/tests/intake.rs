@@ -168,7 +168,6 @@ async fn start(scratch: &Scratch) -> Result<RunningLoom, Failure> {
     let document = json!({
         "loom": loom.display().to_string(),
         "port": 0,
-        "poll": "off",
         "leaves": leaves,
     });
     let path = scratch.at("host.json");

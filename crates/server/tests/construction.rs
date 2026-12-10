@@ -9,7 +9,7 @@ use std::error::Error;
 use loom_core::{Exited, LoomManifest, Transition};
 use loom_engine::Payloads;
 use loom_engine::{
-    construct::{Binding, ConstructionError, Loom, LoomParts, Source, register_upstreams},
+    construct::{Binding, ConstructionError, Loom, LoomParts, Source},
     failure::FailureKind,
 };
 use serde_json::Value;
@@ -56,7 +56,6 @@ fn parts<R>(table: Vec<Transition<R>>) -> LoomParts<R> {
     LoomParts {
         manifest: manifest("test-loom"),
         table,
-        upstreams: Vec::new(),
         start: "queued".to_string(),
         states,
         bindings: Vec::new(),
@@ -76,8 +75,7 @@ fn reasons<R>(parts: LoomParts<R>) -> Result<Vec<ConstructionError>, &'static st
 }
 
 /// **`LOOM-construct`.** The dev example makes a loom: five ways out, one
-/// timeout, a command in each of its two states with one, and no effect and
-/// no upstream.
+/// timeout, a command in each of its two states with one, and no effect.
 #[test]
 fn looms_construct_dev_example_constructs() -> TestResult {
     let mut parts = example::definition("dev")?
@@ -96,7 +94,6 @@ fn looms_construct_dev_example_constructs() -> TestResult {
         .map(|command| command.state.as_str())
         .collect();
     assert_eq!(commands, ["queued", "checking"]);
-    assert!(loom.upstreams().is_empty());
     Ok(())
 }
 
@@ -137,51 +134,23 @@ fn looms_construct_empty_table_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A loom may consume a type and have no upstream: the
-/// first loom in a weave takes its records by `POST /records`.
+/// **`LOOM-construct`.** A loom may consume a type: it takes its records
+/// by `POST /records`.
 #[test]
-fn looms_construct_consuming_with_no_upstream_constructs() {
+fn looms_construct_consuming_constructs() {
     let parts = parts(vec![row("queued", "claim", "leased")]);
 
     assert!(!parts.manifest.consumes.is_empty());
-    assert!(parts.upstreams.is_empty());
     assert!(Loom::new(parts).is_ok());
 }
 
-/// **`LOOM-construct`.** A built loom keeps its upstreams in the order given,
-/// without a trailing slash.
+/// **`LOOM-construct`.** Manifest faults are all reported, after the
+/// table's: name, then endpoint.
 #[test]
-fn looms_construct_loom_keeps_upstreams_without_trailing_slash() -> TestResult {
-    let mut parts = parts(vec![row("queued", "claim", "leased")]);
-    parts.upstreams = vec![
-        "http://127.0.0.1:3001/".to_string(),
-        "https://dev.example".to_string(),
-    ];
-
-    let Ok(loom) = Loom::new(parts) else {
-        return Err("two distinct http upstreams did not construct".into());
-    };
-    assert_eq!(
-        loom.upstreams(),
-        ["http://127.0.0.1:3001", "https://dev.example"]
-    );
-    Ok(())
-}
-
-/// **`LOOM-construct`.** Manifest and upstream faults are all reported, after
-/// the table's: name, endpoint, each upstream in order, then an upstream with
-/// nothing consumed.
-#[test]
-fn looms_construct_manifest_and_upstream_faults_are_all_reported() -> TestResult {
+fn looms_construct_manifest_faults_are_all_reported() -> TestResult {
     let mut parts = parts(vec![row("queued", "claim", "leased")]);
     parts.manifest.name = "Dev Loom".to_string();
     parts.manifest.endpoint = "http://127.0.0.1:3000/".to_string();
-    parts.manifest.consumes = Vec::new();
-    parts.upstreams = vec![
-        "http://127.0.0.1:3001".to_string(),
-        "ftp://example.invalid".to_string(),
-        "http://127.0.0.1:3001/".to_string(),
-    ];
 
     assert_eq!(
         reasons(parts)?,
@@ -192,59 +161,15 @@ fn looms_construct_manifest_and_upstream_faults_are_all_reported() -> TestResult
             ConstructionError::InvalidEndpoint {
                 endpoint: "http://127.0.0.1:3000/".to_string()
             },
-            ConstructionError::InvalidUpstream {
-                url: "ftp://example.invalid".to_string()
-            },
-            ConstructionError::DuplicateUpstream {
-                url: "http://127.0.0.1:3001".to_string()
-            },
-            ConstructionError::UpstreamWithoutConsumes {
-                upstream: "http://127.0.0.1:3001".to_string()
-            },
         ]
     );
     Ok(())
 }
 
-/// **`LOOM-construct`** (with **`LOOM-weave-no-orchestrator`**). An upstream is
-/// a URL a manifest can be fetched from, so a non-http one is refused.
+/// **`LOOM-construct`.** A manifest fault is a construction failure, and
+/// its reason names what made it wrong.
 #[test]
-fn looms_construct_register_upstreams_refuses_a_non_http_upstream() {
-    let urls = vec![
-        "http://127.0.0.1:1".to_string(),
-        "ftp://example.invalid".to_string(),
-    ];
-
-    assert_eq!(
-        register_upstreams(&urls),
-        Err(ConstructionError::InvalidUpstream {
-            url: "ftp://example.invalid".to_string()
-        })
-    );
-}
-
-/// **`LOOM-construct`** (with **`LOOM-weave-no-orchestrator`**). Http and https
-/// upstreams are registered in argument order, without a trailing slash.
-#[test]
-fn looms_construct_register_upstreams_trims_the_trailing_slash() {
-    let urls = vec![
-        "http://127.0.0.1:1/".to_string(),
-        "https://dev.example".to_string(),
-    ];
-
-    assert_eq!(
-        register_upstreams(&urls),
-        Ok(vec![
-            "http://127.0.0.1:1".to_string(),
-            "https://dev.example".to_string()
-        ])
-    );
-}
-
-/// **`LOOM-construct`.** A manifest or upstream fault is a construction
-/// failure, and its reason names what made it wrong.
-#[test]
-fn looms_construct_manifest_and_upstream_reasons_name_what_is_wrong() {
+fn looms_construct_manifest_reasons_name_what_is_wrong() {
     let errors = [
         (
             ConstructionError::InvalidName {
@@ -257,24 +182,6 @@ fn looms_construct_manifest_and_upstream_reasons_name_what_is_wrong() {
                 endpoint: "ftp://loom.example".to_string(),
             },
             "ftp://loom.example",
-        ),
-        (
-            ConstructionError::InvalidUpstream {
-                url: "ftp://up.example".to_string(),
-            },
-            "ftp://up.example",
-        ),
-        (
-            ConstructionError::DuplicateUpstream {
-                url: "http://twice.example".to_string(),
-            },
-            "http://twice.example",
-        ),
-        (
-            ConstructionError::UpstreamWithoutConsumes {
-                upstream: "http://idle.example".to_string(),
-            },
-            "http://idle.example",
         ),
     ];
 
@@ -460,65 +367,14 @@ fn looms_construct_invalid_endpoint_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** An upstream that is not an http(s) URL is refused.
-#[test]
-fn looms_construct_invalid_upstream_is_refused() -> TestResult {
-    let mut parts = sound();
-    parts.upstreams = vec!["ftp://up.example".to_string()];
-
-    assert_eq!(
-        reasons(parts)?,
-        vec![ConstructionError::InvalidUpstream {
-            url: "ftp://up.example".to_string()
-        }]
-    );
-    Ok(())
-}
-
-/// **`LOOM-construct`.** The same upstream registered twice is refused, and a
-/// trailing slash does not make it a different upstream.
-#[test]
-fn looms_construct_duplicate_upstream_is_refused() -> TestResult {
-    let mut parts = sound();
-    parts.upstreams = vec![
-        "http://up.example".to_string(),
-        "http://up.example/".to_string(),
-    ];
-
-    assert_eq!(
-        reasons(parts)?,
-        vec![ConstructionError::DuplicateUpstream {
-            url: "http://up.example".to_string()
-        }]
-    );
-    Ok(())
-}
-
-/// **`LOOM-construct`.** An upstream registered on a loom that consumes
-/// nothing is refused: there is nothing to poll it for.
-#[test]
-fn looms_construct_upstream_without_consumes_is_refused() -> TestResult {
-    let mut parts = sound();
-    parts.manifest.consumes = Vec::new();
-    parts.upstreams = vec!["http://up.example".to_string()];
-
-    assert_eq!(
-        reasons(parts)?,
-        vec![ConstructionError::UpstreamWithoutConsumes {
-            upstream: "http://up.example".to_string()
-        }]
-    );
-    Ok(())
-}
-
 /// **`LOOM-construct`.** Three faults, in the table, the manifest and the
-/// upstreams, are all three reported, in that order: construction does not
+/// bindings, are all three reported, in that order: construction does not
 /// stop at the first.
 #[test]
 fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
     let mut parts = parts(vec![row("queued", "claim", "")]);
     parts.manifest.name = "Dev Loom".to_string();
-    parts.upstreams = vec!["ftp://up.example".to_string()];
+    parts.bindings = vec![Binding::posted("work-item", "nowhere")];
 
     assert_eq!(
         reasons(parts)?,
@@ -530,37 +386,35 @@ fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
             ConstructionError::InvalidName {
                 name: "Dev Loom".to_string()
             },
-            ConstructionError::InvalidUpstream {
-                url: "ftp://up.example".to_string()
+            ConstructionError::NotAnEntryState {
+                source: Source::Posted,
+                record_type: "work-item".to_string(),
+                state: "nowhere".to_string(),
             },
         ]
     );
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-construct`.** A host may bind a source and
-/// record type to any state the loom has, the start or another. A binding
-/// to a state the loom does not have is refused when the loom is built,
-/// each one reported, and the reason names the source, the type and the
-/// state. A binding to a state the loom has is kept, an upstream's address
-/// without its trailing slash, and says which types that upstream is asked
-/// for.
+/// **`LOOM-entry`** / **`LOOM-construct`.** A host may bind a record type
+/// that is posted to any state the loom has, the start or another. A
+/// binding to a state the loom does not have is refused when the loom is
+/// built, each one reported, and the reason names the source, the type and
+/// the state. A binding to a state the loom has is kept.
 #[test]
 fn looms_entry_binding_to_a_state_the_loom_does_not_have_is_refused() -> TestResult {
     let mut bound = sound();
     bound.states.push("returned".to_string());
-    bound.upstreams = vec!["http://runner.test".to_string()];
     bound.bindings = vec![
         Binding::posted("work-item", "queued"),
-        Binding::upstream("http://runner.test/", "work-result", "returned"),
-        Binding::upstream("http://runner.test", "note", "queued"),
+        Binding::posted("work-result", "returned"),
     ];
     let mut unbound = sound();
     unbound.bindings = vec![
         Binding::posted("work-item", "queued"),
         Binding::posted("work-result", "leased"),
         Binding::posted("note", "returned"),
-        Binding::upstream("http://runner.test/", "work-result", "candidate"),
+        Binding::posted("rejection", "candidate"),
     ];
 
     let not_an_entry =
@@ -574,16 +428,12 @@ fn looms_entry_binding_to_a_state_the_loom_does_not_have_is_refused() -> TestRes
         errors,
         vec![
             not_an_entry(Source::Posted, "note", "returned"),
-            not_an_entry(
-                Source::Upstream("http://runner.test".to_string()),
-                "work-result",
-                "candidate"
-            ),
+            not_an_entry(Source::Posted, "rejection", "candidate"),
         ]
     );
     assert_eq!(
         errors[1].to_string(),
-        "upstream \"http://runner.test\": \"work-result\" records are bound to \"candidate\", which is not a state the loom has"
+        "posted: \"rejection\" records are bound to \"candidate\", which is not a state the loom has"
     );
 
     let Ok(loom) = Loom::new(bound) else {
@@ -591,18 +441,12 @@ fn looms_entry_binding_to_a_state_the_loom_does_not_have_is_refused() -> TestRes
     };
     assert_eq!(loom.start(), "queued");
     assert_eq!(loom.states(), ["queued", "leased", "returned"]);
-    let runner = Source::Upstream("http://runner.test".to_string());
-    assert_eq!(loom.bindings()[1].source, runner);
-    assert_eq!(
-        loom.bound_types(&runner).collect::<Vec<_>>(),
-        ["work-result", "note"]
-    );
     assert_eq!(
         loom.bound_types(&Source::Posted).collect::<Vec<_>>(),
-        ["work-item"]
+        ["work-item", "work-result"]
     );
     assert_eq!(
-        loom.defined().entry_state(&runner, "work-result"),
+        loom.defined().entry_state(&Source::Posted, "work-result"),
         Some("returned")
     );
     // **`LOOM-start`.** A posted type bound to nothing goes to the start.

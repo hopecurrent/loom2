@@ -32,7 +32,6 @@ fn cli(loom: Option<&str>) -> Cli {
         listen: None,
         name: None,
         loom: loom.map(str::to_string),
-        poll_ms: Some(5),
         data: None,
         run: Vec::new(),
         definition: None,
@@ -79,8 +78,8 @@ fn run_accepts_the_dev_loom() {
 /// **`LOOM-construct`.** `--loom` takes the path of a definition's file,
 /// so any word parses. A definition given alone is `--loom` too, and
 /// the two are not given together. The flags of the fixed tick are gone: `--table` and
-/// `--tick-ms` are not flags, and `--poll-ms` paces the upstream polls
-/// alone.
+/// `--tick-ms` are not flags, and nothing is polled, so `--poll-ms` is not
+/// one either.
 #[test]
 fn cli_reads_its_flags() {
     assert!(Cli::try_parse_from(["loom", "--loom", "dev"]).is_ok());
@@ -93,8 +92,7 @@ fn cli_reads_its_flags() {
     assert!(Cli::try_parse_from(["loom", "--loom", "dev", "looms/club.json"]).is_err());
     assert!(Cli::try_parse_from(["loom", "--table", "dev"]).is_err());
     assert!(Cli::try_parse_from(["loom", "--loom", "dev", "--tick-ms", "5"]).is_err());
-    let cli = Cli::try_parse_from(["loom", "--loom", "ci", "--poll-ms", "250"]);
-    assert_eq!(cli.map(|cli| cli.poll_ms).ok(), Some(Some(250)));
+    assert!(Cli::try_parse_from(["loom", "--loom", "dev", "--poll-ms", "250"]).is_err());
 }
 
 /// **`LOOM-construct`.** A `--loom` that is not a definition's document
@@ -134,8 +132,6 @@ fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
         "0.0.0.0",
         "--data",
         "dev.journal",
-        "--poll-ms",
-        "250",
         "--run",
         "work=scripts/work",
     ])?;
@@ -145,7 +141,6 @@ fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
             "port": 3000,
             "listen": "0.0.0.0",
             "data": "dev.journal",
-            "poll": "250ms",
             "leaves": { "work": { "command": "scripts/work" } }
         }"#,
     )?;
@@ -232,7 +227,6 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
         r#"{
             "loom": "../../examples/definitions/dev.json",
             "port": 0,
-            "poll": "5ms",
             "leaves": { "work": { "command": "cat", "limit": "10m" } }
         }"#,
     )?;
@@ -319,7 +313,7 @@ async fn main_is_told_to_stop_by_a_request_to_terminate() -> Result<(), Failure>
             break;
         }
         kill(Pid::this(), Signal::SIGTERM)?;
-        tokio::time::sleep(Duration::from_millis(5)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
 
     assert!(stopping.is_finished());
@@ -392,32 +386,6 @@ fn hosted_by(document: &Written) -> Cli {
     let mut cli = cli(None);
     cli.host = Some(document.0.clone());
     cli
-}
-
-/// **`LOOM-weave-no-orchestrator`.** An upstream is a URL this loom can
-/// fetch a manifest from, so a non-http one is refused before a loom
-/// starts.
-#[test]
-fn run_refuses_a_non_http_upstream() -> Result<(), Failure> {
-    let document = Written::new(
-        "ftp",
-        r#"{ "loom": "../../examples/definitions/dev.json", "upstreams": { "ftp://example.invalid": { "work-item": "queued" } } }"#,
-    )?;
-    assert!(run(hosted_by(&document), |_| async {}).is_err());
-    Ok(())
-}
-
-/// **`LOOM-weave-no-orchestrator`.** An http upstream is accepted; the
-/// endpoint is printed without a trailing slash. The run still returns on
-/// the ready shutdown future.
-#[test]
-fn run_accepts_an_http_upstream() -> Result<(), Failure> {
-    let document = Written::new(
-        "http",
-        r#"{ "loom": "../../examples/definitions/dev.json", "upstreams": { "http://127.0.0.1:1/": { "work-item": "queued" } } }"#,
-    )?;
-    assert!(run(hosted_by(&document), |_| async {}).is_ok());
-    Ok(())
 }
 
 /// **`LOOM-entry`.** A host document that binds a source to a state the

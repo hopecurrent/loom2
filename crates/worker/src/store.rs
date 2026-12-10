@@ -15,8 +15,7 @@
 //! `records` has an index on the wake time, so a step reads the records
 //! that are due and no others (decision 0013), one on the command's
 //! number, so an ending finds its record by one read, and both it and `produced`
-//! have one on type and `producedAt`, which is what a poll asks by. A fifth
-//! table, `cursors`, is the host's: how far each upstream has been polled.
+//! have one on type and `producedAt`, which is what a poll asks by.
 //!
 //! A Durable Object applies what one event writes together when nothing is
 //! awaited between the writes, and a step awaits nothing. So a step's
@@ -39,7 +38,7 @@ use crate::sql::{Sql, SqlValue};
 
 /// The tables and their indexes, one statement each. Each is made only when
 /// it is not there, so opening a store that exists changes nothing.
-pub const SCHEMA: [&str; 10] = [
+pub const SCHEMA: [&str; 9] = [
     "CREATE TABLE IF NOT EXISTS records (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE,
@@ -68,10 +67,6 @@ pub const SCHEMA: [&str; 10] = [
     "CREATE TABLE IF NOT EXISTS numbers (
         one INTEGER PRIMARY KEY CHECK (one = 1),
         last INTEGER NOT NULL
-    )",
-    "CREATE TABLE IF NOT EXISTS cursors (
-        upstream TEXT PRIMARY KEY,
-        cursor INTEGER NOT NULL
     )",
 ];
 
@@ -182,34 +177,6 @@ impl<Q: Sql, R> SqlStore<Q, R> {
             "INSERT INTO about (id, record) VALUES (?, ?)
              ON CONFLICT (id) DO UPDATE SET record = excluded.record",
             vec![id.into(), record.into()],
-        )?;
-        Ok(())
-    }
-
-    /// How far `upstream` has been polled: the highest `producedAt` it has
-    /// handed over that a step kept. An upstream never polled is at 0.
-    ///
-    /// # Errors
-    ///
-    /// When the store cannot be read.
-    pub fn cursor(&self, upstream: &str) -> Stored<u64, Q> {
-        let cursor = self.first_value(
-            "SELECT cursor FROM cursors WHERE upstream = ?",
-            vec![upstream.into()],
-        )?;
-        Ok(cursor.as_ref().and_then(SqlValue::as_u64).unwrap_or(0))
-    }
-
-    /// Keep `cursor` as how far `upstream` has been polled.
-    ///
-    /// # Errors
-    ///
-    /// When the cursor could not be kept.
-    pub fn set_cursor(&self, upstream: &str, cursor: u64) -> Stored<(), Q> {
-        self.run(
-            "INSERT INTO cursors (upstream, cursor) VALUES (?, ?)
-             ON CONFLICT (upstream) DO UPDATE SET cursor = excluded.cursor",
-            vec![upstream.into(), cursor.into()],
         )?;
         Ok(())
     }

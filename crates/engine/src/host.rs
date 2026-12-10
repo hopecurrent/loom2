@@ -3,8 +3,7 @@
 //! **`LOOM-host`.** A native host and a Worker run one engine, and each is
 //! told the same things, in the same host document ([`HostDocument`]):
 //! which command a state's line names, how long a command may run, how
-//! often upstreams are polled, how long to wait before a store is tried
-//! again. They are written here once. What a host does
+//! long to wait before a store is tried again. They are written here once. What a host does
 //! with them, a process group or a container, a listener or an alarm, is
 //! the host's own.
 
@@ -15,7 +14,6 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer};
 
 use crate::define::read_duration;
-use crate::serve::Poll;
 
 /// How long a command may run when its leaf writes no limit: thirty minutes.
 ///
@@ -23,9 +21,6 @@ use crate::serve::Poll;
 /// the lease up, so a host that is told no limit kills no command a
 /// definition is still waiting for.
 pub const DEFAULT_LIMIT: Duration = Duration::from_secs(30 * 60);
-
-/// How often a host polls its loom's upstreams unless it is told otherwise.
-pub const DEFAULT_POLL: Duration = Duration::from_secs(1);
 
 /// How long a host waits before it calls `step` again after its store
 /// failed, in milliseconds.
@@ -197,18 +192,8 @@ impl FromIterator<(String, Leaf)> for Leaves {
     }
 }
 
-/// Read how often upstreams are polled, when it is there: a length of time,
-/// or `"off"`.
-fn deserialize_poll<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Poll>, D::Error> {
-    let text = String::deserialize(deserializer)?;
-    Poll::read(&text)
-        .map(Some)
-        .map_err(serde::de::Error::custom)
-}
-
 /// A state for each record type, by the type's name: where a record of the
-/// type is placed. A type bound to none, posted or polled, is placed at the
-/// start.
+/// type is placed. A type bound to none is placed at the start.
 pub type Bound = BTreeMap<String, String>;
 
 /// What a host is told, as it was written: each thing is there or is not.
@@ -232,17 +217,9 @@ pub struct HostDocument {
     /// The state each record type that may be posted is placed in.
     #[serde(default)]
     pub posted: Option<Bound>,
-    /// For each upstream, by its address, the state each record type it is
-    /// asked for is placed in.
-    #[serde(default)]
-    pub upstreams: Option<BTreeMap<String, Bound>>,
     /// The file the loom's records are kept in.
     #[serde(default)]
     pub data: Option<PathBuf>,
-    /// How long between two polls of each upstream, or that there is no
-    /// regular poll.
-    #[serde(default, deserialize_with = "deserialize_poll")]
-    pub poll: Option<Poll>,
     /// The leaf for each name a state's command line may be.
     #[serde(default)]
     pub leaves: BTreeMap<String, WrittenLeaf>,
@@ -271,8 +248,8 @@ impl HostDocument {
     /// This document laid over `under`: what this one says stands, and what
     /// it does not say is `under`'s.
     ///
-    /// What is posted is one thing said, and so are the upstreams: this
-    /// document's, when it has them, are the whole of them. The leaves are said name by name: a leaf here stands
+    /// What is posted is one thing said: this document's, when it says it,
+    /// is the whole of it. The leaves are said name by name: a leaf here stands
     /// over `under`'s leaf for the same name, and keeps that leaf's command
     /// and limit when it says none of its own.
     #[must_use]
@@ -290,9 +267,7 @@ impl HostDocument {
             port: self.port.or(under.port),
             listen: self.listen.or(under.listen),
             posted: self.posted.or(under.posted),
-            upstreams: self.upstreams.or(under.upstreams),
             data: self.data.or(under.data),
-            poll: self.poll.or(under.poll),
             leaves,
             folder: self.folder.or(under.folder),
         }
