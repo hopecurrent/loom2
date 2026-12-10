@@ -172,7 +172,7 @@ const WORK_ITEM: &str = r#"{"id":"w1","type":"work-item","schemaVersion":1,"prod
     "producedAt":1000,"dependsOn":[],"record":{"id":"w1","repository":"loom2","red_tests":["a"]}}"#;
 
 /// The requests: each route, asked rightly and wrongly.
-const ASKED: [Asked; 40] = [
+const ASKED: [Asked; 37] = [
     get("/.well-known/loom.json"),
     get("/records/work-item"),
     post(WORK_ITEM),
@@ -227,27 +227,13 @@ const ASKED: [Asked; 40] = [
     get("/held/lease"),
     get("/held/weather"),
     get("/held/work%2Ditem"),
-    // A notification: from nobody's upstream, and one that is not one.
+    // What no loom serves, `/notify` among it.
     Asked {
         method: "POST",
-        target: "/notify",
-        content_type: Some("application/json"),
-        body: r#"{"from":"http://stranger.test"}"#,
-    },
-    Asked {
-        method: "POST",
-        target: "/notify",
-        content_type: None,
-        body: "{",
-    },
-    get("/notify"),
-    Asked {
-        method: "DELETE",
         target: "/notify",
         content_type: None,
         body: "",
     },
-    // What no loom serves.
     get("/"),
     get("/records"),
     get("/records/"),
@@ -276,7 +262,7 @@ const ASKED: [Asked; 40] = [
 async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
     let native = native("dev").await?;
     let client = reqwest::Client::new();
-    let mut config = Config::read(woven("dev"), native.base_url(), POSTED, "", "")?;
+    let mut config = Config::read(woven("dev"), native.base_url(), POSTED, "")?;
     // Both hosts serve the loom `dev`: the native one names it after its
     // definition's file, and the Worker is told the name.
     config.name = "dev".to_string();

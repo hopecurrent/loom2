@@ -73,7 +73,6 @@ const EVERY_KEY: &str = r#"{
     "listen": "0.0.0.0",
     "posted": { "work-item": "queued" },
     "upstreams": { "http://127.0.0.1:3000": { "work-item": "queued" } },
-    "notify": ["http://127.0.0.1:3000", "http://127.0.0.1:3001"],
     "data": "dev.journal",
     "poll": "1h",
     "leaves": {
@@ -83,8 +82,7 @@ const EVERY_KEY: &str = r#"{
 
 /// **`LOOM-host`.** One host document is read by both hosts. A document
 /// with every key starts a Worker host unchanged: the same loom, the same
-/// sources bound to the same entry states, the same downstreams notified,
-/// the same poll, and the same leaf, a command with its limit. `port`,
+/// sources bound to the same entry states, the same poll, and the same leaf, a command with its limit. `port`,
 /// `listen` and `data` are read and say nothing to a Worker. So does the
 /// dev example's, as it is checked in for the native host: the same
 /// sources, and the same command for each of `work` and `check`, with its
@@ -94,7 +92,6 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
     let dev = host::settle(HostDocument::from_json(DEV)?)?;
     let config = Config::document(DEV, DEV_DEFINITION, ENDPOINT)?;
     assert_eq!(config.bindings, dev.bindings);
-    assert_eq!(config.notify, dev.notify);
     for name in ["work", "check"] {
         let (theirs, ours) = (dev.leaves.of(name), config.leaves.of(name));
         let (theirs, ours) = (theirs.ok_or("no leaf")?, ours.ok_or("no leaf")?);
@@ -108,7 +105,6 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
 
     assert!(native.loom.ends_with("dev.json"));
     assert_eq!(config.bindings, native.bindings);
-    assert_eq!(config.notify, native.notify);
     assert_eq!(config.poll, native.poll);
     assert_eq!(config.poll, Poll::Every(Duration::from_secs(3_600)));
     assert_eq!(
