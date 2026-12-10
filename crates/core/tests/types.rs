@@ -12,7 +12,6 @@ use loom_core::{Envelope, LoomManifest};
 #[test]
 fn looms_envelope_round_trips_through_json() -> Result<(), Box<dyn std::error::Error>> {
     let env = Envelope {
-        input: None,
         id: "ev-001".into(),
         envelope_type: "candidate".into(),
         schema_version: 1,

@@ -96,8 +96,8 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stepped {
     /// The envelopes produced, as the store appended them: for each record
-    /// that moved, one for each effect its way out names, then one for each
-    /// record type the definition produces on entering the new state.
+    /// that moved, one for each record type the definition produces on
+    /// entering the new state.
     pub produced: Vec<Envelope>,
     /// **`LOOM-verb`** / **`LOOM-effects`.** The commands the host is to
     /// start, in the order the records entered their states: one for each

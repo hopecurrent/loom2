@@ -85,7 +85,6 @@ fn post_parts() -> Result<LoomParts<Parcel>, String> {
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
     parts.manifest.endpoint = "http://post.test".to_string();
-    parts.effects = vec!["weigh".to_string(), "label".to_string()];
     parts.upstreams = vec![DEPOT.to_string()];
     parts.bindings = vec![
         Binding::posted("parcel", "sorting"),
@@ -102,7 +101,6 @@ fn engine() -> Result<Engine<Parcel, MemoryStore<Parcel>>, String> {
 
 fn envelope(id: &str, record_type: &str, produced_at: u64, depends_on: &[&str]) -> Envelope {
     Envelope {
-        input: None,
         id: id.to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,
@@ -141,9 +139,9 @@ fn types(produced: &[Envelope]) -> Vec<&str> {
 
 /// **`LOOM-step`** / **`LOOM-effects`.** One call: what arrived and the time
 /// now go in; what was produced, a result for the arrival and the next wake
-/// time come out. The record is placed and moved in that step, the effects
-/// its way out names are returned in declaration order and not performed,
-/// and what was produced is in the store.
+/// time come out. The record is placed and moved in that step, what it
+/// produces on entering its new state is returned, nothing is returned for
+/// the effects its way out names, and what was produced is in the store.
 #[test]
 fn looms_step_takes_arrivals_and_the_time_and_returns_what_was_produced_outcomes_and_wake()
 -> TestResult {
@@ -152,7 +150,7 @@ fn looms_step_takes_arrivals_and_the_time_and_returns_what_was_produced_outcomes
     let stepped = engine.step(&[arrived("p1")], &[], 1_000)?;
 
     assert_eq!(stepped.outcomes, [Outcome::Accepted]);
-    assert_eq!(types(&stepped.produced), ["weigh", "label", "receipt"]);
+    assert_eq!(types(&stepped.produced), ["receipt"]);
     assert_eq!(stepped.wake, Some(1_050));
     assert_eq!(
         stands(engine.store(), "p1"),
@@ -382,7 +380,6 @@ fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
-    parts.effects = vec!["weigh".to_string(), "label".to_string()];
     parts.upstreams = vec![DEPOT.to_string()];
     parts.bindings = vec![
         Binding::posted("parcel", "sorting"),
@@ -602,7 +599,7 @@ fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResu
     let mut often = engine()?;
     let first = often.step(&[arrived("p1"), arrived("p1")], &[], 1_000)?;
     assert_eq!(first.outcomes, [Outcome::Accepted, Outcome::Accepted]);
-    assert_eq!(types(&first.produced), ["weigh", "label", "receipt"]);
+    assert_eq!(types(&first.produced), ["receipt"]);
     for now in [1_000, 1_001, 1_020] {
         let again = often.step(&[arrived("p1")], &[], now)?;
         assert_eq!(again.outcomes, [Outcome::Accepted]);
@@ -636,7 +633,7 @@ fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
     );
 
     let next = engine.step(&[], &[], 2_000)?;
-    assert_eq!(types(&next.produced), ["weigh", "label", "receipt"]);
+    assert_eq!(types(&next.produced), ["receipt"]);
     assert_eq!(next.wake, Some(2_050));
     Ok(())
 }
@@ -923,8 +920,8 @@ fn looms_input_posted_record_naming_a_held_one_moves_it_by_arrived_and_input() -
 }
 
 /// **`LOOM-envelope-poll`.** `producedAt` is the poll cursor, so it only
-/// goes up: across the envelopes of one step, across steps at the same time,
-/// and when the clock handed in goes back.
+/// goes up: across steps at the same time, and when the clock handed in goes
+/// back.
 ///
 /// **`LOOM-effects`.** A record that enters a state again produces new
 /// records, beside the ones it produced the first time.
@@ -936,23 +933,23 @@ fn looms_envelope_produced_at_only_goes_up() -> TestResult {
         let stepped = engine.step(&[arrived(id)], &[], now)?;
         stamps.extend(stepped.produced.iter().map(|envelope| envelope.produced_at));
     }
-    assert_eq!(stamps, (5_000..5_009).collect::<Vec<u64>>());
-    assert_eq!(engine.store().produced().len(), 9);
+    assert_eq!(stamps, [5_000, 5_001, 5_002]);
+    assert_eq!(engine.store().produced().len(), 3);
 
     // `a` is held after its timeout, recalled, and sorted again.
     engine.step(&[], &[], 5_100)?;
     engine.step(&[from_desk("a::back", "recall", &["a"])], &[], 9_000)?;
     engine.step(&[], &[], 9_000)?;
     let produced = engine.store().produced();
-    assert_eq!(produced.len(), 12);
+    assert_eq!(produced.len(), 4);
     let stamp = |id: &str| {
         produced
             .iter()
             .find(|envelope| envelope.id == id)
             .map(|envelope| envelope.produced_at)
     };
-    assert_eq!(stamp("a::receipt::5000"), Some(5_002));
-    assert_eq!(stamp("a::receipt::9000"), Some(9_002));
+    assert_eq!(stamp("a::receipt::5000"), Some(5_000));
+    assert_eq!(stamp("a::receipt::9000"), Some(9_000));
     Ok(())
 }
 

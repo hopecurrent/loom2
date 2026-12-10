@@ -29,8 +29,6 @@ pub struct LoomParts<R, P = ()> {
     pub table: Vec<Transition<R, P>>,
     /// The address of each upstream the loom polls.
     pub upstreams: Vec<String>,
-    /// The name of every effect the loom's adapters declare.
-    pub effects: Vec<String>,
     /// **`LOOM-start`.** The start: the state a record that comes in is
     /// placed in when nothing places it elsewhere (decision 0018, point 2).
     pub start: String,
@@ -308,7 +306,6 @@ pub struct Loom<R, P = ()> {
     manifest: LoomManifest,
     table: Vec<Transition<R, P>>,
     upstreams: Vec<String>,
-    effects: Vec<String>,
     start: String,
     states: Vec<String>,
     bindings: Vec<Binding>,
@@ -355,7 +352,6 @@ impl<R, P> Loom<R, P> {
             manifest,
             table,
             upstreams,
-            effects,
             start,
             states,
             bindings,
@@ -366,7 +362,7 @@ impl<R, P> Loom<R, P> {
             commands,
         } = parts;
 
-        let mut errors = check_table(&table, &effects);
+        let mut errors = check_table(&table);
         check_commands(&commands, &table, &mut errors);
         check_beside_commands(&commands, &table, &timeouts, &mut errors);
         check_manifest(&manifest, &mut errors);
@@ -380,7 +376,6 @@ impl<R, P> Loom<R, P> {
             manifest,
             table,
             upstreams,
-            effects,
             start,
             states,
             bindings,
@@ -408,12 +403,6 @@ impl<R, P> Loom<R, P> {
     #[must_use]
     pub fn upstreams(&self) -> &[String] {
         &self.upstreams
-    }
-
-    /// The name of every effect the loom's adapters declare.
-    #[must_use]
-    pub fn effects(&self) -> &[String] {
-        &self.effects
     }
 
     /// **`LOOM-start`.** The start: where a record that comes in is placed
@@ -492,9 +481,9 @@ impl<R, P> Loom<R, P> {
     }
 }
 
-/// Every fault in `table`, in row order; within a row: empty fields, a dead
-/// row, then undeclared effects in declaration order.
-fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<ConstructionError> {
+/// Every fault in `table`, in row order; within a row: empty fields, then
+/// a dead row.
+fn check_table<R, P>(table: &[Transition<R, P>]) -> Vec<ConstructionError> {
     let mut errors = Vec::new();
 
     if table.is_empty() {
@@ -515,15 +504,6 @@ fn check_table<R, P>(table: &[Transition<R, P>], effects: &[String]) -> Vec<Cons
 
         if let Some(first) = winning_row(table, row) {
             errors.push(ConstructionError::DeadRow { row, first });
-        }
-
-        for effect in &transition.effects {
-            if !effects.contains(effect) {
-                errors.push(ConstructionError::UnknownEffect {
-                    row,
-                    effect: effect.clone(),
-                });
-            }
         }
     }
 
@@ -780,13 +760,6 @@ pub enum ConstructionError {
         /// The index of the earlier row that always wins.
         first: usize,
     },
-    /// A row names an effect no adapter declares.
-    UnknownEffect {
-        /// The row's index in the table.
-        row: usize,
-        /// The effect's name, as the row declares it.
-        effect: String,
-    },
     /// The manifest's `name` is empty, or is not `[a-z0-9-]+`.
     InvalidName {
         /// The name, as the manifest gives it.
@@ -946,9 +919,6 @@ impl fmt::Display for ConstructionError {
                 f,
                 "row {row}: never matches, row {first} has the same `from` and `event` and no guard"
             ),
-            Self::UnknownEffect { row, effect } => {
-                write!(f, "row {row}: no adapter declares effect {effect:?}")
-            }
             Self::InvalidName { name } => {
                 write!(f, "manifest name {name:?} is empty or is not [a-z0-9-]+")
             }

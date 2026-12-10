@@ -111,7 +111,6 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
 
     let client = reqwest::Client::new();
     let question = Envelope {
-        input: None,
         id: "q-1".to_string(),
         envelope_type: "question".to_string(),
         schema_version: 1,
@@ -237,7 +236,6 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
     let client = reqwest::Client::new();
     for (id, ok) in [("c-1", true), ("c-2", false)] {
         let change = Envelope {
-            input: None,
             id: id.to_string(),
             envelope_type: "change".to_string(),
             schema_version: 1,

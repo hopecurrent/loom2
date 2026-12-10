@@ -33,9 +33,6 @@ type Dev = Engine<Value, MemoryStore<Value>>;
 /// How long a lease lasts in the dev loom of the weave.
 const LEASE: Duration = woven::THIRTY_MINUTES;
 
-/// The effect the runner of the weave runs.
-const WORK: &str = "work";
-
 /// How long the dev loom's lease lasts, in milliseconds: a record held from
 /// the time 0 has been in its state that long at this time.
 fn lease_ms() -> u64 {
@@ -148,7 +145,6 @@ fn envelope(
     record: Value,
 ) -> Envelope {
     Envelope {
-        input: None,
         id: id.to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,
@@ -255,7 +251,6 @@ fn runner_engine() -> Result<Dev, Box<dyn Error>> {
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "runner::stepped-test".to_string();
     parts.manifest.endpoint = "http://runner.test".to_string();
-    parts.effects = vec![WORK.to_string()];
     parts.bindings = vec![Binding::upstream(DEV, "lease", "queued")];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     Ok(Engine::new(loom, MemoryStore::new()))
@@ -282,12 +277,12 @@ fn posted_item() -> Result<Arrival, serde_json::Error> {
 
 /// **`LOOM-effects`** / **`LOOM-timeout`** / **`LOOM-arrival`.** A second
 /// lease of the same work item reaches the runner. The dev loom leases the
-/// item and the runner starts the work; nothing comes back, the lease runs
-/// out, and the item is leased again. That is the state `leased` entered a
-/// second time, so what it produces is a new record: the runner, which
-/// holds the first lease, takes the second as a record of its own and
-/// starts the work again. The first lease handed over a second time is the
-/// same record, and nothing happens.
+/// item and the runner goes to work on it; nothing comes back, the lease
+/// runs out, and the item is leased again. That is the state `leased`
+/// entered a second time, so what it produces is a new record: the runner,
+/// which holds the first lease, takes the second as a record of its own and
+/// goes to work on it too. The first lease handed over a second time is the
+/// same record, and nothing happens. A way out's effect produces nothing.
 #[test]
 fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started() -> TestResult {
     const T: u64 = 1_700_000_000_000;
@@ -301,8 +296,7 @@ fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started()
     assert_eq!(first.len(), 1);
     let started = hand_over(&mut runner, &first[0], T + 10)?;
     assert_eq!(started.outcomes, [Outcome::Accepted]);
-    assert_eq!(started.produced.len(), 1);
-    assert_eq!(started.produced[0].envelope_type, "work");
+    assert!(started.produced.is_empty());
     assert_eq!(state_of(&runner, &first[0].id).as_deref(), Some("working"));
 
     // Nothing comes back. The lease runs out, and the item is leased again.
@@ -327,10 +321,7 @@ fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started()
         lease_ends + 10,
     )?;
     assert_eq!(again.outcomes, [Outcome::Accepted, Outcome::Accepted]);
-    assert_eq!(again.produced.len(), 1);
-    assert_eq!(again.produced[0].envelope_type, "work");
-    assert_eq!(again.produced[0].depends_on, [second[0].id.as_str()]);
-    assert_ne!(again.produced[0].id, started.produced[0].id);
+    assert!(again.produced.is_empty());
     assert_eq!(state_of(&runner, &second[0].id).as_deref(), Some("working"));
     assert_eq!(runner.store().len(), 2);
 

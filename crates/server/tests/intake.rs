@@ -180,7 +180,6 @@ async fn start(scratch: &Scratch) -> Result<RunningLoom, Failure> {
 /// An envelope of type `kind`, `id`, holding `record`.
 fn envelope(kind: &str, id: &str, record: Value) -> Envelope {
     Envelope {
-        input: None,
         id: id.to_string(),
         envelope_type: kind.to_string(),
         schema_version: 1,

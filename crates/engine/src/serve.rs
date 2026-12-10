@@ -114,18 +114,10 @@ where
 }
 
 /// Whether `produced`, what a step produced, holds anything a downstream
-/// could poll: that is when a host notifies. An envelope whose type is one of
-/// the loom's effects is an instruction to the host and is not served, so
-/// it is no reason to notify.
-pub fn news<R, S>(engine: &Engine<R, S>, produced: &[Envelope]) -> bool
-where
-    R: Stateful + Serialize + DeserializeOwned,
-    S: Store<R>,
-{
-    let effects = engine.loom().effects();
-    produced
-        .iter()
-        .any(|envelope| !effects.contains(&envelope.envelope_type))
+/// could poll: that is when a host notifies.
+#[must_use]
+pub fn news(produced: &[Envelope]) -> bool {
+    !produced.is_empty()
 }
 
 /// How a command that ran came to its end.
@@ -435,7 +427,6 @@ pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Result<Envelope, Unwritable
         fields.insert(ENTERED_AT.to_string(), Value::from(held.entered_at));
     }
     Ok(Envelope {
-        input: None,
         id: arrived.id.clone(),
         envelope_type: arrived.envelope_type.clone(),
         schema_version: arrived.schema_version,
@@ -451,10 +442,7 @@ pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Result<Envelope, Unwritable
 ///
 /// What the loom holds is not served here, also when it holds records of
 /// the type it produces: a downstream takes what the loom produced and
-/// nothing it holds ([`held`]). An envelope whose type is one of the loom's
-/// effects is an instruction to its host, not a record for a loom
-/// downstream: it is kept in the store, where a result to it finds its
-/// record, and is not served.
+/// nothing it holds ([`held`]).
 ///
 /// # Errors
 ///
@@ -468,9 +456,6 @@ where
     R: Stateful + Serialize + DeserializeOwned,
     S: Served<R>,
 {
-    if engine.loom().effects().iter().any(|e| e == record_type) {
-        return Ok(Vec::new());
-    }
     engine.store().produced_of(record_type, since)
 }
 

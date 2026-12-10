@@ -24,7 +24,6 @@ fn looms_host_journal_that_cannot_write_keeps_nothing() -> Result<(), Box<dyn Er
         kept: MemoryStore::new(),
     };
     let produced = Envelope {
-        input: None,
         id: "r1::note".to_string(),
         envelope_type: "note".to_string(),
         schema_version: 1,

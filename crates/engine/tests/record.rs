@@ -104,7 +104,6 @@ fn placed(
 
 fn envelope(id: &str, produced_by: &str, depends_on: &[&str], record: Value) -> Envelope {
     Envelope {
-        input: None,
         id: id.to_string(),
         envelope_type: "parcel".to_string(),
         schema_version: 1,
@@ -118,7 +117,6 @@ fn envelope(id: &str, produced_by: &str, depends_on: &[&str], record: Value) -> 
 /// A `signature` naming the envelopes in `depends_on`.
 fn signature(id: &str, depends_on: &[&str], record: Value) -> Envelope {
     Envelope {
-        input: None,
         envelope_type: "signature".to_string(),
         ..envelope(id, "desk", depends_on, record)
     }
@@ -127,10 +125,10 @@ fn signature(id: &str, depends_on: &[&str], record: Value) -> Envelope {
 /// **`LOOM-step-record`** / **`LOOM-entry`** / **`LOOM-effects`.** An
 /// arriving record is a record of its own: placed in its entry state, held
 /// under the ID of its envelope, and then moved by the one open way out.
-/// What that produced is returned and nothing is performed: an envelope for
-/// each effect the way out names, in declaration order, then the one the
-/// definition produces on entering the new state. The next look is when the
-/// shelf's timeout opens.
+/// What that produced is returned and nothing is performed: the one the
+/// definition produces on entering the new state, and nothing for the
+/// effects the way out names. The next look is when the shelf's timeout
+/// opens.
 #[test]
 fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_returned() -> TestResult {
     let parts = parts()?;
@@ -160,14 +158,7 @@ fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_return
         .iter()
         .map(|envelope| (envelope.id.as_str(), envelope.envelope_type.as_str()))
         .collect();
-    assert_eq!(
-        produced,
-        [
-            ("p1::weigh::1000", "weigh"),
-            ("p1::label::1000", "label"),
-            ("p1::receipt::1000", "receipt"),
-        ]
-    );
+    assert_eq!(produced, [("p1::receipt::1000", "receipt")]);
     for envelope in &step.produced {
         assert_eq!(envelope.produced_by, "post::test");
         assert_eq!(envelope.produced_at, 1_000);
@@ -197,17 +188,11 @@ fn looms_effects_produced_identity_is_the_entering_and_not_the_time_of_the_step(
     let sorting = |entered_at: u64| Held::starting("p1", parcel("sorting"), entered_at);
 
     let first = ids(sorting(1_000), 1_000)?;
-    assert_eq!(
-        first,
-        ["p1::weigh::1000", "p1::label::1000", "p1::receipt::1000"]
-    );
-    // The same entering, stepped later: the same three records.
+    assert_eq!(first, ["p1::receipt::1000"]);
+    // The same entering, stepped later: the same record.
     assert_eq!(ids(sorting(1_000), 1_700)?, first);
-    // In `sorting` again, since a later time: three new ones.
-    assert_eq!(
-        ids(sorting(2_000), 2_000)?,
-        ["p1::weigh::2000", "p1::label::2000", "p1::receipt::2000"]
-    );
+    // In `sorting` again, since a later time: a new one.
+    assert_eq!(ids(sorting(2_000), 2_000)?, ["p1::receipt::2000"]);
     Ok(())
 }
 
@@ -343,8 +328,7 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
 /// is still a record of its own: its fields are the ones it carries and no
 /// other, the state its sender wrote is not read, and the ID of the record
 /// it names is kept with it. What it produces on entering a state then
-/// names both: its own ID, then the record it names. An effect's envelope
-/// names only the record that ran the effect, which its result is for.
+/// names both: its own ID, then the record it names.
 #[test]
 fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name() -> TestResult {
     let parts = parts()?;
@@ -379,14 +363,7 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
             (envelope.envelope_type.as_str(), ids)
         })
         .collect();
-    assert_eq!(
-        depends_on,
-        [
-            ("weigh", vec!["p1::back"]),
-            ("label", vec!["p1::back"]),
-            ("receipt", vec!["p1::back", "p1"]),
-        ]
-    );
+    assert_eq!(depends_on, [("receipt", vec!["p1::back", "p1"])]);
     Ok(())
 }
 
@@ -557,7 +534,6 @@ fn looms_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record()
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
-    parts.effects = vec!["weigh".to_string(), "label".to_string()];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let mut held = Held::starting(
         "p1",
@@ -588,7 +564,7 @@ fn looms_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record()
 
 /// **`LOOM-effects`.** A loom may say how the record of a produced envelope
 /// is built, as a pure function of the record and the time it entered the
-/// state. A type with no payload carries the record itself.
+/// state.
 #[test]
 fn looms_effects_payload_builds_the_record_of_what_is_produced() -> TestResult {
     let mut parts = parts()?;
@@ -603,8 +579,6 @@ fn looms_effects_payload_builds_the_record_of_what_is_produced() -> TestResult {
     let receipt = step.produced.last().ok_or("nothing was produced")?;
     assert_eq!(receipt.envelope_type, "receipt");
     assert_eq!(receipt.record, json!({ "grams": 9, "shelved_at": 400 }));
-    let weigh = step.produced.first().ok_or("nothing was produced")?;
-    assert_eq!(weigh.record.get("state"), Some(&json!("shelved")));
     Ok(())
 }
 

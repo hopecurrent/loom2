@@ -78,7 +78,6 @@ fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> Test
     let built = parts(woven::definition("dev")?)?;
     let read = parts(Definition::from_json(&woven::definition("dev")?.to_json())?)?;
     let arriving = |record_type: &str| Envelope {
-        input: None,
         id: "in-1".to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,

@@ -17,10 +17,9 @@
 //! **`LOOM-ladder`.** A record takes the first way out of its state that is
 //! open, and at most one.
 //!
-//! **`LOOM-effects`.** Nothing is performed here. An effect a way out names,
-//! and each record type the definition produces on entering the new state,
-//! is returned as an envelope produced, for the host or another loom to
-//! carry out.
+//! **`LOOM-effects`.** Nothing is performed here. Each record type the
+//! definition produces on entering the new state is returned as an
+//! envelope produced, for another loom to poll.
 
 use std::fmt;
 
@@ -130,7 +129,6 @@ impl<R> Held<R> {
     pub fn starting(id: impl Into<String>, record: R, entered_at: u64) -> Self {
         Self {
             envelope: Envelope {
-                input: None,
                 id: id.into(),
                 envelope_type: String::new(),
                 schema_version: SCHEMA_VERSION,
@@ -416,7 +414,6 @@ where
 
     Ok(Held {
         envelope: Envelope {
-            input: None,
             id: envelope.id.clone(),
             envelope_type: envelope.envelope_type.clone(),
             schema_version: envelope.schema_version,
@@ -573,18 +570,10 @@ impl Started {
 /// twice.
 ///
 /// Its `producedAt` is `now`. Its `dependsOn` is the record's own ID, then
-/// `names`: the ID of the record that one names, for an envelope produced
-/// on entering a state, so whoever receives the envelope finds its own
-/// record by either. An effect's envelope is given no `names`: the result
-/// to it is for the record that ran the effect, and for no other. Its `record` is the loom's
+/// `names`: the ID of the record that one names, so whoever receives the
+/// envelope finds its own record by either. Its `record` is the loom's
 /// payload for the type, of the record as it stands and of `now`, or the
 /// record itself when the loom gives none.
-///
-/// **`LOOM-input`.** Its `input` is `input`: for an effect's envelope, the
-/// fields of the record that arrived in the step that opened the way out,
-/// when one did, so the command is given the result beside the record. It
-/// is read from the input and written only here: nothing of it is kept on
-/// `held`.
 ///
 /// [`Unwritable`] when `held`'s record cannot be written as JSON, or the
 /// payload for `record_type` cannot be built from it.
@@ -593,7 +582,7 @@ fn envelope_of<R: Serialize, P>(
     record_type: &str,
     held: &Held<R>,
     (since, now): (u64, u64),
-    (input, names): (Option<Input<'_>>, Option<&str>),
+    names: Option<&str>,
 ) -> Result<Envelope, Unwritable> {
     let payload = loom.payloads.and_then(|payloads| payloads.of(record_type));
     let unwritable = |cause: String| Unwritable {
@@ -607,7 +596,6 @@ fn envelope_of<R: Serialize, P>(
         }
     };
     Ok(Envelope {
-        input: input.map(|input| input.record.clone()),
         id: format!("{}::{record_type}::{since}", held.id()),
         envelope_type: record_type.to_string(),
         schema_version: SCHEMA_VERSION,
@@ -653,13 +641,11 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// when one did, as the envelope it arrived in ([`Input`]). For this one
 /// step the guards may read it. Nothing of it is written to `held` and nothing about
 /// it is kept: the record after the step is the record before it, in its
-/// new state. The envelope of each effect the way out runs carries its
-/// fields as `input`, so the command is given the result that opened its
-/// way out beside the record.
+/// new state.
 ///
 /// A record that moves has entered its new state at `now`, and produces an
-/// envelope for each effect the way out names, in declaration order, then
-/// one for each record type the definition produces on entering that state.
+/// envelope for each record type the definition produces on entering that
+/// state.
 /// A record with no way out open stays as it is, time of entry included,
 /// which is not an error.
 ///
@@ -689,7 +675,7 @@ where
 {
     let at = Times::at(now).entered(held.entered_at);
     let way = way_out(loom.table, held.record(), input, &(), at);
-    take(loom, held, way, input, now)
+    take(loom, held, way, now)
 }
 
 /// **`LOOM-exit`.** Step one record at the time `now` when its state's
@@ -728,28 +714,23 @@ where
     let at = Times::at(now).entered(held.entered_at);
     let way = way_out_after(loom.table, held.record(), exited, came_back, &(), at);
     let gone = matches!(way, WayOut::Stays);
-    let mut step = take(loom, held, way, None, now)?;
+    let mut step = take(loom, held, way, now)?;
     step.gone = gone;
     Ok(step)
 }
 
-/// `held` takes `way` at the time `now`, `input` being what opened it when
-/// something did: what [`step_record`] and [`step_after`] share once the way
-/// out is found.
+/// `held` takes `way` at the time `now`: what [`step_record`] and
+/// [`step_after`] share once the way out is found.
 fn take<R>(
     loom: &Defined<'_, R>,
     mut held: Held<R>,
     way: WayOut,
-    input: Option<Input<'_>>,
     now: u64,
 ) -> Result<RecordStep<R>, Unwritable>
 where
     R: Stateful + Serialize,
 {
-    let WayOut::Open {
-        new_state, effects, ..
-    } = way
-    else {
+    let WayOut::Open { new_state, .. } = way else {
         return Ok(RecordStep {
             wake: wake_of(loom, &held, now),
             held,
@@ -768,24 +749,14 @@ where
     // The command of the stay left is done with: an ending reported for it
     // finds no record.
     held.command = None;
-    let entering = loom
+    let produced = loom
         .produces_on_entering
         .iter()
         .filter(|produced| produced.on_entering == new_state)
-        .map(|produced| produced.record_type.as_str());
-    // An effect's envelope carries the input that opened its way out; what
-    // is produced on entering the state is for other looms, and does not.
-    let ran = effects
-        .iter()
-        .map(|effect| envelope_of(loom, effect, &held, (since, now), (input, None)))
-        .collect::<Result<Vec<_>, _>>()?;
-    let produced = ran
-        .into_iter()
-        .map(Ok)
-        .chain(entering.map(|record_type| {
+        .map(|produced| {
             let names = held.names.as_deref();
-            envelope_of(loom, record_type, &held, (since, now), (None, names))
-        }))
+            envelope_of(loom, &produced.record_type, &held, (since, now), names)
+        })
         .collect::<Result<Vec<_>, _>>()?;
     // Entering a state with a command starts it, for the stay begun here.
     let started = Started::of(loom, &new_state, &held)?;

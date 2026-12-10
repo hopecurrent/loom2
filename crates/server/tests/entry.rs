@@ -35,7 +35,6 @@ fn envelope(
     record: Value,
 ) -> Envelope {
     Envelope {
-        input: None,
         id: id.to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,
