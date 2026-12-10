@@ -38,7 +38,6 @@ fn manifest(name: &str) -> LoomManifest {
     LoomManifest {
         name: name.to_string(),
         id: format!("{name}::test"),
-        consumes: vec!["work-item".to_string()],
         produces: vec!["candidate".to_string()],
         gate: "none".to_string(),
         endpoint: "http://127.0.0.1:3000".to_string(),
@@ -131,16 +130,6 @@ fn looms_construct_empty_table_is_refused() -> TestResult {
 
     assert_eq!(reasons(parts(table))?, vec![ConstructionError::EmptyTable]);
     Ok(())
-}
-
-/// **`LOOM-construct`.** A loom may consume a type: it takes its records
-/// by `POST /records`.
-#[test]
-fn looms_construct_consuming_constructs() {
-    let parts = parts(vec![row("queued", "claim", "leased")]);
-
-    assert!(!parts.manifest.consumes.is_empty());
-    assert!(Loom::new(parts).is_ok());
 }
 
 /// **`LOOM-construct`.** Manifest faults are all reported, after the

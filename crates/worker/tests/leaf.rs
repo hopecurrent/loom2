@@ -308,7 +308,6 @@ const CHECKS: &str = r#"{
         "checking": { "run": "./check", "move": [{ "passed": "landing" }, { "failed": "queued" }] },
         "landing": {}, "queued": {}
     },
-    "consumes": ["change"],
     "produces": []
 }"#;
 

@@ -20,6 +20,5 @@
     "failed": {},
     "abandoned": {},
     "rejected": {}
-  },
-  "consumes": ["work-item"]
+  }
 }

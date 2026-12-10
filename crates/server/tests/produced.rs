@@ -4,7 +4,7 @@
 //! **`LOOM-http-poll`.** `GET /records/{type}?since=` replies with what the
 //! loom produced of the type.
 //! `GET /held/{type}` replies with what the loom holds of the type, each
-//! record as it stands. The loom here consumes and produces the same type,
+//! record as it stands. The loom here takes and produces the same type,
 //! so a downstream that took the held records too would take records the
 //! loom decided against.
 
@@ -22,7 +22,7 @@ type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
 
 /// An item is passed on when it is `good`, and refused when it is not. A
-/// passed item is produced as an item again: the loom consumes and produces
+/// passed item is produced as an item again: the loom takes and produces
 /// the same type.
 #[rustfmt::skip]
 fn relay() -> Definition {
@@ -33,7 +33,6 @@ fn relay() -> Definition {
             .otherwise("refused")
         .state("passed")
         .state("refused")
-        .consumes("item")
         .produces("item").on_entering("passed")
 }
 
@@ -83,7 +82,7 @@ fn state(envelope: &Envelope) -> &str {
     envelope.record["state"].as_str().unwrap_or_default()
 }
 
-/// **`LOOM-http-poll`.** A loom that consumes and produces the same type
+/// **`LOOM-http-poll`.** A loom that takes and produces the same type
 /// serves at `/records/{type}` only what it produced, and at `/held/{type}`
 /// what it holds, each record with its state and the time it entered it. A
 /// poll after the time of what was produced finds nothing.

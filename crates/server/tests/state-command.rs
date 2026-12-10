@@ -43,7 +43,6 @@ fn parts(line: Line) -> Result<LoomParts<Value>, Failure> {
         .state("checking")
         .state("landing")
         .state("queued")
-        .consumes("change")
         .parts("checks")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.commands.push(Command {

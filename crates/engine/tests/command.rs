@@ -23,7 +23,7 @@ fn checks() -> Definition {
             .go("checking")
         .state("checking")
         .state("landing")
-        .consumes("change")
+        .into()
 }
 
 /// The parts [`checks`] makes, with an endpoint so they build.

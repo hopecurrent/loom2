@@ -54,6 +54,5 @@
     "spent": {},
     "broken": {},
     "remembered": {}
-  },
-  "consumes": ["idea", "ruling"]
+  }
 }

@@ -63,8 +63,6 @@ fn post() -> Definition {
             .after(Duration::from_millis(50)).go("held")
         .state("returned")
             .go("sorting")
-        .consumes("parcel")
-        .consumes("signature")
         .produces("receipt").on_entering("shelved")
 }
 

@@ -58,7 +58,6 @@ fn post() -> Definition {
             .go("shelved")
         .state("shelved")
             .after(SHELVED_FOR).go("held")
-        .consumes("parcel")
         .produces("receipt").on_entering("shelved")
         .produces("notice").on_entering("held")
 }
@@ -156,7 +155,6 @@ async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
         .await?;
     assert_eq!(manifest.name, "post");
     assert_eq!(manifest.id, format!("post::{}", loom.base_url()));
-    assert_eq!(manifest.consumes, ["parcel"]);
     assert_eq!(manifest.produces, ["receipt", "notice"]);
     assert_eq!(manifest.endpoint, loom.base_url());
 

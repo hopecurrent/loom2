@@ -103,10 +103,8 @@ fn looms_http_manifest_names_the_loom_and_where_it_is() -> TestResult {
     assert_eq!(manifest["name"], "dev");
     assert_eq!(manifest["id"], "dev::https://loom.test");
     assert_eq!(manifest["endpoint"], ENDPOINT);
-    assert_eq!(
-        manifest["consumes"],
-        json!(["work-item", "work-result", "admission", "rejection"])
-    );
+    // **`LOOM-manifest`.** A loom says nothing of what it consumes.
+    assert_eq!(manifest.get("consumes"), None);
     assert_eq!(manifest["produces"], json!(["lease", "candidate"]));
     Ok(())
 }
@@ -500,7 +498,6 @@ fn checks(command: &Value) -> String {
             "landing": {},
             "queued": {}
         },
-        "consumes": ["change"],
         "produces": []
     })
     .to_string()

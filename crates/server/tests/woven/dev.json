@@ -30,7 +30,6 @@
     "admitted": {},
     "rejected": {}
   },
-  "consumes": ["work-item", "work-result", "admission", "rejection"],
   "produces": [
     {
       "record": "lease",

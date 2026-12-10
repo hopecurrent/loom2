@@ -57,9 +57,6 @@ fn post() -> Definition {
         .state("returned")
             .go("sorting")
         .state("noted")
-        .consumes("parcel")
-        .consumes("signature")
-        .consumes("recall")
         .produces("receipt").on_entering("shelved")
 }
 

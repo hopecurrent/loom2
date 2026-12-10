@@ -34,8 +34,7 @@ fn checker() -> Value {
             },
             "green": {},
             "red": {}
-        },
-        "consumes": ["question"]
+        }
     })
 }
 

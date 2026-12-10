@@ -239,7 +239,6 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
 
     let served = run(from_file(&[])?, manifest_at)??;
     assert_eq!(served.name, "dev");
-    assert_eq!(served.consumes, ["work-item"]);
 
     // The intake loom has no command `work`, and a leaf for one it does
     // not name is no fault.

@@ -48,7 +48,6 @@ const CLUB: &str = r#"{
     "reading": {},
     "unread": {}
   },
-  "consumes": ["book"],
   "produces": [
     {
       "record": "pick",
@@ -206,7 +205,6 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     let file = format!("loom-definition-file-{}-club", std::process::id());
     assert_eq!(manifest.name, file);
     assert_eq!(manifest.gate, "three votes, in time");
-    assert_eq!(manifest.consumes, ["book"]);
     assert_eq!(manifest.produces, ["pick"]);
 
     // The state a sender writes is not read: every book is proposed.

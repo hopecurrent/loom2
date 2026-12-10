@@ -19,7 +19,6 @@
       ]
     }
   },
-  "consumes": ["candidate"],
   "produces": [
     { "record": "admission", "on_entering": "admitted" },
     { "record": "rejection", "on_entering": "rejected" }

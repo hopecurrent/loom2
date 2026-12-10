@@ -329,7 +329,6 @@ async fn looms_envelope_produced_candidate_is_polled_over_http() -> TestResult {
     let manifest = loom_core::LoomManifest {
         name: "dev-loom".to_string(),
         id: DEV.to_string(),
-        consumes: vec!["work-item".to_string()],
         produces: vec!["candidate".to_string()],
         gate: "tests green, allowed paths only".to_string(),
         endpoint: base.clone(),

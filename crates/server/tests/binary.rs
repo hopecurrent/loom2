@@ -65,8 +65,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
             "state": {
                 "new": { "move": [{ "go": "asked" }] },
                 "asked": { "run": "ask", "move": [{ "passed": "answered" }] }
-            },
-            "consumes": ["question"]
+            }
         }"#,
     )?;
     let ids = Scratch::new("ids");
@@ -209,8 +208,7 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
                     "move": [{ "passed": "green" }, { "failed": "red" }]
                 },
                 "green": {}, "red": {}
-            },
-            "consumes": ["change"]
+            }
         })
         .to_string(),
     )?;

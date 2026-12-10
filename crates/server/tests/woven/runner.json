@@ -19,7 +19,6 @@
     },
     "failed": {}
   },
-  "consumes": ["lease"],
   "produces": [
     {
       "record": "work-result",

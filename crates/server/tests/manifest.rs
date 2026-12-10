@@ -42,14 +42,10 @@ async fn manifest_of(loom: &RunningLoom) -> Result<LoomManifest, Box<dyn Error +
         .await?)
 }
 
-/// The manifest claims the loom's name, a non-empty set of record types on
-/// both sides of the wire, and a gate that is more than the placeholder.
+/// The manifest claims the loom's name, a non-empty set of record types it
+/// produces, and a gate that is more than the placeholder.
 fn assert_manifest_is_true(manifest: &LoomManifest, name: &str) {
     assert_eq!(manifest.name, name);
-    assert!(
-        !manifest.consumes.is_empty(),
-        "{name} consumes no record type"
-    );
     assert!(
         !manifest.produces.is_empty(),
         "{name} produces no record type"
