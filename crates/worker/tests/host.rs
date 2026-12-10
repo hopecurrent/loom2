@@ -1001,7 +1001,7 @@ fn looms_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
 /// and to `queued` when it failed.
 fn checks(command: &Value) -> String {
     json!({
-        "entries": ["checking"],
+        "start": "checking",
         "state": {
             "checking": {
                 "run": command,
