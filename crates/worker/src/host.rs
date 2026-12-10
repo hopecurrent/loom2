@@ -410,8 +410,9 @@ impl<Q: Sql> Host<Q> {
                 });
                 Reply::polled(held).into()
             }
-            Ok(Route::Submit(envelope)) => {
-                let (reply, stepped) = serve::submit(&mut self.engine, envelope, now);
+            Ok(Route::Submit { envelope, state }) => {
+                let (reply, stepped) =
+                    serve::submit(&mut self.engine, envelope, state.as_deref(), now);
                 if let Some(stepped) = stepped {
                     self.stepped(stepped);
                 }

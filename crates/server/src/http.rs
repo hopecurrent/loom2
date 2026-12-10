@@ -63,8 +63,9 @@ pub trait Records: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Ingest one envelope. A duplicate ID is idempotent.
-    fn submit(&self, envelope: Envelope) -> Result<(), SubmitError>;
+    /// Ingest one envelope, sent to `state` when its sender named one
+    /// (`LOOM-side-channel`). A duplicate ID is idempotent.
+    fn submit(&self, envelope: Envelope, state: Option<&str>) -> Result<(), SubmitError>;
 
     /// A notification arrived, with `body`: something upstream may be new
     /// ([`loom_engine::serve`]). What polls no upstream does nothing, which
@@ -145,8 +146,23 @@ fn to_response(reply: Reply) -> Response {
 ///
 /// An envelope with no `id`, no `type`, or a `producedAt` of 0 never reaches
 /// the records; it is refused as a shape error before the gate is asked.
-async fn submit(State(state): State<AppState>, Json(envelope): Json<Envelope>) -> Response {
+///
+/// **`LOOM-side-channel`.** `POST /records?state=<state>` sends the record
+/// to that state, percent-decoded; with no `state` it goes to the start. A
+/// state the loom does not have is a gate error. Of a `state` given twice,
+/// the last is read, as the Worker reads it.
+async fn submit(
+    State(state): State<AppState>,
+    Query(query): Query<Vec<(String, String)>>,
+    Json(envelope): Json<Envelope>,
+) -> Response {
     let id = envelope.id.clone();
-    let result = serve::shape(&envelope).and_then(|()| state.records.submit(envelope));
+    let sent_to = query
+        .into_iter()
+        .filter(|(key, _)| key == "state")
+        .map(|(_, value)| value)
+        .next_back();
+    let result =
+        serve::shape(&envelope).and_then(|()| state.records.submit(envelope, sent_to.as_deref()));
     to_response(Reply::submitted(&id, &result))
 }
