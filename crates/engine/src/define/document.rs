@@ -90,8 +90,6 @@ pub(super) struct Document {
     /// **`LOOM-start`.** The start, at the top of the document.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     start: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    gate: String,
     /// The key the entry states were written under before decision 0020:
     /// known, so that it is refused in words.
     #[serde(default, skip_serializing)]
@@ -253,15 +251,11 @@ struct Way {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     when: Option<Expr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    unless: Option<Expr>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     after: Option<Span>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     otherwise: Option<GoesTo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     go: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    named: Option<String>,
     /// The key a way out's runs were written under before decision 0018:
     /// known, so that it is refused in words.
     #[serde(default, skip_serializing)]
@@ -276,11 +270,9 @@ impl Way {
             passed: None,
             failed: None,
             when: None,
-            unless: None,
             after: None,
             otherwise: None,
             go: Some(way.to.clone()),
-            named: way.event.clone(),
             run: None,
         };
         match &way.condition {
@@ -290,7 +282,6 @@ impl Way {
                 written.go = None;
             }
             Condition::When(expr) => written.when = Some(expr.clone()),
-            Condition::Unless(expr) => written.unless = Some(expr.clone()),
             Condition::After(duration) => written.after = Some(Span(*duration)),
             Condition::Exit(exited, guard) => {
                 let to = Some(GoesTo::State(way.to.clone()));
@@ -345,20 +336,18 @@ impl Way {
         if held.next().is_some() {
             return Err(two());
         }
-        let condition = match (key, self.when, self.unless, self.after) {
-            (None | Some("otherwise"), None, None, None) => Condition::Always,
-            (Some("passed"), when, None, None) => Condition::Exit(Exited::Passed, when),
-            (Some("failed"), when, None, None) => Condition::Exit(Exited::Failed, when),
-            (None, Some(expr), None, None) => Condition::When(expr),
-            (None, None, Some(expr), None) => Condition::Unless(expr),
-            (None, None, None, Some(span)) => Condition::After(span.0),
+        let condition = match (key, self.when, self.after) {
+            (None | Some("otherwise"), None, None) => Condition::Always,
+            (Some("passed"), when, None) => Condition::Exit(Exited::Passed, when),
+            (Some("failed"), when, None) => Condition::Exit(Exited::Failed, when),
+            (None, Some(expr), None) => Condition::When(expr),
+            (None, None, Some(span)) => Condition::After(span.0),
             _ => return Err(two()),
         };
         Ok(WayOut {
             from: state.to_string(),
             condition,
             to,
-            event: self.named,
         })
     }
 }
@@ -426,7 +415,6 @@ impl From<Definition> for Document {
         Self {
             loom: None,
             start: definition.start,
-            gate: definition.gate,
             entries: None,
             state: States(states),
             states: None,
@@ -456,7 +444,6 @@ impl TryFrom<Document> for Definition {
             );
         }
         let mut definition = Self {
-            gate: document.gate,
             start: document.start,
             ..Self::default()
         };

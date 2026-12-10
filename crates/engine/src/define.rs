@@ -16,14 +16,14 @@
 //!         .after(minutes(1)).go("lost")
 //!         .otherwise("running")
 //!     .state("running")
-//!         .after(minutes(1)).go("lost").named("timeout")
+//!         .after(minutes(1)).go("lost")
 //!     .state("returned")
 //!         .go("candidate");
 //! # let _ = definition;
 //! ```
 //!
-//! A condition is a [`loom_core::Expr`]. `when(e)` is `e`; `unless(e)` is the
-//! negation of `e`; a way out with no condition has no guard, and
+//! A condition is a [`loom_core::Expr`]. `when(e)` is `e`; a way out with no
+//! condition has no guard, and
 //! `otherwise(state)` is exactly that, written so the last rung reads as
 //! one. A way out written after an unconditioned one could never be taken,
 //! so it is a [`ConstructionError`].
@@ -48,7 +48,8 @@
 //!
 //! Decision 0011: a timeout is one more way out. `after(d)` is the condition
 //! that the record has been in the state for `d`, counted from the time of
-//! entry the engine keeps for it. It is a rung like any other, tried where
+//! entry the engine keeps for it, and not an expression: an expression reads
+//! no time (decision 0019). It is a rung like any other, tried where
 //! it is written, and no state has to have one: a record in a state with no
 //! timeout waits there until something else moves it.
 //!
@@ -79,7 +80,6 @@
 //! ```json
 //! {
 //!   "start": "queued",
-//!   "gate": "tests green",
 //!   "state": {
 //!     "queued": { "move": [{ "go": "leased" }] },
 //!     "leased": {
@@ -88,7 +88,7 @@
 //!         { "otherwise": "running" }
 //!       ]
 //!     },
-//!     "running": { "move": [{ "after": "1m", "go": "lost", "named": "timeout" }] },
+//!     "running": { "move": [{ "after": "1m", "go": "lost" }] },
 //!     "returned": { "move": [{ "when": { "field": "green" }, "go": "candidate" }] }
 //!   }
 //! }
@@ -97,11 +97,10 @@
 //! - `state` names each state (decision 0020). A state is one object, and
 //!   its ways out are one list under `move`, top rung first; a state with
 //!   none is written `{}`. A way out has `go`, the state it goes to, and at
-//!   most one of `when`, `unless` and `after`, or else it is `otherwise`,
-//!   which holds the state it goes to in place of `go` (decision 0021). It
-//!   may have `named`. `when` and `unless` hold an expression,
-//!   written as [`loom_core::Expr`] documents. A way out with no condition
-//!   is the same as `otherwise`.
+//!   most one of `when` and `after`, or else it is `otherwise`, which holds
+//!   the state it goes to in place of `go` (decision 0021). `when` holds an
+//!   expression, written as [`loom_core::Expr`] documents. A way out with no
+//!   condition is the same as `otherwise`.
 //! - A state may have one command, a key of the state beside `move`:
 //!   `run`, `take` or `query` (decision 0020, points 4 and 7). It holds a
 //!   string, the line to run, or a list, the program and each argument:
@@ -142,7 +141,7 @@
 
 use std::time::Duration;
 
-use loom_core::{Exited, Expr, LoomManifest, Op, Transition};
+use loom_core::{Exited, Expr, Guard, LoomManifest, Times, Transition};
 use serde::{Deserialize, Serialize};
 
 use crate::construct::{Command, ConstructionError, Line, LoomParts, Timeout, Verb};
@@ -170,8 +169,6 @@ enum Condition {
     Always,
     /// `when(e)`: open when `e` holds.
     When(Expr),
-    /// `unless(e)`: open when `e` does not hold.
-    Unless(Expr),
     /// `after(d)`: open once the record has been in the state for `d`.
     After(Duration),
     /// **`LOOM-exit`.** `passed` or `failed`: open once the state's command
@@ -180,19 +177,24 @@ enum Condition {
 }
 
 impl Condition {
-    /// The expression that says when the way out is open; `None` when it has
-    /// no condition, so its row has no guard.
-    fn open_when(&self) -> Option<Expr> {
+    /// The guard that says when the way out is open; `None` when it has no
+    /// condition, so its row has no guard. `after` is open by the record's
+    /// time of entry, which the guard is handed; every other condition is
+    /// its expression.
+    fn open_when<R: Serialize + 'static, P: 'static>(&self) -> Option<Guard<R, P>> {
         match self {
             Self::Always => None,
-            Self::When(expr) => Some(expr.clone()),
-            Self::Unless(expr) => Some(Expr::negate(expr.clone())),
-            Self::After(duration) => Some(Expr::compare(
-                Op::Ge,
-                Expr::SinceEntered,
-                Expr::literal(millis(*duration)),
-            )),
-            Self::Exit(_, guard) => guard.clone(),
+            Self::When(expr) | Self::Exit(_, Some(expr)) => Some(expr.clone().into_guard()),
+            Self::Exit(_, None) => None,
+            Self::After(duration) => {
+                let after = millis(*duration);
+                Some(Box::new(
+                    move |_: &R, _: Option<&serde_json::Value>, _: &P, at: Times| {
+                        (at.in_state() < after)
+                            .then(|| format!("in the state for {}ms of {after}ms", at.in_state()))
+                    },
+                ))
+            }
         }
     }
 
@@ -218,15 +220,12 @@ struct WayOut {
     from: String,
     condition: Condition,
     to: String,
-    event: Option<String>,
 }
 
 impl WayOut {
-    /// The row's name: the one it was given, or `from->to`.
+    /// The row's name, which the build gives: `from->to`.
     fn event(&self) -> String {
-        self.event
-            .clone()
-            .unwrap_or_else(|| format!("{}->{}", self.from, self.to))
+        format!("{}->{}", self.from, self.to)
     }
 }
 
@@ -238,7 +237,6 @@ impl WayOut {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(try_from = "document::Document", into = "document::Document")]
 pub struct Definition {
-    gate: String,
     /// **`LOOM-start`.** The start; empty until it is named.
     start: String,
     states: Vec<String>,
@@ -280,14 +278,6 @@ impl Definition {
         document::laid_out(&serde_json::to_string(self).unwrap_or_default())
     }
 
-    /// The loom's gate in words, for its manifest. Said twice, the last one
-    /// stands.
-    #[must_use]
-    pub fn gate(mut self, words: impl Into<String>) -> Self {
-        self.gate = words.into();
-        self
-    }
-
     /// **`LOOM-start`.** `"start": state`: where a record that comes in is
     /// placed when nothing places it elsewhere. A definition has one start:
     /// said twice, the last one stands. Which source and record type is
@@ -316,17 +306,15 @@ impl Definition {
     /// called `name` whose record is `R`.
     ///
     /// The table has one row for each way out, in the order written. Every
-    /// condition is a plain expression by now (**`LOOM-guard`**): `unless` a
-    /// negation, `after` the time in the state compared to the duration in
-    /// milliseconds, and a way out with no condition, `otherwise` included,
-    /// a row with no guard. A way out after a command, `passed` or
-    /// `failed`, is a row with `exited` set, and its `when`, if it has one,
-    /// is its guard (**`LOOM-exit`**). An unnamed way out is named
-    /// `from->to`.
+    /// `when` is its expression (**`LOOM-guard`**), `after` the time in the
+    /// state compared to the duration in milliseconds, and a way out with no
+    /// condition, `otherwise` included, a row with no guard. A way out after
+    /// a command, `passed` or `failed`, is a row with `exited` set, and its
+    /// `when`, if it has one, is its guard (**`LOOM-exit`**). Each row is
+    /// named `from->to`.
     ///
     /// The manifest is derived: its `name` and `id` are `name`, the name the
-    /// loom is started with. Its `gate` is the definition's words, or empty when it gives none. Its
-    /// `endpoint` is empty:
+    /// loom is started with. Its `endpoint` is empty:
     /// where a loom runs is not part of what it is, and the caller fills it
     /// in. Each `after` is also one of
     /// the parts' timeouts (**`LOOM-timeout`**). Each state's command is one of the parts' commands (**`LOOM-verb`**).
@@ -356,7 +344,7 @@ impl Definition {
             .map(|way| Transition {
                 from: way.from.clone(),
                 event: way.event(),
-                guard: way.condition.open_when().map(Expr::into_guard),
+                guard: way.condition.open_when(),
                 to: way.to.clone(),
                 exited: way.condition.exited(),
             })
@@ -388,7 +376,6 @@ impl Definition {
             manifest: LoomManifest {
                 name: name.to_string(),
                 id: name.to_string(),
-                gate: self.gate,
                 endpoint: String::new(),
             },
             table,
@@ -437,9 +424,9 @@ impl Definition {
 
 /// A state of a [`Definition`], open: each way out written here leaves it.
 ///
-/// `WRITTEN` says whether a way out has just been written, which is when
-/// [`named`](State::named) has one to apply to. Everything a [`Definition`] offers is offered here too, and closes
-/// the state.
+/// `WRITTEN` says whether a way out has been written, after which the
+/// state's command can no longer be. Everything a [`Definition`] offers is
+/// offered here too, and closes the state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State<const WRITTEN: bool> {
     definition: Definition,
@@ -451,12 +438,6 @@ impl<const WRITTEN: bool> State<WRITTEN> {
     #[must_use]
     pub fn when(self, condition: Expr) -> Conditioned {
         self.conditioned(Condition::When(condition))
-    }
-
-    /// The next way out is open unless `condition` holds.
-    #[must_use]
-    pub fn unless(self, condition: Expr) -> Conditioned {
-        self.conditioned(Condition::Unless(condition))
     }
 
     /// **`LOOM-timeout`.** The next way out is a timeout: open once the record
@@ -531,13 +512,6 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.definition.state(name)
     }
 
-    /// Close this state and say the gate in words; see
-    /// [`Definition::gate`].
-    #[must_use]
-    pub fn gate(self, words: impl Into<String>) -> Definition {
-        self.definition.gate(words)
-    }
-
     /// Close this state and yield the definition's parts; see
     /// [`Definition::parts`].
     ///
@@ -593,19 +567,6 @@ impl State<false> {
 impl<const N: usize> From<[&str; N]> for Line {
     fn from(list: [&str; N]) -> Self {
         Self::List(list.into_iter().map(str::to_string).collect())
-    }
-}
-
-impl State<true> {
-    /// Name the way out just written. The name is the row's event: it
-    /// appears in results, and a `POST` may name it. Unnamed, a way out is
-    /// `from->to`.
-    #[must_use]
-    pub fn named(mut self, event: impl Into<String>) -> Self {
-        if let Some(way) = self.definition.ways.last_mut() {
-            way.event = Some(event.into());
-        }
-        self
     }
 }
 
@@ -675,8 +636,8 @@ impl From<Exit> for Definition {
     }
 }
 
-/// A condition waiting for the way out it opens: `when`, `unless` or
-/// `after` has been written, and [`go`](Conditioned::go) says where to.
+/// A condition waiting for the way out it opens: `when` or `after` has
+/// been written, and [`go`](Conditioned::go) says where to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conditioned {
     definition: Definition,
@@ -693,7 +654,6 @@ impl Conditioned {
             from: self.state.clone(),
             condition: self.condition,
             to: target.into(),
-            event: None,
         });
         State {
             definition: self.definition,

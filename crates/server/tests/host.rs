@@ -10,16 +10,17 @@
 //! arrives, and when the wake time the last step returned passes.
 
 mod support;
-mod woven;
 
 use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use loom_core::Envelope;
+use loom_engine::MemoryStore;
+use loom_engine::construct::LoomParts;
+use loom_engine::define::Definition;
 use loom_server::command::Leaves;
-use loom_server::host::start_at;
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use loom_server::weave::{ENTERED_AT, HostConfig, RunningLoom};
+use loom_server::weave::{self, ENTERED_AT, HostConfig, RunningLoom};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -43,9 +44,21 @@ struct WorkItem {
 const TRIES: usize = 1_000;
 const PAUSE: Duration = Duration::from_millis(5);
 
-/// A dev loom: a work item posted to it is placed at the start, `queued`.
-async fn dev(config: HostConfig) -> Result<RunningLoom, std::io::Error> {
-    start_at(&woven::path("dev"), ("127.0.0.1", 0), None, config).await
+/// A dev loom, written here: a work item posted to it is placed at the
+/// start, `queued`, and leased from there; a lease that runs out, after
+/// thirty minutes, puts it back in the queue.
+async fn dev(config: HostConfig) -> Result<RunningLoom, Failure> {
+    let parts: LoomParts<Value> = Definition::new()
+        .start("queued")
+        .state("queued")
+        .go("leased")
+        .state("leased")
+        .after(Duration::from_secs(30 * 60))
+        .go("queued")
+        .parts("dev")
+        .map_err(|errors| format!("{errors:?}"))?;
+    let store = MemoryStore::new();
+    Ok(weave::start_at(("127.0.0.1", 0), parts, store, config).await?)
 }
 
 fn envelope(id: &str, record_type: &str, record: Value) -> Envelope {
@@ -62,8 +75,7 @@ fn envelope(id: &str, record_type: &str, record: Value) -> Envelope {
 
 /// A work-item envelope whose record is in `state`, with nothing red.
 fn work_item(id: &str, state: &str) -> Result<Envelope, serde_json::Error> {
-    let mut item = woven::work_item(id, "fix", &[], &["src/"]);
-    item["state"] = json!(state);
+    let item = json!({ "id": id, "state": state, "kind": "fix", "allowed_paths": ["src/"] });
     Ok(envelope(id, "work-item", item))
 }
 

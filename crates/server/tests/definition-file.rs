@@ -30,7 +30,6 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// announced to no one is unread. A book that does not
 /// get the votes in time, or whose announcement failed, is dropped.
 const CLUB: &str = r#"{
-  "gate": "three votes, in time",
   "start": "proposed",
   "state": {
     "proposed": { "move": [
@@ -183,7 +182,6 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     // The loom is named after its definition's file, without `.json`.
     let file = format!("loom-definition-file-{}-club", std::process::id());
     assert_eq!(manifest.name, file);
-    assert_eq!(manifest.gate, "three votes, in time");
 
     // The state a sender writes is not read: every book is proposed.
     let books = [

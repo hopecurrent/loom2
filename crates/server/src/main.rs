@@ -175,11 +175,6 @@ async fn run<F: Future>(
     let manifest = loom.manifest();
     println!("bound to {}", loom.bound());
     println!("{} listening on {}", manifest.name, loom.base_url());
-    println!(
-        "manifest: {name}, gate {gate:?}",
-        name = manifest.name,
-        gate = manifest.gate,
-    );
 
     let outcome = until(loom.base_url().to_string()).await;
     loom.shutdown().await;

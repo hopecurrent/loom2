@@ -3,7 +3,7 @@
 //! loom's parts by hand, and push the command onto them; one reads them from
 //! the JSON form.
 
-use loom_core::{Envelope, Exited, Expr, Op, Stateful, Transition};
+use loom_core::{Envelope, Exited, Expr, Guard, Op, Stateful, Times, Transition, all};
 use loom_engine::construct::{ConstructionError, Loom, LoomParts, Timeout};
 use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
@@ -1131,9 +1131,11 @@ fn came_back_open(open: u64) -> Expr {
 /// then. A change `c1` posted at 10 is in `checking`, with `./count-open`
 /// started as command 1.
 fn querying() -> Result<Engine<Value, MemoryStore<Value>>, String> {
-    let late = Expr::compare(Op::Ge, Expr::SinceEntered, Expr::literal(60_000));
+    let late: Guard<Value> = Box::new(|_: &Value, _: Option<&Value>, _: &(), at: Times| {
+        (at.in_state() < 60_000).then(|| "not a minute in".to_string())
+    });
     let beside = Transition {
-        guard: Some(late.and(came_back_open(2)).into_guard()),
+        guard: Some(all(vec![late, came_back_open(2).into_guard()])),
         exited: None,
         ..after(Exited::Passed, "checking", "queued")
     };

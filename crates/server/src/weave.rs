@@ -412,8 +412,8 @@ where
 /// module says.
 ///
 /// This is the one way a loom is started, whatever its definition. The
-/// parts are a definition's, with whatever payloads and gate words its
-/// author gave them. Where the loom runs is filled in here: the manifest's
+/// parts are a definition's, with whatever payloads its author gave them.
+/// Where the loom runs is filled in here: the manifest's
 /// `id` is the loom's name and the address, and its `endpoint` the address.
 ///
 /// A store that already holds records is carried on with: what is due is
