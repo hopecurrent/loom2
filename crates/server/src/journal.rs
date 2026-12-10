@@ -189,11 +189,6 @@ where
         Ok(holds)
     }
 
-    fn named(&self, arrival: &Envelope) -> io::Result<Option<Held<R>>> {
-        let Ok(named) = self.kept.named(arrival);
-        Ok(named)
-    }
-
     /// Write the line that a number was handed out and flush it, then
     /// hand it out: a number whose line is not on the disk is not handed
     /// out.
