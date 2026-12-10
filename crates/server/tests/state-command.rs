@@ -233,7 +233,7 @@ async fn looms_exit_start_command_moves_the_record_by_how_it_ended() -> TestResu
 #[tokio::test]
 async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> TestResult {
     let scratch = Scratch::new("gone")?;
-    let mut parts = parts("exit 3")?;
+    let mut parts = parts("exit 3".into())?;
     parts.table.retain(|row| row.exited == Some(Exited::Passed));
     let config = HostConfig {
         folder: Some(scratch.0.clone()),
