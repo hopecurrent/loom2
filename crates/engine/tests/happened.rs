@@ -184,7 +184,7 @@ fn decision_0025_a_started_command_names_its_record() -> TestResult {
             state: "checking".to_string(),
             verb: Verb::Run,
             line: "./check".into(),
-            record: json!({ "state": "checking", "green": true, "big": true }),
+            record: json!({ "green": true, "big": true }),
         }]
     );
     let landed = engine.step(&[], &[ended(1, Exited::Passed)], 10)?;

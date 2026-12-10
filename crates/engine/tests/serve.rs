@@ -83,14 +83,13 @@ fn looms_exit_status_zero_passes_and_every_other_end_fails() {
     assert_eq!(exited(None), Exited::Failed);
 }
 
-/// **`LOOM-http-held`.** A held record is served as `{"id", "since",
-/// "record"}`: since when it has been in its state sits beside the record,
-/// written as RFC 3339 in UTC to the millisecond (decision 0025, point 8).
-/// The state it is in is kept beside it, and served written into it as
-/// `state`, over any `state` of its own, as before it was kept beside: 23.6b
-/// serves it beside the record.
+/// **`LOOM-http-held`.** A held record is served as `{"id", "state",
+/// "since", "record"}`: the state it is in and since when sit beside the
+/// record, `since` written as RFC 3339 in UTC to the millisecond (decision
+/// 0025, point 8). The record is served as it is held: it has no `state`
+/// unless its sender wrote one, and one its sender wrote is served as sent.
 #[test]
-fn looms_http_held_since_is_served_beside_the_record_in_rfc3339() -> Result<(), String> {
+fn looms_http_held_state_and_since_are_served_beside_the_record() -> Result<(), String> {
     let held = Held::new("7", "shelved", json!({ "grams": 250 }), 1_765_359_000_000);
     let posted = Held::new("8", "shelved", json!({ "state": "held" }), 0);
 
@@ -102,11 +101,13 @@ fn looms_http_held_since_is_served_beside_the_record_in_rfc3339() -> Result<(), 
         served,
         json!({
             "id": "7",
+            "state": "shelved",
             "since": "2025-12-10T09:30:00.000Z",
-            "record": { "state": "shelved", "grams": 250 }
+            "record": { "grams": 250 }
         })
     );
-    assert_eq!(shown_posted.record, json!({ "state": "shelved" }));
+    assert_eq!(shown_posted.state, "shelved");
+    assert_eq!(shown_posted.record, json!({ "state": "held" }));
     assert_eq!(held.record, json!({ "grams": 250 }));
     Ok(())
 }

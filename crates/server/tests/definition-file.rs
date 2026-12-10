@@ -129,7 +129,7 @@ async fn wait_for(
     for _ in 0..TRIES {
         let held = holds(client, base).await?;
         if let Some(found) = held.into_iter().find(|envelope| envelope.id == id) {
-            if found.record["state"] == state {
+            if found.state == state {
                 return Ok(found.record);
             }
             last = found.record;
@@ -205,17 +205,13 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     loom.shutdown().await;
     let again = start(&document).await?;
     let held = holds(&client, again.base_url()).await?;
-    let states: Vec<(&str, &Value)> = held
+    let states: Vec<(&str, &str)> = held
         .iter()
-        .map(|envelope| (envelope.id.as_str(), &envelope.record["state"]))
+        .map(|envelope| (envelope.id.as_str(), envelope.state.as_str()))
         .collect();
     assert_eq!(
         states,
-        [
-            ("1", &json!("reading")),
-            ("2", &json!("dropped")),
-            ("3", &json!("dropped")),
-        ]
+        [("1", "reading"), ("2", "dropped"), ("3", "dropped")]
     );
     Ok(())
 }

@@ -161,10 +161,7 @@ async fn states(client: &reqwest::Client, base: &str) -> Result<Vec<(String, Str
         .await?;
     Ok(held
         .into_iter()
-        .map(|envelope| {
-            let state = envelope.record["state"].as_str().unwrap_or_default();
-            (envelope.id, state.to_string())
-        })
+        .map(|envelope| (envelope.id, envelope.state))
         .collect())
 }
 
@@ -272,7 +269,8 @@ async fn looms_exit_start_command_past_its_limit_is_killed_and_failed() -> TestR
 
 /// **`LOOM-host`** / **`LOOM-verb`.** The command is handed the record on
 /// its standard input, as JSON, as it stands in the state it entered, and
-/// nothing else.
+/// nothing else: not the state, which is kept beside the record (decision
+/// 0025, point 8).
 #[tokio::test]
 async fn looms_host_start_command_is_handed_the_record() -> TestResult {
     let scratch = Scratch::new("stdin")?;
@@ -282,7 +280,7 @@ async fn looms_host_start_command_is_handed_the_record() -> TestResult {
 
     let written = scratch.read("handed").unwrap_or_default();
     let record: Value = serde_json::from_str(&written)?;
-    assert_eq!(record, json!({ "size": 3, "state": "checking" }));
+    assert_eq!(record, json!({ "size": 3 }));
     Ok(())
 }
 

@@ -108,7 +108,7 @@ async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, 
 }
 
 fn state_of(envelope: &AsItStands) -> Option<&str> {
-    envelope.record.get("state").and_then(Value::as_str)
+    Some(envelope.state.as_str())
 }
 
 /// **`LOOM-host`.** A third loom, defined in this file, is served by the

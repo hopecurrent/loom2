@@ -102,7 +102,7 @@ where
 fn state_of<'a>(held: &'a [AsItStands], id: &str) -> Option<&'a str> {
     held.iter()
         .find(|envelope| envelope.id == id)
-        .and_then(|envelope| envelope.record["state"].as_str())
+        .map(|envelope| envelope.state.as_str())
 }
 
 /// Wait until the loom at `base` holds the record `id` in `state`.

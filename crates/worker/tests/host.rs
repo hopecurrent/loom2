@@ -61,7 +61,7 @@ fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
     let records = held(host)?;
     Ok(records
         .iter()
-        .filter_map(|envelope| envelope["record"]["state"].as_str())
+        .filter_map(|envelope| envelope["state"].as_str())
         .map(str::to_string)
         .collect())
 }
@@ -116,7 +116,7 @@ fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
     assert_eq!(body(&response)?, json!({ "id": "1" }));
     let held = held(&mut host)?;
     assert_eq!(held.len(), 1);
-    assert_eq!(held[0]["record"]["state"], "leased");
+    assert_eq!(held[0]["state"], "leased");
     assert_eq!(held[0]["since"], "1970-01-01T00:00:02.000Z");
     assert_eq!(held[0]["record"].get("entered_at"), None);
     assert_eq!(held[0]["id"], "1");
@@ -739,7 +739,7 @@ fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> Te
     let (response, _) = host.finished(&ending(number, &ran(0, &printed, "")), 3_000);
     assert_eq!(response.status, 204, "{}", response.body);
     let records = held(&mut host)?;
-    assert_eq!(records[0]["record"]["state"], "landing");
+    assert_eq!(records[0]["state"], "landing");
     assert_eq!(records[0]["record"]["size"], 4);
     Ok(())
 }

@@ -330,7 +330,7 @@ async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
         .await?;
     let mut states: Vec<(String, String)> = held
         .iter()
-        .map(|envelope| (envelope.id.clone(), envelope.record["state"].to_string()))
+        .map(|envelope| (envelope.id.clone(), envelope.state.clone()))
         .collect();
     states.sort();
     // Held under the IDs the store handed out, in the order posted. Sent
@@ -338,9 +338,9 @@ async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
     assert_eq!(
         states,
         [
-            ("1".to_string(), "\"done\"".to_string()),
-            ("2".to_string(), "\"checking\"".to_string()),
-            ("3".to_string(), "\"queued\"".to_string()),
+            ("1".to_string(), "done".to_string()),
+            ("2".to_string(), "checking".to_string()),
+            ("3".to_string(), "queued".to_string()),
         ]
     );
     loom.shutdown().await;
@@ -389,15 +389,15 @@ async fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> TestR
         .await?;
     let mut states: Vec<(String, String)> = held
         .iter()
-        .map(|envelope| (envelope.id.clone(), envelope.record["state"].to_string()))
+        .map(|envelope| (envelope.id.clone(), envelope.state.clone()))
         .collect();
     states.sort();
     assert_eq!(
         states,
         [
-            ("1".to_string(), "\"queued\"".to_string()),
-            ("2".to_string(), "\"queued\"".to_string()),
-            ("3".to_string(), "\"queued\"".to_string()),
+            ("1".to_string(), "queued".to_string()),
+            ("2".to_string(), "queued".to_string()),
+            ("3".to_string(), "queued".to_string()),
         ]
     );
     for by_type in ["work-item", "weather", "anything"] {
