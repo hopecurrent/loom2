@@ -1,0 +1,88 @@
+#!/bin/sh
+# cue/check — say what is wrong with a draft or a threading, without
+# starting a loom. Needs `cue` (cuelang.org) on the PATH, or CUE=<path>.
+#
+#   cue/check FILE...            each file: a draft if it has `state` or
+#                                `start`, else a threading. A threading
+#                                whose `loom` names a draft that is found
+#                                is checked with it.
+#   cue/check --strict FILE...   also say no to what the loom accepts but
+#                                is most likely a typo: a way out to a
+#                                state not written under `state`, a leaf no
+#                                state's command names.
+#   cue/check --test             the fixtures in cue/testdata, which
+#                                crates/server/tests/cue-fixtures.rs reads
+#                                through the loom too.
+#
+# The loom is the authority: where this and the loom disagree, the schema
+# is the bug.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+cue=${CUE:-cue}
+command -v "$cue" >/dev/null 2>&1 || {
+	echo "cue/check: no \`cue\` on the PATH; install it from cuelang.org, or set CUE" >&2
+	exit 2
+}
+
+strict=
+draft='#Draft'
+
+is_draft() {
+	"$cue" eval -e 'state' "$1" >/dev/null 2>&1 || "$cue" eval -e 'start' "$1" >/dev/null 2>&1
+}
+
+check() {
+	file=$1
+	if is_draft "$file"; then
+		"$cue" vet -d "$draft" "$here" "$file"
+		return
+	fi
+	"$cue" vet -d '#Threading' "$here" "$file" || return 1
+	[ -n "$strict" ] || return 0
+	loom=$("$cue" export -e loom --out text "$file" 2>/dev/null) || return 0
+	for path in "$(dirname "$file")/$loom" "$loom"; do
+		if [ -f "$path" ]; then
+			printf '{"draft":%s,"threading":%s}' "$(cat "$path")" "$(cat "$file")" |
+				"$cue" vet -d '#DraftAndThreading' "$here" json: - ||
+				{ echo "  (in $file with its draft $path)" >&2; return 1; }
+			return 0
+		fi
+	done
+}
+
+if [ "${1:-}" = --test ]; then
+	failed=0
+	for kind in draft:'#Draft' threading:'#Threading'; do
+		dir=${kind%%:*}
+		def=${kind#*:}
+		for file in "$here/testdata/$dir/ok"/*.json; do
+			"$cue" vet -d "$def" "$here" "$file" >/dev/null 2>&1 ||
+				{ echo "refused, and the loom reads it: $file"; failed=1; }
+		done
+		for file in "$here/testdata/$dir/bad"/*.json; do
+			"$cue" vet -d "$def" "$here" "$file" >/dev/null 2>&1 &&
+				{ echo "passed, and the loom refuses it: $file"; failed=1; }
+		done
+	done
+	# The examples are written with no state left implied and no leaf unused.
+	strict=1
+	draft='#StrictDraft'
+	for file in "$here"/../examples/*.json "$here"/../examples/*/*.json; do
+		check "$file" >/dev/null 2>&1 || { echo "example not strict: $file"; failed=1; }
+	done
+	[ "$failed" = 0 ] && echo "cue/check: every fixture and example agrees"
+	exit "$failed"
+fi
+
+if [ "${1:-}" = --strict ]; then
+	strict=1
+	draft='#StrictDraft'
+	shift
+fi
+[ "$#" -gt 0 ] || { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+
+status=0
+for file in "$@"; do
+	check "$file" || status=1
+done
+exit "$status"
