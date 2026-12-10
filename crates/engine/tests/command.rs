@@ -511,7 +511,7 @@ fn ended(number: u64, exited: Exited) -> Ended {
 /// Where `1` is held, as its fields stand, and since when.
 fn where_is(engine: &Engine<Value, MemoryStore<Value>>) -> Option<(Value, u64)> {
     let held = engine.store().get("1")?;
-    Some((held.record().clone(), held.entered_at))
+    Some((held.record().clone(), held.since))
 }
 
 /// **`LOOM-exit`** / **`LOOM-verb`.** A `run` command that passed takes the
@@ -1218,7 +1218,7 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
     assert_eq!(shown.len(), 1);
     assert_eq!(
         shown[0].record,
-        json!({ "state": "checking", "sha": "abc", "entered_at": 20 })
+        json!({ "state": "checking", "sha": "abc" })
     );
 
     let timed = engine

@@ -92,7 +92,7 @@ fn accepted(id: &str) -> Outcome {
 /// Where the record `id` is, and since when.
 fn stands(store: &MemoryStore<Parcel>, id: &str) -> Option<(String, u64)> {
     let held = store.get(id)?;
-    Some((held.record().state.clone(), held.entered_at))
+    Some((held.record().state.clone(), held.since))
 }
 
 /// **`LOOM-step`** / **`LOOM-no-produce`.** One call: what arrived and the

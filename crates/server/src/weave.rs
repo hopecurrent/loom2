@@ -55,8 +55,8 @@
 //!
 //! Nothing produced is served. Every record a loom
 //! holds is served at `GET /held`, whatever type it arrived as, as it
-//! stands now, with its ID, the state the last step left it in and, as
-//! `entered_at`, when it entered that state.
+//! stands now, with its ID and since when it has been in the state the last
+//! step left it in, beside it.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -98,7 +98,7 @@ pub struct HostConfig {
     pub folder: Option<PathBuf>,
 }
 
-pub use loom_engine::serve::{AsItStands, ENTERED_AT, Served};
+pub use loom_engine::serve::{AsItStands, Served};
 
 /// **`LOOM-arrival`.** What a host's store keeps of the envelopes the host
 /// handed to `step` (R16): each one's ID, with the ID the store handed out

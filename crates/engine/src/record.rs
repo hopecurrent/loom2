@@ -61,12 +61,16 @@ impl Arrival {
     }
 }
 
-/// A record as a loom holds it: the ID the store handed out for it, the
-/// record, which carries the state it is in, and when it entered that
-/// state (decision 0014, point 1).
+/// A record as a loom holds it: the record, which carries the state it is
+/// in, and beside it the loom's own facts of it (decision 0025, point 8):
+/// the ID the store handed out for it, and since when it has been in its
+/// state (decision 0014, point 1). A store keeps it as JSON in this shape,
+/// `{"id", "since", "record", …}`, so a store saved before `since` was kept
+/// beside the record is not read.
 ///
-/// The time of entry is not a field of the record, so no record type
-/// declares it. Nothing is kept of the envelope it arrived in.
+/// What is beside the record is not a field of it, so no record type
+/// declares it, and a command handed the record is not handed it. Nothing
+/// is kept of the envelope it arrived in.
 ///
 /// What is kept of the record's own stay
 /// is the number of the command it started ([`Held::command`]), so an
@@ -76,11 +80,12 @@ pub struct Held<R> {
     /// The ID the record is held under: the store handed it out, and the
     /// engine never looks inside it.
     pub id: String,
+    /// Since when the record has been in the state it is in, in Unix
+    /// milliseconds: the time of the step that placed it, or of the step
+    /// that last moved it.
+    pub since: u64,
     /// The record as it stands now.
     pub record: R,
-    /// When the record entered the state it is in, in Unix milliseconds: the
-    /// time it was placed, or the time of the step that last moved it.
-    pub entered_at: u64,
     /// **`LOOM-exit`.** The number of the command started for the record's
     /// present stay, when one was. The store handed it out; how the command
     /// ended is reported by it, and finds this record only while it is
@@ -91,13 +96,13 @@ pub struct Held<R> {
 
 impl<R> Held<R> {
     /// `record` held under `id` as it is, in the state it carries, which it
-    /// entered at `entered_at`, with no command started for its stay.
+    /// entered at `since`, with no command started for its stay.
     #[must_use]
-    pub fn new(id: impl Into<String>, record: R, entered_at: u64) -> Self {
+    pub fn new(id: impl Into<String>, record: R, since: u64) -> Self {
         Self {
             id: id.into(),
             record,
-            entered_at,
+            since,
             command: None,
         }
     }
@@ -378,7 +383,7 @@ impl Started {
 /// timeout's length. A record in a state with no timeout, and no way out
 /// open, needs no look until something arrives for it.
 pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
-    let at = Times::at(now).entered(held.entered_at);
+    let at = Times::at(now).entered(held.since);
     if matches!(
         way_out(loom.table, held.record(), &(), at),
         WayOut::Open { .. }
@@ -388,7 +393,7 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
     loom.timeouts
         .iter()
         .filter(|timeout| timeout.state == held.record().state())
-        .map(|timeout| held.entered_at.saturating_add(timeout.after))
+        .map(|timeout| held.since.saturating_add(timeout.after))
         .filter(|opens| *opens > now)
         .min()
 }
@@ -424,7 +429,7 @@ pub fn step_record<R>(
 where
     R: Stateful + Serialize,
 {
-    let at = Times::at(now).entered(held.entered_at);
+    let at = Times::at(now).entered(held.since);
     let way = way_out(loom.table, held.record(), &(), at);
     take(loom, held, way, now)
 }
@@ -462,7 +467,7 @@ pub fn step_after<R>(
 where
     R: Stateful + Serialize,
 {
-    let at = Times::at(now).entered(held.entered_at);
+    let at = Times::at(now).entered(held.since);
     let way = way_out_after(loom.table, held.record(), exited, came_back, &(), at);
     let gone = matches!(way, WayOut::Stays);
     let mut step = take(loom, held, way, now)?;
@@ -492,7 +497,7 @@ where
     };
 
     held.record.set_state(new_state.clone());
-    held.entered_at = now;
+    held.since = now;
     // The command of the stay left is done with: an ending reported for it
     // finds no record.
     held.command = None;

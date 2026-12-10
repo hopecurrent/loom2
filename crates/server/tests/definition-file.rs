@@ -195,7 +195,8 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     assert_eq!(read["title"], "Middlemarch");
     assert_eq!(read["votes"], 5);
     assert_eq!(read["announced_to"], 12);
-    assert!(read["entered_at"].is_u64(), "{read}");
+    // Since when it is in its state is served beside the record, not in it.
+    assert_eq!(read.get("entered_at"), None, "{read}");
 
     for id in ["2", "3"] {
         wait_for(&client, &base, id, "dropped").await?;
