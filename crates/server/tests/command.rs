@@ -38,7 +38,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 #[rustfmt::skip]
 fn desk() -> Definition {
     Definition::new()
-        .entry("new")
+        .start("new")
         .state("new")
             .go("asked").run("ask", ["ask-done", "ask-declined"])
         .state("asked")
@@ -464,7 +464,7 @@ async fn looms_effects_exit_status_picks_the_result() -> TestResult {
 #[rustfmt::skip]
 fn relay() -> Definition {
     Definition::new()
-        .entry("new")
+        .start("new")
         .state("new")
             .go("asked").run("ask", ["ask-done"])
         .state("asked")
@@ -523,7 +523,7 @@ async fn looms_input_command_is_given_the_result_that_opened_its_way_out() -> Te
 #[rustfmt::skip]
 fn revision() -> Definition {
     Definition::new()
-        .entry("new")
+        .start("new")
         .state("new")
             .go("revising").run("revise", ["revised"])
         .state("revising")

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Queried in `asking`. Handed the idea, with the comments `review` added,
+# on standard input. Reads the rulings `remember` kept beside the angles,
+# for each angle the idea is in conflict with. Prints {"allow": true} when
+# the owner has allowed each, {"allow": false} when the owner has refused
+# one, and exits 1 when the owner has not ruled on each yet.
+given=$(cat)
+text=$(echo "$given" | jq -r '.text // ""')
+allow=true
+for name in $(echo "$given" | jq -r '.comments[]? | select(.conflict) | .angle'); do
+  ruled=
+  if [ -f "angles/$name.rulings" ]; then
+    while IFS='|' read -r word said rule; do
+      echo "$text" | grep -qi "$word" || continue
+      ruled=$said
+      [ "$said" = allow ] || break
+    done < "angles/$name.rulings"
+  fi
+  [ -n "$ruled" ] || exit 1
+  [ "$ruled" = allow ] || allow=false
+done
+echo "{\"allow\": $allow}"

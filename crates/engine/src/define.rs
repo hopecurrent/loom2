@@ -9,12 +9,12 @@
 //! use loom_engine::define::{Definition, minutes};
 //!
 //! let definition = Definition::new()
-//!     .entry("queued")
+//!     .start("queued")
 //!     .state("queued")
 //!         .go("leased")
 //!     .state("leased")
 //!         .after(minutes(1)).go("lost")
-//!         .otherwise().go("running")
+//!         .otherwise("running")
 //!     .state("running")
 //!         .after(minutes(1)).go("lost").named("timeout")
 //!     .state("returned")
@@ -26,9 +26,27 @@
 //!
 //! A condition is a [`loom_core::Expr`]. `when(e)` is `e`; `unless(e)` is the
 //! negation of `e`; a way out with no condition has no guard, and
-//! `otherwise()` is exactly that, written so the last rung reads as one. A
-//! way out written after an unconditioned one could never be taken, so it is
-//! a [`ConstructionError`].
+//! `otherwise(state)` is exactly that, written so the last rung reads as
+//! one. A way out written after an unconditioned one could never be taken,
+//! so it is a [`ConstructionError`].
+//!
+//! A state's command and the ways out after it are written as the document
+//! writes them, one call for each key (**`LOOM-verb`**, **`LOOM-exit`**):
+//!
+//! ```
+//! use loom_engine::define::{Definition, minutes};
+//! use loom_core::Expr;
+//!
+//! let definition = Definition::new()
+//!     .start("checking")
+//!     .state("checking")
+//!         .run("./check")
+//!         .passed("landing").when(Expr::field("green"))
+//!         .passed("queued")
+//!         .failed("queued")
+//!         .after(minutes(30)).go("queued");
+//! # let _ = definition;
+//! ```
 //!
 //! Decision 0011: a timeout is one more way out. `after(d)` is the condition
 //! that the record has been in the state for `d`, counted from the time of
@@ -36,7 +54,7 @@
 //! it is written, and no state has to have one: a record in a state with no
 //! timeout waits there until something else moves it.
 //!
-//! A definition names its start with `entry` (decision 0018, point 2): the
+//! A definition names its start with `start` (decision 0018, point 2): the
 //! state a record that comes in is placed in, and the only state a
 //! definition must have (**`LOOM-start`**). It names no upstream and no
 //! sender, and no other state a record may come in at: a sender may name
@@ -158,7 +176,7 @@ use loom_core::{Exited, Expr, LoomManifest, Op, Transition};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::construct::{Command, ConstructionError, LoomParts, Produced, Run, Timeout};
+use crate::construct::{Command, ConstructionError, Line, LoomParts, Produced, Run, Timeout, Verb};
 use crate::record::Payloads;
 
 mod document;
@@ -285,7 +303,7 @@ pub const fn days(n: u64) -> Duration {
 /// The condition of one way out, as it was written.
 #[derive(Debug, Clone, PartialEq)]
 enum Condition {
-    /// No condition, or `otherwise()`: the way out is always open.
+    /// No condition, or `otherwise(state)`: the way out is always open.
     Always,
     /// `when(e)`: open when `e` holds.
     When(Expr),
@@ -412,13 +430,12 @@ impl Definition {
         self
     }
 
-    /// **`LOOM-start`.** `state` is the start: where a record that comes
-    /// in is placed when nothing places it elsewhere. A definition has one
-    /// start: said twice, the last one stands. Which source and record type
-    /// is placed in another state is the host's to say, not the
-    /// definition's.
+    /// **`LOOM-start`.** `"start": state`: where a record that comes in is
+    /// placed when nothing places it elsewhere. A definition has one start:
+    /// said twice, the last one stands. Which source and record type is
+    /// placed in another state is the host's to say, not the definition's.
     #[must_use]
-    pub fn entry(mut self, state: impl Into<String>) -> Self {
+    pub fn start(mut self, state: impl Into<String>) -> Self {
         self.start = state.into();
         self
     }
@@ -768,13 +785,35 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.conditioned(Condition::After(duration))
     }
 
-    /// The next way out has no condition: it is the last rung, taken when
-    /// no way out written before it in this state is open. It reads as the
-    /// `else` of the ladder and is the same as writing no condition at all,
-    /// so nothing may be written after it in this state.
+    /// `{ "otherwise": target }`: a way out to `target` with no condition,
+    /// the last rung, taken when no way out written before it in this state
+    /// is open. It reads as the `else` of the ladder and holds the state it
+    /// goes to (decision 0021), so nothing may be written after it in this
+    /// state.
     #[must_use]
-    pub fn otherwise(self) -> Conditioned {
-        self.conditioned(Condition::Always)
+    pub fn otherwise(self, target: impl Into<String>) -> State<true> {
+        self.conditioned(Condition::Always).go(target)
+    }
+
+    /// **`LOOM-exit`.** `{ "passed": target }`: a way out after the state's
+    /// command, to `target`, taken when the command's exit status was 0. A
+    /// [`when`](Exit::when) may follow it (R1).
+    #[must_use]
+    pub fn passed(self, target: impl Into<String>) -> Exit {
+        self.exit(Exited::Passed, target)
+    }
+
+    /// **`LOOM-exit`.** `{ "failed": target }`: a way out after the state's
+    /// command, to `target`, taken when the command ended any other way. A
+    /// [`when`](Exit::when) may follow it (R1).
+    #[must_use]
+    pub fn failed(self, target: impl Into<String>) -> Exit {
+        self.exit(Exited::Failed, target)
+    }
+
+    fn exit(self, exited: Exited, target: impl Into<String>) -> Exit {
+        let state = self.conditioned(Condition::Exit(exited, None)).go(target);
+        Exit { state }
     }
 
     /// A way out to `target` with no condition: it is always open, so it is
@@ -792,10 +831,10 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         }
     }
 
-    /// Close this state and name the start; see [`Definition::entry`].
+    /// Close this state and name the start; see [`Definition::start`].
     #[must_use]
-    pub fn entry(self, state: impl Into<String>) -> Definition {
-        self.definition.entry(state)
+    pub fn start(self, state: impl Into<String>) -> Definition {
+        self.definition.start(state)
     }
 
     /// Close this state and open the state `name`; see
@@ -838,6 +877,50 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         P: 'static,
     {
         self.definition.parts(name)
+    }
+}
+
+impl State<false> {
+    /// **`LOOM-verb`.** `"run": line`: the state's command, run with the
+    /// record left as it was. `line` is a string, the line to run, or a
+    /// list, the program and each argument. This is the state's command;
+    /// the way out's run, `.go(…).run(effect, [results])`, is another call.
+    #[must_use]
+    pub fn run(self, line: impl Into<Line>) -> Self {
+        self.command(Verb::Run, line.into())
+    }
+
+    /// **`LOOM-verb`.** `"take": line`: the state's command, whose output
+    /// replaces the record when it passed (**`LOOM-take`**). `line` is as
+    /// for [`run`](State::run).
+    #[must_use]
+    pub fn take(self, line: impl Into<Line>) -> Self {
+        self.command(Verb::Take, line.into())
+    }
+
+    /// **`LOOM-verb`.** `"query": line`: the state's command, whose output
+    /// the ways out after it may read, for one try (**`LOOM-query`**).
+    /// `line` is as for [`run`](State::run).
+    #[must_use]
+    pub fn query(self, line: impl Into<Line>) -> Self {
+        self.command(Verb::Query, line.into())
+    }
+
+    fn command(mut self, verb: Verb, line: Line) -> Self {
+        self.definition.commands.push(Command {
+            state: self.name.clone(),
+            verb,
+            line,
+        });
+        self
+    }
+}
+
+/// **`LOOM-verb`.** A list, the program and each argument, as a command is
+/// written in a document: `.run(["./check", "--strict"])`.
+impl<const N: usize> From<[&str; N]> for Line {
+    fn from(list: [&str; N]) -> Self {
+        Self::List(list.into_iter().map(str::to_string).collect())
     }
 }
 
@@ -904,8 +987,67 @@ impl<const WRITTEN: bool> From<State<WRITTEN>> for Definition {
     }
 }
 
-/// A condition waiting for the way out it opens: `when`, `unless`, `after` or
-/// `otherwise` has been written, and [`go`](Conditioned::go) says where to.
+/// **`LOOM-exit`.** A way out after the state's command, just written:
+/// `passed` or `failed`, holding the state it goes to. A
+/// [`when`](Exit::when) may follow it, as `when` stands beside it in the
+/// document; anything else written closes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Exit {
+    state: State<true>,
+}
+
+impl Exit {
+    /// `"when": condition` beside `passed` or `failed`: the way out just
+    /// written is open only when `condition` holds too (R1).
+    #[must_use]
+    pub fn when(mut self, condition: Expr) -> State<true> {
+        // An `Exit` is made only by writing a way out after the command, so
+        // the last way out is always one: the `else` is never taken.
+        if let Some(WayOut {
+            condition: Condition::Exit(_, guard),
+            ..
+        }) = self.state.definition.ways.last_mut()
+        {
+            *guard = Some(condition);
+        }
+        self.state
+    }
+
+    /// The next way out after the command; see [`State::passed`].
+    #[must_use]
+    pub fn passed(self, target: impl Into<String>) -> Self {
+        self.state.passed(target)
+    }
+
+    /// The next way out after the command; see [`State::failed`].
+    #[must_use]
+    pub fn failed(self, target: impl Into<String>) -> Self {
+        self.state.failed(target)
+    }
+
+    /// The next way out is a timeout; see [`State::after`].
+    #[must_use]
+    pub fn after(self, duration: Duration) -> Conditioned {
+        self.state.after(duration)
+    }
+
+    /// Close this state and open the state `name`; see
+    /// [`Definition::state`].
+    #[must_use]
+    pub fn state(self, name: impl Into<String>) -> State<false> {
+        self.state.state(name)
+    }
+}
+
+impl From<Exit> for Definition {
+    /// Close the state: the definition, with every way out written so far.
+    fn from(exit: Exit) -> Self {
+        exit.state.definition
+    }
+}
+
+/// A condition waiting for the way out it opens: `when`, `unless` or
+/// `after` has been written, and [`go`](Conditioned::go) says where to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conditioned {
     definition: Definition,

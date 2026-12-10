@@ -1,8 +1,10 @@
 #!/bin/sh
-# Stand-in reviser: given the idea and every comment on it, writes the next
-# version as a new record. It can deal with one kind of comment.
-jq -c '.record as $r | .input.comments as $c |
-  if ($c | all(.angle == "testable"))
-  then { result: "revised", id: "\($r.origin // $r.id).\(($r.round // 0) + 1)", title: $r.title, origin: ($r.origin // $r.id),
-         round: (($r.round // 0) + 1), text: ($r.text + " Done when: a test shows it.") }
-  else $r + { result: "stuck" } end'
+# Taken in `revising`. Handed the idea, with the comments `review` added,
+# on standard input; prints the idea revised, with `round` one more and its
+# verdict and comments gone, and the loom keeps what it prints. It is the
+# same idea, and goes back to the start. A stand-in reviser: it can deal
+# with one kind of comment, and exits 1 for any other.
+given=$(cat)
+echo "$given" | jq -e '.comments | all(.angle == "testable")' > /dev/null || exit 1
+echo "$given" | jq -c '(.round // 0) as $n | del(.verdict, .comments)
+  + {round: ($n + 1), text: (.text + " Done when: a test shows it.")}'

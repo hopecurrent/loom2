@@ -81,7 +81,8 @@ pub enum Outcome {
     /// record of its ID was held already and nothing happened.
     Accepted,
     /// The gate's error: the loom does not receive records of the arrival's
-    /// type from its source (`LOOM-entry`). Nothing is held for it.
+    /// type from its source (`LOOM-entry`), or it was sent to a state the
+    /// loom does not have (`LOOM-side-channel`). Nothing is held for it.
     Refused {
         /// Why the gate refused it.
         reason: String,
@@ -184,11 +185,15 @@ where
     /// read is [`Outcome::Unreadable`]. None costs the step the arrivals
     /// beside it (`LOOM-weave-reverify`).
     ///
+    /// **`LOOM-side-channel`.** An arrival sent to a state the loom does
+    /// not have ([`Arrival::state`]) is [`Outcome::Refused`] with a reason
+    /// that names the state, and nothing is held for it.
+    ///
     /// Any other arrival whose ID is not held already is placed as a record
-    /// of its own, in the state the host binds its source and type to, or,
-    /// posted or polled and bound to none, at the start (`LOOM-entry`,
-    /// `LOOM-start`), and takes the first
-    /// open way out of that state (`LOOM-ladder`). Then, when it names a
+    /// of its own: in the state its sender named, when it named one; else
+    /// in the state the host binds its source and type to, or, posted or
+    /// polled and bound to none, at the start (`LOOM-entry`, `LOOM-start`).
+    /// It takes the first open way out of that state (`LOOM-ladder`). Then, when it names a
     /// held record, that record's ways out are tried once with the arrival
     /// as the input (`LOOM-input`). An arrival whose ID is held already
     /// does none of this (`LOOM-arrival`).
@@ -327,13 +332,27 @@ where
                 });
                 continue;
             }
+            // A state the sender names is placed in only when the loom has
+            // it; else the arrival is refused, and nothing is held.
+            if let Some(named) = &arrival.state
+                && !self.loom.states().contains(named)
+            {
+                outcomes.push(Outcome::Refused {
+                    reason: format!("{named:?} is not a state the loom has"),
+                });
+                continue;
+            }
             if self.store.holds(&envelope.id).map_err(StepError::Store)? {
                 outcomes.push(Outcome::Accepted);
                 continue;
             }
-            // Bound to no state, a posted or polled record is placed at
-            // the start, and a leaf's result is not placed.
-            let state = loom.entry_state(&arrival.source, record_type);
+            // Sent to a state, a record is placed there. Bound to no state,
+            // a posted or polled record is placed at the start, and a
+            // leaf's result is not placed.
+            let state = match &arrival.state {
+                Some(named) => Some(named.as_str()),
+                None => loom.entry_state(&arrival.source, record_type),
+            };
             let from_leaf = matches!(arrival.source, Source::Leaf(_));
             let named = self.store.named(envelope).map_err(StepError::Store)?;
             // A leaf's result is the input only within the stay that ran

@@ -111,7 +111,13 @@ pub enum Route {
     /// `GET /.well-known/loom.json`.
     Manifest,
     /// `POST /records`, with the envelope posted.
-    Submit(Envelope),
+    Submit {
+        /// The envelope posted.
+        envelope: Envelope,
+        /// **`LOOM-side-channel`.** The state the sender sends it to, from
+        /// `?state=`, percent-decoded; `None` sends it to the start.
+        state: Option<String>,
+    },
     /// `GET /records/{type}?since=`.
     Poll {
         /// The record type asked for.
@@ -145,7 +151,10 @@ pub fn route(request: &Request) -> Result<Route, Response> {
     }
     if path == RECORDS_PATH {
         return if method == "POST" {
-            read_posted_envelope(request).map(Route::Submit)
+            read_posted_envelope(request).map(|envelope| Route::Submit {
+                envelope,
+                state: read_state(request.query.as_deref()),
+            })
         } else {
             Err(Response::empty(405, Some("POST")))
         };
@@ -234,6 +243,22 @@ fn read_since(query: Option<&str>) -> Result<u64, Response> {
             format!("Failed to deserialize query string: since: {error}"),
         )
     })
+}
+
+/// The `state` of a query string, read as the native host reads a query:
+/// each key and value percent-decoded with `+` a space, and a key with no
+/// `=` given an empty value. `None` when it has none; of a `state` given
+/// twice, the last.
+fn read_state(query: Option<&str>) -> Option<String> {
+    let decoded = |part: &str| percent_decode(&part.replace('+', " "));
+    query
+        .unwrap_or_default()
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| pair.split_once('=').unwrap_or((pair, "")))
+        .filter(|(key, _)| decoded(key) == "state")
+        .map(|(_, value)| decoded(value))
+        .next_back()
 }
 
 /// A path segment with its `%XX` escapes read. An escape that is not one,

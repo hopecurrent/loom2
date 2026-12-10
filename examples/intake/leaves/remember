@@ -1,4 +1,10 @@
 #!/bin/sh
-# What the owner ruled becomes part of the angle it was about.
-jq -r '.input | "\(.angle)\t\(.word)|\(if .allow then "allow" else "deny" end)|\(.rule)"' |
-while IFS="$(printf '\t')" read -r angle line; do echo "$line" >> "angles/$angle.rulings"; done
+# Run in `ruling`. Handed the owner's ruling on standard input,
+# {"angle": …, "word": …, "allow": true or false, "rule": …}; prints
+# nothing. What the owner ruled becomes part of the angle it was about: a
+# line of angles/<angle>.rulings, read by `review` and `ruled`. Exits 1
+# when the ruling names no angle there is.
+ruling=$(cat)
+angle=$(echo "$ruling" | jq -r '.angle // ""')
+[ -n "$angle" ] && [ -f "angles/$angle.sh" ] || exit 1
+echo "$ruling" | jq -r '"\(.word)|\(if .allow then "allow" else "deny" end)|\(.rule)"' >> "angles/$angle.rulings"
