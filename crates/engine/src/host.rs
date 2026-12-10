@@ -99,9 +99,7 @@ fn read_size(text: &str) -> Result<usize, String> {
 }
 
 /// Read a size written as a threading writes one, when it is there.
-fn deserialize_size<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<usize>, D::Error> {
+fn deserialize_size<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<usize>, D::Error> {
     let text = String::deserialize(deserializer)?;
     read_size(&text).map(Some).map_err(serde::de::Error::custom)
 }

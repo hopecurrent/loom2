@@ -102,8 +102,9 @@ impl Drop for Scratch {
 
 /// **`LOOM-exit`.** A command still running when its limit passes is
 /// killed, and has failed: what the host says of it is that it ran out of
-/// time, and what its limit was. The host waited the limit, not the half
-/// minute the command would have slept.
+/// time, and what its limit was, and it says so in `timed_out` (finding
+/// 75). The host waited the limit, not the half minute the command would
+/// have slept.
 #[tokio::test]
 async fn looms_exit_command_past_its_limit_is_killed_and_has_failed() {
     let started = std::time::Instant::now();
@@ -112,6 +113,7 @@ async fn looms_exit_command_past_its_limit_is_killed_and_has_failed() {
 
     assert!(started.elapsed() < Duration::from_secs(10));
     assert_eq!(killed.exited(), Exited::Failed);
+    assert!(killed.timed_out);
     let reason = killed.said();
     assert!(reason.contains("ran out of time"), "{reason}");
     assert!(reason.contains("200ms"), "{reason}");
@@ -203,6 +205,7 @@ async fn looms_host_says_only_the_end_of_a_long_stderr() {
     let failed = ran(&command, DEFAULT_LIMIT).await;
 
     assert_eq!(failed.exited(), Exited::Failed);
+    assert!(!failed.timed_out);
     let reason = failed.said();
     assert!(reason.ends_with("the reason"), "{reason}");
     assert!(reason.len() <= STDERR_TAIL, "{}", reason.len());

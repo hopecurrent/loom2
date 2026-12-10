@@ -292,8 +292,7 @@ async fn looms_host_definition_is_always_a_file() -> TestResult {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str =
-    "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`";
+const KEYS: &str = "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). The laptop host reads a
 /// threading with a word it does not have as an error, and starts

@@ -69,7 +69,6 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
-use std::process::ExitStatus;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -93,7 +92,6 @@ use crate::{
     http::{self, Records, SubmitError, unix_ms},
 };
 use loom_engine::event::{Event, LOG_KEEP};
-use loom_engine::serve::command_out_of_time;
 use loom_engine::step::Ending;
 use loom_engine::{
     construct::{ConstructionError, Loom, LoomParts},
@@ -409,20 +407,24 @@ where
             if !said.is_empty() {
                 eprintln!("loom: command {number}: {said}");
             }
-            // Killed at its limit is the one end with no exit the host made
-            // itself, and its words are the ones it wrote.
-            let timed_out = matches!(&ran.exit, Err(why) if *why == command_out_of_time(limit));
+            let timed_out = ran.timed_out;
             let took = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
             // What the record's log is told of this ending, and the event
             // says the same: its exit, the kept end of its stderr, and
-            // whether it was killed at its limit.
-            let exit = ran.exit.as_ref().ok().and_then(ExitStatus::code);
-            let ending = Ending {
-                exit,
+            // whether it was killed at its limit. One with no exit status
+            // to wait for has no stderr either.
+            let none = Ending {
                 timed_out,
                 ..Ending::default()
-            }
-            .stderr(&ran.stderr, hosted.log_keep);
+            };
+            let ending = match &ran.exit {
+                Ok(status) => Ending {
+                    exit: status.code(),
+                    ..none
+                }
+                .stderr(&ran.stderr, hosted.log_keep),
+                Err(_) => none,
+            };
             let told = Event::ended(&id, &from, &written, took);
             hosted.events.ended(told, &ran, &ending);
             let ended = Ended {

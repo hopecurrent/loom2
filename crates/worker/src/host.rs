@@ -59,7 +59,7 @@ use std::time::Duration;
 use loom_core::LoomManifest;
 use loom_engine::construct::Loom;
 use loom_engine::define::Definition;
-use loom_engine::event::{CONTENT_TYPE, Event, LOG_KEEP, kept_end};
+use loom_engine::event::{CONTENT_TYPE, Event, LOG_KEEP};
 use loom_engine::host::{Adapter, AdapterTo, CHALLENGE, HostDocument, RETRY_MS, Token, allows};
 use loom_engine::serve::{self, Draft, Reply, SubmitError};
 use loom_engine::step::Ending;
@@ -91,6 +91,10 @@ pub struct Config {
     /// The addresses each event is posted to: the threading's `adapters`,
     /// each header's value read.
     pub adapters: Vec<Address>,
+    /// How much of the end of one command's stderr is kept, in bytes, in
+    /// the record's log and in the events: the threading's `log_keep`,
+    /// [`LOG_KEEP`] when it says none.
+    pub log_keep: usize,
 }
 
 impl Config {
@@ -111,6 +115,7 @@ impl Config {
             leaves: Leaves::default(),
             token: None,
             adapters: Vec::new(),
+            log_keep: LOG_KEEP,
         }
     }
 
@@ -159,6 +164,7 @@ impl Config {
     ) -> Result<Self, String> {
         let document = HostDocument::from_json(json).map_err(|error| format!("HOST: {error}"))?;
         let mut config = Self::read(definition, endpoint);
+        config.log_keep = document.log_keep();
         config.leaves = document
             .leaves
             .into_iter()
@@ -232,6 +238,8 @@ pub struct Host<Q: Sql> {
     /// Each command started and not yet ended, by its number: what its
     /// ending is said with.
     running: BTreeMap<u64, Running>,
+    /// How much of the end of one command's stderr is kept, in bytes.
+    log_keep: usize,
 }
 
 /// A command started, as its ending is said: the record's ID, its state,
@@ -278,6 +286,7 @@ impl<Q: Sql> Host<Q> {
             commands: Vec::new(),
             log: Vec::new(),
             addresses: config.adapters.clone(),
+            log_keep: config.log_keep,
             posts: Vec::new(),
             said: None,
             running: BTreeMap::new(),
@@ -326,6 +335,14 @@ impl<Q: Sql> Host<Q> {
                     StepError::Unwritable(unwritable) => unwritable.to_string(),
                 });
                 Reply::held(held).into()
+            }
+            Ok(Route::Record { id }) => {
+                // In the store's own words, as for `GET /held`.
+                let record = serve::record(&self.engine, &id).map_err(|error| match error {
+                    StepError::Store(error) => error.to_string(),
+                    StepError::Unwritable(unwritable) => unwritable.to_string(),
+                });
+                Reply::record(&id, record).into()
             }
             Ok(Route::Submit { body, key, state }) => {
                 Reply::submitted(&self.submit(body, key.as_deref(), state.as_deref(), now)).into()
@@ -404,7 +421,7 @@ impl<Q: Sql> Host<Q> {
         self.say(&Event::posted(&held, &placed), now);
         // Nothing the step started is started until what it wrote is kept.
         if let Some(stepped) = stepped {
-            self.stepped(stepped, now, None);
+            self.stepped(stepped, now);
         }
         Ok(held)
     }
@@ -455,23 +472,30 @@ impl<Q: Sql> Host<Q> {
         if !said.is_empty() {
             self.log.push(format!("loom: command {number}: {said}"));
         }
+        // What the record's log is told of this ending, and the event says
+        // the same: its exit, the kept end of its stderr, and whether it
+        // ran past its limit. One with no exit has no stderr either.
+        let none = Ending {
+            timed_out: matches!(ended, leaf::Ended::Limit),
+            ..Ending::default()
+        };
+        let kept = match &ended {
+            leaf::Ended::Ran { status, stderr, .. } => Ending {
+                exit: Some(*status),
+                ..none
+            }
+            .stderr(stderr.as_bytes(), self.log_keep),
+            leaf::Ended::Limit | leaf::Ended::Lost(_) | leaf::Ended::NotStarted(_) => none,
+        };
         let told = self
             .running
             .get(&number)
-            .map(|running| ending(running, &ended, now));
-        let timed_out = told
-            .as_ref()
-            .filter(|_| matches!(ended, leaf::Ended::Limit))
-            .map(|told| told.subject.clone());
+            .map(|running| ending(running, &ended, &kept, now));
         let ended = Ended {
             number,
             exited: ended.exited(),
             printed: ended.printed(),
-            // 23.7b: what the record's log is told of this ending, its
-            // exit, the kept end of its stderr (`Ending::stderr` with the
-            // threading's `log_keep`) and `timed_out`. Nothing yet: its
-            // entry carries what the engine knows.
-            ending: Ending::default(),
+            ending: kept,
         };
         let stepped = self
             .engine
@@ -483,7 +507,7 @@ impl<Q: Sql> Host<Q> {
         if let Some(told) = told {
             self.say(&told, now);
         }
-        self.stepped(stepped, now, timed_out.as_deref());
+        self.stepped(stepped, now);
         Ok(())
     }
 
@@ -508,7 +532,7 @@ impl<Q: Sql> Host<Q> {
     pub fn alarm(&mut self, now: u64) -> Alarm {
         let wanted = match self.engine.step(&[], &[], now) {
             Ok(stepped) => {
-                self.stepped(stepped, now, None);
+                self.stepped(stepped, now);
                 self.wanted(now)
             }
             Err(_) => Some(now.saturating_add(RETRY_MS)),
@@ -569,17 +593,12 @@ impl<Q: Sql> Host<Q> {
     /// native host writes it.
     ///
     /// Each move, each record gone and each command started is said as an
-    /// event at the time `now`, in that order, as on the laptop. A move of
-    /// the record `timed_out`, whose command ran past its limit, says
-    /// `TimedOut` where the step says `Failed`.
-    fn stepped(&mut self, stepped: Stepped, now: u64, timed_out: Option<&str>) {
+    /// event at the time `now`, in that order, as on the laptop. A move
+    /// says the reason the step says: `TimedOut` for a command that ran
+    /// past its limit.
+    fn stepped(&mut self, stepped: Stepped, now: u64) {
         for moved in &stepped.moved {
-            let event = Event::moved(moved);
-            if timed_out == Some(moved.id.as_str()) {
-                self.say(&event.timed_out(), now);
-            } else {
-                self.say(&event, now);
-            }
+            self.say(&Event::moved(moved), now);
         }
         for gone in &stepped.gone {
             self.say(&Event::gone(gone), now);
@@ -623,15 +642,16 @@ fn join_reasons<E: ToString>(errors: Vec<E>) -> String {
 }
 
 /// The event a command `running` ended with, `ended`, at the time `now`:
-/// its exit and the kept end of its stderr ([`LOG_KEEP`] bytes), or why it
-/// has none. One that ran past its limit says `TimedOut`.
-fn ending(running: &Running, ended: &leaf::Ended, now: u64) -> Event {
+/// its exit and the kept end of its stderr as `kept`, the ending the
+/// record's log is told, keeps it, or why it has none. One that ran past
+/// its limit says `TimedOut`.
+fn ending(running: &Running, ended: &leaf::Ended, kept: &Ending, now: u64) -> Event {
     let took = now.saturating_sub(running.began);
     let mut told = Event::ended(&running.id, &running.from, &running.line, took);
     match ended {
-        leaf::Ended::Ran { status, stderr, .. } => {
+        leaf::Ended::Ran { status, .. } => {
             told.data.exit = Some(*status);
-            told.data.stderr = Some(kept_end(stderr.as_bytes(), LOG_KEEP));
+            told.data.stderr.clone_from(&kept.stderr);
         }
         leaf::Ended::Limit => {
             told.data.message = Some(ended.said());

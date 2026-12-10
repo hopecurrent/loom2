@@ -23,16 +23,26 @@ fn status(routed: Result<Route, Response>) -> Option<u16> {
     routed.err().map(|response| response.status)
 }
 
-/// **`LOOM-no-produce`.** Nothing produced is served: `/records/{type}`
-/// is a path the loom does not serve, whatever the method or the query.
+/// **`LOOM-no-produce`.** Nothing produced is served: a path under
+/// `/records/` deeper than one segment is a path the loom does not serve,
+/// whatever the method or the query. **Decision 0025, point 7.** One
+/// segment is a record's ID, percent-decoded, read with `GET` or `HEAD`
+/// only: whether a record is held under it is the host's to say.
 #[test]
 fn looms_no_produce_records_by_type_is_not_served() {
-    for target in ["/records/lease", "/records/lease?since=42", "/records/x"] {
+    for target in [
+        "/records/lease/w1",
+        "/records/lease/w1?since=42",
+        "/records/",
+    ] {
         assert_eq!(status(get(target)), Some(404), "{target}");
     }
+    let record = |id: &str| Ok(Route::Record { id: id.to_string() });
+    assert_eq!(get("/records/lease"), record("lease"));
+    assert_eq!(get("/records/a%2Db?since=42"), record("a-b"));
     let mut put = Request::get("/records/lease");
     put.method = "PUT".to_string();
-    assert_eq!(status(route(&put)), Some(404));
+    assert_eq!(status(route(&put)), Some(405));
 }
 
 /// **`LOOM-http-held`.** What a loom holds is read whole, at `/held`, and
@@ -58,7 +68,12 @@ fn looms_http_manifest_and_held_take_head_as_get() {
 
     assert_eq!(head("/.well-known/loom.json"), Ok(Route::Manifest));
     assert_eq!(head("/held"), Ok(Route::Held));
-    assert_eq!(status(head("/records/lease")), Some(404));
+    assert_eq!(
+        head("/records/7"),
+        Ok(Route::Record {
+            id: "7".to_string()
+        })
+    );
 }
 
 #[test]
