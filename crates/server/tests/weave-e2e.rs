@@ -1,5 +1,6 @@
 //! End-to-end weave tests: a dev loom and a ci loom over real HTTP, each the
-//! other's upstream (`LOOM-weave-cycle`).
+//! other's upstream (`LOOM-weave-cycle`), started from the examples in
+//! `examples/definitions/`.
 //!
 //! Each test binds both looms to a random localhost port and points them at
 //! each other. It posts a work item to the dev loom, and then what a runner
@@ -13,16 +14,19 @@
 //! moved: a bounded wait, a few milliseconds a try. The looms poll each
 //! other every few milliseconds here.
 
+mod example;
+
 use std::{error::Error, time::Duration};
 
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::construct::Binding;
 use loom_server::{
     command::Leaves,
-    domains::{self, ci::Candidate, dev::WorkItem},
+    host,
     http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH},
     weave::{HostConfig, Poll, RunningLoom},
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -37,6 +41,22 @@ const FAST: HostConfig = HostConfig {
     folder: None,
     document: true,
 };
+
+/// What these tests read of a work item the dev loom holds.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+struct WorkItem {
+    id: String,
+    state: String,
+    red_tests: Vec<String>,
+    allowed_paths: Vec<String>,
+}
+
+/// Whether a candidate's merge, type and lint checks are all green.
+fn checks_green(candidate: &Value) -> bool {
+    ["merge_ok", "type_ok", "lint_ok"]
+        .iter()
+        .all(|check| candidate[check] == json!(true))
+}
 
 /// How many times a wait asks before it gives up, [`PAUSE`] apart.
 const TRIES: usize = 2_000;
@@ -62,12 +82,12 @@ async fn start_pair(ci_polls_dev: bool) -> Result<(RunningLoom, RunningLoom), Fa
         Binding::upstream(&ci_url, "admission", "admitted"),
         Binding::upstream(&ci_url, "rejection", "rejected"),
     ];
-    let dev = domains::start_on("dev", dev_listener, None, &to_dev, FAST)?;
+    let dev = host::start_on(&example::path("dev"), dev_listener, None, &to_dev, FAST)?;
     let mut to_ci = vec![Binding::posted("candidate", "queued")];
     if ci_polls_dev {
         to_ci.push(Binding::upstream(&dev_url, "candidate", "queued"));
     }
-    let ci = domains::start_on("ci", ci_listener, None, &to_ci, FAST)?;
+    let ci = host::start_on(&example::path("ci"), ci_listener, None, &to_ci, FAST)?;
     Ok((dev, ci))
 }
 
@@ -288,9 +308,9 @@ async fn looms_weave_cycle_work_item_reaches_done_through_both_looms() -> TestRe
     );
     assert_eq!(admissions[0].depends_on, [candidate]);
     assert_eq!(admissions[0].produced_by, ci.manifest().id);
-    let admitted: Candidate = serde_json::from_value(admissions[0].record.clone())?;
-    assert_eq!(admitted.state, "admitted");
-    assert_eq!(admitted.id, "wi-happy");
+    let admitted = &admissions[0].record;
+    assert_eq!(admitted["state"], "admitted");
+    assert_eq!(admitted["id"], "wi-happy");
     assert!(poll(&client, ci.base_url(), "rejection").await?.is_empty());
 
     // The work-result and the admission are records of the dev loom, each
@@ -356,11 +376,9 @@ async fn looms_weave_cycle_rejected_work_item_goes_back_to_the_queue() -> TestRe
     let expiry = |lease: &Envelope| lease.record.get("lease_expiry").and_then(Value::as_u64);
     let first_expiry = expiry(&first_lease[0]).ok_or("the first lease has no expiry")?;
 
-    let mut candidate: Candidate = serde_json::from_value(candidates[0].record.clone())?;
-    assert!(candidate.checks_green());
-    candidate.lint_ok = false;
+    assert!(checks_green(&candidates[0].record));
     let mut failing = candidates[0].clone();
-    failing.record = serde_json::to_value(&candidate)?;
+    failing.record["lint_ok"] = json!(false);
     post(&client, ci.base_url(), &failing).await?;
 
     let rejections = wait_for(&client, ci.base_url(), "rejection").await?;
@@ -373,9 +391,9 @@ async fn looms_weave_cycle_rejected_work_item_goes_back_to_the_queue() -> TestRe
         rejections[0].id
     );
     assert_eq!(rejections[0].depends_on, [candidates[0].id.as_str()]);
-    let rejected: Candidate = serde_json::from_value(rejections[0].record.clone())?;
-    assert_eq!(rejected.state, "rejected");
-    assert!(!rejected.lint_ok);
+    let rejected = &rejections[0].record;
+    assert_eq!(rejected["state"], "rejected");
+    assert_eq!(rejected["lint_ok"], false);
     assert!(poll(&client, ci.base_url(), "admission").await?.is_empty());
 
     // Back through the queue to a second claim.

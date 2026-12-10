@@ -38,6 +38,8 @@ what it holds, each record in its state, at `GET /held/{type}`.
 
 On one machine, three looms take a piece of work from posted to `done`: dev
 leases it, the runner has an agent do it in a container, and ci admits it.
+They are examples, each a definition file in `examples/definitions/`: no
+host knows a definition by name.
 The same runs with the runner on a Worker under `wrangler dev`, each command
 in a container of its own. `examples/intake` is a fourth loom written from a
 definition, a host document and a folder of commands alone. Nothing is
@@ -355,15 +357,15 @@ does not hold.
 tasks still apply.
 
 - **20.8.** Still to do: in 20.8.a, "replied to differently" and "docker
-  replies" in `README.md`; in 20.8.c, the docs of `domains/dev.rs` and
-  `tests/stepped.rs`, which are about a `work-result` record that is posted
+  replies" in `README.md`; in 20.8.c, the docs of `tests/stepped.rs`
+  (`domains/dev.rs` is gone: 22.27), which are about a `work-result` record that is posted
   or polled, not about a command. Overtaken: the rest of 20.8.a (the two
   README sentences about a command's result, which 22.26 rewrites), all of
   20.8.b (the `ResultNotWaitedFor` message and the docs of runs go in
   22.23, the `Store::named` doc about an effect envelope in 22.22; the
-  `walk.rs` sentence is already gone), the rest of 20.8.c (`command.rs`,
-  `domains/runner.rs` and the tests of commands are rewritten by 22.15,
-  22.19 and 22.21) and all of 20.8.d (`Leaf::results` goes in 22.21). Run
+  `walk.rs` sentence is already gone), the rest of 20.8.c (`command.rs`
+  and the tests of commands are rewritten by 22.15, 22.19 and 22.21;
+  `domains/runner.rs` is gone: 22.27) and all of 20.8.d (`Leaf::results` goes in 22.21). Run
   20.8 after 22.21, or only the tasks still to do before it.
 - **20.9.** The rule stands: each requirement id is explained in one place.
   Its table loses `LOOM-failed` and `LOOM-result-input`, which 22.25
@@ -406,7 +408,7 @@ writing down. 21.7 is overtaken by 22.24. 18.3 (a result that fails is
 tried again at once) is overtaken: after §22 a command that fails takes its
 state's `.failed` way out at once.
 
-## 22. One start, three verbs (twenty-six items)
+## 22. One start, three verbs (twenty-seven items)
 
 [Decision 0018](../design/decisions/0018-one-start-three-verbs.md). Ends
 when a loom is records in and records out; a state has at most one command,
@@ -448,7 +450,7 @@ the questions of 22.1.
 | [22.16](../design/work/22.16-the-worker-runs-a-states-command.md) | the Worker runs a state's command in a container and tells `step` how it ended | S | — | 22.6, 22.15 | Q4, Q5, Q8, Q14, Q17, Q18 |
 | [22.17](../design/work/22.17-the-engine-knows-only-the-start.md) | engine: the engine knows one state apart from the rest, the start; side channels are the other states a record may be sent to | M | — | 22.14 | Q1, Q3, Q16 |
 | [22.18](../design/work/22.18-a-sender-names-a-side-channel.md) | both hosts: a sender names a side channel when it sends a record | S | — | 22.17 | Q2, Q3 |
-| [22.19](../design/work/22.19-the-built-in-definitions.md) | dev, ci and runner, and their files in `examples/`, are written with the start and the verbs | S | — | 22.8, 22.11, 22.15, 22.16, 22.18 | Q1, Q3, Q4, Q6, Q9 |
+| [22.19](../design/work/22.19-the-built-in-definitions.md) | the example definitions dev, ci and runner, files in `examples/`, are written with the start and the verbs | S | — | 22.8, 22.11, 22.15, 22.16, 22.18 | Q1, Q3, Q4, Q6, Q9 |
 | [22.20](../design/work/22.20-the-intake-example.md) | `examples/intake` is written with the start, a side channel and the verbs | S | — | 22.9, 22.11, 22.15, 22.18 | Q1, Q2, Q3, Q4, Q6, Q7, Q10 |
 | [22.21](../design/work/22.21-the-hosts-read-no-result.md) | both hosts: the path that carries a command's result into a loom goes, and the host makes no `<effect>-failed` | S | — | 22.19, 22.20 | — |
 | [22.22](../design/work/22.22-step-holds-no-result.md) | engine: a result is no longer a record, kept or not, bound or not: a leaf as a source, `Held::ran`, an envelope's `input`, and effect envelopes produced and kept go | S | — | 22.21 | — |
@@ -456,6 +458,7 @@ the questions of 22.1.
 | [22.24](../design/work/22.24-records-from-before.md) | what a host does with records a loom saved before §22 | XS | — | 22.22 | Q15 |
 | [22.25](../design/work/22.25-the-spec-says-the-rest.md) | `specs/loom.md`: the ids the answers settle are written, and the ids of results are removed | S | — | 22.23, 22.24 | all |
 | [22.26](../design/work/22.26-the-docs-say-what-was-built.md) | `README.md`, `design/glossary.md`, `design/seams/core.md`, `design/hosts.md`, `guides/` and `AGENTS.md` say what was built | S | — | 22.25 | all |
+| 22.27 | dev, ci and runner are examples, not built in: no host knows a definition by name. `crates/server/src/domains/` and the Worker's bundled definitions go; a loom is started from a definition file, or a Worker is handed one as data (owner, 2026-12-09) | S | done, #105 | — | — |
 
 ### 22.1 — The owner decides
 
@@ -751,7 +754,7 @@ land in exactly one item.
 | stands: an exit counts only for the stay that started it | 22.6, and 22.7 for the stay's identity |
 | the definition's JSON form, beside the Rust builder | 22.13, 22.14 |
 | both hosts | 22.15, 22.16, 22.18 |
-| the built-in definitions and `examples/` | 22.19, 22.20 |
+| the example definitions in `examples/` | 22.19, 22.20 |
 | `specs/loom.md` | 22.2, 22.25 |
 | README, glossary, `design/seams/` | 22.26 |
 | records saved before the change | 22.24 |

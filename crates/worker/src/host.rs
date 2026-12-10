@@ -72,20 +72,6 @@ use crate::sql::Sql;
 use crate::store::SqlStore;
 use crate::upstream::{Notifications, Polled, Polling};
 
-/// The definitions built into the Worker, by name: the documents in
-/// `examples/definitions`.
-const BUNDLED: [(&str, &str); 3] = [
-    (
-        "dev",
-        include_str!("../../../examples/definitions/dev.json"),
-    ),
-    ("ci", include_str!("../../../examples/definitions/ci.json")),
-    (
-        "runner",
-        include_str!("../../../examples/definitions/runner.json"),
-    ),
-];
-
 /// What a host is told when it starts. All of it is data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -140,7 +126,9 @@ impl Sources {
 impl Config {
     /// What a Worker's variables say.
     ///
-    /// `loom` names a definition built in (`dev`, `ci`, `runner`).
+    /// `definition` is the loom's definition, as its JSON document: the
+    /// Worker knows no definition by name, and is handed the one it serves
+    /// as data. It is read when the host starts ([`Host::start`]).
     /// `endpoint` is the address the Worker is reached at. `sources` binds
     /// each source and record type to an entry state, as JSON:
     ///
@@ -168,20 +156,12 @@ impl Config {
     ///
     /// Which variable is wrong, and how.
     pub fn read(
-        loom: &str,
+        definition: &str,
         endpoint: &str,
         sources: &str,
         poll: &str,
         notify: &str,
     ) -> Result<Self, String> {
-        let definition = BUNDLED
-            .iter()
-            .find(|(name, _)| *name == loom)
-            .map(|(_, json)| (*json).to_string())
-            .ok_or_else(|| {
-                let names: Vec<&str> = BUNDLED.iter().map(|(name, _)| *name).collect();
-                format!("LOOM: no definition is called {loom:?}: there are {names:?}")
-            })?;
         let poll = if poll.trim().is_empty() {
             Poll::Every(DEFAULT_POLL)
         } else {
@@ -198,7 +178,7 @@ impl Config {
             serde_json::from_str(sources).map_err(|error| format!("SOURCES: {error}"))?
         };
         Ok(Self {
-            definition,
+            definition: definition.to_string(),
             endpoint: endpoint.trim().trim_end_matches('/').to_string(),
             bindings: sources.bindings(),
             poll,
@@ -210,13 +190,13 @@ impl Config {
         })
     }
 
-    /// What a host document says, for a Worker reached at `endpoint`: the
-    /// same JSON document a native host is started with (`--host`), and
+    /// What a host document says, for a Worker reached at `endpoint` that
+    /// serves `definition`, the loom's definition as its JSON document: the
+    /// same host document a native host is started with (`--host`), and
     /// every key of it.
     ///
     /// ```json
     /// {
-    ///   "loom": "runner",
     ///   "upstreams": { "https://dev.example": { "lease": "queued" } },
     ///   "notify": ["https://dev.example"],
     ///   "poll": "1h",
@@ -230,9 +210,9 @@ impl Config {
     /// }
     /// ```
     ///
-    /// `loom` names a definition built in. `port`, `listen` and `data` are
-    /// read and not used: a Worker is reached at its own address, and keeps
-    /// its records in its object's storage. `poll` left out is
+    /// `loom`, `port`, `listen` and `data` are read and not used: a Worker
+    /// is handed its definition as data, is reached at its own address, and
+    /// keeps its records in its object's storage. `poll` left out is
     /// [`DEFAULT_POLL`]. A leaf's command is run in a container
     /// ([`crate::leaf`]). A key the document does not know is an error, as
     /// it is on the native host.
@@ -240,16 +220,13 @@ impl Config {
     /// # Errors
     ///
     /// What is wrong with the document.
-    pub fn document(json: &str, endpoint: &str) -> Result<Self, String> {
+    pub fn document(json: &str, definition: &str, endpoint: &str) -> Result<Self, String> {
         let document = HostDocument::from_json(json).map_err(|error| format!("HOST: {error}"))?;
-        let Some(loom) = document.loom else {
-            return Err("HOST: the host document names no loom".to_string());
-        };
         let sources = Sources {
             posted: document.posted.unwrap_or_default(),
             upstreams: document.upstreams.unwrap_or_default(),
         };
-        let mut config = Self::read(&loom, endpoint, "", "", "")?;
+        let mut config = Self::read(definition, endpoint, "", "", "")?;
         config.bindings = sources.bindings();
         config.poll = document.poll.unwrap_or(Poll::Every(DEFAULT_POLL));
         config.notify = document

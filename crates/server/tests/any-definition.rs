@@ -1,7 +1,7 @@
 //! The host serves any definition (decision 0003).
 //!
-//! **`LOOM-host`** / **`LOOM-construct`.** The loom here is neither of the
-//! built-in ones: its record type and its definition are written in this
+//! **`LOOM-host`** / **`LOOM-construct`.** The loom here is none of the
+//! examples: its record type and its definition are written in this
 //! file, and nothing outside this file knows them. It is started by the same
 //! `weave::start_at` every loom is started by, with a store and no upstream,
 //! and it is posted to and polled over real HTTP. No engine file and no host

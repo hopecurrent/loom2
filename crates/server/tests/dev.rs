@@ -1,18 +1,43 @@
-//! The dev loom: its table, read with `way_out()`, and its guards.
+//! The dev example, `examples/definitions/dev.json`: its table, read with
+//! `way_out()`, and its guards.
 
+mod example;
+
+use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Envelope, Input, Times, Transition, WayOut, way_out};
+use loom_core::{Envelope, Expr, Input, Times, Transition, WayOut, way_out};
 use loom_engine::construct::LoomParts;
-use loom_server::domains::dev::{LEASE, definition, finish_expr, passing_result};
+use loom_engine::define::Definition;
 use serde_json::{Value, json};
 
-/// The dev loom's table, with leases of [`LEASE`].
-fn table() -> Result<Vec<Transition<Value>>, String> {
-    definition(LEASE)
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// How long a lease lasts in the example: thirty minutes.
+const LEASE: Duration = example::THIRTY_MINUTES;
+
+/// The table `definition` builds.
+fn table_of(definition: Definition) -> Result<Vec<Transition<Value>>, String> {
+    definition
         .parts()
         .map(|parts: LoomParts<Value>| parts.table)
         .map_err(|errors| format!("{errors:?}"))
+}
+
+/// The dev example's table, with leases of [`LEASE`].
+fn table() -> Result<Vec<Transition<Value>>, Box<dyn Error>> {
+    Ok(table_of(example::definition("dev")?)?)
+}
+
+/// What replies to a work item: the condition on a `queued` work item's
+/// first way out.
+fn passing_result() -> std::io::Result<Expr> {
+    example::condition("dev", "queued", 0)
+}
+
+/// The finish gate a `returned` work-result passes on its own fields.
+fn finish_expr() -> std::io::Result<Expr> {
+    example::condition("dev", "returned", 0)
 }
 
 /// A work-result in `returned`, with what its run reported.
@@ -86,7 +111,7 @@ fn moved(from: &str, to: &str) -> WayOut {
 /// again once it has been leased for the lease length and not a
 /// millisecond before.
 #[test]
-fn looms_ladder_dev_work_item_is_claimed_and_its_lease_runs_out() -> Result<(), String> {
+fn looms_ladder_dev_work_item_is_claimed_and_its_lease_runs_out() -> TestResult {
     let table = table()?;
     assert_eq!(
         way_out(&table, &item_in("queued"), None, &(), 0),
@@ -117,7 +142,7 @@ fn looms_ladder_dev_work_item_is_claimed_and_its_lease_runs_out() -> Result<(), 
 /// and queued again on a `rejection`, and is moved by nothing else,
 /// however long it waits.
 #[test]
-fn looms_input_dev_work_item_listens_for_its_result_and_then_for_ci() -> Result<(), String> {
+fn looms_input_dev_work_item_listens_for_its_result_and_then_for_ci() -> TestResult {
     let table = table()?;
     let result = arriving("work-result");
     let admission = arriving("admission");
@@ -164,7 +189,7 @@ fn looms_input_dev_work_item_listens_for_its_result_and_then_for_ci() -> Result<
 /// runs out as if nothing had arrived. What the result says its own red
 /// tests and allowed paths were is not read.
 #[test]
-fn looms_input_dev_work_item_moves_only_on_a_result_that_passes() -> Result<(), String> {
+fn looms_input_dev_work_item_moves_only_on_a_result_that_passes() -> TestResult {
     let table = table()?;
     let leased = item_in("leased");
     let way = |result: Value| {
@@ -213,10 +238,11 @@ fn looms_input_dev_work_item_moves_only_on_a_result_that_passes() -> Result<(), 
 /// item's tests the result does not say are green, or the files the
 /// result changed outside the item's paths.
 #[test]
-fn looms_guard_passing_result_names_what_failed() {
+fn looms_guard_passing_result_names_what_failed() -> TestResult {
+    let passing_result = passing_result()?;
     let reason = |result: Value| {
         let input = saying("work-result", result);
-        passing_result().check_with(&item_in("leased"), Some(Input::new(&input)), 0)
+        passing_result.check_with(&item_in("leased"), Some(Input::new(&input)), 0)
     };
 
     assert_eq!(
@@ -232,16 +258,17 @@ fn looms_guard_passing_result_names_what_failed() {
         Some("the input has no field `green_tests`".to_string())
     );
     assert_eq!(
-        passing_result().check(&item_in("leased"), 0),
+        passing_result.check(&item_in("leased"), 0),
         Some("no `work-result` arrived".to_string())
     );
+    Ok(())
 }
 
 /// **`LOOM-input`.** `done` has no way out: a reply that arrives late
 /// leaves a work item `done`. Neither have the states the other records
 /// end in, or are held in.
 #[test]
-fn looms_input_dev_done_and_the_ends_listen_for_nothing() -> Result<(), String> {
+fn looms_input_dev_done_and_the_ends_listen_for_nothing() -> TestResult {
     let table = table()?;
     let late = [
         arriving("work-result"),
@@ -270,7 +297,7 @@ fn looms_input_dev_done_and_the_ends_listen_for_nothing() -> Result<(), String> 
 /// red test it names is green and every file it changed is under an
 /// allowed path, and is refused otherwise.
 #[test]
-fn looms_guard_dev_work_result_gates_itself_on_its_own_fields() -> Result<(), String> {
+fn looms_guard_dev_work_result_gates_itself_on_its_own_fields() -> TestResult {
     let table = table()?;
     let green = returned(
         &["login", "signup"],
@@ -300,8 +327,9 @@ fn looms_guard_dev_work_result_gates_itself_on_its_own_fields() -> Result<(), St
 /// **`LOOM-guard`.** The finish gate's error names every red test, and
 /// every file outside the allowed paths.
 #[test]
-fn looms_guard_finish_expr_names_what_failed() {
-    let reason = |result: Value| finish_expr().check(&result, 0);
+fn looms_guard_finish_expr_names_what_failed() -> TestResult {
+    let finish_expr = finish_expr()?;
+    let reason = |result: Value| finish_expr.check(&result, 0);
 
     assert_eq!(
         reason(returned(&["login", "signup"], &["other"], &[])),
@@ -322,16 +350,14 @@ fn looms_guard_finish_expr_names_what_failed() {
         Some("changed files outside allowed paths: src/login.rs".to_string())
     );
     assert_eq!(reason(returned(&["a"], &["a"], &["src/a.rs"])), None);
+    Ok(())
 }
 
-/// **`LOOM-ladder`.** The lease is as long as the definition is told: with
-/// a lease of 20 milliseconds, a leased item is queued again after 20.
+/// **`LOOM-ladder`.** The lease is as long as the definition writes it:
+/// with a lease of 20 milliseconds, a leased item is queued again after 20.
 #[test]
-fn looms_ladder_dev_lease_is_as_long_as_the_definition_says() {
-    let table = definition(Duration::from_millis(20))
-        .parts()
-        .map(|parts: LoomParts<Value>| parts.table)
-        .unwrap_or_default();
+fn looms_ladder_dev_lease_is_as_long_as_the_definition_says() -> TestResult {
+    let table = table_of(example::definition_with("dev", Duration::from_millis(20))?)?;
     let item = item_in("leased");
 
     assert_eq!(way_out(&table, &item, None, &(), after(19)), WayOut::Stays);
@@ -339,4 +365,5 @@ fn looms_ladder_dev_lease_is_as_long_as_the_definition_says() {
         way_out(&table, &item, None, &(), after(20)),
         moved("leased", "queued")
     );
+    Ok(())
 }

@@ -97,12 +97,21 @@ There are two images:
 
 ## Try it on your machine first
 
-After `scripts/build-command-image`,
-`npx wrangler dev --config wrangler.runner.jsonc` in `crates/worker` runs
-the Worker and its containers on your machine, with docker and no
-Cloudflare account. The first start builds the runner's image, which takes
-a few minutes. Secrets for it go in a `.dev.vars` file beside the
-configuration, which git ignores:
+After `scripts/build-command-image`, this in `crates/worker` runs the
+Worker and its containers on your machine, with docker and no
+Cloudflare account. The Worker knows no definition by name: it is handed
+the runner's, the file
+[`examples/definitions/runner.json`](../examples/definitions/runner.json),
+as the variable `DEFINITION`.
+
+```bash
+npx wrangler dev --config wrangler.runner.jsonc \
+  --var "DEFINITION:$(cat ../../examples/definitions/runner.json)"
+```
+
+The first start builds the runner's image, which takes a few minutes.
+Secrets for it go in a `.dev.vars` file beside the configuration, which git
+ignores:
 
 ```
 MODEL_KEY=your OpenRouter key
@@ -128,11 +137,15 @@ GIT_TOKEN=your repository token
    `MODEL_KEY` is the OpenRouter key. `GIT_TOKEN` is a token that may read
    and write the repositories worked on; for GitHub, a fine-grained token
    with read and write on Contents, for those repositories only.
-4. Deploy:
+4. Deploy, handing the Worker the runner's definition:
 
    ```bash
-   npx wrangler deploy --config wrangler.runner.jsonc
+   npx wrangler deploy --config wrangler.runner.jsonc \
+     --var "DEFINITION:$(cat ../../examples/definitions/runner.json)"
    ```
+
+   Hand it each time you deploy: a deploy without `DEFINITION` leaves a
+   Worker that replies to no request.
 
    If `secret put` says there is no Worker yet, deploy first and put the
    secrets after.

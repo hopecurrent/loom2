@@ -24,7 +24,7 @@ use loom_worker::leaf::{
 };
 use serde_json::{Value, json};
 
-use support::{Sqlite, carrying, envelope};
+use support::{Sqlite, carrying, envelope, example};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -37,7 +37,6 @@ const RUNNER: &str = include_str!("../../../examples/runner.json");
 /// A host document for a runner that takes a posted lease, with `leaves`.
 fn document(leaves: &Value) -> String {
     json!({
-        "loom": "runner",
         "posted": { "lease": "queued" },
         "poll": "off",
         "leaves": leaves,
@@ -58,7 +57,10 @@ fn work() -> Value {
 
 /// A runner host over `sql` with `leaves`.
 fn runner_over(sql: &Sqlite, leaves: &Value) -> Result<Host<Sqlite>, String> {
-    Host::start(&Config::document(&document(leaves), ENDPOINT)?, sql.clone())
+    Host::start(
+        &Config::document(&document(leaves), example("runner"), ENDPOINT)?,
+        sql.clone(),
+    )
 }
 
 /// A runner host with the leaf [`work`] writes.
@@ -210,13 +212,12 @@ async fn looms_effects_effect_with_a_leaf_is_a_command_to_start() -> TestResult 
 #[test]
 fn looms_effects_what_the_command_printed_arrives_as_the_leafs_done_result() -> TestResult {
     let document = json!({
-        "loom": "runner",
         "posted": { "lease": "queued" },
         "notify": ["https://dev.test/"],
         "poll": "off",
         "leaves": work(),
     });
-    let config = Config::document(&document.to_string(), ENDPOINT)?;
+    let config = Config::document(&document.to_string(), example("runner"), ENDPOINT)?;
     assert_eq!(config.notify, ["https://dev.test"]);
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let start = leased(&mut host, &lease("w1"), 2_000)?;
@@ -602,7 +603,7 @@ fn looms_effects_with_no_command_named_run_the_leaves_folder_on_a_worker() -> Te
 /// A host document with every key a host document has, and a leaf with
 /// every key a leaf has.
 const EVERY_KEY: &str = r#"{
-    "loom": "runner",
+    "loom": "examples/definitions/runner.json",
     "port": 3002,
     "listen": "0.0.0.0",
     "posted": { "lease": "queued" },
@@ -630,9 +631,9 @@ const EVERY_KEY: &str = r#"{
 fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
     for document in [EVERY_KEY, RUNNER] {
         let native = host::settle(HostDocument::from_json(document)?)?;
-        let config = Config::document(document, ENDPOINT)?;
+        let config = Config::document(document, example("runner"), ENDPOINT)?;
 
-        assert_eq!(native.loom, "runner", "{document}");
+        assert!(native.loom.ends_with("runner.json"), "{document}");
         assert_eq!(config.bindings, native.bindings, "{document}");
         assert_eq!(config.notify, native.notify, "{document}");
         assert_eq!(config.poll, native.poll, "{document}");
@@ -686,8 +687,9 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
 /// is wrong on both hosts: a key the document or a leaf does not know, a
 /// leaf's `done` or `failed`, which are gone, a leaf with no command, a
 /// length of time that is not one. A Worker's
-/// error names its `HOST` variable. A document that names no loom, or one
-/// not built in, has nothing to serve, and a leaf's result bound to a state
+/// error names its `HOST` variable. A Worker does not read the document's
+/// `loom`: a definition handed to it that is not one has nothing to serve,
+/// and a leaf's result bound to a state
 /// the definition does not name as an entry state stops the host starting.
 #[test]
 fn looms_host_document_that_is_wrong_says_why() -> TestResult {
@@ -707,21 +709,33 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     ] {
         let wrong = wrong.to_string();
         assert!(HostDocument::from_json(&wrong).is_err(), "{wrong}");
-        let error = Config::document(&wrong, ENDPOINT).err().unwrap_or_default();
+        let error = Config::document(&wrong, example("runner"), ENDPOINT)
+            .err()
+            .unwrap_or_default();
         assert!(error.starts_with("HOST: "), "{wrong}: {error}");
         assert!(error.contains(says_this), "{wrong}: {error}");
     }
-    let error = Config::document("{}", ENDPOINT).err().unwrap_or_default();
-    assert!(error.contains("loom"), "{error}");
-    let error = Config::document(r#"{ "loom": "weaver" }"#, ENDPOINT);
-    assert!(error.err().unwrap_or_default().contains("weaver"));
-    let error = Config::document(r#"{ "loom": "runner", "poll": "soon" }"#, ENDPOINT);
+    // The document's `loom` is not read on a Worker: it is handed its
+    // definition as data, and one that is not a definition has nothing to
+    // serve.
+    let config = Config::document("{}", "weaver", ENDPOINT)?;
+    let error = Host::start(&config, Sqlite::new()?)
+        .err()
+        .unwrap_or_default();
+    assert!(error.starts_with("definition: "), "{error}");
+    let error = Config::document(
+        r#"{ "loom": "runner", "poll": "soon" }"#,
+        example("runner"),
+        ENDPOINT,
+    );
     assert!(error.err().unwrap_or_default().starts_with("HOST: "));
 
     for retired in ["done", "failed"] {
         let wrong = json!({ "loom": "runner", "leaves": { "work": { "command": "c", retired: "reported" } } })
             .to_string();
-        let error = Config::document(&wrong, ENDPOINT).err().unwrap_or_default();
+        let error = Config::document(&wrong, example("runner"), ENDPOINT)
+            .err()
+            .unwrap_or_default();
         let native = HostDocument::from_json(&wrong)
             .err()
             .map(|error| error.to_string());
@@ -956,7 +970,6 @@ const REVISION: &str = r#"{
 fn looms_input_result_held_in_an_entry_state_hears_the_result_to_its_own_effect_on_a_worker()
 -> TestResult {
     let document = json!({
-        "loom": "runner",
         "posted": { "question": "new" },
         "poll": "off",
         "leaves": {
@@ -964,8 +977,7 @@ fn looms_input_result_held_in_an_entry_state_hears_the_result_to_its_own_effect_
             "check": { "command": "check" },
         },
     });
-    let mut config = Config::document(&document.to_string(), ENDPOINT)?;
-    config.definition = REVISION.to_string();
+    let config = Config::document(&document.to_string(), REVISION, ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let question = carrying(
         envelope("q-1", "question", 1_000, &[]),

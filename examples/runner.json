@@ -1,5 +1,5 @@
 {
-  "loom": "runner",
+  "loom": "examples/definitions/runner.json",
   "port": 3002,
   "upstreams": {
     "http://127.0.0.1:3000": { "lease": "queued" }

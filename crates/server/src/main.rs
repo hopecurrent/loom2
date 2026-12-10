@@ -15,9 +15,8 @@
 //! definition's entry state when it names one; with several, a host
 //! document says which.
 //!
-//! From
-//! there [`loom_server::domains`] finds the definition the document names,
-//! and the host in [`loom_server::weave`] owns the listener, the router, the
+//! From there [`loom_server::host`] reads the definition from the file the
+//! document names, and the host in [`loom_server::weave`] owns the listener, the router, the
 //! manifest this process serves at `/.well-known/loom.json`, and every call
 //! to the loom's `step`.
 
@@ -60,8 +59,8 @@ struct Cli {
     #[arg(long = "name", value_name = "NAME", default_value = "loom")]
     name: String,
 
-    /// The definition to serve: a built-in one, `dev`, `ci` or `runner`, or
-    /// the path of a definition's JSON document.
+    /// The definition to serve: the path of a definition's JSON document, as
+    /// `examples/definitions/dev.json`.
     #[arg(long = "loom", value_name = "DEFINITION")]
     loom: Option<String>,
 

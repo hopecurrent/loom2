@@ -77,15 +77,17 @@ happened".
 ```bash
 cargo test --workspace       # every test
 cargo clippy --workspace --all-targets -- -D warnings
-cargo run --bin loom -- --loom dev --port 3000   # /.well-known/loom.json
+cargo run --bin loom -- --loom examples/definitions/dev.json --port 3000   # /.well-known/loom.json
 ```
 
 ## Run it yourself
 
 Three looms on one machine do a piece of work from start to finish: `dev`
 hands the work out and gates what comes back, `runner` has the work done,
-and `ci` admits the result. Each has a host document under
-[`examples/`](examples), and one command starts it. Start each in its own
+and `ci` admits the result. They are examples, not part of the host: each
+is a definition file under [`examples/definitions/`](examples/definitions)
+and has a host document under [`examples/`](examples), and one command
+starts it. Start each in its own
 terminal, from this directory:
 
 ```bash
@@ -99,7 +101,7 @@ runner's:
 
 ```json
 {
-  "loom": "runner",
+  "loom": "examples/definitions/runner.json",
   "port": 3002,
   "upstreams": {
     "http://127.0.0.1:3000": { "lease": "queued" }
@@ -117,8 +119,9 @@ runner's:
 }
 ```
 
-`loom` is the definition: a built-in name, or the path of a definition
-written as JSON. `data` is the file its records are kept in, and `leaves`
+`loom` is the definition: the path of a definition written as JSON. No
+host knows a definition by name, so a loom is always started from its
+file. `data` is the file its records are kept in, and `leaves`
 binds each effect the definition names to the command that carries it out,
 with a time limit. A key the document does not know is an error.
 
@@ -126,8 +129,8 @@ The host finds an effect's command in three places, the first that has
 one: the host document's `leaves`; the run in the definition, which may
 carry its command, `{ "effect": "check", "results": ["green", "red"],
 "sh": "./check" }`; and the file named for the effect in a `leaves` folder
-beside the definition, `leaves/check`, or, for a built-in definition,
-beside the host document. The machine's command path is never searched.
+beside the definition's file, `leaves/check`. The machine's command path
+is never searched.
 A host with no command for an effect a way out runs does not start, and
 says where it looked. A leaf in the host document may name only a `limit`
 or `results`, and its command is then found the same way.
@@ -341,8 +344,9 @@ by side.
 
 ## A loom is data
 
-The three looms above are built in, and each is also written out as one
-JSON document under [`examples/definitions/`](examples/definitions): its
+The three looms above are each one JSON document under
+[`examples/definitions/`](examples/definitions), and nothing of them is
+written in Rust: its
 states, each with its ways out in order, its entry states, what it
 consumes, and what it produces. This is the ci loom, whole:
 
@@ -375,10 +379,12 @@ consumes, and what it produces. This is the ci loom, whole:
 }
 ```
 
-A host serves a definition file as it serves a built-in one: put its path
-where the name goes, `"loom": "examples/definitions/ci.json"`. Nothing is
-compiled for it, and no Rust type describes its record: the record is the
-JSON that arrived.
+A host serves any definition file the same way: put its path in the host
+document, `"loom": "examples/definitions/ci.json"`, or give it to
+`--loom`. Nothing is compiled for it, and no Rust type describes its
+record: the record is the JSON that arrived. A name that is not a file is
+not a definition: `loom --loom dev` stops with `loom: definition dev: No
+such file or directory (os error 2)`.
 
 A way out that has something done says so with `run`: the effect, and the
 results its command may give, `{ "effect": "check", "results": ["green",
@@ -410,11 +416,11 @@ for storage and communication. Both are swappable. Each step the engine
 tries each record that is due against its table and takes the one
 transition whose rule passes; nothing else has to say what to try next.
 
-That is the whole specification: each built-in loom's definition is
-`definition()` in `crates/server/src/domains/dev.rs`, `ci.rs` and
-`runner.rs`; `way_out()` in `crates/core/src/walk.rs` takes a record's
-first open way out; `crates/engine/src/step.rs` moves the records; and
-the host that serves any definition and calls `step` is
-`crates/server/src/weave.rs`, and on Cloudflare `crates/worker/src/host.rs`.
-The same definitions, as data, are the documents in
-`examples/definitions/`; a test holds the two to the letter.
+That is the whole specification: a loom's definition is a document, as
+the examples in `examples/definitions/` are; `way_out()` in
+`crates/core/src/walk.rs` takes a record's first open way out;
+`crates/engine/src/step.rs` moves the records; and the host that serves
+any definition and calls `step` is `crates/server/src/weave.rs`, and on
+Cloudflare `crates/worker/src/host.rs`. Neither host knows a definition
+by name: the native host reads it from a file, and a Worker is handed it
+as data.

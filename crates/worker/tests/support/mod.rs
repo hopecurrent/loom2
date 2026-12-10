@@ -14,6 +14,19 @@ use rusqlite::types::{Value as Bound, ValueRef};
 use rusqlite::{Connection, params_from_iter};
 use serde_json::Value;
 
+/// The document of the example definition called `name`, `dev`, `ci` or
+/// `runner`, from `examples/definitions/`: what a Worker is handed as its
+/// `DEFINITION`. The Worker knows no definition by name; a test hands it
+/// one as data.
+#[must_use]
+pub fn example(name: &str) -> &'static str {
+    match name {
+        "dev" => include_str!("../../../../examples/definitions/dev.json"),
+        "ci" => include_str!("../../../../examples/definitions/ci.json"),
+        _ => include_str!("../../../../examples/definitions/runner.json"),
+    }
+}
+
 /// Why the stand-in database did not run a statement.
 #[derive(Debug)]
 pub enum Refused {

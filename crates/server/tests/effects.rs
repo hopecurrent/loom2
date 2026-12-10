@@ -2,11 +2,12 @@
 //!
 //! **`LOOM-effects`.** A step performs nothing: what a record produces on
 //! entering a state is returned by the step and appended to the store
-//! (decision 0013). These tests step the dev and ci looms, built from their
-//! definitions with the dev loom's payloads, at times the test chooses, and
+//! (decision 0013). These tests step the dev and ci examples, built from
+//! their files in `examples/definitions/`, at times the test chooses, and
 //! read what each step produced. The last test serves a produced envelope
 //! from a loom and polls it back over real HTTP.
 
+mod example;
 mod support;
 
 use std::error::Error;
@@ -15,9 +16,6 @@ use std::time::Duration;
 use loom_core::{Envelope, Stateful};
 use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::{Engine, MemoryStore, Stepped};
-use loom_server::domains::ci::{self, Candidate};
-use loom_server::domains::dev::{self, WorkItem};
-use loom_server::effects::Lease;
 use loom_server::http;
 use loom_server::upstream::HttpUpstream;
 use serde_json::{Value, json};
@@ -28,9 +26,17 @@ type TestResult = Result<(), Box<dyn Error>>;
 const DEV: &str = "dev-loom::effects-test";
 const CI: &str = "ci-loom::effects-test";
 
-/// How long the leases in this file last, in milliseconds.
+/// How long the leases in this file last, in milliseconds: the dev
+/// example's thirty minutes.
 const LEASE_MS: u64 = 30 * 60_000;
 const LEASE: Duration = Duration::from_millis(LEASE_MS);
+
+/// Whether a candidate's merge, type and lint checks are all green.
+fn checks_green(candidate: &Value) -> bool {
+    ["merge_ok", "type_ok", "lint_ok"]
+        .iter()
+        .all(|check| candidate[check] == json!(true))
+}
 
 type Dev = Engine<Value, MemoryStore<Value>>;
 
@@ -53,10 +59,10 @@ fn item_in(id: &str, state: &str) -> Value {
     })
 }
 
-/// The dev loom with leases of [`LEASE`], holding each of `items` under its
-/// ID from the time 0.
-fn dev_holding(items: Vec<(&str, Value)>) -> Result<Dev, String> {
-    let mut parts: LoomParts<Value> = dev::definition(LEASE)
+/// The dev example with leases of [`LEASE`], holding each of `items` under
+/// its ID from the time 0.
+fn dev_holding(items: Vec<(&str, Value)>) -> Result<Dev, Box<dyn Error>> {
+    let mut parts: LoomParts<Value> = example::definition_with("dev", LEASE)?
         .parts()
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = DEV.to_string();
@@ -71,7 +77,7 @@ fn dev_holding(items: Vec<(&str, Value)>) -> Result<Dev, String> {
 }
 
 /// The dev loom holding one queued work item, under the ID `wi-1`.
-fn one_queued() -> Result<Dev, String> {
+fn one_queued() -> Result<Dev, Box<dyn Error>> {
     dev_holding(vec![("wi-1", work_item("wi-1"))])
 }
 
@@ -104,10 +110,10 @@ fn looms_effects_dev_loom_produces_one_candidate_depending_on_the_work_item() ->
     assert_eq!(envelope.produced_by, DEV);
     assert_eq!(envelope.produced_at, 1_000);
     assert_eq!(envelope.depends_on, ["wi-1"]);
-    let candidate: Candidate = serde_json::from_value(envelope.record.clone())?;
-    assert_eq!(candidate.id, "item-wi-1");
-    assert_eq!(candidate.state, "queued");
-    assert!(candidate.checks_green());
+    let candidate = &envelope.record;
+    assert_eq!(candidate["id"], "item-wi-1");
+    assert_eq!(candidate["state"], "queued");
+    assert!(checks_green(candidate));
 
     // What was produced is handed over once, and kept in the store.
     assert!(step(&mut dev, 1_001)?.produced.is_empty());
@@ -161,14 +167,15 @@ fn looms_effects_a_step_produces_what_the_definition_produces_on_entering() -> T
 #[test]
 fn looms_effects_ci_loom_produces_an_admission_or_a_rejection() -> TestResult {
     let testing = |id: &str, lint_ok: bool| {
-        let mut candidate = Candidate::new(id);
-        candidate.state = "testing".to_string();
-        candidate.merge_ok = true;
-        candidate.type_ok = true;
-        candidate.lint_ok = lint_ok;
-        candidate
+        json!({
+            "id": id,
+            "state": "testing",
+            "merge_ok": true,
+            "type_ok": true,
+            "lint_ok": lint_ok,
+        })
     };
-    let mut parts: LoomParts<Candidate> = ci::definition()
+    let mut parts: LoomParts<Value> = example::definition("ci")?
         .parts()
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = CI.to_string();
@@ -187,18 +194,18 @@ fn looms_effects_ci_loom_produces_an_admission_or_a_rejection() -> TestResult {
     assert_eq!(admission.envelope_type, "admission");
     assert_eq!(admission.produced_by, CI);
     assert_eq!(admission.depends_on, ["green"]);
-    let admitted: Candidate = serde_json::from_value(admission.record.clone())?;
+    let admitted = &admission.record;
     assert_eq!(
-        (admitted.id.as_str(), admitted.state()),
-        ("c-green", "admitted")
+        (admitted["id"].as_str(), admitted.state()),
+        (Some("c-green"), "admitted")
     );
     assert_eq!(rejection.id, "red::rejection::0");
     assert_eq!(rejection.envelope_type, "rejection");
     assert_eq!(rejection.depends_on, ["red"]);
-    let rejected: Candidate = serde_json::from_value(rejection.record.clone())?;
+    let rejected = &rejection.record;
     assert_eq!(
-        (rejected.id.as_str(), rejected.state()),
-        ("c-red", "rejected")
+        (rejected["id"].as_str(), rejected.state()),
+        (Some("c-red"), "rejected")
     );
 
     Ok(())
@@ -233,16 +240,17 @@ fn looms_effects_claim_names_no_effect_and_stamps_nothing_on_the_work_item() -> 
 #[test]
 fn looms_effects_claim_produces_one_lease_that_depends_on_the_work_item() -> TestResult {
     const T: u64 = 1_700_000_000_000;
-    let mut item = WorkItem::new(
-        "wi-1",
-        "fix",
-        vec!["login".to_string()],
-        vec!["src/".to_string()],
-    );
-    item.repository = Some("example/widgets".to_string());
-    item.base = Some("7414ee1".to_string());
-    item.brief_path = Some("design/work/15.7.md".to_string());
-    let mut dev = dev_holding(vec![("wi-1", serde_json::to_value(item)?)])?;
+    let item = json!({
+        "id": "wi-1",
+        "state": "queued",
+        "kind": "fix",
+        "red_tests": ["login"],
+        "allowed_paths": ["src/"],
+        "repository": "example/widgets",
+        "base": "7414ee1",
+        "brief_path": "design/work/15.7.md",
+    });
+    let mut dev = dev_holding(vec![("wi-1", item)])?;
 
     let written = step(&mut dev, T)?.produced;
 
@@ -253,18 +261,17 @@ fn looms_effects_claim_produces_one_lease_that_depends_on_the_work_item() -> Tes
     assert_eq!(envelope.depends_on, ["wi-1"]);
     assert_eq!(envelope.produced_by, DEV);
     assert_eq!(envelope.produced_at, T);
-    let lease: Lease = serde_json::from_value(envelope.record.clone())?;
     assert_eq!(
-        lease,
-        Lease {
-            id: "wi-1".to_string(),
-            repository: Some("example/widgets".to_string()),
-            base: Some("7414ee1".to_string()),
-            brief_path: Some("design/work/15.7.md".to_string()),
-            allowed_paths: vec!["src/".to_string()],
-            red_tests: vec!["login".to_string()],
-            lease_expiry: T + LEASE_MS,
-        }
+        envelope.record,
+        json!({
+            "id": "wi-1",
+            "repository": "example/widgets",
+            "base": "7414ee1",
+            "brief_path": "design/work/15.7.md",
+            "allowed_paths": ["src/"],
+            "red_tests": ["login"],
+            "lease_expiry": T + LEASE_MS,
+        })
     );
 
     Ok(())
@@ -303,11 +310,9 @@ fn looms_effects_reclaim_and_claim_again_produces_a_second_lease_that_ends_later
     assert_eq!(dev.store().produced().len(), 2);
     assert_eq!(second[0].depends_on, ["wi-1"]);
     assert!(second[0].produced_at > first[0].produced_at);
-    let expiry = |envelope: &Envelope| -> Result<u64, serde_json::Error> {
-        Ok(serde_json::from_value::<Lease>(envelope.record.clone())?.lease_expiry)
-    };
-    assert_eq!(expiry(&first[0])?, T + LEASE_MS);
-    assert_eq!(expiry(&second[0])?, later + 1 + LEASE_MS);
+    let expiry = |envelope: &Envelope| envelope.record["lease_expiry"].as_u64();
+    assert_eq!(expiry(&first[0]), Some(T + LEASE_MS));
+    assert_eq!(expiry(&second[0]), Some(later + 1 + LEASE_MS));
 
     Ok(())
 }
@@ -339,7 +344,7 @@ async fn looms_envelope_produced_candidate_is_polled_over_http() -> TestResult {
         let _ = axum::serve(listener, app).await;
     });
 
-    let polled: Vec<Envelope<Candidate>> = HttpUpstream::new(base, ["candidate"]).poll(0).await?;
+    let polled: Vec<Envelope<Value>> = HttpUpstream::new(base, ["candidate"]).poll(0).await?;
     server.abort();
 
     assert_eq!(polled.len(), 1);
@@ -348,8 +353,8 @@ async fn looms_envelope_produced_candidate_is_polled_over_http() -> TestResult {
     assert_eq!(envelope.produced_by, DEV);
     assert_eq!(envelope.produced_at, 1_000);
     assert_eq!(envelope.depends_on, ["wi-1"]);
-    assert_eq!(envelope.record.id, "item-wi-1");
-    assert!(envelope.record.checks_green());
+    assert_eq!(envelope.record["id"], "item-wi-1");
+    assert!(checks_green(&envelope.record));
 
     Ok(())
 }

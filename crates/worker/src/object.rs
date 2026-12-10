@@ -7,19 +7,20 @@
 //! with the Worker's `fetch`. This module is built for WebAssembly only, so no native test
 //! reaches it.
 //!
-//! One Worker serves one loom. Its variables say which:
+//! One Worker serves one loom. Its variables say which, and the Worker
+//! knows no definition by name: it is handed the one it serves as data.
 //!
 //! | variable | what it says | when it is left out |
 //! |---|---|---|
-//! | `LOOM` | the definition, by name: `dev`, `ci` or `runner` | no request is replied to |
+//! | `DEFINITION` | the loom's definition, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
 //! | `ENDPOINT` | the address the Worker is reached at | no request is replied to |
 //! | `SOURCES` | as JSON, the entry state of each record type that is posted (`posted`) and of each type each upstream is asked for (`upstreams`, by address) | every record is refused and none is polled |
 //! | `POLL` | how long between two polls of each upstream, as `10s` or `1m`, or `off`: one is polled only when it notifies | one second |
 //! | `NOTIFY` | as a JSON array, the address of each downstream to notify when the loom has something new | none is notified |
-//! | `HOST` | a host document, as JSON: the one a native host is started with. It stands in place of `LOOM`, `SOURCES`, `POLL` and `NOTIFY`, and is the only way to say `leaves` | the four variables are read |
+//! | `HOST` | a host document, as JSON: the one a native host is started with. It stands in place of `SOURCES`, `POLL` and `NOTIFY`, and is the only way to say `leaves`. Its `loom` is not read: the definition is `DEFINITION` | the three variables are read |
 //!
-//! Every request goes to the one object named as `LOOM` is, so the loom has
-//! one writer (decision 0009).
+//! Every request goes to the one object, [`OBJECT`], so the loom has one
+//! writer (decision 0009).
 //!
 //! **A leaf.** For each command the host says to start, the object of the
 //! class bound as [`CONTAINERS`] that is named by the effect envelope's ID
@@ -54,6 +55,9 @@ use crate::upstream;
 
 /// The binding the Worker reaches its Durable Object by.
 const BINDING: &str = "LOOM_OBJECT";
+
+/// The name of the one object every request goes to.
+const OBJECT: &str = "loom";
 
 /// A Durable Object's SQLite storage, as the store's database.
 struct ObjectSql(SqlStorage);
@@ -185,14 +189,17 @@ fn read_config(env: &Env) -> std::result::Result<Config, String> {
     let needed = |name: &str| said(name).map_err(|_| format!("{name}: not set"));
     // Written in the Worker's configuration as JSON, or handed over as the
     // text of it.
-    let written = env
-        .object_var::<serde_json::Value>("HOST")
-        .map(|document| document.to_string());
-    if let Ok(document) = written.or_else(|_| said("HOST")) {
-        return Config::document(&document, &needed("ENDPOINT")?);
+    let json = |name: &str| {
+        env.object_var::<serde_json::Value>(name)
+            .map(|document| document.to_string())
+            .or_else(|_| said(name))
+    };
+    let definition = json("DEFINITION").map_err(|_| "DEFINITION: not set".to_string())?;
+    if let Ok(document) = json("HOST") {
+        return Config::document(&document, &definition, &needed("ENDPOINT")?);
     }
     Config::read(
-        &needed("LOOM")?,
+        &definition,
         &needed("ENDPOINT")?,
         // A variable that is not set is empty, and empty is the default
         // each one documents.
@@ -369,11 +376,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     if req.path() == RESULTS_PATH {
         return Response::error("Not Found", 404);
     }
-    let name = env
-        .var("LOOM")
-        .map_or_else(|_| "loom".to_string(), |value| value.to_string());
     env.durable_object(BINDING)?
-        .get_by_name(&name)?
+        .get_by_name(OBJECT)?
         .fetch_with_request(req)
         .await
 }

@@ -20,7 +20,7 @@ use crate::serve::Poll;
 
 /// How long a command may run when its leaf writes no limit: thirty minutes.
 ///
-/// It is as long as the built-in runner waits for its work before it gives
+/// It is as long as the runner example waits for its work before it gives
 /// the lease up, so a host that is told no limit kills no command a
 /// definition is still waiting for.
 pub const DEFAULT_LIMIT: Duration = Duration::from_secs(30 * 60);
@@ -269,8 +269,7 @@ pub type Bound = BTreeMap<String, String>;
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostDocument {
-    /// The definition: a built-in name or the path of a definition's
-    /// document.
+    /// The definition: the path of a definition's document.
     #[serde(default)]
     pub loom: Option<String>,
     /// The port to serve on.
@@ -302,7 +301,7 @@ pub struct HostDocument {
     /// The directory the document is read from: the directory of its
     /// file, or, for a document not read from a file, the working
     /// directory, an empty path. None when there is no document, only the
-    /// flags. A built-in definition's `leaves/` folder is here.
+    /// flags.
     #[serde(skip)]
     pub folder: Option<PathBuf>,
 }

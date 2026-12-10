@@ -1,6 +1,6 @@
-//! End-to-end tests for the CI loom over real HTTP.
+//! End-to-end tests for the ci example over real HTTP.
 //!
-//! Each test starts the ci loom on port 0, posts a candidate envelope with
+//! Each test starts the ci loom from `examples/definitions/ci.json` on port 0, posts a candidate envelope with
 //! `POST /records` or points the loom at a dev loom to poll, and reads the
 //! outcome back with `GET /records/{admission,rejection}`.
 //!
@@ -11,18 +11,18 @@
 //! comes back is handed to `step`; no test here steps a loom or writes an
 //! outcome by hand.
 
+mod example;
+
 use std::error::Error;
 use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_engine::construct::Binding;
 use loom_server::command::Leaves;
-use loom_server::domains::ci::Candidate;
-use loom_server::domains::dev::WorkItem;
-use loom_server::domains::start_at;
+use loom_server::host::start_at;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::{HostConfig, Poll, RunningLoom};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -52,15 +52,35 @@ async fn ci(upstreams: &[String], config: HostConfig) -> Result<RunningLoom, std
     for upstream in upstreams {
         bindings.push(Binding::upstream(upstream, CANDIDATE, "queued"));
     }
-    start_at("ci", ("127.0.0.1", 0), None, &bindings, config).await
+    start_at(
+        &example::path("ci"),
+        ("127.0.0.1", 0),
+        None,
+        &bindings,
+        config,
+    )
+    .await
+}
+
+/// A candidate, as these tests write one and read one back: the ci loom's
+/// records are JSON, and these are the fields its table reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Candidate {
+    id: String,
+    state: String,
+    merge_ok: bool,
+    type_ok: bool,
+    lint_ok: bool,
 }
 
 fn candidate(id: &str, merge_ok: bool, type_ok: bool, lint_ok: bool) -> Candidate {
-    let mut candidate = Candidate::new(id);
-    candidate.merge_ok = merge_ok;
-    candidate.type_ok = type_ok;
-    candidate.lint_ok = lint_ok;
-    candidate
+    Candidate {
+        id: id.to_string(),
+        state: "queued".to_string(),
+        merge_ok,
+        type_ok,
+        lint_ok,
+    }
 }
 
 /// An envelope of `record_type` whose ID is `id` and whose record is `record`.
@@ -246,10 +266,10 @@ async fn looms_envelope_poll_ci_loom_polls_the_dev_loom_and_admits_what_it_finds
         Binding::posted("work-item", "queued"),
         Binding::posted("work-result", "returned"),
     ];
-    let dev = start_at("dev", ("127.0.0.1", 0), None, &posted, FAST).await?;
+    let dev = start_at(&example::path("dev"), ("127.0.0.1", 0), None, &posted, FAST).await?;
     let loom = ci(&[dev.base_url().to_string()], FAST).await?;
     let client = reqwest::Client::new();
-    let item = WorkItem::new("wi-polled", "fix", Vec::new(), Vec::new());
+    let item = example::work_item("wi-polled", "fix", &[], &[]);
     let mut result = envelope(
         "wi-polled::result",
         "work-result",

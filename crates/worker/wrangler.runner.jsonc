@@ -14,6 +14,13 @@
 //               MODEL_ORIGIN
 //   GIT_TOKEN   a token that may read and write the repositories worked on,
 //               added to what a container is allowed to ask of GIT_ORIGIN
+//
+// The Worker knows no definition by name. It is handed the runner's as data,
+// in the variable DEFINITION, each time it is started or deployed, from this
+// directory:
+//
+//   npx wrangler deploy --config wrangler.runner.jsonc \
+//     --var "DEFINITION:$(cat ../../examples/definitions/runner.json)"
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "loom-runner",
@@ -33,7 +40,8 @@
     "ENDPOINT": "https://loom-runner.example.workers.dev",
 
     // The host document: the one a native host is started with, key for
-    // key (examples/runner.json). Set the dev loom's address in it, twice:
+    // key (examples/runner.json). Its `loom` is not read here: the
+    // definition is DEFINITION. Set the dev loom's address in it, twice:
     // the runner asks it for `lease` records and notifies it of each
     // `work-result`. `poll` is the fallback for a notification that was
     // lost; "off" is no regular poll, and an idle runner then has no alarm
@@ -43,7 +51,6 @@
     // has a way of its own: the runner checks a `worked` in `reported`,
     // and holds a `work-failed` in `failed`.
     "HOST": {
-      "loom": "runner",
       "upstreams": {
         "https://loom-dev.example.workers.dev": { "lease": "queued" }
       },
