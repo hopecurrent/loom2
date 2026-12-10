@@ -7,8 +7,8 @@
 //! the file, a port, where to keep the records and the leaf for one effect,
 //! and serves the loom. Its record is the JSON that arrived.
 //!
-//! **`LOOM-entry`.** The file names its entry states and no upstream. The
-//! host document binds each source and record type to one, so the same file
+//! **`LOOM-entry`.** The file names its start and no upstream. The host
+//! document binds each source and record type to a state, so the same file
 //! runs under two host documents that differ in their addresses alone.
 
 use std::error::Error;
@@ -35,7 +35,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// book that does not get the votes in time is dropped.
 const CLUB: &str = r#"{
   "gate": "three votes, in time",
-  "entries": ["proposed", "announced", "unannounced"],
+  "start": "proposed",
   "state": {
     "proposed": { "move": [
       {
@@ -324,7 +324,10 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
         "{absent}"
     );
 
-    let misspelt = Scratch::holding("misspelt.json", &CLUB.replace("entries", "starts_at"))?;
+    let misspelt = Scratch::holding(
+        "misspelt.json",
+        &CLUB.replace(r#""start""#, r#""starts_at""#),
+    )?;
     let error = refused(json!({ "loom": misspelt.path(), "port": 0 })).await;
     assert!(error.contains("unknown field `starts_at`"), "{error}");
 
@@ -435,11 +438,11 @@ async fn post_work(client: &reqwest::Client, base: &str) -> TestResult {
 /// own ci loom and no other.
 ///
 /// A binding is refused where it is wrong and nowhere else: the same file
-/// under a document that binds a ci loom's `admission` to `leased`, which
-/// the file does not name as an entry state, does not start, and the reason
-/// names the upstream, the type and the state. Under a document that binds
-/// nothing for what is posted, the loom starts and a posted work item is
-/// refused, with the reason.
+/// under a document that binds a ci loom's `admission` to `nowhere`, a
+/// state the loom does not have, does not start, and the reason names the
+/// upstream, the type and the state. **`LOOM-start`.** Under a document
+/// that binds nothing for what is posted, the loom starts and a posted
+/// work item is placed at the start.
 #[tokio::test]
 async fn looms_entry_one_definition_file_runs_under_two_host_documents() -> TestResult {
     let (first, first_ci) = dev_and_ci()?;
@@ -475,34 +478,28 @@ async fn looms_entry_one_definition_file_runs_under_two_host_documents() -> Test
 
     let mut wrong = first.clone();
     wrong["port"] = json!(0);
-    wrong["upstreams"] = json!({ "http://127.0.0.1:1/": { "admission": "leased" } });
+    wrong["upstreams"] = json!({ "http://127.0.0.1:1/": { "admission": "nowhere" } });
     let error = match start(&wrong).await {
         Ok(_) => "the loom started".to_string(),
         Err(error) => error.to_string(),
     };
     assert_eq!(
         error,
-        "upstream \"http://127.0.0.1:1\": \"admission\" records are bound to \"leased\", which the definition does not name as an entry state"
+        "upstream \"http://127.0.0.1:1\": \"admission\" records are bound to \"nowhere\", which is not a state the loom has"
     );
 
     let unbound = start(&json!({ "loom": checked_in("dev"), "port": 0 })).await?;
     let item = envelope("wi-2", "work-item", "inbox", json!({ "id": "wi-2" }));
-    let refused = client
+    let placed = client
         .post(format!("{}{RECORDS_PATH}", unbound.base_url()))
         .json(&item)
         .send()
         .await?;
-    assert_eq!(refused.status().as_u16(), 422);
-    let reason: Value = refused.json().await?;
-    assert_eq!(
-        reason["error"],
-        "no entry state is bound for \"work-item\" records from posted"
-    );
-    assert!(
-        holds(&client, unbound.base_url(), "work-item")
-            .await?
-            .is_empty()
-    );
+    assert_eq!(placed.status().as_u16(), 201);
+    let held = holds(&client, unbound.base_url(), "work-item").await?;
+    assert_eq!(held.len(), 1);
+    // Placed at the start, `queued`, and leased at once.
+    assert_eq!(held[0].record["state"], "leased");
     Ok(())
 }
 

@@ -5,15 +5,14 @@
 //! ([`loom_server::host`]): `--host <file>` reads one, and every other flag
 //! says one thing a document says, so the flags build a document too, and a
 //! flag given beside a file stands over the file. No flag binds a source to
-//! an entry state (`LOOM-entry`): what is posted, each upstream and what a
+//! a state (`LOOM-entry`): what is posted, each upstream and what a
 //! leaf gives as its result are bound in a host document only, so `--upstream` is gone.
 //! The downstreams to notify are said there too.
 //!
 //! A definition alone is enough to start a loom: `loom <definition.json>`.
 //! Each effect's command is then the `sh` its run carries or the file
-//! `leaves/<effect>` beside the definition, and a posted record enters the
-//! definition's entry state when it names one; with several, a host
-//! document says which.
+//! `leaves/<effect>` beside the definition, and a posted record is placed
+//! at the definition's start (`LOOM-start`).
 //!
 //! From there [`loom_server::host`] reads the definition from the file the
 //! document names, and the host in [`loom_server::weave`] owns the listener, the router, the

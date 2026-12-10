@@ -38,7 +38,6 @@ const FAST: HostConfig = HostConfig {
     notify: Vec::new(),
     leaves: Leaves::none(),
     folder: None,
-    document: true,
 };
 
 /// How many times a wait asks before it gives up, [`PAUSE`] apart.

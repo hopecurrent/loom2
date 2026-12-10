@@ -61,19 +61,15 @@
 //!
 //! **`LOOM-entry`.** The host knows where each record arrived from: it was
 //! posted, or polled from the upstream at an address, or given by the
-//! leaf of an effect. It is told an entry state for each of those and each
+//! leaf of an effect. It may be told a state for each of those and each
 //! record type ([`Binding`]), and tells the engine the source of every
-//! arrival. A posted or polled record of a type it was told nothing for is
-//! refused, with the reason; a leaf's result it was told nothing for is
-//! the input to the record that ran the effect, and is not kept. An
-//! upstream is polled for the types bound for it and no other.
-//!
-//! A host given no host document ([`HostConfig::document`]) places a
-//! posted record of a type the definition consumes in the definition's
-//! entry state, when it names one. When it names several, the host cannot
-//! choose, and such a record is refused: the reason says a host document
-//! is needed. Nothing checks that a sender is who it says it is:
-//! authenticating senders is not done here.
+//! arrival. **`LOOM-start`.** A posted or polled record of a type it was
+//! told nothing for is placed at the start, host document or none
+//! (decision 0020, point 8); a leaf's result it was told nothing for is the
+//! input to the record that ran the effect, and is not kept. An upstream
+//! is polled for the types bound for it and no other. Nothing checks that
+//! a sender is who it says it is: authenticating senders is not done
+//! here.
 //!
 //! What the loom produced is served at `GET /records/{type}?since=` under
 //! the type produced, and that is what a downstream polls. A record a loom
@@ -157,22 +153,17 @@ pub struct HostConfig {
     /// The folder `leaves/` is looked for in: the directory of the
     /// definition's file. None is the directory the host was started in.
     pub folder: Option<PathBuf>,
-    /// Whether the host was given a host document. A host given none places
-    /// a posted record of a type the definition consumes in its one entry
-    /// state, and refuses one when there are several.
-    pub document: bool,
 }
 
 impl Default for HostConfig {
     /// A poll every [`DEFAULT_POLL`], no downstream to notify, no leaf,
-    /// `leaves/` looked for in the working directory, and a host document.
+    /// and `leaves/` looked for in the working directory.
     fn default() -> Self {
         Self {
             poll: Poll::Every(DEFAULT_POLL),
             notify: Vec::new(),
             leaves: Leaves::none(),
             folder: None,
-            document: true,
         }
     }
 }
@@ -297,10 +288,6 @@ struct Hosted<R, S> {
     nudge: Notify,
     /// How many times an upstream has been polled.
     polls: AtomicU64,
-    /// The definition's entry states, when the host was given no host
-    /// document and there are several: a posted record of a type nothing
-    /// binds is refused, saying a host document is needed.
-    undecided: Option<Vec<String>>,
 }
 
 impl<R, S> Hosted<R, S>
@@ -515,21 +502,6 @@ where
     /// for it. The same envelope again changes nothing. A store that could
     /// not write is [`SubmitError::Local`], replied with 500.
     fn submit(&self, envelope: Envelope) -> Result<(), SubmitError> {
-        if let Some(entries) = &self.undecided {
-            let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-            let loom = engine.loom();
-            let record_type = envelope.envelope_type.as_str();
-            let consumed = loom.manifest().consumes.iter().any(|t| t == record_type);
-            let posted = Source::Posted;
-            let bound = loom.bound_types(&posted).any(|t| t == record_type);
-            if consumed && !bound {
-                return Err(SubmitError::Gate {
-                    message: format!(
-                        "no entry state is bound for {record_type:?} records from posted: the definition names several entry states, {entries:?}, so a host document is needed to say which one a posted record enters"
-                    ),
-                });
-            }
-        }
         let result = self
             .step(&[Arrival::handed(envelope)], &[])
             .map(|results| results.into_iter().next());
@@ -778,9 +750,8 @@ where
 /// # Errors
 ///
 /// An [`std::io::Error`] when the listener has no address, when the parts do
-/// not make a loom, each reason given: a binding to a state the definition
-/// does not name as an entry state is one. Or when the store cannot be
-/// read.
+/// not make a loom, each reason given: a binding to a state the loom does
+/// not have is one. Or when the store cannot be read.
 pub fn start<R, S>(
     listener: TcpListener,
     mut parts: LoomParts<R>,
@@ -805,24 +776,6 @@ where
         .map_err(std::io::Error::other)?;
     parts.bindings.extend(leaves.bindings());
     parts.effects.extend(leaves.effects().map(str::to_string));
-    let mut undecided = None;
-    if !config.document {
-        match parts.entries.as_slice() {
-            [entry] => {
-                for record_type in &parts.manifest.consumes {
-                    let posted = Source::Posted;
-                    let bound = parts.bindings.iter().any(|binding| {
-                        binding.source == posted && &binding.record_type == record_type
-                    });
-                    if !bound {
-                        parts.bindings.push(Binding::posted(record_type, entry));
-                    }
-                }
-            }
-            [] => {}
-            several => undecided = Some(several.to_vec()),
-        }
-    }
     let loom = Loom::new(parts).map_err(|errors| refused(&errors))?;
 
     let manifest = loom.manifest().clone();
@@ -859,7 +812,6 @@ where
         notified: Mutex::new(BTreeSet::new()),
         nudge: Notify::new(),
         polls: AtomicU64::new(0),
-        undecided,
     });
 
     let app = http::router(manifest.clone(), Arc::clone(&hosted));
