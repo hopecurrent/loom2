@@ -1,13 +1,12 @@
-//! Where an effect's command comes from (decision 0017).
+//! Where a state's command comes from (decision 0017), when the loom is
+//! started as a user starts it: from a definition's file.
 //!
-//! **`LOOM-effects`** / **`LOOM-host`.** The host finds the command for
-//! each effect a way out runs in three places, the first that has one: the
-//! host document, the `sh` the run carries in the definition, and the file
-//! `leaves/<effect>` beside the definition's file, never beside the host
-//! document. The machine's own command path is not looked in. A definition alone is enough to start a loom: a posted record is placed
+//! **`LOOM-command`** / **`LOOM-host`.** The host finds the command for a
+//! state's line in three places, the first that has one: the host
+//! document's leaf of that name, the file `leaves/<line>` beside the
+//! definition's file, never beside the host document, and the line itself.
+//! A definition alone is enough to start a loom: a posted record is placed
 //! at its start.
-
-mod woven;
 
 use std::error::Error;
 use std::os::unix::fs::PermissionsExt;
@@ -23,25 +22,18 @@ use serde_json::{Value, json};
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
 
-/// A question is checked by `check`, whose results are `green` and `red`.
-/// `sh` is what the run carries, when it carries a command.
-fn checker(sh: Option<&str>) -> Value {
-    let mut run = json!({ "effect": "check", "results": ["green", "red"] });
-    if let Some(sh) = sh {
-        run["sh"] = json!(sh);
-    }
+/// A question is placed in `checking`, the start, whose command is `check`:
+/// it goes to `green` when the command passed and to `red` when it failed.
+fn checker() -> Value {
     json!({
-        "start": "asked",
+        "start": "checking",
         "state": {
-            "asked": { "move": [{ "go": "checking", "run": [run] }] },
-            "checking": { "move": [
-                { "when": { "arrived": "green" }, "go": "green" },
-                { "when": { "arrived": "red" }, "go": "red" },
-                { "when": { "failed": "check" }, "go": "broke" }
-            ] },
+            "checking": {
+                "run": "check",
+                "move": [{ "passed": "green" }, { "failed": "red" }]
+            },
             "green": {},
-            "red": {},
-            "broke": {}
+            "red": {}
         },
         "consumes": ["question"]
     })
@@ -67,13 +59,10 @@ impl Folder {
         Ok(path)
     }
 
-    /// Write the command `leaves/<effect>` here, a shell script that can
-    /// be run.
-    fn leaf(&self, effect: &str, script: &str) -> std::io::Result<PathBuf> {
-        let path = self.holding(
-            &format!("leaves/{effect}"),
-            &format!("#!/bin/sh\n{script}\n"),
-        )?;
+    /// Write the command `leaves/<name>` here, a shell script that can be
+    /// run.
+    fn leaf(&self, name: &str, script: &str) -> std::io::Result<PathBuf> {
+        let path = self.holding(&format!("leaves/{name}"), &format!("#!/bin/sh\n{script}\n"))?;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
         Ok(path)
     }
@@ -98,71 +87,8 @@ async fn start(document: Option<&Value>, loom: &Path) -> Result<RunningLoom, Fai
     Ok(host::settle(document)?.start().await?)
 }
 
-/// The command the running loom found for `effect`.
-fn command_for<'a>(loom: &'a RunningLoom, effect: &str) -> Option<&'a str> {
-    loom.leaves().of(effect)?.command.as_deref()
-}
-
-/// `path`, quoted as the host quotes it for the shell.
-fn quoted(path: &Path) -> String {
-    format!("'{}'", path.to_string_lossy())
-}
-
-/// **`LOOM-effects`.** The host document's command stands over the
-/// definition's, and the definition's over the leaves folder; the folder
-/// is used when neither names one. A leaf in the host document that names
-/// no command keeps its limit, and its command is found as if it were not
-/// there.
-#[tokio::test]
-async fn looms_effects_command_is_the_host_documents_then_the_runs_then_the_folders() -> TestResult
-{
-    let folder = Folder::new("precedence")?;
-    let script = folder.leaf("check", "exit 1")?;
-    let carried = folder.holding("carried.json", &checker(Some("exit 0")).to_string())?;
-    let bare = folder.holding("bare.json", &checker(None).to_string())?;
-    let named = json!({ "leaves": { "check": { "command": "exit 1" } } });
-    let limited = json!({ "leaves": { "check": { "limit": "5s" } } });
-
-    let loom = start(Some(&named), &carried).await?;
-    assert_eq!(command_for(&loom, "check"), Some("exit 1"));
-    loom.shutdown().await;
-
-    let loom = start(Some(&limited), &carried).await?;
-    assert_eq!(command_for(&loom, "check"), Some("exit 0"));
-    let leaf = loom.leaves().of("check").ok_or("no leaf")?;
-    assert_eq!(leaf.limit, Duration::from_secs(5));
-    loom.shutdown().await;
-
-    let loom = start(Some(&limited), &bare).await?;
-    assert_eq!(command_for(&loom, "check"), Some(quoted(&script).as_str()));
-    loom.shutdown().await;
-    Ok(())
-}
-
-/// **`LOOM-effects`.** A definition with no command for an effect, and no
-/// file for it beside the definition, does not start: the reason names the
-/// effect and the three places. A file of the effect's name on the
-/// machine's command path is not one of them.
-#[tokio::test]
-async fn looms_effects_with_no_command_anywhere_does_not_start() -> TestResult {
-    let folder = Folder::new("nowhere")?;
-    let bare = folder.holding("bare.json", &checker(None).to_string())?;
-
-    let error = match start(None, &bare).await {
-        Ok(_) => "the loom started".to_string(),
-        Err(error) => error.to_string(),
-    };
-
-    assert!(error.contains("effect \"check\" has no command"), "{error}");
-    assert!(error.contains("the host document names none"), "{error}");
-    assert!(error.contains("carries \"sh\""), "{error}");
-    let looked = folder.0.join("leaves").join("check");
-    assert!(error.contains(&looked.display().to_string()), "{error}");
-    Ok(())
-}
-
-/// Post a question to the loom at `url`, and wait until it is in a state
-/// that is not `asked` or `checking`: that state.
+/// Post a question to the loom at `url`, and wait until it has left
+/// `checking`: the state it is in then.
 async fn asked(url: &str) -> Result<String, Failure> {
     let client = reqwest::Client::new();
     let question = Envelope {
@@ -193,7 +119,7 @@ async fn asked(url: &str) -> Result<String, Failure> {
             .and_then(|envelope| envelope.record["state"].as_str())
             .unwrap_or_default()
             .to_string();
-        if !["", "asked", "checking"].contains(&state.as_str()) {
+        if !["", "checking"].contains(&state.as_str()) {
             return Ok(state);
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -201,50 +127,74 @@ async fn asked(url: &str) -> Result<String, Failure> {
     Err("the question never left checking".into())
 }
 
-/// **`LOOM-host`** / **`LOOM-effects`.** A definition alone starts a loom,
-/// with no host document: what is posted is placed at its start, and
-/// the command for its effect is the file beside it, whose exit status
-/// picks the result. Status 1 is the second result, `red`. With the
-/// command in the definition instead, no folder is needed: status 0 is
-/// `green`.
+/// **`LOOM-host`** / **`LOOM-command`.** A definition alone starts a loom,
+/// with no host document: what is posted is placed at its start, and the
+/// command for its line is the file beside it, which exits with status 0:
+/// it passed, and the question is `green`. With no such file, the line is
+/// run as it is, and `sh` finds no command `check`: it failed, and the
+/// question is `red`.
 #[tokio::test]
 async fn looms_host_a_definition_alone_runs_with_its_leaves_folder() -> TestResult {
     let folder = Folder::new("alone")?;
-    folder.leaf("check", "cat > /dev/null; exit 1")?;
-    let bare = folder.holding("bare.json", &checker(None).to_string())?;
+    folder.leaf("check", "cat > /dev/null; exit 0")?;
+    let bare = folder.holding("bare.json", &checker().to_string())?;
     let loom = start(None, &bare).await?;
-    assert_eq!(asked(loom.base_url()).await?, "red");
+    assert_eq!(asked(loom.base_url()).await?, "green");
     loom.shutdown().await;
 
-    let empty = Folder::new("carried")?;
-    let carried = empty.holding("carried.json", &checker(Some("exit 0")).to_string())?;
-    let loom = start(None, &carried).await?;
-    assert_eq!(asked(loom.base_url()).await?, "green");
+    let empty = Folder::new("empty")?;
+    let bare = empty.holding("bare.json", &checker().to_string())?;
+    let loom = start(None, &bare).await?;
+    assert_eq!(asked(loom.base_url()).await?, "red");
     loom.shutdown().await;
     Ok(())
 }
 
-/// **`LOOM-effects`.** Every definition is a file, so its `leaves/` folder
-/// is beside that file, and the one beside the host document is not looked
-/// in. The `work` of the runner of the weave is `leaves/work` beside the
-/// runner's definition, though the host document's folder has a
-/// `leaves/work` too.
+/// **`LOOM-command`.** A leaf in the host document that writes only a
+/// `limit` for a line names no command: the loom starts, and the command is
+/// found as if the leaf were not there, the file beside the definition,
+/// or, with none, the line itself; the leaf's limit stands. Here the file
+/// sleeps past the limit, and is killed: the question is `red`.
 #[tokio::test]
-async fn looms_effects_definition_finds_its_folder_beside_its_file_not_the_host_document()
+async fn looms_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult {
+    let limited = json!({ "leaves": { "check": { "limit": "200ms" } } });
+
+    let folder = Folder::new("limited")?;
+    folder.leaf("check", "sleep 30")?;
+    let bare = folder.holding("bare.json", &checker().to_string())?;
+    let started = std::time::Instant::now();
+    let loom = start(Some(&limited), &bare).await?;
+    assert_eq!(asked(loom.base_url()).await?, "red");
+    assert!(started.elapsed() < Duration::from_secs(20));
+    loom.shutdown().await;
+
+    let empty = Folder::new("limited-alone")?;
+    let bare = empty.holding("bare.json", &checker().to_string())?;
+    let loom = start(Some(&limited), &bare).await?;
+    assert_eq!(asked(loom.base_url()).await?, "red");
+    loom.shutdown().await;
+    Ok(())
+}
+
+/// **`LOOM-command`.** Every definition is a file, so its `leaves/` folder
+/// is beside that file, and the one beside the host document is not looked
+/// in. The `check` beside the definition passes, though the host
+/// document's folder has a `leaves/check` that fails.
+#[tokio::test]
+async fn looms_command_definition_finds_its_folder_beside_its_file_not_the_host_document()
 -> TestResult {
-    let runner = woven::json("runner")?;
     let defined = Folder::new("defined")?;
-    let script = defined.leaf("work", "exit 0")?;
-    let definition = defined.holding("definition.json", &runner)?;
+    defined.leaf("check", "exit 0")?;
+    let definition = defined.holding("definition.json", &checker().to_string())?;
     let hosting = Folder::new("hosting")?;
-    hosting.leaf("work", "exit 1")?;
+    hosting.leaf("check", "exit 1")?;
     let said = json!({ "loom": definition, "port": 0 });
     let document = hosting.holding("host.json", &said.to_string())?;
 
     let host = host::settle(host::read(&document)?)?;
     let loom = host.start().await?;
 
-    assert_eq!(command_for(&loom, "work"), Some(quoted(&script).as_str()));
+    assert_eq!(asked(loom.base_url()).await?, "green");
     loom.shutdown().await;
     Ok(())
 }

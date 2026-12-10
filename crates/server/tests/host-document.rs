@@ -1,7 +1,7 @@
 //! The host document: what a host is told, as one JSON document.
 //!
 //! **`LOOM-host`.** Which definition, the port, the address to listen on, the data file, how often to
-//! poll, the leaf for each effect, and the entry state of each record type
+//! poll, the leaf for each name a state's command line may be, and the entry state of each record type
 //! from each source (`LOOM-entry`) are all said in one place, as data. Nothing here starts a process: the document is read,
 //! laid over another, and settled.
 
@@ -32,11 +32,7 @@ const WHOLE: &str = r#"{
   "data": "runner.journal",
   "poll": "250ms",
   "leaves": {
-    "work": {
-      "command": "scripts/work",
-      "limit": "10m",
-      "results": { "worked": "reported", "work-failed": "failed" }
-    },
+    "work": { "command": "scripts/work", "limit": "10m" },
     "tell": { "command": "mail -s done" }
   }
 }"#;
@@ -52,9 +48,8 @@ fn whole_bindings() -> [Binding; 2] {
 /// **`LOOM-host`** / **`LOOM-entry`.** A document that says everything
 /// settles into exactly that: the definition, the port, the data file, the
 /// poll, the entry state of each posted type and of each type each upstream
-/// is asked for, and each leaf with its command, its limit and the entry
-/// states of the results it binds. A leaf that writes no limit has the
-/// default one, thirty minutes, and one that says no `results` binds none.
+/// is asked for, and each leaf with its command and its limit. A leaf
+/// that writes no limit has the default one, thirty minutes.
 #[test]
 fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     let host = host::settle(HostDocument::from_json(WHOLE)?)?;
@@ -66,17 +61,7 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     assert_eq!(host.data, Some(PathBuf::from("runner.journal")));
     assert_eq!(host.poll, Poll::Every(Duration::from_millis(250)));
     assert_eq!(host.notify, ["http://127.0.0.1:3000/"]);
-    let work = Leaf::command("scripts/work")
-        .limited(Duration::from_secs(600))
-        .result("worked", "reported")
-        .result("work-failed", "failed");
-    assert_eq!(
-        host.leaves.bindings(),
-        [
-            Binding::leaf("work", "work-failed", "failed"),
-            Binding::leaf("work", "worked", "reported"),
-        ]
-    );
+    let work = Leaf::command("scripts/work").limited(Duration::from_secs(600));
     assert_eq!(host.leaves.of("work"), Some(&work));
     assert_eq!(host.leaves.of("tell"), Some(&Leaf::command("mail -s done")));
     assert_eq!(
@@ -126,16 +111,15 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
 /// **`LOOM-host`.** One document laid over another stands where it says
 /// something, and gives way where it does not. That is how a flag given
 /// beside a host document overrides it. What is posted is one thing said,
-/// and so are the upstreams. The leaves are said effect by effect, and a
-/// leaf that names only a command keeps the limit, and the `results`, that
-/// the document under it gave that effect.
+/// and so are the upstreams. The leaves are said name by name, and a leaf
+/// that names only a command keeps the limit that the document under it
+/// gave that name.
 #[test]
 fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult {
     let file = HostDocument::from_json(WHOLE)?;
     let said = |command: &str, limit: Option<Duration>| WrittenLeaf {
         command: Some(command.to_string()),
         limit,
-        results: None,
     };
     let bound = |pairs: &[(&str, &str)]| -> Bound {
         let pairs = pairs.iter();
@@ -189,10 +173,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         [
             (
                 "work".to_string(),
-                WrittenLeaf {
-                    results: Some(bound(&[("worked", "reported"), ("work-failed", "failed")])),
-                    ..said("cat", Some(Duration::from_secs(600)))
-                }
+                said("cat", Some(Duration::from_secs(600)))
             ),
             ("tell".to_string(), said("mail -s done", None)),
             (
@@ -231,7 +212,8 @@ fn looms_host_document_poll_may_be_off() -> TestResult {
 }
 
 /// **`LOOM-host`.** A host document is read from a file, and what is wrong
-/// with one names the file.
+/// with one names the file. A leaf that writes `results`, which are gone,
+/// is a key it does not know, and the error lists the keys a leaf has.
 #[test]
 fn looms_host_document_is_read_from_a_file() -> TestResult {
     let path = std::env::temp_dir().join(format!("loom-host-document-{}.json", std::process::id()));
@@ -239,13 +221,24 @@ fn looms_host_document_is_read_from_a_file() -> TestResult {
     let read = host::read(&path);
     std::fs::write(&path, r#"{ "lom": "dev" }"#)?;
     let misspelt = host::read(&path);
+    let results =
+        r#"{ "leaves": { "work": { "command": "w", "results": { "worked": "done" } } } }"#;
+    std::fs::write(&path, results)?;
+    let results = host::read(&path);
     std::fs::remove_file(&path)?;
     let absent = host::read(&path);
 
     let mut written = HostDocument::from_json(WHOLE)?;
     written.folder = Some(std::env::temp_dir());
     assert_eq!(read?, written);
-    for (error, says) in [(misspelt, "unknown field `lom`"), (absent, "host document")] {
+    for (error, says) in [
+        (misspelt, "unknown field `lom`"),
+        (
+            results,
+            "unknown field `results`, expected `command` or `limit`",
+        ),
+        (absent, "host document"),
+    ] {
         let error = error
             .err()
             .map(|error| error.to_string())
@@ -292,7 +285,6 @@ async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
         host.leaves.of("check"),
         Some(&Leaf::command("scripts/check").limited(ten_minutes))
     );
-    assert!(host.leaves.bindings().is_empty());
 
     let here = Host {
         loom: format!("../../{}", host.loom),

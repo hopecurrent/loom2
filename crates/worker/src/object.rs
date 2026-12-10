@@ -22,10 +22,9 @@
 //! Every request goes to the one object, [`OBJECT`], so the loom has one
 //! writer (decision 0009).
 //!
-//! **A leaf.** For each command the host says to start, the object of the
-//! class bound as [`CONTAINERS`] that is named by the effect envelope's ID,
-//! or for a state's command by its number, is told to run it, through the
-//! Worker's own binding. That object says
+//! **A leaf.** For each state's command the host says to start, the object
+//! of the class bound as [`CONTAINERS`] that is named by its number is told
+//! to run it, through the Worker's own binding. That object says
 //! how the command ended at [`RESULTS_PATH`], which is replied to here and
 //! nowhere else: the Worker's fetch handler replies to that path with 404, so a
 //! request from outside never reaches it. The container class and what a
@@ -255,21 +254,20 @@ impl LoomObject {
         });
     }
 
-    /// Have each command the host says to start, an effect's or a state's,
-    /// run in its container, and hand the host a result for each that
-    /// could not be. Then notify of whatever that produced, and write what
-    /// the host says to the log.
-    async fn carry_out(&self) -> Result<()> {
+    /// Have each state's command the host says to start run in its
+    /// container, and hand the host an ending for each that could not be.
+    /// Then notify of whatever that produced, and write what the host says
+    /// to the log.
+    async fn start_commands(&self) -> Result<()> {
         loop {
-            let (starts, commands) = match &mut *self.host.borrow_mut() {
-                Ok(host) => (host.starts(), host.commands()),
-                Err(_) => (Vec::new(), Vec::new()),
+            let commands = match &mut *self.host.borrow_mut() {
+                Ok(host) => host.commands(),
+                Err(_) => Vec::new(),
             };
-            if starts.is_empty() && commands.is_empty() {
+            if commands.is_empty() {
                 break;
             }
-            let mut lost = leaf::start(&Bound(&self.env), starts).await;
-            lost.extend(leaf::start(&Bound(&self.env), commands).await);
+            let lost = leaf::start(&Bound(&self.env), commands).await;
             for lost in lost {
                 let alarm = match &mut *self.host.borrow_mut() {
                     Ok(host) => host.ended(lost, Date::now().as_millis()).1,
@@ -338,7 +336,7 @@ impl DurableObject for LoomObject {
                 if let Some(at) = alarm {
                     self.set_alarm(at).await?;
                 }
-                self.carry_out().await?;
+                self.start_commands().await?;
                 to_response(response)
             }
             Err(reason) => Response::error(format!("this loom did not start: {reason}"), 500),
@@ -369,7 +367,7 @@ impl DurableObject for LoomObject {
             Alarm::At(at) => self.set_alarm(at).await?,
             Alarm::None => self.state.storage().delete_alarm().await?,
         }
-        self.carry_out().await?;
+        self.start_commands().await?;
         Response::empty()
     }
 }

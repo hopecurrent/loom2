@@ -23,20 +23,8 @@
 //!   needs looking at, or none. The host sleeps until the time the last
 //!   step returned and calls `step` with nothing. With no wake time it does
 //!   not call at all: a loom with nothing to do and no upstream is idle.
-//! - **A command gives its result.** A step returns each effect a way out names as a
-//!   produced envelope typed by the effect's name (decision 0013). The
-//!   host has a command for every effect a way out runs: the host
-//!   document's, the run's `sh`, or the file in the leaves folder
-//!   ([`Leaves::completed`]), and a host with none for one does not start.
-//!   It runs the command, off to one side, so no request and no step waits
-//!   for it, and calls `step` with what the command gave as its result: see
-//!   [`crate::command`]. A command still running when its leaf's time limit
-//!   passes is killed, with everything it started, and what the host calls
-//!   `step` with says the effect failed.
-//!   While a command is running for an effect envelope, the same envelope
-//!   produced again does not start a second. A command still running when
-//!   the host stops is killed and is not run again when the host starts:
-//!   the definition's timeout is the record's way out.
+//! - **A state's command ends.** The host calls `step` with how it ended,
+//!   by its number: see below.
 //!
 //! **A state's command** (`LOOM-verb`, `LOOM-exit`, `LOOM-command`). A
 //! step also returns the commands it started, one for each record that
@@ -60,13 +48,11 @@
 //! way out.
 //!
 //! **`LOOM-entry`.** The host knows where each record arrived from: it was
-//! posted, or polled from the upstream at an address, or given by the
-//! leaf of an effect. It may be told a state for each of those and each
-//! record type ([`Binding`]), and tells the engine the source of every
-//! arrival. **`LOOM-start`.** A posted or polled record of a type it was
-//! told nothing for is placed at the start, host document or none
-//! (decision 0020, point 8); a leaf's result it was told nothing for is the
-//! input to the record that ran the effect, and is not kept. An upstream
+//! posted, or polled from the upstream at an address. It may be told a
+//! state for each of those and each record type ([`Binding`]), and tells
+//! the engine the source of every arrival. **`LOOM-start`.** A posted or
+//! polled record of a type it was told nothing for is placed at the start,
+//! host document or none (decision 0020, point 8). An upstream
 //! is polled for the types bound for it and no other. Nothing checks that
 //! a sender is who it says it is: authenticating senders is not done
 //! here.
@@ -75,9 +61,9 @@
 //! the type produced, and that is what a downstream polls. A record a loom
 //! holds is served at `GET /held/{type}` under the type it arrived as, as
 //! it stands now, with the state the last step left it in and, as
-//! `entered_at`, when it entered that state. An envelope whose type is one of the loom's effects is an
-//! instruction to its host, not a record for a loom downstream: it is kept
-//! in the store, where a result to it finds its record, and is not served.
+//! `entered_at`, when it entered that state. An envelope whose type is one
+//! of the loom's effects is no record for a loom downstream: it is kept in
+//! the store, is not served, and is carried out by nothing.
 //!
 //! **A notification.** The host may be told downstreams to notify
 //! ([`HostConfig::notify`]). When a step produced something a downstream
@@ -144,11 +130,9 @@ pub struct HostConfig {
     /// The address of each downstream to notify when a step produced
     /// something it could poll.
     pub notify: Vec<String>,
-    /// The leaf that carries out each effect, as the host document gives
-    /// it. An effect a way out runs that has none, or whose leaf names no
-    /// command, is carried out by the `sh` its run carries or the file in
-    /// the leaves folder ([`Leaves::completed`]); with neither, the loom
-    /// does not start.
+    /// The leaf for each name a state's command line may be, as the host
+    /// document gives it: the command it names, and its limit
+    /// ([`Leaves::for_line`]).
     pub leaves: Leaves,
     /// The folder `leaves/` is looked for in: the directory of the
     /// definition's file. None is the directory the host was started in.
@@ -181,7 +165,7 @@ pub struct RunningLoom {
     steps: Arc<dyn Fn() -> u64 + Send + Sync>,
     /// How many times the host has polled an upstream.
     polls: Arc<dyn Fn() -> u64 + Send + Sync>,
-    /// The leaf that carries out each effect, each with its command.
+    /// The leaf for each name a state's command line may be.
     leaves: Leaves,
     /// Tells every task of this loom to stop, when sent on or dropped.
     stop: watch::Sender<()>,
@@ -206,8 +190,8 @@ impl RunningLoom {
         &self.manifest
     }
 
-    /// The leaf that carries out each effect, each with the command found
-    /// for it.
+    /// The leaf for each name a state's command line may be, as the host
+    /// was told.
     pub fn leaves(&self) -> &Leaves {
         &self.leaves
     }
@@ -269,10 +253,8 @@ struct Hosted<R, S> {
     /// until it.
     wake: watch::Sender<Option<u64>>,
     steps: AtomicU64,
-    /// The leaf for each effect the host carries out.
+    /// The leaf for each name a state's command line may be.
     leaves: Leaves,
-    /// The ID of each effect envelope a command is running for.
-    running: Mutex<HashSet<String>>,
     /// The number of each state's command that is running.
     commands: Mutex<HashSet<u64>>,
     /// The folder `leaves/` is looked for in.
@@ -297,8 +279,8 @@ where
 {
     /// Call `step` with `arrivals`, and how each command in `ended` ended,
     /// at the time now, keep the wake time it returns, have each downstream
-    /// notified when it produced something to poll, start the command for
-    /// each effect it produced and each command it started, write one line
+    /// notified when it produced something to poll, start each command it
+    /// started, write one line
     /// to standard error for each record that is gone, with the state it
     /// left (`LOOM-gone`), and return its result for each arrival.
     ///
@@ -308,9 +290,9 @@ where
     ///
     /// The step's error, as words: the store could not keep what it did,
     /// or a record that moved cannot be written as JSON. The host then
-    /// calls again in a second. Nothing else is done with it here: a
-    /// result handed in with a step that failed is not kept, and is lost
-    /// ([`Self::carry_out`]).
+    /// calls again in a second. Nothing else is done with it here: how a
+    /// command ended, handed in with a step that failed, is not kept, and is
+    /// lost ([`Self::start_command`]).
     fn step(
         self: &Arc<Self>,
         arrivals: &[Arrival],
@@ -337,9 +319,6 @@ where
                         told.notify_one();
                     }
                 }
-                for produced in stepped.produced {
-                    self.carry_out(produced);
-                }
                 for started in stepped.started {
                     self.start_command(started);
                 }
@@ -356,52 +335,6 @@ where
                 Err(error.to_string())
             }
         }
-    }
-
-    /// When `produced` is an effect the host has a command for, run the
-    /// command off to one side and call `step` with what it gave as its result
-    /// (`LOOM-effects`). Any other envelope is left for whoever polls.
-    ///
-    /// One command runs for an effect envelope at a time: the same envelope
-    /// produced again while its command runs starts nothing, and the result
-    /// that comes is the result to both. A result the store could not keep
-    /// is lost, and the record's timeout is its way out.
-    fn carry_out(self: &Arc<Self>, produced: Envelope) {
-        let Some(leaf) = self.leaves.of(&produced.envelope_type) else {
-            return;
-        };
-        let leaf = leaf.clone();
-        // The results the run of the effect declares: what the command's
-        // result is read against.
-        let results = {
-            let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-            engine.loom().results(&produced.envelope_type).to_vec()
-        };
-        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
-        if !running.insert(produced.id.clone()) {
-            return;
-        }
-        drop(running);
-
-        let hosted = Arc::clone(self);
-        let mut stopped = self.stopped.clone();
-        tokio::spawn(async move {
-            let replied = tokio::select! {
-                result = command::carry_out(&leaf, &results, &produced) => result,
-                _ = stopped.changed() => None,
-            };
-            hosted
-                .running
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&produced.id);
-            if let Some(result) = replied {
-                let effect = produced.envelope_type.as_str();
-                // A step that failed has set its retry, and its error is the
-                // step's: the result it could not keep is lost, as `step` says.
-                let _ = hosted.step(&[Arrival::leaf(result, effect)], &[]);
-            }
-        });
     }
 
     /// **`LOOM-verb`** / **`LOOM-exit`.** Run the command `step` started,
@@ -742,9 +675,8 @@ where
 /// `id` is the loom's name and the address, its `endpoint` the address, the
 /// loom's upstreams are the ones `bindings` name, the address it notifies from
 /// is the one bound, its bindings are
-/// `bindings` and what each leaf of `config` says of its results, and the
-/// effects it can name are the ones `config` gives a leaf for, beside any
-/// the parts already declare.
+/// `bindings`, and the effects it can name are the ones its ways out run,
+/// beside any the parts already declare.
 ///
 /// A store that already holds records is carried on with: what is due is
 /// stepped at once.
@@ -775,12 +707,13 @@ where
     parts.upstreams = bound_upstreams(bindings);
     parts.bindings = bindings.to_vec();
     let folder = config.folder.clone().unwrap_or_default();
-    let leaves = config
-        .leaves
-        .completed(&parts.runs, |effect| command::leaf_file(effect, &folder))
-        .map_err(std::io::Error::other)?;
-    parts.bindings.extend(leaves.bindings());
-    parts.effects.extend(leaves.effects().map(str::to_string));
+    let leaves = config.leaves;
+    let named: Vec<String> = parts
+        .table
+        .iter()
+        .flat_map(|row| row.effects.iter().cloned())
+        .collect();
+    parts.effects.extend(named);
     let loom = Loom::new(parts).map_err(|errors| refused(&errors))?;
 
     let manifest = loom.manifest().clone();
@@ -809,7 +742,6 @@ where
         wake: watch::Sender::new(due),
         steps: AtomicU64::new(0),
         leaves: leaves.clone(),
-        running: Mutex::new(HashSet::new()),
         commands: Mutex::new(HashSet::new()),
         folder,
         stopped: stop.subscribe(),

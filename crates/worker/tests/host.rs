@@ -1065,7 +1065,6 @@ fn looms_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestRes
     assert_eq!(body["record"], first.record);
     assert_eq!(body["limit_ms"], 30 * 60 * 1_000);
     assert!(host.commands().is_empty());
-    assert!(host.starts().is_empty());
     assert_eq!(states(&mut host, "change")?, ["checking", "checking"]);
     Ok(())
 }
@@ -1201,7 +1200,8 @@ fn looms_exit_ending_said_twice_or_for_no_record_moves_nothing_on_a_worker() -> 
 
 /// **`LOOM-host`.** An ending the store could not keep is 503, so the
 /// container object says it again, and the record has not moved; said
-/// again, it moves. A body that is neither ending is 422.
+/// again, it moves. A body that is not one is 422: an ending that carries
+/// a record, and an effect envelope with its ending (R10).
 #[test]
 fn looms_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> TestResult {
     let (mut host, sql, number) = one_checking()?;
@@ -1214,14 +1214,19 @@ fn looms_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> Tes
     assert_eq!(host.finished(&passed, 3_000).0.status, 204);
     assert_eq!(states(&mut host, "change")?, ["landing"]);
 
-    let neither = json!({ "number": number, "ended": "limit", "record": {} }).to_string();
-    let (response, _) = host.finished(neither.as_bytes(), 3_000);
-    assert_eq!(response.status, 422);
-    assert!(
-        response.body.contains("not a leaf's result"),
-        "{}",
-        response.body
-    );
+    let effect = json!({ "id": "w1::work", "type": "work" });
+    for neither in [
+        json!({ "number": number, "ended": "limit", "record": {} }),
+        json!({ "effect": effect, "ended": "limit" }),
+    ] {
+        let (response, _) = host.finished(neither.to_string().as_bytes(), 3_000);
+        assert_eq!(response.status, 422);
+        assert!(
+            response.body.contains("not how a command ended"),
+            "{}",
+            response.body
+        );
+    }
     Ok(())
 }
 
