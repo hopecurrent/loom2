@@ -2,7 +2,7 @@
 
 Date: 2026-12-08. Decided by the owner. Supersedes "in table order … the first
 whose guard passes" in decision 0006, point 3. Superseded in part by decisions
-0008, 0013 and 0014.
+0008, 0013, 0014 and 0019 (`unless` is set aside).
 
 ## Decision
 

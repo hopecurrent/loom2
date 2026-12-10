@@ -2,7 +2,8 @@
 
 Date: 2026-12-09. Decided by the owner. Supersedes decision 0016. Supersedes
 part of decisions 0014 (points 3 and 4, for `take` only), 0015 (what a leaf
-hands back) and 0017 (point 3).
+hands back) and 0017 (point 3). Superseded in part by decision 0019
+(points 1 and 2, and the first line of "What stands").
 
 ## Decision
 
