@@ -1,5 +1,5 @@
 {
-  "loom": "dev",
+  "loom": "examples/definitions/dev.json",
   "port": 3000,
   "posted": { "work-item": "queued" },
   "upstreams": {

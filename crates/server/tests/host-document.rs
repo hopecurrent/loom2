@@ -12,7 +12,6 @@ use std::time::Duration;
 
 use loom_engine::construct::Binding;
 use loom_server::command::{DEFAULT_LIMIT, Leaf};
-use loom_server::domains::BUILT_IN;
 use loom_server::host::{
     self, Bound, DEFAULT_LISTEN, DEFAULT_PORT, Host, HostDocument, WrittenLeaf,
 };
@@ -20,9 +19,12 @@ use loom_server::weave::{DEFAULT_POLL, Poll};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
+/// The example looms, by name.
+const EXAMPLES: [&str; 3] = ["dev", "ci", "runner"];
+
 /// A document that says everything a document can.
 const WHOLE: &str = r#"{
-  "loom": "runner",
+  "loom": "../../examples/definitions/runner.json",
   "port": 3002,
   "listen": "127.0.0.1",
   "posted": { "note": "queued" },
@@ -60,7 +62,7 @@ fn whole_bindings() -> [Binding; 2] {
 fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     let host = host::settle(HostDocument::from_json(WHOLE)?)?;
 
-    assert_eq!(host.loom, "runner");
+    assert_eq!(host.loom, "../../examples/definitions/runner.json");
     assert_eq!(host.port, 3002);
     assert_eq!(host.listen, "127.0.0.1");
     assert_eq!(host.bindings, whole_bindings());
@@ -95,12 +97,14 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
 /// refused, and the error says how to name one.
 #[test]
 fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
-    let host = host::settle(HostDocument::from_json(r#"{ "loom": "dev" }"#)?)?;
+    let host = host::settle(HostDocument::from_json(
+        r#"{ "loom": "../../examples/definitions/dev.json" }"#,
+    )?)?;
 
     assert_eq!(
         host,
         Host {
-            loom: "dev".to_string(),
+            loom: "../../examples/definitions/dev.json".to_string(),
             port: DEFAULT_PORT,
             listen: DEFAULT_LISTEN.to_string(),
             bindings: Vec::new(),
@@ -151,7 +155,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     assert_eq!(file.clone().over(HostDocument::default()), file);
 
     let flags = HostDocument {
-        loom: Some("ci".to_string()),
+        loom: Some("../../examples/definitions/ci.json".to_string()),
         port: Some(0),
         listen: Some("0.0.0.0".to_string()),
         posted: Some(bound(&[("candidate", "queued")])),
@@ -171,7 +175,10 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     };
     let both = flags.over(file.clone());
 
-    assert_eq!(both.loom.as_deref(), Some("ci"));
+    assert_eq!(
+        both.loom.as_deref(),
+        Some("../../examples/definitions/ci.json")
+    );
     assert_eq!(both.port, Some(0));
     assert_eq!(both.listen.as_deref(), Some("0.0.0.0"));
     assert_eq!(both.posted, Some(bound(&[("candidate", "queued")])));
@@ -205,7 +212,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     };
     let host = host::settle(port_only.over(file.clone()))?;
     assert_eq!(host.port, 4002);
-    assert_eq!(host.loom, "runner");
+    assert_eq!(host.loom, "../../examples/definitions/runner.json");
     assert_eq!(host.bindings, whole_bindings());
     Ok(())
 }
@@ -215,7 +222,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
 #[test]
 fn looms_host_document_poll_may_be_off() -> TestResult {
     let host = host::settle(HostDocument::from_json(
-        r#"{ "loom": "ci", "poll": "off", "notify": ["http://127.0.0.1:3000"] }"#,
+        r#"{ "loom": "../../examples/definitions/ci.json", "poll": "off", "notify": ["http://127.0.0.1:3000"] }"#,
     )?)?;
 
     assert_eq!(host.poll, Poll::Off);
@@ -260,17 +267,19 @@ fn example(name: &str) -> std::io::Result<HostDocument> {
 }
 
 /// **`LOOM-host`.** The host documents checked in under `examples/` are the
-/// weave the README runs: one for each built-in loom, on the three ports,
+/// weave the README runs: one for each example loom, on the three ports,
 /// each polling the looms it consumes from, and the runner's with the leaf
 /// that does the work, for ten minutes at most. Each notifies the looms
 /// that poll it, so the regular poll is a fallback, once an hour.
 ///
 /// **`LOOM-entry`.** Each binds every source and record type its loom takes
-/// to an entry state the built-in definition names: the dev loom's posted
+/// to an entry state the example definition names: the dev loom's posted
 /// `work-item`, the runner's `work-result` and the ci loom's two results;
 /// the ci loom's `candidate`; the runner's `lease` and what its leaf
-/// results. Each starts its loom; here on a port the system picks, with its
-/// records kept in memory.
+/// results. Each names its definition by the path of its file, from the
+/// root of the repository, where the README starts the weave. Each starts
+/// its loom; here on a port the system picks, with its records kept in
+/// memory, and its definition's path read from this crate's directory.
 #[tokio::test]
 async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
     let local = |port: u16| format!("http://127.0.0.1:{port}");
@@ -284,7 +293,7 @@ async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
         vec![dev.clone()],
         vec![dev.clone()],
     ];
-    for (name, notify) in BUILT_IN.iter().zip(notified) {
+    for (name, notify) in EXAMPLES.iter().zip(notified) {
         let host = host::settle(example(name)?)?;
         assert_eq!(host.notify, notify, "{name}");
         assert_eq!(host.poll, Poll::Every(Duration::from_secs(3_600)));
@@ -311,12 +320,12 @@ async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
             vec![Binding::upstream(&dev, "lease", "queued")],
         ),
     ];
-    assert_eq!(expected.each_ref().map(|(name, _, _)| *name), BUILT_IN);
+    assert_eq!(expected.each_ref().map(|(name, _, _)| *name), EXAMPLES);
 
     for (name, port, bindings) in expected {
         let document = example(name)?;
         let host = host::settle(document.clone())?;
-        assert_eq!(host.loom, name);
+        assert_eq!(host.loom, format!("examples/definitions/{name}.json"));
         assert_eq!(host.port, port);
         assert_eq!(host.bindings, bindings);
         assert_eq!(host.data, Some(PathBuf::from(format!("{name}.journal"))));
@@ -327,6 +336,7 @@ async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
         );
 
         let here = Host {
+            loom: format!("../../{}", host.loom),
             port: 0,
             data: None,
             ..host
@@ -342,7 +352,9 @@ async fn looms_host_checked_in_documents_start_the_three_looms() -> TestResult {
 /// to: a host started on `127.0.0.1` is bound to loopback.
 #[tokio::test]
 async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
-    let host = host::settle(HostDocument::from_json(r#"{ "loom": "dev", "port": 0 }"#)?)?;
+    let host = host::settle(HostDocument::from_json(
+        r#"{ "loom": "../../examples/definitions/dev.json", "port": 0 }"#,
+    )?)?;
     let loom = host.start().await?;
     assert!(loom.bound().ip().is_loopback(), "{}", loom.bound());
     assert_ne!(loom.bound().port(), 0);
@@ -355,16 +367,34 @@ async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
 /// `"listen": "0.0.0.0"` starts a loom bound to every interface.
 #[tokio::test]
 async fn looms_host_listens_on_loopback_unless_told() -> TestResult {
-    let untold = host::settle(HostDocument::from_json(r#"{ "loom": "dev" }"#)?)?;
+    let untold = host::settle(HostDocument::from_json(
+        r#"{ "loom": "../../examples/definitions/dev.json" }"#,
+    )?)?;
     assert_eq!(untold.listen, "127.0.0.1");
     assert_eq!(DEFAULT_LISTEN, "127.0.0.1");
 
     let told = host::settle(HostDocument::from_json(
-        r#"{ "loom": "dev", "port": 0, "listen": "0.0.0.0" }"#,
+        r#"{ "loom": "../../examples/definitions/dev.json", "port": 0, "listen": "0.0.0.0" }"#,
     )?)?;
     assert_eq!(told.listen, "0.0.0.0");
     let loom = told.start().await?;
     assert!(loom.bound().ip().is_unspecified(), "{}", loom.bound());
     loom.shutdown().await;
+    Ok(())
+}
+
+/// **`LOOM-host`.** No host knows a definition by name: `"loom": "dev"` is
+/// the path of a file, and with no file there the host does not start. The
+/// error names the file it could not read.
+#[tokio::test]
+async fn looms_host_definition_is_always_a_file() -> TestResult {
+    let host = host::settle(HostDocument::from_json(r#"{ "loom": "dev", "port": 0 }"#)?)?;
+    let error = host
+        .start()
+        .await
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(error.starts_with("definition dev: "), "{error}");
     Ok(())
 }

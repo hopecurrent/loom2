@@ -6,7 +6,7 @@
 //!
 //! ```json
 //! {
-//!   "loom": "runner",
+//!   "loom": "examples/definitions/runner.json",
 //!   "port": 3002,
 //!   "listen": "127.0.0.1",
 //!   "upstreams": {
@@ -27,7 +27,7 @@
 //!
 //! | key | what it says | when it is left out |
 //! |---|---|---|
-//! | `loom` | the definition: a built-in name (`dev`, `ci`, `runner`), or the path of a definition's JSON document | the host does not start |
+//! | `loom` | the definition: the path of a definition's JSON document | the host does not start |
 //! | `port` | the port to serve on; 0 lets the system pick one | [`DEFAULT_PORT`] |
 //! | `listen` | the address of the interface to listen on; `0.0.0.0` is every interface | [`DEFAULT_LISTEN`], loopback |
 //! | `posted` | for each record type that may be posted, its entry state | every posted record is refused |
@@ -74,8 +74,8 @@
 //!
 //! A length of time is a whole number and a unit, `ms`, `s`, `m`, `h` or
 //! `d`. A path is read from the directory the host is started in, as a
-//! command is run there. A built-in name is tried first: a definition file
-//! called `dev` is written `./dev`.
+//! command is run there. No host knows a definition by name: `loom` is
+//! always a file.
 //!
 //! A key the document does not know is an error, here and in a leaf.
 //!
@@ -93,10 +93,15 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::command::Leaves;
-use crate::domains;
-use crate::weave::{DEFAULT_POLL, HostConfig, Poll, RunningLoom};
+use loom_engine::MemoryStore;
 use loom_engine::construct::Binding;
+use loom_engine::define::Definition;
+use serde_json::Value;
+use tokio::net::{TcpListener, ToSocketAddrs};
+
+use crate::command::Leaves;
+use crate::journal::Journal;
+use crate::weave::{self, DEFAULT_POLL, HostConfig, Poll, RunningLoom};
 pub use loom_engine::host::{Bound, HostDocument, WrittenLeaf};
 
 /// The port a host serves on when it is told none.
@@ -129,10 +134,10 @@ pub fn read(path: &Path) -> io::Result<HostDocument> {
 /// The document names no loom: there is nothing to serve.
 pub fn settle(document: HostDocument) -> Result<Host, String> {
     let Some(loom) = document.loom else {
-        return Err(format!(
-            "no loom selected: say which with \"loom\" in a host document or with --loom, one of {:?} or the path of a definition",
-            domains::BUILT_IN
-        ));
+        return Err(
+            "no loom selected: say which with \"loom\" in a host document or with --loom, the path of a definition"
+                .to_string(),
+        );
     };
     let leaves = document
         .leaves
@@ -166,8 +171,7 @@ pub fn settle(document: HostDocument) -> Result<Host, String> {
 /// Everything a host is told, settled: nothing is left to fill in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Host {
-    /// The definition: a built-in name or the path of a definition's
-    /// document.
+    /// The definition: the path of a definition's document.
     pub loom: String,
     /// The port to serve on; 0 lets the system pick one.
     pub port: u16,
@@ -188,10 +192,8 @@ pub struct Host {
     /// The leaf for each effect the host document gives one for.
     pub leaves: Leaves,
     /// The directory of the host document the host was told this from;
-    /// none when it was told by flags alone. A built-in definition's
-    /// `leaves/` folder is here, and a host with none looks in the
-    /// directory it was started in; and a host with no host document places
-    /// what is posted in the definition's one entry state.
+    /// none when it was told by flags alone. A host with no host document
+    /// places what is posted in the definition's one entry state.
     pub folder: Option<PathBuf>,
 }
 
@@ -203,7 +205,7 @@ impl Host {
     /// # Errors
     ///
     /// An [`io::Error`] when the address cannot be bound, when the
-    /// definition is neither built in nor a document that can be read, and
+    /// definition is not a document that can be read, and
     /// as [`crate::weave::start`]: the definition is not a loom, an effect
     /// has no leaf, an upstream is not an address, the data file cannot be
     /// opened, a source is bound to a state the definition does not name as
@@ -216,8 +218,8 @@ impl Host {
             document: self.folder.is_some(),
             folder: self.folder,
         };
-        domains::start_at(
-            &self.loom,
+        start_at(
+            Path::new(&self.loom),
             (self.listen.as_str(), self.port),
             self.data.as_deref(),
             &self.bindings,
@@ -225,4 +227,78 @@ impl Host {
         )
         .await
     }
+}
+
+/// The definition written in the JSON document at `path`.
+///
+/// # Errors
+///
+/// An [`io::Error`] that names the file: it could not be read, or it is not
+/// a definition's document.
+fn read_definition(path: &Path) -> io::Result<Definition> {
+    let named = |error: &dyn std::fmt::Display| {
+        io::Error::other(format!("definition {}: {error}", path.display()))
+    };
+    let json = std::fs::read_to_string(path).map_err(|error| named(&error))?;
+    Definition::from_json(&json).map_err(|error| named(&error))
+}
+
+/// Start the loom whose definition is the JSON document at `path` on
+/// `listener`, which is already bound, placing what arrives as `bindings`
+/// say and polling every upstream they name.
+///
+/// The loom's records are JSON: each is the JSON that arrived, a
+/// `serde_json::Value` whose `state` field is its state. Nothing checks a
+/// record's shape. A guard that reads a field the record does not have does
+/// not pass.
+///
+/// With a `journal` the loom keeps its records in that file and carries on
+/// from it when it starts again ([`Journal`]); with none it keeps them in
+/// memory.
+///
+/// The definition's `leaves/` folder is beside its file: that is where the
+/// host looks for an effect's command when the host document names none and
+/// the run carries none (decision 0017).
+///
+/// # Errors
+///
+/// An [`io::Error`] when the definition's document cannot be read or is not
+/// a loom, when the journal cannot be opened, and as [`weave::start`].
+pub fn start_on(
+    path: &Path,
+    listener: TcpListener,
+    journal: Option<&Path>,
+    bindings: &[Binding],
+    mut config: HostConfig,
+) -> io::Result<RunningLoom> {
+    let parts = read_definition(path)?
+        .parts::<Value, _>()
+        .map_err(|errors| weave::refused(&errors))?;
+    config.folder = path.parent().map(Path::to_path_buf);
+    match journal {
+        Some(file) => weave::start(listener, parts, Journal::open(file)?, bindings, config),
+        None => weave::start(listener, parts, MemoryStore::new(), bindings, config),
+    }
+}
+
+/// Bind `address` and start the loom whose definition is the document at
+/// `path` on it, as [`start_on`] does; port 0 picks a free port.
+///
+/// # Errors
+///
+/// As [`start_on`], and when the address cannot be bound.
+pub async fn start_at(
+    path: &Path,
+    address: impl ToSocketAddrs,
+    journal: Option<&Path>,
+    bindings: &[Binding],
+    config: HostConfig,
+) -> io::Result<RunningLoom> {
+    start_on(
+        path,
+        TcpListener::bind(address).await?,
+        journal,
+        bindings,
+        config,
+    )
 }

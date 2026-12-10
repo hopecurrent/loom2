@@ -3,9 +3,8 @@
 //! **`LOOM-effects`** / **`LOOM-host`.** The host finds the command for
 //! each effect a way out runs in three places, the first that has one: the
 //! host document, the `sh` the run carries in the definition, and the file
-//! `leaves/<effect>` beside the definition, or for a built-in definition
-//! beside the host document. The machine's own command path is not looked
-//! in. A definition alone is enough to start a loom: a posted record enters
+//! `leaves/<effect>` beside the definition's file, never beside the host
+//! document. The machine's own command path is not looked in. A definition alone is enough to start a loom: a posted record enters
 //! its one entry state.
 
 use std::error::Error;
@@ -224,15 +223,23 @@ async fn looms_host_a_definition_alone_runs_with_its_leaves_folder() -> TestResu
     Ok(())
 }
 
-/// **`LOOM-effects`.** A built-in definition has no file to sit beside: its
-/// `leaves/` folder is beside the host document. The runner's `work` is
-/// then `leaves/work` there.
+/// **`LOOM-effects`.** Every definition is a file, so its `leaves/` folder
+/// is beside that file, and the one beside the host document is not looked
+/// in. The runner example's `work` is `leaves/work` beside the runner's
+/// definition, though the host document's folder has a `leaves/work` too.
 #[tokio::test]
-async fn looms_effects_built_in_definition_finds_its_folder_beside_the_host_document() -> TestResult
-{
-    let folder = Folder::new("built-in")?;
-    let script = folder.leaf("work", "exit 0")?;
-    let document = folder.holding("runner.json", r#"{ "loom": "runner", "port": 0 }"#)?;
+async fn looms_effects_definition_finds_its_folder_beside_its_file_not_the_host_document()
+-> TestResult {
+    let runner = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/definitions/runner.json"),
+    )?;
+    let defined = Folder::new("defined")?;
+    let script = defined.leaf("work", "exit 0")?;
+    let definition = defined.holding("runner.json", &runner)?;
+    let hosting = Folder::new("hosting")?;
+    hosting.leaf("work", "exit 1")?;
+    let said = json!({ "loom": definition, "port": 0 });
+    let document = hosting.holding("host.json", &said.to_string())?;
 
     let host = host::settle(host::read(&document)?)?;
     let loom = host.start().await?;

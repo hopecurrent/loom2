@@ -12,7 +12,6 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_engine::construct::Binding;
-use loom_server::domains;
 use loom_server::host::{self, HostDocument};
 use loom_server::weave::{HostConfig, Poll, RunningLoom};
 use loom_worker::host::{Alarm, Config, Host};
@@ -21,12 +20,12 @@ use loom_worker::leaf::Start;
 use loom_worker::upstream::{self, Fetch};
 use serde_json::{Value, json};
 
-use support::Sqlite;
+use support::{Sqlite, example};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The definition's document the Worker bundles, as a file for the native
-/// host to read.
+/// The example definition's document the Worker is handed, as a file for
+/// the native host to read.
 fn definition(name: &str) -> String {
     format!(
         "{}/../../examples/definitions/{name}.json",
@@ -46,7 +45,15 @@ async fn native(name: &str) -> std::io::Result<RunningLoom> {
         ..HostConfig::default()
     };
     let posted = [Binding::posted("work-item", "queued")];
-    domains::start_at(&definition(name), ("127.0.0.1", 0), None, &posted, config).await
+    let path = definition(name);
+    host::start_at(
+        std::path::Path::new(&path),
+        ("127.0.0.1", 0),
+        None,
+        &posted,
+        config,
+    )
+    .await
 }
 
 /// The time now, in Unix milliseconds.
@@ -271,7 +278,7 @@ const ASKED: [Asked; 40] = [
 async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
     let native = native("dev").await?;
     let client = reqwest::Client::new();
-    let config = Config::read("dev", native.base_url(), POSTED, "", "")?;
+    let config = Config::read(example("dev"), native.base_url(), POSTED, "", "")?;
     let mut worker = Host::start(&config, Sqlite::new()?)?;
 
     for (number, asked) in ASKED.iter().enumerate() {
@@ -337,7 +344,7 @@ async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
 
     let sources = json!({ "upstreams": { dev.base_url(): { "lease": "queued" } } });
     let config = Config::read(
-        "runner",
+        example("runner"),
         "https://runner.test",
         &sources.to_string(),
         "1s",
@@ -574,9 +581,8 @@ async fn looms_result_input_is_for_the_stay_that_ran_it_on_both_hosts() -> TestR
     // after the question: a stay is known by the time the stay before it
     // began, so a record that left and came back within the millisecond
     // it began in would run the same effect envelope again.
-    let document = desk_document("runner", "ask").to_string();
-    let mut config = Config::document(&document, "https://desk.test")?;
-    config.definition = DESK.to_string();
+    let document = desk_document("desk.json", "ask").to_string();
+    let config = Config::document(&document, DESK, "https://desk.test")?;
     let mut worker = Host::start(&config, Sqlite::new()?)?;
     assert_eq!(worker_post(&mut worker, QUESTION, 2_000), 201);
     let first = worker.starts().remove(0);
@@ -634,9 +640,8 @@ async fn looms_failed_is_made_only_by_the_host_on_both_hosts() -> TestResult {
 
     // The Worker's host: the container object says the command ran out of
     // time.
-    let document = desk_document("runner", "ask").to_string();
-    let mut config = Config::document(&document, "https://desk.test")?;
-    config.definition = DESK.to_string();
+    let document = desk_document("desk.json", "ask").to_string();
+    let config = Config::document(&document, DESK, "https://desk.test")?;
     let mut worker = Host::start(&config, Sqlite::new()?)?;
     assert_eq!(worker_post(&mut worker, QUESTION, 2_000), 201);
     let start = worker.starts().remove(0);

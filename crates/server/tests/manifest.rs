@@ -7,21 +7,30 @@
 //! its loom, stopped naming its record types, or fell back to the placeholder
 //! gate `"none wired"` fails here rather than in a reader's browser.
 
+mod example;
+
 use std::error::Error;
 
 use loom_core::LoomManifest;
 use loom_server::{
-    domains,
+    host,
     http::MANIFEST_PATH,
     weave::{HostConfig, RunningLoom},
 };
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
-/// The built-in loom called `name`, on a random localhost port, with no
-/// upstream.
+/// The example loom called `name`, started from its file, on a random
+/// localhost port, with no upstream.
 async fn start(name: &str) -> Result<RunningLoom, std::io::Error> {
-    domains::start_at(name, ("127.0.0.1", 0), None, &[], HostConfig::default()).await
+    host::start_at(
+        &example::path(name),
+        ("127.0.0.1", 0),
+        None,
+        &[],
+        HostConfig::default(),
+    )
+    .await
 }
 
 /// `GET /.well-known/loom.json` from a running loom.
@@ -49,7 +58,7 @@ fn assert_manifest_is_true(manifest: &LoomManifest, name: &str) {
     assert_ne!(manifest.gate, "none wired", "{name} has no gate wired");
 }
 
-/// **`LOOM-http-manifest`.** The dev loom's manifest names the dev loom and a
+/// **`LOOM-http-manifest`.** The dev example's manifest names the dev loom and a
 /// real gate.
 #[tokio::test]
 async fn dev_manifest_names_loom_and_gate() -> TestResult {
@@ -62,7 +71,7 @@ async fn dev_manifest_names_loom_and_gate() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-http-manifest`.** The CI loom's manifest names the CI loom and a
+/// **`LOOM-http-manifest`.** The ci example's manifest names the CI loom and a
 /// real gate, with no upstream configured.
 #[tokio::test]
 async fn ci_manifest_names_loom_and_gate() -> TestResult {

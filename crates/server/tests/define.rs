@@ -17,14 +17,57 @@ use loom_engine::{
     define::{Definition, arrived, days, minutes},
     failure::FailureKind,
 };
-use loom_server::domains::{
-    ci::{self, Candidate},
-    dev::{self, LEASE, finish_expr, passing_result},
-};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+mod example;
+
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
+
+/// How long a lease lasts in the dev example.
+const LEASE: Duration = example::THIRTY_MINUTES;
+
+/// The dev example, `examples/definitions/dev.json`.
+fn dev() -> std::io::Result<Definition> {
+    example::definition("dev")
+}
+
+/// What replies to a work item in the dev example, written here by hand: a
+/// `work-result` arrived, whose `green_tests` hold the item's `red_tests`
+/// and whose `changed_files` lie under the item's `allowed_paths`.
+fn passing_result() -> Expr {
+    Expr::All(vec![
+        arrived("work-result"),
+        Expr::subset(
+            Expr::field("red_tests"),
+            Expr::input("green_tests"),
+            "tests still red",
+        ),
+        Expr::prefixed(
+            Expr::input("changed_files"),
+            Expr::field("allowed_paths"),
+            "changed files outside allowed paths",
+        ),
+    ])
+}
+
+/// The finish gate of the dev example, written here by hand: a
+/// work-result's own `green_tests` hold its `red_tests`, and its
+/// `changed_files` lie under its `allowed_paths`.
+fn finish_expr() -> Expr {
+    Expr::All(vec![
+        Expr::subset(
+            Expr::field("red_tests"),
+            Expr::field("green_tests"),
+            "tests still red",
+        ),
+        Expr::prefixed(
+            Expr::field("changed_files"),
+            Expr::field("allowed_paths"),
+            "changed files outside allowed paths",
+        ),
+    ])
+}
 
 /// A record with two fields a condition can read.
 #[derive(Debug, Clone, Serialize)]
@@ -193,14 +236,14 @@ fn names(row: &Transition<Value>) -> (&str, &str, &str, &[String]) {
     )
 }
 
-/// **`LOOM-construct`.** The dev definition yields the table written out by
+/// **`LOOM-construct`.** The dev example yields the table written out by
 /// hand, row for row: the same states, each way out named `from->to`, the
 /// same effects, in the same order. A row has a
 /// guard exactly where the hand-written row has one.
 #[test]
 fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
-    let built = parts::<Value>(dev::definition(LEASE))?.table;
+    let built = parts::<Value>(dev()?)?.table;
 
     assert_eq!(built.len(), by_hand.len());
     for (old, new) in by_hand.iter().zip(&built) {
@@ -217,7 +260,7 @@ fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
 #[test]
 fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
-    let built = parts::<Value>(dev::definition(LEASE))?.table;
+    let built = parts::<Value>(dev()?)?.table;
     let mut moved = 0;
 
     for item in dev_items() {
@@ -306,7 +349,7 @@ fn shuffled<T>(mut items: Vec<T>, seed: u64) -> Vec<T> {
 #[test]
 fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
     let items = dev_items();
-    let built = parts::<Value>(dev::definition(LEASE))?.table;
+    let built = parts::<Value>(dev()?)?.table;
     let mut orders = Vec::new();
 
     for seed in 0..200 {
@@ -734,7 +777,7 @@ fn looms_construct_definition_faults_are_construction_failures() {
 /// entering two states is named once.
 #[test]
 fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
-    let manifest = parts::<Value>(dev::definition(LEASE))?.manifest;
+    let manifest = parts::<Value>(dev()?)?.manifest;
 
     assert_eq!(manifest.name, "dev");
     assert_eq!(manifest.id, "dev");
@@ -765,7 +808,7 @@ fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
 /// data. They carry no binding: a definition names no source.
 #[test]
 fn looms_construct_parts_carry_entry_states_and_what_is_produced() -> TestResult {
-    let parts = parts::<Value>(dev::definition(LEASE))?;
+    let parts = parts::<Value>(dev()?)?;
 
     assert_eq!(
         parts.entries,
@@ -805,7 +848,7 @@ fn looms_construct_parts_carry_entry_states_and_what_is_produced() -> TestResult
 /// refused for the address alone.
 #[test]
 fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
-    let mut dev_parts = parts::<Value>(dev::definition(LEASE))?;
+    let mut dev_parts = parts::<Value>(dev()?)?;
     dev_parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
     let Ok(dev_loom) = Loom::new(dev_parts) else {
         return Err("the dev definition did not construct".into());
@@ -814,13 +857,13 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
     assert!(dev_loom.bindings().is_empty());
     assert_eq!(dev_loom.produces_on_entering().len(), 2);
 
-    let mut ci_parts = parts::<Candidate>(ci::definition())?;
+    let mut ci_parts = parts::<Value>(example::definition("ci")?)?;
     assert_eq!(ci_parts.manifest.consumes, ["candidate"]);
     assert_eq!(ci_parts.manifest.produces, ["admission", "rejection"]);
     ci_parts.manifest.endpoint = "http://127.0.0.1:3001".to_string();
     assert!(Loom::new(ci_parts).is_ok());
 
-    let Err(unwired) = Loom::new(parts::<Value>(dev::definition(LEASE))?) else {
+    let Err(unwired) = Loom::new(parts::<Value>(dev()?)?) else {
         return Err("an unwired definition constructed".into());
     };
     assert_eq!(
@@ -1013,7 +1056,7 @@ fn looms_construct_durations_read_as_they_are_written() -> TestResult {
 #[test]
 fn looms_construct_dev_definition_names_no_effect_on_any_way_out() -> TestResult {
     let short = Duration::from_millis(20);
-    let parts = parts::<Value>(dev::definition(short))?;
+    let parts = parts::<Value>(example::definition_with("dev", short)?)?;
 
     assert!(parts.effects.is_empty());
     for row in &parts.table {

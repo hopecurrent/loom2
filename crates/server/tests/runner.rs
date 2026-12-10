@@ -1,19 +1,31 @@
-//! The runner loom: its table, read with `way_out()`, and its one effect.
+//! The runner example, `examples/definitions/runner.json`: its table, read
+//! with `way_out()`, and its one effect.
 
+mod example;
+
+use std::error::Error;
 use std::time::Duration;
 
 use loom_core::{Envelope, Input, Times, Transition, WayOut, way_out};
 use loom_engine::construct::{ConstructionError, Loom, LoomParts};
-use loom_server::domains::runner::{PATIENCE, WORK, definition};
 use serde_json::{Value, json};
 
-fn parts(patience: Duration) -> Result<LoomParts<Value>, String> {
-    definition(patience)
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// The effect that does the work.
+const WORK: &str = "work";
+
+/// How long the runner waits for its work in the example.
+const PATIENCE: Duration = example::THIRTY_MINUTES;
+
+/// The runner example's parts, waiting `patience` for its work.
+fn parts(patience: Duration) -> Result<LoomParts<Value>, Box<dyn Error>> {
+    Ok(example::definition_with("runner", patience)?
         .parts()
-        .map_err(|errors| format!("{errors:?}"))
+        .map_err(|errors| format!("{errors:?}"))?)
 }
 
-fn table() -> Result<Vec<Transition<Value>>, String> {
+fn table() -> Result<Vec<Transition<Value>>, Box<dyn Error>> {
     Ok(parts(PATIENCE)?.table)
 }
 
@@ -47,7 +59,7 @@ fn moved(from: &str, to: &str, effects: &[&str]) -> WayOut {
 /// its one effect, and is not a loom while nothing does: the error names
 /// the effect.
 #[test]
-fn looms_construct_runner_is_a_loom_when_its_effect_has_an_adapter() -> Result<(), String> {
+fn looms_construct_runner_is_a_loom_when_its_effect_has_an_adapter() -> TestResult {
     let located = |mut parts: LoomParts<Value>| {
         parts.manifest.endpoint = "http://runner.test".to_string();
         parts
@@ -76,7 +88,7 @@ fn looms_construct_runner_is_a_loom_when_its_effect_has_an_adapter() -> Result<(
 /// **`LOOM-ladder`** / **`LOOM-effects`.** A queued lease is worked on,
 /// and that way out names the one effect.
 #[test]
-fn looms_ladder_runner_queued_lease_is_worked_on_by_the_effect() -> Result<(), String> {
+fn looms_ladder_runner_queued_lease_is_worked_on_by_the_effect() -> TestResult {
     assert_eq!(
         way_out(&table()?, &record_in("queued", &[], &[]), None, &(), 0),
         moved("queued", "working", &[WORK])
@@ -87,7 +99,7 @@ fn looms_ladder_runner_queued_lease_is_worked_on_by_the_effect() -> Result<(), S
 /// **`LOOM-timeout`.** A lease being worked on waits, and is abandoned
 /// once it has waited as long as the definition says and not before.
 #[test]
-fn looms_timeout_runner_working_lease_is_abandoned_after_its_patience() -> Result<(), String> {
+fn looms_timeout_runner_working_lease_is_abandoned_after_its_patience() -> TestResult {
     let table = parts(Duration::from_millis(20))?.table;
     let lease = record_in("working", &[], &[]);
     let after = |waited: u64| Times::at(1_000 + waited).entered(1_000);
@@ -105,7 +117,7 @@ fn looms_timeout_runner_working_lease_is_abandoned_after_its_patience() -> Resul
 /// lease does not listen: it is worked on. A `work-failed` that no leaf
 /// gave is not the host's failure, and moves nothing (`LOOM-failed`).
 #[test]
-fn looms_input_runner_working_lease_listens_for_the_commands_result() -> Result<(), String> {
+fn looms_input_runner_working_lease_listens_for_the_commands_result() -> TestResult {
     let table = table()?;
     let lease = record_in("working", &["a"], &[]);
 
@@ -132,8 +144,7 @@ fn looms_input_runner_working_lease_listens_for_the_commands_result() -> Result<
 /// **`LOOM-guard`.** A reported result is finished when every red test
 /// it names is reported green, and unfinished when one is not.
 #[test]
-fn looms_guard_runner_reported_result_is_finished_only_with_its_tests_green() -> Result<(), String>
-{
+fn looms_guard_runner_reported_result_is_finished_only_with_its_tests_green() -> TestResult {
     let table = table()?;
 
     for (red, green) in [(vec![], vec![]), (vec!["a", "b"], vec!["b", "a", "c"])] {
@@ -158,7 +169,7 @@ fn looms_guard_runner_reported_result_is_finished_only_with_its_tests_green() ->
 /// **`LOOM-ladder`.** The ends have no way out, by the clock or by an
 /// result that arrives late.
 #[test]
-fn looms_ladder_runner_ends_have_no_way_out() -> Result<(), String> {
+fn looms_ladder_runner_ends_have_no_way_out() -> TestResult {
     let table = table()?;
     let late = arriving("worked");
     for state in ["ended", "abandoned", "finished", "unfinished", "failed"] {

@@ -10,8 +10,8 @@ something the field has no word for — and then it goes in this table, first.
 
 | word | one meaning | retired |
 |---|---|---|
-| **the project** | this repository: the engine, input validation, deployment, the built-in definitions | "the engine" for the whole thing; "core" for anything but the crate |
-| **loom** | one running gate: a table, its entry states, the leaves it uses, and a manifest. `dev`, `ci` and `runner` are looms | "instance", "domain", "agent", "worker" |
+| **the project** | this repository: the engine, input validation, deployment, and the example definitions in `examples/` | "the engine" for the whole thing; "core" for anything but the crate |
+| **loom** | one running gate: a table, its entry states, the leaves it uses, and a manifest. It is always started from a definition; no host knows one by name. `dev`, `ci` and `runner` are example looms | "instance", "domain", "agent", "worker" |
 | **builtin** | something the project hands a loom: the HTTP surface, `step`, the record store kinds, discovery, the error types | "plugin", "framework", "library" for the same idea |
 | **record** | the thing a loom gates, in whatever shape its table expects. A loom serves the records it holds, each in its state, at `GET /held/{type}` | "item", "task", "document" in code |
 

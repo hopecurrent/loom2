@@ -1,15 +1,17 @@
-//! A work item posted to the dev loom is replied 201 and is then held.
+//! A work item posted to the dev example is replied 201 and is then held.
 //!
 //! **`LOOM-http-submit`** / **`LOOM-http-poll`.** A well-formed work item the
 //! dev loom admits is replied 201 over a real HTTP surface on port 0, and the
 //! held records of its type are that same envelope.
+
+mod example;
 
 use std::error::Error;
 
 use loom_core::Envelope;
 use loom_engine::construct::Binding;
 use loom_server::{
-    domains::{self, dev::WorkItem},
+    host,
     http::{HELD_PATH, RECORDS_PATH},
     weave::HostConfig,
 };
@@ -18,8 +20,8 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// A well-formed work-item envelope in `state`.
 fn work_item_envelope(id: &str, state: &str) -> Result<Envelope, serde_json::Error> {
-    let mut item = WorkItem::new(id, "fix", vec!["weave-login".to_string()], vec![]);
-    item.state = state.to_string();
+    let mut item = example::work_item(id, "fix", &["weave-login"], &[]);
+    item["state"] = serde_json::json!(state);
 
     Ok(Envelope {
         input: None,
@@ -29,7 +31,7 @@ fn work_item_envelope(id: &str, state: &str) -> Result<Envelope, serde_json::Err
         produced_by: "inbox".to_string(),
         produced_at: 1_000,
         depends_on: Vec::new(),
-        record: serde_json::to_value(item)?,
+        record: item,
     })
 }
 
@@ -40,7 +42,14 @@ fn work_item_envelope(id: &str, state: &str) -> Result<Envelope, serde_json::Err
 async fn loom_submit_poll_admits_a_queued_work_item_and_returns_it() -> TestResult {
     let posted = [Binding::posted("work-item", "queued")];
     let config = HostConfig::default();
-    let loom = domains::start_at("dev", ("127.0.0.1", 0), None, &posted, config).await?;
+    let loom = host::start_at(
+        &example::path("dev"),
+        ("127.0.0.1", 0),
+        None,
+        &posted,
+        config,
+    )
+    .await?;
     let client = reqwest::Client::new();
     let submitted = work_item_envelope("wi-admitted", "queued")?;
 

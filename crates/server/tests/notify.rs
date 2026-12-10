@@ -1,9 +1,12 @@
 //! A notification: a host tells its downstreams it has something new, and
 //! a host that is told polls that upstream then.
 //!
-//! **`LOOM-host`.** A dev loom and a ci loom on random localhost ports. The
+//! **`LOOM-host`.** A dev loom and a ci loom, started from the examples, on
+//! random localhost ports. The
 //! ci loom has the dev loom as its upstream; the tests say how it polls and
 //! who notifies whom, post work to the dev loom, and watch the ci loom.
+
+mod example;
 
 use std::error::Error;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -13,7 +16,7 @@ use axum::{Json, Router, routing::post};
 use loom_core::Envelope;
 use loom_engine::construct::Binding;
 use loom_server::command::Leaves;
-use loom_server::domains;
+use loom_server::host;
 use loom_server::http::{NOTIFY_PATH, RECORDS_PATH};
 use loom_server::weave::{HostConfig, Poll, RunningLoom};
 use serde_json::{Value, json};
@@ -48,14 +51,21 @@ async fn dev(notify: &[&str]) -> Result<RunningLoom, Failure> {
     ];
     let hourly = Poll::Every(Duration::from_secs(3_600));
     let config = config(hourly, notify);
-    Ok(domains::start_at("dev", ("127.0.0.1", 0), None, &posted, config).await?)
+    Ok(host::start_at(
+        &example::path("dev"),
+        ("127.0.0.1", 0),
+        None,
+        &posted,
+        config,
+    )
+    .await?)
 }
 
 /// A ci loom with the loom at `upstream` as its upstream.
 async fn ci(upstream: &str, poll: Poll, notify: &[&str]) -> Result<RunningLoom, Failure> {
     let bound = [Binding::upstream(upstream, "candidate", "queued")];
     let config = config(poll, notify);
-    Ok(domains::start_at("ci", ("127.0.0.1", 0), None, &bound, config).await?)
+    Ok(host::start_at(&example::path("ci"), ("127.0.0.1", 0), None, &bound, config).await?)
 }
 
 fn envelope(id: &str, record_type: &str, depends_on: &[&str], record: Value) -> Envelope {
