@@ -15,7 +15,7 @@ use loom_core::{Exited, LoomManifest, Transition};
 use serde::{Deserialize, Serialize};
 
 use crate::failure::FailureKind;
-use crate::record::{Defined, Payloads};
+use crate::record::Defined;
 
 /// Everything a loom is built from, as plain data.
 ///
@@ -33,16 +33,10 @@ pub struct LoomParts<R, P = ()> {
     /// Every state the loom has, each once: the start, each state the
     /// definition opens, and each state a way out goes to.
     pub states: Vec<String>,
-    /// The record types the loom produces, each with the state a record
-    /// enters to produce it.
-    pub produces_on_entering: Vec<Produced>,
     /// Each timeout of the table: a state, and how long a record is in it
     /// before a way out of it opens. A step returns its next wake time from
     /// these.
     pub timeouts: Vec<Timeout>,
-    /// How the `record` of each produced envelope is built. A record type
-    /// with no payload carries the record that produced it, as it stands.
-    pub payloads: Payloads<R>,
     /// Each state's command, at most one for a state (`LOOM-verb`).
     pub commands: Vec<Command>,
 }
@@ -54,9 +48,7 @@ impl<R, P> LoomParts<R, P> {
         Defined::new(&self.table)
             .commanding(&self.commands)
             .starting(&self.start)
-            .producing(&self.produces_on_entering)
             .timing(&self.timeouts)
-            .carrying(&self.payloads)
             .produced_by(&self.manifest.id)
     }
 }
@@ -190,9 +182,7 @@ pub struct Loom<R, P = ()> {
     table: Vec<Transition<R, P>>,
     start: String,
     states: Vec<String>,
-    produces_on_entering: Vec<Produced>,
     timeouts: Vec<Timeout>,
-    payloads: Payloads<R>,
     commands: Vec<Command>,
 }
 
@@ -209,8 +199,7 @@ impl<R, P> Loom<R, P> {
     /// clock, no socket, no fetch.
     ///
     /// A definition says which states it has and which is the start; see
-    /// [`Definition::parts`](crate::define::Definition::parts). What is
-    /// produced on entering a state is kept as given.
+    /// [`Definition::parts`](crate::define::Definition::parts).
     ///
     /// # Errors
     ///
@@ -221,9 +210,7 @@ impl<R, P> Loom<R, P> {
             table,
             start,
             states,
-            produces_on_entering,
             timeouts,
-            payloads,
             commands,
         } = parts;
 
@@ -240,9 +227,7 @@ impl<R, P> Loom<R, P> {
             table,
             start,
             states,
-            produces_on_entering,
             timeouts,
-            payloads,
             commands,
         })
     }
@@ -272,13 +257,6 @@ impl<R, P> Loom<R, P> {
         &self.states
     }
 
-    /// The record types the loom produces, each with the state a record
-    /// enters to produce it.
-    #[must_use]
-    pub fn produces_on_entering(&self) -> &[Produced] {
-        &self.produces_on_entering
-    }
-
     /// Each timeout of the table: a state, and how long a record is in it
     /// before a way out of it opens.
     #[must_use]
@@ -304,9 +282,7 @@ impl<R, P> Loom<R, P> {
         Defined::new(&self.table)
             .commanding(&self.commands)
             .starting(&self.start)
-            .producing(&self.produces_on_entering)
             .timing(&self.timeouts)
-            .carrying(&self.payloads)
             .produced_by(&self.manifest.id)
     }
 }

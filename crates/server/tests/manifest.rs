@@ -1,11 +1,11 @@
 //! The manifest a running loom serves.
 //!
 //! **`LOOM-http-manifest`.** A loom advertises itself at
-//! `/.well-known/loom.json`: its name, the record types it reads and writes,
-//! and a gate that says what it enforces. These tests start a loom on port 0
-//! and read the manifest back over real HTTP, so a manifest that stopped naming
-//! its loom, stopped naming its record types, or fell back to the placeholder
-//! gate `"none wired"` fails here rather than in a reader's browser.
+//! `/.well-known/loom.json`: its name and a gate that says what it
+//! enforces. These tests start a loom on port 0 and read the manifest back
+//! over real HTTP, so a manifest that stopped naming its loom, or fell back
+//! to the placeholder gate `"none wired"`, fails here rather than in a
+//! reader's browser.
 
 mod woven;
 
@@ -42,14 +42,10 @@ async fn manifest_of(loom: &RunningLoom) -> Result<LoomManifest, Box<dyn Error +
         .await?)
 }
 
-/// The manifest claims the loom's name, a non-empty set of record types it
-/// produces, and a gate that is more than the placeholder.
+/// The manifest claims the loom's name, and a gate that is more than the
+/// placeholder.
 fn assert_manifest_is_true(manifest: &LoomManifest, name: &str) {
     assert_eq!(manifest.name, name);
-    assert!(
-        !manifest.produces.is_empty(),
-        "{name} produces no record type"
-    );
     assert_ne!(manifest.gate, "none wired", "{name} has no gate wired");
 }
 

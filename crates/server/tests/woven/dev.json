@@ -29,35 +29,5 @@
     },
     "admitted": {},
     "rejected": {}
-  },
-  "produces": [
-    {
-      "record": "lease",
-      "on_entering": "leased",
-      "carries": {
-        "fields": [
-          "id",
-          "repository",
-          "base",
-          "brief_path",
-          "allowed_paths",
-          "red_tests"
-        ],
-        "entered_at_plus": { "lease_expiry": "30m" }
-      }
-    },
-    {
-      "record": "candidate",
-      "on_entering": "candidate",
-      "carries": {
-        "fields": ["id", "repository", "branch", "head"],
-        "set": {
-          "lint_ok": true,
-          "merge_ok": true,
-          "state": "queued",
-          "type_ok": true
-        }
-      }
-    }
-  ]
+  }
 }

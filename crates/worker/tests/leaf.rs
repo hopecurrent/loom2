@@ -339,8 +339,7 @@ const CHECKS: &str = r#"{
     "state": {
         "checking": { "run": "./check", "move": [{ "passed": "landing" }, { "failed": "queued" }] },
         "landing": {}, "queued": {}
-    },
-    "produces": []
+    }
 }"#;
 
 /// **`LOOM-verb`** / **`LOOM-exit`.** A state's command is told to the

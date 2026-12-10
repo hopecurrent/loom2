@@ -42,8 +42,7 @@ fn parcel(state: &str) -> Parcel {
     }
 }
 
-/// A parcel is sorted at once, which produces a receipt, and waits on the
-/// shelf: it is held after 50 milliseconds, and there it stays. A parcel
+/// A parcel is sorted at once, and waits on the shelf: it is held after 50 milliseconds, and there it stays. A parcel
 /// placed in `returned` goes through `sorting`. `noted` has no way out.
 #[rustfmt::skip]
 fn post() -> Definition {
@@ -57,7 +56,7 @@ fn post() -> Definition {
         .state("returned")
             .go("sorting")
         .state("noted")
-        .produces("receipt").on_entering("shelved")
+        .into()
 }
 
 /// The loom [`post`] makes, built and checked. A record sent to no state is
@@ -71,7 +70,6 @@ fn post_parts() -> Result<LoomParts<Parcel>, String> {
     let mut parts: LoomParts<Parcel> = post()
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
-    parts.manifest.id = "post::test".to_string();
     parts.manifest.endpoint = "http://post.test".to_string();
     Ok(parts)
 }
@@ -103,33 +101,22 @@ fn stands(store: &MemoryStore<Parcel>, id: &str) -> Option<(String, u64)> {
     Some((held.record().state.clone(), held.entered_at))
 }
 
-fn types(produced: &[Envelope]) -> Vec<&str> {
-    produced
-        .iter()
-        .map(|envelope| envelope.envelope_type.as_str())
-        .collect()
-}
-
-/// **`LOOM-step`** / **`LOOM-effects`.** One call: what arrived and the time
-/// now go in; what was produced, a result for the arrival and the next wake
-/// time come out. The record is placed and moved in that step, what it
-/// produces on entering its new state is returned, and what was produced is
-/// in the store.
+/// **`LOOM-step`** / **`LOOM-no-produce`.** One call: what arrived and the
+/// time now go in; a result for the arrival and the next wake time come
+/// out. The record is placed and moved in that step, and is in the store
+/// where it moved to.
 #[test]
-fn looms_step_takes_arrivals_and_the_time_and_returns_what_was_produced_outcomes_and_wake()
--> TestResult {
+fn looms_step_takes_arrivals_and_the_time_and_returns_outcomes_and_wake() -> TestResult {
     let mut engine = engine()?;
 
     let stepped = engine.step(&[posted("p1")], &[], 1_000)?;
 
     assert_eq!(stepped.outcomes, [Outcome::Accepted]);
-    assert_eq!(types(&stepped.produced), ["receipt"]);
     assert_eq!(stepped.wake, Some(1_050));
     assert_eq!(
         stands(engine.store(), "p1"),
         Some(("shelved".to_string(), 1_000))
     );
-    assert_eq!(engine.store().produced(), stepped.produced);
     assert_eq!(engine.loom().manifest().name, "post");
     Ok(())
 }
@@ -144,7 +131,7 @@ fn looms_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
     engine.step(&[posted("p1")], &[], 1_000)?;
 
     let early = engine.step(&[], &[], 1_049)?;
-    assert!(early.produced.is_empty() && early.outcomes.is_empty());
+    assert!(early.outcomes.is_empty());
     assert_eq!(early.wake, Some(1_050));
     assert_eq!(
         stands(engine.store(), "p1"),
@@ -288,7 +275,6 @@ fn looms_step_record_parked_loom_needs_no_wake_and_stepping_it_reads_no_record()
     for now in [86_400_000, 31_536_000_000, u64::MAX] {
         let stepped = engine.step(&[], &[], now)?;
         assert_eq!(stepped.wake, None, "at {now}");
-        assert!(stepped.produced.is_empty(), "at {now}");
     }
     assert_eq!(engine.store().read.get(), 0);
     Ok(())
@@ -312,7 +298,6 @@ fn looms_entry_a_record_that_names_a_held_one_does_not_move_it() -> TestResult {
     let stepped = engine.step(&[signed], &[], 1_020)?;
 
     assert_eq!(stepped.outcomes, [Outcome::Accepted]);
-    assert!(stepped.produced.is_empty());
     assert_eq!(stepped.wake, Some(1_050));
     let store = &engine.store().inner;
     assert_eq!(stands(store, "p1"), Some(("shelved".to_string(), 1_000)));
@@ -362,22 +347,29 @@ impl Stateful for Unprintable {
     }
 }
 
-/// **`LOOM-step`.** A record that moves and cannot be written as JSON
-/// fails the step with [`StepError::Unwritable`] naming it, and the store
-/// holds what it held before: the record where it was, and nothing
-/// produced. One sent to `returned` goes to `sorting` producing nothing,
-/// and on to `shelved`, which produces a receipt that cannot be written.
+/// **`LOOM-step`** / **`LOOM-stdin`.** A record that moves and cannot be
+/// written as JSON fails the step with [`StepError::Unwritable`] naming it,
+/// and the store holds what it held before: the record where it was. One
+/// sent to `returned` goes to `sorting`, which has no command, and on to
+/// `shelved`, whose command it cannot be handed.
 #[test]
 fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -> TestResult {
-    let mut parts: LoomParts<Unprintable> = post()
+    #[rustfmt::skip]
+    let mut parts: LoomParts<Unprintable> = Definition::new()
+        .start("sorting")
+        .state("sorting")
+            .go("shelved")
+        .state("shelved")
+            .run("./shelve")
+        .state("returned")
+            .go("sorting")
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let mut engine = Engine::new(loom, MemoryStore::new());
     let back = Arrival::sent(envelope("p1", "parcel", 10, &[]), "returned");
-    let stepped = engine.step(&[back], &[], 1_000)?;
-    assert!(stepped.produced.is_empty());
+    engine.step(&[back], &[], 1_000)?;
     let before = engine.store().get("p1").cloned();
     assert_eq!(
         before.as_ref().map(|held| held.record().state.as_str()),
@@ -392,7 +384,6 @@ fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -
     };
     assert_eq!(unwritable.record, "p1");
     assert_eq!(engine.store().get("p1").cloned(), before);
-    assert!(engine.store().produced().is_empty());
 
     // A posted one that cannot be written is not held.
     assert!(engine.step(&[posted("p2")], &[], 1_000).is_err());
@@ -527,7 +518,7 @@ fn looms_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult
 
 /// **`LOOM-arrival`** / **`LOOM-host`.** Stepping the same arrival twice
 /// leaves what stepping it once left, and a host may step more often than it
-/// needs to: neither changes where a record ends up or what was produced.
+/// needs to: neither changes where a record ends up.
 #[test]
 fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResult {
     let mut once = engine()?;
@@ -537,11 +528,9 @@ fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResu
     let mut often = engine()?;
     let first = often.step(&[posted("p1"), posted("p1")], &[], 1_000)?;
     assert_eq!(first.outcomes, [Outcome::Accepted, Outcome::Accepted]);
-    assert_eq!(types(&first.produced), ["receipt"]);
     for now in [1_000, 1_001, 1_020] {
         let again = often.step(&[posted("p1")], &[], now)?;
         assert_eq!(again.outcomes, [Outcome::Accepted]);
-        assert!(again.produced.is_empty(), "at {now}");
         often.step(&[], &[], now)?;
     }
     often.step(&[], &[], 1_050)?;
@@ -549,7 +538,6 @@ fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResu
 
     assert_eq!(often.store().len(), 1);
     assert_eq!(stands(often.store(), "p1"), stands(once.store(), "p1"));
-    assert_eq!(often.store().produced(), once.store().produced());
     Ok(())
 }
 
@@ -564,31 +552,17 @@ fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
 
     let stepped = engine.step(&[back], &[], 2_000)?;
     assert_eq!(stepped.wake, Some(2_000));
-    assert!(stepped.produced.is_empty());
     assert_eq!(
         stands(engine.store(), "p1"),
         Some(("sorting".to_string(), 2_000))
     );
 
     let next = engine.step(&[], &[], 2_000)?;
-    assert_eq!(types(&next.produced), ["receipt"]);
+    assert_eq!(
+        stands(engine.store(), "p1"),
+        Some(("shelved".to_string(), 2_000))
+    );
     assert_eq!(next.wake, Some(2_050));
-    Ok(())
-}
-
-/// **`LOOM-envelope-poll`.** `producedAt` is the poll cursor, so it only
-/// goes up: across steps at the same time, and when the clock handed in goes
-/// back.
-#[test]
-fn looms_envelope_produced_at_only_goes_up() -> TestResult {
-    let mut engine = engine()?;
-    let mut stamps = Vec::new();
-    for (id, now) in [("a", 5_000), ("b", 5_000), ("c", 1_000)] {
-        let stepped = engine.step(&[posted(id)], &[], now)?;
-        stamps.extend(stepped.produced.iter().map(|envelope| envelope.produced_at));
-    }
-    assert_eq!(stamps, [5_000, 5_001, 5_002]);
-    assert_eq!(engine.store().produced().len(), 3);
     Ok(())
 }
 

@@ -11,10 +11,7 @@
     },
     "checking": {
       "run": "check",
-      "move": [
-        { "passed": "done" },
-        { "failed": "rejected" }
-      ]
+      "move": [{ "passed": "done" }, { "failed": "rejected" }]
     },
     "done": {},
     "failed": {},

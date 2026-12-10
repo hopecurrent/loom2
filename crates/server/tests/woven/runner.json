@@ -18,24 +18,5 @@
       ]
     },
     "failed": {}
-  },
-  "produces": [
-    {
-      "record": "work-result",
-      "on_entering": "finished",
-      "carries": {
-        "fields": [
-          "id",
-          "repository",
-          "branch",
-          "head",
-          "tested_on",
-          "green_tests",
-          "changed_files",
-          "red_tests",
-          "allowed_paths"
-        ]
-      }
-    }
-  ]
+  }
 }

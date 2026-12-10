@@ -7,7 +7,6 @@
 use std::error::Error;
 
 use loom_core::{Exited, LoomManifest, Transition};
-use loom_engine::Payloads;
 use loom_engine::{
     construct::{ConstructionError, Loom, LoomParts},
     failure::FailureKind,
@@ -57,9 +56,7 @@ fn parts<R>(table: Vec<Transition<R>>) -> LoomParts<R> {
         table,
         start: "queued".to_string(),
         states,
-        produces_on_entering: Vec::new(),
         timeouts: Vec::new(),
-        payloads: Payloads::new(),
         commands: Vec::new(),
     }
 }

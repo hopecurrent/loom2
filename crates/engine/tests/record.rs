@@ -14,8 +14,7 @@ use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
 use loom_engine::serve;
 use loom_engine::{
-    Arrival, Defined, Engine, Held, MemoryStore, Payloads, StepError, Store, Unwritable, place,
-    step_record,
+    Arrival, Defined, Engine, Held, MemoryStore, StepError, Store, place, step_record,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -50,8 +49,7 @@ fn parcel(state: &str) -> Parcel {
     }
 }
 
-/// A parcel is sorted at once, which produces a receipt, and waits on the
-/// shelf: it is held after 50 milliseconds. `sorting` is the
+/// A parcel is sorted at once, and waits on the shelf: it is held after 50 milliseconds. `sorting` is the
 /// start; a parcel placed in `returned` goes straight through `sorting`.
 #[rustfmt::skip]
 fn post() -> Definition {
@@ -63,20 +61,16 @@ fn post() -> Definition {
             .after(Duration::from_millis(50)).go("held")
         .state("returned")
             .go("sorting")
-        .produces("receipt").on_entering("shelved")
+        .into()
 }
 
 /// The address of the depot, as an envelope's sender may write it.
 const DEPOT: &str = "http://depot.test";
 
-/// The parts of [`post`], produced as `post::test`. A posted parcel is
-/// placed at the start, `sorting`.
+/// The parts of [`post`]. A posted parcel is placed at the start,
+/// `sorting`.
 fn parts() -> Result<LoomParts<Parcel>, String> {
-    let mut parts: LoomParts<Parcel> = post()
-        .parts("post")
-        .map_err(|errors| format!("{errors:?}"))?;
-    parts.manifest.id = "post::test".to_string();
-    Ok(parts)
+    post().parts("post").map_err(|errors| format!("{errors:?}"))
 }
 
 /// The record `arrival` is, placed in the state its sender named, or else
@@ -102,14 +96,12 @@ fn envelope(id: &str, produced_by: &str, depends_on: &[&str], record: Value) -> 
     }
 }
 
-/// **`LOOM-step-record`** / **`LOOM-entry`** / **`LOOM-effects`.** An
-/// arriving record is a record of its own: placed in its entry state, held
-/// under the ID of its envelope, and then moved by the one open way out.
-/// What that produced is returned and nothing is performed: the one the
-/// definition produces on entering the new state. The next look is when
-/// the shelf's timeout opens.
+/// **`LOOM-step-record`** / **`LOOM-entry`**. An arriving record is a
+/// record of its own: placed in its entry state, held under the ID of its
+/// envelope, and then moved by the one open way out. Nothing is performed.
+/// The next look is when the shelf's timeout opens.
 #[test]
-fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_returned() -> TestResult {
+fn looms_step_record_arrival_is_placed_and_moved_once() -> TestResult {
     let parts = parts()?;
     let arrival = Arrival::handed(envelope(
         "p1",
@@ -130,53 +122,13 @@ fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_return
     assert_eq!(step.held.record().grams, 7);
     assert_eq!(step.held.entered_at, 1_000);
     assert_eq!(step.wake, Some(1_050));
-
-    let produced: Vec<(&str, &str)> = step
-        .produced
-        .iter()
-        .map(|envelope| (envelope.id.as_str(), envelope.envelope_type.as_str()))
-        .collect();
-    assert_eq!(produced, [("p1::receipt::1000", "receipt")]);
-    for envelope in &step.produced {
-        assert_eq!(envelope.produced_by, "post::test");
-        assert_eq!(envelope.produced_at, 1_000);
-        assert_eq!(envelope.depends_on, ["p1"]);
-        assert_eq!(envelope.schema_version, 1);
-        // With no payload given, the record as it stands.
-        assert_eq!(envelope.record, serde_json::to_value(step.held.record())?);
-    }
-    Ok(())
-}
-
-/// **`LOOM-effects`.** What a record produces is named by the record, the
-/// type, and the time the record entered the state it left. The same
-/// entering stepped twice, at two times, produces the same records; the
-/// state entered again, from another stay, produces new ones.
-#[test]
-fn looms_effects_produced_identity_is_the_entering_and_not_the_time_of_the_step() -> TestResult {
-    let parts = parts()?;
-    let ids = |held: Held<Parcel>, now: u64| -> Result<Vec<String>, Unwritable> {
-        let step = step_record(&parts.defined(), held, now)?;
-        Ok(step
-            .produced
-            .into_iter()
-            .map(|envelope| envelope.id)
-            .collect())
-    };
-    let sorting = |entered_at: u64| Held::starting("p1", parcel("sorting"), entered_at);
-
-    let first = ids(sorting(1_000), 1_000)?;
-    assert_eq!(first, ["p1::receipt::1000"]);
-    // The same entering, stepped later: the same record.
-    assert_eq!(ids(sorting(1_000), 1_700)?, first);
-    // In `sorting` again, since a later time: a new one.
-    assert_eq!(ids(sorting(2_000), 2_000)?, ["p1::receipt::2000"]);
+    assert_eq!(step.started, None);
     Ok(())
 }
 
 /// **`LOOM-timeout`** / **`LOOM-ladder`.** A record with nothing arriving
 /// stays while its timeout has not opened: the same record, the same time of
-/// entry, nothing produced, and the moment the timeout opens as its next
+/// entry, and the moment the timeout opens as its next
 /// look. At that moment it moves, and in a state with no way out it needs no
 /// further look.
 #[test]
@@ -187,7 +139,6 @@ fn looms_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestRe
     let early = step_record(&parts.defined(), shelved.clone(), 149)?;
     assert!(!early.moved);
     assert_eq!(early.held, shelved);
-    assert!(early.produced.is_empty());
     assert_eq!(early.wake, Some(150));
 
     let due = step_record(&parts.defined(), shelved, 150)?;
@@ -213,14 +164,12 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
     assert_eq!(step.held.record().state, "sorting");
     assert_eq!(step.held.entered_at, 2_000);
     assert_eq!(step.wake, Some(2_000));
-    assert!(step.produced.is_empty());
     Ok(())
 }
 
 /// **`LOOM-entry`.** An arrival whose `dependsOn` names another record is
 /// a record of its own: its fields are the ones it carries and no other,
-/// and the state its sender wrote is not read. What it produces on
-/// entering a state carries its own ID, and no other.
+/// and the state its sender wrote is not read.
 #[test]
 fn looms_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResult {
     let parts = parts()?;
@@ -245,16 +194,8 @@ fn looms_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResul
 
     let sorting = step_record(&parts.defined(), placed, 900)?;
     let shelved = step_record(&parts.defined(), sorting.held, 900)?;
+    assert_eq!(shelved.held.id(), "p1::back");
     assert_eq!(shelved.held.record().state, "shelved");
-    let depends_on: Vec<(&str, Vec<&str>)> = shelved
-        .produced
-        .iter()
-        .map(|envelope| {
-            let ids = envelope.depends_on.iter().map(String::as_str).collect();
-            (envelope.envelope_type.as_str(), ids)
-        })
-        .collect();
-    assert_eq!(depends_on, [("receipt", vec!["p1::back"])]);
     Ok(())
 }
 
@@ -340,12 +281,19 @@ impl Stateful for Unprintable {
     }
 }
 
-/// **`LOOM-effects`.** A record that moves into a state that produces,
-/// and cannot be written as JSON, is an error naming the record: it is not
-/// produced as a `null` record, and nothing of the step is returned.
+/// **`LOOM-verb`** / **`LOOM-stdin`.** A record that moves into a state
+/// with a command, and cannot be written as JSON, is an error naming the
+/// record: the command is not handed a `null` record, and nothing of the
+/// step is returned.
 #[test]
-fn looms_effects_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
-    let parts: LoomParts<Unprintable> = post()
+fn looms_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
+    #[rustfmt::skip]
+    let parts: LoomParts<Unprintable> = Definition::new()
+        .start("sorting")
+        .state("sorting")
+            .go("shelved")
+        .state("shelved")
+            .run("./shelve")
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     let arrival = envelope("p1", "inbox", &[], json!({}));
@@ -397,42 +345,6 @@ fn looms_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record()
         error.to_string(),
         "record \"p1\" cannot be written as JSON: unwritable"
     );
-    Ok(())
-}
-
-/// **`LOOM-effects`.** A loom may say how the record of a produced envelope
-/// is built, as a pure function of the record and the time it entered the
-/// state.
-#[test]
-fn looms_effects_payload_builds_the_record_of_what_is_produced() -> TestResult {
-    let mut parts = parts()?;
-    parts.payloads = Payloads::new().with("receipt", |parcel: &Parcel, entered_at| {
-        Ok(json!({ "grams": parcel.grams, "shelved_at": entered_at }))
-    });
-    let arrival = Arrival::handed(envelope("p1", "inbox", &[], json!({"grams": 9})));
-
-    let placed = placed(&parts, &arrival, 400)?;
-    let step = step_record(&parts.defined(), placed, 400)?;
-
-    let receipt = step.produced.last().ok_or("nothing was produced")?;
-    assert_eq!(receipt.envelope_type, "receipt");
-    assert_eq!(receipt.record, json!({ "grams": 9, "shelved_at": 400 }));
-    Ok(())
-}
-
-/// **`LOOM-effects`.** A payload that cannot be built is the same error as
-/// a record that cannot be written, with the payload's reason.
-#[test]
-fn looms_effects_payload_that_fails_is_an_error_not_a_null_record() -> TestResult {
-    let mut parts = parts()?;
-    parts.payloads = Payloads::new().with("receipt", |_: &Parcel, _| Err("no scale".to_string()));
-    let placed = Held::starting("p1", parcel("sorting"), 400);
-
-    let Err(error) = step_record(&parts.defined(), placed, 400) else {
-        return Err("a payload that failed was produced".into());
-    };
-    assert_eq!(error.record, "p1");
-    assert_eq!(error.cause, "no scale");
     Ok(())
 }
 
