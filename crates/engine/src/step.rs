@@ -1,11 +1,11 @@
 //! The one call into the engine: `step` (decision 0013).
 //!
 //! **`LOOM-step`.** [`Engine::step`] is given what arrived, how each command
-//! it started ended, and the time now. It returns what was produced, the
-//! commands to start, an outcome for each arrival, and the time at which it
-//! next needs to be called. It does no input or output and reads no
-//! clock: serving requests, keeping time and carrying out
-//! what was produced belong to the host. It reads and writes records only
+//! it started ended, and the time now. It returns the commands to start, an
+//! outcome for each arrival, and the time at which it next needs to be
+//! called. It does no input or output and reads no clock: serving
+//! requests, keeping time and running commands belong to the host.
+//! **`LOOM-no-produce`.** Nothing is produced. It reads and writes records only
 //! through the [`Store`] it was built with.
 //!
 //! Stepping a loom is [`step_record`] applied to each record that arrived,
@@ -38,7 +38,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use loom_core::{Envelope, Exited, Stateful};
+use loom_core::{Exited, Stateful};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -88,10 +88,6 @@ pub enum Outcome {
 /// What one step came to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stepped {
-    /// The envelopes produced, as the store appended them: for each record
-    /// that moved, one for each record type the definition produces on
-    /// entering the new state.
-    pub produced: Vec<Envelope>,
     /// **`LOOM-verb`** / **`LOOM-effects`.** The commands the host is to
     /// start, in the order the records entered their states: one for each
     /// record that moved into a state with a command, or was placed in one.
@@ -117,8 +113,8 @@ pub struct Stepped {
 pub enum StepError<E> {
     /// The store could not be read or written.
     Store(E),
-    /// A record that moved cannot be written as JSON, so what it produces
-    /// cannot be either.
+    /// A record that moved cannot be written as JSON, so the command of the
+    /// state it entered cannot be handed it.
     Unwritable(Unwritable),
 }
 
@@ -166,7 +162,8 @@ where
     }
 
     /// **`LOOM-step`.** Take what arrived and the time now; place and move
-    /// the loom's records; return what was produced and when to wake next.
+    /// the loom's records; return the commands to start and when to wake
+    /// next.
     ///
     /// Each arrival gets an outcome, in order. One whose record cannot be
     /// read is [`Outcome::Unreadable`]. None costs the step the arrivals
@@ -186,13 +183,9 @@ where
     /// Then every record whose wake time has passed, and that has not
     /// arrived or moved in this step, takes its first open way out.
     ///
-    /// An arrival is saved as it was placed before it is moved, and what a
-    /// record produced is appended to the store before the record is saved
-    /// where it moved to. A host stopped between the two finds the record
-    /// where it was and steps it again, which produces the same envelopes
-    /// again: nothing produced is lost, and an envelope produced twice has
-    /// one ID, which is made of the record's ID and the time it entered the
-    /// state it left, and not of the time now.
+    /// An arrival is saved as it was placed before it is moved. A host
+    /// stopped between the two finds the record where it was placed and
+    /// steps it again.
     ///
     /// **`LOOM-verb`.** A record that enters a state with a command, by a
     /// move or by being placed, starts it: [`Stepped::started`] says which,
@@ -207,8 +200,8 @@ where
     /// has ended since (`LOOM-exit`). After the arrivals, each, in order, is
     /// shown to the record whose present command has its number
     /// ([`Store::commanded`]): the record takes its first open way out by
-    /// [`way_out_after`](loom_core::way_out_after), and moves, produces and
-    /// starts as any move does. With `run` and `query` the record is
+    /// [`way_out_after`](loom_core::way_out_after), and moves and starts as
+    /// any move does. With `run` and `query` the record is
     /// otherwise as it was.
     ///
     /// **`LOOM-query`.** With `query`, a command that passed has printed
@@ -237,8 +230,8 @@ where
     /// **`LOOM-gone`.** A record told its command ended, that takes no way
     /// out, has nowhere to go: no way out is written for that ending, or
     /// none written is open (decision 0018 point 10). It is let go from
-    /// the store ([`Store::forget`]): it is not held, nothing is produced
-    /// or started for it, and nothing of it is kept, its ID and its
+    /// the store ([`Store::forget`]): it is not held, nothing is started
+    /// for it, and nothing of it is kept, its ID and its
     /// command's number included. [`Stepped::gone`] names the state it
     /// left. Only such a record is gone: one in a state with no command
     /// and no way out is held there.
@@ -249,8 +242,8 @@ where
     ///
     /// [`StepError::Store`], the store's error, when it could not be read
     /// or written. [`StepError::Unwritable`] when a record that moved
-    /// cannot be written as JSON: nothing of that record is saved or
-    /// appended, and an arrival that cannot be written is not held. What
+    /// cannot be written as JSON: nothing of that record is saved, and an
+    /// arrival that cannot be written is not held. What
     /// was saved before the failure stays saved; the rest is as it was, and
     /// the next step takes it again.
     pub fn step(
@@ -260,7 +253,6 @@ where
         now: u64,
     ) -> Result<Stepped, StepError<S::Error>> {
         let loom = self.loom.defined();
-        let mut produced = Vec::new();
         let mut started = Vec::new();
         let mut outcomes = Vec::with_capacity(arrivals.len());
         let mut gone = Vec::new();
@@ -316,10 +308,7 @@ where
                 let wake = wake_of(&loom, &as_placed, now);
                 self.store.save(as_placed, wake).map_err(StepError::Store)?;
                 if step.moved {
-                    let (envelopes, began) =
-                        append_and_save(&mut self.store, step).map_err(StepError::Store)?;
-                    produced.extend(envelopes);
-                    started.extend(began);
+                    started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
                 }
             }
             outcomes.push(Outcome::Accepted);
@@ -372,10 +361,7 @@ where
             // A record no exit moved or replaced is as it was: there is
             // nothing to save.
             if step.moved || replaced {
-                let (envelopes, began) =
-                    append_and_save(&mut self.store, step).map_err(StepError::Store)?;
-                produced.extend(envelopes);
-                started.extend(began);
+                started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
             }
         }
 
@@ -383,17 +369,11 @@ where
             if stepped.contains(held.id()) {
                 continue;
             }
-            let (envelopes, began) = append_and_save(
-                &mut self.store,
-                step_record(&loom, held, now).map_err(StepError::Unwritable)?,
-            )
-            .map_err(StepError::Store)?;
-            produced.extend(envelopes);
-            started.extend(began);
+            let step = step_record(&loom, held, now).map_err(StepError::Unwritable)?;
+            started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
         }
 
         Ok(Stepped {
-            produced,
             started,
             outcomes,
             gone,
@@ -403,22 +383,16 @@ where
 }
 
 /// Give the command `step` started, if any, a number from `store`, kept on
-/// the record too; append what it produced to `store`, then save its record
-/// with its wake time. Replies with the envelopes as they were appended,
-/// and the command the step started, which is not appended.
-fn append_and_save<R, S: Store<R>>(
+/// the record too, then save its record with its wake time. Replies with
+/// the command the step started, which is not saved.
+fn save<R, S: Store<R>>(
     store: &mut S,
     mut step: RecordStep<R>,
-) -> Result<(Vec<Envelope>, Option<Started>), S::Error> {
+) -> Result<Option<Started>, S::Error> {
     if let Some(started) = &mut step.started {
         started.number = store.number()?;
         step.held.command = Some(started.number);
     }
-    let produced = if step.produced.is_empty() {
-        Vec::new()
-    } else {
-        store.append(step.produced)?
-    };
     store.save(step.held, step.wake)?;
-    Ok((produced, step.started))
+    Ok(step.started)
 }

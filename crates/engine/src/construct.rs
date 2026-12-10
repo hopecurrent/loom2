@@ -49,18 +49,7 @@ impl<R, P> LoomParts<R, P> {
             .commanding(&self.commands)
             .starting(&self.start)
             .timing(&self.timeouts)
-            .produced_by(&self.manifest.id)
     }
-}
-
-/// A record type the loom produces, and the state a record enters to produce
-/// it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Produced {
-    /// The record type produced.
-    pub record_type: String,
-    /// The state whose entry produces it.
-    pub on_entering: String,
 }
 
 /// **`LOOM-verb`.** How a state's command is run: the three verbs differ only
@@ -283,7 +272,6 @@ impl<R, P> Loom<R, P> {
             .commanding(&self.commands)
             .starting(&self.start)
             .timing(&self.timeouts)
-            .produced_by(&self.manifest.id)
     }
 }
 

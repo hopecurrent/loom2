@@ -388,7 +388,6 @@ impl Definition {
             manifest: LoomManifest {
                 name: name.to_string(),
                 id: name.to_string(),
-                produces: Vec::new(),
                 gate: self.gate,
                 endpoint: String::new(),
             },
