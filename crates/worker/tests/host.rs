@@ -18,16 +18,17 @@ use loom_worker::host::{Alarm, Config, Host, name_of};
 use loom_worker::http::{Request, Response};
 use serde_json::{Value, json};
 
-use support::{Sqlite, carrying, envelope, woven};
+use support::{Sqlite, carrying, ci, dev, envelope};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 const ENDPOINT: &str = "https://loom.test";
 
-/// The host for the definition `loom` over `sql`. The Worker is told the
-/// loom's name: the definition's own.
+/// The host for the loom `loom`, `dev` or `ci`, over `sql`. The Worker is
+/// told the loom's name.
 fn host_over(loom: &str, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
-    let mut config = Config::read(woven(loom), ENDPOINT);
+    let definition = if loom == "ci" { ci() } else { dev() };
+    let mut config = Config::read(&definition, ENDPOINT);
     config.name = loom.to_string();
     Host::start(&config, sql.clone())
 }
@@ -371,14 +372,14 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
 /// posted record is placed at the start.
 #[test]
 fn looms_host_config_reads_the_workers_variables() -> TestResult {
-    let config = Config::read(woven("ci"), " https://ci.test/ ");
+    let config = Config::read(&ci(), " https://ci.test/ ");
 
     assert!(config.definition.contains("\"admitted\""));
     assert_eq!(config.name, "ci");
     assert_eq!(config.endpoint, "https://ci.test");
     assert!(Host::start(&config, Sqlite::new()?).is_ok());
 
-    let mut dev = Host::start(&Config::read(woven("dev"), ENDPOINT), Sqlite::new()?)?;
+    let mut dev = Host::start(&Config::read(&dev(), ENDPOINT), Sqlite::new()?)?;
     let (placed, alarm) = dev.fetch(&post(&work_item("w1"))?, 2_000);
     assert_eq!(placed.status, 201, "{:?}", body(&placed));
     // Placed at the start, `queued`, and leased at once: the lease's
@@ -400,7 +401,7 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
 fn looms_host_that_cannot_start_says_why() -> TestResult {
     let sql = Sqlite::new()?;
     let reason = |config: &Config| Host::start(config, sql.clone()).err().unwrap_or_default();
-    let config = Config::read(woven("dev"), ENDPOINT);
+    let config = Config::read(&dev(), ENDPOINT);
 
     let not_json = Config {
         definition: "{".to_string(),
@@ -427,16 +428,6 @@ fn looms_host_that_cannot_start_says_why() -> TestResult {
     Ok(())
 }
 
-/// Every effect a definition names is declared by this host, so a
-/// definition with effects starts; none is carried out.
-#[test]
-fn looms_effects_definition_with_effects_starts_with_no_leaf() -> TestResult {
-    let (host, _) = host("runner")?;
-
-    assert_eq!(host.manifest().name, "runner");
-    Ok(())
-}
-
 /// **`LOOM-http-manifest`** / **`LOOM-host`.** A definition has no name
 /// (decision 0020). A Worker names the loom it serves after the endpoint
 /// its configuration gives: the first label of its host, which on
@@ -449,7 +440,7 @@ fn looms_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
     assert_eq!(name_of("http://runner:8787/"), "runner");
     assert_eq!(name_of("desk.test"), "desk");
 
-    let config = Config::read(woven("dev"), "https://loom-dev.example.workers.dev");
+    let config = Config::read(&dev(), "https://loom-dev.example.workers.dev");
     assert_eq!(config.name, "loom-dev");
     let host = Host::start(&config, Sqlite::new()?)?;
     assert_eq!(host.manifest().name, "loom-dev");

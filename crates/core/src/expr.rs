@@ -2,8 +2,8 @@
 //!
 //! Decision 0003: a guard is a tree of blocks the engine ships, so a loom's
 //! definition is data. An expression reads the record as JSON, so it needs no
-//! Rust type for the record, and it reads no clock: the time now and the time
-//! the record entered its state are handed to it, as [`Times`].
+//! Rust type for the record, and it reads no time (decision 0019): `after`
+//! covers time.
 //!
 //! Decisions 0018 and 0020: an expression may read what a `query` brought
 //! back, [`Expr::Query`], when it is handed it. It is handed it for the one
@@ -67,13 +67,12 @@ impl Op {
     }
 }
 
-/// **`LOOM-guard`.** An expression over a record, what a `query` brought
-/// back if it did, the time now and the time the record entered its state.
-/// It reads no other record (decision 0019).
+/// **`LOOM-guard`.** An expression over a record and what a `query` brought
+/// back if it did. It reads no other record and no time (decision 0019).
 ///
-/// Five blocks give a value: [`Expr::Field`], [`Expr::Query`],
-/// [`Expr::Literal`], [`Expr::Now`] and [`Expr::SinceEntered`]. The rest
-/// result pass or an error message, as a guard does.
+/// Three blocks give a value: [`Expr::Field`], [`Expr::Query`] and
+/// [`Expr::Literal`]. The rest result pass or an error message, as a guard
+/// does.
 /// Evaluation is pure and never panics: a missing field or a value of the
 /// wrong type is an error message.
 ///
@@ -84,11 +83,7 @@ impl Op {
 /// |---|---|
 /// | [`Expr::Field`] | `{"field": "red_tests"}` |
 /// | [`Expr::Query`] | `{"query": "open"}` |
-/// | [`Expr::Now`] | `{"now": true}` |
-/// | [`Expr::SinceEntered`] | `{"since_entered": true}` |
 /// | [`Expr::Compare`] | `{"ge": ["size", 3]}`; also `eq`, `ne`, `lt`, `le`, `gt` |
-/// | [`Expr::Subset`] | `{"subset": members, "of": list, "message": "…"}` |
-/// | [`Expr::Prefixed`] | `{"prefixed": members, "prefixes": list, "message": "…"}` |
 /// | [`Expr::All`] | `{"all": [..]}` |
 /// | [`Expr::Any`] | `{"any": [..]}` |
 /// | [`Expr::Not`] | `{"not": inner}` |
@@ -97,7 +92,7 @@ impl Op {
 /// left a string is the record's field of that name, and any other block
 /// that gives a value is written as above. On the right anything is a
 /// value, written as itself ([`Expr::Literal`]); an object whose one key is
-/// `field`, `query`, `now` or `since_entered` is that block, so
+/// `field` or `query` is that block, so
 /// `{"ge": ["size", {"field": "limit"}]}` compares two fields. A bare name
 /// is always the record's field, so `{"eq": [{"query": "open"}, 0]}` and
 /// `{"eq": ["open", {"query": "open"}]}` read what came back on either
@@ -117,12 +112,6 @@ pub enum Expr {
     Query(String),
     /// A fixed value.
     Literal(Value),
-    /// The time now, in Unix milliseconds.
-    Now,
-    /// How long the record has been in the state it is in, in milliseconds:
-    /// the time now less the time it entered. The time of entry is not a
-    /// field of the record; whoever holds the record hands it in.
-    SinceEntered,
     /// Passes when `left` compares to `right` as `op` says. `Eq` and `Ne`
     /// take any two values; the ordering operators take two numbers or two
     /// strings.
@@ -133,27 +122,6 @@ pub enum Expr {
         left: Box<Expr>,
         /// The right side: a value.
         right: Box<Expr>,
-    },
-    /// Passes when every member of the list `members` is in the list `of`.
-    /// The error is `message`, then the members that are not.
-    Subset {
-        /// The list whose members are looked for.
-        members: Box<Expr>,
-        /// The list they must be in.
-        of: Box<Expr>,
-        /// What the error says before it names the missing members.
-        message: String,
-    },
-    /// Passes when every member of the list `members` starts with some
-    /// member of the list `prefixes`. Both are lists of strings. The error
-    /// is `message`, then the members that start with none.
-    Prefixed {
-        /// The list of strings that must each start with a prefix.
-        members: Box<Expr>,
-        /// The list of prefixes.
-        prefixes: Box<Expr>,
-        /// What the error says before it names the offending members.
-        message: String,
     },
     /// **`LOOM-guard-all`.** Passes only when every expression passes; the
     /// error is the first one's.
@@ -209,75 +177,45 @@ impl Expr {
         }
     }
 
-    /// Every member of `members` is in `of`; `message` opens the error.
-    pub fn subset(members: Self, of: Self, message: impl Into<String>) -> Self {
-        Self::Subset {
-            members: Box::new(members),
-            of: Box::new(of),
-            message: message.into(),
-        }
-    }
-
-    /// Every member of `members` starts with some member of `prefixes`;
-    /// `message` opens the error.
-    pub fn prefixed(members: Self, prefixes: Self, message: impl Into<String>) -> Self {
-        Self::Prefixed {
-            members: Box::new(members),
-            prefixes: Box::new(prefixes),
-            message: message.into(),
-        }
-    }
-
     /// The opposite of `inner`.
     pub fn negate(inner: Self) -> Self {
         Self::Not(Box::new(inner))
     }
 
-    /// **`LOOM-guard`.** Evaluate against a record read as JSON and the times
-    /// `at`: the time now and the time the record entered its state. A bare
-    /// time in Unix milliseconds is a record that has only just entered.
-    /// `None` is pass; `Some(message)` is the error.
+    /// **`LOOM-guard`.** Evaluate against a record read as JSON. `None` is
+    /// pass; `Some(message)` is the error.
     ///
     /// Nothing came back. [`Expr::check_with`] is handed what did.
-    pub fn check(&self, record: &Value, at: impl Into<Times>) -> Option<String> {
-        self.check_with(record, None, at)
+    #[must_use]
+    pub fn check(&self, record: &Value) -> Option<String> {
+        self.check_with(record, None)
     }
 
     /// **`LOOM-query`.** Evaluate as [`Expr::check`] does, with `came_back`
     /// what a `query` brought back, when it did.
-    pub fn check_with(
-        &self,
-        record: &Value,
-        came_back: Option<&Value>,
-        at: impl Into<Times>,
-    ) -> Option<String> {
-        let seen = Seen {
-            record,
-            came_back,
-            at: at.into(),
-        };
+    #[must_use]
+    pub fn check_with(&self, record: &Value, came_back: Option<&Value>) -> Option<String> {
+        let seen = Seen { record, came_back };
         verdict_to_reason(self.verdict(seen))
     }
 
-    /// Whether the expression passes for `record` at the times `at`: the
-    /// result a condition gives. An expression that cannot be evaluated does
-    /// not hold.
-    pub fn holds<R: Serialize>(&self, record: &R, at: impl Into<Times>) -> bool {
+    /// Whether the expression passes for `record`: the result a condition
+    /// gives. An expression that cannot be evaluated does not hold.
+    pub fn holds<R: Serialize>(&self, record: &R) -> bool {
         match serde_json::to_value(record) {
-            Ok(json) => self.check(&json, at).is_none(),
+            Ok(json) => self.check(&json).is_none(),
             Err(_) => false,
         }
     }
 
     /// **`LOOM-guard`.** This expression as the guard of a transition whose
-    /// record is `R`. The guard is handed what came back and the times, so
-    /// [`Expr::Query`] reads what came back, [`Expr::Now`] is that time now
-    /// and [`Expr::SinceEntered`] is counted from that time of entry.
+    /// record is `R`. The guard is handed what came back, so [`Expr::Query`]
+    /// reads it; the times it is handed are not read.
     pub fn into_guard<R: Serialize + 'static, P: 'static>(self) -> Guard<R, P> {
         Box::new(
-            move |record: &R, came_back: Option<&Value>, _params: &P, at: Times| {
+            move |record: &R, came_back: Option<&Value>, _params: &P, _at: Times| {
                 match serde_json::to_value(record) {
-                    Ok(json) => self.check_with(&json, came_back, at),
+                    Ok(json) => self.check_with(&json, came_back),
                     Err(error) => Some(format!("the record cannot be read as JSON: {error}")),
                 }
             },
@@ -286,13 +224,11 @@ impl Expr {
 
     fn verdict(&self, seen: Seen<'_>) -> Verdict {
         match self {
-            Self::Field(_) | Self::Query(_) | Self::Literal(_) | Self::Now | Self::SinceEntered => {
-                match self.value(seen)? {
-                    Value::Bool(true) => Ok(None),
-                    Value::Bool(false) => Ok(Some(format!("{} is false", self.describe()))),
-                    other => Err(format!("{} is {other}, not true or false", self.describe())),
-                }
-            }
+            Self::Field(_) | Self::Query(_) | Self::Literal(_) => match self.value(seen)? {
+                Value::Bool(true) => Ok(None),
+                Value::Bool(false) => Ok(Some(format!("{} is false", self.describe()))),
+                other => Err(format!("{} is {other}, not true or false", self.describe())),
+            },
             Self::Compare { op, left, right } => {
                 let left_value = left.value(seen)?;
                 let right_value = right.value(seen)?;
@@ -305,36 +241,6 @@ impl Expr {
                     op.symbol(),
                     right.describe()
                 )))
-            }
-            Self::Subset {
-                members,
-                of,
-                message,
-            } => {
-                let of_value = of.value(seen)?;
-                let allowed = as_list(of, &of_value)?;
-                let members_value = members.value(seen)?;
-                let missing: Vec<String> = as_list(members, &members_value)?
-                    .iter()
-                    .filter(|member| !allowed.contains(member))
-                    .map(display_value)
-                    .collect();
-                Ok(reason_if_any(message, &missing))
-            }
-            Self::Prefixed {
-                members,
-                prefixes,
-                message,
-            } => {
-                let prefixes_value = prefixes.value(seen)?;
-                let allowed = as_strings(prefixes, &prefixes_value)?;
-                let members_value = members.value(seen)?;
-                let outside: Vec<String> = as_strings(members, &members_value)?
-                    .into_iter()
-                    .filter(|member| !allowed.iter().any(|prefix| member.starts_with(prefix)))
-                    .map(str::to_string)
-                    .collect();
-                Ok(reason_if_any(message, &outside))
             }
             Self::All(parts) => {
                 for part in parts {
@@ -375,8 +281,6 @@ impl Expr {
                 .cloned()
                 .ok_or_else(|| format!("what came back has no field `{name}`")),
             Self::Literal(value) => Ok(value.clone()),
-            Self::Now => Ok(Value::from(seen.at.now)),
-            Self::SinceEntered => Ok(Value::from(seen.at.in_state())),
             _ => Err("a condition was used where a value is needed".to_string()),
         }
     }
@@ -386,46 +290,29 @@ impl Expr {
             Self::Field(name) => format!("`{name}`"),
             Self::Query(name) => format!("the `{name}` that came back"),
             Self::Literal(value) => value.to_string(),
-            Self::SinceEntered => "the time in this state".to_string(),
-            // Only a block that gave a value is ever described, so the
-            // remaining arm is the time now.
-            _ => "now".to_string(),
+            // Only a block that gave a value is ever described.
+            _ => String::new(),
         }
     }
 }
 
-/// What an expression is handed: the record, what a `query` brought back
-/// when it did, and the times.
+/// What an expression is handed: the record, and what a `query` brought
+/// back when it did.
 #[derive(Clone, Copy)]
 struct Seen<'a> {
     record: &'a Value,
     came_back: Option<&'a Value>,
-    at: Times,
 }
 
 /// The keys an expression written as a JSON object is known by.
-const KEYS: [&str; 15] = [
-    "field",
-    "now",
-    "since_entered",
-    "query",
-    "eq",
-    "ne",
-    "lt",
-    "le",
-    "gt",
-    "ge",
-    "subset",
-    "prefixed",
-    "all",
-    "any",
-    "not",
+const KEYS: [&str; 11] = [
+    "field", "query", "eq", "ne", "lt", "le", "gt", "ge", "all", "any", "not",
 ];
 
 /// The keys of the blocks that give a value: on the right of a comparison
 /// an object with one of these as its one key is that block, and any other
 /// JSON is a value written as itself.
-const VALUE_KEYS: [&str; 4] = ["field", "query", "now", "since_entered"];
+const VALUE_KEYS: [&str; 2] = ["field", "query"];
 
 /// What the error says when a value is written where it is not read.
 const VALUE_IS_ITSELF: &str =
@@ -442,21 +329,6 @@ fn serialize_entry<S: Serializer, T: Serialize + ?Sized>(
     map.end()
 }
 
-/// Write the JSON object of a block that names two lists and a message, its
-/// keys in the order they read.
-fn with_message<S: Serializer>(
-    serializer: S,
-    first: (&str, &Expr),
-    second: (&str, &Expr),
-    message: &str,
-) -> Result<S::Ok, S::Error> {
-    let mut map = serializer.serialize_map(Some(3))?;
-    map.serialize_entry(first.0, first.1)?;
-    map.serialize_entry(second.0, second.1)?;
-    map.serialize_entry("message", message)?;
-    map.end()
-}
-
 impl Serialize for Expr {
     /// The expression as the JSON the type documents.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -466,26 +338,9 @@ impl Serialize for Expr {
             Self::Literal(value) => Err(S::Error::custom(format!(
                 "the value {value} stands alone, and {VALUE_IS_ITSELF}"
             ))),
-            Self::Now => serialize_entry(serializer, "now", &true),
-            Self::SinceEntered => serialize_entry(serializer, "since_entered", &true),
             Self::Compare { op, left, right } => {
                 serialize_entry(serializer, op.word(), &(Left(left), Right(right)))
             }
-            Self::Subset {
-                members,
-                of,
-                message,
-            } => with_message(serializer, ("subset", members), ("of", of), message),
-            Self::Prefixed {
-                members,
-                prefixes,
-                message,
-            } => with_message(
-                serializer,
-                ("prefixed", members),
-                ("prefixes", prefixes),
-                message,
-            ),
             Self::All(parts) => serialize_entry(serializer, "all", parts),
             Self::Any(parts) => serialize_entry(serializer, "any", parts),
             Self::Not(inner) => serialize_entry(serializer, "not", inner),
@@ -587,26 +442,9 @@ fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
             KEYS.join(", ")
         ));
     };
-    let beside: &[&str] = match key {
-        "subset" => &["of", "message"],
-        "prefixed" => &["prefixes", "message"],
-        _ => &[],
-    };
-    if let Some(unknown) = fields
-        .keys()
-        .find(|name| *name != key && !beside.contains(&name.as_str()))
-    {
+    if let Some(unknown) = fields.keys().find(|name| *name != key) {
         return Err(format!("unknown key `{unknown}` beside `{key}`"));
     }
-    let part = |name: &str| {
-        fields
-            .get(name)
-            .ok_or_else(|| format!("`{key}` needs `{name}` beside it"))
-    };
-    let message = || match part("message")? {
-        Value::String(message) => Ok(message.clone()),
-        other => Err(format!("`message` is words, not {other}")),
-    };
     let listed = || match inner {
         Value::Array(parts) => parts.iter().map(parse_expr).collect::<Result<Vec<_>, _>>(),
         other => Err(format!("`{key}` is a list of expressions, not {other}")),
@@ -625,10 +463,6 @@ fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
             )),
         };
     }
-    let only_true = |block: Expr| match inner {
-        Value::Bool(true) => Ok(block),
-        other => Err(format!("`{key}` is written `true`, not {other}")),
-    };
     match key {
         "field" => match inner {
             Value::String(name) => Ok(Expr::field(name.clone())),
@@ -638,18 +472,6 @@ fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
             Value::String(name) => Ok(Expr::query(name.clone())),
             other => Err(format!("`query` is a field's name, not {other}")),
         },
-        "now" => only_true(Expr::Now),
-        "since_entered" => only_true(Expr::SinceEntered),
-        "subset" => Ok(Expr::subset(
-            parse_expr(inner)?,
-            parse_expr(part("of")?)?,
-            message()?,
-        )),
-        "prefixed" => Ok(Expr::prefixed(
-            parse_expr(inner)?,
-            parse_expr(part("prefixes")?)?,
-            message()?,
-        )),
         "all" => Ok(Expr::All(listed()?)),
         "any" => Ok(Expr::Any(listed()?)),
         // The one key of `KEYS` left.
@@ -662,38 +484,6 @@ fn verdict_to_reason(verdict: Verdict) -> Option<String> {
         Ok(result) => result,
         Err(message) => Some(message),
     }
-}
-
-fn reason_if_any(message: &str, offenders: &[String]) -> Option<String> {
-    if offenders.is_empty() {
-        None
-    } else {
-        Some(format!("{message}: {}", offenders.join(", ")))
-    }
-}
-
-fn display_value(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
-    }
-}
-
-fn as_list<'a>(source: &Expr, value: &'a Value) -> Result<&'a Vec<Value>, String> {
-    value
-        .as_array()
-        .ok_or_else(|| format!("{} is {value}, not a list", source.describe()))
-}
-
-fn as_strings<'a>(source: &Expr, value: &'a Value) -> Result<Vec<&'a str>, String> {
-    as_list(source, value)?
-        .iter()
-        .map(|member| {
-            member
-                .as_str()
-                .ok_or_else(|| format!("{} holds {member}, not a string", source.describe()))
-        })
-        .collect()
 }
 
 fn compare(op: Op, left: &Value, right: &Value) -> Result<bool, String> {

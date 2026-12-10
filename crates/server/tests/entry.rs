@@ -5,17 +5,17 @@
 //! What its sender wrote as its state, or as its sender, is not read, and
 //! nothing is copied from one record to another.
 //!
-//! These tests place envelopes on the definition of the weave's dev loom, directly with
+//! These tests place envelopes on a dev loom written here, directly with
 //! `loom_engine::place` where the state a record is placed in has to be
 //! seen, and through `Engine::step` where what the step then does with it is
 //! the point: a step places what arrived and tries it in the same step.
 
-mod woven;
-
 use std::error::Error;
+use std::time::Duration;
 
-use loom_core::Envelope;
+use loom_core::{Envelope, Expr};
 use loom_engine::construct::{Loom, LoomParts};
+use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
 use loom_engine::{Arrival, Engine, Held, MemoryStore, Outcome, place, step_record};
 use serde_json::{Value, json};
@@ -47,9 +47,20 @@ fn envelope(
 const RUNNER: &str = "http://runner.test";
 
 /// The dev loom: a record sent to no state is placed at its start,
-/// `queued`. Every time in this file is well inside a lease.
+/// `queued`, and leased from there for thirty minutes; a result returned
+/// green is the candidate, or else is refused. Every time in this file is
+/// well inside a lease.
+#[rustfmt::skip]
 fn dev_loom() -> Result<Loom<Value>, Box<dyn Error>> {
-    let mut parts: LoomParts<Value> = woven::definition("dev")?
+    let mut parts: LoomParts<Value> = Definition::new()
+        .start("queued")
+        .state("queued")
+            .go("leased")
+        .state("leased")
+            .after(Duration::from_secs(30 * 60)).go("queued")
+        .state("returned")
+            .when(Expr::field("green")).go("candidate")
+            .otherwise("refused")
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::entry-test".to_string();
@@ -64,9 +75,14 @@ fn placed(loom: &Loom<Value>, arrival: &Arrival, now: u64) -> Result<Held<Value>
     Ok(place(&arrival.envelope, state, now)?)
 }
 
+/// A work item called `id`, as a sender hands one to the dev loom.
+fn work_item(id: &str) -> Value {
+    json!({ "id": id, "state": "queued", "kind": "fix", "allowed_paths": ["src/"] })
+}
+
 /// The work item `wi-1` in `state`.
 fn item(state: &str) -> Result<Value, serde_json::Error> {
-    let mut item = woven::work_item("wi-1", "fix", &["login"], &["src/"]);
+    let mut item = work_item("wi-1");
     item["state"] = json!(state);
     Ok(item)
 }
@@ -98,9 +114,7 @@ fn work_result(produced_at: u64) -> Envelope {
         json!({
             "id": "wi-1",
             "state": "done",
-            "red_tests": ["login"],
-            "allowed_paths": ["src/"],
-            "green_tests": ["login"],
+            "green": true,
             "changed_files": ["src/login.rs"],
         }),
     )
@@ -145,7 +159,7 @@ fn looms_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> Te
 }
 
 /// **`LOOM-entry`** / **`LOOM-ladder`.** The result placed in `returned`
-/// takes its own way out, through the finish gate on its own fields: it
+/// takes its own way out, by the condition on its own fields: it
 /// becomes the `candidate`, and is still held under its own ID.
 #[test]
 fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
@@ -193,7 +207,7 @@ fn looms_arrival_same_envelope_twice_is_held_once_and_moves_once() -> TestResult
 #[test]
 fn looms_entry_record_is_placed_where_it_is_sent_whatever_its_sender_wrote() -> TestResult {
     let loom = dev_loom()?;
-    let mut sent = woven::work_item("wi-new", "fix", &[], &[]);
+    let mut sent = work_item("wi-new");
     sent["state"] = json!("done");
     let arriving = Arrival::handed(envelope(
         "wi-new",
@@ -318,7 +332,7 @@ fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
         "inbox",
         1_003,
         &[],
-        woven::work_item("wi-good", "fix", &[], &[]),
+        work_item("wi-good"),
     );
     let arrivals = [not_an_object, good].map(Arrival::handed);
     let stepped = dev.step(&arrivals, &[], 2_000)?;

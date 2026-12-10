@@ -3,7 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 /// The times a guard is handed, both in Unix milliseconds: the time now, and
-/// the time the record entered the state it is in.
+/// the time the record entered the state it is in. Only `after` reads them
+/// (decision 0019): an expression reads no time.
 ///
 /// Neither is read from a clock or from the record: whoever holds the record
 /// keeps when it entered its state, and hands that in beside `now`. A bare
@@ -148,8 +149,6 @@ pub struct LoomManifest {
     pub name: String,
     /// Unique instance ID, e.g. "dev-loom::dawn-macbook".
     pub id: String,
-    /// Human-readable description of the gate.
-    pub gate: String,
     /// URL where this loom is reachable.
     pub endpoint: String,
 }

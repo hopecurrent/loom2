@@ -61,13 +61,11 @@ fn post() -> Definition {
         .into()
 }
 
-/// The parts of [`post`], with its gate in words.
+/// The parts of [`post`].
 fn post_parts() -> Result<LoomParts<Parcel>, Failure> {
-    let mut parts: LoomParts<Parcel> = post()
+    Ok(post()
         .parts("post")
-        .map_err(|errors| format!("{errors:?}"))?;
-    parts.manifest.gate = "none: every parcel is taken".to_string();
-    Ok(parts)
+        .map_err(|errors| format!("{errors:?}"))?)
 }
 
 /// The post loom, served on a random localhost port over `store`.

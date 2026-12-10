@@ -23,7 +23,7 @@ fn looms_leaf_given_twice_keeps_the_first() {
     assert_eq!(leaves.of("ask"), Some(&Leaf::command("cat")));
     assert_eq!(leaves.of("tell"), Some(&quick));
     assert_eq!(leaves.of("shout"), None);
-    assert_eq!(leaves.effects().collect::<Vec<_>>(), ["ask", "tell"]);
+    assert_eq!(leaves.names().collect::<Vec<_>>(), ["ask", "tell"]);
     assert_eq!(Leaves::default(), Leaves::none());
 
     let collected = Leaves::from_iter([

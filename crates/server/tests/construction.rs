@@ -37,7 +37,6 @@ fn manifest(name: &str) -> LoomManifest {
     LoomManifest {
         name: name.to_string(),
         id: format!("{name}::test"),
-        gate: "none".to_string(),
         endpoint: "http://127.0.0.1:3000".to_string(),
     }
 }
