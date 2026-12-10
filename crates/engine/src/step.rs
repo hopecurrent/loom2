@@ -38,7 +38,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use loom_core::{Exited, Opened, Stateful};
+use loom_core::{Exited, Opened};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -214,7 +214,7 @@ pub struct Engine<R, S> {
 
 impl<R, S> Engine<R, S>
 where
-    R: Stateful + Serialize + DeserializeOwned,
+    R: Serialize + DeserializeOwned,
     S: Store<R>,
 {
     /// The engine for `loom`, keeping its records in `store`.
@@ -296,9 +296,9 @@ where
     ///
     /// **`LOOM-take`.** With `take`, a command that passed has printed the
     /// whole record ([`Ended::printed`]): it is read as an arriving record
-    /// is, its state set to the one the record is in, and replaces the
-    /// record, which keeps the ID it is held under and its command's
-    /// number. The ways out are then tried with the record as it now
+    /// is, and replaces the record, which keeps the ID it is held under,
+    /// the state it is in and its command's number: what a command prints
+    /// cannot move a record (decision 0025, point 8). The ways out are then tried with the record as it now
     /// stands. A
     /// command that passed and printed nothing that reads as one JSON
     /// object did not do what `take` says: it counts as failed, and the
@@ -363,7 +363,7 @@ where
             let state = arrival.state.as_deref().unwrap_or(self.loom.start());
             // Placed twice, which is reading it twice: once to be saved
             // and once to be stepped.
-            let placed = || place::<R>(&arrival.record, state);
+            let placed = || place::<R>(&arrival.record);
             let (as_placed, held) = match (placed(), placed()) {
                 (Ok(as_placed), Ok(held)) => (as_placed, held),
                 (Err(unreadable), _) | (_, Err(unreadable)) => {
@@ -372,8 +372,8 @@ where
                 }
             };
             let id = self.store.id().map_err(StepError::Store)?;
-            let mut as_placed = Held::new(id.clone(), as_placed, now);
-            let mut held = Held::new(id.clone(), held, now);
+            let mut as_placed = Held::new(id.clone(), state, as_placed, now);
+            let mut held = Held::new(id.clone(), state, held, now);
             stepped.insert(id.clone());
             // Being placed is entering: an entry state with a command
             // starts it, whether or not the record moves on at once.
@@ -406,19 +406,19 @@ where
                 continue;
             };
             stepped.insert(held.id().to_string());
-            let from = held.record().state().to_string();
+            let from = held.state.clone();
             let mut exited = end.exited;
             let verb = loom
                 .commands
                 .iter()
-                .find(|command| command.state == held.record().state())
+                .find(|command| command.state == held.state)
                 .map(|command| command.verb);
             let mut replaced = false;
             // What a `query` brought back, for this one try only.
             let mut brought = None;
             if exited == Exited::Passed {
                 match verb {
-                    Some(Verb::Take) => match taken(&held, &end.printed) {
+                    Some(Verb::Take) => match taken(&end.printed) {
                         Some(record) => {
                             held.record = record;
                             replaced = true;
@@ -458,7 +458,7 @@ where
             if stepped.contains(held.id()) {
                 continue;
             }
-            let from = held.record().state().to_string();
+            let from = held.state.clone();
             let step = step_record(&loom, held, now).map_err(StepError::Unwritable)?;
             moved.extend(Moved::of(&from, &step));
             started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
@@ -476,12 +476,12 @@ where
 
 impl Moved {
     /// The move `step` made out of `from`, when it made one.
-    fn of<R: Stateful>(from: &str, step: &RecordStep<R>) -> Option<Self> {
+    fn of<R>(from: &str, step: &RecordStep<R>) -> Option<Self> {
         let reason = step.reason?;
         Some(Self {
             id: step.held.id().to_string(),
             from: from.to_string(),
-            to: step.held.record().state().to_string(),
+            to: step.held.state.clone(),
             reason: reason.into(),
         })
     }

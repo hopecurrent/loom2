@@ -12,7 +12,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Expr, Guard, Opened, Stateful, Times, Transition, WayOut, way_out};
+use loom_core::{Expr, Guard, Opened, Times, Transition, WayOut, way_out};
 use loom_engine::{
     construct::{ConstructionError, Loom, LoomParts, Timeout},
     define::{Definition, days, minutes},
@@ -56,7 +56,9 @@ fn finish_expr() -> Expr {
     Expr::field("green")
 }
 
-/// A record with two fields a condition can read.
+/// A record with two fields a condition can read, and beside them the
+/// state a test holds it in, which is handed to `way_out` (decision 0025,
+/// point 8).
 #[derive(Debug, Clone, Serialize)]
 struct Ticket {
     state: String,
@@ -64,14 +66,10 @@ struct Ticket {
     b: bool,
 }
 
-impl Stateful for Ticket {
-    fn state(&self) -> &str {
-        &self.state
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        self.state = new_state;
-    }
+/// The state a dev item is held in: what its `state` field says, for the
+/// items written here.
+fn state_of(item: &Value) -> &str {
+    item["state"].as_str().unwrap_or_default()
 }
 
 fn ticket(state: &str, a: bool, b: bool) -> Ticket {
@@ -218,11 +216,11 @@ fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
 
     for item in dev_items() {
         for now in times() {
-            let expected = way_out(&by_hand, &item, &(), now);
+            let expected = way_out(&by_hand, state_of(&item), &item, &(), now);
             moved += usize::from(matches!(expected, WayOut::Open { .. }));
 
             assert_eq!(
-                way_out(&built, &item, &(), now),
+                way_out(&built, state_of(&item), &item, &(), now),
                 expected,
                 "{item:?} at {now:?}"
             );
@@ -292,8 +290,8 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
         for item in &items {
             for now in times() {
                 assert_eq!(
-                    way_out(&table, item, &(), now),
-                    way_out(&built, item, &(), now),
+                    way_out(&table, state_of(item), item, &(), now),
+                    way_out(&built, state_of(item), item, &(), now),
                     "seed {seed}: {item:?} at {now:?}"
                 );
             }
@@ -307,7 +305,7 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
 /// What a step does with a ticket in `s` whose `a` and `b` both hold.
 fn taken(definition: impl Into<Definition>) -> Result<WayOut, String> {
     let table = parts::<Ticket>(definition)?.table;
-    Ok(way_out(&table, &ticket("s", true, true), &(), 0))
+    Ok(way_out(&table, "s", &ticket("s", true, true), &(), 0))
 }
 
 /// Moved by the way out `event` to `new_state`, open for `reason`.
@@ -385,7 +383,11 @@ fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
             (false, true) => moved("s->y", "y", Opened::When),
             (false, false) => moved("s->z", "z", Opened::Otherwise),
         };
-        assert_eq!(way_out(&table, &record, &(), 0), expected, "at {a} {b}");
+        assert_eq!(
+            way_out(&table, &record.state, &record, &(), 0),
+            expected,
+            "at {a} {b}"
+        );
     }
     Ok(())
 }
@@ -409,13 +411,13 @@ fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult
 
     for (a, b) in [(false, false), (true, true)] {
         assert_eq!(
-            way_out(&table, &ticket("alone", a, b), &(), 0),
+            way_out(&table, "alone", &ticket("alone", a, b), &(), 0),
             moved("alone->x", "x", Opened::Otherwise)
         );
         let unreadable = ticket("unreadable", a, b);
         assert!(!open(&table, "unreadable->x", &unreadable)?);
         assert_eq!(
-            way_out(&table, &unreadable, &(), 0),
+            way_out(&table, &unreadable.state, &unreadable, &(), 0),
             moved("unreadable->y", "y", Opened::Otherwise)
         );
     }
@@ -723,6 +725,7 @@ fn after_waiting(table: &[Transition<Ticket>], a: bool, waited: u64) -> WayOut {
     let entered_at = 1_700_000_000_000;
     way_out(
         table,
+        "waiting",
         &ticket("waiting", a, false),
         &(),
         Times::at(entered_at + waited).entered(entered_at),

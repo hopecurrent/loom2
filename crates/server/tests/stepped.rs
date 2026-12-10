@@ -14,7 +14,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Expr, Stateful};
+use loom_core::Expr;
 use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::define::Definition;
 use loom_engine::{Arrival, Engine, MemoryStore, Outcome, Stepped};
@@ -87,18 +87,25 @@ fn dev_engine() -> Result<Dev, Box<dyn Error>> {
     Ok(Engine::new(loom(dev())?, MemoryStore::new()))
 }
 
-/// The dev loom holding `record` alone, under the ID `1`, in a state it
-/// entered at the time 0.
+/// The state a record written here is to be held in: what its `state`
+/// field says. The loom keeps the state beside the record (decision 0025,
+/// point 8); the field is only how a test writes it.
+fn state_of(record: &Value) -> String {
+    record["state"].as_str().unwrap_or_default().to_string()
+}
+
+/// The dev loom holding `record` alone, under the ID `1`, in the state its
+/// `state` field names, which it entered at the time 0.
 fn dev_holding(record: Value) -> Result<Dev, Box<dyn Error>> {
     let mut store = MemoryStore::new();
-    store.insert(record, 0);
+    store.insert(state_of(&record), record, 0);
     Ok(Engine::new(loom(dev())?, store))
 }
 
 /// The ci loom holding `candidate` alone, under the ID `1`.
 fn ci_holding(candidate: Value) -> Result<Dev, Box<dyn Error>> {
     let mut store = MemoryStore::new();
-    store.insert(candidate, 0);
+    store.insert(state_of(&candidate), candidate, 0);
     Ok(Engine::new(loom(ci())?, store))
 }
 
@@ -109,17 +116,17 @@ fn step<R>(
     now: u64,
 ) -> Result<(String, Stepped), Box<dyn Error>>
 where
-    R: Stateful + Clone + Serialize + DeserializeOwned,
+    R: Clone + Serialize + DeserializeOwned,
 {
     let stepped = engine.step(&[], &[], now)?;
     let held = engine.store().get("1").ok_or("1 is not held")?;
-    Ok((held.record().state().to_string(), stepped))
+    Ok((held.state.clone(), stepped))
 }
 
 /// When `1` entered the state it is in.
 fn entered_at<R>(engine: &Engine<R, MemoryStore<R>>) -> Option<u64>
 where
-    R: Stateful + Clone + Serialize + DeserializeOwned,
+    R: Clone + Serialize + DeserializeOwned,
 {
     engine.store().get("1").map(|held| held.since)
 }
@@ -160,7 +167,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
     let mut dev = dev_engine()?;
     let state = |dev: &Dev, id: &str| {
         let held = dev.store().get(id)?;
-        Some(held.record().state().to_string())
+        Some(held.state.clone())
     };
 
     let item = json!({ "id": "wi-1", "state": "queued", "kind": "fix" });
@@ -271,7 +278,7 @@ fn looms_timeout_record_parked_in_a_state_with_no_timeout_never_moves() -> TestR
     ];
 
     for item in parked {
-        let state = item.state().to_string();
+        let state = state_of(&item);
         let mut dev = dev_holding(item)?;
 
         // A thousand steps, a day apart, and one at the end of time.

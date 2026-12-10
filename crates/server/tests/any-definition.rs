@@ -13,7 +13,7 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-use loom_core::{LoomManifest, Stateful};
+use loom_core::LoomManifest;
 use loom_engine::AsItStands;
 use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
@@ -33,22 +33,12 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// How long a parcel waits on the shelf.
 const SHELVED_FOR: Duration = Duration::from_millis(60);
 
-/// A parcel: a state, and a weight the sender may give.
+/// A parcel: a weight the sender may give. The state it is in is kept
+/// beside it (decision 0025, point 8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Parcel {
-    state: String,
     #[serde(default)]
     grams: u64,
-}
-
-impl Stateful for Parcel {
-    fn state(&self) -> &str {
-        &self.state
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        self.state = new_state;
-    }
 }
 
 /// A parcel is shelved at once, waits on the shelf, and is then held for

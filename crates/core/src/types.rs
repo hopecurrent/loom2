@@ -174,32 +174,3 @@ pub struct LoomManifest {
     /// URL where this loom is reachable.
     pub endpoint: String,
 }
-
-/// Trait for records that carry a state string.
-pub trait Stateful {
-    /// Return the current state.
-    fn state(&self) -> &str;
-    /// Set the state after a successful transition.
-    fn set_state(&mut self, new_state: String);
-}
-
-/// A record with no Rust type of its own: a JSON object whose `state` field
-/// is its state.
-///
-/// This is what lets a loom be served from a definition that is only data
-/// (decision 0003). A value with no `state`, or one that is not a string, is
-/// in no state at all, which no row of a table leaves; a value that is not
-/// an object has no field to set, and stays as it is.
-impl Stateful for serde_json::Value {
-    fn state(&self) -> &str {
-        self.get("state")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default()
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        if let Some(fields) = self.as_object_mut() {
-            fields.insert("state".to_string(), Self::String(new_state));
-        }
-    }
-}

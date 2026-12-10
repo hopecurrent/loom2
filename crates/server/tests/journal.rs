@@ -103,8 +103,7 @@ fn stands(dev: &Dev, id: &str) -> Option<(String, u64)> {
         .held()
         .into_iter()
         .find(|held| held.id() == id)?;
-    let state = held.record().get("state")?.as_str()?;
-    Some((state.to_string(), held.since))
+    Some((held.state.clone(), held.since))
 }
 
 /// **`LOOM-host`.** A loom stepped over a journal and opened again holds
@@ -290,10 +289,36 @@ fn looms_host_journal_saved_before_since_is_not_read() -> TestResult {
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert!(error.to_string().starts_with("line 2: "), "{error}");
 
-    let now = r#"{"Saved":[{"id":"1","since":5,"record":{"state":"queued"}},null]}"#;
+    let now = r#"{"Saved":[{"id":"1","state":"queued","since":5,"record":{}},null]}"#;
     fs::write(file.path(), format!("\"Identified\"\n{now}\n"))?;
     let journal = Journal::<Value>::open(file.path())?;
     assert_eq!(journal.held().first().map(|held| held.since), Some(5));
+    Ok(())
+}
+
+/// **`LOOM-host`.** A journal saved before a record's state was kept beside
+/// it, when the state was a field of the record, is not read: it does not
+/// open, and says which line (decision 0025, point 8; as 22.24). One saved
+/// with `state` beside the record opens, and holds it there, a `state` in
+/// the record a field like any other.
+#[test]
+fn looms_host_journal_saved_before_state_is_not_read() -> TestResult {
+    let file = JournalFile::new("before-state");
+    let before = r#"{"Saved":[{"id":"1","since":5,"record":{"state":"queued"}},null]}"#;
+    fs::write(file.path(), format!("\"Identified\"\n{before}\n"))?;
+    let Err(error) = Journal::<Value>::open(file.path()) else {
+        return Err("a journal saved before state opened".into());
+    };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(error.to_string().starts_with("line 2: "), "{error}");
+
+    let now = r#"{"Saved":[{"id":"1","state":"queued","since":5,"record":{"state":"x"}},null]}"#;
+    fs::write(file.path(), format!("\"Identified\"\n{now}\n"))?;
+    let journal = Journal::<Value>::open(file.path())?;
+    let held = journal.held();
+    let first = held.first().ok_or("nothing held")?;
+    assert_eq!(first.state, "queued");
+    assert_eq!(first.record, json!({ "state": "x" }));
     Ok(())
 }
 

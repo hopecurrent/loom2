@@ -143,14 +143,14 @@ impl<R> MemoryStore<R> {
         Self::default()
     }
 
-    /// Hold `record` as it is, in the state it carries, which it entered at
-    /// `since`, in Unix milliseconds: a record the loom starts with,
+    /// Hold `record` as it is, in `state`, which it entered at `since`, in
+    /// Unix milliseconds: a record the loom starts with,
     /// which did not arrive and so was not placed. It is due at once, so the
     /// first step looks at it. Replies with the ID the store handed out for
     /// it, as [`Store::id`] does.
-    pub fn insert(&mut self, record: R, since: u64) -> String {
+    pub fn insert(&mut self, state: impl Into<String>, record: R, since: u64) -> String {
         let id = self.next_id();
-        self.keep(Held::new(id.clone(), record, since), Some(0));
+        self.keep(Held::new(id.clone(), state, record, since), Some(0));
         id
     }
 

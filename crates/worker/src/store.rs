@@ -8,7 +8,7 @@
 //!
 //! | table | a row is | read by |
 //! |---|---|---|
-//! | `records` | a record held: the ID the store handed out for it, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON, with `since` beside it | `commanded`, `due`, `next_wake`, `GET /held`; `forget` deletes it |
+//! | `records` | a record held: the ID the store handed out for it, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON, with `state` and `since` beside it | `commanded`, `due`, `next_wake`, `GET /held`; `forget` deletes it |
 //! | `numbers` | one row: the last number handed out for a command | `number` |
 //! | `ids` | one row: the last ID handed out for a record, as a number | `id` |
 //! | `sent` | a post the host handed to `step`: its `Idempotency-Key`, and the ID its record was held under, a record that is gone included (**`LOOM-arrival`**, R16) | [`SqlStore::sent`]; [`SqlStore::keep_sent`] writes it |
@@ -16,7 +16,8 @@
 //! A store saved before the engine read no envelope has a `records` table
 //! with a `produced_at` column, and no `ids`: it is not read (R12). Nor is
 //! one saved before `since` was kept beside the record: its `held` holds
-//! `entered_at` in its place.
+//! `entered_at` in its place. Nor one saved before the state was kept
+//! beside the record, as `state` beside `since`.
 //!
 //! `records` has an index on the wake time, so a step reads the records
 //! that are due and no others (decision 0013), one on the command's
