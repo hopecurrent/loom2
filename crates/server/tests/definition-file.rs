@@ -129,18 +129,23 @@ async fn poll(
         .await?)
 }
 
-/// The records of `record_type` the loom at the address holds, as they stand.
+/// The records of `record_type` the loom at the address holds, as they stand:
+/// of what `GET /held` serves, those that arrived as that type.
 async fn holds(
     client: &reqwest::Client,
     base: &str,
     record_type: &str,
 ) -> Result<Vec<Envelope>, Failure> {
-    Ok(client
-        .get(format!("{base}{HELD_PATH}/{record_type}"))
+    let held: Vec<Envelope> = client
+        .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
-        .await?)
+        .await?;
+    Ok(held
+        .into_iter()
+        .filter(|envelope| envelope.envelope_type == record_type)
+        .collect())
 }
 
 /// Poll `record_type` at `base` until the record under `id` is in `state`,
@@ -183,7 +188,6 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         "loom": definition.path(),
         "port": 0,
         "data": data.path(),
-        "posted": { "book": "proposed" },
         "leaves": {
             "announce": {
                 "command": "sed 's/^{/{\"announced_to\": 12, /'",

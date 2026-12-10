@@ -71,7 +71,7 @@ use tokio::net::{TcpListener, ToSocketAddrs};
 use crate::command::Leaves;
 use crate::journal::Journal;
 use crate::weave::{self, HostConfig, RunningLoom};
-pub use loom_engine::host::{Bound, HostDocument, WrittenLeaf};
+pub use loom_engine::host::{HostDocument, WrittenLeaf};
 
 /// The port a host serves on when it is told none.
 pub const DEFAULT_PORT: u16 = 3000;

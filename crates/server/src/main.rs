@@ -33,8 +33,8 @@ use tokio::signal::unix::{SignalKind, signal};
 #[command(name = "loom", about = "Serve one loom's HTTP surface")]
 struct Cli {
     /// A host document: one JSON file that says everything the flags below
-    /// say, and what no flag says: the entry state of each record type that
-    /// is posted, and each leaf's time limit. A flag given too stands over it.
+    /// say, and what no flag says: each leaf's time limit. A flag given too
+    /// stands over it.
     #[arg(long = "host", value_name = "FILE")]
     host: Option<PathBuf>,
 
@@ -83,7 +83,6 @@ impl Cli {
             loom: self.loom.clone().or_else(|| self.definition.clone()),
             port: self.port,
             listen: self.listen.clone(),
-            posted: None,
             data: self.data.clone(),
             leaves: self
                 .run

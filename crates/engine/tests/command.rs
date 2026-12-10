@@ -645,7 +645,7 @@ fn is_gone(engine: &Engine<Value, MemoryStore<Value>>) -> Result<(), String> {
     assert!(commanded.is_none());
     assert!(due.is_empty());
     assert!(store.is_empty());
-    let shown = serve::held(engine, "change").map_err(|error| error.to_string())?;
+    let shown = serve::held(engine).map_err(|error| error.to_string())?;
     assert!(shown.is_empty(), "{shown:?}");
     Ok(())
 }
@@ -769,7 +769,7 @@ fn looms_gone_a_record_in_a_state_with_no_command_and_no_way_out_is_held() -> Re
         where_is(&engine),
         Some((json!({ "state": "checking", "sha": "abc" }), 10))
     );
-    let shown = serve::held(&engine, "change").map_err(|error| error.to_string())?;
+    let shown = serve::held(&engine).map_err(|error| error.to_string())?;
     assert_eq!(shown.len(), 1);
     Ok(())
 }
@@ -1228,7 +1228,7 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
         where_is(&engine),
         Some((json!({ "state": "checking", "sha": "abc" }), 20))
     );
-    let shown = serve::held(&engine, "change").map_err(|error| error.to_string())?;
+    let shown = serve::held(&engine).map_err(|error| error.to_string())?;
     assert_eq!(shown.len(), 1);
     assert_eq!(
         shown[0].record,

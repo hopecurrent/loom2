@@ -49,9 +49,9 @@
 //! not done here.
 //!
 //! What the loom produced is served at `GET /records/{type}?since=` under
-//! the type produced. A record a loom
-//! holds is served at `GET /held/{type}` under the type it arrived as, as
-//! it stands now, with the state the last step left it in and, as
+//! the type produced. Every record a loom
+//! holds is served at `GET /held`, whatever type it arrived as, as it
+//! stands now, with its ID, the state the last step left it in and, as
 //! `entered_at`, when it entered that state.
 
 use std::collections::HashSet;
@@ -327,11 +327,11 @@ where
         })
     }
 
-    fn held(&self, record_type: &str) -> Result<Vec<Envelope>, StoreError> {
+    fn held(&self) -> Result<Vec<Envelope>, StoreError> {
         let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
         // The step's error says `record store:` itself, so the store's own
         // words are what `StoreError` is given.
-        serve::held(&engine, record_type).map_err(|error| match error {
+        serve::held(&engine).map_err(|error| match error {
             StepError::Store(error) => StoreError::Unreadable {
                 cause: error.to_string(),
             },

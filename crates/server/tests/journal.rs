@@ -245,18 +245,23 @@ async fn poll(
         .await
 }
 
-/// The records of `record_type` the loom at the address holds, as they stand.
+/// The records of `record_type` the loom at the address holds, as they stand:
+/// of what `GET /held` serves, those that arrived as that type.
 async fn holds(
     client: &reqwest::Client,
     base: &str,
     record_type: &str,
 ) -> Result<Vec<Envelope>, reqwest::Error> {
-    client
-        .get(format!("{base}{HELD_PATH}/{record_type}"))
+    let held: Vec<Envelope> = client
+        .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
-        .await
+        .await?;
+    Ok(held
+        .into_iter()
+        .filter(|envelope| envelope.envelope_type == record_type)
+        .collect())
 }
 
 /// Poll until the one work item the loom at `base` holds is `leased`.

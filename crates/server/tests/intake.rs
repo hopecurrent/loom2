@@ -230,17 +230,19 @@ impl Asking {
         Ok(())
     }
 
-    /// Each record of type `kind` the loom holds, by its ID.
+    /// Each record of type `kind` the loom holds, by its ID: of what
+    /// `GET /held` serves, those that arrived as that type.
     async fn held(&self, kind: &str) -> Result<Vec<(String, Value)>, Failure> {
         let held: Vec<Envelope> = self
             .client
-            .get(format!("{}{HELD_PATH}/{kind}", self.base))
+            .get(format!("{}{HELD_PATH}", self.base))
             .send()
             .await?
             .json()
             .await?;
         let mut held: Vec<(String, Value)> = held
             .into_iter()
+            .filter(|envelope| envelope.envelope_type == kind)
             .map(|envelope| (envelope.id, envelope.record))
             .collect();
         held.sort_by(|a, b| a.0.cmp(&b.0));

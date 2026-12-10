@@ -336,7 +336,7 @@ async fn post_work_items(url: String, ids: [&str; 3]) -> Result<(), Failure> {
 /// The ID of each work item the loom at `url` serves.
 async fn work_items(url: String) -> Result<Vec<String>, Failure> {
     let held: Vec<Envelope> = reqwest::Client::new()
-        .get(format!("{url}{HELD_PATH}/work-item"))
+        .get(format!("{url}{HELD_PATH}"))
         .send()
         .await?
         .json()
@@ -354,7 +354,7 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     let _ = std::fs::remove_file(&file);
     let document = Written::new(
         "data",
-        r#"{ "loom": "../../examples/definitions/dev.json", "posted": { "work-item": "queued" } }"#,
+        r#"{ "loom": "../../examples/definitions/dev.json" }"#,
     )?;
     let hosted = || {
         let mut cli = cli(None);

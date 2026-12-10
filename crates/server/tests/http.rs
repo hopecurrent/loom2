@@ -220,7 +220,7 @@ async fn loom_http_plain_store_holds_nothing() -> TestResult {
 
     let server = start(sample_manifest(), records).await?;
     let response = reqwest::Client::new()
-        .get(format!("{}{HELD_PATH}/candidate", server.base))
+        .get(format!("{}{HELD_PATH}", server.base))
         .send()
         .await?;
 
@@ -296,16 +296,6 @@ async fn loom_http_submit_empty_id_replies_400_and_names_id() -> TestResult {
     envelope.id = String::new();
 
     assert_shape_refusal(envelope, "id").await
-}
-
-/// **`LOOM-http-submit`.** An empty `type` is refused, and the body names
-/// it.
-#[tokio::test]
-async fn loom_http_submit_empty_type_replies_400_and_names_type() -> TestResult {
-    let mut envelope = sample_envelope("ev-empty-type", "candidate", 100);
-    envelope.envelope_type = String::new();
-
-    assert_shape_refusal(envelope, "type").await
 }
 
 /// **`LOOM-http-submit`.** A `producedAt` of 0 is refused, and the body
@@ -387,7 +377,7 @@ async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
     assert_eq!(body["error"], "\"nowhere\" is not a state the loom has");
 
     let held: Vec<Envelope> = client
-        .get(format!("{}{HELD_PATH}/work-item", loom.base_url()))
+        .get(format!("{}{HELD_PATH}", loom.base_url()))
         .send()
         .await?
         .json()
@@ -406,6 +396,66 @@ async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
             ("wi-unnamed".to_string(), "\"queued\"".to_string()),
         ]
     );
+    loom.shutdown().await;
+    Ok(())
+}
+
+/// **`LOOM-entry`** / **`LOOM-start`** / **`LOOM-http-held`.** On the
+/// native host a post needs no `type`, and its type is not read: a record
+/// posted with none, or with one the loom was never told of, is placed at
+/// the start as a work item is (R13). `GET /held` serves every record the
+/// loom holds, each as it stands, with its ID and its state;
+/// `GET /held/{anything}` is 404.
+#[tokio::test]
+async fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> TestResult {
+    let config = HostConfig {
+        leaves: Leaves::none()
+            .with("work", "sleep 600")
+            .with("check", "sleep 600"),
+        ..HostConfig::default()
+    };
+    let loom = host::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
+    let client = reqwest::Client::new();
+    let base = loom.base_url();
+    let mut untyped = work_item("wi-untyped");
+    untyped.envelope_type = String::new();
+    let mut weather = work_item("wi-weather");
+    weather.envelope_type = "weather".to_string();
+    for envelope in [work_item("wi-typed"), untyped, weather] {
+        let posted = client
+            .post(format!("{base}{RECORDS_PATH}"))
+            .json(&envelope)
+            .send()
+            .await?;
+        assert_eq!(posted.status().as_u16(), 201, "{}", envelope.id);
+    }
+
+    let held: Vec<Envelope> = client
+        .get(format!("{base}{HELD_PATH}"))
+        .send()
+        .await?
+        .json()
+        .await?;
+    let mut states: Vec<(String, String)> = held
+        .iter()
+        .map(|envelope| (envelope.id.clone(), envelope.record["state"].to_string()))
+        .collect();
+    states.sort();
+    assert_eq!(
+        states,
+        [
+            ("wi-typed".to_string(), "\"queued\"".to_string()),
+            ("wi-untyped".to_string(), "\"queued\"".to_string()),
+            ("wi-weather".to_string(), "\"queued\"".to_string()),
+        ]
+    );
+    for by_type in ["work-item", "weather", "anything"] {
+        let response = client
+            .get(format!("{base}{HELD_PATH}/{by_type}"))
+            .send()
+            .await?;
+        assert_eq!(response.status().as_u16(), 404, "{by_type}");
+    }
     loom.shutdown().await;
     Ok(())
 }

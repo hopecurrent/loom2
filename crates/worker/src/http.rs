@@ -125,8 +125,8 @@ pub enum Route {
         /// The time the records asked for were produced after.
         since: u64,
     },
-    /// `GET /held/{type}`, with the record type asked for (`LOOM-http-held`).
-    Held(String),
+    /// `GET /held`: every record the loom holds (`LOOM-http-held`).
+    Held,
 }
 
 /// What `request` asks.
@@ -157,9 +157,9 @@ pub fn route(request: &Request) -> Result<Route, Response> {
             Err(Response::empty(405, Some("POST")))
         };
     }
-    if let Some(segment) = record_type_segment(path, HELD_PATH) {
+    if path == HELD_PATH {
         return if reading {
-            Ok(Route::Held(percent_decode(segment)))
+            Ok(Route::Held)
         } else {
             Err(Response::empty(405, Some("GET,HEAD")))
         };

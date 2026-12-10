@@ -214,9 +214,9 @@ impl<Q: Sql> Host<Q> {
             Ok(Route::Poll { record_type, since }) => {
                 Reply::polled(serve::polled(&self.engine, &record_type, since)).into()
             }
-            Ok(Route::Held(record_type)) => {
+            Ok(Route::Held) => {
                 // In the store's own words, as a poll is.
-                let held = serve::held(&self.engine, &record_type).map_err(|error| match error {
+                let held = serve::held(&self.engine).map_err(|error| match error {
                     StepError::Store(error) => error.to_string(),
                     StepError::Unwritable(unwritable) => unwritable.to_string(),
                 });

@@ -1,8 +1,7 @@
 //! The host document: what a host is told, as one JSON document.
 //!
 //! **`LOOM-host`.** Which definition, the port, the address to listen on, the data file,
-//! the leaf for each name a state's command line may be, and the entry state of each record type
-//! that is posted (`LOOM-entry`) are all said in one place, as data. Nothing here starts a process: the document is read,
+//! and the leaf for each name a state's command line may be are all said in one place, as data. Nothing here starts a process: the document is read,
 //! laid over another, and settled.
 
 use std::error::Error;
@@ -10,9 +9,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use loom_server::command::{DEFAULT_LIMIT, Leaf};
-use loom_server::host::{
-    self, Bound, DEFAULT_LISTEN, DEFAULT_PORT, Host, HostDocument, WrittenLeaf,
-};
+use loom_server::host::{self, DEFAULT_LISTEN, DEFAULT_PORT, Host, HostDocument, WrittenLeaf};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
@@ -21,7 +18,6 @@ const WHOLE: &str = r#"{
   "loom": "../../examples/definitions/dev.json",
   "port": 3002,
   "listen": "127.0.0.1",
-  "posted": { "note": "queued" },
   "data": "runner.journal",
   "leaves": {
     "work": { "command": "scripts/work", "limit": "10m" },
@@ -86,8 +82,7 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
 
 /// **`LOOM-host`.** One document laid over another stands where it says
 /// something, and gives way where it does not. That is how a flag given
-/// beside a host document overrides it. What is posted is one thing said.
-/// The leaves are said name by name, and a leaf
+/// beside a host document overrides it. The leaves are said name by name, and a leaf
 /// that names only a command keeps the limit that the document under it
 /// gave that name.
 #[test]
@@ -97,12 +92,6 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         command: Some(command.to_string()),
         limit,
     };
-    let bound = |pairs: &[(&str, &str)]| -> Bound {
-        let pairs = pairs.iter();
-        pairs
-            .map(|(key, state)| ((*key).to_string(), (*state).to_string()))
-            .collect()
-    };
 
     assert_eq!(HostDocument::default().over(file.clone()), file);
     assert_eq!(file.clone().over(HostDocument::default()), file);
@@ -111,7 +100,6 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         loom: Some("../../examples/definitions/dev.json".to_string()),
         port: Some(0),
         listen: Some("0.0.0.0".to_string()),
-        posted: Some(bound(&[("candidate", "queued")])),
         data: Some(PathBuf::from("other.journal")),
         leaves: [
             ("work".to_string(), said("cat", None)),
@@ -131,7 +119,6 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     );
     assert_eq!(both.port, Some(0));
     assert_eq!(both.listen.as_deref(), Some("0.0.0.0"));
-    assert_eq!(both.posted, Some(bound(&[("candidate", "queued")])));
     assert_eq!(both.data, Some(PathBuf::from("other.journal")));
     assert_eq!(
         both.leaves,

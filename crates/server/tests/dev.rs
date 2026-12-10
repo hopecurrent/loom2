@@ -84,7 +84,7 @@ fn work_item(id: &str) -> Envelope {
 /// The records the loom at `base` holds.
 async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<Value>, Failure> {
     let held: Vec<Envelope> = client
-        .get(format!("{base}{HELD_PATH}/work-item"))
+        .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()

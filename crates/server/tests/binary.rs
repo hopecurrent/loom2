@@ -74,7 +74,6 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
     let document = json!({
         "loom": definition.0,
         "port": 0,
-        "posted": { "question": "new" },
         "leaves": { "ask": { "command": command, "limit": "5m" } }
     });
     let document = Scratch::holding("host.json", &document.to_string())?;
@@ -125,7 +124,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
         .await?;
     assert_eq!(posted.status().as_u16(), 201);
     let held: Vec<Envelope> = client
-        .get(format!("{base}{HELD_PATH}/question"))
+        .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
@@ -252,7 +251,7 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
     let mut states = Vec::new();
     for _ in 0..2_000 {
         let held: Vec<Envelope> = client
-            .get(format!("{base}{HELD_PATH}/change"))
+            .get(format!("{base}{HELD_PATH}"))
             .send()
             .await?
             .json()

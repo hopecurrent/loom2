@@ -149,7 +149,7 @@ async fn post(client: &reqwest::Client, base: &str, envelope: &Envelope) -> Test
 /// The state of each change the loom at `base` holds, by its ID.
 async fn states(client: &reqwest::Client, base: &str) -> Result<Vec<(String, String)>, Failure> {
     let held: Vec<Envelope> = client
-        .get(format!("{base}{HELD_PATH}/change"))
+        .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
@@ -378,8 +378,8 @@ impl Store<Value> for OneNumber {
 }
 
 impl Served<Value> for OneNumber {
-    fn held_of(&self, record_type: &str, since: u64) -> Result<Vec<Held<Value>>, Infallible> {
-        self.0.held_of(record_type, since)
+    fn held_of(&self, since: u64) -> Result<Vec<Held<Value>>, Infallible> {
+        self.0.held_of(since)
     }
 
     fn produced_of(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, Infallible> {

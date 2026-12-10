@@ -53,12 +53,16 @@ fn served(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<
     Ok(serde_json::from_str(&response.body)?)
 }
 
-/// The records of `record_type` the host holds, as `GET /held/{type}` gives
-/// them.
+/// The records of `record_type` the host holds: of what `GET /held`
+/// serves, the envelopes that arrived as that type.
 fn held(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<dyn Error>> {
-    let (response, _) = host.fetch(&Request::get(&format!("/held/{record_type}")), 0);
+    let (response, _) = host.fetch(&Request::get("/held"), 0);
     assert_eq!(response.status, 200);
-    Ok(serde_json::from_str(&response.body)?)
+    let held: Vec<Value> = serde_json::from_str(&response.body)?;
+    Ok(held
+        .into_iter()
+        .filter(|envelope| envelope["type"] == record_type)
+        .collect())
 }
 
 /// The state of each record of `record_type` the host holds.
@@ -134,8 +138,9 @@ fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
 
 /// **`LOOM-http-submit`.** What is wrong with a post is replied to as the
 /// native host replies to it: 400 for a shape, 422 for a state the loom
-/// does not have. An envelope's type is not read by the engine: a
-/// `weather` record is placed at the start as a work item is.
+/// does not have. A post needs no type, and an envelope's type is not read
+/// by the engine: a `weather` record is placed at the start as a work item
+/// is (R13).
 #[test]
 fn looms_http_submit_shape_and_gate_errors() -> TestResult {
     let (mut host, _) = host("dev")?;
@@ -148,16 +153,15 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
     let not_an_object = carrying(work_item("w"), json!(7));
     unnamed.produced_at = 0;
 
-    for envelope in [unnamed, untyped, undated, not_an_object] {
+    for envelope in [unnamed, undated, not_an_object] {
         let (response, alarm) = host.fetch(&post(&envelope)?, 2_000);
         assert_eq!(alarm, None);
         results.push((response.status, body(&response)?["error"].clone()));
     }
 
     assert_eq!(results[0], (400, json!("invalid id")));
-    assert_eq!(results[1], (400, json!("invalid type")));
-    assert_eq!(results[2], (400, json!("invalid producedAt")));
-    assert_eq!(results[3], (400, json!("invalid record")));
+    assert_eq!(results[1], (400, json!("invalid producedAt")));
+    assert_eq!(results[2], (400, json!("invalid record")));
     assert!(held(&mut host, "work-item")?.is_empty());
 
     let mut nowhere = post(&work_item("w2"))?;
@@ -171,12 +175,16 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
     let (weather, _) = host.fetch(&post(&envelope("x", "weather", 1_000, &[]))?, 2_000);
     assert_eq!(weather.status, 201, "{:?}", body(&weather));
     assert_eq!(states(&mut host, "weather")?, ["leased"]);
+    let (typeless, _) = host.fetch(&post(&untyped)?, 2_000);
+    assert_eq!(typeless.status, 201, "{:?}", body(&typeless));
+    assert_eq!(states(&mut host, "")?, ["leased"]);
     Ok(())
 }
 
 /// **`LOOM-http-poll`.** A poll is by type and strictly after `since`, and
-/// replies with what the loom produced: what it holds is read at
-/// `/held/{type}`, with no `since`.
+/// replies with what the loom produced. **`LOOM-http-held`.** What it holds
+/// is read whole at `/held`, each record with its ID, with no `since`;
+/// `/held/{type}` is not served.
 #[test]
 fn looms_http_poll_is_by_type_and_since() -> TestResult {
     let (mut host, _) = host("dev")?;
@@ -202,9 +210,12 @@ fn looms_http_poll_is_by_type_and_since() -> TestResult {
     assert!(ids(&mut host, "/records/lease?since=4000")?.is_empty());
     assert!(ids(&mut host, "/records/work-item")?.is_empty());
     assert!(ids(&mut host, "/records/weather")?.is_empty());
-    assert_eq!(ids(&mut host, "/held/work-item")?, ["w1", "w2"]);
-    assert_eq!(ids(&mut host, "/held/work-item?since=3000")?, ["w1", "w2"]);
-    assert!(ids(&mut host, "/held/lease")?.is_empty());
+    assert_eq!(ids(&mut host, "/held")?, ["w1", "w2"]);
+    assert_eq!(ids(&mut host, "/held?since=3000")?, ["w1", "w2"]);
+    for by_type in ["/held/work-item", "/held/lease"] {
+        let (response, _) = host.fetch(&Request::get(by_type), 5_000);
+        assert_eq!(response.status, 404, "{by_type}");
+    }
     Ok(())
 }
 
@@ -358,7 +369,7 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
 
     let (posted, alarm) = host.fetch(&post(&work_item("w1"))?, 2_000);
     let (polled, _) = host.fetch(&Request::get("/records/lease"), 2_000);
-    let (read, _) = host.fetch(&Request::get("/held/work-item"), 2_000);
+    let (read, _) = host.fetch(&Request::get("/held"), 2_000);
 
     assert_eq!(posted.status, 500);
     assert_eq!(
@@ -506,7 +517,7 @@ fn checks(command: &Value) -> String {
 /// The host for [`checks`] with `command`, given `leaves` in its host
 /// document, over `sql`.
 fn checking_over(command: &Value, leaves: &Value, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
-    let document = json!({ "posted": { "change": "checking" }, "leaves": leaves });
+    let document = json!({ "leaves": leaves });
     let config = Config::document(&document.to_string(), &checks(command), ENDPOINT)?;
     Host::start(&config, sql.clone())
 }
@@ -722,7 +733,7 @@ fn looms_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> Tes
 #[test]
 fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> TestResult {
     let definition = checks(&json!("./size")).replace("\"run\"", "\"take\"");
-    let document = json!({ "posted": { "change": "checking" } });
+    let document = json!({});
     let config = Config::document(&document.to_string(), &definition, ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     host.fetch(&post(&change("c1"))?, 2_000);
@@ -745,7 +756,7 @@ fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> Te
 fn looms_gone_record_is_a_line_in_the_workers_log() -> TestResult {
     let mut definition: Value = serde_json::from_str(&checks(&json!("./check")))?;
     definition["state"]["checking"]["move"] = json!([{ "passed": "landing" }]);
-    let document = json!({ "posted": { "change": "checking" } });
+    let document = json!({});
     let config = Config::document(&document.to_string(), &definition.to_string(), ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     host.fetch(&post(&change("c1"))?, 2_000);

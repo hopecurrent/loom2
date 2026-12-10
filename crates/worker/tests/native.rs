@@ -155,7 +155,7 @@ const WORK_ITEM: &str = r#"{"id":"w1","type":"work-item","schemaVersion":1,"prod
     "producedAt":1000,"dependsOn":[],"record":{"id":"w1","repository":"loom2","red_tests":["a"]}}"#;
 
 /// The requests: each route, asked rightly and wrongly.
-const ASKED: [Asked; 37] = [
+const ASKED: [Asked; 36] = [
     get("/.well-known/loom.json"),
     get("/records/work-item"),
     post(WORK_ITEM),
@@ -164,8 +164,9 @@ const ASKED: [Asked; 37] = [
     post(
         r#"{"id":"","type":"work-item","schemaVersion":1,"producedBy":"inbox","producedAt":1000,"dependsOn":[],"record":{}}"#,
     ),
+    // A post needs no type (R13).
     post(
-        r#"{"id":"w2","type":"","schemaVersion":1,"producedBy":"inbox","producedAt":1000,"dependsOn":[],"record":{}}"#,
+        r#"{"id":"w3","type":"","schemaVersion":1,"producedBy":"inbox","producedAt":1000,"dependsOn":[],"record":{}}"#,
     ),
     post(
         r#"{"id":"w2","type":"work-item","schemaVersion":1,"producedBy":"inbox","producedAt":0,"dependsOn":[],"record":{}}"#,
@@ -173,7 +174,7 @@ const ASKED: [Asked; 37] = [
     post(
         r#"{"id":"w2","type":"work-item","schemaVersion":1,"producedBy":"inbox","producedAt":1000,"dependsOn":[],"record":7}"#,
     ),
-    // The gate.
+    // A type the loom was never told of is taken as any other.
     post(
         r#"{"id":"w2","type":"weather","schemaVersion":1,"producedBy":"inbox","producedAt":1000,"dependsOn":[],"record":{}}"#,
     ),
@@ -204,10 +205,11 @@ const ASKED: [Asked; 37] = [
     get("/records/lease"),
     get("/records/weather"),
     get("/records/work-item?since=soon"),
-    // What the loom holds, beside what it produced.
+    // What the loom holds, beside what it produced: all of it, and never
+    // by type.
+    get("/held"),
+    get("/held?since=5000"),
     get("/held/work-item"),
-    get("/held/work-item?since=5000"),
-    get("/held/lease"),
     get("/held/weather"),
     get("/held/work%2Ditem"),
     // What no loom serves, `/notify` among it.
@@ -221,12 +223,11 @@ const ASKED: [Asked; 37] = [
     get("/records"),
     get("/records/"),
     get("/records/work-item/w1"),
-    get("/held"),
     get("/held/"),
     get("/held/work-item/w1"),
     Asked {
         method: "POST",
-        target: "/held/work-item",
+        target: "/held",
         content_type: Some("application/json"),
         body: WORK_ITEM,
     },

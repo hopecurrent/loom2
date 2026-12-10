@@ -100,7 +100,7 @@ fn looms_host_sqlite_store_does_not_guess_past_a_row_it_did_not_write() -> TestR
     let sql = Sqlite::new()?;
     let store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
     sql.exec(
-        "INSERT INTO records (id, type, produced_at, wake, held) VALUES ('a', 't', 1, 1, 'torn')",
+        "INSERT INTO records (id, produced_at, wake, held) VALUES ('a', 1, 1, 'torn')",
         Vec::new(),
     )?;
 

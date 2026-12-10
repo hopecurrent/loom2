@@ -51,7 +51,7 @@ async fn loom_submit_poll_admits_a_queued_work_item_and_returns_it() -> TestResu
     assert_eq!(response.status().as_u16(), 201);
 
     let poll = client
-        .get(format!("{}{HELD_PATH}/work-item", loom.base_url()))
+        .get(format!("{}{HELD_PATH}", loom.base_url()))
         .send()
         .await?;
     assert_eq!(poll.status().as_u16(), 200);

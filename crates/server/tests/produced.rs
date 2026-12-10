@@ -3,7 +3,7 @@
 //!
 //! **`LOOM-http-poll`.** `GET /records/{type}?since=` replies with what the
 //! loom produced of the type.
-//! `GET /held/{type}` replies with what the loom holds of the type, each
+//! `GET /held` replies with every record the loom holds, each
 //! record as it stands. The loom here takes and produces the same type,
 //! so a downstream that took the held records too would take records the
 //! loom decided against.
@@ -73,9 +73,9 @@ async fn produced(
     read(client, format!("{base}{RECORDS_PATH}/item?since={since}")).await
 }
 
-/// What the loom at `base` holds of `item`.
+/// What the loom at `base` holds: every record, at `GET /held`.
 async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<Envelope>, Failure> {
-    read(client, format!("{base}{HELD_PATH}/item")).await
+    read(client, format!("{base}{HELD_PATH}")).await
 }
 
 fn state(envelope: &Envelope) -> &str {
@@ -83,7 +83,7 @@ fn state(envelope: &Envelope) -> &str {
 }
 
 /// **`LOOM-http-poll`.** A loom that takes and produces the same type
-/// serves at `/records/{type}` only what it produced, and at `/held/{type}`
+/// serves at `/records/{type}` only what it produced, and at `/held`
 /// what it holds, each record with its state and the time it entered it. A
 /// poll after the time of what was produced finds nothing.
 #[tokio::test]
