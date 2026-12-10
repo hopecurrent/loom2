@@ -40,9 +40,6 @@ pub use loom_engine::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError
 /// The path pattern for polling one record type.
 pub const RECORDS_BY_TYPE_PATH: &str = "/records/{type}";
 
-/// The path pattern for the records of one type a loom holds.
-pub const HELD_BY_TYPE_PATH: &str = "/held/{type}";
-
 /// The record surface the HTTP adapter reads and writes.
 ///
 /// The host implements it over its loom's engine, so what is polled, held and
@@ -54,9 +51,9 @@ pub trait Records: Send + Sync {
     /// can tell "nothing new" from "could not look".
     fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError>;
 
-    /// The records of `record_type` the loom holds, each as it stands now.
-    /// What holds no record in a state returns none, which is the default.
-    fn held(&self, _record_type: &str) -> Result<Vec<Envelope>, StoreError> {
+    /// Every record the loom holds, each as it stands now. What holds no
+    /// record in a state returns none, which is the default.
+    fn held(&self) -> Result<Vec<Envelope>, StoreError> {
         Ok(Vec::new())
     }
 
@@ -76,7 +73,7 @@ pub fn router<S: Records + 'static>(manifest: LoomManifest, records: S) -> Route
         .route(MANIFEST_PATH, get(serve_manifest))
         .route(RECORDS_PATH, post(submit))
         .route(RECORDS_BY_TYPE_PATH, get(poll))
-        .route(HELD_BY_TYPE_PATH, get(held))
+        .route(HELD_PATH, get(held))
         .with_state(state)
 }
 
@@ -111,10 +108,10 @@ async fn poll(
     to_response(Reply::polled(state.records.poll(&record_type, query.since)))
 }
 
-/// **`LOOM-http-held`.** `GET /held/:type` — return the records of `record_type` this loom holds,
-/// each with its state and the time it entered that state.
-async fn held(State(state): State<AppState>, Path(record_type): Path<String>) -> Response {
-    to_response(Reply::polled(state.records.held(&record_type)))
+/// **`LOOM-http-held`.** `GET /held` — return every record this loom
+/// holds, each with its ID, its state and the time it entered that state.
+async fn held(State(state): State<AppState>) -> Response {
+    to_response(Reply::polled(state.records.held()))
 }
 
 /// The reply as axum sends it: its status, and its body as JSON.

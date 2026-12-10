@@ -103,8 +103,6 @@ pub(super) struct Document {
     #[serde(default, skip_serializing)]
     states: Option<IgnoredAny>,
     #[serde(default)]
-    consumes: Vec<String>,
-    #[serde(default)]
     produces: Vec<Produces>,
 }
 
@@ -464,7 +462,6 @@ impl From<Definition> for Document {
             entries: None,
             state: States(states),
             states: None,
-            consumes: definition.consumes,
             produces,
         }
     }
@@ -494,7 +491,6 @@ impl TryFrom<Document> for Definition {
         let mut definition = Self {
             gate: document.gate,
             start: document.start,
-            consumes: document.consumes,
             ..Self::default()
         };
         if document.states.is_some() {

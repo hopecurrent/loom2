@@ -9,7 +9,6 @@
 //!   "loom": "examples/definitions/dev.json",
 //!   "port": 3000,
 //!   "listen": "127.0.0.1",
-//!   "posted": { "work-item": "queued" },
 //!   "data": "dev.journal",
 //!   "leaves": {
 //!     "work": { "command": "scripts/work", "limit": "10m" },
@@ -23,16 +22,13 @@
 //! | `loom` | the definition: the path of a definition's JSON document | the host does not start |
 //! | `port` | the port to serve on; 0 lets the system pick one | [`DEFAULT_PORT`] |
 //! | `listen` | the address of the interface to listen on; `0.0.0.0` is every interface | [`DEFAULT_LISTEN`], loopback |
-//! | `posted` | for each record type that may be posted, the state it is placed in | every posted record is placed at the start |
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
 //!
-//! **`LOOM-entry`.** A definition names its start. This document may bind
-//! each record type that is posted to any state the loom has.
-//! **`LOOM-start`.** A posted record of a type the document binds to
-//! nothing is placed at the start when it arrives, and a binding to a state
-//! the loom does not have stops the host starting. No upstream is polled
-//! (decision 0019).
+//! **`LOOM-entry`.** A definition names its start, and this document says
+//! nothing of where a record is placed. **`LOOM-start`.** A posted record
+//! sent to no state is placed at the start when it arrives. No upstream is
+//! polled (decision 0019).
 //!
 //! A leaf is what the host binds to a name a state's command line may be:
 //! `command` is the command line, run as [`crate::command`] says, and
@@ -62,14 +58,12 @@
 //!
 //! The command line builds this same document from its flags, and a flag
 //! given beside a document stands over what the document says
-//! ([`HostDocument::over`]). No flag binds a source: `posted` is said in a
-//! document only.
+//! ([`HostDocument::over`]).
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 use loom_engine::MemoryStore;
-use loom_engine::construct::Binding;
 use loom_engine::define::Definition;
 use serde_json::Value;
 use tokio::net::{TcpListener, ToSocketAddrs};
@@ -77,7 +71,7 @@ use tokio::net::{TcpListener, ToSocketAddrs};
 use crate::command::Leaves;
 use crate::journal::Journal;
 use crate::weave::{self, HostConfig, RunningLoom};
-pub use loom_engine::host::{Bound, HostDocument, WrittenLeaf};
+pub use loom_engine::host::{HostDocument, WrittenLeaf};
 
 /// The port a host serves on when it is told none.
 pub const DEFAULT_PORT: u16 = 3000;
@@ -118,11 +112,6 @@ pub fn settle(document: HostDocument) -> Result<Host, String> {
         .leaves
         .into_iter()
         .map(|(effect, written)| (effect, written.leaf()));
-    let posted = document.posted.unwrap_or_default();
-    let bindings: Vec<Binding> = posted
-        .into_iter()
-        .map(|(record_type, state)| Binding::posted(record_type, state))
-        .collect();
     Ok(Host {
         loom,
         name: None,
@@ -130,7 +119,6 @@ pub fn settle(document: HostDocument) -> Result<Host, String> {
         listen: document
             .listen
             .unwrap_or_else(|| DEFAULT_LISTEN.to_string()),
-        bindings,
         data: document.data,
         leaves: leaves.collect(),
         folder: document.folder,
@@ -150,9 +138,6 @@ pub struct Host {
     /// The address to listen on: [`DEFAULT_LISTEN`] unless the host was
     /// told another.
     pub listen: String,
-    /// **`LOOM-entry`.** The state each record type that may be posted is
-    /// placed in.
-    pub bindings: Vec<Binding>,
     /// The file the loom's records are kept in; none keeps them in memory.
     pub data: Option<PathBuf>,
     /// The leaf for each effect the host document gives one for.
@@ -173,7 +158,7 @@ impl Host {
     /// definition is not a document that can be read, and
     /// as [`crate::weave::start`]: the definition is not a loom, an effect
     /// has no leaf, the data file cannot be
-    /// opened, a source is bound to a state the loom does not have.
+    /// opened.
     pub async fn start(self) -> io::Result<RunningLoom> {
         let config = HostConfig {
             leaves: self.leaves,
@@ -182,14 +167,7 @@ impl Host {
         let path = Path::new(&self.loom);
         let name = self.name.unwrap_or_else(|| name_of(path));
         let listener = TcpListener::bind((self.listen.as_str(), self.port)).await?;
-        start_named(
-            path,
-            &name,
-            listener,
-            self.data.as_deref(),
-            &self.bindings,
-            config,
-        )
+        start_named(path, &name, listener, self.data.as_deref(), config)
     }
 }
 
@@ -220,8 +198,7 @@ fn read_definition(path: &Path) -> io::Result<Definition> {
 }
 
 /// Start the loom whose definition is the JSON document at `path` on
-/// `listener`, which is already bound, placing what arrives as `bindings`
-/// say. The loom is named after its
+/// `listener`, which is already bound. The loom is named after its
 /// definition's file ([`name_of`]).
 ///
 /// The loom's records are JSON: each is the JSON that arrived, a
@@ -245,10 +222,9 @@ pub fn start_on(
     path: &Path,
     listener: TcpListener,
     journal: Option<&Path>,
-    bindings: &[Binding],
     config: HostConfig,
 ) -> io::Result<RunningLoom> {
-    start_named(path, &name_of(path), listener, journal, bindings, config)
+    start_named(path, &name_of(path), listener, journal, config)
 }
 
 /// Start the loom called `name` as [`start_on`] does.
@@ -257,7 +233,6 @@ fn start_named(
     name: &str,
     listener: TcpListener,
     journal: Option<&Path>,
-    bindings: &[Binding],
     mut config: HostConfig,
 ) -> io::Result<RunningLoom> {
     let parts = read_definition(path)?
@@ -265,8 +240,8 @@ fn start_named(
         .map_err(|errors| weave::refused(&errors))?;
     config.folder = path.parent().map(Path::to_path_buf);
     match journal {
-        Some(file) => weave::start(listener, parts, Journal::open(file)?, bindings, config),
-        None => weave::start(listener, parts, MemoryStore::new(), bindings, config),
+        Some(file) => weave::start(listener, parts, Journal::open(file)?, config),
+        None => weave::start(listener, parts, MemoryStore::new(), config),
     }
 }
 
@@ -280,14 +255,7 @@ pub async fn start_at(
     path: &Path,
     address: impl ToSocketAddrs,
     journal: Option<&Path>,
-    bindings: &[Binding],
     config: HostConfig,
 ) -> io::Result<RunningLoom> {
-    start_on(
-        path,
-        TcpListener::bind(address).await?,
-        journal,
-        bindings,
-        config,
-    )
+    start_on(path, TcpListener::bind(address).await?, journal, config)
 }

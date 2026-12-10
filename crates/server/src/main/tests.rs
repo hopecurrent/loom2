@@ -239,7 +239,6 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
 
     let served = run(from_file(&[])?, manifest_at)??;
     assert_eq!(served.name, "dev");
-    assert_eq!(served.consumes, ["work-item"]);
 
     // The intake loom has no command `work`, and a leaf for one it does
     // not name is no fault.
@@ -337,7 +336,7 @@ async fn post_work_items(url: String, ids: [&str; 3]) -> Result<(), Failure> {
 /// The ID of each work item the loom at `url` serves.
 async fn work_items(url: String) -> Result<Vec<String>, Failure> {
     let held: Vec<Envelope> = reqwest::Client::new()
-        .get(format!("{url}{HELD_PATH}/work-item"))
+        .get(format!("{url}{HELD_PATH}"))
         .send()
         .await?
         .json()
@@ -355,7 +354,7 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     let _ = std::fs::remove_file(&file);
     let document = Written::new(
         "data",
-        r#"{ "loom": "../../examples/definitions/dev.json", "posted": { "work-item": "queued" } }"#,
+        r#"{ "loom": "../../examples/definitions/dev.json" }"#,
     )?;
     let hosted = || {
         let mut cli = cli(None);
@@ -381,34 +380,10 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     Ok(())
 }
 
-/// A cli whose host document is `document`.
-fn hosted_by(document: &Written) -> Cli {
-    let mut cli = cli(None);
-    cli.host = Some(document.0.clone());
-    cli
-}
-
-/// **`LOOM-entry`.** A host document that binds a source to a state the
-/// loom does not have is refused before the loom starts, and the reason
-/// names the binding and the state. **`LOOM-start`.** With no host
-/// document the loom starts, and a posted record is placed at the start.
+/// **`LOOM-start`.** With no host document the loom starts, and a posted
+/// record is placed at the start.
 #[test]
-fn run_refuses_a_binding_to_a_state_the_loom_does_not_have() -> Result<(), Failure> {
-    let document = Written::new(
-        "no-state",
-        r#"{ "loom": "../../examples/definitions/dev.json", "posted": { "work-item": "nowhere" } }"#,
-    )?;
-    let error = run(hosted_by(&document), |_| async {})
-        .err()
-        .map(|error| error.to_string())
-        .unwrap_or_default();
-    assert!(error.contains("posted"), "{error}");
-    assert!(error.contains("\"work-item\""), "{error}");
-    assert!(
-        error.contains("\"nowhere\", which is not a state the loom has"),
-        "{error}"
-    );
-
+fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(), Failure> {
     let replied = run(cli(Some(DEV)), |url| async move {
         let sent = envelope(
             "wi-unbound",

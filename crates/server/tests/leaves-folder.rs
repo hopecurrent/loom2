@@ -34,8 +34,7 @@ fn checker() -> Value {
             },
             "green": {},
             "red": {}
-        },
-        "consumes": ["question"]
+        }
     })
 }
 
@@ -108,7 +107,7 @@ async fn asked(url: &str) -> Result<String, Failure> {
     assert_eq!(posted.status().as_u16(), 201);
     for _ in 0..2_000 {
         let held: Vec<Envelope> = client
-            .get(format!("{url}{HELD_PATH}/question"))
+            .get(format!("{url}{HELD_PATH}"))
             .send()
             .await?
             .json()

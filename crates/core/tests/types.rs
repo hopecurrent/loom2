@@ -59,7 +59,7 @@ fn looms_envelope_uses_wire_field_names() -> Result<(), Box<dyn std::error::Erro
 
 // -----------------------------------------------------------------------
 // **`LOOM-manifest`.** Every loom MUST serve its manifest with: name, id,
-// consumes, produces, gate, endpoint.
+// produces, gate, endpoint.
 // -----------------------------------------------------------------------
 
 /// **`LOOM-manifest`.** Manifest serializes all required fields.
@@ -68,7 +68,6 @@ fn looms_manifest_serializes_all_fields() -> Result<(), Box<dyn std::error::Erro
     let manifest = LoomManifest {
         name: "dev-loom".into(),
         id: "dev-loom::m1".into(),
-        consumes: vec!["work-item".into()],
         produces: vec!["candidate".into()],
         gate: "tests green, allowed paths only".into(),
         endpoint: "http://localhost:3001".into(),
@@ -79,7 +78,6 @@ fn looms_manifest_serializes_all_fields() -> Result<(), Box<dyn std::error::Erro
 
     assert_eq!(parsed.name, "dev-loom");
     assert_eq!(parsed.id, "dev-loom::m1");
-    assert_eq!(parsed.consumes, vec!["work-item"]);
     assert_eq!(parsed.produces, vec!["candidate"]);
     assert_eq!(parsed.gate, "tests green, allowed paths only");
     assert_eq!(parsed.endpoint, "http://localhost:3001");

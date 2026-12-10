@@ -43,7 +43,7 @@ fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error
     assert!(store.commanded(1)?.is_none());
     assert!(store.due(u64::MAX)?.is_empty());
     assert_eq!(store.next_wake()?, None);
-    assert!(store.held_of("parcel", 0)?.is_empty());
+    assert!(store.held_of(0)?.is_empty());
     assert!(store.produced_of("note", 0)?.is_empty());
     Ok(())
 }
@@ -60,14 +60,14 @@ fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<
     assert!(store.holds("a")?);
     assert!(store.holds("b")?);
     assert!(!store.holds("c")?);
-    assert_eq!(store.held_of("parcel", 0)?, [first, second.clone()]);
+    assert_eq!(store.held_of(0)?, [first, second.clone()]);
 
     let mut moved = held("a", "parcel", 10, "sent");
     moved.entered_at = 500;
     store.save(moved.clone(), Some(700))?;
 
     assert!(store.holds("a")?);
-    assert_eq!(store.held_of("parcel", 0)?, [moved, second]);
+    assert_eq!(store.held_of(0)?, [moved, second]);
     Ok(())
 }
 
@@ -152,8 +152,8 @@ fn carrying_state(envelope: Envelope, state: &str) -> Envelope {
 }
 
 /// A poll reads the records of one type produced strictly after a time:
-/// held records by the type and time they arrived with, and what was
-/// produced by its own.
+/// held records, whatever their type, by the time they arrived with, and
+/// what was produced by its type and time.
 fn served_by_type_and_since<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
     store.save(held("p1", "parcel", 100, "shelved"), None)?;
     store.save(held("l1", "letter", 150, "shelved"), None)?;
@@ -164,11 +164,10 @@ fn served_by_type_and_since<S: Served<Value>>(store: &mut S) -> Result<(), S::Er
         envelope("n2", "note", 200, &["p2"]),
     ])?;
 
-    assert_eq!(ids(&store.held_of("parcel", 0)?), ["p1", "p2"]);
-    assert_eq!(ids(&store.held_of("parcel", 100)?), ["p2"]);
-    assert!(store.held_of("parcel", 200)?.is_empty());
-    assert_eq!(ids(&store.held_of("letter", 0)?), ["l1"]);
-    assert!(store.held_of("note", 0)?.is_empty());
+    // **`LOOM-http-held`.** What is held is read whatever its type.
+    assert_eq!(ids(&store.held_of(0)?), ["p1", "l1", "p2"]);
+    assert_eq!(ids(&store.held_of(100)?), ["l1", "p2"]);
+    assert!(store.held_of(200)?.is_empty());
 
     let produced = |store: &S, record_type: &str, since: u64| {
         store.produced_of(record_type, since).map(|envelopes| {
@@ -270,7 +269,7 @@ fn forgotten_record_is_gone<S: Served<Value>>(store: &mut S) -> Result<(), S::Er
     assert!(store.commanded(number)?.is_none());
     assert_eq!(ids(&store.due(u64::MAX)?), vec!["b"]);
     assert_eq!(store.next_wake()?, Some(60));
-    assert_eq!(store.held_of("parcel", 0)?, vec![b]);
+    assert_eq!(store.held_of(0)?, vec![b]);
     Ok(())
 }
 
@@ -297,7 +296,7 @@ where
     assert!(after.commanded(number)?.is_none());
     assert!(after.due(u64::MAX)?.is_empty());
     assert_eq!(after.next_wake()?, None);
-    assert_eq!(ids(&after.held_of("parcel", 0)?), vec!["b"]);
+    assert_eq!(ids(&after.held_of(0)?), vec!["b"]);
     Ok(())
 }
 

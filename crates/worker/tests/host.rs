@@ -13,7 +13,6 @@ use std::time::Duration;
 
 use loom_core::Envelope;
 use loom_engine::Line;
-use loom_engine::construct::Binding;
 use loom_engine::host::DEFAULT_LIMIT;
 use loom_worker::host::{Alarm, Config, Host, name_of};
 use loom_worker::http::{Request, Response};
@@ -25,28 +24,10 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 const ENDPOINT: &str = "https://loom.test";
 
-/// **`LOOM-entry`.** What a Worker's `SOURCES` says for the woven
-/// definition `loom`: each record type the loom takes is bound to the entry
-/// state that is for it.
-fn sources(loom: &str) -> String {
-    let bound = match loom {
-        "dev" => json!({
-            "work-item": "queued",
-            "work-result": "returned",
-            "admission": "admitted",
-            "rejection": "rejected"
-        }),
-        "ci" => json!({ "candidate": "queued" }),
-        _ => json!({ "lease": "queued" }),
-    };
-    json!({ "posted": bound }).to_string()
-}
-
 /// The host for the definition `loom` over `sql`. The Worker is told the
 /// loom's name: the definition's own.
 fn host_over(loom: &str, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
-    let sources = sources(loom);
-    let mut config = Config::read(woven(loom), ENDPOINT, &sources)?;
+    let mut config = Config::read(woven(loom), ENDPOINT);
     config.name = loom.to_string();
     Host::start(&config, sql.clone())
 }
@@ -72,12 +53,16 @@ fn served(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<
     Ok(serde_json::from_str(&response.body)?)
 }
 
-/// The records of `record_type` the host holds, as `GET /held/{type}` gives
-/// them.
+/// The records of `record_type` the host holds: of what `GET /held`
+/// serves, the envelopes that arrived as that type.
 fn held(host: &mut Host<Sqlite>, record_type: &str) -> Result<Vec<Value>, Box<dyn Error>> {
-    let (response, _) = host.fetch(&Request::get(&format!("/held/{record_type}")), 0);
+    let (response, _) = host.fetch(&Request::get("/held"), 0);
     assert_eq!(response.status, 200);
-    Ok(serde_json::from_str(&response.body)?)
+    let held: Vec<Value> = serde_json::from_str(&response.body)?;
+    Ok(held
+        .into_iter()
+        .filter(|envelope| envelope["type"] == record_type)
+        .collect())
 }
 
 /// The state of each record of `record_type` the host holds.
@@ -122,10 +107,8 @@ fn looms_http_manifest_names_the_loom_and_where_it_is() -> TestResult {
     assert_eq!(manifest["name"], "dev");
     assert_eq!(manifest["id"], "dev::https://loom.test");
     assert_eq!(manifest["endpoint"], ENDPOINT);
-    assert_eq!(
-        manifest["consumes"],
-        json!(["work-item", "work-result", "admission", "rejection"])
-    );
+    // **`LOOM-manifest`.** A loom says nothing of what it consumes.
+    assert_eq!(manifest.get("consumes"), None);
     assert_eq!(manifest["produces"], json!(["lease", "candidate"]));
     Ok(())
 }
@@ -154,7 +137,10 @@ fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
 }
 
 /// **`LOOM-http-submit`.** What is wrong with a post is replied to as the
-/// native host replies to it: 400 for a shape, 422 for the gate.
+/// native host replies to it: 400 for a shape, 422 for a state the loom
+/// does not have. A post needs no type, and an envelope's type is not read
+/// by the engine: a `weather` record is placed at the start as a work item
+/// is (R13).
 #[test]
 fn looms_http_submit_shape_and_gate_errors() -> TestResult {
     let (mut host, _) = host("dev")?;
@@ -165,35 +151,40 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
     let mut undated = work_item("w");
     undated.produced_at = 0;
     let not_an_object = carrying(work_item("w"), json!(7));
-    let not_consumed = envelope("x", "weather", 1_000, &[]);
     unnamed.produced_at = 0;
 
-    for envelope in [unnamed, untyped, undated, not_an_object, not_consumed] {
+    for envelope in [unnamed, undated, not_an_object] {
         let (response, alarm) = host.fetch(&post(&envelope)?, 2_000);
         assert_eq!(alarm, None);
         results.push((response.status, body(&response)?["error"].clone()));
     }
 
     assert_eq!(results[0], (400, json!("invalid id")));
-    assert_eq!(results[1], (400, json!("invalid type")));
-    assert_eq!(results[2], (400, json!("invalid producedAt")));
-    assert_eq!(results[3], (400, json!("invalid record")));
+    assert_eq!(results[1], (400, json!("invalid producedAt")));
+    assert_eq!(results[2], (400, json!("invalid record")));
+    assert!(held(&mut host, "work-item")?.is_empty());
+
+    let mut nowhere = post(&work_item("w2"))?;
+    nowhere.query = Some("state=nowhere".to_string());
+    let (refused, _) = host.fetch(&nowhere, 2_000);
     assert_eq!(
-        results[4],
-        (
-            422,
-            json!(
-                "this loom does not consume \"weather\" records: it consumes [\"work-item\", \"work-result\", \"admission\", \"rejection\"]"
-            )
-        )
+        (refused.status, body(&refused)?["error"].clone()),
+        (422, json!("\"nowhere\" is not a state the loom has"))
     );
     assert!(held(&mut host, "work-item")?.is_empty());
+    let (weather, _) = host.fetch(&post(&envelope("x", "weather", 1_000, &[]))?, 2_000);
+    assert_eq!(weather.status, 201, "{:?}", body(&weather));
+    assert_eq!(states(&mut host, "weather")?, ["leased"]);
+    let (typeless, _) = host.fetch(&post(&untyped)?, 2_000);
+    assert_eq!(typeless.status, 201, "{:?}", body(&typeless));
+    assert_eq!(states(&mut host, "")?, ["leased"]);
     Ok(())
 }
 
 /// **`LOOM-http-poll`.** A poll is by type and strictly after `since`, and
-/// replies with what the loom produced: what it holds is read at
-/// `/held/{type}`, with no `since`.
+/// replies with what the loom produced. **`LOOM-http-held`.** What it holds
+/// is read whole at `/held`, each record with its ID, with no `since`;
+/// `/held/{type}` is not served.
 #[test]
 fn looms_http_poll_is_by_type_and_since() -> TestResult {
     let (mut host, _) = host("dev")?;
@@ -219,9 +210,12 @@ fn looms_http_poll_is_by_type_and_since() -> TestResult {
     assert!(ids(&mut host, "/records/lease?since=4000")?.is_empty());
     assert!(ids(&mut host, "/records/work-item")?.is_empty());
     assert!(ids(&mut host, "/records/weather")?.is_empty());
-    assert_eq!(ids(&mut host, "/held/work-item")?, ["w1", "w2"]);
-    assert_eq!(ids(&mut host, "/held/work-item?since=3000")?, ["w1", "w2"]);
-    assert!(ids(&mut host, "/held/lease")?.is_empty());
+    assert_eq!(ids(&mut host, "/held")?, ["w1", "w2"]);
+    assert_eq!(ids(&mut host, "/held?since=3000")?, ["w1", "w2"]);
+    for by_type in ["/held/work-item", "/held/lease"] {
+        let (response, _) = host.fetch(&Request::get(by_type), 5_000);
+        assert_eq!(response.status, 404, "{by_type}");
+    }
     Ok(())
 }
 
@@ -375,7 +369,7 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
 
     let (posted, alarm) = host.fetch(&post(&work_item("w1"))?, 2_000);
     let (polled, _) = host.fetch(&Request::get("/records/lease"), 2_000);
-    let (read, _) = host.fetch(&Request::get("/held/work-item"), 2_000);
+    let (read, _) = host.fetch(&Request::get("/held"), 2_000);
 
     assert_eq!(posted.status, 500);
     assert_eq!(
@@ -400,42 +394,27 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
 // ---------------------------------------------------------------------------
 
 /// **`LOOM-host`** / **`LOOM-entry`.** What a host is told is data: a
-/// definition, as its document, an address, and the state each record
-/// type that is posted is placed in. **`LOOM-start`.** With nothing bound,
-/// a posted record is placed at the start. A `SOURCES` that names
-/// upstreams is refused: none is polled.
+/// definition, as its document, and an address. **`LOOM-start`.** A
+/// posted record is placed at the start.
 #[test]
 fn looms_host_config_reads_the_workers_variables() -> TestResult {
-    let config = Config::read(
-        woven("ci"),
-        " https://ci.test/ ",
-        r#"{ "posted": { "candidate": "queued" } }"#,
-    )?;
+    let config = Config::read(woven("ci"), " https://ci.test/ ");
 
     assert!(config.definition.contains("\"admitted\""));
     assert_eq!(config.name, "ci");
     assert_eq!(config.endpoint, "https://ci.test");
-    assert_eq!(config.bindings, [Binding::posted("candidate", "queued")]);
     assert!(Host::start(&config, Sqlite::new()?).is_ok());
 
-    let bare = Config::read(woven("runner"), "https://r.test", "")?;
-    assert!(bare.bindings.is_empty());
-    let mut unbound = Host::start(&Config::read(woven("dev"), ENDPOINT, " ")?, Sqlite::new()?)?;
-    let (placed, alarm) = unbound.fetch(&post(&work_item("w1"))?, 2_000);
+    let mut dev = Host::start(&Config::read(woven("dev"), ENDPOINT), Sqlite::new()?)?;
+    let (placed, alarm) = dev.fetch(&post(&work_item("w1"))?, 2_000);
     assert_eq!(placed.status, 201, "{:?}", body(&placed));
     // Placed at the start, `queued`, and leased at once: the lease's
     // timeout sets the alarm.
     assert!(alarm.is_some());
 
-    let misspelt = Config::read(woven("dev"), ENDPOINT, r#"{ "post": {} }"#);
-    assert!(misspelt.is_err_and(|error| error.starts_with("SOURCES: unknown field `post`")),);
-    let upstreams = r#"{ "upstreams": { "http://a.test": { "candidate": "queued" } } }"#;
-    let polled = Config::read(woven("dev"), ENDPOINT, upstreams);
-    assert!(polled.is_err_and(|error| error.starts_with("SOURCES: unknown field `upstreams`")));
-
     // A Worker knows no definition by name: a name is no definition, and
     // the host does not start.
-    let named = Config::read("dev", ENDPOINT, "")?;
+    let named = Config::read("dev", ENDPOINT);
     let refused = Host::start(&named, Sqlite::new()?)
         .err()
         .unwrap_or_default();
@@ -448,27 +427,23 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
 fn looms_host_that_cannot_start_says_why() -> TestResult {
     let sql = Sqlite::new()?;
     let reason = |config: &Config| Host::start(config, sql.clone()).err().unwrap_or_default();
-    let config = Config::read(woven("dev"), ENDPOINT, "")?;
+    let config = Config::read(woven("dev"), ENDPOINT);
 
     let not_json = Config {
         definition: "{".to_string(),
         ..config.clone()
     };
-    // **`LOOM-entry`.** A record type bound to a state the loom does not
-    // have stops the host starting, and every such binding is a reason.
-    let no_state = Config {
-        bindings: vec![
-            Binding::posted("admission", "nowhere"),
-            Binding::posted("rejection", "elsewhere"),
-        ],
+    // A name that is not one and an endpoint that is not one are two
+    // reasons, and both are said.
+    let unnamed = Config {
+        name: "Not A Name".to_string(),
+        endpoint: "ftp://loom.test".to_string(),
         ..config.clone()
     };
-    let reasons = reason(&no_state);
+    let reasons = reason(&unnamed);
     assert!(reasons.contains("; "), "{reasons}");
     assert!(
-        reasons.starts_with(
-            "posted: \"admission\" records are bound to \"nowhere\", which is not a state the loom has"
-        ),
+        reasons.starts_with("manifest name \"Not A Name\" is empty or is not [a-z0-9-]+"),
         "{reasons}"
     );
 
@@ -501,7 +476,7 @@ fn looms_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
     assert_eq!(name_of("http://runner:8787/"), "runner");
     assert_eq!(name_of("desk.test"), "desk");
 
-    let config = Config::read(woven("dev"), "https://loom-dev.example.workers.dev", "")?;
+    let config = Config::read(woven("dev"), "https://loom-dev.example.workers.dev");
     assert_eq!(config.name, "loom-dev");
     let host = Host::start(&config, Sqlite::new()?)?;
     assert_eq!(host.manifest().name, "loom-dev");
@@ -534,7 +509,6 @@ fn checks(command: &Value) -> String {
             "landing": {},
             "queued": {}
         },
-        "consumes": ["change"],
         "produces": []
     })
     .to_string()
@@ -543,7 +517,7 @@ fn checks(command: &Value) -> String {
 /// The host for [`checks`] with `command`, given `leaves` in its host
 /// document, over `sql`.
 fn checking_over(command: &Value, leaves: &Value, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
-    let document = json!({ "posted": { "change": "checking" }, "leaves": leaves });
+    let document = json!({ "leaves": leaves });
     let config = Config::document(&document.to_string(), &checks(command), ENDPOINT)?;
     Host::start(&config, sql.clone())
 }
@@ -759,7 +733,7 @@ fn looms_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> Tes
 #[test]
 fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> TestResult {
     let definition = checks(&json!("./size")).replace("\"run\"", "\"take\"");
-    let document = json!({ "posted": { "change": "checking" } });
+    let document = json!({});
     let config = Config::document(&document.to_string(), &definition, ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     host.fetch(&post(&change("c1"))?, 2_000);
@@ -782,7 +756,7 @@ fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> Te
 fn looms_gone_record_is_a_line_in_the_workers_log() -> TestResult {
     let mut definition: Value = serde_json::from_str(&checks(&json!("./check")))?;
     definition["state"]["checking"]["move"] = json!([{ "passed": "landing" }]);
-    let document = json!({ "posted": { "change": "checking" } });
+    let document = json!({});
     let config = Config::document(&document.to_string(), &definition.to_string(), ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     host.fetch(&post(&change("c1"))?, 2_000);

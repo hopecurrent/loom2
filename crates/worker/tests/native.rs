@@ -11,7 +11,6 @@ mod support;
 use std::error::Error;
 use std::time::Duration;
 
-use loom_engine::construct::Binding;
 use loom_server::host;
 use loom_server::weave::{HostConfig, RunningLoom};
 use loom_worker::host::{Config, Host};
@@ -31,24 +30,11 @@ fn definition(name: &str) -> String {
     )
 }
 
-/// **`LOOM-entry`.** What both hosts are told of the dev loom's posted
-/// records, as a Worker's `SOURCES` writes it.
-const POSTED: &str = r#"{ "posted": { "work-item": "queued" } }"#;
-
-/// The native host serving the definition `name` on a free local port,
-/// told what [`POSTED`] says.
+/// The native host serving the definition `name` on a free local port.
 async fn native(name: &str) -> std::io::Result<RunningLoom> {
     let config = HostConfig::default();
-    let posted = [Binding::posted("work-item", "queued")];
     let path = definition(name);
-    host::start_at(
-        std::path::Path::new(&path),
-        ("127.0.0.1", 0),
-        None,
-        &posted,
-        config,
-    )
-    .await
+    host::start_at(std::path::Path::new(&path), ("127.0.0.1", 0), None, config).await
 }
 
 /// The time now, in Unix milliseconds.
@@ -169,7 +155,7 @@ const WORK_ITEM: &str = r#"{"id":"w1","type":"work-item","schemaVersion":1,"prod
     "producedAt":1000,"dependsOn":[],"record":{"id":"w1","repository":"loom2","red_tests":["a"]}}"#;
 
 /// The requests: each route, asked rightly and wrongly.
-const ASKED: [Asked; 37] = [
+const ASKED: [Asked; 36] = [
     get("/.well-known/loom.json"),
     get("/records/work-item"),
     post(WORK_ITEM),
@@ -178,8 +164,9 @@ const ASKED: [Asked; 37] = [
     post(
         r#"{"id":"","type":"work-item","schemaVersion":1,"producedBy":"inbox","producedAt":1000,"dependsOn":[],"record":{}}"#,
     ),
+    // A post needs no type (R13).
     post(
-        r#"{"id":"w2","type":"","schemaVersion":1,"producedBy":"inbox","producedAt":1000,"dependsOn":[],"record":{}}"#,
+        r#"{"id":"w3","type":"","schemaVersion":1,"producedBy":"inbox","producedAt":1000,"dependsOn":[],"record":{}}"#,
     ),
     post(
         r#"{"id":"w2","type":"work-item","schemaVersion":1,"producedBy":"inbox","producedAt":0,"dependsOn":[],"record":{}}"#,
@@ -187,7 +174,7 @@ const ASKED: [Asked; 37] = [
     post(
         r#"{"id":"w2","type":"work-item","schemaVersion":1,"producedBy":"inbox","producedAt":1000,"dependsOn":[],"record":7}"#,
     ),
-    // The gate.
+    // A type the loom was never told of is taken as any other.
     post(
         r#"{"id":"w2","type":"weather","schemaVersion":1,"producedBy":"inbox","producedAt":1000,"dependsOn":[],"record":{}}"#,
     ),
@@ -218,10 +205,11 @@ const ASKED: [Asked; 37] = [
     get("/records/lease"),
     get("/records/weather"),
     get("/records/work-item?since=soon"),
-    // What the loom holds, beside what it produced.
+    // What the loom holds, beside what it produced: all of it, and never
+    // by type.
+    get("/held"),
+    get("/held?since=5000"),
     get("/held/work-item"),
-    get("/held/work-item?since=5000"),
-    get("/held/lease"),
     get("/held/weather"),
     get("/held/work%2Ditem"),
     // What no loom serves, `/notify` among it.
@@ -235,12 +223,11 @@ const ASKED: [Asked; 37] = [
     get("/records"),
     get("/records/"),
     get("/records/work-item/w1"),
-    get("/held"),
     get("/held/"),
     get("/held/work-item/w1"),
     Asked {
         method: "POST",
-        target: "/held/work-item",
+        target: "/held",
         content_type: Some("application/json"),
         body: WORK_ITEM,
     },
@@ -259,7 +246,7 @@ const ASKED: [Asked; 37] = [
 async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
     let native = native("dev").await?;
     let client = reqwest::Client::new();
-    let mut config = Config::read(woven("dev"), native.base_url(), POSTED)?;
+    let mut config = Config::read(woven("dev"), native.base_url());
     // Both hosts serve the loom `dev`: the native one names it after its
     // definition's file, and the Worker is told the name.
     config.name = "dev".to_string();

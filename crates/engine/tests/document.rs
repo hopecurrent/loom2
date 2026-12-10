@@ -50,8 +50,6 @@ fn code() -> Definition {
             .when(Expr::field("green")).go("candidate")
             .unless(Expr::compare(Op::Lt, Expr::SinceEntered, Expr::literal(5))).go("lost")
         .state("candidate")
-        .consumes("work-item")
-        .consumes("admission")
         .produces("lease")
             .carrying(
                 Carries::fields(["id"])
@@ -95,7 +93,6 @@ fn looms_construct_definition_round_trips_through_json() -> TestResult {
     assert_eq!(read.manifest.gate, "tests green");
     assert_eq!(read.start, "queued");
     assert_eq!((&read.start, &read.states), (&built.start, &built.states));
-    assert!(read.bindings.is_empty() && built.bindings.is_empty());
     assert_eq!(read.produces_on_entering, built.produces_on_entering);
     assert_eq!(read.timeouts, built.timeouts);
     for state in ["queued", "leased", "running", "returned", "candidate"] {
@@ -153,7 +150,6 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
                 },
                 "candidate": {}
             },
-            "consumes": ["work-item", "admission"],
             "produces": [
                 {
                     "record": "lease",
@@ -215,8 +211,7 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
         .state("queued")
             .go("leased")
             .when(Expr::field("green")).go("lost")
-        .start("nowhere")
-        .consumes("work-item");
+        .start("nowhere");
     let read = Definition::from_json(
         r#"{
             "start": "nowhere",
@@ -227,8 +222,7 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
                         { "when": { "field": "green" }, "go": "lost" }
                     ]
                 }
-            },
-            "consumes": ["work-item"]
+            }
         }"#,
     )?;
 
@@ -287,6 +281,28 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
     Ok(())
 }
 
+/// **`LOOM-entry`** / **`LOOM-manifest`.** A definition says nothing of
+/// what it consumes: a record of any type is placed where it is sent. A
+/// document that writes `consumes` is not read, and the error lists the
+/// keys a definition has.
+#[test]
+fn looms_entry_a_definition_that_says_what_it_consumes_is_not_read() {
+    let consuming =
+        r#"{ "start": "queued", "state": { "queued": {} }, "consumes": ["work-item"] }"#;
+    let error = Definition::from_json(consuming)
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(
+        error.starts_with("unknown field `consumes`, expected one of `loom`, `start`, `gate`"),
+        "{error}"
+    );
+    assert!(
+        error.contains("`state`") && error.contains("`produces`"),
+        "{error}"
+    );
+}
+
 /// **`LOOM-start`** / **`LOOM-construct`.** A definition names its start
 /// at the top, `"start": "<state>"`, and no other state a record may come
 /// in at (decision 0020, points 2 and 8): it builds, and the loom knows its
@@ -321,7 +337,6 @@ fn looms_start_a_definition_with_a_start_and_no_side_channel_builds() -> TestRes
 
     assert_eq!(loom.start(), "received");
     assert_eq!(loom.states(), ["received", "ruling", "ruled"]);
-    assert!(loom.bindings().is_empty());
 
     let twice = r#"{ "start": "received", "start": "ruling", "state": { "received": {} } }"#;
     let error = Definition::from_json(twice)
@@ -348,8 +363,7 @@ fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestR
                 "sorting": {
                     "move": [{ "go": "shelved" }]
                 }
-            },
-            "consumes": ["parcel"]
+            }
         }"#,
     )?;
     let located = |mut parts: LoomParts<Ticket>| {
@@ -571,7 +585,6 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
         r#"{
             "start": "queued",
             "state": { "queued": { "move": [{ "go": "leased" }] } },
-            "consumes": ["work-item"],
             "produces": [
                 {
                     "record": "lease",
@@ -881,7 +894,7 @@ fn mirrors(built: &Definition, json: &str) -> TestResult {
 fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
     let document = |command: &str| {
         format!(
-            "{{\n  \"start\": \"checking\",\n  \"state\": {{ \"checking\": {{ {command} }} }},\n  \"consumes\": [],\n  \"produces\": []\n}}"
+            "{{\n  \"start\": \"checking\",\n  \"state\": {{ \"checking\": {{ {command} }} }},\n  \"produces\": []\n}}"
         )
     };
     for word in ["run", "take", "query"] {
@@ -937,7 +950,6 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
     "landing": {},
     "queued": {}
   },
-  "consumes": [],
   "produces": []
 }"#;
     mirrors(&built.into(), json)?;
@@ -961,7 +973,6 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
       ]
     }
   },
-  "consumes": [],
   "produces": []
 }"#;
     mirrors(&built.into(), json)?;
@@ -975,7 +986,6 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
     let json = r#"{
   "start": "a",
   "state": { "a": { "run": "./a", "move": [{ "passed": "b" }] }, "b": {} },
-  "consumes": [],
   "produces": []
 }"#;
     mirrors(&built.into(), json)
@@ -988,7 +998,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
 /// that JSON.
 #[test]
 fn looms_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
-    let json = "{\n  \"start\": \"checking\",\n  \"state\": { \"checking\": { \"move\": [{ \"go\": \"done\" }] } },\n  \"consumes\": [],\n  \"produces\": []\n}";
+    let json = "{\n  \"start\": \"checking\",\n  \"state\": { \"checking\": { \"move\": [{ \"go\": \"done\" }] } },\n  \"produces\": []\n}";
     let built = Definition::new()
         .start("checking")
         .state("checking")
@@ -1024,7 +1034,6 @@ fn looms_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult 
       ]
     }
   },
-  "consumes": [],
   "produces": []
 }"#;
     mirrors(&built.into(), json)

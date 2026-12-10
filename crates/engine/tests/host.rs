@@ -127,14 +127,16 @@ fn looms_leaf_written_with_no_limit_has_the_default() -> Result<(), serde_json::
 /// key named and the keys there are listed: at the top, and in a leaf. A
 /// leaf of a kind there is not yet, `http`, is such a key, and so are
 /// `notify`, which named downstreams to notify, and `upstreams` and
-/// `poll`, which named upstreams to poll and how often: none is polled. So
-/// is a value of the wrong kind, and a length of time that is not one.
+/// `poll`, which named upstreams to poll and how often: none is polled.
+/// So is `posted`, which bound a record type to a state (**`LOOM-entry`**):
+/// a record is placed where it is sent, or at the start. So is a value of
+/// the wrong kind, and a length of time that is not one.
 #[test]
 fn looms_host_document_unknown_keys_are_errors_that_name_them() {
     let cases = [
         (
             r#"{ "loom": "dev", "prot": 3000 }"#,
-            "unknown field `prot`, expected one of `loom`, `port`, `listen`, `posted`, `data`, `leaves`",
+            "unknown field `prot`, expected one of `loom`, `port`, `listen`, `data`, `leaves`",
         ),
         (
             r#"{ "loom": "dev", "upstream": {} }"#,
@@ -142,9 +144,12 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
         ),
         (
             r#"{ "loom": "dev", "upstreams": { "http://127.0.0.1:3001": { "lease": "queued" } } }"#,
-            "unknown field `upstreams`, expected one of `loom`, `port`, `listen`, `posted`, `data`, `leaves`",
+            "unknown field `upstreams`, expected one of `loom`, `port`, `listen`, `data`, `leaves`",
         ),
-        (r#"{ "posted": ["work-item"] }"#, "invalid type"),
+        (
+            r#"{ "posted": { "work-item": "queued" } }"#,
+            "unknown field `posted`, expected one of `loom`, `port`, `listen`, `data`, `leaves`",
+        ),
         (
             r#"{ "leaves": { "work": { "command": "cat", "timeout": "1m" } } }"#,
             "unknown field `timeout`, expected `command` or `limit`",
@@ -177,7 +182,7 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
         (r#"{ "poll": "1s" }"#, "unknown field `poll`"),
         (
             r#"{ "notify": ["http://127.0.0.1:1"] }"#,
-            "unknown field `notify`, expected one of `loom`, `port`, `listen`, `posted`, `data`, `leaves`",
+            "unknown field `notify`, expected one of `loom`, `port`, `listen`, `data`, `leaves`",
         ),
         (
             r#"{ "leaves": { "work": { "command": "cat", "limit": "10" } } }"#,

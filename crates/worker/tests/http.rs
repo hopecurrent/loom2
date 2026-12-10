@@ -54,16 +54,16 @@ fn looms_http_poll_reads_an_escaped_type() {
     assert_eq!(poll("/records/%ff"), polled("%ff", 0));
 }
 
-/// What a loom holds is read by type, escaped as a poll is, and with no
-/// `since`: a query string is not read.
+/// **`LOOM-http-held`.** What a loom holds is read whole, at `/held`, and
+/// with no `since`: a query string is not read. `/held/{anything}` is a
+/// path the loom does not serve: there is no record type to ask by.
 #[test]
-fn looms_http_held_reads_the_type() {
-    let held = |record_type: &str| Ok(Route::Held(record_type.to_string()));
-    assert_eq!(poll("/held/lease"), held("lease"));
-    assert_eq!(poll("/held/lease?since=42"), held("lease"));
-    assert_eq!(poll("/held/work%2Ditem"), held("work-item"));
-    assert_eq!(status(poll("/held")), Some(404));
+fn looms_http_held_is_every_record_and_not_by_type() {
+    assert_eq!(poll("/held"), Ok(Route::Held));
+    assert_eq!(poll("/held?since=42"), Ok(Route::Held));
     assert_eq!(status(poll("/held/")), Some(404));
+    assert_eq!(status(poll("/held/lease")), Some(404));
+    assert_eq!(status(poll("/held/work%2Ditem")), Some(404));
     assert_eq!(status(poll("/held/lease/w1")), Some(404));
 }
 
@@ -123,7 +123,7 @@ fn looms_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
     );
     assert_eq!(allowed("GET", "/records"), refused("POST"));
     assert_eq!(allowed("PUT", "/records/lease"), refused("GET,HEAD"));
-    assert_eq!(allowed("POST", "/held/lease"), refused("GET,HEAD"));
+    assert_eq!(allowed("POST", "/held"), refused("GET,HEAD"));
     assert_eq!(
         allowed("PUT", "/nowhere"),
         Some((404, None, None, String::new()))
@@ -171,7 +171,7 @@ const DEV: &str = include_str!("../../../examples/definitions/dev.json");
 /// example runs a command stays there until the command is said to end.
 #[test]
 fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn Error>> {
-    let config = Config::read(DEV, "https://loom.test", "")?;
+    let config = Config::read(DEV, "https://loom.test");
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let mut post = |query: &str, id: &str| {
         let work_item = carrying(
@@ -198,7 +198,7 @@ fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn
     let body: Value = serde_json::from_str(&refused.body)?;
     assert_eq!(body["error"], "\"nowhere\" is not a state the loom has");
 
-    let (response, _) = host.fetch(&Request::get("/held/work-item"), 2_000);
+    let (response, _) = host.fetch(&Request::get("/held"), 2_000);
     assert_eq!(response.status, 200);
     let held: Vec<Envelope> = serde_json::from_str(&response.body)?;
     let mut states: Vec<(String, Value)> = held
@@ -216,5 +216,52 @@ fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn
             ("wi-unnamed".to_string(), json!("queued")),
         ]
     );
+    Ok(())
+}
+
+/// **`LOOM-entry`** / **`LOOM-start`** / **`LOOM-http-held`.** On the
+/// Worker a post needs no `type`, and its type is not read: a record
+/// posted with none, or with one the loom was never told of, is placed at
+/// the start as a work item is (R13). `GET /held` serves every record the
+/// loom holds, each as it stands, with its ID and its state;
+/// `GET /held/{anything}` is 404.
+#[test]
+fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> Result<(), Box<dyn Error>> {
+    let config = Config::read(DEV, "https://loom.test");
+    let mut host = Host::start(&config, Sqlite::new()?)?;
+    for (id, record_type) in [
+        ("wi-typed", "work-item"),
+        ("wi-untyped", ""),
+        ("wi-weather", "weather"),
+    ] {
+        let work_item = carrying(
+            envelope(id, record_type, 1_000, &[]),
+            json!({ "id": id, "kind": "fix", "red_tests": ["weave-login"], "allowed_paths": [] }),
+        );
+        let request = Request::post("/records", serde_json::to_vec(&work_item)?);
+        let (response, _) = host.fetch(&request, 2_000);
+        assert_eq!(response.status, 201, "{id}: {}", response.body);
+    }
+
+    let (response, _) = host.fetch(&Request::get("/held"), 2_000);
+    assert_eq!(response.status, 200);
+    let held: Vec<Envelope> = serde_json::from_str(&response.body)?;
+    let mut states: Vec<(String, Value)> = held
+        .into_iter()
+        .map(|envelope| (envelope.id, envelope.record["state"].clone()))
+        .collect();
+    states.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        states,
+        [
+            ("wi-typed".to_string(), json!("queued")),
+            ("wi-untyped".to_string(), json!("queued")),
+            ("wi-weather".to_string(), json!("queued")),
+        ]
+    );
+    for by_type in ["/held/work-item", "/held/weather", "/held/anything"] {
+        let (response, _) = host.fetch(&Request::get(by_type), 2_000);
+        assert_eq!(response.status, 404, "{by_type}");
+    }
     Ok(())
 }

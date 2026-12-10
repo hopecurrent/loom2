@@ -19,7 +19,7 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::{Envelope, Stateful};
-use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::define::Definition;
 use loom_engine::{Arrival, Engine, MemoryStore, Outcome, Stepped};
 use serde::Serialize;
@@ -39,25 +39,14 @@ fn lease_ms() -> u64 {
     u64::try_from(LEASE.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// The loom `definition` makes, built and checked. A posted `work-item` is
-/// placed in `queued`, a posted `work-result` in `returned`, and a posted
-/// `admission` in `admitted`, when the loom has those states: the dev loom
-/// does.
+/// The loom `definition` makes, built and checked. A record sent to no
+/// state is placed at the start: in the dev loom, `queued`.
 fn loom<R: Serialize + 'static>(definition: Definition) -> Result<Loom<R>, String> {
     let mut parts: LoomParts<R> = definition
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = format!("{}::stepped-test", parts.manifest.name);
     parts.manifest.endpoint = "http://loom.test".to_string();
-    let bindings = [
-        Binding::posted("work-item", "queued"),
-        Binding::posted("work-result", "returned"),
-        Binding::posted("admission", "admitted"),
-    ];
-    parts.bindings = bindings
-        .into_iter()
-        .filter(|binding| parts.states.contains(&binding.state))
-        .collect();
     Loom::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
@@ -208,7 +197,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
             "changed_files": [],
         }),
     );
-    let returned = dev.step(&[Arrival::handed(result)], &[], T + 40_000)?;
+    let returned = dev.step(&[Arrival::sent(result, "returned")], &[], T + 40_000)?;
     let candidate = format!("wi-1::result::candidate::{}", T + 40_000);
     assert_eq!(state(&dev, "wi-1::result").as_deref(), Some("candidate"));
     assert_eq!(state(&dev, "wi-1").as_deref(), Some("leased"));
@@ -221,15 +210,14 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
     Ok(())
 }
 
-/// The runner loom with nothing held, a posted `lease` placed in
-/// `queued`.
+/// The runner loom with nothing held, a posted `lease` placed at the
+/// start, `queued`.
 fn runner_engine() -> Result<Dev, Box<dyn Error>> {
     let mut parts: LoomParts<Value> = woven::definition("runner")?
         .parts("runner")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "runner::stepped-test".to_string();
     parts.manifest.endpoint = "http://runner.test".to_string();
-    parts.bindings = vec![Binding::posted("lease", "queued")];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     Ok(Engine::new(loom, MemoryStore::new()))
 }

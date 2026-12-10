@@ -1,19 +1,15 @@
 //! The host document: what a host is told, as one JSON document.
 //!
 //! **`LOOM-host`.** Which definition, the port, the address to listen on, the data file,
-//! the leaf for each name a state's command line may be, and the entry state of each record type
-//! that is posted (`LOOM-entry`) are all said in one place, as data. Nothing here starts a process: the document is read,
+//! and the leaf for each name a state's command line may be are all said in one place, as data. Nothing here starts a process: the document is read,
 //! laid over another, and settled.
 
 use std::error::Error;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use loom_engine::construct::Binding;
 use loom_server::command::{DEFAULT_LIMIT, Leaf};
-use loom_server::host::{
-    self, Bound, DEFAULT_LISTEN, DEFAULT_PORT, Host, HostDocument, WrittenLeaf,
-};
+use loom_server::host::{self, DEFAULT_LISTEN, DEFAULT_PORT, Host, HostDocument, WrittenLeaf};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
@@ -22,7 +18,6 @@ const WHOLE: &str = r#"{
   "loom": "../../examples/definitions/dev.json",
   "port": 3002,
   "listen": "127.0.0.1",
-  "posted": { "note": "queued" },
   "data": "runner.journal",
   "leaves": {
     "work": { "command": "scripts/work", "limit": "10m" },
@@ -30,14 +25,9 @@ const WHOLE: &str = r#"{
   }
 }"#;
 
-/// What [`WHOLE`] binds for what is posted.
-fn whole_bindings() -> [Binding; 1] {
-    [Binding::posted("note", "queued")]
-}
-
-/// **`LOOM-host`** / **`LOOM-entry`.** A document that says everything
-/// settles into exactly that: the definition, the port, the data file, the
-/// entry state of each posted type, and each leaf with its command and its limit. A leaf
+/// **`LOOM-host`.** A document that says everything
+/// settles into exactly that: the definition, the port, the data file,
+/// and each leaf with its command and its limit. A leaf
 /// that writes no limit has the default one, thirty minutes.
 #[test]
 fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
@@ -46,7 +36,6 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     assert_eq!(host.loom, "../../examples/definitions/dev.json");
     assert_eq!(host.port, 3002);
     assert_eq!(host.listen, "127.0.0.1");
-    assert_eq!(host.bindings, whole_bindings());
     assert_eq!(host.data, Some(PathBuf::from("runner.journal")));
     let work = Leaf::command("scripts/work").limited(Duration::from_secs(600));
     assert_eq!(host.leaves.of("work"), Some(&work));
@@ -61,8 +50,7 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
 }
 
 /// **`LOOM-host`.** What a document leaves out is filled in when it is
-/// settled: port 3000, nothing bound, so no posted record is bound,
-/// records in memory, no leaf. A document that names
+/// settled: port 3000, records in memory, no leaf. A document that names
 /// no definition is refused, and the error says how to name one.
 #[test]
 fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
@@ -77,7 +65,6 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
             name: None,
             port: DEFAULT_PORT,
             listen: DEFAULT_LISTEN.to_string(),
-            bindings: Vec::new(),
             data: None,
             leaves: std::iter::empty().collect(),
             folder: Some(PathBuf::new()),
@@ -95,8 +82,7 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
 
 /// **`LOOM-host`.** One document laid over another stands where it says
 /// something, and gives way where it does not. That is how a flag given
-/// beside a host document overrides it. What is posted is one thing said.
-/// The leaves are said name by name, and a leaf
+/// beside a host document overrides it. The leaves are said name by name, and a leaf
 /// that names only a command keeps the limit that the document under it
 /// gave that name.
 #[test]
@@ -106,12 +92,6 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         command: Some(command.to_string()),
         limit,
     };
-    let bound = |pairs: &[(&str, &str)]| -> Bound {
-        let pairs = pairs.iter();
-        pairs
-            .map(|(key, state)| ((*key).to_string(), (*state).to_string()))
-            .collect()
-    };
 
     assert_eq!(HostDocument::default().over(file.clone()), file);
     assert_eq!(file.clone().over(HostDocument::default()), file);
@@ -120,7 +100,6 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         loom: Some("../../examples/definitions/dev.json".to_string()),
         port: Some(0),
         listen: Some("0.0.0.0".to_string()),
-        posted: Some(bound(&[("candidate", "queued")])),
         data: Some(PathBuf::from("other.journal")),
         leaves: [
             ("work".to_string(), said("cat", None)),
@@ -140,7 +119,6 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     );
     assert_eq!(both.port, Some(0));
     assert_eq!(both.listen.as_deref(), Some("0.0.0.0"));
-    assert_eq!(both.posted, Some(bound(&[("candidate", "queued")])));
     assert_eq!(both.data, Some(PathBuf::from("other.journal")));
     assert_eq!(
         both.leaves,
@@ -166,7 +144,6 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     let host = host::settle(port_only.over(file.clone()))?;
     assert_eq!(host.port, 4002);
     assert_eq!(host.loom, "../../examples/definitions/dev.json");
-    assert_eq!(host.bindings, whole_bindings());
     Ok(())
 }
 
@@ -221,7 +198,7 @@ fn example(name: &str) -> std::io::Result<HostDocument> {
 /// `dev.journal`. It binds the two commands its definition names to the
 /// scripts that do them, the work for ten minutes at most.
 ///
-/// **`LOOM-entry`.** It places a posted `work-item` at the start. It names
+/// **`LOOM-entry`.** A posted `work-item` is placed at the start. It names
 /// its definition by the path of its file, from the root of the
 /// repository, where the README starts the loom. It starts its loom; here
 /// on a port the system picks, with its records kept in memory, and its
@@ -232,7 +209,6 @@ async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
     let host = host::settle(example("dev")?)?;
     assert_eq!(host.loom, "examples/definitions/dev.json");
     assert_eq!(host.port, 3000);
-    assert_eq!(host.bindings, [Binding::posted("work-item", "queued")]);
     assert_eq!(host.data, Some(PathBuf::from("dev.journal")));
     assert_eq!(
         host.leaves.of("work"),

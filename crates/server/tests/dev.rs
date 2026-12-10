@@ -50,7 +50,9 @@ fn host_document() -> PathBuf {
 /// localhost port under the example host document, with `work` and
 /// `check` as the commands for its two states.
 async fn serve(definition: Definition, work: &str, check: &str) -> Result<RunningLoom, Failure> {
-    let settled = host::settle(host::read(&host_document())?)?;
+    // The example host document still reads, and says nothing of where a
+    // record is placed.
+    host::settle(host::read(&host_document())?)?;
     let parts = definition
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
@@ -58,14 +60,7 @@ async fn serve(definition: Definition, work: &str, check: &str) -> Result<Runnin
         leaves: Leaves::none().with("work", work).with("check", check),
         ..HostConfig::default()
     };
-    Ok(weave::start_at(
-        ("127.0.0.1", 0),
-        parts,
-        MemoryStore::<Value>::new(),
-        &settled.bindings,
-        config,
-    )
-    .await?)
+    Ok(weave::start_at(("127.0.0.1", 0), parts, MemoryStore::<Value>::new(), config).await?)
 }
 
 /// A piece of work of ID `id`, posted: its one red test is `login`, and
@@ -89,7 +84,7 @@ fn work_item(id: &str) -> Envelope {
 /// The records the loom at `base` holds.
 async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<Value>, Failure> {
     let held: Vec<Envelope> = client
-        .get(format!("{base}{HELD_PATH}/work-item"))
+        .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()

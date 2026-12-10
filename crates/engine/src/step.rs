@@ -15,7 +15,7 @@
 //! void arrive(Record in, Time now) {
 //!     if (store.has(in.id)) return;            // the same record again
 //!
-//!     in.state      = bound(in.source, in.type) or start;
+//!     in.state      = sent_to or start;
 //!     in.entered_at = now;
 //!     store.put(in);
 //!     move(&in, NULL, now);
@@ -74,9 +74,8 @@ pub enum Outcome {
     /// The arrival is held: it was placed as a record of its own, or a
     /// record of its ID was held already and nothing happened.
     Accepted,
-    /// The gate's error: the loom does not receive records of the arrival's
-    /// type from its source (`LOOM-entry`), or it was sent to a state the
-    /// loom does not have (`LOOM-side-channel`). Nothing is held for it.
+    /// The gate's error: the arrival was sent to a state the loom does not
+    /// have (`LOOM-side-channel`). Nothing is held for it.
     Refused {
         /// Why the gate refused it.
         reason: String,
@@ -169,9 +168,8 @@ where
     /// **`LOOM-step`.** Take what arrived and the time now; place and move
     /// the loom's records; return what was produced and when to wake next.
     ///
-    /// Each arrival gets an outcome, in order. One of a type the loom does not
-    /// consume is [`Outcome::Refused`] with the gate's error. One whose
-    /// record cannot be read is [`Outcome::Unreadable`]. None costs the step the arrivals
+    /// Each arrival gets an outcome, in order. One whose record cannot be
+    /// read is [`Outcome::Unreadable`]. None costs the step the arrivals
     /// beside it (`LOOM-weave-reverify`).
     ///
     /// **`LOOM-side-channel`.** An arrival sent to a state the loom does
@@ -180,8 +178,7 @@ where
     ///
     /// Any other arrival whose ID is not held already is placed as a record
     /// of its own: in the state its sender named, when it named one; else
-    /// in the state the host binds its source and type to, or, bound to
-    /// none, at the start (`LOOM-entry`, `LOOM-start`).
+    /// at the start (`LOOM-entry`, `LOOM-start`). Its type is not read.
     /// It takes the first open way out of that state (`LOOM-ladder`), and
     /// nothing else happens because it arrived. An arrival whose ID is held
     /// already does none of this (`LOOM-arrival`).
@@ -263,7 +260,6 @@ where
         now: u64,
     ) -> Result<Stepped, StepError<S::Error>> {
         let loom = self.loom.defined();
-        let consumes = &self.loom.manifest().consumes;
         let mut produced = Vec::new();
         let mut started = Vec::new();
         let mut outcomes = Vec::with_capacity(arrivals.len());
@@ -274,15 +270,6 @@ where
 
         for arrival in arrivals {
             let envelope = &arrival.envelope;
-            let record_type = &envelope.envelope_type;
-            if !consumes.contains(record_type) {
-                outcomes.push(Outcome::Refused {
-                    reason: format!(
-                        "this loom does not consume {record_type:?} records: it consumes {consumes:?}"
-                    ),
-                });
-                continue;
-            }
             // A state the sender names is placed in only when the loom has
             // it; else the arrival is refused, and nothing is held.
             if let Some(named) = &arrival.state
@@ -297,12 +284,9 @@ where
                 outcomes.push(Outcome::Accepted);
                 continue;
             }
-            // Sent to a state, a record is placed there. Bound to no state,
-            // it is placed at the start.
-            let state = match &arrival.state {
-                Some(named) => Some(named.as_str()),
-                None => loom.entry_state(&arrival.source, record_type),
-            };
+            // Sent to a state, a record is placed there; sent to none, it is
+            // placed at the start.
+            let state = arrival.state.as_deref().or(loom.start);
             if let Some(state) = state {
                 // Placed twice, which is reading it twice: once to be saved
                 // and once to be stepped.

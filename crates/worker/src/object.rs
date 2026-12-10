@@ -13,8 +13,7 @@
 //! |---|---|---|
 //! | `DEFINITION` | the loom's definition, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
 //! | `ENDPOINT` | the address the Worker is reached at | no request is replied to |
-//! | `SOURCES` | as JSON, the entry state of each record type that is posted (`posted`) | a posted record is placed at the start, or in the state its sender names |
-//! | `HOST` | a host document, as JSON: the one a native host is started with. It stands in place of `SOURCES`, and is the only way to say `leaves`. Its `loom` is not read: the definition is `DEFINITION` | `SOURCES` is read |
+//! | `HOST` | a host document, as JSON: the one a native host is started with. It is the only way to say `leaves`. Its `loom` is not read: the definition is `DEFINITION` | no leaf is given |
 //!
 //! Every request goes to the one object, [`OBJECT`], so the loom has one
 //! writer (decision 0009).
@@ -150,13 +149,7 @@ fn read_config(env: &Env) -> std::result::Result<Config, String> {
     if let Ok(document) = json("HOST") {
         return Config::document(&document, &definition, &needed("ENDPOINT")?);
     }
-    Config::read(
-        &definition,
-        &needed("ENDPOINT")?,
-        // A variable that is not set is empty, and empty is the default
-        // each one documents.
-        &said("SOURCES").unwrap_or_default(),
-    )
+    Ok(Config::read(&definition, &needed("ENDPOINT")?))
 }
 
 /// The host's response, as the Worker sends it.

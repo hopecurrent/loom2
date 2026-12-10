@@ -192,10 +192,6 @@ impl FromIterator<(String, Leaf)> for Leaves {
     }
 }
 
-/// A state for each record type, by the type's name: where a record of the
-/// type is placed. A type bound to none is placed at the start.
-pub type Bound = BTreeMap<String, String>;
-
 /// What a host is told, as it was written: each thing is there or is not.
 ///
 /// A document read from a file and the flags of a command line are both
@@ -214,9 +210,6 @@ pub struct HostDocument {
     /// The address to listen on; left out, loopback.
     #[serde(default)]
     pub listen: Option<String>,
-    /// The state each record type that may be posted is placed in.
-    #[serde(default)]
-    pub posted: Option<Bound>,
     /// The file the loom's records are kept in.
     #[serde(default)]
     pub data: Option<PathBuf>,
@@ -248,8 +241,7 @@ impl HostDocument {
     /// This document laid over `under`: what this one says stands, and what
     /// it does not say is `under`'s.
     ///
-    /// What is posted is one thing said: this document's, when it says it,
-    /// is the whole of it. The leaves are said name by name: a leaf here stands
+    /// The leaves are said name by name: a leaf here stands
     /// over `under`'s leaf for the same name, and keeps that leaf's command
     /// and limit when it says none of its own.
     #[must_use]
@@ -266,7 +258,6 @@ impl HostDocument {
             loom: self.loom.or(under.loom),
             port: self.port.or(under.port),
             listen: self.listen.or(under.listen),
-            posted: self.posted.or(under.posted),
             data: self.data.or(under.data),
             leaves,
             folder: self.folder.or(under.folder),
