@@ -152,7 +152,8 @@ fn looms_host_worker_configuration_holds_a_host_document() -> TestResult {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str = "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`";
+const KEYS: &str =
+    "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). A Worker reads a threading
 /// with a word it does not have as an error, as the laptop host does: the

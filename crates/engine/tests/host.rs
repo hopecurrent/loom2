@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use loom_engine::event::LOG_KEEP;
 use loom_engine::host::{DEFAULT_LIMIT, HostDocument, Leaf, Leaves, WrittenLeaf};
 
 /// **`LOOM-leaf`.** The first leaf given for an effect is the one kept,
@@ -202,7 +203,8 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str = "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`";
+const KEYS: &str =
+    "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). A word a threading does not
 /// have is a read error that names the word and lists every key that is
@@ -225,4 +227,35 @@ fn looms_host_threading_unknown_word_names_it_and_every_key_read() {
         error.contains("unknown field `value`, expected `env`"),
         "{error}"
     );
+}
+
+/// Decision 0025, point 5. A threading's `log_keep` is a size: a whole
+/// number and `b`, `kb` or `mb`, a kilobyte 1024 bytes. Left out, it is
+/// 8 KB, [`LOG_KEEP`]; laid over another threading, the one that says it
+/// stands. Anything else is a read error that says which forms are read.
+#[test]
+fn decision_0025_log_keep_is_a_size_and_8kb_unsaid() -> Result<(), serde_json::Error> {
+    let keep = |json: &str| HostDocument::from_json(json).map(|document| document.log_keep());
+    assert_eq!(keep(r#"{ "log_keep": "8kb" }"#)?, 8 * 1024);
+    assert_eq!(keep(r#"{ "log_keep": "512b" }"#)?, 512);
+    assert_eq!(keep(r#"{ "log_keep": "1mb" }"#)?, 1024 * 1024);
+    assert_eq!(keep("{}")?, LOG_KEEP);
+    assert_eq!(LOG_KEEP, 8 * 1024);
+
+    let said = HostDocument::from_json(r#"{ "log_keep": "2kb" }"#)?;
+    assert_eq!(said.clone().over(HostDocument::default()).log_keep(), 2048);
+    assert_eq!(HostDocument::default().over(said).log_keep(), 2048);
+
+    for wrong in [r#""8 KB""#, r#""8""#, r#""kb""#, r#""8gb""#] {
+        let error = HostDocument::from_json(&format!(r#"{{ "log_keep": {wrong} }}"#))
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(
+            error.contains(r#"a size is a whole number and b, kb or mb, as in "8kb""#),
+            "{wrong}: {error}"
+        );
+    }
+    assert!(HostDocument::from_json(r#"{ "log_keep": 8192 }"#).is_err());
+    Ok(())
 }

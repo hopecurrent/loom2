@@ -70,6 +70,7 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
             folder: Some(PathBuf::new()),
             token: None,
             adapters: Vec::new(),
+            log_keep: 8 * 1024,
         }
     );
     assert_eq!(DEFAULT_PORT, 3000);
@@ -113,6 +114,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         .into(),
         token: None,
         adapters: Vec::new(),
+        log_keep: None,
         folder: None,
     };
     let both = flags.over(file.clone());
@@ -290,7 +292,8 @@ async fn looms_host_definition_is_always_a_file() -> TestResult {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str = "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`";
+const KEYS: &str =
+    "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). The laptop host reads a
 /// threading with a word it does not have as an error, and starts
