@@ -11,7 +11,6 @@ mod support;
 use std::error::Error;
 use std::time::Duration;
 
-use loom_engine::construct::Binding;
 use loom_server::host;
 use loom_server::weave::{HostConfig, RunningLoom};
 use loom_worker::host::{Config, Host};
@@ -31,24 +30,11 @@ fn definition(name: &str) -> String {
     )
 }
 
-/// **`LOOM-entry`.** What both hosts are told of the dev loom's posted
-/// records, as a Worker's `SOURCES` writes it.
-const POSTED: &str = r#"{ "posted": { "work-item": "queued" } }"#;
-
-/// The native host serving the definition `name` on a free local port,
-/// told what [`POSTED`] says.
+/// The native host serving the definition `name` on a free local port.
 async fn native(name: &str) -> std::io::Result<RunningLoom> {
     let config = HostConfig::default();
-    let posted = [Binding::posted("work-item", "queued")];
     let path = definition(name);
-    host::start_at(
-        std::path::Path::new(&path),
-        ("127.0.0.1", 0),
-        None,
-        &posted,
-        config,
-    )
-    .await
+    host::start_at(std::path::Path::new(&path), ("127.0.0.1", 0), None, config).await
 }
 
 /// The time now, in Unix milliseconds.
@@ -259,7 +245,7 @@ const ASKED: [Asked; 37] = [
 async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
     let native = native("dev").await?;
     let client = reqwest::Client::new();
-    let mut config = Config::read(woven("dev"), native.base_url(), POSTED)?;
+    let mut config = Config::read(woven("dev"), native.base_url());
     // Both hosts serve the loom `dev`: the native one names it after its
     // definition's file, and the Worker is told the name.
     config.name = "dev".to_string();

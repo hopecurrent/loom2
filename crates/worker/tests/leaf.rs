@@ -13,7 +13,6 @@ use std::cell::RefCell;
 use std::error::Error;
 use std::time::Duration;
 
-use loom_engine::construct::Binding;
 use loom_engine::{Line, Started, Verb};
 use loom_server::host::{self, HostDocument};
 use loom_worker::host::{Config, Host};
@@ -78,17 +77,15 @@ const EVERY_KEY: &str = r#"{
 }"#;
 
 /// **`LOOM-host`.** One host document is read by both hosts. A document
-/// with every key starts a Worker host unchanged: the same loom, the same
-/// sources bound to the same entry states, and the same leaf, a command with its limit. `port`,
-/// `listen` and `data` are read and say nothing to a Worker. So does the
-/// dev example's, as it is checked in for the native host: the same
-/// sources, and the same command for each of `work` and `check`, with its
-/// limit.
+/// with every key starts a Worker host unchanged: the same loom and the
+/// same leaf, a command with its limit. `port`, `listen` and `data` are
+/// read and say nothing to a Worker. So does the dev example's, as it is
+/// checked in for the native host: the same command for each of `work` and
+/// `check`, with its limit.
 #[test]
 fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
     let dev = host::settle(HostDocument::from_json(DEV)?)?;
     let config = Config::document(DEV, DEV_DEFINITION, ENDPOINT)?;
-    assert_eq!(config.bindings, dev.bindings);
     for name in ["work", "check"] {
         let (theirs, ours) = (dev.leaves.of(name), config.leaves.of(name));
         let (theirs, ours) = (theirs.ok_or("no leaf")?, ours.ok_or("no leaf")?);
@@ -101,7 +98,6 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
     let config = Config::document(EVERY_KEY, DEV_DEFINITION, ENDPOINT)?;
 
     assert!(native.loom.ends_with("dev.json"));
-    assert_eq!(config.bindings, native.bindings);
     assert_eq!(
         config.leaves.effects().collect::<Vec<_>>(),
         native.leaves.effects().collect::<Vec<_>>()
@@ -126,7 +122,6 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
         native.data.as_deref(),
         Some(std::path::Path::new("dev.journal"))
     );
-    assert_eq!(native.bindings, [Binding::posted("work-item", "queued")]);
     Ok(())
 }
 

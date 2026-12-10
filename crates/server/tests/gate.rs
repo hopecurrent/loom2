@@ -9,7 +9,6 @@ mod woven;
 use std::error::Error;
 
 use loom_core::Envelope;
-use loom_engine::construct::Binding;
 use loom_server::{
     host,
     http::{HELD_PATH, RECORDS_PATH},
@@ -39,9 +38,8 @@ fn work_item_envelope(id: &str, state: &str) -> Result<Envelope, serde_json::Err
 /// `/records/work-item?since=0` returns that same envelope with the same id.
 #[tokio::test]
 async fn loom_submit_poll_admits_a_queued_work_item_and_returns_it() -> TestResult {
-    let posted = [Binding::posted("work-item", "queued")];
     let config = HostConfig::default();
-    let loom = host::start_at(&woven::path("dev"), ("127.0.0.1", 0), None, &posted, config).await?;
+    let loom = host::start_at(&woven::path("dev"), ("127.0.0.1", 0), None, config).await?;
     let client = reqwest::Client::new();
     let submitted = work_item_envelope("wi-admitted", "queued")?;
 

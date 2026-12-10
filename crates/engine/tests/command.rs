@@ -4,7 +4,7 @@
 //! the JSON form.
 
 use loom_core::{Envelope, Exited, Expr, Op, Stateful, Transition};
-use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts, Timeout};
+use loom_engine::construct::{ConstructionError, Loom, LoomParts, Timeout};
 use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
 use loom_engine::{
@@ -351,9 +351,8 @@ fn engine(loom: Loom<Value>) -> Engine<Value, MemoryStore<Value>> {
     Engine::new(loom, MemoryStore::new())
 }
 
-/// `parts`, built, with a posted change placed in `queued`.
-fn bound(mut parts: LoomParts<Value>) -> Result<Loom<Value>, String> {
-    parts.bindings = vec![Binding::posted("change", "queued")];
+/// `parts`, built: a posted change is placed at the start, `queued`.
+fn built(parts: LoomParts<Value>) -> Result<Loom<Value>, String> {
     Loom::new(parts).map_err(|errors| format!("{errors:?}"))
 }
 
@@ -380,7 +379,7 @@ fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
     parts
         .commands
         .push(command("checking", Verb::Take, "./check"));
-    let mut engine = engine(bound(parts)?);
+    let mut engine = engine(built(parts)?);
 
     let stepped = engine
         .step(&[change("c1")], &[], 10)
@@ -407,7 +406,7 @@ fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
 /// nothing.
 #[test]
 fn looms_verb_step_starts_nothing_for_a_state_with_no_command() -> Result<(), String> {
-    let mut engine = engine(bound(parts()?)?);
+    let mut engine = engine(built(parts()?)?);
 
     let stepped = engine
         .step(&[change("c1")], &[], 10)
@@ -433,7 +432,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
     parts
         .commands
         .push(command("checking", Verb::Run, "./check"));
-    let mut engine = engine(bound(parts)?);
+    let mut engine = engine(built(parts)?);
 
     let placed = engine
         .step(&[change("c1")], &[], 10)
@@ -475,7 +474,7 @@ fn looms_verb_a_record_the_timer_moves_starts_its_command() -> Result<(), String
         .push(command("checking", Verb::Run, "./check"));
     let mut store = MemoryStore::new();
     store.insert("w1", json!({ "state": "queued" }), 5);
-    let mut engine = Engine::new(bound(parts)?, store);
+    let mut engine = Engine::new(built(parts)?, store);
 
     let stepped = engine
         .step(&[], &[], 10)
@@ -505,7 +504,7 @@ fn checking() -> Result<Engine<Value, MemoryStore<Value>>, String> {
     parts
         .table
         .push(after(Exited::Failed, "checking", "queued"));
-    let mut engine = engine(bound(parts)?);
+    let mut engine = engine(built(parts)?);
     engine
         .step(&[change("c1")], &[], 10)
         .map_err(|error| error.to_string())?;
@@ -628,7 +627,7 @@ fn looms_exit_the_same_exit_twice_moves_the_record_once() -> Result<(), String> 
 /// after it, and a change `c1` posted at 10: it is in `checking`, with
 /// `./check` started as command 1.
 fn checking_by(rows: Vec<Transition<Value>>) -> Result<Engine<Value, MemoryStore<Value>>, String> {
-    let mut engine = engine(bound(checked_by(rows)?)?);
+    let mut engine = engine(built(checked_by(rows)?)?);
     engine
         .step(&[change("c1")], &[], 10)
         .map_err(|error| error.to_string())?;
@@ -727,7 +726,7 @@ fn looms_gone_a_pass_whose_way_out_is_not_open_lets_the_record_go() -> Result<()
 #[test]
 fn looms_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String> {
     let rows = vec![after(Exited::Passed, "checking", "landing")];
-    let mut engine = engine(bound(checked_by(rows)?)?);
+    let mut engine = engine(built(checked_by(rows)?)?);
     engine
         .step(&[change("c1"), change("c2")], &[], 10)
         .map_err(|error| error.to_string())?;
@@ -756,7 +755,7 @@ fn looms_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String>
 /// gone.
 #[test]
 fn looms_gone_a_record_in_a_state_with_no_command_and_no_way_out_is_held() -> Result<(), String> {
-    let mut engine = engine(bound(parts()?)?);
+    let mut engine = engine(built(parts()?)?);
 
     let placed = engine
         .step(&[change("c1")], &[], 10)
@@ -787,7 +786,7 @@ fn looms_exit_two_records_starting_commands_in_one_step_get_two_numbers() -> Res
     parts
         .table
         .push(after(Exited::Passed, "checking", "landing"));
-    let mut engine = engine(bound(parts)?);
+    let mut engine = engine(built(parts)?);
 
     let stepped = engine
         .step(&[change("c1"), change("c2")], &[], 10)
@@ -1025,7 +1024,7 @@ fn taking() -> Result<Engine<Value, MemoryStore<Value>>, String> {
         after(Exited::Failed, "checking", "queued"),
     ])?;
     parts.commands = vec![command("checking", Verb::Take, "./fix")];
-    let mut engine = engine(bound(parts)?);
+    let mut engine = engine(built(parts)?);
     engine
         .step(&[change("c1")], &[], 10)
         .map_err(|error| error.to_string())?;
@@ -1157,7 +1156,7 @@ fn querying() -> Result<Engine<Value, MemoryStore<Value>>, String> {
         state: "checking".to_string(),
         after: 60_000,
     });
-    let mut engine = engine(bound(parts)?);
+    let mut engine = engine(built(parts)?);
     engine
         .step(&[change("c1")], &[], 10)
         .map_err(|error| error.to_string())?;

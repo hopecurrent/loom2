@@ -9,7 +9,7 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::{Envelope, Stateful, Transition};
-use loom_engine::construct::{Binding, Loom, LoomParts, Source, Timeout};
+use loom_engine::construct::{Loom, LoomParts, Timeout};
 use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
 use loom_engine::serve;
@@ -72,31 +72,23 @@ fn post() -> Definition {
 const DEPOT: &str = "http://depot.test";
 
 /// The parts of [`post`], produced as `post::test`. A posted parcel is
-/// placed in `sorting`.
+/// placed at the start, `sorting`.
 fn parts() -> Result<LoomParts<Parcel>, String> {
     let mut parts: LoomParts<Parcel> = post()
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
-    parts.bindings = vec![Binding::posted("parcel", "sorting")];
     Ok(parts)
 }
 
 /// The record `arrival` is, placed in the state its sender named, or else
-/// where `parts` bind its source and type.
+/// at the start of `parts`.
 fn placed(
     parts: &LoomParts<Parcel>,
     arrival: &Arrival,
     now: u64,
 ) -> Result<Held<Parcel>, Box<dyn Error>> {
-    let record_type = &arrival.envelope.envelope_type;
-    let defined = parts.defined();
-    let state = match &arrival.state {
-        Some(state) => state.as_str(),
-        None => defined
-            .entry_state(&arrival.source, record_type)
-            .ok_or("no entry state is bound")?,
-    };
+    let state = arrival.state.as_deref().unwrap_or(&parts.start);
     Ok(place(&arrival.envelope, state, now)?)
 }
 
@@ -268,48 +260,11 @@ fn looms_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResul
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-start`.** The state an arrival is placed in
-/// is the one bound for the source and the record type, whatever order the
-/// bindings are written in. A source and type bound to nothing is placed
-/// at the start. A loom with no start places nothing that is not bound.
+/// **`LOOM-entry`** / **`LOOM-start`.** The state its sender named chooses
+/// an arrival's entry state, and one sent to none is placed at the start.
+/// What the envelope says of its sender is not read.
 #[test]
-fn looms_start_takes_what_is_bound_to_no_state_and_a_binding_places_elsewhere() {
-    let bindings = [
-        Binding::posted("rejection", "checking"),
-        Binding::posted("work-result", "returned"),
-        Binding::posted("work-item", "queued"),
-    ];
-    let table: [Transition<Parcel>; 0] = [];
-    let loom = Defined::new(&table).starting("queued").bound(&bindings);
-
-    assert_eq!(
-        loom.entry_state(&Source::Posted, "rejection"),
-        Some("checking")
-    );
-    assert_eq!(
-        loom.entry_state(&Source::Posted, "work-result"),
-        Some("returned")
-    );
-    assert_eq!(
-        loom.entry_state(&Source::Posted, "work-item"),
-        Some("queued")
-    );
-
-    assert_eq!(
-        loom.entry_state(&Source::Posted, "admission"),
-        Some("queued")
-    );
-    assert_eq!(
-        Defined::new(&table).entry_state(&Source::Posted, "work-item"),
-        None
-    );
-}
-
-/// **`LOOM-entry`.** Where an arrival came from chooses its entry state, as
-/// the host knows it, or the state its sender named. What the envelope says
-/// of its sender is not read.
-#[test]
-fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
+fn looms_entry_the_state_sent_to_decides_and_produced_by_is_not_read() -> TestResult {
     let parts = parts()?;
     let placed_in =
         |arrival: Arrival| placed(&parts, &arrival, 0).map(|held| held.envelope.record.state);

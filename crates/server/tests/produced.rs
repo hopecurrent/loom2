@@ -12,7 +12,7 @@ use std::error::Error;
 
 use loom_core::{Envelope, Expr};
 use loom_engine::MemoryStore;
-use loom_engine::construct::{Binding, LoomParts};
+use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::{self, ENTERED_AT, HostConfig, RunningLoom};
@@ -37,21 +37,14 @@ fn relay() -> Definition {
         .produces("item").on_entering("passed")
 }
 
-/// A relay loom on a random localhost port. Its items are posted.
+/// A relay loom on a random localhost port. Its items are posted, and
+/// placed at the start, `new`.
 async fn serve() -> Result<RunningLoom, Failure> {
     let parts: LoomParts<Value> = relay()
         .parts("relay")
         .map_err(|errors| format!("{errors:?}"))?;
     let config = HostConfig::default();
-    let bound = Binding::posted("item", "new");
-    Ok(weave::start_at(
-        ("127.0.0.1", 0),
-        parts,
-        MemoryStore::new(),
-        &[bound],
-        config,
-    )
-    .await?)
+    Ok(weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), config).await?)
 }
 
 fn item(id: &str, good: bool) -> Envelope {

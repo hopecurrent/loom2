@@ -7,7 +7,7 @@ use std::fmt;
 use std::time::Duration;
 
 use loom_core::{Envelope, Exited, Stateful, Transition};
-use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts, Source};
+use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::define::Definition;
 use loom_engine::{
     Arrival, Command, Ended, Engine, Held, MemoryStore, Outcome, StepError, Store, Verb,
@@ -44,8 +44,7 @@ fn parcel(state: &str) -> Parcel {
 
 /// A parcel is sorted at once, which produces a receipt, and waits on the
 /// shelf: it is held after 50 milliseconds, and there it stays. A parcel
-/// placed in `returned` goes through `sorting`. A signature or a recall is
-/// a record of its own, placed in `noted`, which has no way out.
+/// placed in `returned` goes through `sorting`. `noted` has no way out.
 #[rustfmt::skip]
 fn post() -> Definition {
     Definition::new()
@@ -64,8 +63,8 @@ fn post() -> Definition {
         .produces("receipt").on_entering("shelved")
 }
 
-/// The loom [`post`] makes, built and checked. A posted parcel is placed in
-/// `sorting`; a posted signature or recall is placed in `noted`.
+/// The loom [`post`] makes, built and checked. A record sent to no state is
+/// placed at the start, `sorting`.
 fn loom() -> Result<Loom<Parcel>, String> {
     Loom::new(post_parts()?).map_err(|errors| format!("{errors:?}"))
 }
@@ -77,11 +76,6 @@ fn post_parts() -> Result<LoomParts<Parcel>, String> {
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
     parts.manifest.endpoint = "http://post.test".to_string();
-    parts.bindings = vec![
-        Binding::posted("parcel", "sorting"),
-        Binding::posted("signature", "noted"),
-        Binding::posted("recall", "noted"),
-    ];
     Ok(parts)
 }
 
@@ -317,7 +311,7 @@ fn looms_entry_a_record_that_names_a_held_one_does_not_move_it() -> TestResult {
     );
     engine.store().read.set(0);
 
-    let signed = Arrival::handed(envelope("s1", "signature", 20, &["p1"]));
+    let signed = Arrival::sent(envelope("s1", "signature", 20, &["p1"]), "noted");
     let stepped = engine.step(&[signed], &[], 1_020)?;
 
     assert_eq!(stepped.outcomes, [Outcome::Accepted]);
@@ -382,7 +376,6 @@ fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
-    parts.bindings = vec![Binding::posted("parcel", "sorting")];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let mut engine = Engine::new(loom, MemoryStore::new());
     let back = Arrival::sent(envelope("p1", "parcel", 10, &[]), "returned");
@@ -411,10 +404,10 @@ fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -
 }
 
 /// **`LOOM-step`** / **`LOOM-weave-reverify`** / **`LOOM-entry`.** Every
-/// arrival gets an outcome, in order. One of a type the loom does not consume is
-/// refused with a reason that says so and lists what it consumes; one whose
-/// record cannot be read is unreadable. Neither is held, and neither costs
-/// the step the arrival beside it.
+/// arrival gets an outcome, in order. One whose record cannot be read is
+/// unreadable: it is not held, and it costs the step none of the arrivals
+/// beside it. An envelope's type is not read: a letter is placed as a
+/// parcel is.
 #[test]
 fn looms_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> TestResult {
     let mut engine = engine()?;
@@ -429,31 +422,24 @@ fn looms_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> 
     let stepped = engine.step(&arrivals, &[], 1_000)?;
 
     assert_eq!(stepped.outcomes.len(), 3);
-    assert_eq!(
-        stepped.outcomes[0],
-        Outcome::Refused {
-            reason: "this loom does not consume \"letter\" records: it consumes [\"parcel\", \"signature\", \"recall\"]"
-                .to_string()
-        }
-    );
+    assert_eq!(stepped.outcomes[0], Outcome::Accepted);
     assert!(
         matches!(&stepped.outcomes[1], Outcome::Unreadable(unreadable) if unreadable.envelope == "odd"),
         "{:?}",
         stepped.outcomes[1]
     );
     assert_eq!(stepped.outcomes[2], Outcome::Accepted);
-    assert_eq!(engine.store().len(), 1);
+    assert_eq!(engine.store().len(), 2);
+    assert!(engine.store().get("letter-1").is_some());
     assert!(engine.store().get("p1").is_some());
     Ok(())
 }
 
-/// **`LOOM-start`** / **`LOOM-entry`.** A posted record no binding names
-/// is placed at the start, with no host to say so; one bound to another
-/// state is placed there. Nothing is refused for being bound to no state.
+/// **`LOOM-start`** / **`LOOM-entry`.** A posted record sent to no state
+/// is placed at the start, whatever its type, with no host to say so.
 #[test]
-fn looms_start_a_record_bound_to_no_state_is_placed_at_the_start() -> TestResult {
-    let mut parts = post_parts()?;
-    parts.bindings = vec![Binding::posted("signature", "noted")];
+fn looms_start_a_record_sent_to_no_state_is_placed_at_the_start() -> TestResult {
+    let parts = post_parts()?;
     assert_eq!(parts.start, "sorting");
     let mut engine = Engine::new(
         Loom::new(parts).map_err(|errors| format!("{errors:?}"))?,
@@ -478,7 +464,7 @@ fn looms_start_a_record_bound_to_no_state_is_placed_at_the_start() -> TestResult
     );
     assert_eq!(
         stands(engine.store(), "s1").map(|(state, _)| state),
-        Some("noted".to_string())
+        Some("shelved".to_string())
     );
     assert_eq!(
         stands(engine.store(), "r1").map(|(state, _)| state),
@@ -488,7 +474,7 @@ fn looms_start_a_record_bound_to_no_state_is_placed_at_the_start() -> TestResult
 }
 
 /// **`LOOM-side-channel`** / **`LOOM-http-submit`.** A record sent to a
-/// state is placed there, whatever the host binds its type to, and takes
+/// state is placed there, and takes
 /// the first open way out of it as any placed record does; one sent to no
 /// state is placed as before. One sent to a state the loom does not have is
 /// refused with a reason that names the state, and nothing is held for it,
@@ -523,8 +509,7 @@ fn looms_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult
             },
         ]
     );
-    // Bound to `sorting`, sent to `held`: placed in `held`, which has no
-    // way out.
+    // Sent to `held`: placed in `held`, which has no way out.
     assert_eq!(
         stands(engine.store(), "p1"),
         Some(("held".to_string(), 1_000))
@@ -540,37 +525,6 @@ fn looms_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult
         Some("shelved".to_string())
     );
     assert_eq!(engine.store().len(), 3);
-    Ok(())
-}
-
-/// **`LOOM-construct`** / **`LOOM-entry`.** A binding may name any state
-/// the loom has, the start or another, one that no way out leaves or
-/// leads to included; a binding to a state the loom does not have is
-/// refused, naming the binding and the state.
-#[test]
-fn looms_construct_a_binding_to_a_state_the_loom_does_not_have_is_refused() -> TestResult {
-    let mut parts = post_parts()?;
-    parts.bindings = vec![
-        Binding::posted("parcel", "held"),
-        Binding::posted("signature", "noted"),
-        Binding::posted("recall", "nowhere"),
-    ];
-    let Err(errors) = Loom::new(parts) else {
-        return Err("a binding to a state the loom does not have was built".into());
-    };
-
-    assert_eq!(
-        errors,
-        [ConstructionError::NotAnEntryState {
-            source: Source::Posted,
-            record_type: "recall".to_string(),
-            state: "nowhere".to_string(),
-        }]
-    );
-    assert_eq!(
-        errors[0].to_string(),
-        "posted: \"recall\" records are bound to \"nowhere\", which is not a state the loom has"
-    );
     Ok(())
 }
 

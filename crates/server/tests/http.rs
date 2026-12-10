@@ -362,7 +362,7 @@ async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
             .with("check", "sleep 600"),
         ..HostConfig::default()
     };
-    let loom = host::start_at(&example::path("dev"), ("127.0.0.1", 0), None, &[], config).await?;
+    let loom = host::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
     let client = reqwest::Client::new();
     let post = |query: &str, id: &str| {
         client

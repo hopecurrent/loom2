@@ -171,7 +171,7 @@ const DEV: &str = include_str!("../../../examples/definitions/dev.json");
 /// example runs a command stays there until the command is said to end.
 #[test]
 fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn Error>> {
-    let config = Config::read(DEV, "https://loom.test", "")?;
+    let config = Config::read(DEV, "https://loom.test");
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let mut post = |query: &str, id: &str| {
         let work_item = carrying(

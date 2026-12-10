@@ -17,7 +17,7 @@ use std::{
 };
 
 use loom_core::Envelope;
-use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::{Arrival, Engine, Outcome, Store};
 use loom_server::{
     host,
@@ -70,7 +70,6 @@ fn dev(path: &Path) -> Result<Dev, Failure> {
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::journal-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
-    parts.bindings = vec![Binding::posted("work-item", "queued")];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     Ok(Engine::new(loom, Journal::open(path)?))
 }
@@ -283,14 +282,12 @@ async fn leased(client: &reqwest::Client, base: &str) -> Result<Envelope, Failur
 async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestResult {
     let file = JournalFile::new("restart");
     let client = reqwest::Client::new();
-    let posted = [Binding::posted("work-item", "queued")];
     let dev = woven::path("dev");
     let start = || {
         host::start_at(
             &dev,
             ("127.0.0.1", 0),
             Some(file.path()),
-            &posted,
             HostConfig::default(),
         )
     };

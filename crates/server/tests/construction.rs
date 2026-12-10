@@ -9,7 +9,7 @@ use std::error::Error;
 use loom_core::{Exited, LoomManifest, Transition};
 use loom_engine::Payloads;
 use loom_engine::{
-    construct::{Binding, ConstructionError, Loom, LoomParts, Source},
+    construct::{ConstructionError, Loom, LoomParts},
     failure::FailureKind,
 };
 use serde_json::Value;
@@ -58,7 +58,6 @@ fn parts<R>(table: Vec<Transition<R>>) -> LoomParts<R> {
         table,
         start: "queued".to_string(),
         states,
-        bindings: Vec::new(),
         produces_on_entering: Vec::new(),
         timeouts: Vec::new(),
         payloads: Payloads::new(),
@@ -367,14 +366,14 @@ fn looms_construct_invalid_endpoint_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** Three faults, in the table, the manifest and the
-/// bindings, are all three reported, in that order: construction does not
-/// stop at the first.
+/// **`LOOM-construct`.** Three faults, in the table, the manifest's name
+/// and its endpoint, are all three reported, in that order: construction
+/// does not stop at the first.
 #[test]
 fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
     let mut parts = parts(vec![row("queued", "claim", "")]);
     parts.manifest.name = "Dev Loom".to_string();
-    parts.bindings = vec![Binding::posted("work-item", "nowhere")];
+    parts.manifest.endpoint = "ftp://loom.test".to_string();
 
     assert_eq!(
         reasons(parts)?,
@@ -386,73 +385,10 @@ fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
             ConstructionError::InvalidName {
                 name: "Dev Loom".to_string()
             },
-            ConstructionError::NotAnEntryState {
-                source: Source::Posted,
-                record_type: "work-item".to_string(),
-                state: "nowhere".to_string(),
+            ConstructionError::InvalidEndpoint {
+                endpoint: "ftp://loom.test".to_string()
             },
         ]
-    );
-    Ok(())
-}
-
-/// **`LOOM-entry`** / **`LOOM-construct`.** A host may bind a record type
-/// that is posted to any state the loom has, the start or another. A
-/// binding to a state the loom does not have is refused when the loom is
-/// built, each one reported, and the reason names the source, the type and
-/// the state. A binding to a state the loom has is kept.
-#[test]
-fn looms_entry_binding_to_a_state_the_loom_does_not_have_is_refused() -> TestResult {
-    let mut bound = sound();
-    bound.states.push("returned".to_string());
-    bound.bindings = vec![
-        Binding::posted("work-item", "queued"),
-        Binding::posted("work-result", "returned"),
-    ];
-    let mut unbound = sound();
-    unbound.bindings = vec![
-        Binding::posted("work-item", "queued"),
-        Binding::posted("work-result", "leased"),
-        Binding::posted("note", "returned"),
-        Binding::posted("rejection", "candidate"),
-    ];
-
-    let not_an_entry =
-        |source: Source, record_type: &str, state: &str| ConstructionError::NotAnEntryState {
-            source,
-            record_type: record_type.to_string(),
-            state: state.to_string(),
-        };
-    let errors = reasons(unbound)?;
-    assert_eq!(
-        errors,
-        vec![
-            not_an_entry(Source::Posted, "note", "returned"),
-            not_an_entry(Source::Posted, "rejection", "candidate"),
-        ]
-    );
-    assert_eq!(
-        errors[1].to_string(),
-        "posted: \"rejection\" records are bound to \"candidate\", which is not a state the loom has"
-    );
-
-    let Ok(loom) = Loom::new(bound) else {
-        return Err("bindings to states the loom has did not construct".into());
-    };
-    assert_eq!(loom.start(), "queued");
-    assert_eq!(loom.states(), ["queued", "leased", "returned"]);
-    assert_eq!(
-        loom.bound_types(&Source::Posted).collect::<Vec<_>>(),
-        ["work-item", "work-result"]
-    );
-    assert_eq!(
-        loom.defined().entry_state(&Source::Posted, "work-result"),
-        Some("returned")
-    );
-    // **`LOOM-start`.** A posted type bound to nothing goes to the start.
-    assert_eq!(
-        loom.defined().entry_state(&Source::Posted, "note"),
-        Some("queued")
     );
     Ok(())
 }

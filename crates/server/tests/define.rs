@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use loom_core::{Expr, Op, Stateful, Times, Transition, WayOut, way_out};
 use loom_engine::{
-    construct::{ConstructionError, Loom, LoomParts, Produced, Source, Timeout},
+    construct::{ConstructionError, Loom, LoomParts, Produced, Timeout},
     define::{Definition, days, minutes},
     failure::FailureKind,
 };
@@ -617,14 +617,6 @@ fn looms_construct_definition_faults_are_construction_failures() {
             ConstructionError::UnknownStart { state: state() },
             "the start \"leased\" is not a state the loom has",
         ),
-        (
-            ConstructionError::NotAnEntryState {
-                source: Source::Posted,
-                record_type: "work-item".to_string(),
-                state: state(),
-            },
-            "posted: \"work-item\" records are bound to \"leased\", which is not a state the loom has",
-        ),
     ];
 
     for (error, message) in cases {
@@ -671,8 +663,7 @@ fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
 
 /// **`LOOM-construct`** / **`LOOM-start`.** The parts carry the start the
 /// definition names, every state it has, and what is produced on entering
-/// a state, as plain data. They carry no binding: a definition names no
-/// source.
+/// a state, as plain data.
 #[test]
 fn looms_construct_parts_carry_the_start_and_what_is_produced() -> TestResult {
     let parts = parts::<Value>(dev()?)?;
@@ -681,7 +672,6 @@ fn looms_construct_parts_carry_the_start_and_what_is_produced() -> TestResult {
     for state in ["queued", "checking", "returned", "admitted", "rejected"] {
         assert!(parts.states.iter().any(|named| named == state), "{state}");
     }
-    assert!(parts.bindings.is_empty());
     assert_eq!(
         parts.produces_on_entering,
         vec![
@@ -703,7 +693,6 @@ fn looms_construct_parts_carry_the_start_and_what_is_produced() -> TestResult {
         after: lease,
     };
     assert_eq!(parts.timeouts, [timeout("leased")]);
-    assert!(parts.bindings.is_empty());
     Ok(())
 }
 
@@ -720,7 +709,6 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
         return Err("the dev definition did not construct".into());
     };
     assert_eq!(dev_loom.start(), "queued");
-    assert!(dev_loom.bindings().is_empty());
     assert_eq!(dev_loom.produces_on_entering().len(), 2);
 
     let mut ci_parts = parts::<Value>(woven::definition("ci")?)?;

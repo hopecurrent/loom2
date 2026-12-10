@@ -381,34 +381,10 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     Ok(())
 }
 
-/// A cli whose host document is `document`.
-fn hosted_by(document: &Written) -> Cli {
-    let mut cli = cli(None);
-    cli.host = Some(document.0.clone());
-    cli
-}
-
-/// **`LOOM-entry`.** A host document that binds a source to a state the
-/// loom does not have is refused before the loom starts, and the reason
-/// names the binding and the state. **`LOOM-start`.** With no host
-/// document the loom starts, and a posted record is placed at the start.
+/// **`LOOM-start`.** With no host document the loom starts, and a posted
+/// record is placed at the start.
 #[test]
-fn run_refuses_a_binding_to_a_state_the_loom_does_not_have() -> Result<(), Failure> {
-    let document = Written::new(
-        "no-state",
-        r#"{ "loom": "../../examples/definitions/dev.json", "posted": { "work-item": "nowhere" } }"#,
-    )?;
-    let error = run(hosted_by(&document), |_| async {})
-        .err()
-        .map(|error| error.to_string())
-        .unwrap_or_default();
-    assert!(error.contains("posted"), "{error}");
-    assert!(error.contains("\"work-item\""), "{error}");
-    assert!(
-        error.contains("\"nowhere\", which is not a state the loom has"),
-        "{error}"
-    );
-
+fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(), Failure> {
     let replied = run(cli(Some(DEV)), |url| async move {
         let sent = envelope(
             "wi-unbound",

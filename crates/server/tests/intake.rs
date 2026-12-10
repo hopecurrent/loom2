@@ -404,14 +404,13 @@ async fn looms_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestRes
     Ok(())
 }
 
-/// **`LOOM-side-channel`.** The example's own host document binds nothing
-/// and lists nothing for `ruling`: it names the definition, and each
+/// **`LOOM-side-channel`.** The example's own host document lists nothing
+/// for `ruling`: it names the definition, and each
 /// command is the file of its name in `leaves/` beside it.
 #[test]
 fn looms_side_channel_intake_host_document_declares_nothing() -> TestResult {
     let settled = host::settle(host::read(&example().join("host.json"))?)?;
     assert_eq!(settled.loom, "intake.json");
-    assert!(settled.bindings.is_empty());
     assert_eq!(settled.leaves, Leaves::none());
     for name in ["check", "review", "revise", "ruled", "remember"] {
         assert!(example().join("leaves").join(name).is_file(), "{name}");

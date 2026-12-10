@@ -95,7 +95,6 @@ fn looms_construct_definition_round_trips_through_json() -> TestResult {
     assert_eq!(read.manifest.gate, "tests green");
     assert_eq!(read.start, "queued");
     assert_eq!((&read.start, &read.states), (&built.start, &built.states));
-    assert!(read.bindings.is_empty() && built.bindings.is_empty());
     assert_eq!(read.produces_on_entering, built.produces_on_entering);
     assert_eq!(read.timeouts, built.timeouts);
     for state in ["queued", "leased", "running", "returned", "candidate"] {
@@ -321,7 +320,6 @@ fn looms_start_a_definition_with_a_start_and_no_side_channel_builds() -> TestRes
 
     assert_eq!(loom.start(), "received");
     assert_eq!(loom.states(), ["received", "ruling", "ruled"]);
-    assert!(loom.bindings().is_empty());
 
     let twice = r#"{ "start": "received", "start": "ruling", "state": { "received": {} } }"#;
     let error = Definition::from_json(twice)

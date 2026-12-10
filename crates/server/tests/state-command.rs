@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use loom_core::{Envelope, Exited, Transition};
-use loom_engine::construct::{Binding, LoomParts};
+use loom_engine::construct::LoomParts;
 use loom_engine::define::Definition;
 use loom_engine::{Command, Held, Line, MemoryStore, Served, Store, Verb};
 use loom_server::command::{Leaf, Leaves, run_line, run_list};
@@ -83,15 +83,7 @@ where
         leaves,
         folder: Some(folder.to_path_buf()),
     };
-    let posted = [Binding::posted("change", "checking")];
-    Ok(weave::start_at(
-        ("127.0.0.1", 0),
-        parts(line.into())?,
-        store,
-        &posted,
-        config,
-    )
-    .await?)
+    Ok(weave::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
 }
 
 /// A folder in the temporary directory, of its own in this process,
@@ -236,9 +228,7 @@ async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> Tes
         folder: Some(scratch.0.clone()),
         ..HostConfig::default()
     };
-    let posted = [Binding::posted("change", "checking")];
-    let loom =
-        weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), &posted, config).await?;
+    let loom = weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), config).await?;
     let client = reqwest::Client::new();
     let base = loom.base_url().to_string();
 

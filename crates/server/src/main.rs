@@ -4,10 +4,8 @@
 //! The binary holds no domain knowledge. What it is told is a host document
 //! ([`loom_server::host`]): `--host <file>` reads one, and every other flag
 //! says one thing a document says, so the flags build a document too, and a
-//! flag given beside a file stands over the file. No flag binds a source to
-//! a state (`LOOM-entry`): what is posted is bound in a host document
-//! only, so `--upstream` is gone, and nothing is polled, so `--poll-ms` is
-//! gone too.
+//! flag given beside a file stands over the file. Nothing is polled, so
+//! `--upstream` and `--poll-ms` are gone.
 //!
 //! A definition alone is enough to start a loom: `loom <definition.json>`.
 //! Each effect's command is then the `sh` its run carries or the file
@@ -161,13 +159,6 @@ async fn run<F: Future>(
     let mut host = host::settle(document)?;
     host.name.clone_from(&cli.name);
     println!("loom: {}", host.loom);
-
-    for binding in &host.bindings {
-        println!(
-            "{}: {:?} records enter at {:?}",
-            binding.source, binding.record_type, binding.state
-        );
-    }
 
     // Port 0 lets the OS pick one; the manifest then carries the port actually
     // bound, so the endpoint it advertises is true (`LOOM-http-manifest`).

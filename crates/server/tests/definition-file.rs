@@ -222,8 +222,6 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         let status = post(&client, &base, &envelope(id, "book", "members", record)).await?;
         assert_eq!(status, 201, "{id}");
     }
-    let unknown = envelope("p-1", "poem", "members", json!({ "title": "Ode" }));
-    assert_eq!(post(&client, &base, &unknown).await?, 422);
 
     let read = wait_for(&client, &base, "book", "b-1", "reading").await?;
     assert_eq!(read["title"], "Middlemarch");

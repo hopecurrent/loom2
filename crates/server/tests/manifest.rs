@@ -27,7 +27,6 @@ async fn start(name: &str) -> Result<RunningLoom, std::io::Error> {
         &woven::path(name),
         ("127.0.0.1", 0),
         None,
-        &[],
         HostConfig::default(),
     )
     .await

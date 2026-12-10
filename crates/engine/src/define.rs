@@ -58,11 +58,9 @@
 //! state a record that comes in is placed in, and the only state a
 //! definition must have (**`LOOM-start`**). It names no upstream and no
 //! sender, and no other state a record may come in at: a sender may name
-//! any state the loom has (decision 0020, point 8). Which source and record
-//! type is placed in which state is the host's to say
-//! ([`crate::construct::Binding`]); one bound to none is placed at the
-//! start. So one definition runs unchanged wherever its records come from
-//! (**`LOOM-entry`**).
+//! any state the loom has (decision 0020, point 8), and a record sent to none
+//! is placed at the start. So one definition runs unchanged wherever its
+//! records come from (**`LOOM-entry`**).
 //!
 //! [`Definition::parts`] yields what [`Loom::new`](crate::construct::Loom::new) validates, or every reason
 //! the definition cannot be a loom (**`LOOM-construct`**).
@@ -446,9 +444,9 @@ impl Definition {
     /// The manifest is derived: its `name` and `id` are `name`, the name the
     /// loom is started with, its `consumes` and `produces` what the definition says. Its
     /// `gate` is the definition's words, or empty when it gives none. Its
-    /// `endpoint` is empty, and so are the parts' bindings:
-    /// where a loom runs, what it is wired to and where its records come
-    /// from are not part of what it is, and the caller fills them in. Each `after` is also one of
+    /// `endpoint` is empty:
+    /// where a loom runs is not part of what it is, and the caller fills it
+    /// in. Each `after` is also one of
     /// the parts' timeouts (**`LOOM-timeout`**), and each [`Carries`] the
     /// payload of its record type. Each state's command is one of the parts' commands (**`LOOM-verb`**).
     ///
@@ -533,7 +531,6 @@ impl Definition {
             table,
             start: self.start,
             states,
-            bindings: Vec::new(),
             produces_on_entering: self.produces,
             timeouts,
             payloads,
