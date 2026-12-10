@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use loom_engine::construct::Binding;
 use loom_server::host;
-use loom_server::weave::{HostConfig, Poll, RunningLoom};
+use loom_server::weave::{HostConfig, RunningLoom};
 use loom_worker::host::{Config, Host};
 use loom_worker::http::{Request, Response};
 use serde_json::Value;
@@ -38,10 +38,7 @@ const POSTED: &str = r#"{ "posted": { "work-item": "queued" } }"#;
 /// The native host serving the definition `name` on a free local port,
 /// told what [`POSTED`] says.
 async fn native(name: &str) -> std::io::Result<RunningLoom> {
-    let config = HostConfig {
-        poll: Poll::Every(Duration::from_millis(20)),
-        ..HostConfig::default()
-    };
+    let config = HostConfig::default();
     let posted = [Binding::posted("work-item", "queued")];
     let path = definition(name);
     host::start_at(
