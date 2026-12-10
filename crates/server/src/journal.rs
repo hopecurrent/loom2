@@ -1,7 +1,8 @@
 //! `Journal`: a loom's store that survives a restart.
 //!
 //! The engine's [`Store`] over one append-only file. Every record a step
-//! saves and everything it produces is one line of JSON, written and flushed
+//! saves, everything it produces and each number it hands a command is one
+//! line of JSON, written and flushed
 //! to the disk before the step is replied to; opening the file again replays
 //! it, so the loom holds after a restart what it held before, each record in
 //! its state with the time it entered it and its wake time (`LOOM-host`).
@@ -31,10 +32,15 @@ use crate::weave::Served;
 /// One line of the file: what one call to the store was handed.
 #[derive(Deserialize)]
 enum Line<R> {
-    /// A record as a step left it, with its wake time.
-    Saved(Held<R>, Option<u64>),
+    /// A record as a step left it, with its wake time. Boxed, as it is the
+    /// largest line by far; it is written as the record itself.
+    Saved(Box<Held<R>>, Option<u64>),
     /// What a step produced, as it was handed over to be appended.
     Produced(Vec<Envelope>),
+    /// A number handed out for a command: the next one. A replay hands it
+    /// out again, so a number is never handed out twice, across a restart
+    /// too.
+    Numbered,
 }
 
 /// A [`Line`] as it is written, borrowing what it carries.
@@ -44,6 +50,8 @@ enum Wrote<'a, R> {
     Saved(&'a Held<R>, Option<u64>),
     /// See [`Line::Produced`].
     Produced(&'a [Envelope]),
+    /// See [`Line::Numbered`].
+    Numbered,
 }
 
 /// A loom's records and what it produced, kept in one file.
@@ -113,10 +121,13 @@ where
             // The store in memory cannot fail.
             match line {
                 Line::Saved(held, wake) => {
-                    let Ok(()) = kept.save(held, wake);
+                    let Ok(()) = kept.save(*held, wake);
                 }
                 Line::Produced(produced) => {
                     let Ok(_) = kept.append(produced);
+                }
+                Line::Numbered => {
+                    let Ok(_) = kept.number();
                 }
             }
         }
@@ -175,8 +186,17 @@ where
         Ok(named)
     }
 
-    fn held(&self, id: &str) -> io::Result<Option<Held<R>>> {
-        let Ok(held) = self.kept.held(id);
+    /// Write the line that a number was handed out and flush it, then
+    /// hand it out: a number whose line is not on the disk is not handed
+    /// out.
+    fn number(&mut self) -> io::Result<u64> {
+        self.write(&Wrote::Numbered)?;
+        let Ok(number) = self.kept.number();
+        Ok(number)
+    }
+
+    fn commanded(&self, number: u64) -> io::Result<Option<Held<R>>> {
+        let Ok(held) = self.kept.commanded(number);
         Ok(held)
     }
 

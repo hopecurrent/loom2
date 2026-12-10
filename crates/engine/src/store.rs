@@ -2,8 +2,9 @@
 //!
 //! **`LOOM-step-record`.** The engine asks a store for three things: the
 //! record an arrival is about, which is whether its ID is held already and
-//! which held record it names; the record a command's exit is about; and
-//! the records whose wake time has passed.
+//! which held record it names; the record a command's ending is about,
+//! found by the number it handed the command; and the records whose wake
+//! time has passed.
 //! It never asks for every record, so a loom with a great many parked
 //! records costs nothing to step. It saves each record it stepped with the
 //! time the record next needs looking at, appends what was produced, and
@@ -60,13 +61,24 @@ pub trait Store<R> {
     /// When the store cannot be read.
     fn named(&self, arrival: &Envelope) -> Result<Option<Held<R>>, Self::Error>;
 
-    /// **`LOOM-exit`.** The record held under `id`, when one is: the record
-    /// a command's exit is about.
+    /// **`LOOM-exit`.** A new number for a command: one this store has
+    /// never handed out before, also across a reopen. The loom hands it
+    /// out and reads it back; the host only passes it on.
+    ///
+    /// # Errors
+    ///
+    /// When the store could not keep that the number was handed out.
+    fn number(&mut self) -> Result<u64, Self::Error>;
+
+    /// **`LOOM-exit`.** The held record whose [`Held::command`] is
+    /// `number`, when one is: the record whose present stay started the
+    /// command a host says has ended. None is a command whose record has
+    /// left that stay, or is not held.
     ///
     /// # Errors
     ///
     /// When the store cannot be read.
-    fn held(&self, id: &str) -> Result<Option<Held<R>>, Self::Error>;
+    fn commanded(&self, number: u64) -> Result<Option<Held<R>>, Self::Error>;
 
     /// The records whose wake time is `now` or earlier, earliest first.
     ///
@@ -142,6 +154,13 @@ pub struct MemoryStore<R> {
     produced: Vec<Envelope>,
     /// The `producedAt` of the last envelope appended.
     produced_at: u64,
+    /// The last number handed out for a command; 0 when none was.
+    #[serde(default)]
+    numbered: u64,
+    /// The ID of the held record whose present stay started each command,
+    /// by the command's number.
+    #[serde(default)]
+    commands: HashMap<u64, String>,
 }
 
 impl<R> Default for MemoryStore<R> {
@@ -153,6 +172,8 @@ impl<R> Default for MemoryStore<R> {
             about: HashMap::new(),
             produced: Vec::new(),
             produced_at: 0,
+            numbered: 0,
+            commands: HashMap::new(),
         }
     }
 }
@@ -237,9 +258,16 @@ impl<R> MemoryStore<R> {
         if let Some(wake) = wake {
             self.wakes.insert((wake, id.clone()));
         }
+        if let Some(number) = held.command {
+            self.commands.insert(number, id.clone());
+        }
+        let command = held.command;
         let kept = Kept { held, wake };
         match self.index.get(&id).and_then(|at| self.kept.get_mut(*at)) {
             Some(before) => {
+                if let Some(old) = before.held.command.filter(|old| Some(*old) != command) {
+                    self.commands.remove(&old);
+                }
                 if let Some(old) = before.wake.filter(|old| Some(*old) != wake) {
                     self.wakes.remove(&(old, id));
                 }
@@ -269,8 +297,14 @@ impl<R: Clone> Store<R> for MemoryStore<R> {
         Ok(id.and_then(|id| self.get(id)).cloned())
     }
 
-    fn held(&self, id: &str) -> Result<Option<Held<R>>, Infallible> {
-        Ok(self.get(id).cloned())
+    fn number(&mut self) -> Result<u64, Infallible> {
+        self.numbered += 1;
+        Ok(self.numbered)
+    }
+
+    fn commanded(&self, number: u64) -> Result<Option<Held<R>>, Infallible> {
+        let id = self.commands.get(&number);
+        Ok(id.and_then(|id| self.get(id)).cloned())
     }
 
     fn due(&self, now: u64) -> Result<Vec<Held<R>>, Infallible> {

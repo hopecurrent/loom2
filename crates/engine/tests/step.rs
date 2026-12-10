@@ -260,9 +260,15 @@ impl Store<Parcel> for Watched {
         Ok(held)
     }
 
-    fn held(&self, id: &str) -> Result<Option<Held<Parcel>>, Broken> {
+    fn number(&mut self) -> Result<u64, Broken> {
         self.check()?;
-        let Ok(held) = self.inner.held(id);
+        let Ok(number) = self.inner.number();
+        Ok(number)
+    }
+
+    fn commanded(&self, number: u64) -> Result<Option<Held<Parcel>>, Broken> {
+        self.check()?;
+        let Ok(held) = self.inner.commanded(number);
         self.read.set(self.read.get() + usize::from(held.is_some()));
         Ok(held)
     }
@@ -1298,10 +1304,10 @@ fn looms_input_effect_is_given_the_result_that_opened_its_way_out() -> TestResul
 }
 
 /// **`LOOM-step`** / **`LOOM-exit`.** In one step, beside an arrival, the
-/// host tells of four commands that ended: one for a record not held, one
-/// for a stay its record has left, one that ended a way no way out is
-/// written for, and one that passed. Only the last moves its record, and
-/// the rest change nothing.
+/// host tells of four endings, by number: one no record holds, one that
+/// ended a way no way out is written for, one that passed, and the same
+/// again, for a stay its record has just left. Only the third moves its
+/// record, and the rest change nothing.
 #[test]
 fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
     let mut parts = post_parts()?;
@@ -1323,22 +1329,20 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         MemoryStore::new(),
     );
     let first = engine.step(&[arrived("p1"), arrived("p2")], &[], 1_000)?;
-    let stays: Vec<&str> = first.started.iter().map(|s| s.stay.as_str()).collect();
-    assert_eq!(stays, ["p1::1000", "p2::1000"]);
-    let ended = |record: &str, stay: &str, exited: Exited| Ended {
-        record: record.to_string(),
-        stay: stay.to_string(),
+    let numbers: Vec<u64> = first.started.iter().map(|s| s.number).collect();
+    assert_eq!(numbers, [1, 2]);
+    let ended = |number: u64, exited: Exited| Ended {
+        number,
         exited,
         printed: Vec::new(),
     };
-
     let second = engine.step(
         &[arrived("p3")],
         &[
-            ended("p9", "p9::1000", Exited::Passed),
-            ended("p1", "p1::999", Exited::Passed),
-            ended("p2", "p2::1000", Exited::Failed),
-            ended("p1", "p1::1000", Exited::Passed),
+            ended(99, Exited::Passed),
+            ended(2, Exited::Failed),
+            ended(1, Exited::Passed),
+            ended(1, Exited::Passed),
         ],
         1_010,
     )?;
@@ -1351,8 +1355,7 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         stands(engine.store(), "p2"),
         Some(("shelved".to_string(), 1_000))
     );
-    assert_eq!(stands(engine.store(), "p9"), None);
-    let stays: Vec<&str> = second.started.iter().map(|s| s.stay.as_str()).collect();
-    assert_eq!(stays, ["p3::1010"]);
+    let numbers: Vec<u64> = second.started.iter().map(|s| s.number).collect();
+    assert_eq!(numbers, [3]);
     Ok(())
 }

@@ -71,6 +71,7 @@ The smells named in **kind** are the ones in the org spec's
 | 43 | 2026-12-09, 20.1 | stale-claim | `AGENTS.md`, "The parts" | Says `crates/core` holds `walk()`, which 20.1.m deleted; `way_out()` is the table's reader | read | 20.6 | fixed, #98 |
 | 44 | 2026-12-09, 20.1 | stale-claim | `crates/core/src/guard.rs` `all`, `any`, `not` | Each doc comment says "Stub — panics. A worker will implement this." above a body that returns a value | read | 20.6 | fixed, #98 |
 | 45 | 2026-12-09, 20.6 | stale-claim | `AGENTS.md`, "Rules of this repo"; `crates/server/src/main.rs`, `command.rs`, `domains/dev.rs` | The line coverage of a file counted its inline tests. With them moved out, `main.rs` is at 92.94% of lines, not the 95% `AGENTS.md` gives, and `command.rs` (93.06%) and `domains/dev.rs` (93.48%) sit at the 93% floor | ran: `./check`, the per-file table | — | open |
+| 46 | 2026-12-09, 22.7 | gap | `crates/worker/src/store.rs` `SCHEMA` | Each table is made with `CREATE TABLE IF NOT EXISTS` and nothing alters one that is there: a Durable Object whose `records` table was made before 22.7 has no `command` column, and its first save after the upgrade fails. Nothing migrates a store's tables | read | — | open |
 
 ## Not yet looked at
 
