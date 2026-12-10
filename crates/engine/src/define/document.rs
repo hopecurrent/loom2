@@ -8,7 +8,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use loom_core::Expr;
+use loom_core::{Exited, Expr};
 use serde::de::{Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -246,13 +246,17 @@ impl<'de> Deserialize<'de> for States {
 #[serde(deny_unknown_fields)]
 struct Way {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    passed: Option<GoesTo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    failed: Option<GoesTo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     when: Option<Expr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unless: Option<Expr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     after: Option<Span>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    otherwise: Option<Otherwise>,
+    otherwise: Option<GoesTo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     go: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -266,6 +270,8 @@ impl Way {
     /// unconditioned way out that follows another is written `otherwise`.
     fn of(way: &WayOut, first: bool) -> Self {
         let mut written = Self {
+            passed: None,
+            failed: None,
             when: None,
             unless: None,
             after: None,
@@ -277,48 +283,68 @@ impl Way {
         match &way.condition {
             Condition::Always if first => {}
             Condition::Always => {
-                written.otherwise = Some(Otherwise::State(way.to.clone()));
+                written.otherwise = Some(GoesTo::State(way.to.clone()));
                 written.go = None;
             }
             Condition::When(expr) => written.when = Some(expr.clone()),
             Condition::Unless(expr) => written.unless = Some(expr.clone()),
             Condition::After(duration) => written.after = Some(Span(*duration)),
+            Condition::Exit(exited, guard) => {
+                let to = Some(GoesTo::State(way.to.clone()));
+                match exited {
+                    Exited::Passed => written.passed = to,
+                    Exited::Failed => written.failed = to,
+                }
+                written.when.clone_from(guard);
+                written.go = None;
+            }
         }
         written
     }
 
     /// The way out this writes, leaving `state`.
     fn way_out(self, state: &str) -> Result<WayOut, String> {
-        let (to, otherwise) = match (self.otherwise, self.go) {
-            (Some(Otherwise::State(to)), None) => (to, true),
-            (Some(Otherwise::State(to)), Some(go)) => {
+        let held: Vec<(&str, GoesTo)> = [
+            ("otherwise", self.otherwise),
+            ("passed", self.passed),
+            ("failed", self.failed),
+        ]
+        .into_iter()
+        .filter_map(|(key, goes)| goes.map(|goes| (key, goes)))
+        .collect();
+        let mut held = held.into_iter();
+        let (key, to) = match (held.next(), self.go) {
+            (Some((key, GoesTo::State(to))), None) => (Some(key), to),
+            (Some((key, GoesTo::State(to))), Some(go)) => {
                 return Err(format!(
-                    "state {state:?}: `go` {go:?} beside `otherwise` {to:?}; `otherwise` holds the state it goes to: write {{ \"otherwise\": {to:?} }}"
+                    "state {state:?}: `go` {go:?} beside `{key}` {to:?}; `{key}` holds the state it goes to: write {{ \"{key}\": {to:?} }}"
                 ));
             }
-            (Some(Otherwise::Flag(flag)), go) => {
+            (Some((key, GoesTo::Flag(flag))), go) => {
                 let to = go.unwrap_or_else(|| "<state>".to_string());
                 return Err(format!(
-                    "state {state:?}: `otherwise` is {flag}; it holds the state it goes to: write {{ \"otherwise\": {to:?} }} in place of `otherwise` and `go`"
+                    "state {state:?}: `{key}` is {flag}; it holds the state it goes to: write {{ \"{key}\": {to:?} }} in place of `{key}` and `go`"
                 ));
             }
-            (None, Some(go)) => (go, false),
+            (None, Some(go)) => (None, go),
             (None, None) => {
                 return Err(format!(
                     "state {state:?}: a way out has no `go`, the state it goes to"
                 ));
             }
         };
-        let condition = match (self.when, self.unless, self.after, otherwise) {
-            (None, None, None, _) => Condition::Always,
-            (Some(expr), None, None, false) => Condition::When(expr),
-            (None, Some(expr), None, false) => Condition::Unless(expr),
-            (None, None, Some(span), false) => Condition::After(span.0),
-            _ => {
-                return Err(format!(
-                    "state {state:?}: the way out to {to:?} has more than one condition"
-                ));
-            }
+        let two = || format!("state {state:?}: the way out to {to:?} has more than one condition");
+        if held.next().is_some() {
+            return Err(two());
+        }
+        let condition = match (key, self.when, self.unless, self.after) {
+            (None | Some("otherwise"), None, None, None) => Condition::Always,
+            (Some("passed"), when, None, None) => Condition::Exit(Exited::Passed, when),
+            (Some("failed"), when, None, None) => Condition::Exit(Exited::Failed, when),
+            (None, Some(expr), None, None) => Condition::When(expr),
+            (None, None, Some(expr), None) => Condition::Unless(expr),
+            (None, None, None, Some(span)) => Condition::After(span.0),
+            _ => return Err(two()),
         };
         Ok(WayOut {
             from: state.to_string(),
@@ -330,35 +356,35 @@ impl Way {
     }
 }
 
-/// What `otherwise` holds: the state the way out goes to (decision 0021).
-/// `true` or `false`, as it was written before, is read only to be refused
-/// in words, and is never written.
+/// What `otherwise`, `passed` and `failed` hold: the state the way out
+/// goes to (decision 0021). `true` or `false`, as it was written before, is
+/// read only to be refused in words, and is never written.
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
-enum Otherwise {
+enum GoesTo {
     /// The state the way out goes to.
     State(String),
     /// `true` or `false`, as written before decision 0021.
     Flag(bool),
 }
 
-impl<'de> Deserialize<'de> for Otherwise {
+impl<'de> Deserialize<'de> for GoesTo {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct StateOrFlag;
 
         impl Visitor<'_> for StateOrFlag {
-            type Value = Otherwise;
+            type Value = GoesTo;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 write!(f, "the state the way out goes to")
             }
 
-            fn visit_str<E: serde::de::Error>(self, to: &str) -> Result<Otherwise, E> {
-                Ok(Otherwise::State(to.to_string()))
+            fn visit_str<E: serde::de::Error>(self, to: &str) -> Result<GoesTo, E> {
+                Ok(GoesTo::State(to.to_string()))
             }
 
-            fn visit_bool<E: serde::de::Error>(self, flag: bool) -> Result<Otherwise, E> {
-                Ok(Otherwise::Flag(flag))
+            fn visit_bool<E: serde::de::Error>(self, flag: bool) -> Result<GoesTo, E> {
+                Ok(GoesTo::Flag(flag))
             }
         }
 

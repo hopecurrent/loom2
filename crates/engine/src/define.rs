@@ -105,7 +105,30 @@
 //!   may have `named` and `run`. `when` and `unless` hold an expression,
 //!   written as [`loom_core::Expr`] documents. A way out with no condition
 //!   is the same as `otherwise`.
-//! - `run` lists the effects a way out runs, each with the results its
+//! - A state may have one command, a key of the state beside `move`:
+//!   `run`, `take` or `query` (decision 0020, points 4 and 7). It holds a
+//!   string, the line to run, or a list, the program and each argument:
+//!   `"run": ["./check", "--strict"]`. The ways out after it are `passed`
+//!   and `failed`, each holding the state it goes to in place of `go`
+//!   (decision 0021), and each may have `when` beside it; beside them only
+//!   `after` may stand. `"passed": true`, and `go` beside `passed` or
+//!   `failed`, are errors that say what is written in their place. A state
+//!   with two commands, or a command that is not a string or a list of
+//!   strings, is an error that names the state. The command is written
+//!   first:
+//!
+//!   ```json
+//!   "checking": {
+//!     "run": "./check",
+//!     "move": [
+//!       { "passed": "landing", "when": { "eq": ["size", 3] } },
+//!       { "passed": "queued" },
+//!       { "failed": "queued" },
+//!       { "after": "30m", "go": "queued" }
+//!     ]
+//!   }
+//!   ```
+//! - `run` in a way out lists the effects it runs, each with the results its
 //!   command may give: `{ "effect": "check", "results": ["checked"] }`.
 //!   Both keys are written, `"results": []` for an effect not waited for.
 //!   A run may carry its command as a shell command line,
@@ -125,7 +148,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use loom_core::{Expr, LoomManifest, Op, Transition};
+use loom_core::{Exited, Expr, LoomManifest, Op, Transition};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -264,6 +287,9 @@ enum Condition {
     Unless(Expr),
     /// `after(d)`: open once the record has been in the state for `d`.
     After(Duration),
+    /// **`LOOM-exit`.** `passed` or `failed`: open once the state's command
+    /// ended so, and, with a guard, when the guard holds too (R1).
+    Exit(Exited, Option<Expr>),
 }
 
 impl Condition {
@@ -279,6 +305,16 @@ impl Condition {
                 Expr::SinceEntered,
                 Expr::literal(millis(*duration)),
             )),
+            Self::Exit(_, guard) => guard.clone(),
+        }
+    }
+
+    /// How the state's command ended, for a way out after it; `None` for
+    /// every other.
+    const fn exited(&self) -> Option<Exited> {
+        match self {
+            Self::Exit(exited, _) => Some(*exited),
+            _ => None,
         }
     }
 }
@@ -418,7 +454,10 @@ impl Definition {
     /// condition is a plain expression by now (**`LOOM-guard`**): `unless` a
     /// negation, `after` the time in the state compared to the duration in
     /// milliseconds, and a way out with no condition, `otherwise` included,
-    /// a row with no guard. An unnamed way out is named `from->to`.
+    /// a row with no guard. A way out after a command, `passed` or
+    /// `failed`, is a row with `exited` set, and its `when`, if it has one,
+    /// is its guard (**`LOOM-exit`**). An unnamed way out is named
+    /// `from->to`.
     ///
     /// The manifest is derived: its `name` and `id` are `name`, the name the
     /// loom is started with, its `consumes` and `produces` what the definition says. Its
@@ -436,7 +475,7 @@ impl Definition {
     ///
     /// Every fault in the definition, not only the first: no entry state;
     /// then each way out written after an unconditioned one of its state,
-    /// in the order written; then each entry state the definition never
+    /// in the order written, ways out after a command aside; then each entry state the definition never
     /// mentions, in the order named; then, for each run that declares
     /// results, in the order written, each result the state it leads to
     /// does not wait for and a failure of its effect that state does not
@@ -473,7 +512,7 @@ impl Definition {
                 guard: way.condition.open_when().map(Expr::into_guard),
                 to: way.to.clone(),
                 effects: way.runs.iter().map(|run| run.effect.clone()).collect(),
-                exited: None,
+                exited: way.condition.exited(),
             })
             .collect();
 
@@ -541,9 +580,14 @@ impl Definition {
         let mut errors = Vec::new();
 
         // The states that already have a way out with no condition: nothing
-        // written after it in that state is ever reached.
+        // written after it in that state is ever reached. Which way out
+        // after a command is never reached is `Loom::new`'s to say.
         let mut closed: Vec<&str> = Vec::new();
-        for way in &self.ways {
+        for way in self
+            .ways
+            .iter()
+            .filter(|way| way.condition.exited().is_none())
+        {
             if closed.contains(&way.from.as_str()) {
                 errors.push(ConstructionError::DeadWayOut {
                     state: way.from.clone(),
@@ -604,8 +648,10 @@ impl Definition {
         for way in &self.ways {
             let mut named = Waits::default();
             match &way.condition {
-                Condition::When(expr) | Condition::Unless(expr) => named.add(expr, false),
-                Condition::Always | Condition::After(_) => {}
+                Condition::When(expr)
+                | Condition::Unless(expr)
+                | Condition::Exit(_, Some(expr)) => named.add(expr, false),
+                Condition::Always | Condition::After(_) | Condition::Exit(_, None) => {}
             }
             for record_type in named.arrivals {
                 let caused = self.consumes.iter().any(|consumed| consumed == record_type)

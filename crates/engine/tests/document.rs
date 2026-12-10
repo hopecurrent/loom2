@@ -7,7 +7,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Expr, Op, Stateful, Times, WayOut, way_out};
+use loom_core::{Exited, Expr, Op, Stateful, Times, WayOut, way_out};
 use loom_engine::construct::{ConstructionError, Loom, LoomParts};
 use loom_engine::define::{Carries, Definition, days, minutes, read_duration, write_duration};
 use loom_engine::{Command, Line, Verb};
@@ -603,19 +603,39 @@ fn looms_construct_definition_old_form_is_refused_in_words() {
 }
 
 /// A definition whose start, `checking`, has the command `line` under the
-/// verb `verb`, and a timeout to `queued`.
+/// verb `verb`, and after it a guarded passed way out and an unguarded one
+/// to `landing`, a failed one to `queued` and a timeout to `queued`.
 fn commanded(verb: &str, line: &Value) -> String {
     json!({
         "entries": ["checking"],
         "state": {
             "checking": {
                 verb: line,
-                "move": [{ "after": "30m", "go": "queued" }]
+                "move": [
+                    { "passed": "landing", "when": { "eq": ["green", true] } },
+                    { "passed": "landing" },
+                    { "failed": "queued" },
+                    { "after": "30m", "go": "queued" }
+                ]
             },
+            "landing": {},
             "queued": {}
         }
     })
     .to_string()
+}
+
+/// What a table says of each row: where it leaves and goes, the ending it
+/// is after, and whether it has a guard.
+fn exits(parts: &LoomParts<Ticket>) -> Vec<(&str, &str, Option<Exited>, bool)> {
+    parts
+        .table
+        .iter()
+        .map(|row| {
+            let to = row.to.as_str();
+            (row.from.as_str(), to, row.exited, row.guard.is_some())
+        })
+        .collect()
 }
 
 /// **`LOOM-verb`.** Each of `run`, `take` and `query` is a key of the
@@ -644,7 +664,72 @@ fn looms_verb_each_command_round_trips_through_json() -> TestResult {
             line: "./check".into(),
         };
         assert_eq!(parts.commands, [command]);
+        assert_eq!(
+            exits(&parts),
+            [
+                ("checking", "landing", Some(Exited::Passed), true),
+                ("checking", "landing", Some(Exited::Passed), false),
+                ("checking", "queued", Some(Exited::Failed), false),
+                ("checking", "queued", None, true),
+            ]
+        );
     }
+    Ok(())
+}
+
+/// **`LOOM-exit`.** `passed` and `failed` hold the state the way out goes
+/// to, and are written back so; `when` beside `passed` is the row's guard,
+/// and opens it only when it holds (R1).
+#[test]
+fn looms_exit_passed_and_failed_are_read_and_written_as_written() -> TestResult {
+    let read = Definition::from_json(&commanded("run", &json!("./check")))?;
+    let written: Value = serde_json::from_str(&read.to_json())?;
+    assert_eq!(
+        written["state"]["checking"],
+        json!({
+            "run": "./check",
+            "move": [
+                { "passed": "landing", "when": { "eq": ["green", true] } },
+                { "passed": "landing" },
+                { "failed": "queued" },
+                { "after": "30m", "go": "queued" }
+            ]
+        })
+    );
+
+    let parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
+    let guard = parts.table.first().and_then(|row| row.guard.as_ref());
+    let opens = |green: bool| {
+        let ticket = Ticket {
+            state: "checking".to_string(),
+            green,
+        };
+        guard.map(|guard| guard(&ticket, None, &(), Times::at(0)).is_none())
+    };
+    assert_eq!(opens(true), Some(true));
+    assert_eq!(opens(false), Some(false));
+    Ok(())
+}
+
+/// **`LOOM-exit`** / **`LOOM-construct`.** Which way out after a command is
+/// never reached is not a fault of the definition: its parts are built, and
+/// `Loom::new` says it.
+#[test]
+fn looms_exit_dead_way_out_after_a_command_is_for_loom_new() -> TestResult {
+    let read = Definition::from_json(
+        r#"{ "entries": ["a"], "state": { "a": { "run": "./check", "move": [{ "passed": "b" }, { "passed": "c" }] } } }"#,
+    )?;
+    let mut parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://code.test".to_string();
+    let faults = Loom::new(parts).err().unwrap_or_default();
+    assert_eq!(
+        faults,
+        [ConstructionError::DeadAfterCommand {
+            state: "a".to_string(),
+            exited: Exited::Passed,
+            to: "c".to_string(),
+        }]
+    );
     Ok(())
 }
 
@@ -667,13 +752,43 @@ fn looms_verb_command_written_as_a_list_reads_and_writes_as_a_list() -> TestResu
     Ok(())
 }
 
-/// **`LOOM-verb`.** A state with two commands, or a command that is not a
-/// string or a list of strings, is refused when it is read, with words
-/// that name the state and say what was expected.
+/// **`LOOM-verb`** / **`LOOM-exit`.** A state with two commands, or a
+/// command that is not a string or a list of strings, is refused when it is
+/// read, with words that name the state and say what was expected; and so
+/// is `"passed": true`, `go` beside `passed` or `failed`, and a way out
+/// after a command with a second condition other than `when`
+/// (decision 0021).
 #[test]
 fn looms_verb_command_that_is_not_one_is_a_read_error() {
     let two = r#"{ "state": { "checking": { "run": "./a", "take": "./b" } } }"#.to_string();
+    let way = |way: &str| {
+        format!(r#"{{ "state": {{ "checking": {{ "run": "./a", "move": [{way}] }} }} }}"#)
+    };
     let cases = [
+        (
+            way(r#"{ "passed": true, "go": "landing" }"#),
+            "state \"checking\": `passed` is true; it holds the state it goes to: write { \"passed\": \"landing\" } in place of `passed` and `go`",
+        ),
+        (
+            way(r#"{ "failed": "queued", "go": "queued" }"#),
+            "state \"checking\": `go` \"queued\" beside `failed` \"queued\"; `failed` holds the state it goes to: write { \"failed\": \"queued\" }",
+        ),
+        (
+            way(r#"{ "passed": "landing", "after": "1m" }"#),
+            "state \"checking\": the way out to \"landing\" has more than one condition",
+        ),
+        (
+            way(r#"{ "failed": "queued", "unless": { "field": "f" } }"#),
+            "the way out to \"queued\" has more than one condition",
+        ),
+        (
+            way(r#"{ "passed": "landing", "failed": "queued" }"#),
+            "the way out to \"landing\" has more than one condition",
+        ),
+        (
+            way(r#"{ "otherwise": "landing", "passed": "landing" }"#),
+            "the way out to \"landing\" has more than one condition",
+        ),
         (
             two,
             "state \"checking\": `run` and `take`: a state has at most one command, under one of `run`, `take` and `query`",
