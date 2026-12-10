@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 
 use super::*;
 
-/// **`LOOM-host`.** A record whose line cannot be written is not kept,
-/// and neither is what a step produced: the step fails, so a sender is
+/// **`LOOM-host`.** A record whose line cannot be written is not kept:
+/// the step fails, so a sender is
 /// never replied to for a record a restart would lose. The file handle
 /// here is read-only, which makes every write fail.
 #[test]
@@ -23,25 +23,12 @@ fn looms_host_journal_that_cannot_write_keeps_nothing() -> Result<(), Box<dyn Er
         len: 0,
         kept: MemoryStore::new(),
     };
-    let produced = Envelope {
-        id: "r1::note".to_string(),
-        envelope_type: "note".to_string(),
-        schema_version: 1,
-        produced_by: "loom::test".to_string(),
-        produced_at: 1_000,
-        depends_on: vec!["r1".to_string()],
-        record: json!({}),
-    };
-
     let saved = journal.save(Held::starting("r1", json!({}), 0), Some(5));
-    let appended = journal.append(vec![produced]);
     let on_disk = fs::read(&path);
     fs::remove_file(&path)?;
 
     assert!(saved.is_err());
-    assert!(appended.is_err());
     assert!(journal.held().is_empty());
-    assert!(journal.produced().is_empty());
     assert_eq!(journal.next_wake()?, None);
     assert!(journal.due(u64::MAX)?.is_empty());
     assert!(on_disk?.is_empty());

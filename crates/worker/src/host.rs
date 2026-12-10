@@ -211,16 +211,13 @@ impl<Q: Sql> Host<Q> {
         let response = match route(request) {
             Err(response) => response,
             Ok(Route::Manifest) => Reply::manifest(self.manifest()).into(),
-            Ok(Route::Poll { record_type, since }) => {
-                Reply::polled(serve::polled(&self.engine, &record_type, since)).into()
-            }
             Ok(Route::Held) => {
-                // In the store's own words, as a poll is.
+                // In the store's own words.
                 let held = serve::held(&self.engine).map_err(|error| match error {
                     StepError::Store(error) => error.to_string(),
                     StepError::Unwritable(unwritable) => unwritable.to_string(),
                 });
-                Reply::polled(held).into()
+                Reply::held(held).into()
             }
             Ok(Route::Submit { envelope, state }) => {
                 let (reply, stepped) =

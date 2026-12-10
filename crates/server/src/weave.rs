@@ -48,8 +48,7 @@
 //! checks that a sender is who it says it is: authenticating senders is
 //! not done here.
 //!
-//! What the loom produced is served at `GET /records/{type}?since=` under
-//! the type produced. Every record a loom
+//! Nothing produced is served. Every record a loom
 //! holds is served at `GET /held`, whatever type it arrived as, as it
 //! stands now, with its ID, the state the last step left it in and, as
 //! `entered_at`, when it entered that state.
@@ -320,13 +319,6 @@ where
     R: Stateful + Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Served<R> + Send + 'static,
 {
-    fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError> {
-        let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        serve::polled(&engine, record_type, since).map_err(|error| StoreError::Unreadable {
-            cause: error.to_string(),
-        })
-    }
-
     fn held(&self) -> Result<Vec<Envelope>, StoreError> {
         let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
         // The step's error says `record store:` itself, so the store's own

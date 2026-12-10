@@ -368,10 +368,6 @@ impl Store<Value> for OneNumber {
         self.0.forget(id)
     }
 
-    fn append(&mut self, produced: Vec<Envelope>) -> Result<Vec<Envelope>, Infallible> {
-        self.0.append(produced)
-    }
-
     fn next_wake(&self) -> Result<Option<u64>, Infallible> {
         self.0.next_wake()
     }
@@ -380,10 +376,6 @@ impl Store<Value> for OneNumber {
 impl Served<Value> for OneNumber {
     fn held_of(&self, since: u64) -> Result<Vec<Held<Value>>, Infallible> {
         self.0.held_of(since)
-    }
-
-    fn produced_of(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, Infallible> {
-        self.0.produced_of(record_type, since)
     }
 }
 

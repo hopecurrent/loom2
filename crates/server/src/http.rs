@@ -1,7 +1,8 @@
 //! The HTTP adapter: a loom's manifest and its records, served over HTTP.
 //!
 //! Implements the wire requirements in `LOOM-http-manifest`,
-//! `LOOM-http-poll`, and `LOOM-http-submit`. The records are read and written
+//! `LOOM-http-held`, and `LOOM-http-submit`. Nothing produced is served:
+//! `GET /records/{type}` is 404 (`LOOM-no-produce`). The records are read and written
 //! through [`Records`], which the host in `weave.rs` implements; this adapter
 //! keeps no records of its own.
 
@@ -12,14 +13,13 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::serve::{self, Reply};
-use serde::Deserialize;
 
 use loom_engine::failure::StoreError;
 
@@ -37,20 +37,11 @@ pub(crate) fn unix_ms() -> u64 {
 
 pub use loom_engine::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
 
-/// The path pattern for polling one record type.
-pub const RECORDS_BY_TYPE_PATH: &str = "/records/{type}";
-
 /// The record surface the HTTP adapter reads and writes.
 ///
-/// The host implements it over its loom's engine, so what is polled, held and
+/// The host implements it over its loom's engine, so what is held and
 /// submitted here is the loom's own state.
 pub trait Records: Send + Sync {
-    /// Envelopes of `record_type` produced strictly after `since`.
-    ///
-    /// A store that cannot be read replies with a [`StoreError`], so a caller
-    /// can tell "nothing new" from "could not look".
-    fn poll(&self, record_type: &str, since: u64) -> Result<Vec<Envelope>, StoreError>;
-
     /// Every record the loom holds, each as it stands now. What holds no
     /// record in a state returns none, which is the default.
     fn held(&self) -> Result<Vec<Envelope>, StoreError> {
@@ -72,7 +63,6 @@ pub fn router<S: Records + 'static>(manifest: LoomManifest, records: S) -> Route
     Router::new()
         .route(MANIFEST_PATH, get(serve_manifest))
         .route(RECORDS_PATH, post(submit))
-        .route(RECORDS_BY_TYPE_PATH, get(poll))
         .route(HELD_PATH, get(held))
         .with_state(state)
 }
@@ -88,30 +78,10 @@ async fn serve_manifest(State(state): State<AppState>) -> Json<LoomManifest> {
     Json((*state.manifest).clone())
 }
 
-#[derive(Debug, Deserialize)]
-struct PollQuery {
-    /// Exclusive lower bound on `producedAt`, in unix milliseconds.
-    #[serde(default)]
-    since: u64,
-}
-
-/// `GET /records/:type?since=<ts>` — return envelopes of `record_type`
-/// produced strictly after `since`.
-///
-/// A store that cannot be read is replied to with a 500 and the same JSON error
-/// body a refused submit gets: the failure is this loom's, not the caller's.
-async fn poll(
-    State(state): State<AppState>,
-    Path(record_type): Path<String>,
-    Query(query): Query<PollQuery>,
-) -> Response {
-    to_response(Reply::polled(state.records.poll(&record_type, query.since)))
-}
-
 /// **`LOOM-http-held`.** `GET /held` — return every record this loom
 /// holds, each with its ID, its state and the time it entered that state.
 async fn held(State(state): State<AppState>) -> Response {
-    to_response(Reply::polled(state.records.held()))
+    to_response(Reply::held(state.records.held()))
 }
 
 /// The reply as axum sends it: its status, and its body as JSON.
