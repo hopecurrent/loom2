@@ -502,6 +502,62 @@ fn looms_start_a_record_bound_to_no_state_is_placed_at_the_start() -> TestResult
     Ok(())
 }
 
+/// **`LOOM-side-channel`** / **`LOOM-http-submit`.** A record sent to a
+/// state is placed there, whatever the host binds its type to, and takes
+/// the first open way out of it as any placed record does; one sent to no
+/// state is placed as before. One sent to a state the loom does not have is
+/// refused with a reason that names the state, and nothing is held for it,
+/// not even under an ID the loom already holds.
+#[test]
+fn looms_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult {
+    let mut engine = engine()?;
+
+    let stepped = engine.step(
+        &[
+            Arrival::sent(envelope("p1", "parcel", 10, &[]), "held"),
+            Arrival::sent(envelope("p2", "parcel", 10, &[]), "returned"),
+            Arrival::sent(envelope("p3", "parcel", 10, &[]), "nowhere"),
+            arrived("p4"),
+            Arrival::sent(envelope("p4", "parcel", 10, &[]), "elsewhere"),
+        ],
+        &[],
+        1_000,
+    )?;
+
+    assert_eq!(
+        stepped.outcomes,
+        [
+            Outcome::Accepted,
+            Outcome::Accepted,
+            Outcome::Refused {
+                reason: "\"nowhere\" is not a state the loom has".to_string()
+            },
+            Outcome::Accepted,
+            Outcome::Refused {
+                reason: "\"elsewhere\" is not a state the loom has".to_string()
+            },
+        ]
+    );
+    // Bound to `sorting`, sent to `held`: placed in `held`, which has no
+    // way out open without a recall.
+    assert_eq!(
+        stands(engine.store(), "p1"),
+        Some(("held".to_string(), 1_000))
+    );
+    // Placed in `returned`, and on to `sorting` at once.
+    assert_eq!(
+        stands(engine.store(), "p2").map(|(state, _)| state),
+        Some("sorting".to_string())
+    );
+    assert_eq!(stands(engine.store(), "p3"), None);
+    assert_eq!(
+        stands(engine.store(), "p4").map(|(state, _)| state),
+        Some("shelved".to_string())
+    );
+    assert_eq!(engine.store().len(), 3);
+    Ok(())
+}
+
 /// **`LOOM-construct`** / **`LOOM-entry`.** A binding may name any state
 /// the loom has, the start or another, one that no way out leaves or
 /// leads to included; a binding to a state the loom does not have is

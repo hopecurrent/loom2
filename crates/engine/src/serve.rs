@@ -604,14 +604,17 @@ pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<(), Su
 /// `POST /records`: check the envelope's shape, call `step` with it at
 /// `now`, and reply as the step decided (`LOOM-host`).
 ///
-/// The envelope arrives as posted, so its entry state is the one the host
-/// binds to posted records of its type. An envelope of the wrong shape is
-/// not stepped. The step is given back with the reply when there was one and
-/// the store kept it, for what the host does next: what was produced, and
-/// when to wake.
+/// The envelope arrives as posted. Sent to `state`, it is placed there,
+/// and refused with the gate's error when the loom has no such state
+/// (`LOOM-side-channel`). Sent to none, it is placed in the state the host
+/// binds posted records of its type to, or at the start. An envelope of
+/// the wrong shape is not stepped. The step is given back with the reply
+/// when there was one and the store kept it, for what the host does next:
+/// what was produced, and when to wake.
 pub fn submit<R, S>(
     engine: &mut Engine<R, S>,
     envelope: Envelope,
+    state: Option<&str>,
     now: u64,
 ) -> (Reply, Option<Stepped>)
 where
@@ -622,7 +625,11 @@ where
     if let Err(error) = shape(&envelope) {
         return (Reply::submitted(&id, &Err(error)), None);
     }
-    let (outcome, stepped) = match engine.step(&[Arrival::handed(envelope)], &[], now) {
+    let arrival = match state {
+        Some(state) => Arrival::sent(envelope, state),
+        None => Arrival::handed(envelope),
+    };
+    let (outcome, stepped) = match engine.step(&[arrival], &[], now) {
         Ok(mut stepped) => (Ok(stepped.outcomes.pop()), Some(stepped)),
         Err(error) => (Err(error), None),
     };
