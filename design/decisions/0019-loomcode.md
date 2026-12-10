@@ -1,6 +1,6 @@
 # 0019 — Loomcode: four parts, and a record that stands alone
 
-Date: 2026-12-09. Decided by the owner. Adds to decision 0018. Supersedes
+Date: 2026-12-09. Decided by the owner, and corrected by the owner the same day. Adds to decision 0018. Supersedes
 part of decisions 0018 (points 1 and 2, and the first line of "What
 stands"), 0014 (points 5, 6 and 7, and the host binding a record type to an
 entry state), 0007 (`unless`) and 0003 (what a definition declares).
@@ -32,21 +32,22 @@ entry state), 0007 (`unless`) and 0003 (what a definition declares).
 4. **A command is known by a number.** The owner: "the host says 'run this
    command' and it gets back 'doing it! command #50424820 running.' then
    later, 'command 50424820 done! result: etc etc'". An ending is reported
-   by that number. Which record the command was for is not the host's to
-   know. This replaces naming a stay by a record's ID and the time it
-   entered its state.
+   by that number. The loom hands the number out and reads it back, silently:
+   a definition never mentions it and a host only passes it on. Which record
+   the command was for is not the host's to know. This replaces naming a
+   stay by a record's ID and the time it entered its state.
 
 5. **Contact.**
    - `define(name)` names the loom.
-   - `start()` marks the state an arriving record is placed in.
+   - `start` marks the state an arriving record is placed in.
    - A side channel is declared from outside the definition, where the loom
      is invoked or described. The owner: it "associates record source from
      outside with a state inside. just names a state". The definition has
      no word for it.
    - There are no record types. `consumes` is removed for now, and `gate`
      is dropped.
-   - `produces` is removed for now, with `carrying`, `set` and
-     `entered_at_plus`. Nothing in the language says a record leaves. A
+   - `produces` is gone, with `carrying`, `set` and `entered_at_plus`.
+     Nothing in the language says a record leaves. A
      record reaches a receiver because a state's command sent it. The
      owner: "receiver should know state because it wasn't sent the record
      if it didn't go through a certain state."
@@ -59,7 +60,8 @@ entry state), 0007 (`unless`) and 0003 (what a definition declares).
    - `unless` is set aside as not needed yet.
 
 7. **Commands** are as decision 0018 says: `run`, `take` and `query`, at
-   most one for each state, and `passed()` and `failed()` after them.
+   most one for each state, and `passed()` and `failed()` after them. A
+   command is handed the record on standard input.
 
 8. **Fields.**
    - A condition may read the record's fields.
@@ -69,15 +71,9 @@ entry state), 0007 (`unless`) and 0003 (what a definition declares).
    - `subset` and `prefixed` are set aside as not needed yet. So are `now`
      and `since_entered` as things a condition reads; `after` covers time.
 
-9. **Good, bad, or not known, and not known is bad.** The owner: "it's all
-   about distilling workflows to 'good', 'bad', or 'idk'. where idk is
-   bad." Good is `passed()`. Bad is `failed()`. A crash, a timeout, and a
-   way out nobody wrote are already failed or gone (decision 0018), so no
-   rule is added for them.
-
-10. **`dev`, `ci` and `runner` are examples.** No host knows a definition
-    by name. The owner: "dev and ci aren't built in. they belong outside
-    the engine. the runner loom? pretty sure that leaked in too."
+9. **`dev`, `ci` and `runner` are examples.** No host knows a definition
+   by name. The owner: "dev and ci aren't built in. they belong outside
+   the engine. the runner loom? pretty sure that leaked in too."
 
 ## Why
 
@@ -114,6 +110,8 @@ out.
 - Record types: `consumes`, the envelope's `type` as the engine reads it,
   and a host binding a type to an entry state.
 - `produces`, `carrying`, `set`, `entered_at_plus`.
+- With nothing produced, what the hosts did with produced records: serving
+  them, polling an upstream for them, and notifying a downstream.
 - `gate`, `unless`, `subset`, `prefixed`, `now`, `since_entered`.
 - The built-in definitions (done: pull request 105).
 
@@ -127,18 +125,13 @@ out.
 
 ## Not decided here
 
-- How `start()` is written: on a state, or naming one.
+- The syntax: how each word is written, in the builder and in the JSON
+  form, and how a condition is written to read what `query` brought back.
+  The owner: "we've talked about semantics. syntax is probably worth a
+  chat."
 - How a side channel is declared from outside, and how a sender names it.
-- How a condition is written to read what `query` brought back.
-- Who hands out a command's number.
-- Whether `produce()` comes back in some form. Until it is decided, the
-  hosts' serving of produced records, polling of an upstream and
-  notification of a downstream have nothing to carry, and are left as they
-  are.
 - How the engine and the parts around it are split, so the engine is near
   500 lines.
-- The JSON form of all of it.
-- What a command is handed on standard input.
 
 ## Consequences
 
