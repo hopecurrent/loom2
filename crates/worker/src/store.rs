@@ -7,7 +7,7 @@
 //!
 //! | table | a row is | read by |
 //! |---|---|---|
-//! | `records` | a record held: its ID, the type and `producedAt` it arrived with, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON | `holds`, `named`, `commanded`, `due`, `next_wake`, a poll |
+//! | `records` | a record held: its ID, the type and `producedAt` it arrived with, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON | `holds`, `named`, `commanded`, `due`, `next_wake`, a poll; `forget` deletes it |
 //! | `produced` | an envelope produced, the latest of its ID, as JSON, with its type and `producedAt` | a poll, and `append` for the last `producedAt` |
 //! | `about` | the ID of an envelope a held record produced, or of a held record that itself names one, and the ID of the held record that naming it names | `named` |
 //! | `numbers` | one row: the last number handed out for a command | `number` |
@@ -313,6 +313,17 @@ where
                 json.into(),
             ],
         )?;
+        Ok(())
+    }
+
+    /// The record's row goes, and so do the rows that say naming it, or
+    /// anything it produced, names a record.
+    fn forget(&mut self, id: &str) -> Stored<(), Q> {
+        self.run(
+            "DELETE FROM about WHERE id = ? OR record = ?",
+            vec![id.into(), id.into()],
+        )?;
+        self.run("DELETE FROM records WHERE id = ?", vec![id.into()])?;
         Ok(())
     }
 
