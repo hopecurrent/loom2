@@ -10,6 +10,7 @@ use std::time::Duration;
 use loom_core::{Expr, Op, Stateful, Times, WayOut, way_out};
 use loom_engine::construct::{ConstructionError, Loom, LoomParts};
 use loom_engine::define::{Carries, Definition, days, minutes, read_duration, write_duration};
+use loom_engine::{Command, Line, Verb};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -372,11 +373,11 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
         (r#"{ "state": [] }"#.to_string(), "each state"),
         (
             r#"{ "state": { "a": { "moves": [] } } }"#.to_string(),
-            "unknown field `moves`, expected `move`",
+            "unknown field `moves`, expected one of `run`, `take`, `query`, `move`",
         ),
         (
             r#"{ "state": { "a": "b" } }"#.to_string(),
-            "a state: one object, its ways out a list under `move`",
+            "a state: one object, its command under `run`, `take` or `query`, its ways out a list under `move`",
         ),
         (
             r#"{ "produces": [{ "record": "r", "on_entering": "a", "carries": { "copy": [] } }] }"#
@@ -594,6 +595,109 @@ fn looms_construct_definition_old_form_is_refused_in_words() {
 
     for (document, says) in cases {
         let error = Definition::from_json(document)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(error.contains(says), "{document}: {error:?}");
+    }
+}
+
+/// A definition whose start, `checking`, has the command `line` under the
+/// verb `verb`, and a timeout to `queued`.
+fn commanded(verb: &str, line: &Value) -> String {
+    json!({
+        "entries": ["checking"],
+        "state": {
+            "checking": {
+                verb: line,
+                "move": [{ "after": "30m", "go": "queued" }]
+            },
+            "queued": {}
+        }
+    })
+    .to_string()
+}
+
+/// **`LOOM-verb`.** Each of `run`, `take` and `query` is a key of the
+/// state: a definition read from JSON, written and read again, is the same
+/// definition; the command is written first, before its ways out; and the
+/// parts have the command the JSON says.
+#[test]
+fn looms_verb_each_command_round_trips_through_json() -> TestResult {
+    for (word, verb) in [
+        ("run", Verb::Run),
+        ("take", Verb::Take),
+        ("query", Verb::Query),
+    ] {
+        let read = Definition::from_json(&commanded(word, &json!("./check")))?;
+        let written = read.to_json();
+        assert_eq!(Definition::from_json(&written)?, read, "{written}");
+
+        let key = format!("\"{word}\": \"./check\"");
+        let at = written.find(&key).unwrap_or(usize::MAX);
+        assert!(at < written.find("\"move\"").unwrap_or(0), "{written}");
+
+        let parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
+        let command = Command {
+            state: "checking".to_string(),
+            verb,
+            line: "./check".into(),
+        };
+        assert_eq!(parts.commands, [command]);
+    }
+    Ok(())
+}
+
+/// **`LOOM-verb`.** A command written as a list, the program and each
+/// argument, is read as a list and written as one.
+#[test]
+fn looms_verb_command_written_as_a_list_reads_and_writes_as_a_list() -> TestResult {
+    let read = Definition::from_json(&commanded("run", &json!(["./check", "--strict"])))?;
+    let written: Value = serde_json::from_str(&read.to_json())?;
+    assert_eq!(
+        written["state"]["checking"]["run"],
+        json!(["./check", "--strict"])
+    );
+    assert_eq!(Definition::from_json(&read.to_json())?, read);
+
+    let parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
+    let line = parts.commands.first().map(|command| command.line.clone());
+    let list = Line::List(vec!["./check".to_string(), "--strict".to_string()]);
+    assert_eq!(line, Some(list));
+    Ok(())
+}
+
+/// **`LOOM-verb`.** A state with two commands, or a command that is not a
+/// string or a list of strings, is refused when it is read, with words
+/// that name the state and say what was expected.
+#[test]
+fn looms_verb_command_that_is_not_one_is_a_read_error() {
+    let two = r#"{ "state": { "checking": { "run": "./a", "take": "./b" } } }"#.to_string();
+    let cases = [
+        (
+            two,
+            "state \"checking\": `run` and `take`: a state has at most one command, under one of `run`, `take` and `query`",
+        ),
+        (
+            commanded("query", &json!(3)),
+            "state \"checking\": `query`: invalid type: integer `3`, expected a command: a string, the line to run, or a list of strings, the program and each argument",
+        ),
+        (
+            commanded("run", &json!({ "line": "./check" })),
+            "expected a command: a string, the line to run, or a list of strings",
+        ),
+        (
+            commanded("run", &json!(["./check", 3])),
+            "state \"checking\": `run`: a command's list holds strings, the program and each argument, not 3",
+        ),
+        (
+            commanded("take", &json!([])),
+            "state \"checking\": `take`: a command's list is empty: it holds the program, then each argument",
+        ),
+    ];
+
+    for (document, says) in cases {
+        let error = Definition::from_json(&document)
             .err()
             .map(|error| error.to_string())
             .unwrap_or_default();

@@ -108,7 +108,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use loom_core::{Envelope, LoomManifest, Stateful};
 use loom_engine::serve;
-use loom_engine::{Arrival, Ended, Engine, Outcome, Started, StepError, Store};
+use loom_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError, Store};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -420,12 +420,17 @@ where
     /// loom stops is killed, and `step` is not told of it.
     fn start_command(self: &Arc<Self>, started: Started) {
         let number = started.number;
+        // A list is not run by this host yet: the state's `after` is the
+        // record's way out.
+        let Line::String(line) = started.line else {
+            return;
+        };
         let mut commands = self.commands.lock().unwrap_or_else(PoisonError::into_inner);
         if !commands.insert(number) {
             return;
         }
         drop(commands);
-        let leaf = command::for_line(&self.leaves, &started.line, &self.folder);
+        let leaf = command::for_line(&self.leaves, &line, &self.folder);
         // A record read from JSON is written as JSON.
         let input = serde_json::to_vec(&started.record).unwrap_or_default();
 
@@ -433,7 +438,7 @@ where
         let mut stopped = self.stopped.clone();
         tokio::spawn(async move {
             // `for_line` always gives a leaf with a command.
-            let line = leaf.command.as_deref().unwrap_or(&started.line);
+            let line = leaf.command.as_deref().unwrap_or(&line);
             let ran = tokio::select! {
                 ran = command::run_line(line, leaf.limit, input) => Some(ran),
                 _ = stopped.changed() => None,

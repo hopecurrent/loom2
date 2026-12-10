@@ -129,7 +129,7 @@ use loom_core::{Expr, LoomManifest, Op, Transition};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::construct::{ConstructionError, LoomParts, Produced, Run, Timeout};
+use crate::construct::{Command, ConstructionError, LoomParts, Produced, Run, Timeout};
 use crate::record::Payloads;
 
 mod document;
@@ -324,6 +324,8 @@ pub struct Definition {
     produces: Vec<Produced>,
     /// What each produced record type carries, for the types that say.
     carries: Vec<(String, Carries)>,
+    /// **`LOOM-verb`.** Each state's command, in the order written.
+    commands: Vec<Command>,
 }
 
 impl Definition {
@@ -345,7 +347,8 @@ impl Definition {
     ///
     /// What is wrong with the document and where: JSON that does not parse,
     /// a key the document does not know, a way out with two conditions, a
-    /// length of time that is not one.
+    /// state with two commands, a command that is not a string or a list of
+    /// strings, a length of time that is not one.
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(json)
     }
@@ -427,6 +430,7 @@ impl Definition {
     /// the parts' timeouts (**`LOOM-timeout`**), and each [`Carries`] the
     /// payload of its record type. Each [`State::run`] is one of the parts'
     /// runs, with its results, and its effect is one of its row's effects.
+    /// Each state's command is one of the parts' commands (**`LOOM-verb`**).
     ///
     /// # Errors
     ///
@@ -527,7 +531,7 @@ impl Definition {
             timeouts,
             payloads,
             runs,
-            commands: Vec::new(),
+            commands: self.commands,
         })
     }
 

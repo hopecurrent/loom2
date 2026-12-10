@@ -1323,7 +1323,7 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
     parts.commands.push(Command {
         state: "shelved".to_string(),
         verb: Verb::Run,
-        line: "./ring-the-bell".to_string(),
+        line: "./ring-the-bell".into(),
     });
     parts.table.push(Transition {
         from: "shelved".to_string(),

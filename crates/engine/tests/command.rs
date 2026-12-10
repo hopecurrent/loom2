@@ -39,7 +39,7 @@ fn command(state: &str, verb: Verb, line: &str) -> Command {
     Command {
         state: state.to_string(),
         verb,
-        line: line.to_string(),
+        line: line.into(),
     }
 }
 
@@ -218,7 +218,7 @@ fn looms_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(
         Some(Started {
             number: 0,
             verb: Verb::Run,
-            line: "./check".to_string(),
+            line: "./check".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
         })
     );
@@ -342,7 +342,7 @@ fn looms_verb_step_returns_the_command_a_move_started() -> Result<(), String> {
         [Started {
             number: 1,
             verb: Verb::Take,
-            line: "./check".to_string(),
+            line: "./check".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
         }]
     );
@@ -397,7 +397,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
         [Started {
             number: 1,
             verb: Verb::Query,
-            line: "./ask".to_string(),
+            line: "./ask".into(),
             record: json!({ "state": "queued", "sha": "abc" }),
         }]
     );
@@ -406,7 +406,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
         [Started {
             number: 2,
             verb: Verb::Run,
-            line: "./check".to_string(),
+            line: "./check".into(),
             record: json!({ "state": "checking", "sha": "abc" }),
         }]
     );

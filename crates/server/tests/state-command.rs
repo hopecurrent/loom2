@@ -48,7 +48,7 @@ fn parts(line: &str) -> Result<LoomParts<Value>, Failure> {
     parts.commands.push(Command {
         state: "checking".to_string(),
         verb: Verb::Run,
-        line: line.to_string(),
+        line: line.into(),
     });
     parts.table.push(after(Exited::Passed, "landing"));
     parts.table.push(after(Exited::Failed, "queued"));
