@@ -16,7 +16,7 @@
       { "when": { "arrived": "clean" }, "go": "accepted" },
       { "when": { "arrived": "settled" }, "go": "declined" },
       { "when": { "arrived": "conflict" }, "go": "asking" },
-      { "when": { "all": [{ "arrived": "comments" }, { "ge": [{ "field": "round" }, { "value": 3 }] }] }, "go": "spent" },
+      { "when": { "all": [{ "arrived": "comments" }, { "ge": ["round", 3] }] }, "go": "spent" },
       { "when": { "arrived": "comments" }, "go": "revising",
         "run": [{ "effect": "revise", "results": ["revised", "stuck"] }] },
       { "when": { "failed": "review" }, "go": "broken" }

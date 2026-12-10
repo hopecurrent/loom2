@@ -17,7 +17,7 @@
 use std::cmp::Ordering;
 
 use serde::de::Error as _;
-use serde::ser::SerializeMap;
+use serde::ser::{Error as _, SerializeMap};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Number, Value};
 
@@ -90,15 +90,23 @@ impl Op {
 /// | [`Expr::Input`] | `{"input": "green_tests"}` |
 /// | [`Expr::Arrived`] | `{"arrived": "work-result"}` |
 /// | [`Expr::Failed`] | `{"failed": "check"}` |
-/// | [`Expr::Literal`] | `{"value": 3}` |
-/// | [`Expr::Now`] | `"now"` |
-/// | [`Expr::SinceEntered`] | `"since_entered"` |
-/// | [`Expr::Compare`] | `{"ge": [left, right]}`; also `eq`, `ne`, `lt`, `le`, `gt` |
+/// | [`Expr::Now`] | `{"now": true}` |
+/// | [`Expr::SinceEntered`] | `{"since_entered": true}` |
+/// | [`Expr::Compare`] | `{"ge": ["size", 3]}`; also `eq`, `ne`, `lt`, `le`, `gt` |
 /// | [`Expr::Subset`] | `{"subset": members, "of": list, "message": "…"}` |
 /// | [`Expr::Prefixed`] | `{"prefixed": members, "prefixes": list, "message": "…"}` |
 /// | [`Expr::All`] | `{"all": [..]}` |
 /// | [`Expr::Any`] | `{"any": [..]}` |
 /// | [`Expr::Not`] | `{"not": inner}` |
+///
+/// A comparison takes a field's name, then a value (decision 0020). On the
+/// left a string is the record's field of that name, and any other block
+/// that gives a value is written as above. On the right anything is a
+/// value, written as itself ([`Expr::Literal`]); an object whose one key is
+/// `field`, `input`, `now` or `since_entered` is that block, so
+/// `{"ge": ["size", {"field": "limit"}]}` compares two fields. A value is
+/// written only on the right of a comparison: `{"value": …}` is not read,
+/// and a value anywhere else cannot be written.
 ///
 /// Anything else is not read, a key that is not one of these included.
 #[derive(Debug, Clone, PartialEq)]
@@ -441,10 +449,34 @@ struct Seen<'a> {
 }
 
 /// The keys an expression written as a JSON object is known by.
-const KEYS: [&str; 16] = [
-    "field", "input", "arrived", "failed", "value", "eq", "ne", "lt", "le", "gt", "ge", "subset",
-    "prefixed", "all", "any", "not",
+const KEYS: [&str; 17] = [
+    "field",
+    "input",
+    "arrived",
+    "failed",
+    "now",
+    "since_entered",
+    "eq",
+    "ne",
+    "lt",
+    "le",
+    "gt",
+    "ge",
+    "subset",
+    "prefixed",
+    "all",
+    "any",
+    "not",
 ];
+
+/// The keys of the blocks that give a value: on the right of a comparison
+/// an object with one of these as its one key is that block, and any other
+/// JSON is a value written as itself.
+const VALUE_KEYS: [&str; 4] = ["field", "input", "now", "since_entered"];
+
+/// What the error says when a value is written where it is not read.
+const VALUE_IS_ITSELF: &str =
+    "a value is written as itself on the right of a comparison, as in {\"ge\": [\"size\", 3]}";
 
 /// Write the JSON object `{key: value}`.
 fn serialize_entry<S: Serializer, T: Serialize + ?Sized>(
@@ -480,11 +512,13 @@ impl Serialize for Expr {
             Self::Input(name) => serialize_entry(serializer, "input", name),
             Self::Arrived(record_type) => serialize_entry(serializer, "arrived", record_type),
             Self::Failed(effect) => serialize_entry(serializer, "failed", effect),
-            Self::Literal(value) => serialize_entry(serializer, "value", value),
-            Self::Now => serializer.serialize_str("now"),
-            Self::SinceEntered => serializer.serialize_str("since_entered"),
+            Self::Literal(value) => Err(S::Error::custom(format!(
+                "the value {value} stands alone, and {VALUE_IS_ITSELF}"
+            ))),
+            Self::Now => serialize_entry(serializer, "now", &true),
+            Self::SinceEntered => serialize_entry(serializer, "since_entered", &true),
             Self::Compare { op, left, right } => {
-                serialize_entry(serializer, op.word(), &[left, right])
+                serialize_entry(serializer, op.word(), &(Left(left), Right(right)))
             }
             Self::Subset {
                 members,
@@ -508,6 +542,45 @@ impl Serialize for Expr {
     }
 }
 
+/// The left of a comparison: a field of the record is written as its name.
+struct Left<'a>(&'a Expr);
+
+impl Serialize for Left<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Expr::Field(name) => serializer.serialize_str(name),
+            other => other.serialize(serializer),
+        }
+    }
+}
+
+/// The right of a comparison: a value is written as itself.
+struct Right<'a>(&'a Expr);
+
+impl Serialize for Right<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Expr::Literal(value) if reads_as_block(value) => Err(S::Error::custom(format!(
+                "the value {value} would be read as an expression on the right of a comparison"
+            ))),
+            Expr::Literal(value) => value.serialize(serializer),
+            other => other.serialize(serializer),
+        }
+    }
+}
+
+/// Whether `value`, on the right of a comparison, is read as a block and not
+/// as itself: an object whose one key is that of a block that gives a value,
+/// or `value`, which is refused.
+fn reads_as_block(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) if fields.len() == 1 => fields
+            .keys()
+            .any(|key| key == "value" || VALUE_KEYS.contains(&key.as_str())),
+        _ => false,
+    }
+}
+
 impl<'de> Deserialize<'de> for Expr {
     /// Read the JSON the type documents; anything else is an error that says
     /// what was expected.
@@ -520,18 +593,40 @@ impl<'de> Deserialize<'de> for Expr {
 /// The expression `value` writes.
 fn parse_expr(value: &Value) -> Result<Expr, String> {
     match value {
-        Value::String(word) if word == "now" => Ok(Expr::Now),
-        Value::String(word) if word == "since_entered" => Ok(Expr::SinceEntered),
         Value::Object(fields) => read_object(fields),
         other => Err(format!(
-            "an expression is \"now\", \"since_entered\" or an object, not {other}"
+            "an expression is an object, such as {{\"field\": \"ready\"}}, not {other}"
         )),
+    }
+}
+
+/// The left of a comparison: a string is a field's name, and anything else
+/// an expression.
+fn parse_left(value: &Value) -> Result<Expr, String> {
+    match value {
+        Value::String(name) => Ok(Expr::field(name.clone())),
+        other => parse_expr(other),
+    }
+}
+
+/// The right of a comparison: a block that gives a value, or else a value
+/// written as itself.
+fn parse_right(value: &Value) -> Result<Expr, String> {
+    if reads_as_block(value) {
+        parse_expr(value)
+    } else {
+        Ok(Expr::Literal(value.clone()))
     }
 }
 
 /// The expression the object `fields` writes: the one of [`KEYS`] it has says
 /// which block it is.
 fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
+    if let Some(value) = fields.get("value") {
+        return Err(format!(
+            "`value` is not read: {VALUE_IS_ITSELF}, so write {value} in place of {{\"value\": {value}}}"
+        ));
+    }
     let mut known = KEYS
         .iter()
         .filter_map(|key| Some((*key, fields.get(*key)?)));
@@ -567,12 +662,22 @@ fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
     };
 
     if let Some(op) = Op::of_word(key) {
-        let mut sides = listed()?.into_iter();
-        return match (sides.next(), sides.next(), sides.next()) {
-            (Some(left), Some(right), None) => Ok(Expr::compare(op, left, right)),
-            _ => Err(format!("`{key}` compares exactly two values")),
+        return match inner {
+            Value::Array(sides) => match sides.as_slice() {
+                [left, right] => Ok(Expr::compare(op, parse_left(left)?, parse_right(right)?)),
+                _ => Err(format!(
+                    "`{key}` compares exactly two: a field's name, then a value"
+                )),
+            },
+            other => Err(format!(
+                "`{key}` is a list of a field's name, then a value, not {other}"
+            )),
         };
     }
+    let only_true = |block: Expr| match inner {
+        Value::Bool(true) => Ok(block),
+        other => Err(format!("`{key}` is written `true`, not {other}")),
+    };
     match key {
         "field" => match inner {
             Value::String(name) => Ok(Expr::field(name.clone())),
@@ -590,7 +695,8 @@ fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
             Value::String(effect) => Ok(Expr::failed(effect.clone())),
             other => Err(format!("`failed` is an effect's name, not {other}")),
         },
-        "value" => Ok(Expr::Literal(inner.clone())),
+        "now" => only_true(Expr::Now),
+        "since_entered" => only_true(Expr::SinceEntered),
         "subset" => Ok(Expr::subset(
             parse_expr(inner)?,
             parse_expr(part("of")?)?,

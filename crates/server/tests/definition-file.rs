@@ -40,7 +40,7 @@ const CLUB: &str = r#"{
   "states": {
     "proposed": [
       {
-        "when": { "ge": [{ "field": "votes" }, { "value": 3 }] },
+        "when": { "ge": ["votes", 3] },
         "go": "chosen",
         "run": [{ "effect": "announce", "results": ["announce-done"] }]
       },
@@ -51,7 +51,7 @@ const CLUB: &str = r#"{
         "when": {
           "all": [
             { "arrived": "announce-done" },
-            { "ge": [{ "input": "announced_to" }, { "value": 1 }] }
+            { "ge": [{ "input": "announced_to" }, 1] }
           ]
         },
         "go": "reading"

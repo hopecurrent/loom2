@@ -155,7 +155,7 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
                         ]
                     },
                     {
-                        "unless": { "lt": ["since_entered", { "value": 5 }] },
+                        "unless": { "lt": [{ "since_entered": true }, 5] },
                         "go": "lost"
                     }
                 ],
