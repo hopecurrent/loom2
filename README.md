@@ -355,21 +355,23 @@ consumes, and what it produces. This is the ci loom, whole:
   "loom": "ci",
   "gate": "merge, type, and lint checks green",
   "entries": ["queued"],
-  "states": {
-    "queued": [{ "go": "testing" }],
-    "testing": [
-      {
-        "when": {
-          "all": [
-            { "field": "merge_ok" },
-            { "field": "type_ok" },
-            { "field": "lint_ok" }
-          ]
+  "state": {
+    "queued": { "move": [{ "go": "testing" }] },
+    "testing": {
+      "move": [
+        {
+          "when": {
+            "all": [
+              { "field": "merge_ok" },
+              { "field": "type_ok" },
+              { "field": "lint_ok" }
+            ]
+          },
+          "go": "admitted"
         },
-        "go": "admitted"
-      },
-      { "otherwise": true, "go": "rejected" }
-    ]
+        { "otherwise": "rejected" }
+      ]
+    }
   },
   "consumes": ["candidate"],
   "produces": [

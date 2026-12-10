@@ -37,16 +37,16 @@ const CLUB: &str = r#"{
   "loom": "club",
   "gate": "three votes, in time",
   "entries": ["proposed", "announced", "unannounced"],
-  "states": {
-    "proposed": [
+  "state": {
+    "proposed": { "move": [
       {
         "when": { "ge": ["votes", 3] },
         "go": "chosen",
         "run": [{ "effect": "announce", "results": ["announce-done"] }]
       },
       { "after": "60ms", "go": "dropped" }
-    ],
-    "chosen": [
+    ] },
+    "chosen": { "move": [
       {
         "when": {
           "all": [
@@ -57,9 +57,9 @@ const CLUB: &str = r#"{
         "go": "reading"
       },
       { "when": { "failed": "announce" }, "go": "dropped" }
-    ],
-    "announced": [{ "go": "told" }],
-    "unannounced": []
+    ] },
+    "announced": { "move": [{ "go": "told" }] },
+    "unannounced": {}
   },
   "consumes": ["book", "announce-done"],
   "produces": [
@@ -328,8 +328,8 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     assert!(error.contains("unknown field `starts_at`"), "{error}");
 
     let dead = CLUB.replace(
-        r#""announced": [{ "go": "told" }]"#,
-        r#""announced": [{ "go": "told" }, { "after": "1s", "go": "dropped" }]"#,
+        r#""announced": { "move": [{ "go": "told" }] }"#,
+        r#""announced": { "move": [{ "go": "told" }, { "after": "1s", "go": "dropped" }] }"#,
     );
     let dead = Scratch::holding("dead.json", &dead)?;
     let error = refused(json!({

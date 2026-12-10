@@ -385,15 +385,15 @@ async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
 const DESK: &str = r#"{
     "loom": "desk",
     "entries": ["new", "heard", "notes"],
-    "states": {
-        "new": [{ "go": "asked", "run": [{ "effect": "ask", "results": ["ask-done"] }] }],
-        "asked": [
+    "state": {
+        "new": { "move": [{ "go": "asked", "run": [{ "effect": "ask", "results": ["ask-done"] }] }] },
+        "asked": { "move": [
             { "when": { "arrived": "ask-done" }, "go": "closed" },
             { "when": { "failed": "ask" }, "go": "unresolved" },
             { "when": { "arrived": "nudge" }, "go": "nudged" }
-        ],
-        "nudged": [{ "go": "asked", "run": [{ "effect": "ask", "results": ["ask-done"] }] }],
-        "heard": [], "notes": [], "closed": [], "unresolved": []
+        ] },
+        "nudged": { "move": [{ "go": "asked", "run": [{ "effect": "ask", "results": ["ask-done"] }] }] },
+        "heard": {}, "notes": {}, "closed": {}, "unresolved": {}
     },
     "consumes": ["question", "nudge", "ask-failed"],
     "produces": []

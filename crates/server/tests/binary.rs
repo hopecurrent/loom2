@@ -62,8 +62,8 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
         r#"{
             "loom": "desk",
             "entries": ["new"],
-            "states": {
-                "new": [{ "go": "asked", "run": [{ "effect": "ask", "results": [] }] }]
+            "state": {
+                "new": { "move": [{ "go": "asked", "run": [{ "effect": "ask", "results": [] }] }] }
             },
             "consumes": ["question"]
         }"#,
@@ -204,17 +204,17 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
         json!({
             "loom": "check",
             "entries": ["asked"],
-            "states": {
-                "asked": [{
+            "state": {
+                "asked": { "move": [{
                     "go": "checking",
                     "run": [{ "effect": "check", "results": ["green", "red"] }]
-                }],
-                "checking": [
+                }] },
+                "checking": { "move": [
                     { "when": { "arrived": "green" }, "go": "green" },
                     { "when": { "arrived": "red" }, "go": "red" },
                     { "when": { "failed": "check" }, "go": "broke" }
-                ],
-                "green": [], "red": [], "broke": []
+                ] },
+                "green": {}, "red": {}, "broke": {}
             },
             "consumes": ["change"]
         })

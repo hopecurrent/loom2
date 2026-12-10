@@ -2,17 +2,17 @@
   "loom": "intake",
   "gate": "every angle finds nothing wrong, or the owner has ruled",
   "entries": ["posted", "ruling", "conflict"],
-  "states": {
-    "posted": [
+  "state": {
+    "posted": { "move": [
       { "go": "checking", "run": [{ "effect": "check", "results": ["ok", "malformed"] }] }
-    ],
-    "checking": [
+    ] },
+    "checking": { "move": [
       { "when": { "arrived": "ok" }, "go": "reviewing",
         "run": [{ "effect": "review", "results": ["clean", "comments", "conflict", "settled"] }] },
       { "when": { "arrived": "malformed" }, "go": "returned" },
       { "when": { "failed": "check" }, "go": "broken" }
-    ],
-    "reviewing": [
+    ] },
+    "reviewing": { "move": [
       { "when": { "arrived": "clean" }, "go": "accepted" },
       { "when": { "arrived": "settled" }, "go": "declined" },
       { "when": { "arrived": "conflict" }, "go": "asking" },
@@ -20,20 +20,20 @@
       { "when": { "arrived": "comments" }, "go": "revising",
         "run": [{ "effect": "revise", "results": ["revised", "stuck"] }] },
       { "when": { "failed": "review" }, "go": "broken" }
-    ],
-    "revising": [
+    ] },
+    "revising": { "move": [
       { "when": { "arrived": "revised" }, "go": "superseded" },
       { "when": { "arrived": "stuck" }, "go": "spent" },
       { "when": { "failed": "revise" }, "go": "broken" }
-    ],
-    "asking": [
+    ] },
+    "asking": { "move": [
       { "when": { "all": [{ "arrived": "ruling" }, { "input": "allow" }] }, "go": "accepted",
         "run": [{ "effect": "remember", "results": [] }] },
       { "when": { "arrived": "ruling" }, "go": "declined",
         "run": [{ "effect": "remember", "results": [] }] }
-    ],
-    "accepted": [], "declined": [], "returned": [], "superseded": [], "spent": [], "broken": [],
-    "ruling": [], "conflict": []
+    ] },
+    "accepted": {}, "declined": {}, "returned": {}, "superseded": {}, "spent": {}, "broken": {},
+    "ruling": {}, "conflict": {}
   },
   "consumes": ["idea", "ruling"],
   "produces": [
