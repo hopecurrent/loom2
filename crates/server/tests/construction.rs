@@ -46,8 +46,8 @@ fn manifest(name: &str) -> LoomManifest {
     }
 }
 
-/// Parts with nothing wrong in them but what `table` and `effects` bring.
-fn parts<R>(table: Vec<Transition<R>>, effects: &[&str]) -> LoomParts<R> {
+/// Parts with nothing wrong in them but what `table` brings.
+fn parts<R>(table: Vec<Transition<R>>) -> LoomParts<R> {
     let mut states = vec!["queued".to_string()];
     for state in table.iter().flat_map(|row| [&row.from, &row.to]) {
         if !states.contains(state) {
@@ -58,7 +58,6 @@ fn parts<R>(table: Vec<Transition<R>>, effects: &[&str]) -> LoomParts<R> {
         manifest: manifest("test-loom"),
         table,
         upstreams: Vec::new(),
-        effects: effects.iter().map(|effect| (*effect).to_string()).collect(),
         start: "queued".to_string(),
         states,
         bindings: Vec::new(),
@@ -100,7 +99,6 @@ fn looms_construct_dev_example_constructs() -> TestResult {
         .collect();
     assert_eq!(commands, ["queued", "checking"]);
     assert!(loom.upstreams().is_empty());
-    assert!(loom.effects().is_empty());
     Ok(())
 }
 
@@ -108,26 +106,24 @@ fn looms_construct_dev_example_constructs() -> TestResult {
 /// only the first one found.
 #[test]
 fn looms_construct_table_faults_are_all_reported_in_row_order() -> TestResult {
-    let mut undeclared = row("leased", "start", "running");
-    undeclared.effects = vec!["page_owner".to_string()];
     let table = vec![
         row("", "claim", "leased"),
         row("queued", "claim", "leased"),
         row("queued", "claim", "lost"),
-        undeclared,
+        row("leased", "start", ""),
     ];
 
     assert_eq!(
-        reasons(parts(table, &[]))?,
+        reasons(parts(table))?,
         vec![
             ConstructionError::EmptyField {
                 row: 0,
                 field: "from"
             },
             ConstructionError::DeadRow { row: 2, first: 1 },
-            ConstructionError::UnknownEffect {
+            ConstructionError::EmptyField {
                 row: 3,
-                effect: "page_owner".to_string()
+                field: "to"
             },
         ]
     );
@@ -139,10 +135,7 @@ fn looms_construct_table_faults_are_all_reported_in_row_order() -> TestResult {
 fn looms_construct_empty_table_is_refused() -> TestResult {
     let table: Vec<Transition<Ticket>> = Vec::new();
 
-    assert_eq!(
-        reasons(parts(table, &[]))?,
-        vec![ConstructionError::EmptyTable]
-    );
+    assert_eq!(reasons(parts(table))?, vec![ConstructionError::EmptyTable]);
     Ok(())
 }
 
@@ -150,7 +143,7 @@ fn looms_construct_empty_table_is_refused() -> TestResult {
 /// first loom in a weave takes its records by `POST /records`.
 #[test]
 fn looms_construct_consuming_with_no_upstream_constructs() {
-    let parts = parts(vec![row("queued", "claim", "leased")], &[]);
+    let parts = parts(vec![row("queued", "claim", "leased")]);
 
     assert!(!parts.manifest.consumes.is_empty());
     assert!(parts.upstreams.is_empty());
@@ -161,7 +154,7 @@ fn looms_construct_consuming_with_no_upstream_constructs() {
 /// without a trailing slash.
 #[test]
 fn looms_construct_loom_keeps_upstreams_without_trailing_slash() -> TestResult {
-    let mut parts = parts(vec![row("queued", "claim", "leased")], &[]);
+    let mut parts = parts(vec![row("queued", "claim", "leased")]);
     parts.upstreams = vec![
         "http://127.0.0.1:3001/".to_string(),
         "https://dev.example".to_string(),
@@ -182,7 +175,7 @@ fn looms_construct_loom_keeps_upstreams_without_trailing_slash() -> TestResult {
 /// nothing consumed.
 #[test]
 fn looms_construct_manifest_and_upstream_faults_are_all_reported() -> TestResult {
-    let mut parts = parts(vec![row("queued", "claim", "leased")], &[]);
+    let mut parts = parts(vec![row("queued", "claim", "leased")]);
     parts.manifest.name = "Dev Loom".to_string();
     parts.manifest.endpoint = "http://127.0.0.1:3000/".to_string();
     parts.manifest.consumes = Vec::new();
@@ -348,19 +341,8 @@ fn looms_construct_dead_row_is_construction() {
     assert_eq!(error.kind(), FailureKind::Construction);
 }
 
-/// **`LOOM-construct`.** An effect no adapter declares is a construction
-/// failure.
-#[test]
-fn looms_construct_unknown_effect_is_construction() {
-    let error = ConstructionError::UnknownEffect {
-        row: 0,
-        effect: "page_owner".to_string(),
-    };
-    assert_eq!(error.kind(), FailureKind::Construction);
-}
-
 /// **`LOOM-construct`.** A table fault's reason names what made it wrong: the
-/// row, and the field or effect where there is one.
+/// row, and the field where there is one.
 #[test]
 fn looms_construct_table_reasons_name_what_is_wrong() {
     assert!(!ConstructionError::EmptyTable.to_string().is_empty());
@@ -374,21 +356,11 @@ fn looms_construct_table_reasons_name_what_is_wrong() {
 
     let dead = ConstructionError::DeadRow { row: 5, first: 2 }.to_string();
     assert!(dead.contains('5') && dead.contains('2'), "{dead}");
-
-    let effect = ConstructionError::UnknownEffect {
-        row: 6,
-        effect: "page_owner".to_string(),
-    }
-    .to_string();
-    assert!(
-        effect.contains('6') && effect.contains("page_owner"),
-        "{effect}"
-    );
 }
 
 /// Parts whose one-row table and manifest have nothing wrong in them.
 fn sound() -> LoomParts<Ticket> {
-    parts(vec![row("queued", "claim", "leased")], &[])
+    parts(vec![row("queued", "claim", "leased")])
 }
 
 /// **`LOOM-construct`.** An empty `from`, `event` or `to` is refused, naming
@@ -400,7 +372,7 @@ fn looms_construct_empty_field_is_refused() -> TestResult {
         row("leased", "", "running"),
         row("running", "finish", ""),
     ];
-    let parts = parts(table, &[]);
+    let parts = parts(table);
 
     assert_eq!(
         reasons(parts)?,
@@ -433,7 +405,7 @@ fn looms_construct_dead_row_is_refused() -> TestResult {
     ];
 
     assert_eq!(
-        reasons(parts(table, &[]))?,
+        reasons(parts(table))?,
         vec![ConstructionError::DeadRow { row: 2, first: 0 }]
     );
     Ok(())
@@ -447,24 +419,7 @@ fn looms_construct_guarded_rows_are_not_dead() {
     guarded.guard = Some(Box::new(|_ticket, _input, _came_back, _params, _now| None));
     let table = vec![row("queued", "claim", "leased"), guarded];
 
-    assert!(Loom::new(parts(table, &[])).is_ok());
-}
-
-/// **`LOOM-construct`.** A row naming an effect no adapter declares is
-/// refused, naming the row and the effect; a declared effect is not.
-#[test]
-fn looms_construct_unknown_effect_is_refused() -> TestResult {
-    let mut effectful = row("queued", "claim", "leased");
-    effectful.effects = vec!["stamp_lease".to_string(), "page_owner".to_string()];
-
-    assert_eq!(
-        reasons(parts(vec![effectful], &["stamp_lease"]))?,
-        vec![ConstructionError::UnknownEffect {
-            row: 0,
-            effect: "page_owner".to_string()
-        }]
-    );
-    Ok(())
+    assert!(Loom::new(parts(table)).is_ok());
 }
 
 /// **`LOOM-construct`.** A manifest name that is empty, or is not
@@ -563,18 +518,16 @@ fn looms_construct_upstream_without_consumes_is_refused() -> TestResult {
 /// stop at the first.
 #[test]
 fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
-    let mut effectful = row("queued", "claim", "leased");
-    effectful.effects = vec!["page_owner".to_string()];
-    let mut parts = parts(vec![effectful], &[]);
+    let mut parts = parts(vec![row("queued", "claim", "")]);
     parts.manifest.name = "Dev Loom".to_string();
     parts.upstreams = vec!["ftp://up.example".to_string()];
 
     assert_eq!(
         reasons(parts)?,
         vec![
-            ConstructionError::UnknownEffect {
+            ConstructionError::EmptyField {
                 row: 0,
-                effect: "page_owner".to_string()
+                field: "to"
             },
             ConstructionError::InvalidName {
                 name: "Dev Loom".to_string()
@@ -610,7 +563,6 @@ fn looms_entry_binding_to_a_state_the_loom_does_not_have_is_refused() -> TestRes
         Binding::posted("work-result", "leased"),
         Binding::posted("note", "returned"),
         Binding::upstream("http://runner.test/", "work-result", "candidate"),
-        Binding::leaf("work", "worked", "reported"),
     ];
 
     let not_an_entry =
@@ -629,7 +581,6 @@ fn looms_entry_binding_to_a_state_the_loom_does_not_have_is_refused() -> TestRes
                 "work-result",
                 "candidate"
             ),
-            not_an_entry(Source::Leaf("work".to_string()), "worked", "reported"),
         ]
     );
     assert_eq!(

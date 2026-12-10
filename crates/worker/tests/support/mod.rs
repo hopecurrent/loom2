@@ -117,7 +117,6 @@ impl Sql for Sqlite {
 /// An envelope of `record_type` produced at `produced_at`.
 pub fn envelope(id: &str, record_type: &str, produced_at: u64, depends_on: &[&str]) -> Envelope {
     Envelope {
-        input: None,
         id: id.to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,

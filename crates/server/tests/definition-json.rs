@@ -14,24 +14,18 @@ use std::error::Error;
 use std::time::Duration;
 
 use loom_core::{Envelope, Input, Times, WayOut, way_out};
-use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts};
+use loom_engine::construct::{ConstructionError, Loom, LoomParts};
 use loom_engine::define::Definition;
-use loom_engine::{Arrival, Engine, MemoryStore};
+use loom_engine::{Engine, MemoryStore};
 use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn Error>>;
-
-/// The address of a dev loom, an upstream.
-const DEV: &str = "http://dev.test";
 
 /// The looms of the weave, by name.
 const WOVEN: [&str; 3] = ["dev", "ci", "runner"];
 
 /// How long a lease lasts in the dev loom of the weave.
 const LEASE: Duration = woven::THIRTY_MINUTES;
-
-/// The effect the runner of the weave runs.
-const WORK: &str = "work";
 
 /// **`LOOM-construct`.** The dev example round-trips through JSON: the
 /// document the definition it reads as writes reads as that definition.
@@ -84,7 +78,6 @@ fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> Test
     let built = parts(woven::definition("dev")?)?;
     let read = parts(Definition::from_json(&woven::definition("dev")?.to_json())?)?;
     let arriving = |record_type: &str| Envelope {
-        input: None,
         id: "in-1".to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,
@@ -222,102 +215,6 @@ fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> 
                 })
             ),
         ]
-    );
-    Ok(())
-}
-
-/// **`LOOM-effects`** / **`LOOM-input`.** The runner definition read from
-/// JSON holds what the work command gave as a record of its own, and
-/// its `work-result` is made of that record's fields: what the command
-/// reported, with the work item's ID and the gate's words as the command
-/// said them again. The lease the result names is `ended`, and its data
-/// is as it was.
-#[test]
-fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() -> TestResult {
-    let read = Definition::from_json(&woven::json("runner")?)?;
-    let mut parts: LoomParts<Value> = read
-        .parts("runner")
-        .map_err(|errors| format!("{errors:?}"))?;
-    parts.effects = vec![WORK.to_string()];
-    parts.bindings = vec![
-        Binding::upstream(DEV, "lease", "queued"),
-        Binding::leaf(WORK, "worked", "reported"),
-        Binding::leaf(WORK, "work-failed", "failed"),
-    ];
-    let mut runner = Engine::new(located(parts)?, MemoryStore::new());
-    let envelope = |id: &str, record_type: &str, depends_on: &[&str], record: Value| Envelope {
-        input: None,
-        id: id.to_string(),
-        envelope_type: record_type.to_string(),
-        schema_version: 1,
-        produced_by: "elsewhere".to_string(),
-        produced_at: 1_000,
-        depends_on: depends_on.iter().map(|id| (*id).to_string()).collect(),
-        record,
-    };
-    let lease = json!({ "id": "wi-1", "red_tests": ["login"], "allowed_paths": ["src/"] });
-
-    let leased = runner.step(
-        &[Arrival::polled(
-            envelope("wi-1::lease::900", "lease", &["wi-1"], lease.clone()),
-            DEV,
-        )],
-        &[],
-        1_000,
-    )?;
-    assert_eq!(leased.produced.len(), 1);
-    assert_eq!(leased.produced[0].id, "wi-1::lease::900::work::1000");
-    assert_eq!(leased.produced[0].envelope_type, "work");
-
-    let result = envelope(
-        "wi-1::lease::900::work::1000::result",
-        "worked",
-        &["wi-1::lease::900::work::1000"],
-        json!({
-            "id": "wi-1",
-            "red_tests": ["login"],
-            "allowed_paths": ["src/"],
-            "green_tests": ["login"],
-            "branch": "work/wi-1",
-            "head": "abc1234",
-            "changed_files": ["src/login.rs"],
-        }),
-    );
-    let produced = runner
-        .step(&[Arrival::leaf(result, WORK)], &[], 2_000)?
-        .produced;
-
-    assert_eq!(produced.len(), 1);
-    assert_eq!(produced[0].envelope_type, "work-result");
-    assert_eq!(
-        produced[0].id,
-        "wi-1::lease::900::work::1000::result::work-result::2000"
-    );
-    // The work-result names the result it is made of, and the lease that
-    // result names: the dev loom finds its work item by the lease.
-    assert_eq!(
-        produced[0].depends_on,
-        ["wi-1::lease::900::work::1000::result", "wi-1::lease::900"]
-    );
-    assert_eq!(
-        produced[0].record,
-        json!({
-            "id": "wi-1",
-            "branch": "work/wi-1",
-            "head": "abc1234",
-            "green_tests": ["login"],
-            "changed_files": ["src/login.rs"],
-            "red_tests": ["login"],
-            "allowed_paths": ["src/"],
-        })
-    );
-    let held = |id: &str| runner.store().get(id).map(|held| held.record().clone());
-    let mut replied = lease;
-    replied["state"] = json!("ended");
-    assert_eq!(held("wi-1::lease::900"), Some(replied));
-    assert_eq!(
-        held("wi-1::lease::900::work::1000::result").map(|record| record["state"].clone()),
-        Some(json!("finished"))
     );
     Ok(())
 }

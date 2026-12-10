@@ -68,7 +68,6 @@ async fn serve(upstream: Option<&str>) -> Result<RunningLoom, Failure> {
 
 fn item(id: &str, good: bool) -> Envelope {
     Envelope {
-        input: None,
         id: id.to_string(),
         envelope_type: "item".to_string(),
         schema_version: 1,

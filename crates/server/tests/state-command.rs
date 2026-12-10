@@ -137,7 +137,6 @@ impl Drop for Scratch {
 /// A change of ID `id`, posted.
 fn change(id: &str) -> Envelope {
     Envelope {
-        input: None,
         id: id.to_string(),
         envelope_type: "change".to_string(),
         schema_version: 1,

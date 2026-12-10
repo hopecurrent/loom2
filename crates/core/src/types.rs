@@ -206,13 +206,6 @@ pub struct Envelope<R = serde_json::Value> {
     pub depends_on: Vec<String>,
     /// Domain payload.
     pub record: R,
-    /// **`LOOM-input`.** On an effect's envelope, the fields of the record
-    /// that arrived and opened the way out that runs the effect: the input
-    /// of that step, for the command to read beside `record`. Absent when
-    /// no input opened it, and on every other envelope. It is not part of
-    /// any record: nothing in it is kept on the record that ran the effect.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub input: Option<serde_json::Value>,
 }
 
 /// A loom's public declaration — served at `/.well-known/loom.json`.

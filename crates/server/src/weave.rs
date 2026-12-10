@@ -61,9 +61,7 @@
 //! the type produced, and that is what a downstream polls. A record a loom
 //! holds is served at `GET /held/{type}` under the type it arrived as, as
 //! it stands now, with the state the last step left it in and, as
-//! `entered_at`, when it entered that state. An envelope whose type is one
-//! of the loom's effects is no record for a loom downstream: it is kept in
-//! the store, is not served, and is carried out by nothing.
+//! `entered_at`, when it entered that state.
 //!
 //! **A notification.** The host may be told downstreams to notify
 //! ([`HostConfig::notify`]). When a step produced something a downstream
@@ -306,7 +304,7 @@ where
             let stepped = engine.step(arrivals, ended, unix_ms());
             let news = stepped
                 .as_ref()
-                .is_ok_and(|stepped| serve::news(&engine, &stepped.produced));
+                .is_ok_and(|stepped| serve::news(&stepped.produced));
             (stepped, news)
         };
         match stepped {
@@ -674,9 +672,7 @@ where
 /// author gave them. Where the loom runs is filled in here: the manifest's
 /// `id` is the loom's name and the address, its `endpoint` the address, the
 /// loom's upstreams are the ones `bindings` name, the address it notifies from
-/// is the one bound, its bindings are
-/// `bindings`, and the effects it can name are the ones its ways out run,
-/// beside any the parts already declare.
+/// is the one bound, and its bindings are `bindings`.
 ///
 /// A store that already holds records is carried on with: what is due is
 /// stepped at once.
@@ -708,12 +704,6 @@ where
     parts.bindings = bindings.to_vec();
     let folder = config.folder.clone().unwrap_or_default();
     let leaves = config.leaves;
-    let named: Vec<String> = parts
-        .table
-        .iter()
-        .flat_map(|row| row.effects.iter().cloned())
-        .collect();
-    parts.effects.extend(named);
     let loom = Loom::new(parts).map_err(|errors| refused(&errors))?;
 
     let manifest = loom.manifest().clone();

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use loom_core::{Envelope, Exited, Stateful, Transition};
 use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts, Source};
-use loom_engine::define::{Definition, arrived as a, failed, input};
+use loom_engine::define::{Definition, arrived as a, input};
 use loom_engine::{
     Arrival, Command, Ended, Engine, Held, MemoryStore, Outcome, StepError, Store, Verb,
 };
@@ -85,7 +85,6 @@ fn post_parts() -> Result<LoomParts<Parcel>, String> {
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
     parts.manifest.endpoint = "http://post.test".to_string();
-    parts.effects = vec!["weigh".to_string(), "label".to_string()];
     parts.upstreams = vec![DEPOT.to_string()];
     parts.bindings = vec![
         Binding::posted("parcel", "sorting"),
@@ -102,7 +101,6 @@ fn engine() -> Result<Engine<Parcel, MemoryStore<Parcel>>, String> {
 
 fn envelope(id: &str, record_type: &str, produced_at: u64, depends_on: &[&str]) -> Envelope {
     Envelope {
-        input: None,
         id: id.to_string(),
         envelope_type: record_type.to_string(),
         schema_version: 1,
@@ -141,9 +139,9 @@ fn types(produced: &[Envelope]) -> Vec<&str> {
 
 /// **`LOOM-step`** / **`LOOM-effects`.** One call: what arrived and the time
 /// now go in; what was produced, a result for the arrival and the next wake
-/// time come out. The record is placed and moved in that step, the effects
-/// its way out names are returned in declaration order and not performed,
-/// and what was produced is in the store.
+/// time come out. The record is placed and moved in that step, what it
+/// produces on entering its new state is returned, nothing is returned for
+/// the effects its way out names, and what was produced is in the store.
 #[test]
 fn looms_step_takes_arrivals_and_the_time_and_returns_what_was_produced_outcomes_and_wake()
 -> TestResult {
@@ -152,7 +150,7 @@ fn looms_step_takes_arrivals_and_the_time_and_returns_what_was_produced_outcomes
     let stepped = engine.step(&[arrived("p1")], &[], 1_000)?;
 
     assert_eq!(stepped.outcomes, [Outcome::Accepted]);
-    assert_eq!(types(&stepped.produced), ["weigh", "label", "receipt"]);
+    assert_eq!(types(&stepped.produced), ["receipt"]);
     assert_eq!(stepped.wake, Some(1_050));
     assert_eq!(
         stands(engine.store(), "p1"),
@@ -382,7 +380,6 @@ fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
-    parts.effects = vec!["weigh".to_string(), "label".to_string()];
     parts.upstreams = vec![DEPOT.to_string()];
     parts.bindings = vec![
         Binding::posted("parcel", "sorting"),
@@ -602,7 +599,7 @@ fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResu
     let mut often = engine()?;
     let first = often.step(&[arrived("p1"), arrived("p1")], &[], 1_000)?;
     assert_eq!(first.outcomes, [Outcome::Accepted, Outcome::Accepted]);
-    assert_eq!(types(&first.produced), ["weigh", "label", "receipt"]);
+    assert_eq!(types(&first.produced), ["receipt"]);
     for now in [1_000, 1_001, 1_020] {
         let again = often.step(&[arrived("p1")], &[], now)?;
         assert_eq!(again.outcomes, [Outcome::Accepted]);
@@ -636,7 +633,7 @@ fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
     );
 
     let next = engine.step(&[], &[], 2_000)?;
-    assert_eq!(types(&next.produced), ["weigh", "label", "receipt"]);
+    assert_eq!(types(&next.produced), ["receipt"]);
     assert_eq!(next.wake, Some(2_050));
     Ok(())
 }
@@ -731,10 +728,8 @@ fn looms_input_arrival_for_a_record_that_is_not_listening_moves_nothing_and_is_h
 /// **`LOOM-arrival`.** The same arrival twice moves nothing the second
 /// time: its ID is held, so no step is taken and it is shown to no record,
 /// though the record it names is listening again. No list of what arrived
-/// is kept on any record: a held record is its envelope, its time of entry,
-/// when it names one the record it names, and when its stay was begun by a
-/// way out that runs an effect, the effect envelopes that way out produced
-/// (`LOOM-result-input`).
+/// is kept on any record: a held record is its envelope, its time of entry
+/// and, when it names one, the record it names.
 #[test]
 fn looms_arrival_same_identity_again_is_shown_to_nothing_and_no_list_is_kept() -> TestResult {
     let mut engine = engine()?;
@@ -769,9 +764,6 @@ fn looms_arrival_same_identity_again_is_shown_to_nothing_and_no_list_is_kept() -
         let mut expected = vec!["entered_at", "envelope"];
         if held.names.is_some() {
             expected.push("names");
-        }
-        if !held.ran.is_empty() {
-            expected.push("ran");
         }
         assert_eq!(keys, expected, "{}", held.id());
     }
@@ -880,9 +872,56 @@ fn looms_input_two_arrivals_naming_one_record_are_each_shown_to_it() -> TestResu
     Ok(())
 }
 
+/// **`LOOM-input`.** A posted record that names a held one is its input for
+/// one step: a way out that waits for `arrived("answer")` and
+/// `input("yes")` moves the held question when the answer says yes, and not
+/// when it says no. Each answer is held as a record of its own.
+#[test]
+fn looms_input_posted_record_naming_a_held_one_moves_it_by_arrived_and_input() -> TestResult {
+    #[rustfmt::skip]
+    let desk = Definition::new()
+        .start("asked")
+        .state("asked")
+            .when(a("answer").and(input("yes"))).go("agreed")
+        .state("agreed")
+        .state("noted")
+        .consumes("question")
+        .consumes("answer");
+    let mut parts: LoomParts<Value> = desk.parts("desk").map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://desk.test".to_string();
+    parts.bindings = vec![
+        Binding::posted("question", "asked"),
+        Binding::posted("answer", "noted"),
+    ];
+    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let mut engine = Engine::new(loom, MemoryStore::new());
+    let state = |engine: &Engine<Value, MemoryStore<Value>>, id: &str| {
+        let held = engine.store().get(id)?;
+        Some(held.record().state().to_string())
+    };
+    let answer = |id: &str, yes: bool| {
+        let mut answer = envelope(id, "answer", 20, &["q1"]);
+        answer.record = json!({ "yes": yes });
+        Arrival::handed(answer)
+    };
+    engine.step(
+        &[Arrival::handed(envelope("q1", "question", 10, &[]))],
+        &[],
+        1_000,
+    )?;
+
+    engine.step(&[answer("a1", false)], &[], 1_010)?;
+    assert_eq!(state(&engine, "q1").as_deref(), Some("asked"));
+    engine.step(&[answer("a2", true)], &[], 1_020)?;
+    assert_eq!(state(&engine, "q1").as_deref(), Some("agreed"));
+    assert_eq!(state(&engine, "a1").as_deref(), Some("noted"));
+    assert_eq!(state(&engine, "a2").as_deref(), Some("noted"));
+    Ok(())
+}
+
 /// **`LOOM-envelope-poll`.** `producedAt` is the poll cursor, so it only
-/// goes up: across the envelopes of one step, across steps at the same time,
-/// and when the clock handed in goes back.
+/// goes up: across steps at the same time, and when the clock handed in goes
+/// back.
 ///
 /// **`LOOM-effects`.** A record that enters a state again produces new
 /// records, beside the ones it produced the first time.
@@ -894,23 +933,23 @@ fn looms_envelope_produced_at_only_goes_up() -> TestResult {
         let stepped = engine.step(&[arrived(id)], &[], now)?;
         stamps.extend(stepped.produced.iter().map(|envelope| envelope.produced_at));
     }
-    assert_eq!(stamps, (5_000..5_009).collect::<Vec<u64>>());
-    assert_eq!(engine.store().produced().len(), 9);
+    assert_eq!(stamps, [5_000, 5_001, 5_002]);
+    assert_eq!(engine.store().produced().len(), 3);
 
     // `a` is held after its timeout, recalled, and sorted again.
     engine.step(&[], &[], 5_100)?;
     engine.step(&[from_desk("a::back", "recall", &["a"])], &[], 9_000)?;
     engine.step(&[], &[], 9_000)?;
     let produced = engine.store().produced();
-    assert_eq!(produced.len(), 12);
+    assert_eq!(produced.len(), 4);
     let stamp = |id: &str| {
         produced
             .iter()
             .find(|envelope| envelope.id == id)
             .map(|envelope| envelope.produced_at)
     };
-    assert_eq!(stamp("a::receipt::5000"), Some(5_002));
-    assert_eq!(stamp("a::receipt::9000"), Some(9_002));
+    assert_eq!(stamp("a::receipt::5000"), Some(5_000));
+    assert_eq!(stamp("a::receipt::9000"), Some(9_000));
     Ok(())
 }
 
@@ -950,490 +989,6 @@ fn looms_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> Te
         Some(("held".to_string(), 4_050))
     );
     let _: Value = serde_json::to_value(engine.store())?;
-    Ok(())
-}
-
-/// A question is asked at once, by the effect `ask`, and is closed when the
-/// result `ask-done` arrives. Unresolved for 50 milliseconds it is asked
-/// again: it goes back to `new` and from there to `asked`, a second stay
-/// with a second run of `ask`. A closed question that hears `ask-done`
-/// again is `closed-twice`, which only a second showing of a result could
-/// do. A result bound to an entry state is placed in `noted`.
-#[rustfmt::skip]
-fn desk() -> Definition {
-    Definition::new()
-        .start("new")
-        .state("new")
-            .go("asked").run("ask", ["ask-done"])
-        .state("asked")
-            .when(a("ask-done")).go("closed")
-            .when(failed("ask")).go("unresolved")
-            .after(Duration::from_millis(50)).go("new")
-        .state("closed")
-            .when(a("ask-done")).go("closed-twice")
-        .state("noted")
-        .consumes("question")
-}
-
-/// An engine over parcels, kept in memory.
-type PostEngine = Engine<Parcel, MemoryStore<Parcel>>;
-
-/// The desk, its results bound as `bindings` say, with the question `q1`
-/// asked twice: the first stay's `ask` envelope, and the second's.
-fn asked_twice(bindings: Vec<Binding>) -> Result<(PostEngine, Envelope, Envelope), Box<dyn Error>> {
-    let mut parts: LoomParts<Parcel> = desk()
-        .parts("desk")
-        .map_err(|errors| format!("{errors:?}"))?;
-    parts.manifest.endpoint = "http://desk.test".to_string();
-    parts.effects = vec!["ask".to_string()];
-    parts.bindings = vec![Binding::posted("question", "new")];
-    parts.bindings.extend(bindings);
-    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    let mut engine = Engine::new(loom, MemoryStore::new());
-
-    let asked = engine.step(
-        &[Arrival::handed(envelope("q1", "question", 10, &[]))],
-        &[],
-        1_000,
-    )?;
-    let first = asked.produced.first().ok_or("not asked")?.clone();
-    let back = engine.step(&[], &[], 1_060)?;
-    assert!(back.produced.is_empty());
-    let again = engine.step(&[], &[], 1_060)?;
-    let second = again.produced.first().ok_or("not asked again")?.clone();
-    assert_ne!(first.id, second.id);
-    assert_eq!(
-        stands(engine.store(), "q1"),
-        Some(("asked".to_string(), 1_060))
-    );
-    Ok((engine, first, second))
-}
-
-/// The result `ask-done` to `effect`, as a host makes it: under the effect
-/// envelope's ID and with its `producedAt`.
-fn done(effect: &Envelope) -> Arrival {
-    let result = format!("{}::result", effect.id);
-    let result = envelope(&result, "ask-done", effect.produced_at, &[&effect.id]);
-    Arrival::leaf(result, "ask")
-}
-
-/// **`LOOM-entry`** / **`LOOM-input`.** A leaf's result the host binds to no
-/// entry state is accepted and is not held: it is the input to the record
-/// that ran the effect, which moves, and nothing is stored for it, so
-/// nothing serves it and it never wakes. It is the input once and only in
-/// its own stay: the result to the first run of `ask`, turning up after the
-/// question was asked again, moves nothing; the result to the second moves
-/// it; the same result again moves it no further. A posted record of a
-/// type bound to nothing is still refused.
-#[test]
-fn looms_entry_unbound_result_is_the_input_and_is_not_held() -> TestResult {
-    let (mut engine, first, second) = asked_twice(Vec::new())?;
-    let held = engine.store().len();
-
-    let stale = engine.step(&[done(&first)], &[], 1_100)?;
-    assert_eq!(stale.outcomes, [Outcome::Accepted]);
-    assert!(stale.produced.is_empty());
-    assert_eq!(
-        stands(engine.store(), "q1"),
-        Some(("asked".to_string(), 1_060))
-    );
-
-    let replied = engine.step(&[done(&second)], &[], 1_200)?;
-    assert_eq!(replied.outcomes, [Outcome::Accepted]);
-    assert_eq!(
-        stands(engine.store(), "q1"),
-        Some(("closed".to_string(), 1_200))
-    );
-    assert_eq!(replied.wake, None);
-
-    let repeat = engine.step(&[done(&second)], &[], 1_300)?;
-    assert_eq!(repeat.outcomes, [Outcome::Accepted]);
-    assert_eq!(
-        stands(engine.store(), "q1"),
-        Some(("closed".to_string(), 1_200))
-    );
-    assert_eq!(engine.store().len(), held);
-    for effect in [&first, &second] {
-        let result = format!("{}::result", effect.id);
-        assert!(!engine.store().holds(&result)?, "{result}");
-    }
-
-    let unbound = engine.step(
-        &[Arrival::handed(envelope("d1", "ask-done", 10, &[]))],
-        &[],
-        1_400,
-    )?;
-    assert!(
-        matches!(&unbound.outcomes[0], Outcome::Refused { .. }),
-        "{unbound:?}"
-    );
-    Ok(())
-}
-
-/// **`LOOM-entry`** / **`LOOM-input`.** A leaf's result bound to an entry
-/// state is held there, as a record of its own, whether or not it is the
-/// input: the same rule of its own stay holds for it. The result to the
-/// first run, late, is held and moves nothing; the result to the second is
-/// held and moves the question; the same result again is the same record,
-/// and nothing happens.
-#[test]
-fn looms_entry_bound_result_is_held_and_is_the_input_in_its_own_stay() -> TestResult {
-    let bound = vec![Binding::leaf("ask", "ask-done", "noted")];
-    let (mut engine, first, second) = asked_twice(bound)?;
-
-    engine.step(&[done(&first)], &[], 1_100)?;
-    let late = format!("{}::result", first.id);
-    assert_eq!(
-        stands(engine.store(), &late),
-        Some(("noted".to_string(), 1_100))
-    );
-    assert_eq!(
-        stands(engine.store(), "q1"),
-        Some(("asked".to_string(), 1_060))
-    );
-
-    engine.step(&[done(&second)], &[], 1_200)?;
-    let result = format!("{}::result", second.id);
-    assert_eq!(
-        stands(engine.store(), &result),
-        Some(("noted".to_string(), 1_200))
-    );
-    assert_eq!(
-        stands(engine.store(), "q1"),
-        Some(("closed".to_string(), 1_200))
-    );
-
-    let again = engine.step(&[done(&second)], &[], 1_300)?;
-    assert_eq!(again.outcomes, [Outcome::Accepted]);
-    assert!(again.produced.is_empty());
-    assert_eq!(
-        stands(engine.store(), "q1"),
-        Some(("closed".to_string(), 1_200))
-    );
-    Ok(())
-}
-
-/// A question waits 10 milliseconds and is asked, by `ask`. A nudge that
-/// names an asked question sends it to `nudged`, from where it is asked
-/// again at once, by a second run of `ask`. A result that is green closes
-/// the question; one that is not opens no way out. A nudge is a record of
-/// its own, placed in `nudges`; so is an `ask-failed` that another loom
-/// sends, which the desk consumes.
-#[rustfmt::skip]
-fn nudged_desk() -> Definition {
-    Definition::new()
-        .start("new")
-        .state("new")
-            .after(Duration::from_millis(10)).go("asked").run("ask", ["ask-done"])
-        .state("asked")
-            .when(a("ask-done").and(input("green"))).go("closed")
-            .when(failed("ask")).go("unresolved")
-            .when(a("nudge")).go("nudged")
-        .state("nudged")
-            .go("asked").run("ask", ["ask-done"])
-        .state("nudges")
-        .consumes("question")
-        .consumes("nudge")
-        .consumes("ask-failed")
-}
-
-/// The address of the counter, an upstream of the desk.
-const COUNTER: &str = "http://counter.test";
-
-/// An engine for [`nudged_desk`], and the `ask` envelope of the question
-/// `q1`, posted at `1_000` and asked at `1_010`.
-fn nudged() -> Result<(Desk, Envelope), Box<dyn Error>> {
-    let mut parts: LoomParts<Value> = nudged_desk()
-        .parts("desk")
-        .map_err(|errors| format!("{errors:?}"))?;
-    parts.manifest.endpoint = "http://desk.test".to_string();
-    parts.effects = vec!["ask".to_string()];
-    parts.upstreams = vec![COUNTER.to_string()];
-    parts.bindings = vec![
-        Binding::posted("question", "new"),
-        Binding::posted("nudge", "nudges"),
-        Binding::posted("ask-failed", "nudges"),
-        Binding::upstream(COUNTER, "ask-failed", "nudges"),
-    ];
-    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    let mut engine = Engine::new(loom, MemoryStore::new());
-    engine.step(
-        &[Arrival::handed(envelope("q1", "question", 10, &[]))],
-        &[],
-        1_000,
-    )?;
-    let asked = engine.step(&[], &[], 1_010)?;
-    let effect = asked.produced.first().ok_or("not asked")?.clone();
-    Ok((engine, effect))
-}
-
-/// Where the question `q1` of a desk is, and since when.
-fn question_stands(engine: &Desk) -> Option<(String, u64)> {
-    let held = engine.store().get("q1")?;
-    let state = held.record()["state"].as_str()?.to_string();
-    Some((state, held.entered_at))
-}
-
-/// **`LOOM-result-input`.** A result is the input only to the stay that
-/// ran its effect, which the effect envelope's ID says, and no time is
-/// compared. The question is asked at `1_010`, nudged at `1_010` and asked
-/// again at once, so its second stay in `asked` began in the millisecond the
-/// first run's envelope was produced. The result to the first run, green,
-/// is accepted and moves nothing; the result to the second closes it.
-#[test]
-fn looms_result_input_is_for_the_stay_that_ran_it_also_within_one_millisecond() -> TestResult {
-    let (mut engine, first) = nudged()?;
-    assert_eq!(first.id, "q1::ask::1000");
-
-    let nudge = envelope("n1", "nudge", 10, &["q1"]);
-    let nudged = engine.step(&[Arrival::handed(nudge)], &[], 1_010)?;
-    assert!(nudged.produced.is_empty());
-    let again = engine.step(&[], &[], 1_010)?;
-    let second = again.produced.first().ok_or("not asked again")?.clone();
-    assert_eq!(second.id, "q1::ask::1010");
-    assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_010)));
-    assert!(first.produced_at >= 1_010);
-
-    let green = json!({ "green": true });
-    let stale = engine.step(
-        &[Arrival::leaf(
-            replying(&first, "ask-done", green.clone()),
-            "ask",
-        )],
-        &[],
-        1_010,
-    )?;
-    assert_eq!(stale.outcomes, [Outcome::Accepted]);
-    assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_010)));
-
-    let current = Arrival::leaf(replying(&second, "ask-done", green), "ask");
-    engine.step(&[current], &[], 1_010)?;
-    assert_eq!(
-        question_stands(&engine),
-        Some(("closed".to_string(), 1_010))
-    );
-    Ok(())
-}
-
-/// **`LOOM-result-input`.** A result that opens no way out leaves the
-/// record in the same stay, and nothing about it is kept. Unbound, it is
-/// not held, so the same result again is shown again: to the same record,
-/// in the same state, with the same input, and it changes nothing. A
-/// failure to an effect the record ran in a stay it has left is shown to
-/// nothing.
-#[test]
-fn looms_result_input_that_opens_no_way_out_changes_nothing_again() -> TestResult {
-    let (mut engine, effect) = nudged()?;
-    let red = || {
-        Arrival::leaf(
-            replying(&effect, "ask-done", json!({ "green": false })),
-            "ask",
-        )
-    };
-
-    for now in [1_020, 1_030] {
-        let stepped = engine.step(&[red()], &[], now)?;
-        assert_eq!(stepped.outcomes, [Outcome::Accepted]);
-        assert!(stepped.produced.is_empty());
-        assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_010)));
-        assert!(!engine.store().holds(&format!("{}::result", effect.id))?);
-    }
-
-    engine.step(
-        &[Arrival::handed(envelope("n1", "nudge", 10, &["q1"]))],
-        &[],
-        1_040,
-    )?;
-    engine.step(&[], &[], 1_040)?;
-    let broke = replying(&effect, "ask-failed", json!({ "failure_reason": "late" }));
-    engine.step(&[Arrival::leaf(broke, "ask")], &[], 1_050)?;
-    assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_040)));
-    Ok(())
-}
-
-/// **`LOOM-failed`.** Only the host makes a failure. An `ask-failed`
-/// posted to the desk, or polled from an upstream, naming the asked
-/// question by the `ask` envelope, is an ordinary record of that type: it
-/// is held where the host binds it, and shown to the question as its
-/// input, and `failed("ask")` does not see it, so the question stays
-/// asked. The same record from the leaf of `ask` is the host's failure, and
-/// the question is unresolved.
-#[test]
-fn looms_failed_is_made_only_by_the_host() -> TestResult {
-    let (mut engine, effect) = nudged()?;
-    let forged = |id: &str| {
-        let mut forged = envelope(id, "ask-failed", 20, &[&effect.id]);
-        forged.record = json!({ "failure_reason": "forged" });
-        forged
-    };
-
-    let stepped = engine.step(
-        &[
-            Arrival::handed(forged("f1")),
-            Arrival::polled(forged("f2"), COUNTER),
-        ],
-        &[],
-        1_020,
-    )?;
-    assert_eq!(stepped.outcomes, [Outcome::Accepted, Outcome::Accepted]);
-    assert!(stepped.produced.is_empty());
-    assert_eq!(question_stands(&engine), Some(("asked".to_string(), 1_010)));
-    for id in ["f1", "f2"] {
-        let held = engine.store().get(id).ok_or("not held")?;
-        assert_eq!(held.record()["state"], "nudges");
-        assert_eq!(held.names.as_deref(), Some("q1"));
-    }
-
-    let broke = replying(&effect, "ask-failed", json!({ "failure_reason": "exit 3" }));
-    engine.step(&[Arrival::leaf(broke, "ask")], &[], 1_030)?;
-    assert_eq!(
-        question_stands(&engine),
-        Some(("unresolved".to_string(), 1_030))
-    );
-    Ok(())
-}
-
-/// A question is asked by `ask`, whose one result is `ask-done`. A
-/// replied question is told by `tell`, whose one result is `told`, and is
-/// closed by it. The definition consumes questions only: what the two
-/// commands give is received because each run declares it.
-#[rustfmt::skip]
-fn telling_desk() -> Definition {
-    Definition::new()
-        .start("new")
-        .state("new")
-            .go("asked").run("ask", ["ask-done"])
-        .state("asked")
-            .when(a("ask-done")).go("telling").run("tell", ["told"])
-            .when(failed("ask")).go("unresolved")
-        .state("telling")
-            .when(a("told")).go("closed")
-            .when(failed("tell")).go("closed")
-        .consumes("question")
-}
-
-/// A desk's engine, its records JSON.
-type Desk = Engine<Value, MemoryStore<Value>>;
-
-/// An engine for [`telling_desk`], with a posted question placed in `new`,
-/// and the `ask` effect envelope its question `q1` produced at `1_000`.
-fn telling() -> Result<(Desk, Envelope), Box<dyn Error>> {
-    let mut parts: LoomParts<Value> = telling_desk()
-        .parts("desk")
-        .map_err(|errors| format!("{errors:?}"))?;
-    parts.manifest.endpoint = "http://desk.test".to_string();
-    parts.effects = vec!["ask".to_string(), "tell".to_string()];
-    parts.bindings = vec![Binding::posted("question", "new")];
-    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    let mut engine = Engine::new(loom, MemoryStore::new());
-    let mut question = envelope("q1", "question", 10, &[]);
-    question.record = json!({ "text": "is it open?", "asked_by": "ana" });
-    let asked = engine.step(&[Arrival::handed(question)], &[], 1_000)?;
-    let effect = asked.produced.first().ok_or("nothing produced")?.clone();
-    Ok((engine, effect))
-}
-
-/// The result of type `record_type` to `effect`, carrying `record`, as a
-/// host makes it: with the effect envelope's `producedAt`.
-fn replying(effect: &Envelope, record_type: &str, record: Value) -> Envelope {
-    let mut result = envelope(
-        &format!("{}::result", effect.id),
-        record_type,
-        effect.produced_at,
-        &[&effect.id],
-    );
-    result.record = record;
-    result
-}
-
-/// **`LOOM-entry`.** A declared result is something the loom receives: a
-/// leaf's result the run of its effect declares, and its failure, are
-/// accepted though the definition does not consume them. The manifest's
-/// `consumes` still says what other looms may send: the same type posted
-/// is refused. A leaf's result its effect's run does not declare is
-/// refused, and so is a result another effect's run declares.
-#[test]
-fn looms_entry_declared_result_is_received_without_being_consumed() -> TestResult {
-    let (mut engine, effect) = telling()?;
-    assert_eq!(engine.loom().manifest().consumes, ["question"]);
-    assert_eq!(engine.loom().results("ask"), ["ask-done"]);
-    assert!(engine.loom().results("shout").is_empty());
-
-    let refused = engine.step(
-        &[
-            Arrival::leaf(replying(&effect, "ask-shrugged", json!({})), "ask"),
-            Arrival::leaf(replying(&effect, "told", json!({})), "ask"),
-            Arrival::handed(replying(&effect, "ask-done", json!({}))),
-            Arrival::leaf(replying(&effect, "ask-done", json!({})), "shout"),
-        ],
-        &[],
-        1_500,
-    )?;
-    for result in &refused.outcomes {
-        assert!(matches!(result, Outcome::Refused { .. }), "{result:?}");
-    }
-
-    let done = replying(&effect, "ask-done", json!({ "verdict": "open" }));
-    let accepted = engine.step(&[Arrival::leaf(done, "ask")], &[], 2_000)?;
-    assert_eq!(accepted.outcomes, [Outcome::Accepted]);
-    assert_eq!(types(&accepted.produced), ["tell"]);
-
-    let (mut engine, effect) = telling()?;
-    let failed = replying(&effect, "ask-failed", json!({ "failure_reason": "no" }));
-    let accepted = engine.step(&[Arrival::leaf(failed, "ask")], &[], 2_000)?;
-    assert_eq!(accepted.outcomes, [Outcome::Accepted]);
-    let question = engine.store().get("q1").ok_or("no question")?;
-    assert_eq!(question.record()["state"], "unresolved");
-    Ok(())
-}
-
-/// The question's data as JSON text, without its state.
-fn question_data(engine: &Desk) -> Result<String, Box<dyn Error>> {
-    let mut record = engine
-        .store()
-        .get("q1")
-        .ok_or("no question")?
-        .record()
-        .clone();
-    if let Some(fields) = record.as_object_mut() {
-        fields.remove("state");
-    }
-    Ok(serde_json::to_string(&record)?)
-}
-
-/// **`LOOM-input`** / **`LOOM-effects`.** An effect run on a way out that an
-/// input opened carries that input: the envelope given to the command has
-/// the record as it stands and, as `input`, the fields of the result that
-/// arrived. An effect run with no input carries none, and its JSON has no
-/// `input` key. Nothing of the input is kept on the record that ran the
-/// effect: its data is byte for byte what it was (decision 0014).
-#[test]
-fn looms_input_effect_is_given_the_result_that_opened_its_way_out() -> TestResult {
-    let (mut engine, effect) = telling()?;
-    assert_eq!(effect.input, None);
-    let written = serde_json::to_value(&effect)?;
-    assert_eq!(written.get("input"), None);
-    let before = question_data(&engine)?;
-
-    let done = replying(
-        &effect,
-        "ask-done",
-        json!({ "verdict": "open", "by": "desk" }),
-    );
-    let stepped = engine.step(&[Arrival::leaf(done, "ask")], &[], 2_000)?;
-
-    let tell = stepped.produced.first().ok_or("nothing produced")?;
-    assert_eq!(tell.envelope_type, "tell");
-    assert_eq!(tell.input, Some(json!({ "verdict": "open", "by": "desk" })));
-    assert_eq!(tell.record["text"], "is it open?");
-    assert_eq!(tell.record["state"], "telling");
-    let written = serde_json::to_value(tell)?;
-    assert_eq!(written["input"]["verdict"], "open");
-    assert_eq!(written["record"]["asked_by"], "ana");
-    assert_eq!(question_data(&engine)?, before);
-    let question = engine.store().get("q1").ok_or("no question")?;
-    assert_eq!(question.record().get("input"), None);
-    assert_eq!(question.envelope.input, None);
     Ok(())
 }
 
