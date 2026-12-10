@@ -568,26 +568,38 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** Until every definition in the tree is written the
-/// new way, the old form still reads: `"states"`, each state a list, and
-/// `"otherwise": true` beside `go`. It reads as the new form does, and is
-/// written the new way. The two together are refused.
+/// **`LOOM-construct`.** The form written before decisions 0020 and 0021 is
+/// refused when it is read, and the error says what is written in its
+/// place: `"states"` is written `"state"`; a state written as a list is one
+/// object, its ways out under `move`; `"otherwise": true` beside `go` is
+/// `otherwise` holding the state; and `go` beside `otherwise` is not
+/// written.
 #[test]
-fn looms_construct_definition_old_form_still_reads() -> TestResult {
-    let old = Definition::from_json(
-        r#"{ "loom": "x", "states": { "a": [{ "after": "1s", "go": "b" }, { "otherwise": true, "go": "c" }] } }"#,
-    )?;
-    let new = Definition::from_json(
-        r#"{ "loom": "x", "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": "c" }] } } }"#,
-    )?;
-    assert_eq!(old, new);
-    assert_eq!(old.to_json(), new.to_json());
+fn looms_construct_definition_old_form_is_refused_in_words() {
+    let cases = [
+        (
+            r#"{ "loom": "x", "states": { "a": [{ "go": "b" }] } }"#,
+            "`states` is not read: the states are written under `state`, each one object with its ways out under `move`",
+        ),
+        (
+            r#"{ "loom": "x", "state": { "a": [{ "go": "b" }] } }"#,
+            "state \"a\": a state is one object, not a list: write its ways out under `move`",
+        ),
+        (
+            r#"{ "loom": "x", "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": true, "go": "c" }] } } }"#,
+            "state \"a\": `otherwise` is true; it holds the state it goes to: write { \"otherwise\": \"c\" } in place of `otherwise` and `go`",
+        ),
+        (
+            r#"{ "loom": "x", "state": { "a": { "move": [{ "otherwise": "c", "go": "c" }] } } }"#,
+            "state \"a\": `go` \"c\" beside `otherwise` \"c\"; `otherwise` holds the state it goes to: write { \"otherwise\": \"c\" }",
+        ),
+    ];
 
-    let both =
-        Definition::from_json(r#"{ "loom": "x", "state": { "a": {} }, "states": { "b": [] } }"#)
+    for (document, says) in cases {
+        let error = Definition::from_json(document)
             .err()
             .map(|error| error.to_string())
             .unwrap_or_default();
-    assert!(both.contains("written once, under `state`"), "{both}");
-    Ok(())
+        assert!(error.contains(says), "{document}: {error:?}");
+    }
 }
