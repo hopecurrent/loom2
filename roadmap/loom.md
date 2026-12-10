@@ -661,7 +661,7 @@ settles it in conversation. 22.9, 22.13, 22.14 and 22.17 wait on it.
    written.
 
 **Q2. How is a side channel declared from outside, and how does a sender
-name it?** 22.17 and 22.18 wait on it.
+name it?** 22.18 waits on it; until then 22.17 reads as R17 says.
 
 1. The host document lists the states that take records from outside,
    `"channels": ["ruling"]`, and the binary takes `--channel <state>` for
