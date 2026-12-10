@@ -1,6 +1,6 @@
-//! What a sender is told of the step that took its envelope.
+//! What a sender is told of the step that took its record.
 //!
-//! **`LOOM-http-submit`.** A store that could not keep the envelope is the
+//! **`LOOM-http-submit`.** A store that could not keep the record is the
 //! loom's own failure, replied with 500; a record the gate refused is still
 //! the sender's, replied with 422.
 
@@ -85,20 +85,29 @@ fn looms_exit_status_zero_passes_and_every_other_end_fails() {
 
 /// **`LOOM-http-held`.** A held record is served as `{"id", "since",
 /// "record"}`: since when it has been in its state sits beside the record,
-/// written as RFC 3339 in UTC to the millisecond, and the record is served
-/// as it is held, with nothing added (decision 0025, point 8).
+/// written as RFC 3339 in UTC to the millisecond (decision 0025, point 8).
+/// The state it is in is kept beside it, and served written into it as
+/// `state`, over any `state` of its own, as before it was kept beside: 23.6b
+/// serves it beside the record.
 #[test]
 fn looms_http_held_since_is_served_beside_the_record_in_rfc3339() -> Result<(), String> {
-    let record = json!({ "state": "shelved", "grams": 250 });
-    let held = Held::new("7", record.clone(), 1_765_359_000_000);
+    let held = Held::new("7", "shelved", json!({ "grams": 250 }), 1_765_359_000_000);
+    let posted = Held::new("8", "shelved", json!({ "state": "held" }), 0);
 
     let shown = as_it_stands(&held).map_err(|error| error.to_string())?;
+    let shown_posted = as_it_stands(&posted).map_err(|error| error.to_string())?;
 
     let served = serde_json::to_value(&shown).map_err(|error| error.to_string())?;
     assert_eq!(
         served,
-        json!({ "id": "7", "since": "2025-12-10T09:30:00.000Z", "record": record })
+        json!({
+            "id": "7",
+            "since": "2025-12-10T09:30:00.000Z",
+            "record": { "state": "shelved", "grams": 250 }
+        })
     );
+    assert_eq!(shown_posted.record, json!({ "state": "shelved" }));
+    assert_eq!(held.record, json!({ "grams": 250 }));
     Ok(())
 }
 
@@ -119,7 +128,7 @@ fn looms_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
         (u64::MAX, "9999-12-31T23:59:59.999Z"),
     ];
     for (millis, written) in cases {
-        let held = Held::new("1", json!({ "state": "s" }), millis);
+        let held = Held::new("1", "s", json!({}), millis);
         let shown = as_it_stands(&held).map_err(|error| error.to_string())?;
         assert_eq!(shown.since, written, "{millis}");
     }

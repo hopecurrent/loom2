@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// Neither is read from a clock or from the record: whoever holds the record
 /// keeps when it entered its state, and hands that in beside `now`. A bare
 /// time converts to one with nothing elapsed, a record that has only just
-/// entered its state, which is what an arriving envelope is.
+/// entered its state, which is what an arriving record is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Times {
     /// The time now.
@@ -164,30 +164,6 @@ pub enum WayOut {
     Stays,
 }
 
-/// Every record that moves between looms is wrapped in an envelope.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Envelope<R = serde_json::Value> {
-    /// Unique record ID.
-    pub id: String,
-    /// Record type for routing: "work-item", "candidate", "finding", etc.
-    #[serde(rename = "type")]
-    pub envelope_type: String,
-    /// Schema version for evolution.
-    #[serde(rename = "schemaVersion")]
-    pub schema_version: u32,
-    /// Loom ID that produced this envelope.
-    #[serde(rename = "producedBy")]
-    pub produced_by: String,
-    /// Unix milliseconds — cursor for polling.
-    #[serde(rename = "producedAt")]
-    pub produced_at: u64,
-    /// Envelope IDs this record depends on.
-    #[serde(rename = "dependsOn")]
-    pub depends_on: Vec<String>,
-    /// Domain payload.
-    pub record: R,
-}
-
 /// A loom's public declaration — served at `/.well-known/loom.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoomManifest {
@@ -197,33 +173,4 @@ pub struct LoomManifest {
     pub id: String,
     /// URL where this loom is reachable.
     pub endpoint: String,
-}
-
-/// Trait for records that carry a state string.
-pub trait Stateful {
-    /// Return the current state.
-    fn state(&self) -> &str;
-    /// Set the state after a successful transition.
-    fn set_state(&mut self, new_state: String);
-}
-
-/// A record with no Rust type of its own: a JSON object whose `state` field
-/// is its state.
-///
-/// This is what lets a loom be served from a definition that is only data
-/// (decision 0003). A value with no `state`, or one that is not a string, is
-/// in no state at all, which no row of a table leaves; a value that is not
-/// an object has no field to set, and stays as it is.
-impl Stateful for serde_json::Value {
-    fn state(&self) -> &str {
-        self.get("state")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default()
-    }
-
-    fn set_state(&mut self, new_state: String) {
-        if let Some(fields) = self.as_object_mut() {
-            fields.insert("state".to_string(), Self::String(new_state));
-        }
-    }
 }

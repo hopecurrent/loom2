@@ -25,7 +25,7 @@ fn looms_host_journal_that_cannot_write_keeps_nothing() -> Result<(), Box<dyn Er
         sent: Vec::new(),
         holding: None,
     };
-    let saved = journal.save(Held::new("r1", json!({}), 0), Some(5));
+    let saved = journal.save(Held::new("r1", "s", json!({}), 0), Some(5));
     let on_disk = fs::read(&path);
     fs::remove_file(&path)?;
 
@@ -47,7 +47,7 @@ fn looms_gone_journal_that_cannot_write_keeps_the_record() -> Result<(), Box<dyn
     ));
     fs::write(&path, b"")?;
     let mut kept = MemoryStore::new();
-    let Ok(()) = kept.save(Held::new("r1", json!({}), 0), Some(5));
+    let Ok(()) = kept.save(Held::new("r1", "s", json!({}), 0), Some(5));
     let mut journal: Journal<Value> = Journal {
         file: File::open(&path)?,
         len: 0,
@@ -66,7 +66,7 @@ fn looms_gone_journal_that_cannot_write_keeps_the_record() -> Result<(), Box<dyn
 }
 
 /// **`LOOM-arrival`.** A step's writes held that cannot be written as one
-/// line are not kept, nor is the envelope's ID: the store holds what it
+/// line are not kept, nor is the post's key: the store holds what it
 /// held before the step, and the ID it handed out is handed out again.
 #[test]
 fn looms_arrival_journal_that_cannot_write_a_step_keeps_none_of_it() -> Result<(), Box<dyn Error>> {
@@ -87,7 +87,7 @@ fn looms_arrival_journal_that_cannot_write_a_step_keeps_none_of_it() -> Result<(
     journal.hold();
     let id = journal.id()?;
     journal.number()?;
-    journal.save(Held::new(id.clone(), json!({}), 0), Some(5))?;
+    journal.save(Held::new(id.clone(), "s", json!({}), 0), Some(5))?;
     journal.forget("r0")?;
     assert_eq!(journal.held().len(), 1);
     let written = journal.write_held(Some(("e-1", &id)));
@@ -104,8 +104,8 @@ fn looms_arrival_journal_that_cannot_write_a_step_keeps_none_of_it() -> Result<(
     Ok(())
 }
 
-/// **`LOOM-arrival`.** Nothing held, and no envelope, writes nothing; an
-/// envelope alone is written on a line of its own.
+/// **`LOOM-arrival`.** Nothing held, and no key, writes nothing; a
+/// key alone is written on a line of its own.
 #[test]
 fn looms_arrival_journal_writes_nothing_for_nothing_held() -> Result<(), Box<dyn Error>> {
     let path = std::env::temp_dir().join(format!(

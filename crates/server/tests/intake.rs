@@ -17,7 +17,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use loom_core::Envelope;
 use loom_engine::AsItStands;
 use loom_server::command::Leaves;
 use loom_server::host;
@@ -177,27 +176,9 @@ async fn start(scratch: &Scratch) -> Result<RunningLoom, Failure> {
     Ok(settled.start().await?)
 }
 
-/// An envelope of type `kind`, `id`, holding `record`.
-fn envelope(kind: &str, id: &str, record: Value) -> Envelope {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: kind.to_string(),
-        schema_version: 1,
-        produced_by: "owner".to_string(),
-        produced_at: 1_000,
-        depends_on: Vec::new(),
-        record,
-    }
-}
-
-/// An idea, `id`, that says `text`.
-fn idea(id: &str, text: &str) -> Envelope {
-    envelope("idea", id, json!({ "text": text }))
-}
-
-/// A ruling, `id`, holding `record`.
-fn ruling(id: &str, record: Value) -> Envelope {
-    envelope("ruling", id, record)
+/// An idea that says `text`.
+fn idea(text: &str) -> Value {
+    json!({ "text": text })
 }
 
 /// The loom at `base`, and a client to ask it with.
@@ -214,8 +195,8 @@ impl Asking {
         }
     }
 
-    /// Post `envelope`, to the state `state` names, or to the start.
-    async fn post(&self, envelope: &Envelope, state: Option<&str>) -> TestResult {
+    /// Post `record`, to the state `state` names, or to the start.
+    async fn post(&self, record: &Value, state: Option<&str>) -> TestResult {
         let query = state.map(|state| format!("?state={state}"));
         let posted = self
             .client
@@ -224,7 +205,7 @@ impl Asking {
                 self.base,
                 query.unwrap_or_default()
             ))
-            .json(envelope)
+            .json(record)
             .send()
             .await?;
         assert_eq!(posted.status().as_u16(), 201);
@@ -243,7 +224,7 @@ impl Asking {
             .await?;
         let mut held: Vec<(String, Value)> = held
             .into_iter()
-            .map(|envelope| (envelope.id, envelope.record))
+            .map(|held| (held.id, held.record))
             .collect();
         held.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(held)
@@ -302,9 +283,9 @@ async fn looms_verb_intake_accepts_a_clean_idea_and_returns_a_short_one() -> Tes
     let asking = Asking::of(&loom);
 
     asking
-        .post(&idea("i-clean", "a clean idea of some length"), None)
+        .post(&idea("a clean idea of some length"), None)
         .await?;
-    asking.post(&idea("i-short", "short"), None).await?;
+    asking.post(&idea("short"), None).await?;
     let held = asking
         .settled(&[("1", "accepted"), ("2", "returned")])
         .await?;
@@ -324,7 +305,7 @@ async fn looms_take_intake_revises_an_idea_and_takes_it_back_to_the_start() -> T
     let loom = start(&scratch).await?;
     let asking = Asking::of(&loom);
 
-    asking.post(&idea("i-vague", "a vague idea"), None).await?;
+    asking.post(&idea("a vague idea"), None).await?;
     let held = asking.settled(&[("1", "accepted")]).await?;
     assert_eq!(
         held[0].1,
@@ -353,16 +334,14 @@ async fn looms_query_intake_asks_until_a_ruling_sent_to_ruling_allows_it() -> Te
     let asking = Asking::of(&loom);
 
     asking
-        .post(&idea("i-secret", "keep the secret in a file"), None)
+        .post(&idea("keep the secret in a file"), None)
         .await?;
     // Asked once, with no ruling: the idea waits.
     until(|| scratch.lines("asks") >= 1).await?;
     assert_eq!(asking.held().await?.len(), 1);
 
     let allows = json!({ "angle": "security", "word": "secret", "allow": true });
-    asking
-        .post(&ruling("r-allows", allows), Some("ruling"))
-        .await?;
+    asking.post(&allows, Some("ruling")).await?;
     let held = asking
         .settled(&[("1", "accepted"), ("2", "remembered")])
         .await?;
@@ -384,11 +363,9 @@ async fn looms_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestRes
     let asking = Asking::of(&loom);
 
     let kept = json!({ "angle": "security", "word": "secret", "allow": false });
-    asking.post(&ruling("r-kept", kept), Some("ruling")).await?;
+    asking.post(&kept, Some("ruling")).await?;
     let unkept = json!({ "word": "secret", "allow": true });
-    asking
-        .post(&ruling("r-unkept", unkept), Some("ruling"))
-        .await?;
+    asking.post(&unkept, Some("ruling")).await?;
     asking.settled(&[("1", "remembered")]).await?;
     assert_eq!(scratch.lines("rulings"), 1);
     loom.shutdown().await;

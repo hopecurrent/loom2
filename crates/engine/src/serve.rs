@@ -7,9 +7,11 @@
 //! response. A [`Reply`] is a status and a JSON body, and the host sends it.
 //!
 //! - [`Reply::manifest`]: the manifest, as it is served.
-//! - One posted envelope is checked for shape ([`shape`]), its record
-//!   handed to `step` by the host, which drops one it handed before
-//!   (`LOOM-arrival`), and replied to ([`verdict`], [`Reply::submitted`]).
+//! - One post is read: its body is the record ([`posted`]), and its
+//!   `Idempotency-Key` ([`idempotency_key`]) is the post's own ID. The
+//!   record is handed to `step` by the host, which drops a post whose key
+//!   it handed before (`LOOM-arrival`), and replied to ([`verdict`],
+//!   [`Reply::submitted`]).
 //! - [`held`] and [`Reply::held`]: every record the loom holds, each as it
 //!   stands now, at [`HELD_PATH`]. It reads the store through [`Served`].
 //!
@@ -22,12 +24,12 @@
 use std::fmt::{self, Display};
 use std::time::Duration;
 
-use loom_core::{Envelope, Exited, LoomManifest, Stateful};
+use loom_core::{Exited, LoomManifest};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::record::{Held, Unwritable};
+use crate::record::{Held, Unwritable, with_state};
 use crate::step::{Engine, Outcome, StepError};
 use crate::store::{MemoryStore, Store};
 
@@ -36,6 +38,11 @@ pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
 
 /// Where a loom accepts records (`LOOM-http-submit`).
 pub const RECORDS_PATH: &str = "/records";
+
+/// The request header that is a post's own ID (`LOOM-arrival`): the IETF
+/// httpapi draft "The Idempotency-Key HTTP Header Field" (decision 0025,
+/// the standing rule).
+pub const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
 
 /// Where a loom serves every record it holds: `GET /held`
 /// (`LOOM-http-held`).
@@ -153,22 +160,22 @@ pub fn command_not_started(reason: &str) -> String {
 /// The reason a submit was refused (`LOOM-http-submit`).
 ///
 /// `Gate` is the loom's reply about the record's substance; `Shape` is its
-/// reply about the envelope's form; `Local` is the loom's own failure, not
+/// reply about the post's form; `Local` is the loom's own failure, not
 /// the sender's. The three are exhaustive so that a new variant breaks
 /// [`SubmitError::status`] at compile time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubmitError {
-    /// The loom's gate refused the envelope.
+    /// The loom's gate refused the record.
     Gate {
         /// Why the gate refused it.
         message: String,
     },
-    /// The envelope is malformed.
+    /// The post is malformed: its body, its record or its key.
     Shape {
-        /// The malformed field.
-        field: String,
+        /// What is wrong with it, in words.
+        message: String,
     },
-    /// The store could not keep the envelope; nothing is held for it.
+    /// The store could not keep the record; nothing is held for it.
     Local {
         /// What the store said.
         message: String,
@@ -178,7 +185,7 @@ pub enum SubmitError {
 impl SubmitError {
     /// The HTTP status this refusal is replied with: 400 for a shape
     /// error, 422 for a gate error, 500 for a store that could not keep the
-    /// envelope, the status a read of `/held` the store could not make gets.
+    /// record, the status a read of `/held` the store could not make gets.
     #[must_use]
     pub fn status(&self) -> u16 {
         match self {
@@ -192,8 +199,9 @@ impl SubmitError {
 impl Display for SubmitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Shape { field } => write!(f, "invalid {field}"),
-            Self::Gate { message } | Self::Local { message } => write!(f, "{message}"),
+            Self::Shape { message } | Self::Gate { message } | Self::Local { message } => {
+                write!(f, "{message}")
+            }
         }
     }
 }
@@ -222,8 +230,9 @@ impl<R: Clone> Served<R> for MemoryStore<R> {
 
 /// **`LOOM-http-held`.** A held record as `GET /held` shows it:
 /// `{"id", "since", "record"}`. The loom's own facts of the record sit
-/// beside it, and the record is as it stands now, with nothing added to it
-/// (decision 0025, point 8).
+/// beside it, and the record is as it stands now (decision 0025, point 8),
+/// with the state it is in written into it as `state` until 23.6b serves
+/// the state beside it ([`with_state`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AsItStands {
     /// The ID the record is held under.
@@ -308,27 +317,71 @@ impl Reply {
     }
 }
 
-/// Whether `envelope` has the form of one: an envelope with no `id`, or a
-/// `producedAt` of 0, never reaches the loom. Its `type` may be empty: the
-/// engine does not read it (R13).
+/// The record a `POST /records` carries: its body, which is the record
+/// itself (decision 0025, the standing rule).
 ///
 /// # Errors
 ///
-/// [`SubmitError::Shape`] naming the first field that is wrong.
-pub fn shape(envelope: &Envelope) -> Result<(), SubmitError> {
-    let field = if envelope.id.is_empty() {
-        "id"
-    } else if envelope.produced_at == 0 {
-        "producedAt"
-    } else {
-        return Ok(());
+/// [`SubmitError::Shape`], in words, when the body is not a JSON object.
+pub fn posted(body: Value) -> Result<Value, SubmitError> {
+    let kind = match body {
+        Value::Object(_) => return Ok(body),
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "an array",
     };
     Err(SubmitError::Shape {
-        field: field.to_string(),
+        message: format!("the body is the record, and a record is a JSON object, not {kind}"),
     })
 }
 
-/// What a sender is told of the step that took its envelope: `stepped` is
+/// The post's own ID, read from its `Idempotency-Key` header, when it has
+/// one (`LOOM-arrival`). With no header, every post is new.
+///
+/// The draft makes the header an Item Structured Field whose value is a
+/// String (RFC 9651, section 3.3.3): in double quotes, printable ASCII,
+/// with `\"` and `\\` the only escapes. The key is what the quotes hold,
+/// and two keys are the same key when they match exactly.
+///
+/// # Errors
+///
+/// [`SubmitError::Shape`], in words, when the header is not a String.
+pub fn idempotency_key(header: Option<&str>) -> Result<Option<String>, SubmitError> {
+    let Some(header) = header else {
+        return Ok(None);
+    };
+    sf_string(header.trim_matches(' '))
+        .map(Some)
+        .ok_or_else(|| SubmitError::Shape {
+            message: format!(
+                "{IDEMPOTENCY_KEY} is a string in double quotes, as {IDEMPOTENCY_KEY}: \"8e03978e\", not {header}"
+            ),
+        })
+}
+
+/// What a Structured Field String holds, or `None` when `value` is not
+/// one.
+fn sf_string(value: &str) -> Option<String> {
+    let inner = value.strip_prefix('"')?.strip_suffix('"')?;
+    let mut key = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some(escaped @ ('"' | '\\')) => key.push(escaped),
+                _ => return None,
+            },
+            '"' => return None,
+            ' '..='~' => key.push(c),
+            _ => return None,
+        }
+    }
+    Some(key)
+}
+
+/// What a sender is told of the step that took its record: `stepped` is
 /// the step's outcome to that one arrival, or the step's error.
 ///
 /// # Errors
@@ -346,7 +399,7 @@ pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<String
         }),
         Ok(Some(Outcome::Refused { reason })) => Err(SubmitError::Gate { message: reason }),
         Ok(Some(Outcome::Unreadable(_))) => Err(SubmitError::Shape {
-            field: "record".to_string(),
+            message: "invalid record".to_string(),
         }),
         Ok(Some(Outcome::Accepted(id))) => Ok(id),
         Ok(None) => Err(SubmitError::Local {
@@ -361,7 +414,9 @@ pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<String
 ///
 /// `since` is the store's to know, not a field of the record: it is
 /// served beside the record, so a person reading it can see how long it has
-/// waited, and the record is served as it is held.
+/// waited. The record is served as it is held, but for the state it is in,
+/// kept beside it and written back into it as `state` until 23.6b serves it
+/// beside the record.
 ///
 /// # Errors
 ///
@@ -372,6 +427,7 @@ pub fn as_it_stands<R: Serialize>(held: &Held<R>) -> Result<AsItStands, Unwritab
         record: held.id().to_string(),
         cause: error.to_string(),
     })?;
+    let record = with_state(record, &held.state);
     Ok(AsItStands {
         id: held.id().to_string(),
         since: rfc3339(held.since),
@@ -421,7 +477,7 @@ fn rfc3339(millis: u64) -> String {
 /// [`StepError::Unwritable`] when a record held cannot be written as JSON.
 pub fn held<R, S>(engine: &Engine<R, S>) -> Result<Vec<AsItStands>, StepError<S::Error>>
 where
-    R: Stateful + Serialize + DeserializeOwned,
+    R: Serialize + DeserializeOwned,
     S: Served<R>,
 {
     let held = engine.store().every_held().map_err(StepError::Store)?;

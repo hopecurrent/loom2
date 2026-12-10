@@ -17,7 +17,6 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
-use loom_core::Envelope;
 use loom_engine::host::HostDocument;
 use loom_server::host;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
@@ -77,16 +76,12 @@ fn append_to_file() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../adapters/append-to-file")
 }
 
-fn envelope(id: &str, kind: &str) -> Envelope {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: "change".to_string(),
-        schema_version: 1,
-        produced_by: "tests".to_string(),
-        produced_at: 1_000,
-        depends_on: Vec::new(),
-        record: json!({ "kind": kind }),
-    }
+/// A change of `kind`, posted with the `Idempotency-Key` `id`: a refused
+/// one is called by its key.
+fn change(request: reqwest::RequestBuilder, id: &str, kind: &str) -> reqwest::RequestBuilder {
+    request
+        .header("Idempotency-Key", format!("\"{id}\""))
+        .json(&json!({ "kind": kind }))
 }
 
 /// Each request a listener was sent: its headers and its body.
@@ -220,7 +215,7 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
         let began = Instant::now();
         let to = state.map_or(String::new(), |state| format!("?state={state}"));
         let request = client.post(format!("{base}{RECORDS_PATH}{to}"));
-        let response = request.json(&envelope(sent, kind)).send().await?;
+        let response = change(request, sent, kind).send().await?;
         assert!(began.elapsed() < Duration::from_secs(2), "{sent} waited");
         let reply: Value = response.json().await?;
         ids.push(reply["id"].as_str().unwrap_or_default().to_string());
@@ -401,11 +396,8 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
     let base = listening(&mut process).await?;
     let client = reqwest::Client::new();
     for sent in ["p-1", "p-2"] {
-        let response = client
-            .post(format!("{base}{RECORDS_PATH}"))
-            .json(&envelope(sent, "ok"))
-            .send()
-            .await?;
+        let request = client.post(format!("{base}{RECORDS_PATH}"));
+        let response = change(request, sent, "ok").send().await?;
         assert_eq!(response.status().as_u16(), 201);
     }
     // The adapter's two sends have had time to fail.

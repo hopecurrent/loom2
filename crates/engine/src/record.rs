@@ -7,8 +7,9 @@
 //!
 //! **`LOOM-entry`.** An arriving record is a record of its own (decision
 //! 0014): [`place`] makes it one, in its entry state. The ID it is held
-//! under is the store's to hand out (decision 0019, point 3). The state its
-//! sender wrote is not read.
+//! under is the store's to hand out (decision 0019, point 3). The state it
+//! is in is kept beside it, in [`Held`] (decision 0025, point 8): a `state`
+//! its sender wrote in it is a field like any other.
 //! Nothing of an arriving record is ever written onto another.
 //!
 //! **`LOOM-ladder`.** A record takes the first way out of its state that is
@@ -19,7 +20,7 @@
 
 use std::fmt;
 
-use loom_core::{Exited, Opened, Stateful, Times, Transition, WayOut, way_out, way_out_after};
+use loom_core::{Exited, Opened, Times, Transition, WayOut, way_out, way_out_after};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -28,7 +29,7 @@ use crate::construct::{Command, Line, Timeout, Verb};
 use crate::failure::FailureKind;
 
 /// Something that arrived for a loom: a record, and the state it is sent
-/// to. Nothing of the envelope it came in reaches the engine (decision
+/// to. Nothing of the post it came in reaches the engine (decision
 /// 0019, point 3).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arrival {
@@ -61,16 +62,16 @@ impl Arrival {
     }
 }
 
-/// A record as a loom holds it: the record, which carries the state it is
-/// in, and beside it the loom's own facts of it (decision 0025, point 8):
-/// the ID the store handed out for it, and since when it has been in its
-/// state (decision 0014, point 1). A store keeps it as JSON in this shape,
-/// `{"id", "since", "record", …}`, so a store saved before `since` was kept
-/// beside the record is not read.
+/// A record as a loom holds it: the record, and beside it the loom's own
+/// facts of it (decision 0025, point 8): the ID the store handed out for
+/// it, the state it is in, and since when it has been in that state
+/// (decision 0014, point 1). A store keeps it as JSON in this shape,
+/// `{"id", "state", "since", "record", …}`, so a store saved before `state`
+/// or `since` was kept beside the record is not read.
 ///
 /// What is beside the record is not a field of it, so no record type
 /// declares it, and a command handed the record is not handed it. Nothing
-/// is kept of the envelope it arrived in.
+/// is kept of the post it arrived in.
 ///
 /// What is kept of the record's own stay
 /// is the number of the command it started ([`Held::command`]), so an
@@ -80,6 +81,9 @@ pub struct Held<R> {
     /// The ID the record is held under: the store handed it out, and the
     /// engine never looks inside it.
     pub id: String,
+    /// The state the record is in. Only a step sets it: by placing the
+    /// record, or by moving it.
+    pub state: String,
     /// Since when the record has been in the state it is in, in Unix
     /// milliseconds: the time of the step that placed it, or of the step
     /// that last moved it.
@@ -95,12 +99,13 @@ pub struct Held<R> {
 }
 
 impl<R> Held<R> {
-    /// `record` held under `id` as it is, in the state it carries, which it
-    /// entered at `since`, with no command started for its stay.
+    /// `record` held under `id` in `state`, which it entered at `since`,
+    /// with no command started for its stay.
     #[must_use]
-    pub fn new(id: impl Into<String>, record: R, since: u64) -> Self {
+    pub fn new(id: impl Into<String>, state: impl Into<String>, record: R, since: u64) -> Self {
         Self {
             id: id.into(),
+            state: state.into(),
             record,
             since,
             command: None,
@@ -169,8 +174,8 @@ impl<'a, R, P> Defined<'a, R, P> {
     }
 }
 
-/// An arriving record this loom cannot read: it is not a JSON object, or,
-/// set in its entry state, it is not a record of this loom's type.
+/// An arriving record this loom cannot read: it is not a JSON object, or
+/// it is not a record of this loom's type.
 ///
 /// `FailureKind::Input`: the sender can fix it by sending something else.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,55 +236,61 @@ impl fmt::Display for Unwritable {
 
 impl std::error::Error for Unwritable {}
 
-/// **`LOOM-entry`.** The record that arrived, read in `state`: its own
-/// record, in its entry state. The step holds it under an ID the store
-/// hands out, entered at the time of the step.
+/// **`LOOM-entry`.** The record that arrived, read as a record of its own.
+/// The step holds it under an ID the store hands out, in its entry state,
+/// entered at the time of the step: those are kept beside it, in [`Held`].
 ///
-/// `state` is the state the arrival is sent to, or the start. The state the
-/// sender wrote in the record is never read.
+/// The record is read as it was sent: a `state` the sender wrote in it is
+/// a field like any other, never the state it is placed in.
 ///
 /// # Errors
 ///
-/// [`Unreadable`] when the arriving record is not a JSON object, or is not,
-/// set in its entry state, a record of type `R`.
-pub fn place<R>(record: &Value, state: &str) -> Result<R, Unreadable>
+/// [`Unreadable`] when the arriving record is not a JSON object, or is not
+/// a record of type `R`.
+pub fn place<R>(record: &Value) -> Result<R, Unreadable>
 where
-    R: Stateful + DeserializeOwned,
+    R: DeserializeOwned,
 {
     let unreadable = |cause: String| Unreadable { cause };
     let Value::Object(arriving) = record else {
         return Err(unreadable("the record is not an object".to_string()));
     };
-    read_in(arriving.clone(), state).map_err(unreadable)
+    read_in(arriving.clone()).map_err(unreadable)
 }
 
-/// The record `fields` make, in `state`: what [`place`] and [`taken`] share,
-/// so an arriving record and one a `take` printed are read the same way.
-///
-/// The state the fields carry is overwritten before the record is read, so
-/// fields with none are still a record, and set again after, for a record
-/// type that keeps its state under another name.
-fn read_in<R>(mut fields: Map<String, Value>, state: &str) -> Result<R, String>
+/// The record `fields` make: what [`place`] and [`taken`] share, so an
+/// arriving record and one a `take` printed are read the same way.
+fn read_in<R>(fields: Map<String, Value>) -> Result<R, String>
 where
-    R: Stateful + DeserializeOwned,
+    R: DeserializeOwned,
 {
-    fields.insert("state".to_string(), Value::String(state.to_string()));
-    let mut record: R =
-        serde_json::from_value(Value::Object(fields)).map_err(|error| error.to_string())?;
-    record.set_state(state.to_string());
-    Ok(record)
+    serde_json::from_value(Value::Object(fields)).map_err(|error| error.to_string())
 }
 
-/// **`LOOM-take`.** The record a `take` command printed, in place of
-/// `held`'s: what it printed is the whole record, read as [`place`] reads an
-/// arriving one, one JSON object, and its state is set to the state `held`
-/// is in. `None` when `printed` gives no such record: it is empty, is not
-/// one JSON object, or is not a record of type `R`.
-pub(crate) fn taken<R>(held: &Held<R>, printed: &[u8]) -> Option<R>
+/// **`LOOM-take`.** The record a `take` command printed, in place of the
+/// held one: what it printed is the whole record, read as [`place`] reads
+/// an arriving one, one JSON object. The state the record is in is kept
+/// beside it, so what the command printed cannot move it. `None` when
+/// `printed` gives no such record: it is empty, is not one JSON object, or
+/// is not a record of type `R`.
+pub(crate) fn taken<R>(printed: &[u8]) -> Option<R>
 where
-    R: Stateful + DeserializeOwned,
+    R: DeserializeOwned,
 {
-    read_in(one_object(printed)?, held.record().state()).ok()
+    read_in(one_object(printed)?).ok()
+}
+
+/// **23.6a: the edge 23.6b deletes.** `record` as JSON with the state it is
+/// in written into it as `state`, as a host served it and a command was
+/// handed it before the state was kept beside the record: what `GET /held`
+/// serves and a command is handed stay as they were until 23.6b changes
+/// them. A record that is not a JSON object has no field to write, and is
+/// as it is.
+pub(crate) fn with_state(mut record: Value, state: &str) -> Value {
+    if let Some(fields) = record.as_object_mut() {
+        fields.insert("state".to_string(), Value::String(state.to_string()));
+    }
+    record
 }
 
 /// **`LOOM-query`.** What a `query` that passed brought back: the one JSON
@@ -341,6 +352,10 @@ pub struct Started {
     /// only: the host still reports the ending by [`number`](Self::number),
     /// and the command is not handed it.
     pub id: String,
+    /// The state whose command this is: the one the record entered, and
+    /// stays in while the command runs. Kept beside the record, as the
+    /// record's state is (decision 0025, point 8).
+    pub state: String,
     /// The verb, as the state's [`Command`] gives it.
     pub verb: Verb,
     /// The line, as the state's [`Command`] gives it, kept as written: a
@@ -372,9 +387,11 @@ impl Started {
             record: held.id().to_string(),
             cause: error.to_string(),
         })?;
+        let record = with_state(record, &held.state);
         Ok(Some(Self {
             number: 0,
             id: held.id().to_string(),
+            state: state.to_string(),
             verb: command.verb,
             line: command.line.clone(),
             record,
@@ -389,17 +406,17 @@ impl Started {
 /// timeout of its state opens, which is its time of entry plus the
 /// timeout's length. A record in a state with no timeout, and no way out
 /// open, needs no look until something arrives for it.
-pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
+pub(crate) fn wake_of<R>(loom: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
     let at = Times::at(now).entered(held.since);
     if matches!(
-        way_out(loom.table, held.record(), &(), at),
+        way_out(loom.table, &held.state, held.record(), &(), at),
         WayOut::Open { .. }
     ) {
         return Some(now);
     }
     loom.timeouts
         .iter()
-        .filter(|timeout| timeout.state == held.record().state())
+        .filter(|timeout| timeout.state == held.state)
         .map(|timeout| held.since.saturating_add(timeout.after))
         .filter(|opens| *opens > now)
         .min()
@@ -434,10 +451,10 @@ pub fn step_record<R>(
     now: u64,
 ) -> Result<RecordStep<R>, Unwritable>
 where
-    R: Stateful + Serialize,
+    R: Serialize,
 {
     let at = Times::at(now).entered(held.since);
-    let way = way_out(loom.table, held.record(), &(), at);
+    let way = way_out(loom.table, &held.state, held.record(), &(), at);
     take(loom, held, way, now)
 }
 
@@ -472,10 +489,18 @@ pub fn step_after<R>(
     now: u64,
 ) -> Result<RecordStep<R>, Unwritable>
 where
-    R: Stateful + Serialize,
+    R: Serialize,
 {
     let at = Times::at(now).entered(held.since);
-    let way = way_out_after(loom.table, held.record(), exited, came_back, &(), at);
+    let way = way_out_after(
+        loom.table,
+        &held.state,
+        held.record(),
+        exited,
+        came_back,
+        &(),
+        at,
+    );
     let gone = matches!(way, WayOut::Stays);
     let mut step = take(loom, held, way, now)?;
     step.gone = gone;
@@ -491,7 +516,7 @@ fn take<R>(
     now: u64,
 ) -> Result<RecordStep<R>, Unwritable>
 where
-    R: Stateful + Serialize,
+    R: Serialize,
 {
     let WayOut::Open {
         new_state, reason, ..
@@ -507,7 +532,7 @@ where
         });
     };
 
-    held.record.set_state(new_state.clone());
+    held.state.clone_from(&new_state);
     held.since = now;
     // The command of the stay left is done with: an ending reported for it
     // finds no record.

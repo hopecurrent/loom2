@@ -14,7 +14,6 @@ use std::{
     time::Duration,
 };
 
-use loom_core::Envelope;
 use loom_engine::construct::{Loom, LoomParts};
 use loom_engine::define::Definition;
 use loom_engine::{Arrival, AsItStands, Engine, Outcome, Store};
@@ -93,16 +92,8 @@ fn dev(path: &Path) -> Result<Dev, Failure> {
 }
 
 /// A work item as its author sends it.
-fn work_item(id: &str) -> Envelope {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: "work-item".to_string(),
-        schema_version: 1,
-        produced_by: "inbox".to_string(),
-        produced_at: 1_000,
-        depends_on: Vec::new(),
-        record: json!({ "id": id, "kind": "fix", "red_tests": [], "allowed_paths": [] }),
-    }
+fn work_item(id: &str) -> Value {
+    json!({ "id": id, "kind": "fix", "red_tests": [], "allowed_paths": [] })
 }
 
 /// Where the record `id` stands in `dev`: its state and when it entered it.
@@ -112,8 +103,7 @@ fn stands(dev: &Dev, id: &str) -> Option<(String, u64)> {
         .held()
         .into_iter()
         .find(|held| held.id() == id)?;
-    let state = held.record().get("state")?.as_str()?;
-    Some((state.to_string(), held.since))
+    Some((held.state.clone(), held.since))
 }
 
 /// **`LOOM-host`.** A loom stepped over a journal and opened again holds
@@ -126,7 +116,7 @@ fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult 
     let file = JournalFile::new("holds");
 
     let mut before = dev(file.path())?;
-    let arrived = before.step(&[Arrival::handed(work_item("wi-1").record)], &[], T)?;
+    let arrived = before.step(&[Arrival::handed(work_item("wi-1"))], &[], T)?;
     assert_eq!(arrived.outcomes, [Outcome::Accepted("1".to_string())]);
     assert_eq!(stands(&before, "1"), Some(("leased".to_string(), T)));
     assert!(arrived.wake.is_some());
@@ -137,7 +127,7 @@ fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult 
     assert_eq!(stands(&after, "1"), Some(("leased".to_string(), T)));
     assert_eq!(after.store().next_wake()?, arrived.wake);
     // Another work item is held under an ID not handed out before.
-    let next = after.step(&[Arrival::handed(work_item("wi-2").record)], &[], T + 2)?;
+    let next = after.step(&[Arrival::handed(work_item("wi-2"))], &[], T + 2)?;
     assert_eq!(next.outcomes, [Outcome::Accepted("2".to_string())]);
     assert_eq!(after.store().held().len(), 2);
     assert_eq!(stands(&after, "1"), Some(("leased".to_string(), T)));
@@ -165,7 +155,7 @@ fn looms_host_journal_killed_before_a_move_is_saved_steps_the_record_again() -> 
     let file = JournalFile::new("between");
 
     let mut before = dev(file.path())?;
-    before.step(&[Arrival::handed(work_item("wi-1").record)], &[], T)?;
+    before.step(&[Arrival::handed(work_item("wi-1"))], &[], T)?;
     drop(before);
     // The file as the kill left it: the work item as it was placed, and no
     // line for the record the step went on to save.
@@ -194,7 +184,7 @@ fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
     let file = JournalFile::new("torn");
 
     let mut before = dev(file.path())?;
-    before.step(&[Arrival::handed(work_item("wi-1").record)], &[], T)?;
+    before.step(&[Arrival::handed(work_item("wi-1"))], &[], T)?;
     drop(before);
     let whole = fs::read(file.path())?;
     file.add_bytes(br#"{"Saved":[{"id":"7","#)?;
@@ -204,7 +194,7 @@ fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
     assert_eq!(stands(&after, "1"), Some(("leased".to_string(), T)));
     assert_eq!(fs::read(file.path())?, whole);
     // What is written next starts on a line of its own.
-    after.step(&[Arrival::handed(work_item("wi-3").record)], &[], T + 1)?;
+    after.step(&[Arrival::handed(work_item("wi-3"))], &[], T + 1)?;
     drop(after);
     let last = dev(file.path())?;
     assert_eq!(stands(&last, "1"), Some(("leased".to_string(), T)));
@@ -213,8 +203,8 @@ fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
 }
 
 /// **`LOOM-arrival`** / **`LOOM-host`.** A step's writes held and written
-/// with the envelope its record arrived in are one line: a file cut at any
-/// byte of that line holds the record and the envelope's ID, or neither,
+/// with the key of the post its record arrived in are one line: a file cut at any
+/// byte of that line holds the record and the key, or neither,
 /// and what was before it. A cut line is dropped on opening.
 #[test]
 fn looms_arrival_journal_cut_anywhere_holds_the_record_and_its_envelope_or_neither() -> TestResult {
@@ -222,12 +212,12 @@ fn looms_arrival_journal_cut_anywhere_holds_the_record_and_its_envelope_or_neith
     let file = JournalFile::new("one-write");
 
     let mut before = dev(file.path())?;
-    for (n, envelope) in ["wi-0", "wi-1"].into_iter().enumerate() {
+    for (n, key) in ["wi-0", "wi-1"].into_iter().enumerate() {
         before.store_mut().hold();
-        let stepped = before.step(&[Arrival::handed(work_item(envelope).record)], &[], T)?;
+        let stepped = before.step(&[Arrival::handed(work_item(key))], &[], T)?;
         let id = (n + 1).to_string();
         assert_eq!(stepped.outcomes, [Outcome::Accepted(id.clone())]);
-        before.store_mut().write_held(Some((envelope, &id)))?;
+        before.store_mut().write_held(Some((key, &id)))?;
     }
     drop(before);
     let whole = fs::read(file.path())?;
@@ -299,10 +289,36 @@ fn looms_host_journal_saved_before_since_is_not_read() -> TestResult {
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     assert!(error.to_string().starts_with("line 2: "), "{error}");
 
-    let now = r#"{"Saved":[{"id":"1","since":5,"record":{"state":"queued"}},null]}"#;
+    let now = r#"{"Saved":[{"id":"1","state":"queued","since":5,"record":{}},null]}"#;
     fs::write(file.path(), format!("\"Identified\"\n{now}\n"))?;
     let journal = Journal::<Value>::open(file.path())?;
     assert_eq!(journal.held().first().map(|held| held.since), Some(5));
+    Ok(())
+}
+
+/// **`LOOM-host`.** A journal saved before a record's state was kept beside
+/// it, when the state was a field of the record, is not read: it does not
+/// open, and says which line (decision 0025, point 8; as 22.24). One saved
+/// with `state` beside the record opens, and holds it there, a `state` in
+/// the record a field like any other.
+#[test]
+fn looms_host_journal_saved_before_state_is_not_read() -> TestResult {
+    let file = JournalFile::new("before-state");
+    let before = r#"{"Saved":[{"id":"1","since":5,"record":{"state":"queued"}},null]}"#;
+    fs::write(file.path(), format!("\"Identified\"\n{before}\n"))?;
+    let Err(error) = Journal::<Value>::open(file.path()) else {
+        return Err("a journal saved before state opened".into());
+    };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(error.to_string().starts_with("line 2: "), "{error}");
+
+    let now = r#"{"Saved":[{"id":"1","state":"queued","since":5,"record":{"state":"x"}},null]}"#;
+    fs::write(file.path(), format!("\"Identified\"\n{now}\n"))?;
+    let journal = Journal::<Value>::open(file.path())?;
+    let held = journal.held();
+    let first = held.first().ok_or("nothing held")?;
+    assert_eq!(first.state, "queued");
+    assert_eq!(first.record, json!({ "state": "x" }));
     Ok(())
 }
 
@@ -335,7 +351,7 @@ async fn leased(client: &reqwest::Client, base: &str) -> Result<AsItStands, Fail
 /// stopped and started again from the same file loses nothing it replied
 /// 201 for: the work item is served as it stood, under the ID the reply
 /// gave, and the same post again changes nothing (**`LOOM-arrival`**: the
-/// journal keeps the envelope's ID). A loom that starts with a record
+/// journal keeps the post's key). A loom that starts with a record
 /// already due steps it without being asked.
 #[tokio::test]
 async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestResult {
@@ -357,6 +373,7 @@ async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestRes
     let first = start().await?;
     let posted = client
         .post(format!("{}{RECORDS_PATH}", first.base_url()))
+        .header("Idempotency-Key", r#""wi-kept""#)
         .json(&work_item("wi-kept"))
         .send()
         .await?;
@@ -365,7 +382,7 @@ async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestRes
     assert_eq!(reply, json!({ "id": "1" }));
     // Stopped the moment the post is replied to: the work item is claimed.
     first.shutdown().await;
-    // `LOOM-arrival`: the record and its envelope's ID are one line.
+    // `LOOM-arrival`: the record and its post's key are one line.
     let journal = fs::read_to_string(file.path())?;
     let line = journal.lines().next().ok_or("the journal is empty")?;
     assert!(line.starts_with(r#"{"Step":["#), "{line}");
@@ -380,6 +397,7 @@ async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestRes
     let third = start().await?;
     let again = client
         .post(format!("{}{RECORDS_PATH}", third.base_url()))
+        .header("Idempotency-Key", r#""wi-kept""#)
         .json(&work_item("wi-kept"))
         .send()
         .await?;

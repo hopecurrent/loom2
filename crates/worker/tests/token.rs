@@ -14,7 +14,7 @@ use loom_worker::host::{Config, Host};
 use loom_worker::http::Request;
 use serde_json::json;
 
-use support::{Sqlite, carrying, dev, envelope};
+use support::{Post, Sqlite, carrying, dev};
 
 const ENDPOINT: &str = "https://loom.test";
 
@@ -27,10 +27,10 @@ fn carrying_header(mut request: Request, authorization: &str) -> Request {
 /// A work item to post.
 fn work_item(id: &str) -> Result<Vec<u8>, serde_json::Error> {
     let item = carrying(
-        envelope(id, "work-item", 1_000, &[]),
+        Post::new(id),
         json!({ "id": id, "kind": "fix", "red_tests": [], "allowed_paths": [] }),
     );
-    serde_json::to_vec(&item)
+    serde_json::to_vec(&item.record)
 }
 
 /// Decision 0025, point 9. With a token, every request but `GET /health`

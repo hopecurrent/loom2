@@ -19,7 +19,7 @@ use loom_worker::http::{Request, Response};
 use loom_worker::leaf::{Ended, Finished};
 use serde_json::{Value, json};
 
-use support::{Sqlite, carrying, envelope};
+use support::{Sqlite, carrying};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -70,9 +70,9 @@ fn every() -> Value {
     }])
 }
 
+/// `POST /records` of `record`, its `Idempotency-Key` `id`.
 fn post(id: &str, record: Value) -> Result<Request, serde_json::Error> {
-    let envelope = carrying(envelope(id, "change", 1_000, &[]), record);
-    Ok(Request::post("/records", serde_json::to_vec(&envelope)?))
+    Ok(carrying(support::Post::new(id), record).request())
 }
 
 /// The body of each post, as JSON.
@@ -183,7 +183,8 @@ fn decision_0025_a_worker_posts_each_of_the_six_events_to_its_address() -> TestR
     for event in &events[..5] {
         assert_eq!(event["subject"], held);
     }
-    // A record refused has no ID: it is called by the one its sender gave.
+    // A record refused has no ID: it is called by the post's
+    // `Idempotency-Key`, as on the laptop.
     assert_eq!(events[5]["subject"], "c2");
     assert_eq!(events[5]["data"]["reason"], "Refused");
     assert_eq!(

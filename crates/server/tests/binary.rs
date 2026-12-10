@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use loom_core::Envelope;
 use loom_engine::AsItStands;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use nix::sys::signal::{Signal, kill};
@@ -109,15 +108,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
     );
 
     let client = reqwest::Client::new();
-    let question = Envelope {
-        id: "q-1".to_string(),
-        envelope_type: "question".to_string(),
-        schema_version: 1,
-        produced_by: "members".to_string(),
-        produced_at: 1_000,
-        depends_on: Vec::new(),
-        record: json!({ "text": "what next?" }),
-    };
+    let question = json!({ "text": "what next?" });
     let posted = client
         .post(format!("{base}{RECORDS_PATH}"))
         .json(&question)
@@ -232,16 +223,8 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
     };
 
     let client = reqwest::Client::new();
-    for (id, ok) in [("c-1", true), ("c-2", false)] {
-        let change = Envelope {
-            id: id.to_string(),
-            envelope_type: "change".to_string(),
-            schema_version: 1,
-            produced_by: "me".to_string(),
-            produced_at: 1_000,
-            depends_on: Vec::new(),
-            record: json!({ "ok": ok }),
-        };
+    for ok in [true, false] {
+        let change = json!({ "ok": ok });
         let posted = client
             .post(format!("{base}{RECORDS_PATH}"))
             .json(&change)
@@ -259,12 +242,7 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
             .await?;
         states = held
             .iter()
-            .map(|envelope| {
-                envelope.record["state"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string()
-            })
+            .map(|one| one.record["state"].as_str().unwrap_or_default().to_string())
             .collect();
         if states.iter().all(|state| state != "checking") && states.len() == 2 {
             break;

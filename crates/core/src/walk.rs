@@ -4,13 +4,18 @@
 
 use serde_json::Value;
 
-use crate::types::{Exited, Stateful, Times, Transition, WayOut};
+use crate::types::{Exited, Times, Transition, WayOut};
 
-/// **`LOOM-ladder`.** The way out a step takes for one record at the times `at`:
-/// the time now and the time the record entered its state, both in Unix
-/// milliseconds. A bare time is a record that has only just entered.
+/// **`LOOM-ladder`.** The way out a step takes for one record, in `state`,
+/// at the times `at`: the time now and the time the record entered its
+/// state, both in Unix milliseconds. A bare time is a record that has only
+/// just entered.
 ///
-/// The rows whose `from` is exactly the record's state are a ladder: they
+/// The state is handed in beside the record, never read from it: whoever
+/// holds the record keeps its state (decision 0025, point 8), and a field
+/// of the record named `state` is a field like any other.
+///
+/// The rows whose `from` is exactly `state` are a ladder: they
 /// are tried in the order the table writes them, and the first that is open
 /// is taken. A row with no guard is open.
 ///
@@ -29,19 +34,21 @@ use crate::types::{Exited, Stateful, Times, Transition, WayOut};
 ///
 /// At most one transition is returned, so a step that calls this once for
 /// each record always ends.
-pub fn way_out<R: Stateful, P>(
+pub fn way_out<R, P>(
     table: &[Transition<R, P>],
+    state: &str,
     record: &R,
     params: &P,
     at: impl Into<Times>,
 ) -> WayOut {
-    ladder(table, record, None, None, params, at.into())
+    ladder(table, state, record, None, None, params, at.into())
 }
 
 /// **`LOOM-exit`** / **`LOOM-ladder`.** The way out a step takes for one
-/// record when its state's command ended as `exited`, at the times `at`.
+/// record in `state` when that state's command ended as `exited`, at the
+/// times `at`.
 ///
-/// The ladder of the record's state is tried in the order written, as
+/// The ladder of `state` is tried in the order written, as
 /// [`way_out`] tries it. A row after the command (`exited`
 /// is `Some(e)`) is open when `e` is how the command ended and its guard
 /// passes; a row with no guard passes. A row with `exited: None` is tried
@@ -51,23 +58,33 @@ pub fn way_out<R: Stateful, P>(
 /// **`LOOM-query`.** `came_back` is what the state's `query` brought back,
 /// when it did: each guard is handed it for this one try, and nothing of
 /// it is kept. [`way_out`] hands none.
-pub fn way_out_after<R: Stateful, P>(
+pub fn way_out_after<R, P>(
     table: &[Transition<R, P>],
+    state: &str,
     record: &R,
     exited: Exited,
     came_back: Option<&Value>,
     params: &P,
     at: impl Into<Times>,
 ) -> WayOut {
-    ladder(table, record, Some(exited), came_back, params, at.into())
+    ladder(
+        table,
+        state,
+        record,
+        Some(exited),
+        came_back,
+        params,
+        at.into(),
+    )
 }
 
 /// The one loop of [`way_out`] and [`way_out_after`]: the first open row out
-/// of the record's state, where a row after a command is open only when
+/// of `state`, where a row after a command is open only when
 /// `exited` is how it says the command ended. Each guard is handed
 /// `came_back`.
-fn ladder<R: Stateful, P>(
+fn ladder<R, P>(
     table: &[Transition<R, P>],
+    state: &str,
     record: &R,
     exited: Option<Exited>,
     came_back: Option<&Value>,
@@ -75,7 +92,7 @@ fn ladder<R: Stateful, P>(
     at: Times,
 ) -> WayOut {
     for row in table {
-        if row.from != record.state() {
+        if row.from != state {
             continue;
         }
         if row.exited.is_some() && row.exited != exited {

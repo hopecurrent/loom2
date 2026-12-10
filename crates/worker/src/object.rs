@@ -55,6 +55,7 @@ use worker::{
 };
 
 use loom_engine::host::Token;
+use loom_engine::serve;
 
 use crate::git;
 use crate::host::{Alarm, Config, Host, POST_LIMIT, Post};
@@ -390,6 +391,7 @@ impl DurableObject for LoomObject {
             query: url.query().map(str::to_string),
             content_type: req.headers().get("content-type")?,
             authorization: req.headers().get("authorization")?,
+            idempotency_key: req.headers().get(serve::IDEMPOTENCY_KEY)?,
             body: req.bytes().await?,
         };
 

@@ -9,9 +9,10 @@
 //! The host calls `step` on three occasions and no other:
 //!
 //! - **A record arrives.** [`Host::fetch`] given a `POST /records` calls
-//!   `step` with the envelope's record, at the time now, and replies with
-//!   the step's result, as the native host does. An envelope whose ID was
-//!   handed to `step` before is not handed again: it is replied to with the
+//!   `step` with the record that is its body, at the time now, and replies
+//!   with the step's result, as the native host does. A post whose
+//!   `Idempotency-Key` was handed to `step` before is not handed again: it
+//!   is replied to with the
 //!   ID its record was held under, also when that record is gone
 //!   (**`LOOM-arrival`**, R16). The store keeps those IDs in a table of
 //!   their own.
@@ -55,7 +56,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
-use loom_core::{Envelope, LoomManifest, Stateful};
+use loom_core::LoomManifest;
 use loom_engine::construct::Loom;
 use loom_engine::define::Definition;
 use loom_engine::event::{CONTENT_TYPE, Event, LOG_KEEP, kept_end};
@@ -325,41 +326,47 @@ impl<Q: Sql> Host<Q> {
                 });
                 Reply::held(held).into()
             }
-            Ok(Route::Submit { envelope, state }) => {
-                Reply::submitted(&self.submit(envelope, state.as_deref(), now)).into()
+            Ok(Route::Submit { body, key, state }) => {
+                Reply::submitted(&self.submit(body, key.as_deref(), state.as_deref(), now)).into()
             }
         };
 
         (response, self.sooner(now))
     }
 
-    /// `POST /records`: check the envelope's shape, call `step` with its
-    /// record at `now`, sent to `state` when the sender named one, and say
+    /// `POST /records`: read the body as the record and the
+    /// `Idempotency-Key` as the post's own ID, call `step` with the record
+    /// at `now`, sent to `state` when the sender named one, and say
     /// the ID the store handed out for it, or why it was refused.
     ///
-    /// **`LOOM-arrival`.** An envelope whose ID was handed to `step` before
-    /// is not handed again: the reply is the ID its record was held under,
-    /// whether or not that record is held still. The ID is kept with the
-    /// step's saves, once the record is held; an envelope that was refused
-    /// may be sent again. The step's saves and the ID are one transaction:
-    /// when either cannot be written, neither is kept, and the same post
-    /// sent again is stepped again, as the first time.
+    /// **`LOOM-arrival`.** A post whose `Idempotency-Key` was handed to
+    /// `step` before is not handed again: the reply is the ID its record was
+    /// held under, whether or not that record is held still. The key is kept
+    /// with the step's saves, once the record is held; a post that was
+    /// refused may be sent again. A post with no key is always new. The
+    /// step's saves and the key are one transaction: when either cannot be
+    /// written, neither is kept, and the same post sent again is stepped
+    /// again, as the first time.
     fn submit(
         &mut self,
-        envelope: Envelope,
+        body: Value,
+        key: Option<&str>,
         state: Option<&str>,
         now: u64,
     ) -> Result<String, SubmitError> {
-        serve::shape(&envelope)?;
+        let record = serve::posted(body)?;
+        let key = serve::idempotency_key(key)?;
         let local = |error: crate::store::SqlStoreError<Q::Error>| SubmitError::Local {
             message: format!("record store: {error}"),
         };
-        if let Some(held) = self.engine.store().sent(&envelope.id).map_err(local)? {
+        if let Some(key) = &key
+            && let Some(held) = self.engine.store().sent(key).map_err(local)?
+        {
             return Ok(held);
         }
         let arrival = match state {
-            Some(state) => Arrival::sent(envelope.record, state),
-            None => Arrival::handed(envelope.record),
+            Some(state) => Arrival::sent(record, state),
+            None => Arrival::handed(record),
         };
         let start = self.engine.loom().start().to_string();
         let placed = state.unwrap_or(&start).to_string();
@@ -376,10 +383,9 @@ impl<Q: Sql> Host<Q> {
                 _ => None,
             };
             let held = serve::verdict(outcome)?;
-            engine
-                .store_mut()
-                .keep_sent(&envelope.id, &held)
-                .map_err(local)?;
+            if let Some(key) = &key {
+                engine.store_mut().keep_sent(key, &held).map_err(local)?;
+            }
             Ok((held, stepped))
         });
         let kept = kept
@@ -388,7 +394,10 @@ impl<Q: Sql> Host<Q> {
             })
             .flatten();
         if let Some(reason) = refused {
-            self.say(&Event::refused(&envelope.id, &reason), now);
+            // A record refused has no ID: it is called by the post's
+            // `Idempotency-Key`, or by nothing, as on the laptop.
+            let subject = key.as_deref().unwrap_or_default();
+            self.say(&Event::refused(subject, &reason), now);
         }
         let (held, stepped) = kept?;
         self.say(&Event::posted(&held, &placed), now);
@@ -573,7 +582,7 @@ impl<Q: Sql> Host<Q> {
             // The record is in the state whose command this is.
             let running = Running {
                 id: started.id.clone(),
-                from: started.record.state().to_string(),
+                from: started.state.clone(),
                 line: started.line.clone(),
                 began: now,
             };

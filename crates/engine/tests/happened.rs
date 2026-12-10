@@ -181,6 +181,7 @@ fn decision_0025_a_started_command_names_its_record() -> TestResult {
         [Started {
             number: 1,
             id: "2".to_string(),
+            state: "checking".to_string(),
             verb: Verb::Run,
             line: "./check".into(),
             record: json!({ "state": "checking", "green": true, "big": true }),
