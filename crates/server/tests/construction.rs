@@ -68,7 +68,7 @@ fn parts<R>(table: Vec<Transition<R>>, effects: &[&str]) -> LoomParts<R> {
 fn table_of<R: serde::Serialize + 'static>(
     definition: Definition,
 ) -> Result<Vec<Transition<R>>, String> {
-    match definition.parts::<R, ()>() {
+    match definition.parts::<R, ()>("loom") {
         Ok(parts) => Ok(parts.table),
         Err(errors) => Err(format!("{errors:?}")),
     }

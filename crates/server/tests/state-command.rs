@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use loom_core::{Envelope, Exited, Transition};
-use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::construct::{Binding, LoomParts};
+use loom_engine::define::Definition;
 use loom_engine::{Command, Held, MemoryStore, Served, Store, Verb};
 use loom_server::command::{Leaf, Leaves, run_line};
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
@@ -36,13 +37,13 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// run with `run`: it goes to `landing` when the command passed and to
 /// `queued` when it failed.
 fn parts(line: &str) -> Result<LoomParts<Value>, Failure> {
-    let mut parts: LoomParts<Value> = Loom::define("checks")
+    let mut parts: LoomParts<Value> = Definition::new()
         .entry("checking")
         .state("checking")
         .state("landing")
         .state("queued")
         .consumes("change")
-        .parts()
+        .parts("checks")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.commands.push(Command {
         state: "checking".to_string(),

@@ -942,20 +942,19 @@ fn ending_is_written_one_way() -> TestResult {
 /// of its own, placed in `fresh`: it is checked, and is `checked` when the
 /// check results.
 const REVISION: &str = r#"{
-    "loom": "revision",
     "entries": ["new", "fresh"],
-    "states": {
-        "new": [{ "go": "revising", "run": [{ "effect": "revise", "results": ["revised"] }] }],
-        "revising": [
+    "state": {
+        "new": { "move": [{ "go": "revising", "run": [{ "effect": "revise", "results": ["revised"] }] }] },
+        "revising": { "move": [
             { "when": { "arrived": "revised" }, "go": "superseded" },
             { "when": { "failed": "revise" }, "go": "broken" }
-        ],
-        "fresh": [{ "go": "checking", "run": [{ "effect": "check", "results": ["ok"] }] }],
-        "checking": [
+        ] },
+        "fresh": { "move": [{ "go": "checking", "run": [{ "effect": "check", "results": ["ok"] }] }] },
+        "checking": { "move": [
             { "when": { "arrived": "ok" }, "go": "checked" },
             { "when": { "failed": "check" }, "go": "broken" }
-        ],
-        "superseded": [], "checked": [], "broken": []
+        ] },
+        "superseded": {}, "checked": {}, "broken": {}
     },
     "consumes": ["question"],
     "produces": []

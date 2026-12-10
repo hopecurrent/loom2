@@ -29,18 +29,17 @@ fn checker(sh: Option<&str>) -> Value {
         run["sh"] = json!(sh);
     }
     json!({
-        "loom": "checker",
         "entries": ["asked"],
-        "states": {
-            "asked": [{ "go": "checking", "run": [run] }],
-            "checking": [
+        "state": {
+            "asked": { "move": [{ "go": "checking", "run": [run] }] },
+            "checking": { "move": [
                 { "when": { "arrived": "green" }, "go": "green" },
                 { "when": { "arrived": "red" }, "go": "red" },
                 { "when": { "failed": "check" }, "go": "broke" }
-            ],
-            "green": [],
-            "red": [],
-            "broke": []
+            ] },
+            "green": {},
+            "red": {},
+            "broke": {}
         },
         "consumes": ["question"]
     })

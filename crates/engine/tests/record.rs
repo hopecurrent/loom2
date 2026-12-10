@@ -56,7 +56,7 @@ fn parcel(state: &str) -> Parcel {
 /// entry state too, and one placed there goes straight through `sorting`.
 #[rustfmt::skip]
 fn post() -> Definition {
-    Loom::define("post")
+    Definition::new()
         .entry("sorting")
         .entry("returned")
         .state("sorting")
@@ -77,7 +77,9 @@ const DEPOT: &str = "http://depot.test";
 /// The parts of [`post`], produced as `post::test`. A posted parcel is
 /// placed in `sorting`, and one from the depot in `returned`.
 fn parts() -> Result<LoomParts<Parcel>, String> {
-    let mut parts: LoomParts<Parcel> = post().parts().map_err(|errors| format!("{errors:?}"))?;
+    let mut parts: LoomParts<Parcel> = post()
+        .parts("post")
+        .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
     parts.bindings = vec![
         Binding::posted("parcel", "sorting"),
@@ -532,7 +534,9 @@ impl Stateful for Unprintable {
 /// produced as a `null` record, and nothing of the step is returned.
 #[test]
 fn looms_effects_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
-    let parts: LoomParts<Unprintable> = post().parts().map_err(|errors| format!("{errors:?}"))?;
+    let parts: LoomParts<Unprintable> = post()
+        .parts("post")
+        .map_err(|errors| format!("{errors:?}"))?;
     let arrival = envelope("p1", "inbox", &[], json!({}));
     let placed = place::<Unprintable>(&arrival, "sorting", None, 1_000)?;
 
@@ -553,8 +557,9 @@ fn looms_effects_record_that_cannot_be_written_is_an_error_not_a_null_record() -
 /// not served as `null`: `serve::held` is an error naming it.
 #[test]
 fn looms_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
-    let mut parts: LoomParts<Unprintable> =
-        post().parts().map_err(|errors| format!("{errors:?}"))?;
+    let mut parts: LoomParts<Unprintable> = post()
+        .parts("post")
+        .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
     parts.effects = vec!["weigh".to_string(), "label".to_string()];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;

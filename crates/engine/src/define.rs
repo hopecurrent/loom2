@@ -6,10 +6,9 @@
 //! taken. The order in which the states are written means nothing.
 //!
 //! ```
-//! use loom_engine::construct::Loom;
-//! use loom_engine::define::minutes;
+//! use loom_engine::define::{Definition, minutes};
 //!
-//! let definition = Loom::define("code")
+//! let definition = Definition::new()
 //!     .entry("queued")
 //!     .entry("returned")
 //!     .state("queued")
@@ -44,8 +43,12 @@
 //! say ([`crate::construct::Binding`]), so one definition runs unchanged
 //! wherever its records come from (**`LOOM-entry`**).
 //!
-//! [`Definition::parts`] yields what [`Loom::new`] validates, or every reason
+//! [`Definition::parts`] yields what [`Loom::new`](crate::construct::Loom::new) validates, or every reason
 //! the definition cannot be a loom (**`LOOM-construct`**).
+//!
+//! A definition has no name (decision 0020): nothing in it refers to one.
+//! The loom is named where it is started, and [`Definition::parts`] is
+//! handed that name.
 //!
 //! # A definition is data
 //!
@@ -53,28 +56,31 @@
 //! of one thing. [`Definition::to_json`] writes the document and
 //! [`Definition::from_json`] reads it; a definition read is the definition
 //! that was built, and goes through the same [`Definition::parts`] and
-//! [`Loom::new`], with the same errors. The document is written by state,
+//! [`Loom::new`](crate::construct::Loom::new), with the same errors. The document is written by state,
 //! in the builder's words:
 //!
 //! ```json
 //! {
-//!   "loom": "code",
 //!   "gate": "tests green",
 //!   "entries": ["queued", "returned"],
-//!   "states": {
-//!     "queued": [{ "go": "leased" }],
-//!     "leased": [
-//!       { "after": "1m", "go": "lost" },
-//!       { "otherwise": true, "go": "running" }
-//!     ],
-//!     "running": [{ "after": "1m", "go": "lost", "named": "timeout" }],
-//!     "returned": [
-//!       {
-//!         "when": { "field": "green" },
-//!         "go": "candidate",
-//!         "run": [{ "effect": "tell", "results": [] }]
-//!       }
-//!     ]
+//!   "state": {
+//!     "queued": { "move": [{ "go": "leased" }] },
+//!     "leased": {
+//!       "move": [
+//!         { "after": "1m", "go": "lost" },
+//!         { "otherwise": "running" }
+//!       ]
+//!     },
+//!     "running": { "move": [{ "after": "1m", "go": "lost", "named": "timeout" }] },
+//!     "returned": {
+//!       "move": [
+//!         {
+//!           "when": { "field": "green" },
+//!           "go": "candidate",
+//!           "run": [{ "effect": "tell", "results": [] }]
+//!         }
+//!       ]
+//!     }
 //!   },
 //!   "consumes": ["work-item"],
 //!   "produces": [
@@ -91,11 +97,14 @@
 //! }
 //! ```
 //!
-//! - `states` names each state and lists its ways out, top rung first. A way
-//!   out has `go`, at most one of `when`, `unless`, `after` and `otherwise`,
-//!   and may have `named` and `run`. `when` and `unless` hold an
-//!   expression, written as [`loom_core::Expr`] documents. `otherwise` is
-//!   written `true`; a way out with no condition is the same thing.
+//! - `state` names each state (decision 0020). A state is one object, and
+//!   its ways out are one list under `move`, top rung first; a state with
+//!   none is written `{}`. A way out has `go`, the state it goes to, and at
+//!   most one of `when`, `unless` and `after`, or else it is `otherwise`,
+//!   which holds the state it goes to in place of `go` (decision 0021). It
+//!   may have `named` and `run`. `when` and `unless` hold an expression,
+//!   written as [`loom_core::Expr`] documents. A way out with no condition
+//!   is the same as `otherwise`.
 //! - `run` lists the effects a way out runs, each with the results its
 //!   command may give: `{ "effect": "check", "results": ["checked"] }`.
 //!   Both keys are written, `"results": []` for an effect not waited for.
@@ -107,6 +116,8 @@
 //!   host binds each source and record type to one of these.
 //! - `carries` says what a produced record holds: see [`Carries`]. Without
 //!   it the produced record is the record that produced it, as it stands.
+//! - The document names no loom: `"loom"` is an error that says the host
+//!   names it.
 //! - A key the document does not know is an error, as is a way out with two
 //!   conditions. Everything else that can be wrong with a definition is a
 //!   [`ConstructionError`] when it is built.
@@ -118,7 +129,7 @@ use loom_core::{Expr, LoomManifest, Op, Transition};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::construct::{ConstructionError, Loom, LoomParts, Produced, Run, Timeout};
+use crate::construct::{ConstructionError, LoomParts, Produced, Run, Timeout};
 use crate::record::Payloads;
 
 mod document;
@@ -301,11 +312,10 @@ impl WayOut {
 /// its entry states, and what it consumes and produces.
 ///
 /// Nothing is checked while it is written. [`Definition::parts`] checks it
-/// and yields the parts [`Loom::new`] validates.
+/// and yields the parts [`Loom::new`](crate::construct::Loom::new) validates.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(try_from = "document::Document", into = "document::Document")]
 pub struct Definition {
-    name: String,
     gate: String,
     entries: Vec<String>,
     states: Vec<String>,
@@ -316,25 +326,19 @@ pub struct Definition {
     carries: Vec<(String, Carries)>,
 }
 
-impl Loom<()> {
-    /// Begin the definition of the loom called `name`.
-    ///
-    /// The name becomes the manifest's `name`.
-    #[must_use]
-    pub fn define(name: impl Into<String>) -> Definition {
-        Definition {
-            name: name.into(),
-            ..Definition::default()
-        }
-    }
-}
-
 impl Definition {
+    /// Begin a definition. It has no name: the loom is named where it is
+    /// started, and [`Definition::parts`] is handed the name.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     /// The definition the JSON document `json` writes; see the
     /// [module](self) for the document.
     ///
     /// Reading checks only that the document is one. Whether the definition
-    /// is a loom is for [`Definition::parts`] and [`Loom::new`] to say, as
+    /// is a loom is for [`Definition::parts`] and [`Loom::new`](crate::construct::Loom::new) to say, as
     /// it is for a definition built in Rust.
     ///
     /// # Errors
@@ -404,8 +408,8 @@ impl Definition {
         }
     }
 
-    /// **`LOOM-construct`.** The parts [`Loom::new`] validates, for a loom
-    /// whose record is `R`.
+    /// **`LOOM-construct`.** The parts [`Loom::new`](crate::construct::Loom::new) validates, for the loom
+    /// called `name` whose record is `R`.
     ///
     /// The table has one row for each way out, in the order written. Every
     /// condition is a plain expression by now (**`LOOM-guard`**): `unless` a
@@ -413,8 +417,8 @@ impl Definition {
     /// milliseconds, and a way out with no condition, `otherwise` included,
     /// a row with no guard. An unnamed way out is named `from->to`.
     ///
-    /// The manifest is derived: its `name` and `id` are the definition's
-    /// name, its `consumes` and `produces` what the definition says. Its
+    /// The manifest is derived: its `name` and `id` are `name`, the name the
+    /// loom is started with, its `consumes` and `produces` what the definition says. Its
     /// `gate` is the definition's words, or empty when it gives none. Its
     /// `endpoint` is empty, and so are the parts' upstreams, bindings and
     /// declared effects: where a loom runs, what it is wired to and where
@@ -443,7 +447,7 @@ impl Definition {
     /// cause an arrival of a record type when a run declares it as an
     /// result or the definition consumes it, and a failure of an effect
     /// when a way out runs the effect.
-    pub fn parts<R, P>(self) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
+    pub fn parts<R, P>(self, name: &str) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
         P: 'static,
@@ -507,8 +511,8 @@ impl Definition {
 
         Ok(LoomParts {
             manifest: LoomManifest {
-                name: self.name.clone(),
-                id: self.name,
+                name: name.to_string(),
+                id: name.to_string(),
                 consumes: self.consumes,
                 produces,
                 gate: self.gate,
@@ -764,12 +768,12 @@ impl<const WRITTEN: bool> State<WRITTEN> {
     /// # Errors
     ///
     /// Every fault in the definition, as [`Definition::parts`] says.
-    pub fn parts<R, P>(self) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
+    pub fn parts<R, P>(self, name: &str) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
         P: 'static,
     {
-        self.definition.parts()
+        self.definition.parts(name)
     }
 }
 

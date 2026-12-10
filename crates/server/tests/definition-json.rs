@@ -76,7 +76,9 @@ fn rows(parts: &LoomParts<Value>) -> Vec<(&str, &str, &str, &[String])> {
 #[test]
 fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> TestResult {
     let parts = |definition: Definition| -> Result<LoomParts<Value>, String> {
-        definition.parts().map_err(|errors| format!("{errors:?}"))
+        definition
+            .parts("dev")
+            .map_err(|errors| format!("{errors:?}"))
     };
     let built = parts(example::definition("dev")?)?;
     let read = parts(Definition::from_json(
@@ -157,7 +159,7 @@ fn located<R>(mut parts: LoomParts<R>) -> Result<Loom<R>, String> {
 #[test]
 fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> TestResult {
     let read = Definition::from_json(&checked_in("dev")?)?;
-    let parts: LoomParts<Value> = read.parts().map_err(|errors| format!("{errors:?}"))?;
+    let parts: LoomParts<Value> = read.parts("dev").map_err(|errors| format!("{errors:?}"))?;
     let mut store = MemoryStore::new();
     store.insert(
         "wi-1",
@@ -234,7 +236,9 @@ fn looms_effects_dev_definition_read_from_json_carries_lease_and_candidate() -> 
 #[test]
 fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() -> TestResult {
     let read = Definition::from_json(&checked_in("runner")?)?;
-    let mut parts: LoomParts<Value> = read.parts().map_err(|errors| format!("{errors:?}"))?;
+    let mut parts: LoomParts<Value> = read
+        .parts("runner")
+        .map_err(|errors| format!("{errors:?}"))?;
     parts.effects = vec![WORK.to_string()];
     parts.bindings = vec![
         Binding::upstream(DEV, "lease", "queued"),
@@ -325,12 +329,12 @@ fn looms_effects_runner_definition_read_from_json_carries_the_commands_report() 
 #[test]
 fn looms_construct_dev_document_with_a_dead_way_out_is_refused() -> TestResult {
     let document = checked_in("dev")?.replace(
-        r#"{ "otherwise": true, "go": "leased" }"#,
-        r#"{ "otherwise": true, "go": "leased" }, { "after": "1m", "go": "lost" }"#,
+        r#"{ "otherwise": "leased" }"#,
+        r#"{ "otherwise": "leased" }, { "after": "1m", "go": "lost" }"#,
     );
 
     let errors = Definition::from_json(&document)?
-        .parts::<Value, ()>()
+        .parts::<Value, ()>("dev")
         .err()
         .unwrap_or_default();
 
@@ -347,7 +351,7 @@ fn looms_construct_dev_document_with_a_dead_way_out_is_refused() -> TestResult {
             .state("queued")
             .after(LEASE)
             .go("lost")
-            .parts::<Value, ()>()
+            .parts::<Value, ()>("dev")
             .err()
             .unwrap_or_default()
     );

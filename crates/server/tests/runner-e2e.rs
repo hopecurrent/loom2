@@ -170,7 +170,7 @@ async fn start_with(
         Binding::upstream(&ci_url, "rejection", "rejected"),
     ];
     let dev_parts: LoomParts<Value> = example::definition_with("dev", lease)?
-        .parts()
+        .parts("dev")
         .map_err(|errors| weave::refused(&errors))?;
     let dev = weave::start(
         dev_listener,

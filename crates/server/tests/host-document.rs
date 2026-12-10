@@ -105,6 +105,7 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
         host,
         Host {
             loom: "../../examples/definitions/dev.json".to_string(),
+            name: None,
             port: DEFAULT_PORT,
             listen: DEFAULT_LISTEN.to_string(),
             bindings: Vec::new(),

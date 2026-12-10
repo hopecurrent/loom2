@@ -14,7 +14,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// The ci example's table.
 fn table() -> Result<Vec<Transition<Value>>, Box<dyn Error>> {
     Ok(example::definition("ci")?
-        .parts()
+        .parts("ci")
         .map(|parts: LoomParts<Value>| parts.table)
         .map_err(|errors| format!("{errors:?}"))?)
 }
