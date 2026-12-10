@@ -3,8 +3,8 @@
 //!
 //! Each test builds the loom from its file in `tests/woven/`, keeps its records in a
 //! store in memory, and calls `Engine::step` at times the test chooses. No
-//! test here sleeps, sets a timer, speaks HTTP or has an upstream: what
-//! would be polled is handed in as an arrival, and the clock is a number.
+//! test here sleeps, sets a timer or speaks HTTP: what another loom
+//! produced is handed in as an arrival, and the clock is a number.
 //!
 //! A record a test wants in a given state is held there from the time 0, as
 //! a loom holds the records it starts with; the steps do the rest.
@@ -39,16 +39,10 @@ fn lease_ms() -> u64 {
     u64::try_from(LEASE.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// The address of a ci loom, an upstream of the dev loom here.
-const CI: &str = "http://ci.test";
-
-/// The address of the dev loom, an upstream of the runner loom here.
-const DEV: &str = "http://dev.test";
-
 /// The loom `definition` makes, built and checked. A posted `work-item` is
-/// placed in `queued` and a posted `work-result` in `returned`, and the ci
-/// loom's `admission` in `admitted`, when the loom has those states: the
-/// dev loom does.
+/// placed in `queued`, a posted `work-result` in `returned`, and a posted
+/// `admission` in `admitted`, when the loom has those states: the dev loom
+/// does.
 fn loom<R: Serialize + 'static>(definition: Definition) -> Result<Loom<R>, String> {
     let mut parts: LoomParts<R> = definition
         .parts("dev")
@@ -58,7 +52,7 @@ fn loom<R: Serialize + 'static>(definition: Definition) -> Result<Loom<R>, Strin
     let bindings = [
         Binding::posted("work-item", "queued"),
         Binding::posted("work-result", "returned"),
-        Binding::upstream(CI, "admission", "admitted"),
+        Binding::posted("admission", "admitted"),
     ];
     parts.bindings = bindings
         .into_iter()
@@ -157,7 +151,7 @@ fn envelope(
 
 /// **`LOOM-step`** / **`LOOM-host`** / **`LOOM-timeout`** / **`LOOM-input`.**
 /// A whole dev loom driven by a hand-held clock, with no sleeping, no timer,
-/// no HTTP and no upstream: this test is the host. A work item arrives and
+/// no HTTP: this test is the host. A work item arrives and
 /// is claimed; the loom returns the moment its lease ends, and nothing
 /// before that moment moves it. The runner's result arrives, is held as a
 /// record of its own and becomes the candidate, and the work item it names
@@ -233,7 +227,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
         &[&candidate],
         json!({}),
     );
-    let admitted = dev.step(&[Arrival::polled(admission, CI)], &[], T + 50_000)?;
+    let admitted = dev.step(&[Arrival::handed(admission)], &[], T + 50_000)?;
     assert_eq!(admitted.outcomes, [Outcome::Accepted]);
     assert_eq!(state(&dev, "wi-1").as_deref(), Some("done"));
     assert_eq!(state(&dev, "the-admission").as_deref(), Some("admitted"));
@@ -243,15 +237,15 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
     Ok(())
 }
 
-/// The runner loom with nothing held, as a host that polls the dev loom
-/// binds it.
+/// The runner loom with nothing held, a posted `lease` placed in
+/// `queued`.
 fn runner_engine() -> Result<Dev, Box<dyn Error>> {
     let mut parts: LoomParts<Value> = woven::definition("runner")?
         .parts("runner")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "runner::stepped-test".to_string();
     parts.manifest.endpoint = "http://runner.test".to_string();
-    parts.bindings = vec![Binding::upstream(DEV, "lease", "queued")];
+    parts.bindings = vec![Binding::posted("lease", "queued")];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     Ok(Engine::new(loom, MemoryStore::new()))
 }
@@ -289,7 +283,7 @@ fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started()
     let mut dev = dev_engine()?;
     let mut runner = runner_engine()?;
     let hand_over = |runner: &mut Dev, lease: &Envelope, now: u64| {
-        runner.step(&[Arrival::polled(lease.clone(), DEV)], &[], now)
+        runner.step(&[Arrival::handed(lease.clone())], &[], now)
     };
 
     let first = dev.step(&[posted_item()?], &[], T)?.produced;
@@ -310,12 +304,12 @@ fn looms_effects_second_lease_of_a_work_item_reaches_the_runner_and_is_started()
     assert_ne!(second[0].id, first[0].id);
     assert_eq!(second[0].depends_on, ["wi-1"]);
 
-    // The runner is handed both, as a poll from the start would: the first
+    // The runner is handed both: the first
     // is the record it holds, and the second is new and is worked on.
     let again = runner.step(
         &[
-            Arrival::polled(first[0].clone(), DEV),
-            Arrival::polled(second[0].clone(), DEV),
+            Arrival::handed(first[0].clone()),
+            Arrival::handed(second[0].clone()),
         ],
         &[],
         lease_ends + 10,

@@ -166,7 +166,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
         .unwrap_or_default();
     assert!(error.starts_with("definition: "), "{error}");
     let error = Config::document(
-        r#"{ "loom": "dev", "poll": "soon" }"#,
+        r#"{ "loom": "dev", "leaves": { "work": { "limit": "soon" } } }"#,
         DEV_DEFINITION,
         ENDPOINT,
     );
@@ -323,7 +323,7 @@ const CHECKS: &str = r#"{
 /// that as how command N ended, and the record goes by `failed`.
 #[tokio::test]
 async fn looms_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> TestResult {
-    let document = json!({ "posted": { "change": "checking" }, "poll": "off" });
+    let document = json!({ "posted": { "change": "checking" } });
     let config = Config::document(&document.to_string(), CHECKS, ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let change = carrying(envelope("c1", "change", 1_000, &[]), json!({ "id": "c1" }));

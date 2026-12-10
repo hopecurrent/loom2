@@ -121,9 +121,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         port: Some(0),
         listen: Some("0.0.0.0".to_string()),
         posted: Some(bound(&[("candidate", "queued")])),
-        upstreams: None,
         data: Some(PathBuf::from("other.journal")),
-        poll: None,
         leaves: [
             ("work".to_string(), said("cat", None)),
             (

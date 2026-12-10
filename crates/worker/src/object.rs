@@ -38,9 +38,8 @@ use std::cell::RefCell;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 use worker::{
-    Context, Date, DurableObject, Env, Method, Request, RequestInit, Response,
-    ResponseBuilder, Result, SqlStorage, SqlStorageValue, State, console_log, durable_object,
-    event,
+    Context, Date, DurableObject, Env, Method, Request, RequestInit, Response, ResponseBuilder,
+    Result, SqlStorage, SqlStorageValue, State, console_log, durable_object, event,
 };
 
 use crate::git;

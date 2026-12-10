@@ -86,9 +86,7 @@ impl Cli {
             port: self.port,
             listen: self.listen.clone(),
             posted: None,
-            upstreams: None,
             data: self.data.clone(),
-            poll: None,
             leaves: self
                 .run
                 .iter()

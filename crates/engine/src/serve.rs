@@ -12,12 +12,9 @@
 //!   [`shape`], [`verdict`] and [`Reply::submitted`].
 //! - [`polled`] and [`Reply::polled`]: the records of one type the loom
 //!   produced after a time. It reads the store through [`Served`], which
-//!   asks for those records and no others. This is what a downstream polls.
+//!   asks for those records and no others.
 //! - [`held`]: the records of one type the loom holds, each as it stands
-//!   now, at [`HELD_PATH`]. A downstream does not poll them.
-//!
-//! [`Poll`] says how often a host polls its upstreams, or that it polls
-//! none.
+//!   now, at [`HELD_PATH`].
 
 use std::fmt::{self, Display};
 use std::time::Duration;
@@ -27,7 +24,6 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::define::read_duration;
 use crate::record::{Arrival, Held, Unwritable};
 use crate::step::{Engine, Outcome, StepError, Stepped};
 use crate::store::{MemoryStore, Store};
@@ -42,35 +38,6 @@ pub const RECORDS_PATH: &str = "/records";
 /// Where a loom serves the records it holds, by type: `GET /held/{type}`
 /// (`LOOM-http-held`).
 pub const HELD_PATH: &str = "/held";
-
-/// How a host is told that it polls no upstream on a timer.
-const OFF: &str = "off";
-
-/// How often a host polls its upstreams.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Poll {
-    /// Each upstream is polled this often.
-    Every(Duration),
-    /// No upstream is polled.
-    Off,
-}
-
-impl Poll {
-    /// Read what a host is told: a length of time as a definition writes
-    /// one (`"10s"`, `"1h"`), or `"off"`.
-    ///
-    /// # Errors
-    ///
-    /// What was expected, when `text` is neither.
-    pub fn read(text: &str) -> Result<Self, String> {
-        if text == OFF {
-            return Ok(Self::Off);
-        }
-        read_duration(text)
-            .map(Self::Every)
-            .map_err(|error| format!("{error}, or {OFF:?}"))
-    }
-}
 
 /// How a command that ran came to its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

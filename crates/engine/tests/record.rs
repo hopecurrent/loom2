@@ -69,24 +69,22 @@ fn post() -> Definition {
         .produces("receipt").on_entering("shelved")
 }
 
-/// The address of the depot, an upstream.
+/// The address of the depot, as an envelope's sender may write it.
 const DEPOT: &str = "http://depot.test";
 
 /// The parts of [`post`], produced as `post::test`. A posted parcel is
-/// placed in `sorting`, and one from the depot in `returned`.
+/// placed in `sorting`.
 fn parts() -> Result<LoomParts<Parcel>, String> {
     let mut parts: LoomParts<Parcel> = post()
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
-    parts.bindings = vec![
-        Binding::posted("parcel", "sorting"),
-        Binding::upstream(DEPOT, "parcel", "returned"),
-    ];
+    parts.bindings = vec![Binding::posted("parcel", "sorting")];
     Ok(parts)
 }
 
-/// The record `arrival` is, placed where `parts` bind its source and type.
+/// The record `arrival` is, placed in the state its sender named, or else
+/// where `parts` bind its source and type.
 fn placed(
     parts: &LoomParts<Parcel>,
     arrival: &Arrival,
@@ -94,10 +92,13 @@ fn placed(
     now: u64,
 ) -> Result<Held<Parcel>, Box<dyn Error>> {
     let record_type = &arrival.envelope.envelope_type;
-    let state = parts
-        .defined()
-        .entry_state(&arrival.source, record_type)
-        .ok_or("no entry state is bound")?;
+    let defined = parts.defined();
+    let state = match &arrival.state {
+        Some(state) => state.as_str(),
+        None => defined
+            .entry_state(&arrival.source, record_type)
+            .ok_or("no entry state is bound")?,
+    };
     Ok(place(&arrival.envelope, state, names, now)?)
 }
 
@@ -309,7 +310,7 @@ fn looms_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestRe
 #[test]
 fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestResult {
     let parts = parts()?;
-    let back = Arrival::polled(envelope("p1", "post", &[], json!({})), DEPOT);
+    let back = Arrival::sent(envelope("p1", "post", &[], json!({})), "returned");
 
     let placed = placed(&parts, &back, None, 2_000)?;
     assert_eq!(placed.record().state, "returned");
@@ -330,14 +331,14 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
 #[test]
 fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name() -> TestResult {
     let parts = parts()?;
-    let back = Arrival::polled(
+    let back = Arrival::sent(
         envelope(
             "p1::back",
             "x",
             &["p1"],
             json!({"state": "held", "note": "torn"}),
         ),
-        DEPOT,
+        "returned",
     );
 
     let placed = placed(&parts, &back, Some("p1"), 900)?;
@@ -368,30 +369,30 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
 /// **`LOOM-entry`** / **`LOOM-start`.** The state an arrival is placed in
 /// is the one bound for the source and the record type, whatever order the
 /// bindings are written in. A source and type bound to nothing is placed
-/// at the start. A loom with no start places nothing that is not bound. An
-/// upstream is the same one with or without a trailing slash.
+/// at the start. A loom with no start places nothing that is not bound.
 #[test]
 fn looms_start_takes_what_is_bound_to_no_state_and_a_binding_places_elsewhere() {
     let bindings = [
-        Binding::upstream("http://ci.test/", "rejection", "checking"),
-        Binding::upstream("http://ci.test", "admission", "admitted"),
-        Binding::upstream("http://runner.test", "work-result", "returned"),
+        Binding::posted("rejection", "checking"),
+        Binding::posted("work-result", "returned"),
         Binding::posted("work-item", "queued"),
     ];
     let table: [Transition<Parcel>; 0] = [];
     let loom = Defined::new(&table).starting("queued").bound(&bindings);
-    let ci = Source::upstream("http://ci.test/");
-    let runner = Source::upstream("http://runner.test");
 
-    assert_eq!(loom.entry_state(&ci, "admission"), Some("admitted"));
-    assert_eq!(loom.entry_state(&ci, "rejection"), Some("checking"));
-    assert_eq!(loom.entry_state(&runner, "work-result"), Some("returned"));
+    assert_eq!(
+        loom.entry_state(&Source::Posted, "rejection"),
+        Some("checking")
+    );
+    assert_eq!(
+        loom.entry_state(&Source::Posted, "work-result"),
+        Some("returned")
+    );
     assert_eq!(
         loom.entry_state(&Source::Posted, "work-item"),
         Some("queued")
     );
 
-    assert_eq!(loom.entry_state(&runner, "admission"), Some("queued"));
     assert_eq!(
         loom.entry_state(&Source::Posted, "admission"),
         Some("queued")
@@ -403,7 +404,8 @@ fn looms_start_takes_what_is_bound_to_no_state_and_a_binding_places_elsewhere() 
 }
 
 /// **`LOOM-entry`.** Where an arrival came from chooses its entry state, as
-/// the host knows it. What the envelope says of its sender is not read.
+/// the host knows it, or the state its sender named. What the envelope says
+/// of its sender is not read.
 #[test]
 fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
     let parts = parts()?;
@@ -414,18 +416,8 @@ fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
     assert_eq!(placed_in(Arrival::handed(from("depot")))?, "sorting");
     assert_eq!(placed_in(Arrival::handed(from(DEPOT)))?, "sorting");
     assert_eq!(
-        placed_in(Arrival::polled(from("inbox"), DEPOT))?,
+        placed_in(Arrival::sent(from(DEPOT), "returned"))?,
         "returned"
-    );
-    assert_eq!(
-        placed_in(Arrival::polled(from("inbox"), "http://depot.test/"))?,
-        "returned"
-    );
-    // **`LOOM-start`.** Polled from an upstream no binding names, it is
-    // placed at the start.
-    assert_eq!(
-        placed_in(Arrival::polled(from("depot"), "http://other.test"))?,
-        "sorting"
     );
     Ok(())
 }

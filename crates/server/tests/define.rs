@@ -702,14 +702,6 @@ fn looms_construct_definition_faults_are_construction_failures() {
         ),
         (
             ConstructionError::NotAnEntryState {
-                source: Source::upstream("http://runner.test/"),
-                record_type: "work-result".to_string(),
-                state: state(),
-            },
-            "upstream \"http://runner.test\": \"work-result\" records are bound to \"leased\", which is not a state the loom has",
-        ),
-        (
-            ConstructionError::NotAnEntryState {
                 source: Source::Posted,
                 record_type: "work-item".to_string(),
                 state: state(),
@@ -794,7 +786,7 @@ fn looms_construct_parts_carry_the_start_and_what_is_produced() -> TestResult {
         after: lease,
     };
     assert_eq!(parts.timeouts, [timeout("leased")]);
-    assert!(parts.upstreams.is_empty());
+    assert!(parts.bindings.is_empty());
     Ok(())
 }
 

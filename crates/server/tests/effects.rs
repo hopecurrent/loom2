@@ -343,10 +343,11 @@ async fn looms_envelope_produced_candidate_is_polled_over_http() -> TestResult {
         let _ = axum::serve(listener, app).await;
     });
 
-    let polled: Vec<Envelope<Value>> = reqwest::get(format!("{base}{RECORDS_PATH}/candidate?since=0"))
-        .await?
-        .json()
-        .await?;
+    let polled: Vec<Envelope<Value>> =
+        reqwest::get(format!("{base}{RECORDS_PATH}/candidate?since=0"))
+            .await?
+            .json()
+            .await?;
     server.abort();
 
     assert_eq!(polled.len(), 1);

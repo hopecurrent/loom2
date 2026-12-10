@@ -67,12 +67,8 @@ fn post() -> Definition {
         .produces("receipt").on_entering("shelved")
 }
 
-/// The address of the depot, an upstream.
-const DEPOT: &str = "http://depot.test";
-
 /// The loom [`post`] makes, built and checked. A posted parcel is placed in
-/// `sorting` and one from the depot in `returned`; a posted signature or
-/// recall is placed in `noted`.
+/// `sorting`; a posted signature or recall is placed in `noted`.
 fn loom() -> Result<Loom<Parcel>, String> {
     Loom::new(post_parts()?).map_err(|errors| format!("{errors:?}"))
 }
@@ -84,12 +80,10 @@ fn post_parts() -> Result<LoomParts<Parcel>, String> {
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
     parts.manifest.endpoint = "http://post.test".to_string();
-    parts.upstreams = vec![DEPOT.to_string()];
     parts.bindings = vec![
         Binding::posted("parcel", "sorting"),
         Binding::posted("signature", "noted"),
         Binding::posted("recall", "noted"),
-        Binding::upstream(DEPOT, "parcel", "returned"),
     ];
     Ok(parts)
 }
@@ -371,22 +365,18 @@ impl Stateful for Unprintable {
 /// **`LOOM-step`.** A record that moves and cannot be written as JSON
 /// fails the step with [`StepError::Unwritable`] naming it, and the store
 /// holds what it held before: the record where it was, and nothing
-/// produced. One from the depot goes to `sorting` producing nothing, and on
-/// to `shelved`, which produces a receipt that cannot be written.
+/// produced. One sent to `returned` goes to `sorting` producing nothing,
+/// and on to `shelved`, which produces a receipt that cannot be written.
 #[test]
 fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -> TestResult {
     let mut parts: LoomParts<Unprintable> = post()
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
-    parts.upstreams = vec![DEPOT.to_string()];
-    parts.bindings = vec![
-        Binding::posted("parcel", "sorting"),
-        Binding::upstream(DEPOT, "parcel", "returned"),
-    ];
+    parts.bindings = vec![Binding::posted("parcel", "sorting")];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let mut engine = Engine::new(loom, MemoryStore::new());
-    let back = Arrival::polled(envelope("p1", "parcel", 10, &[]), DEPOT);
+    let back = Arrival::sent(envelope("p1", "parcel", 10, &[]), "returned");
     let stepped = engine.step(&[back], &[], 1_000)?;
     assert!(stepped.produced.is_empty());
     let before = engine.store().get("p1").cloned();
@@ -450,16 +440,11 @@ fn looms_step_each_arrival_has_an_outcome_and_a_bad_one_costs_nothing_else() -> 
 
 /// **`LOOM-start`** / **`LOOM-entry`.** A posted record no binding names
 /// is placed at the start, with no host to say so; one bound to another
-/// state is placed there, and a record polled from an upstream no binding
-/// names is placed at the start too. Nothing is refused for being bound to
-/// no state.
+/// state is placed there. Nothing is refused for being bound to no state.
 #[test]
 fn looms_start_a_record_bound_to_no_state_is_placed_at_the_start() -> TestResult {
     let mut parts = post_parts()?;
-    parts.bindings = vec![
-        Binding::posted("signature", "noted"),
-        Binding::upstream(DEPOT, "parcel", "returned"),
-    ];
+    parts.bindings = vec![Binding::posted("signature", "noted")];
     assert_eq!(parts.start, "sorting");
     let mut engine = Engine::new(
         Loom::new(parts).map_err(|errors| format!("{errors:?}"))?,
@@ -470,14 +455,13 @@ fn looms_start_a_record_bound_to_no_state_is_placed_at_the_start() -> TestResult
         &[
             arrived("p1"),
             Arrival::handed(envelope("s1", "signature", 10, &[])),
-            Arrival::polled(envelope("p2", "parcel", 10, &[]), DEPOT),
-            Arrival::polled(envelope("r1", "recall", 10, &[]), DEPOT),
+            Arrival::handed(envelope("r1", "recall", 10, &[])),
         ],
         &[],
         1_000,
     )?;
 
-    assert_eq!(stepped.outcomes, [const { Outcome::Accepted }; 4]);
+    assert_eq!(stepped.outcomes, [const { Outcome::Accepted }; 3]);
     // Placed at the start, `sorting`, and on to `shelved` at once.
     assert_eq!(
         stands(engine.store(), "p1").map(|(state, _)| state),
@@ -486,10 +470,6 @@ fn looms_start_a_record_bound_to_no_state_is_placed_at_the_start() -> TestResult
     assert_eq!(
         stands(engine.store(), "s1").map(|(state, _)| state),
         Some("noted".to_string())
-    );
-    assert_eq!(
-        stands(engine.store(), "p2").map(|(state, _)| state),
-        Some("sorting".to_string())
     );
     assert_eq!(
         stands(engine.store(), "r1").map(|(state, _)| state),
@@ -565,7 +545,6 @@ fn looms_construct_a_binding_to_a_state_the_loom_does_not_have_is_refused() -> T
         Binding::posted("parcel", "held"),
         Binding::posted("signature", "noted"),
         Binding::posted("recall", "nowhere"),
-        Binding::upstream(DEPOT, "parcel", "sorting"),
     ];
     let Err(errors) = Loom::new(parts) else {
         return Err("a binding to a state the loom does not have was built".into());
@@ -615,13 +594,13 @@ fn looms_arrival_same_arrival_twice_and_extra_steps_change_nothing() -> TestResu
 }
 
 /// **`LOOM-ladder`.** At most one transition for a record each time its ways
-/// out are tried. A parcel from the depot is placed in `returned` and goes
+/// out are tried. A parcel sent to `returned` is placed there and goes
 /// to `sorting`, and the step returns `now` as the wake time; the next step
 /// takes it on.
 #[test]
 fn looms_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
     let mut engine = engine()?;
-    let back = Arrival::polled(envelope("p1", "parcel", 20, &[]), DEPOT);
+    let back = Arrival::sent(envelope("p1", "parcel", 20, &[]), "returned");
 
     let stepped = engine.step(&[back], &[], 2_000)?;
     assert_eq!(stepped.wake, Some(2_000));

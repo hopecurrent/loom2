@@ -420,10 +420,7 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
 
     let bare = Config::read(woven("runner"), "https://r.test", "")?;
     assert!(bare.bindings.is_empty());
-    let mut unbound = Host::start(
-        &Config::read(woven("dev"), ENDPOINT, " ")?,
-        Sqlite::new()?,
-    )?;
+    let mut unbound = Host::start(&Config::read(woven("dev"), ENDPOINT, " ")?, Sqlite::new()?)?;
     let (placed, alarm) = unbound.fetch(&post(&work_item("w1"))?, 2_000);
     assert_eq!(placed.status, 201, "{:?}", body(&placed));
     // Placed at the start, `queued`, and leased at once: the lease's
@@ -546,7 +543,7 @@ fn checks(command: &Value) -> String {
 /// The host for [`checks`] with `command`, given `leaves` in its host
 /// document, over `sql`.
 fn checking_over(command: &Value, leaves: &Value, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
-    let document = json!({ "posted": { "change": "checking" }, "poll": "off", "leaves": leaves });
+    let document = json!({ "posted": { "change": "checking" }, "leaves": leaves });
     let config = Config::document(&document.to_string(), &checks(command), ENDPOINT)?;
     Host::start(&config, sql.clone())
 }
@@ -762,7 +759,7 @@ fn looms_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> Tes
 #[test]
 fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> TestResult {
     let definition = checks(&json!("./size")).replace("\"run\"", "\"take\"");
-    let document = json!({ "posted": { "change": "checking" }, "poll": "off" });
+    let document = json!({ "posted": { "change": "checking" } });
     let config = Config::document(&document.to_string(), &definition, ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     host.fetch(&post(&change("c1"))?, 2_000);
@@ -785,7 +782,7 @@ fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> Te
 fn looms_gone_record_is_a_line_in_the_workers_log() -> TestResult {
     let mut definition: Value = serde_json::from_str(&checks(&json!("./check")))?;
     definition["state"]["checking"]["move"] = json!([{ "passed": "landing" }]);
-    let document = json!({ "posted": { "change": "checking" }, "poll": "off" });
+    let document = json!({ "posted": { "change": "checking" } });
     let config = Config::document(&document.to_string(), &definition.to_string(), ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     host.fetch(&post(&change("c1"))?, 2_000);
