@@ -384,9 +384,10 @@ impl<Q: Sql> Host<Q> {
         for started in stepped.started {
             self.commands.push(CommandStart::of(started, &self.lines));
         }
-        for state in stepped.gone {
+        for gone in stepped.gone {
             self.log.push(format!(
-                "loom: a record left {state:?} for nowhere and is gone"
+                "loom: a record left {:?} for nowhere and is gone",
+                gone.from
             ));
         }
     }

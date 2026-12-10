@@ -64,6 +64,7 @@ fn after(exited: Exited, to: &str) -> Transition<Value> {
         guard: None,
         to: to.to_string(),
         exited: Some(exited),
+        timeout: false,
     }
 }
 

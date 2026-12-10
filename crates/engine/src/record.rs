@@ -19,7 +19,7 @@
 
 use std::fmt;
 
-use loom_core::{Exited, Stateful, Times, Transition, WayOut, way_out, way_out_after};
+use loom_core::{Exited, Opened, Stateful, Times, Transition, WayOut, way_out, way_out_after};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -305,6 +305,8 @@ pub struct RecordStep<R> {
     pub wake: Option<u64>,
     /// Whether the record took a way out in this step.
     pub moved: bool,
+    /// Why the way out it took was open, when it took one (decision 0025).
+    pub reason: Option<Opened>,
     /// **`LOOM-gone`.** Whether the record is gone: its state's command
     /// ended a way for which no way out is written, or none is open. It
     /// did not move and started nothing, and is not to be held any longer.
@@ -326,10 +328,14 @@ pub struct RecordStep<R> {
 pub struct Started {
     /// **`LOOM-exit`.** The command's number. The loom hands it out and
     /// reads it back: the host only passes it on, in the
-    /// [`Ended`](crate::Ended) it reports, and knows nothing of which record
-    /// the command is for. How the command ends counts for the stay that
-    /// started it, and for no other.
+    /// [`Ended`](crate::Ended) it reports. How the command ends counts for
+    /// the stay that started it, and for no other.
     pub number: u64,
+    /// The ID of the record the command is for, so a host can say which
+    /// record its events are of (decision 0025). It is for telling events
+    /// only: the host still reports the ending by [`number`](Self::number),
+    /// and the command is not handed it.
+    pub id: String,
     /// The verb, as the state's [`Command`] gives it.
     pub verb: Verb,
     /// The line, as the state's [`Command`] gives it, kept as written: a
@@ -363,6 +369,7 @@ impl Started {
         })?;
         Ok(Some(Self {
             number: 0,
+            id: held.id().to_string(),
             verb: command.verb,
             line: command.line.clone(),
             record,
@@ -481,11 +488,15 @@ fn take<R>(
 where
     R: Stateful + Serialize,
 {
-    let WayOut::Open { new_state, .. } = way else {
+    let WayOut::Open {
+        new_state, reason, ..
+    } = way
+    else {
         return Ok(RecordStep {
             wake: wake_of(loom, &held, now),
             held,
             moved: false,
+            reason: None,
             gone: false,
             started: None,
         });
@@ -502,6 +513,7 @@ where
         wake: wake_of(loom, &held, now),
         held,
         moved: true,
+        reason: Some(reason),
         gone: false,
         started,
     })
