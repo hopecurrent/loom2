@@ -6,7 +6,8 @@ that the definition chooses an entry state by the upstream's name. The rest of
 0006 stands: guards move records, and there is no trigger. Supersedes part of
 decisions 0003, 0007, 0009, 0011 and 0012 (the start state, the builder's
 entry states, what a condition reads, and what a host may know). Superseded in part by decisions 0016 and 0018 (points 3 and 4, for a
-command that replaces its record).
+command that replaces its record), and by decision 0019 (points 5, 6 and 7:
+a record no longer names another or is its input).
 
 ## Decision
 
