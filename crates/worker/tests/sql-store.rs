@@ -21,8 +21,8 @@ fn held(id: &str) -> Held<Value> {
 }
 
 /// Nothing is kept in memory: a store opened again over the same database
-/// holds each record with its time of entry and its wake time, what was
-/// produced, and which record naming each envelope names.
+/// holds each record with its time of entry and its wake time, and what
+/// was produced.
 #[test]
 fn looms_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
     let sql = Sqlite::new()?;
@@ -37,9 +37,7 @@ fn looms_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
     assert_eq!(after.next_wake()?, Some(700));
     assert_eq!(after.due(700)?, [held("a")]);
     assert_eq!(after.produced_of("note", 0)?, produced);
-    let result = envelope("a::result", "result", 2_000, &["a::note"]);
     assert!(after.holds("a")?);
-    assert_eq!(after.named(&result)?, Some(held("a")));
     // `producedAt` goes on up from what the database holds.
     let next = after.append(vec![envelope("b::note", "note", 10, &["b"])])?;
     assert_eq!(next[0].produced_at, 1_001);

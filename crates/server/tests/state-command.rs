@@ -359,10 +359,6 @@ impl Store<Value> for OneNumber {
         self.0.holds(id)
     }
 
-    fn named(&self, arrival: &Envelope) -> Result<Option<Held<Value>>, Infallible> {
-        self.0.named(arrival)
-    }
-
     fn number(&mut self) -> Result<u64, Infallible> {
         Ok(7)
     }

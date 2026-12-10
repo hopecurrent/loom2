@@ -37,14 +37,9 @@ fn ids(held: &[Held<Value>]) -> Vec<&str> {
     held.iter().map(Held::id).collect()
 }
 
-fn state(held: Option<Held<Value>>) -> Option<String> {
-    held.and_then(|held| held.record().get("state")?.as_str().map(str::to_string))
-}
-
 /// An empty store holds nothing, is due nothing and wakes for nothing.
 fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error> {
     assert!(!store.holds("a")?);
-    assert!(store.named(&envelope("a", "parcel", 1, &["b"]))?.is_none());
     assert!(store.commanded(1)?.is_none());
     assert!(store.due(u64::MAX)?.is_empty());
     assert_eq!(store.next_wake()?, None);
@@ -55,26 +50,24 @@ fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error
 
 /// **`LOOM-arrival`.** A record saved is held under its ID, whole; saved
 /// again it takes the place of the one held, and keeps its place in
-/// the order records are served. An arrival that names it reads it as it
-/// was last saved.
+/// the order records are served.
 fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
     let first = held("a", "parcel", 10, "shelved");
+    let second = held("b", "parcel", 20, "shelved");
     store.save(first.clone(), None)?;
-    store.save(held("b", "parcel", 20, "shelved"), None)?;
+    store.save(second.clone(), None)?;
 
     assert!(store.holds("a")?);
     assert!(store.holds("b")?);
     assert!(!store.holds("c")?);
-    let naming_a = envelope("reply", "receipt", 99, &["a"]);
-    assert_eq!(store.named(&naming_a)?, Some(first));
+    assert_eq!(store.held_of("parcel", 0)?, [first, second.clone()]);
 
     let mut moved = held("a", "parcel", 10, "sent");
     moved.entered_at = 500;
     store.save(moved.clone(), Some(700))?;
 
     assert!(store.holds("a")?);
-    assert_eq!(store.named(&naming_a)?, Some(moved));
-    assert_eq!(ids(&store.held_of("parcel", 0)?), ["a", "b"]);
+    assert_eq!(store.held_of("parcel", 0)?, [moved, second]);
     Ok(())
 }
 
@@ -100,20 +93,6 @@ fn due_is_by_wake_time<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> 
     assert_eq!(store.next_wake()?, Some(0));
     assert_eq!(ids(&store.due(300)?), ["parked", "late"]);
     assert_eq!(ids(&store.due(900)?), ["parked", "late", "also-early"]);
-    Ok(())
-}
-
-/// What a record produces is appended before the record is saved: once it
-/// is, an arrival that depends on what it produced names it.
-fn produced_before_its_record_is_saved<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
-    store.append(vec![envelope("new::lease", "lease", 10, &["new"])])?;
-    let result = envelope("new::done", "worked", 20, &["new::lease"]);
-
-    assert!(store.named(&result)?.is_none());
-
-    store.save(held("new", "work-item", 5, "leased"), None)?;
-
-    assert_eq!(state(store.named(&result)?).as_deref(), Some("leased"));
     Ok(())
 }
 
@@ -273,8 +252,7 @@ where
 }
 
 /// **`LOOM-gone`.** A record let go is not held: it is due nothing, wakes
-/// for nothing, its command's number finds nothing, naming it or what it
-/// produced names nothing, and it is not served. The records beside it are
+/// for nothing, its command's number finds nothing, and it is not served. The records beside it are
 /// held as they were. Letting go a record that is not held changes nothing.
 fn forgotten_record_is_gone<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
     let number = store.number()?;
@@ -290,23 +268,9 @@ fn forgotten_record_is_gone<S: Served<Value>>(store: &mut S) -> Result<(), S::Er
 
     assert!(!store.holds("a")?);
     assert!(store.commanded(number)?.is_none());
-    assert!(
-        store
-            .named(&envelope("r1", "receipt", 99, &["a"]))?
-            .is_none()
-    );
-    assert!(
-        store
-            .named(&envelope("r2", "receipt", 99, &["a::note"]))?
-            .is_none()
-    );
     assert_eq!(ids(&store.due(u64::MAX)?), vec!["b"]);
     assert_eq!(store.next_wake()?, Some(60));
-    assert_eq!(ids(&store.held_of("parcel", 0)?), vec!["b"]);
-    assert_eq!(
-        store.named(&envelope("r3", "receipt", 99, &["b"]))?,
-        Some(b)
-    );
+    assert_eq!(store.held_of("parcel", 0)?, vec![b]);
     Ok(())
 }
 
@@ -346,7 +310,6 @@ where
     empty_store_holds_nothing(&open()?)?;
     saved_record_is_held_and_replaced(&mut open()?)?;
     due_is_by_wake_time(&mut open()?)?;
-    produced_before_its_record_is_saved(&mut open()?)?;
     append_stamps_and_replaces(&mut open()?)?;
     served_by_type_and_since(&mut open()?)?;
     a_command_is_found_by_its_number(&mut open()?)?;

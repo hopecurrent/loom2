@@ -1,15 +1,14 @@
 //! `SqlStore`: a loom's store in a Durable Object's SQLite.
 //!
-//! The engine's [`Store`] over four tables. Nothing is kept in memory:
+//! The engine's [`Store`] over three tables. Nothing is kept in memory:
 //! every call reads or writes rows, so an object that is dropped and made
 //! again holds what it held before, each record in its state with the time
 //! it entered it and its wake time (`LOOM-host`, decision 0002).
 //!
 //! | table | a row is | read by |
 //! |---|---|---|
-//! | `records` | a record held: its ID, the type and `producedAt` it arrived with, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON | `holds`, `named`, `commanded`, `due`, `next_wake`, a poll; `forget` deletes it |
+//! | `records` | a record held: its ID, the type and `producedAt` it arrived with, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON | `holds`, `commanded`, `due`, `next_wake`, a poll; `forget` deletes it |
 //! | `produced` | an envelope produced, the latest of its ID, as JSON, with its type and `producedAt` | a poll, and `append` for the last `producedAt` |
-//! | `about` | the ID of an envelope a held record produced, or of a held record that itself names one, and the ID of the held record that naming it names | `named` |
 //! | `numbers` | one row: the last number handed out for a command | `number` |
 //!
 //! `records` has an index on the wake time, so a step reads the records
@@ -38,7 +37,7 @@ use crate::sql::{Sql, SqlValue};
 
 /// The tables and their indexes, one statement each. Each is made only when
 /// it is not there, so opening a store that exists changes nothing.
-pub const SCHEMA: [&str; 9] = [
+pub const SCHEMA: [&str; 8] = [
     "CREATE TABLE IF NOT EXISTS records (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE,
@@ -60,10 +59,6 @@ pub const SCHEMA: [&str; 9] = [
     )",
     "CREATE INDEX IF NOT EXISTS produced_type ON produced (type, produced_at)",
     "CREATE INDEX IF NOT EXISTS produced_at ON produced (produced_at)",
-    "CREATE TABLE IF NOT EXISTS about (
-        id TEXT PRIMARY KEY,
-        record TEXT NOT NULL
-    )",
     "CREATE TABLE IF NOT EXISTS numbers (
         one INTEGER PRIMARY KEY CHECK (one = 1),
         last INTEGER NOT NULL
@@ -157,42 +152,6 @@ impl<Q: Sql, R> SqlStore<Q, R> {
             .map(|json| serde_json::from_str(&json).map_err(SqlStoreError::Json))
             .collect()
     }
-
-    /// The ID of the held record that naming `id` names: the one written
-    /// down for it, else the record held under it.
-    fn resolve(&self, id: &str) -> Stored<Option<String>, Q> {
-        let resolved = self.first_value(
-            "SELECT COALESCE(
-                (SELECT record FROM about WHERE id = ?),
-                (SELECT id FROM records WHERE id = ?)
-            )",
-            vec![id.into(), id.into()],
-        )?;
-        Ok(resolved.and_then(SqlValue::into_text))
-    }
-
-    /// Say that naming `id` names the record held under `record`.
-    fn is_about(&self, id: &str, record: &str) -> Stored<(), Q> {
-        self.run(
-            "INSERT INTO about (id, record) VALUES (?, ?)
-             ON CONFLICT (id) DO UPDATE SET record = excluded.record",
-            vec![id.into(), record.into()],
-        )?;
-        Ok(())
-    }
-}
-
-impl<Q, R> SqlStore<Q, R>
-where
-    Q: Sql,
-    R: DeserializeOwned,
-{
-    /// The record held under `id`.
-    fn get(&self, id: &str) -> Stored<Option<Held<R>>, Q> {
-        let held =
-            self.read_json_column("SELECT held FROM records WHERE id = ?", vec![id.into()])?;
-        Ok(held.into_iter().next())
-    }
 }
 
 impl<Q, R> Store<R> for SqlStore<Q, R>
@@ -205,19 +164,6 @@ where
     fn holds(&self, id: &str) -> Stored<bool, Q> {
         let held = self.first_value("SELECT 1 FROM records WHERE id = ?", vec![id.into()])?;
         Ok(held.is_some())
-    }
-
-    fn named(&self, arrival: &Envelope) -> Stored<Option<Held<R>>, Q> {
-        for id in &arrival.depends_on {
-            if let Some(record) = self.resolve(id)? {
-                // An arrival does not name itself.
-                if record == arrival.id {
-                    return Ok(None);
-                }
-                return self.get(&record);
-            }
-        }
-        Ok(None)
     }
 
     /// The one row of `numbers` goes up by one, in the statement that
@@ -253,9 +199,6 @@ where
         )
     }
 
-    /// The row that says which record naming this one names is written
-    /// first and the record's own row last, so a record whose row could not
-    /// be written is held as it was.
     fn save(&mut self, held: Held<R>, wake: Option<u64>) -> Stored<(), Q> {
         let json = serde_json::to_string(&held)?;
         let id = held.id();
@@ -280,13 +223,8 @@ where
         Ok(())
     }
 
-    /// The record's row goes, and so do the rows that say naming it, or
-    /// anything it produced, names a record.
+    /// The record's row goes.
     fn forget(&mut self, id: &str) -> Stored<(), Q> {
-        self.run(
-            "DELETE FROM about WHERE id = ? OR record = ?",
-            vec![id.into(), id.into()],
-        )?;
         self.run("DELETE FROM records WHERE id = ?", vec![id.into()])?;
         Ok(())
     }
@@ -299,21 +237,6 @@ where
         for mut envelope in produced {
             produced_at = envelope.produced_at.max(produced_at.saturating_add(1));
             envelope.produced_at = produced_at;
-            // Naming the envelope names the record it came from, or the one
-            // that record names when the envelope carries that ID: its last
-            // `dependsOn`. That is a held record's ID; one that is not is
-            // followed to the record naming it names.
-            if let Some(last) = envelope.depends_on.last() {
-                let from = self.first_value(
-                    "SELECT COALESCE(
-                        (SELECT id FROM records WHERE id = ?),
-                        (SELECT record FROM about WHERE id = ?)
-                    )",
-                    vec![last.as_str().into(), last.as_str().into()],
-                )?;
-                let from = from.and_then(SqlValue::into_text);
-                self.is_about(&envelope.id, from.as_deref().unwrap_or(last))?;
-            }
             self.run(
                 "INSERT INTO produced (id, type, produced_at, envelope) VALUES (?, ?, ?, ?)
                  ON CONFLICT (id) DO UPDATE SET

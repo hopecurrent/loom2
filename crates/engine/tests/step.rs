@@ -233,13 +233,6 @@ impl Store<Parcel> for Watched {
         Ok(holds)
     }
 
-    fn named(&self, arrival: &Envelope) -> Result<Option<Held<Parcel>>, Broken> {
-        self.check()?;
-        let Ok(held) = self.inner.named(arrival);
-        self.read.set(self.read.get() + usize::from(held.is_some()));
-        Ok(held)
-    }
-
     fn number(&mut self) -> Result<u64, Broken> {
         self.check()?;
         let Ok(number) = self.inner.number();
