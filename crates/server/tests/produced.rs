@@ -35,7 +35,7 @@ fn relay() -> Definition {
         .entry("new")
         .state("new")
             .when(Expr::field("good")).go("passed")
-            .otherwise().go("refused")
+            .otherwise("refused")
         .state("passed")
         .state("refused")
         .consumes("item")

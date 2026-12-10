@@ -354,7 +354,7 @@ fn looms_construct_runs_of_one_effect_that_disagree_are_refused() -> TestResult 
             .entry("new")
             .state("new")
                 .when(input("urgent")).go("checking").run("check", ["green", "red"])
-                .otherwise().go("checking").run("check", second)
+                .otherwise("checking").run("check", second)
             .state("checking")
                 .when(arrived("green")).go("done")
                 .when(arrived("red")).go("done")

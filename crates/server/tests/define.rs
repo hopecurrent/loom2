@@ -297,8 +297,7 @@ fn dev_states() -> Vec<WrittenState> {
             d.state("queued")
                 .when(passing_result())
                 .go("checking")
-                .otherwise()
-                .go("leased")
+                .otherwise("leased")
                 .into()
         },
         |d| {
@@ -321,8 +320,7 @@ fn dev_states() -> Vec<WrittenState> {
             d.state("returned")
                 .when(finish_expr())
                 .go("candidate")
-                .otherwise()
-                .go("refused")
+                .otherwise("refused")
                 .into()
         },
     ]
@@ -447,8 +445,7 @@ fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
             .unless(Expr::field("b"))
             .go("y")
             .named("unless")
-            .otherwise()
-            .go("z")
+            .otherwise("z")
             .named("otherwise"),
     )?
     .table;
@@ -488,15 +485,13 @@ fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult
         Definition::new()
             .entry("alone")
             .state("alone")
-            .otherwise()
-            .go("x")
+            .otherwise("x")
             .named("alone")
             .state("unreadable")
             .when(Expr::field("missing"))
             .go("x")
             .named("unsure")
-            .otherwise()
-            .go("y")
+            .otherwise("y")
             .named("else"),
     )?
     .table;
@@ -626,8 +621,7 @@ fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
     let first = Definition::new()
         .entry("leased")
         .state("leased")
-        .otherwise()
-        .go("running")
+        .otherwise("running")
         .when(Expr::field("a"))
         .go("lost");
     let twice = Definition::new()
@@ -635,10 +629,8 @@ fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
         .state("leased")
         .when(Expr::field("a"))
         .go("lost")
-        .otherwise()
-        .go("running")
-        .otherwise()
-        .go("queued");
+        .otherwise("running")
+        .otherwise("queued");
 
     assert_eq!(faults(first)?, vec![dead("leased", "lost")]);
     assert_eq!(faults(twice)?, vec![dead("leased", "queued")]);
@@ -685,10 +677,8 @@ fn looms_construct_unknown_start_is_refused() -> TestResult {
 fn looms_construct_definition_faults_are_all_reported() -> TestResult {
     let definition = Definition::new()
         .state("b")
-        .otherwise()
-        .go("x")
-        .otherwise()
-        .go("y")
+        .otherwise("x")
+        .otherwise("y")
         .state("a")
         .go("x")
         .go("y")
@@ -978,8 +968,7 @@ fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
             .after(minutes(1))
             .go("lost")
             .named("timeout")
-            .otherwise()
-            .go("asked"),
+            .otherwise("asked"),
     )?
     .table;
 
