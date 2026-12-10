@@ -34,8 +34,8 @@
 
 use std::cell::RefCell;
 
-use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::{JsCast, JsValue};
 use worker::{
     Context, Date, DurableObject, Env, Method, Request, RequestInit, Response, ResponseBuilder,
     Result, SqlStorage, SqlStorageValue, State, console_log, durable_object, event,
@@ -55,11 +55,74 @@ const BINDING: &str = "LOOM_OBJECT";
 /// The name of the one object every request goes to.
 const OBJECT: &str = "loom";
 
-/// A Durable Object's SQLite storage, as the store's database.
-struct ObjectSql(SqlStorage);
+#[wasm_bindgen]
+extern "C" {
+    /// A Durable Object's storage, for the one call workers-rs does not
+    /// bind.
+    type SyncStorage;
+
+    /// `ctx.storage.transactionSync(callback)`: run `callback` at once, in
+    /// a transaction that is rolled back when it throws.
+    #[wasm_bindgen(method, catch, js_name = transactionSync)]
+    fn transaction_sync(
+        this: &SyncStorage,
+        callback: &mut dyn FnMut() -> std::result::Result<(), JsValue>,
+    ) -> std::result::Result<JsValue, JsValue>;
+}
+
+/// A Durable Object's SQLite storage, as the store's database: its SQL,
+/// and the storage it is part of, which runs a transaction.
+#[derive(Clone)]
+struct ObjectSql {
+    sql: SqlStorage,
+    storage: JsValue,
+}
+
+impl ObjectSql {
+    /// The storage of the object whose state is `state`.
+    fn of(state: &State) -> Self {
+        let storage = worker::js_sys::Reflect::get(state.as_raw(), &JsValue::from_str("storage"))
+            .unwrap_or(JsValue::UNDEFINED);
+        Self {
+            sql: state.storage().sql(),
+            storage,
+        }
+    }
+}
 
 impl Sql for ObjectSql {
     type Error = worker::Error;
+
+    /// `work` is run inside `transactionSync`. When it fails, the callback
+    /// throws, so what it wrote is rolled back, and its error is kept
+    /// aside to be replied.
+    fn transaction<T, E>(
+        &self,
+        work: impl FnOnce() -> std::result::Result<T, E>,
+    ) -> Result<std::result::Result<T, E>> {
+        let mut work = Some(work);
+        let mut done = None;
+        let mut callback = || {
+            let replied = work.take().map(|work| work());
+            let failed = matches!(replied, Some(Err(_)));
+            done = replied;
+            if failed {
+                Err(JsValue::from_str("the work failed, and is rolled back"))
+            } else {
+                Ok(())
+            }
+        };
+        let storage: &SyncStorage = self.storage.unchecked_ref();
+        let ran = storage.transaction_sync(&mut callback);
+        match (ran, done) {
+            (_, Some(Err(error))) => Ok(Err(error)),
+            (Ok(_), Some(Ok(kept))) => Ok(Ok(kept)),
+            (Err(thrown), _) => Err(worker::Error::from(thrown)),
+            (Ok(_), None) => Err(worker::Error::RustError(
+                "transactionSync did not run its callback".to_string(),
+            )),
+        }
+    }
 
     fn exec(&self, query: &str, bindings: Vec<SqlValue>) -> Result<Vec<Vec<SqlValue>>> {
         let bindings: Vec<SqlStorageValue> = bindings
@@ -70,7 +133,7 @@ impl Sql for ObjectSql {
                 SqlValue::Text(text) => SqlStorageValue::String(text),
             })
             .collect();
-        let cursor = self.0.exec(query, bindings)?;
+        let cursor = self.sql.exec(query, bindings)?;
         cursor
             .raw()
             .map(|row| {
@@ -240,7 +303,7 @@ impl LoomObject {
 
 impl DurableObject for LoomObject {
     fn new(state: State, env: Env) -> Self {
-        let sql = ObjectSql(state.storage().sql());
+        let sql = ObjectSql::of(&state);
         let host = read_config(&env).and_then(|config| Host::start(&config, sql));
         Self {
             state,

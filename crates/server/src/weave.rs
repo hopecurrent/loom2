@@ -67,7 +67,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::host::Token;
-use loom_engine::serve;
+use loom_engine::serve::{self, Draft};
 use loom_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -100,6 +100,9 @@ pub struct HostConfig {
     /// The token every request but `GET /health` must carry; none serves
     /// every request ([`http::guarded`]).
     pub token: Option<Token>,
+    /// The SHA-256 of the draft's bytes as the host was handed them, which
+    /// `GET /health` says; none when it was handed a loom's parts alone.
+    pub draft_sha256: Option<String>,
 }
 
 pub use loom_engine::serve::{AsItStands, Served};
@@ -542,7 +545,14 @@ where
     });
 
     let app = http::guarded(
-        http::router(manifest.clone(), Arc::clone(&hosted)),
+        http::router(
+            manifest.clone(),
+            Arc::clone(&hosted),
+            Draft {
+                name: manifest.name.clone(),
+                sha256: config.draft_sha256,
+            },
+        ),
         config.token,
     );
     let tasks = vec![
