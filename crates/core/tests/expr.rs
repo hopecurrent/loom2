@@ -317,21 +317,15 @@ fn looms_guard_expr_becomes_a_guard() {
         Expr::subset(Expr::field("red"), Expr::field("green"), "still red").into_guard();
 
     assert_eq!(
-        guard(&record(), None, None, &(), Times::at(0)),
+        guard(&record(), None, &(), Times::at(0)),
         Some("still red: signup".to_string())
     );
     assert_eq!(
-        guard(
-            &json!({"red": [], "green": []}),
-            None,
-            None,
-            &(),
-            Times::at(0)
-        ),
+        guard(&json!({"red": [], "green": []}), None, &(), Times::at(0)),
         None
     );
     assert_eq!(
-        guard(&json!({}), None, None, &(), Times::at(0)),
+        guard(&json!({}), None, &(), Times::at(0)),
         Some("the record has no field `green`".to_string())
     );
 }
@@ -345,10 +339,10 @@ fn looms_guard_expr_guard_is_handed_the_time() {
     let leased = json!({"fence": 100});
 
     assert_eq!(
-        expired(&leased, None, None, &(), Times::at(100)),
+        expired(&leased, None, &(), Times::at(100)),
         Some("expected now > `fence`, got 100 and 100".to_string())
     );
-    assert_eq!(expired(&leased, None, None, &(), Times::at(101)), None);
+    assert_eq!(expired(&leased, None, &(), Times::at(101)), None);
 }
 
 /// **`LOOM-guard`.** A record that has no JSON form is an error.
@@ -356,7 +350,7 @@ fn looms_guard_expr_guard_is_handed_the_time() {
 fn looms_guard_expr_guard_needs_json() {
     let unreadable: Guard<Unreadable> = Expr::literal(true).into_guard();
     assert_eq!(
-        unreadable(&Unreadable, None, None, &(), Times::at(0)),
+        unreadable(&Unreadable, None, &(), Times::at(0)),
         Some("the record cannot be read as JSON: no JSON form".to_string())
     );
 }
@@ -444,11 +438,8 @@ fn looms_guard_expr_since_entered_is_a_value_inside_a_guard() {
 
     let timed_out: Guard<Value> = waited(60).into_guard();
     let at = Times::at(1_000);
-    assert!(timed_out(&json!({}), None, None, &(), at.entered(941)).is_some());
-    assert_eq!(
-        timed_out(&json!({}), None, None, &(), at.entered(940)),
-        None
-    );
+    assert!(timed_out(&json!({}), None, &(), at.entered(941)).is_some());
+    assert_eq!(timed_out(&json!({}), None, &(), at.entered(940)), None);
 }
 
 /// **`LOOM-guard`.** An expression is written in JSON to be read by a
@@ -700,12 +691,9 @@ fn looms_query_reads_what_came_back_beside_the_records_own() {
     let came_back = json!({ "open": 0, "fence": 3 });
     let closed = Expr::compare(Op::Eq, Expr::query("open"), Expr::literal(0));
 
+    assert_eq!(closed.check_with(&record(), Some(&came_back), 0), None);
     assert_eq!(
-        closed.check_with(&record(), None, Some(&came_back), 0),
-        None
-    );
-    assert_eq!(
-        closed.check_with(&record(), None, Some(&json!({ "open": 2 })), 0),
+        closed.check_with(&record(), Some(&json!({ "open": 2 })), 0),
         Some("expected the `open` that came back == 0, got 2 and 0".to_string())
     );
 
@@ -714,10 +702,10 @@ fn looms_query_reads_what_came_back_beside_the_records_own() {
         Expr::compare(Op::Eq, Expr::query("fence"), Expr::literal(3)),
         Expr::compare(Op::Gt, Expr::field("fence"), Expr::query("fence")),
     ]);
-    assert_eq!(both.check_with(&record(), None, Some(&came_back), 0), None);
+    assert_eq!(both.check_with(&record(), Some(&came_back), 0), None);
 
     assert_eq!(
-        Expr::query("missing").check_with(&record(), None, Some(&came_back), 0),
+        Expr::query("missing").check_with(&record(), Some(&came_back), 0),
         Some("what came back has no field `missing`".to_string())
     );
 }
@@ -725,7 +713,7 @@ fn looms_query_reads_what_came_back_beside_the_records_own() {
 /// **`LOOM-query`.** With nothing come back there is nothing to read, so a
 /// condition that reads what came back does not hold, and nor does its
 /// opposite: it cannot be evaluated. A guard made from it is handed what
-/// came back beside the input.
+/// came back.
 #[test]
 fn looms_query_with_nothing_come_back_does_not_hold() {
     let closed = Expr::compare(Op::Eq, Expr::query("open"), Expr::literal(0));
@@ -739,11 +727,8 @@ fn looms_query_with_nothing_come_back_does_not_hold() {
 
     let guard: Guard<Value> = closed.into_guard();
     let came_back = json!({ "open": 0 });
-    assert_eq!(
-        guard(&record(), None, Some(&came_back), &(), Times::at(0)),
-        None
-    );
-    assert!(guard(&record(), None, None, &(), Times::at(0)).is_some());
+    assert_eq!(guard(&record(), Some(&came_back), &(), Times::at(0)), None);
+    assert!(guard(&record(), None, &(), Times::at(0)).is_some());
 }
 
 /// **`LOOM-query`.** What came back is written `{"query": "<name>"}`, on

@@ -106,10 +106,10 @@ fn looms_construct_definition_round_trips_through_json() -> TestResult {
                     green,
                 };
                 let at = Times::at(10_000 + waited).entered(10_000);
-                let taken: WayOut = way_out(&read.table, &ticket, None, &(), at);
+                let taken: WayOut = way_out(&read.table, &ticket, &(), at);
                 assert_eq!(
                     taken,
-                    way_out(&built.table, &ticket, None, &(), at),
+                    way_out(&built.table, &ticket, &(), at),
                     "{state} {green} {waited}"
                 );
             }
@@ -588,7 +588,7 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
         id: "wi-1".to_string(),
     };
 
-    let stepped = step_record(&parts.defined(), Held::starting("wi-1", item, 0), None, 500)?;
+    let stepped = step_record(&parts.defined(), Held::starting("wi-1", item, 0), 500)?;
 
     let records: Vec<&Value> = stepped.produced.iter().map(|e| &e.record).collect();
     assert_eq!(
@@ -749,7 +749,7 @@ fn looms_exit_passed_and_failed_are_read_and_written_as_written() -> TestResult 
             state: "checking".to_string(),
             green,
         };
-        guard.map(|guard| guard(&ticket, None, None, &(), Times::at(0)).is_none())
+        guard.map(|guard| guard(&ticket, None, &(), Times::at(0)).is_none())
     };
     assert_eq!(opens(true), Some(true));
     assert_eq!(opens(false), Some(false));

@@ -260,7 +260,7 @@ fn looms_verb_a_record_moved_into_a_state_with_a_command_starts_it() -> Result<(
     let loom = commanded()?;
     let queued = Held::starting("w1", json!({ "state": "queued", "sha": "abc" }), 5);
 
-    let step = step_record(&loom.defined(), queued, None, 10).map_err(|error| error.to_string())?;
+    let step = step_record(&loom.defined(), queued, 10).map_err(|error| error.to_string())?;
 
     assert!(step.moved);
     assert_eq!(
@@ -287,8 +287,8 @@ fn looms_verb_a_record_moved_into_a_state_with_no_command_starts_nothing() -> Re
     let queued = Held::starting("w1", json!({ "state": "queued" }), 5);
     let checking = Held::starting("w2", json!({ "state": "checking" }), 5);
 
-    let moved = step_record(&plain.defined(), queued, None, 10).map_err(|e| e.to_string())?;
-    let waits = step_record(&loom.defined(), checking, None, 10).map_err(|e| e.to_string())?;
+    let moved = step_record(&plain.defined(), queued, 10).map_err(|e| e.to_string())?;
+    let waits = step_record(&loom.defined(), checking, 10).map_err(|e| e.to_string())?;
 
     assert!(moved.moved);
     assert_eq!(moved.started, None);
@@ -338,7 +338,7 @@ fn looms_verb_a_record_that_cannot_be_handed_to_its_command_is_an_error() -> Res
         5,
     );
 
-    let Err(error) = step_record(&parts.defined(), queued, None, 10) else {
+    let Err(error) = step_record(&parts.defined(), queued, 10) else {
         return Err("a record that cannot be written started its command".to_string());
     };
 
@@ -847,7 +847,7 @@ fn looms_exit_a_record_back_in_the_same_millisecond_has_a_new_number() -> Result
 /// `row`, with a guard that is open when the record's `green` is true.
 fn when_green(row: Transition<Value>) -> Transition<Value> {
     Transition {
-        guard: Some(Box::new(|record: &Value, _, _, _: &(), _| {
+        guard: Some(Box::new(|record: &Value, _, _: &(), _| {
             (record["green"] != json!(true)).then(|| "not green".to_string())
         })),
         ..row

@@ -2,10 +2,8 @@
 //! placed in the state the host binds its source and its type to. The
 //! definition names its start, and a record of a type bound to nothing is
 //! placed at the start (`LOOM-start`).
-//! What its sender wrote as its state, or as its sender, is not read. A
-//! record that names
-//! a held one is shown to it as an input (`LOOM-input`), and nothing is
-//! copied from one to the other.
+//! What its sender wrote as its state, or as its sender, is not read, and
+//! nothing is copied from one record to another.
 //!
 //! These tests place envelopes on the definition of the weave's dev loom, directly with
 //! `loom_engine::place` where the state a record is placed in has to be
@@ -183,7 +181,7 @@ fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
     let result = Arrival::handed(work_result(2_000));
     let placed = placed(&loom, &result, Some("wi-1"), 2_500)?;
 
-    let stepped = step_record(&loom.defined(), placed, None, 3_000)?;
+    let stepped = step_record(&loom.defined(), placed, 3_000)?;
 
     assert!(stepped.moved);
     assert_eq!(stepped.held.record()["state"], "candidate");

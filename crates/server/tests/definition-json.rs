@@ -13,7 +13,7 @@ mod woven;
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Envelope, Input, Times, WayOut, way_out};
+use loom_core::{Times, WayOut, way_out};
 use loom_engine::construct::{ConstructionError, Loom, LoomParts};
 use loom_engine::define::Definition;
 use loom_engine::{Engine, MemoryStore};
@@ -59,8 +59,7 @@ fn rows(parts: &LoomParts<Value>) -> Vec<(&str, &str, &str)> {
 /// **`LOOM-construct`.** The weave's dev loom written to JSON and read
 /// back builds the table it builds: the same rows, and the same way
 /// out for a record in each state, with its gate passed or not, before and
-/// after its lease, with no input and with each record that may arrive as
-/// one.
+/// after its lease.
 #[test]
 fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> TestResult {
     let parts = |definition: Definition| -> Result<LoomParts<Value>, String> {
@@ -70,22 +69,6 @@ fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> Test
     };
     let built = parts(woven::definition("dev")?)?;
     let read = parts(Definition::from_json(&woven::definition("dev")?.to_json())?)?;
-    let arriving = |record_type: &str| Envelope {
-        id: "in-1".to_string(),
-        envelope_type: record_type.to_string(),
-        schema_version: 1,
-        produced_by: "elsewhere".to_string(),
-        produced_at: 1,
-        depends_on: Vec::new(),
-        record: json!({}),
-    };
-    let inputs = [
-        None,
-        Some(arriving("work-result")),
-        Some(arriving("admission")),
-        Some(arriving("rejection")),
-    ];
-
     assert_eq!(rows(&read), rows(&built));
     assert_eq!(read.manifest.gate, "tests green, allowed paths only");
     assert_eq!(read.timeouts, built.timeouts);
@@ -104,25 +87,22 @@ fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> Test
     ] {
         for green in [vec![], vec!["login"]] {
             for waited in [0, lease - 1, lease] {
-                for input in &inputs {
-                    let item = json!({
-                        "id": "wi-1",
-                        "state": state,
-                        "red_tests": ["login"],
-                        "allowed_paths": [],
-                        "green_tests": green,
-                        "changed_files": [],
-                    });
-                    let at = Times::at(5_000 + waited).entered(5_000);
-                    let taken: WayOut =
-                        way_out(&read.table, &item, input.as_ref().map(Input::new), &(), at);
-                    moved += usize::from(matches!(taken, WayOut::Open { .. }));
-                    assert_eq!(
-                        taken,
-                        way_out(&built.table, &item, input.as_ref().map(Input::new), &(), at),
-                        "{state} {green:?} {waited}"
-                    );
-                }
+                let item = json!({
+                    "id": "wi-1",
+                    "state": state,
+                    "red_tests": ["login"],
+                    "allowed_paths": [],
+                    "green_tests": green,
+                    "changed_files": [],
+                });
+                let at = Times::at(5_000 + waited).entered(5_000);
+                let taken: WayOut = way_out(&read.table, &item, &(), at);
+                moved += usize::from(matches!(taken, WayOut::Open { .. }));
+                assert_eq!(
+                    taken,
+                    way_out(&built.table, &item, &(), at),
+                    "{state} {green:?} {waited}"
+                );
             }
         }
     }

@@ -16,7 +16,7 @@ use serde::ser::{Error as _, SerializeMap};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Number, Value};
 
-use crate::types::{Guard, Input, Times};
+use crate::types::{Guard, Times};
 
 /// How a [`Expr::Compare`] compares its two sides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,19 +238,16 @@ impl Expr {
     /// time in Unix milliseconds is a record that has only just entered.
     /// `None` is pass; `Some(message)` is the error.
     ///
-    /// There is no input: nothing arrived, and nothing came back.
-    /// [`Expr::check_with`] is handed both.
+    /// Nothing came back. [`Expr::check_with`] is handed what did.
     pub fn check(&self, record: &Value, at: impl Into<Times>) -> Option<String> {
-        self.check_with(record, None, None, at)
+        self.check_with(record, None, at)
     }
 
-    /// **`LOOM-input`** / **`LOOM-query`.** Evaluate as [`Expr::check`]
-    /// does, with `input` the record that arrived for this one step, when
-    /// one did, and `came_back` what a `query` brought back, when it did.
+    /// **`LOOM-query`.** Evaluate as [`Expr::check`] does, with `came_back`
+    /// what a `query` brought back, when it did.
     pub fn check_with(
         &self,
         record: &Value,
-        _input: Option<Input<'_>>,
         came_back: Option<&Value>,
         at: impl Into<Times>,
     ) -> Option<String> {
@@ -273,18 +270,14 @@ impl Expr {
     }
 
     /// **`LOOM-guard`.** This expression as the guard of a transition whose
-    /// record is `R`. The guard is handed the input, what came back and the
-    /// times, so [`Expr::Query`] reads what came back, [`Expr::Now`] is that time now
+    /// record is `R`. The guard is handed what came back and the times, so
+    /// [`Expr::Query`] reads what came back, [`Expr::Now`] is that time now
     /// and [`Expr::SinceEntered`] is counted from that time of entry.
     pub fn into_guard<R: Serialize + 'static, P: 'static>(self) -> Guard<R, P> {
         Box::new(
-            move |record: &R,
-                  input: Option<Input<'_>>,
-                  came_back: Option<&Value>,
-                  _params: &P,
-                  at: Times| {
+            move |record: &R, came_back: Option<&Value>, _params: &P, at: Times| {
                 match serde_json::to_value(record) {
-                    Ok(json) => self.check_with(&json, input, came_back, at),
+                    Ok(json) => self.check_with(&json, came_back, at),
                     Err(error) => Some(format!("the record cannot be read as JSON: {error}")),
                 }
             },

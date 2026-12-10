@@ -22,7 +22,7 @@
 //!     move(&in, NULL, now);
 //!
 //!     Record *named = store.get(in.names);
-//!     if (named) move(named, &in, now);
+//!     if (named) move(named, NULL, now);
 //! }
 //! ```
 //!
@@ -32,8 +32,8 @@
 //!
 //! **`LOOM-input`.** The one place two records touch is here: an arrival is
 //! routed to the record it names, which is one lookup by key, and that
-//! record is stepped once with the arrival as its input. Nothing is copied
-//! from one to the other.
+//! record is stepped once more. No guard is handed the arrival (decision
+//! 0019), and nothing is copied from one to the other.
 //!
 //! **`LOOM-ladder`.** A record takes at most one transition each time its
 //! ways out are tried. A record that could take another at once is saved
@@ -44,7 +44,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use loom_core::{Envelope, Exited, Input, Stateful};
+use loom_core::{Envelope, Exited, Stateful};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -189,13 +189,12 @@ where
     /// in the state the host binds its source and type to, or, bound to
     /// none, at the start (`LOOM-entry`, `LOOM-start`).
     /// It takes the first open way out of that state (`LOOM-ladder`). Then, when it names a
-    /// held record, that record's ways out are tried once with the arrival
-    /// as the input (`LOOM-input`). An arrival whose ID is held already
+    /// held record, that record's ways out are tried once more
+    /// (`LOOM-input`). An arrival whose ID is held already
     /// does none of this (`LOOM-arrival`).
     ///
     /// Then every record whose wake time has passed, and that has not
-    /// arrived or moved in this step, takes its first open way out, with no
-    /// input.
+    /// arrived or moved in this step, takes its first open way out.
     ///
     /// An arrival is saved as it was placed before it is moved, and what a
     /// record produced is appended to the store before the record is saved
@@ -340,7 +339,7 @@ where
                 // host finds the record in its entry state, entered at `now`.
                 // Stepped before it is saved, so a record that cannot be
                 // written is not held either.
-                let step = step_record(&loom, held, None, now).map_err(StepError::Unwritable)?;
+                let step = step_record(&loom, held, now).map_err(StepError::Unwritable)?;
                 let wake = wake_of(&loom, &as_placed, now);
                 self.store.save(as_placed, wake).map_err(StepError::Store)?;
                 if step.moved {
@@ -352,11 +351,9 @@ where
             }
 
             if let Some(named) = input_to {
-                let input = Input::new(envelope);
-                let step =
-                    step_record(&loom, named, Some(input), now).map_err(StepError::Unwritable)?;
-                // A record no input moved is as it was: there is nothing to
-                // save.
+                let step = step_record(&loom, named, now).map_err(StepError::Unwritable)?;
+                // A record that did not move is as it was: there is nothing
+                // to save.
                 if step.moved {
                     stepped.insert(step.held.id().to_string());
                     let (envelopes, began) =
@@ -428,7 +425,7 @@ where
             }
             let (envelopes, began) = append_and_save(
                 &mut self.store,
-                step_record(&loom, held, None, now).map_err(StepError::Unwritable)?,
+                step_record(&loom, held, now).map_err(StepError::Unwritable)?,
             )
             .map_err(StepError::Store)?;
             produced.extend(envelopes);

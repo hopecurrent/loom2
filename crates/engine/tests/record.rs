@@ -1,8 +1,8 @@
 //! **`LOOM-step-record`.** One record, stepped by the pure function alone.
 //!
 //! No test here has a store, a clock or an engine: each hands
-//! `step_record` a record, the time it entered its state, an input or none,
-//! and a time, and reads the result. A record that arrives is made one by
+//! `step_record` a record, the time it entered its state and a time, and
+//! reads the result. A record that arrives is made one by
 //! `place`, which is as pure.
 
 use std::error::Error;
@@ -134,7 +134,7 @@ fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_return
     assert_eq!(placed.record().state, "sorting");
     assert_eq!(placed.entered_at, 1_000);
     assert_eq!(placed.names, None);
-    let step = step_record(&parts.defined(), placed, None, 1_000)?;
+    let step = step_record(&parts.defined(), placed, 1_000)?;
 
     assert!(step.moved);
     assert_eq!(step.held.id(), "p1");
@@ -168,7 +168,7 @@ fn looms_step_record_arrival_is_placed_moved_once_and_what_it_produced_is_return
 fn looms_effects_produced_identity_is_the_entering_and_not_the_time_of_the_step() -> TestResult {
     let parts = parts()?;
     let ids = |held: Held<Parcel>, now: u64| -> Result<Vec<String>, Unwritable> {
-        let step = step_record(&parts.defined(), held, None, now)?;
+        let step = step_record(&parts.defined(), held, now)?;
         Ok(step
             .produced
             .into_iter()
@@ -196,13 +196,13 @@ fn looms_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestRe
     let parts = parts()?;
     let shelved = Held::starting("p1", parcel("shelved"), 100);
 
-    let early = step_record(&parts.defined(), shelved.clone(), None, 149)?;
+    let early = step_record(&parts.defined(), shelved.clone(), 149)?;
     assert!(!early.moved);
     assert_eq!(early.held, shelved);
     assert!(early.produced.is_empty());
     assert_eq!(early.wake, Some(150));
 
-    let due = step_record(&parts.defined(), shelved, None, 150)?;
+    let due = step_record(&parts.defined(), shelved, 150)?;
     assert!(due.moved);
     assert_eq!(due.held.record().state, "held");
     assert_eq!(due.held.entered_at, 150);
@@ -220,7 +220,7 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
 
     let placed = placed(&parts, &back, None, 2_000)?;
     assert_eq!(placed.record().state, "returned");
-    let step = step_record(&parts.defined(), placed, None, 2_000)?;
+    let step = step_record(&parts.defined(), placed, 2_000)?;
 
     assert_eq!(step.held.record().state, "sorting");
     assert_eq!(step.held.entered_at, 2_000);
@@ -257,8 +257,8 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
     assert_eq!(placed.names.as_deref(), Some("p1"));
     assert_eq!(placed.envelope.depends_on, ["p1"]);
 
-    let sorting = step_record(&parts.defined(), placed, None, 900)?;
-    let shelved = step_record(&parts.defined(), sorting.held, None, 900)?;
+    let sorting = step_record(&parts.defined(), placed, 900)?;
+    let shelved = step_record(&parts.defined(), sorting.held, 900)?;
     assert_eq!(shelved.held.record().state, "shelved");
     let depends_on: Vec<(&str, Vec<&str>)> = shelved
         .produced
@@ -360,9 +360,9 @@ fn looms_step_record_same_arguments_same_step() -> TestResult {
     let parts = parts()?;
     let shelved = Held::starting("p1", parcel("shelved"), 0);
 
-    let first = step_record(&parts.defined(), shelved.clone(), None, 60)?;
-    let other = step_record(&parts.defined(), shelved.clone(), None, 30)?;
-    let second = step_record(&parts.defined(), shelved, None, 60)?;
+    let first = step_record(&parts.defined(), shelved.clone(), 60)?;
+    let other = step_record(&parts.defined(), shelved.clone(), 30)?;
+    let second = step_record(&parts.defined(), shelved, 60)?;
 
     assert_eq!(first, second);
     assert_ne!(first, other);
@@ -402,7 +402,7 @@ fn looms_effects_record_that_cannot_be_written_is_an_error_not_a_null_record() -
     let arrival = envelope("p1", "inbox", &[], json!({}));
     let placed = place::<Unprintable>(&arrival, "sorting", None, 1_000)?;
 
-    let Err(error) = step_record(&parts.defined(), placed, None, 1_000) else {
+    let Err(error) = step_record(&parts.defined(), placed, 1_000) else {
         return Err("a record that cannot be written was stepped".into());
     };
 
@@ -463,7 +463,7 @@ fn looms_effects_payload_builds_the_record_of_what_is_produced() -> TestResult {
     let arrival = Arrival::handed(envelope("p1", "inbox", &[], json!({"grams": 9})));
 
     let placed = placed(&parts, &arrival, None, 400)?;
-    let step = step_record(&parts.defined(), placed, None, 400)?;
+    let step = step_record(&parts.defined(), placed, 400)?;
 
     let receipt = step.produced.last().ok_or("nothing was produced")?;
     assert_eq!(receipt.envelope_type, "receipt");
@@ -479,7 +479,7 @@ fn looms_effects_payload_that_fails_is_an_error_not_a_null_record() -> TestResul
     parts.payloads = Payloads::new().with("receipt", |_: &Parcel, _| Err("no scale".to_string()));
     let placed = Held::starting("p1", parcel("sorting"), 400);
 
-    let Err(error) = step_record(&parts.defined(), placed, None, 400) else {
+    let Err(error) = step_record(&parts.defined(), placed, 400) else {
         return Err("a payload that failed was produced".into());
     };
     assert_eq!(error.record, "p1");
@@ -510,7 +510,7 @@ fn looms_timeout_one_that_has_passed_with_no_way_out_open_gives_no_wake() -> Tes
     let loom = Defined::new(&table).timing(&timeouts);
     let held = Held::starting("p1", parcel("held"), 100);
 
-    let wake_at = |now| step_record(&loom, held.clone(), None, now).map(|step| step.wake);
+    let wake_at = |now| step_record(&loom, held.clone(), now).map(|step| step.wake);
     assert_eq!(wake_at(100)?, Some(110));
     assert_eq!(wake_at(110)?, Some(600));
     assert_eq!(wake_at(600)?, None);
