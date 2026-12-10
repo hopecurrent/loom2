@@ -106,6 +106,11 @@ pub struct Stepped {
     pub started: Vec<Started>,
     /// An outcome for each arrival, in the order the arrivals were given.
     pub outcomes: Vec<Outcome>,
+    /// **`LOOM-gone`.** For each record that is gone in this step, the
+    /// state it left, in the order the endings were given: its command
+    /// ended a way with no way out written, or none open. Nothing else of
+    /// it is said or kept; this is for the host's log.
+    pub gone: Vec<String>,
     /// When `step` next needs to be called, in Unix milliseconds: the
     /// earliest wake time among the loom's records. `None` when no record
     /// needs looking at until something arrives.
@@ -255,15 +260,23 @@ where
     /// is, its state set to the one the record is in, and replaces the
     /// record, which keeps the ID it is held under and its command's
     /// number. The ways out are then tried with the record as it now
-    /// stands, and it is saved replaced whether or not one opens. A
+    /// stands. A
     /// command that passed and printed nothing that reads as one JSON
     /// object did not do what `take` says: it counts as failed, and the
     /// record is as it was. Of a command that failed nothing printed is
     /// read. An ending
     /// whose number no record holds, because its record has left the stay
     /// that started the command, even within the same millisecond, or is
-    /// not held, is shown to nothing and changes nothing. A record that
-    /// takes no way out stays as it is.
+    /// not held, is shown to nothing and changes nothing.
+    ///
+    /// **`LOOM-gone`.** A record told its command ended, that takes no way
+    /// out, has nowhere to go: no way out is written for that ending, or
+    /// none written is open (decision 0018 point 10). It is let go from
+    /// the store ([`Store::forget`]): it is not held, nothing is produced
+    /// or started for it, and nothing of it is kept, its ID and its
+    /// command's number included. [`Stepped::gone`] names the state it
+    /// left. Only such a record is gone: one in a state with no command
+    /// and no way out is held there.
     ///
     /// `arrivals` may be empty: that is a timer.
     ///
@@ -286,6 +299,7 @@ where
         let mut produced = Vec::new();
         let mut started = Vec::new();
         let mut outcomes = Vec::with_capacity(arrivals.len());
+        let mut gone = Vec::new();
         // The records that arrived, moved, or were told their command
         // ended in this step: the timer does not try them again.
         let mut stepped: HashSet<String> = HashSet::new();
@@ -412,6 +426,15 @@ where
                 }
             }
             let step = step_after(&loom, held, exited, now).map_err(StepError::Unwritable)?;
+            // Nowhere to go: the record is let go, and nothing of it is
+            // kept, the record `take` printed included.
+            if step.gone {
+                self.store
+                    .forget(step.held.id())
+                    .map_err(StepError::Store)?;
+                gone.push(step.held.record().state().to_string());
+                continue;
+            }
             // A record no exit moved or replaced is as it was: there is
             // nothing to save.
             if step.moved || replaced {
@@ -439,6 +462,7 @@ where
             produced,
             started,
             outcomes,
+            gone,
             wake: self.store.next_wake().map_err(StepError::Store)?,
         })
     }
