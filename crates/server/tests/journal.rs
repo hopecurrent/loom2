@@ -273,8 +273,9 @@ async fn leased(client: &reqwest::Client, base: &str) -> Result<AsItStands, Fail
 /// **`LOOM-host`** / **`LOOM-http-submit`.** A loom started with a journal,
 /// stopped and started again from the same file loses nothing it replied
 /// 201 for: the work item is served as it stood, under the ID the reply
-/// gave. A loom that starts with a record already due steps it without
-/// being asked.
+/// gave, and the same post again changes nothing (**`LOOM-arrival`**: the
+/// journal keeps the envelope's ID). A loom that starts with a record
+/// already due steps it without being asked.
 #[tokio::test]
 async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestResult {
     let file = JournalFile::new("restart");
@@ -310,6 +311,13 @@ async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestRes
     second.shutdown().await;
 
     let third = start().await?;
+    let again = client
+        .post(format!("{}{RECORDS_PATH}", third.base_url()))
+        .json(&work_item("wi-kept"))
+        .send()
+        .await?;
+    assert_eq!(again.status().as_u16(), 201);
+    assert_eq!(again.json::<Value>().await?, json!({ "id": "1" }));
     assert_eq!(leased(&client, third.base_url()).await?, item);
     assert_eq!(holds(&client, third.base_url()).await?.len(), 1);
     Ok(())

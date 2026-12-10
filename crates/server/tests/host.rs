@@ -186,6 +186,35 @@ async fn looms_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further
     Ok(())
 }
 
+/// **`LOOM-arrival`** / **`LOOM-http-submit`.** The same envelope posted
+/// twice is held once: the host hands it to `step` once, and replies to
+/// both with the ID the store handed out (R16). Two envelopes with no
+/// shared ID are two records, under two IDs.
+#[tokio::test]
+async fn looms_arrival_same_envelope_twice_is_held_once_and_two_are_two() -> TestResult {
+    let loom = dev(CONFIG).await?;
+    let client = reqwest::Client::new();
+
+    for time in ["first", "second"] {
+        let result = post(&client, loom.base_url(), &work_item("wi-twice", "queued")?).await?;
+        assert_eq!(result.status().as_u16(), 201, "{time}");
+        assert_eq!(
+            result.json::<Value>().await?,
+            json!({ "id": "1" }),
+            "{time}"
+        );
+    }
+    let item = the_work_item(&client, loom.base_url()).await?;
+    assert!(CLAIMED.contains(&item.state.as_str()), "{}", item.state);
+
+    let other = post(&client, loom.base_url(), &work_item("wi-other", "queued")?).await?;
+    assert_eq!(other.json::<Value>().await?, json!({ "id": "2" }));
+    let held = holds(&client, loom.base_url()).await?;
+    let ids: Vec<&str> = held.iter().map(|held| held.id.as_str()).collect();
+    assert_eq!(ids, ["1", "2"]);
+    Ok(())
+}
+
 /// **`LOOM-entry`.** The state a sender wrote is not read. A fresh work item
 /// posted with `"state": "done"` is placed in `queued`, and one posted with
 /// no state at all is too: each is claimed from there, as only a queued work

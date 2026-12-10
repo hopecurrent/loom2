@@ -157,6 +157,11 @@ where
         &self.store
     }
 
+    /// The store, to change what a host keeps beside the records in it.
+    pub fn store_mut(&mut self) -> &mut S {
+        &mut self.store
+    }
+
     /// The store, given back.
     pub fn into_store(self) -> S {
         self.store
