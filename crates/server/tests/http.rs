@@ -10,6 +10,7 @@ use std::error::Error;
 use axum::http::StatusCode;
 use loom_core::{Envelope, LoomManifest};
 use loom_engine::AsItStands;
+use loom_engine::serve::Draft;
 use loom_server::command::Leaves;
 use loom_server::host;
 use loom_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
@@ -57,7 +58,11 @@ impl Drop for Server {
 async fn start(manifest: LoomManifest, records: StandIn) -> Result<Server, Box<dyn Error>> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let address = listener.local_addr()?;
-    let app = http::router(manifest, records);
+    let draft = Draft {
+        name: manifest.name.clone(),
+        sha256: None,
+    };
+    let app = http::router(manifest, records, draft);
 
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;

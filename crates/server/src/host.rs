@@ -68,6 +68,7 @@ use std::path::{Path, PathBuf};
 
 use loom_engine::MemoryStore;
 use loom_engine::define::Definition;
+use loom_engine::serve::sha256;
 use serde_json::Value;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
@@ -196,6 +197,7 @@ impl Host {
             leaves: self.leaves,
             folder: self.folder,
             token: self.token,
+            draft_sha256: None,
         };
         let path = Path::new(&self.loom);
         let name = self.name.unwrap_or_else(|| name_of(path));
@@ -216,18 +218,21 @@ pub fn name_of(path: &Path) -> String {
     file.strip_suffix(".json").unwrap_or(&file).to_string()
 }
 
-/// The definition written in the JSON document at `path`.
+/// The definition written in the JSON document at `path`, and the SHA-256
+/// of the document's bytes.
 ///
 /// # Errors
 ///
 /// An [`io::Error`] that names the file: it could not be read, or it is not
 /// a definition's document.
-fn read_definition(path: &Path) -> io::Result<Definition> {
+fn read_definition(path: &Path) -> io::Result<(Definition, String)> {
     let named = |error: &dyn std::fmt::Display| {
         io::Error::other(format!("definition {}: {error}", path.display()))
     };
-    let json = std::fs::read_to_string(path).map_err(|error| named(&error))?;
-    Definition::from_json(&json).map_err(|error| named(&error))
+    let bytes = std::fs::read(path).map_err(|error| named(&error))?;
+    let json = String::from_utf8(bytes).map_err(|error| named(&error))?;
+    let definition = Definition::from_json(&json).map_err(|error| named(&error))?;
+    Ok((definition, sha256(json.as_bytes())))
 }
 
 /// Start the loom whose definition is the JSON document at `path` on
@@ -268,9 +273,11 @@ fn start_named(
     journal: Option<&Path>,
     mut config: HostConfig,
 ) -> io::Result<RunningLoom> {
-    let parts = read_definition(path)?
+    let (definition, sha256) = read_definition(path)?;
+    let parts = definition
         .parts::<Value, _>(name)
         .map_err(|errors| weave::refused(&errors))?;
+    config.draft_sha256 = Some(sha256);
     config.folder = path.parent().map(Path::to_path_buf);
     match journal {
         Some(file) => weave::start(listener, parts, Journal::open(file)?, config),
