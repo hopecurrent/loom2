@@ -6,7 +6,9 @@ use loom_core::{Envelope, Exited, Stateful, Transition};
 use loom_engine::construct::{Binding, ConstructionError, Loom, LoomParts, Timeout};
 use loom_engine::define::Definition;
 use loom_engine::failure::FailureKind;
-use loom_engine::{Arrival, Command, Ended, Engine, Held, MemoryStore, Started, Verb, step_record};
+use loom_engine::{
+    Arrival, Command, Ended, Engine, Held, MemoryStore, Started, Verb, serve, step_record,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -834,5 +836,123 @@ fn looms_exit_a_state_with_a_command_and_a_timeout_builds() -> Result<(), String
             to: "queued".to_string(),
         }]
     );
+    Ok(())
+}
+
+/// An engine for [`checks`] with `./fix` taken in `checking`: when it
+/// passes and the record it printed is green the record goes to `landing`,
+/// and when it fails back to `queued`. A change `c1` posted at 10 is in
+/// `checking`, with `./fix` started as command 1.
+fn taking() -> Result<Engine<Value, MemoryStore<Value>>, String> {
+    let mut parts = checked_by(vec![
+        when_green(after(Exited::Passed, "checking", "landing")),
+        after(Exited::Failed, "checking", "queued"),
+    ])?;
+    parts.commands = vec![command("checking", Verb::Take, "./fix")];
+    let mut engine = engine(bound(parts)?);
+    engine
+        .step(&[change("c1")], &[], 10)
+        .map_err(|error| error.to_string())?;
+    Ok(engine)
+}
+
+/// Command `number` ended as `exited`, having printed `printed`.
+fn printing(number: u64, exited: Exited, printed: &str) -> Ended {
+    Ended {
+        printed: printed.as_bytes().to_vec(),
+        ..ended(number, exited)
+    }
+}
+
+/// **`LOOM-take`** / **`LOOM-exit`.** A `take` that passed replaces the
+/// record with what it printed: the state it printed is not read, and the
+/// record is in the state it was in. The ways out are tried with the new
+/// record, so a passed way out whose condition reads a printed field opens.
+#[test]
+fn looms_take_a_take_that_passed_replaces_its_record() -> Result<(), String> {
+    let mut engine = taking()?;
+    let printed = r#"{ "state": "queued", "sha": "def", "green": true }"#;
+
+    let stepped = engine
+        .step(&[], &[printing(1, Exited::Passed, printed)], 20)
+        .map_err(|error| error.to_string())?;
+
+    assert!(stepped.started.is_empty());
+    assert_eq!(
+        where_is(&engine),
+        Some((
+            json!({ "state": "landing", "sha": "def", "green": true }),
+            20
+        ))
+    );
+    Ok(())
+}
+
+/// **`LOOM-take`.** A record a `take` replaced, and that no way out takes,
+/// is saved replaced: it keeps its ID, its state, when it entered it and
+/// its command's number, and `held` shows the new fields.
+#[test]
+fn looms_take_a_replaced_record_no_way_out_takes_is_saved_replaced() -> Result<(), String> {
+    let mut engine = taking()?;
+
+    engine
+        .step(
+            &[],
+            &[printing(1, Exited::Passed, r#"{ "sha": "def" }"#)],
+            20,
+        )
+        .map_err(|error| error.to_string())?;
+
+    assert_eq!(
+        where_is(&engine),
+        Some((json!({ "state": "checking", "sha": "def" }), 10))
+    );
+    let held = engine.store().get("c1").ok_or("c1 is not held")?;
+    assert_eq!(held.command, Some(1));
+    let shown = serve::held(&engine, "change").map_err(|error| error.to_string())?;
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].id, "c1");
+    assert_eq!(shown[0].record["sha"], "def");
+    assert_eq!(shown[0].record["state"], "checking");
+    Ok(())
+}
+
+/// **`LOOM-take`** / **`LOOM-exit`.** A `take` that failed leaves the record
+/// as it was, whatever it printed, and the failed way out is taken.
+#[test]
+fn looms_take_a_take_that_failed_leaves_its_record_as_it_was() -> Result<(), String> {
+    let mut engine = taking()?;
+    let printed = r#"{ "sha": "def", "green": true }"#;
+
+    engine
+        .step(&[], &[printing(1, Exited::Failed, printed)], 20)
+        .map_err(|error| error.to_string())?;
+
+    assert_eq!(
+        where_is(&engine),
+        Some((json!({ "state": "queued", "sha": "abc" }), 20))
+    );
+    Ok(())
+}
+
+/// **`LOOM-take`** / **`LOOM-exit`.** A `take` that passed and printed
+/// nothing that reads as one JSON object did not do what `take` says: it
+/// counts as failed, the failed way out is taken, and the record is as it
+/// was. Nothing, text, a list, and two objects are each not one.
+#[test]
+fn looms_take_a_take_that_passed_printing_no_record_counts_as_failed() -> Result<(), String> {
+    for printed in ["", "landed", "[1, 2]", r#"{ "sha": "x" } { "sha": "y" }"#] {
+        let mut engine = taking()?;
+
+        engine
+            .step(&[], &[printing(1, Exited::Passed, printed)], 20)
+            .map_err(|error| error.to_string())?;
+
+        assert_eq!(
+            where_is(&engine),
+            Some((json!({ "state": "queued", "sha": "abc" }), 20)),
+            "{printed:?}"
+        );
+    }
     Ok(())
 }

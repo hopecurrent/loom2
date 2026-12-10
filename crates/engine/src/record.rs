@@ -29,7 +29,7 @@ use loom_core::{
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::construct::{Binding, Command, Produced, Source, Timeout, Verb};
 use crate::failure::FailureKind;
@@ -404,15 +404,7 @@ where
     let Value::Object(arriving) = &envelope.record else {
         return Err(unreadable("the record is not an object".to_string()));
     };
-
-    // The sender's state is overwritten before the record is read, so a
-    // record sent with none is still a record, and set again after, for a
-    // record type that keeps its state under another name.
-    let mut fields = arriving.clone();
-    fields.insert("state".to_string(), Value::String(state.to_string()));
-    let mut record: R = serde_json::from_value(Value::Object(fields))
-        .map_err(|error| unreadable(error.to_string()))?;
-    record.set_state(state.to_string());
+    let record = read_in(arriving.clone(), state).map_err(unreadable)?;
 
     Ok(Held {
         envelope: Envelope {
@@ -430,6 +422,38 @@ where
         ran: Vec::new(),
         command: None,
     })
+}
+
+/// The record `fields` make, in `state`: what [`place`] and [`taken`] share,
+/// so an arriving record and one a `take` printed are read the same way.
+///
+/// The state the fields carry is overwritten before the record is read, so
+/// fields with none are still a record, and set again after, for a record
+/// type that keeps its state under another name.
+fn read_in<R>(mut fields: Map<String, Value>, state: &str) -> Result<R, String>
+where
+    R: Stateful + DeserializeOwned,
+{
+    fields.insert("state".to_string(), Value::String(state.to_string()));
+    let mut record: R =
+        serde_json::from_value(Value::Object(fields)).map_err(|error| error.to_string())?;
+    record.set_state(state.to_string());
+    Ok(record)
+}
+
+/// **`LOOM-take`.** The record a `take` command printed, in place of
+/// `held`'s: what it printed is the whole record, read as [`place`] reads an
+/// arriving one, one JSON object, and its state is set to the state `held`
+/// is in. `None` when `printed` gives no such record: it is empty, is not
+/// one JSON object, or is not a record of type `R`.
+pub(crate) fn taken<R>(held: &Held<R>, printed: &[u8]) -> Option<R>
+where
+    R: Stateful + DeserializeOwned,
+{
+    let Ok(Value::Object(fields)) = serde_json::from_slice(printed) else {
+        return None;
+    };
+    read_in(fields, held.record().state()).ok()
 }
 
 /// What stepping one record came to.
