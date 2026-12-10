@@ -109,20 +109,28 @@ impl Deref for Input<'_> {
     }
 }
 
-/// A guard is a pure predicate over a record, the input, the params, and
-/// the [`Times`]: the time now and the time the record entered its state.
-/// Returns `None` to pass; `Some(reason)` to error.
+/// A guard is a pure predicate over a record, the input, what came back,
+/// the params, and the [`Times`]: the time now and the time the record
+/// entered its state. Returns `None` to pass; `Some(reason)` to error.
 ///
 /// **`LOOM-input`.** The input is the record that arrived for this one
 /// step, as the envelope it arrived in and the leaf that gave it
 /// ([`Input`]), when one did: a guard may read it and cannot write it. A
 /// record looked at because its time came has none.
 ///
+/// **`LOOM-query`.** What came back is the JSON object a state's `query`
+/// printed, handed to the ways out of that state for the one try after the
+/// command ended, when it passed: a guard may read it, and nothing of it is
+/// kept. Every other try has none.
+///
 /// The times are handed in, never read: a guard that asks whether a record
-/// has waited long enough gives the same result for the same four
+/// has waited long enough gives the same result for the same five
 /// arguments.
-pub type Guard<R, P = ()> =
-    Box<dyn Fn(&R, Option<Input<'_>>, &P, Times) -> Option<String> + Send + Sync>;
+pub type Guard<R, P = ()> = Box<
+    dyn Fn(&R, Option<Input<'_>>, Option<&serde_json::Value>, &P, Times) -> Option<String>
+        + Send
+        + Sync,
+>;
 
 /// **`LOOM-exit`.** How a command ended, as a way out reads it: passed or
 /// failed, and nothing else. A command that crashed, could not be started,

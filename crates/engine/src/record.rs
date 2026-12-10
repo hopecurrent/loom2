@@ -691,7 +691,7 @@ where
     R: Stateful + Serialize,
 {
     let at = Times::at(now).entered(held.entered_at);
-    let way = way_out_after(loom.table, held.record(), exited, &(), at);
+    let way = way_out_after(loom.table, held.record(), exited, None, &(), at);
     take(loom, held, way, None, now)
 }
 

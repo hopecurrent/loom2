@@ -674,7 +674,7 @@ fn looms_exit_a_record_back_in_the_same_millisecond_has_a_new_number() -> Result
 /// `row`, with a guard that is open when the record's `green` is true.
 fn when_green(row: Transition<Value>) -> Transition<Value> {
     Transition {
-        guard: Some(Box::new(|record: &Value, _, _: &(), _| {
+        guard: Some(Box::new(|record: &Value, _, _, _: &(), _| {
             (record["green"] != json!(true)).then(|| "not green".to_string())
         })),
         ..row

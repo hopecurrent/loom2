@@ -242,7 +242,7 @@ fn looms_guard_passing_result_names_what_failed() -> TestResult {
     let passing_result = passing_result()?;
     let reason = |result: Value| {
         let input = saying("work-result", result);
-        passing_result.check_with(&item_in("leased"), Some(Input::new(&input)), 0)
+        passing_result.check_with(&item_in("leased"), Some(Input::new(&input)), None, 0)
     };
 
     assert_eq!(

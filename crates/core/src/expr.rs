@@ -13,6 +13,10 @@
 //! record that an effect's command broke, [`Expr::Failed`]. Which record
 //! type that is, is said in one place, [`failure_type`]; that the host made
 //! it is said by where it came from, the leaf of the effect ([`Input`]).
+//!
+//! Decisions 0018 and 0020: an expression may read what a `query` brought
+//! back, [`Expr::Query`], when it is handed it. It is handed it for the one
+//! try after the command ended, and reads it and never keeps it.
 
 use std::cmp::Ordering;
 
@@ -73,10 +77,12 @@ impl Op {
 }
 
 /// **`LOOM-guard`.** An expression over a record, the input if there is one,
-/// the time now and the time the record entered its state.
+/// what a `query` brought back if it did, the time now and the time the
+/// record entered its state.
 ///
-/// Five blocks give a value: [`Expr::Field`], [`Expr::Input`],
-/// [`Expr::Literal`], [`Expr::Now`] and [`Expr::SinceEntered`]. The rest
+/// Six blocks give a value: [`Expr::Field`], [`Expr::Input`],
+/// [`Expr::Query`], [`Expr::Literal`], [`Expr::Now`] and
+/// [`Expr::SinceEntered`]. The rest
 /// result pass or an error message, as a guard does.
 /// Evaluation is pure and never panics: a missing field or a value of the
 /// wrong type is an error message.
@@ -88,6 +94,7 @@ impl Op {
 /// |---|---|
 /// | [`Expr::Field`] | `{"field": "red_tests"}` |
 /// | [`Expr::Input`] | `{"input": "green_tests"}` |
+/// | [`Expr::Query`] | `{"query": "open"}` |
 /// | [`Expr::Arrived`] | `{"arrived": "work-result"}` |
 /// | [`Expr::Failed`] | `{"failed": "check"}` |
 /// | [`Expr::Now`] | `{"now": true}` |
@@ -103,8 +110,11 @@ impl Op {
 /// left a string is the record's field of that name, and any other block
 /// that gives a value is written as above. On the right anything is a
 /// value, written as itself ([`Expr::Literal`]); an object whose one key is
-/// `field`, `input`, `now` or `since_entered` is that block, so
-/// `{"ge": ["size", {"field": "limit"}]}` compares two fields. A value is
+/// `field`, `input`, `query`, `now` or `since_entered` is that block, so
+/// `{"ge": ["size", {"field": "limit"}]}` compares two fields. A bare name
+/// is always the record's field, so `{"eq": [{"query": "open"}, 0]}` and
+/// `{"eq": ["open", {"query": "open"}]}` read what came back on either
+/// side, and the record beside it. A value is
 /// written only on the right of a comparison: `{"value": …}` is not read,
 /// and a value anywhere else cannot be written.
 ///
@@ -117,6 +127,11 @@ pub enum Expr {
     /// record that arrived, read and never written. With no input there is
     /// nothing to read, which is an error message.
     Input(String),
+    /// **`LOOM-query`.** The field of this name of what a `query` brought
+    /// back: the JSON object it printed, handed in for the one try after it
+    /// ended. With nothing come back there is nothing to read, which is an
+    /// error message, so a condition that reads it does not hold.
+    Query(String),
     /// **`LOOM-input`.** Passes when a record of this type arrived: the
     /// input is one. With no input it does not pass.
     Arrived(String),
@@ -194,6 +209,11 @@ impl Expr {
         Self::Input(name.into())
     }
 
+    /// The field named `name` of what a `query` brought back.
+    pub fn query(name: impl Into<String>) -> Self {
+        Self::Query(name.into())
+    }
+
     /// A record of type `record_type` arrived.
     pub fn arrived(record_type: impl Into<String>) -> Self {
         Self::Arrived(record_type.into())
@@ -260,23 +280,26 @@ impl Expr {
     /// time in Unix milliseconds is a record that has only just entered.
     /// `None` is pass; `Some(message)` is the error.
     ///
-    /// There is no input: nothing arrived. [`Expr::check_with`] is handed
-    /// one.
+    /// There is no input: nothing arrived, and nothing came back.
+    /// [`Expr::check_with`] is handed both.
     pub fn check(&self, record: &Value, at: impl Into<Times>) -> Option<String> {
-        self.check_with(record, None, at)
+        self.check_with(record, None, None, at)
     }
 
-    /// **`LOOM-input`.** Evaluate as [`Expr::check`] does, with `input` the
-    /// record that arrived for this one step, when one did.
+    /// **`LOOM-input`** / **`LOOM-query`.** Evaluate as [`Expr::check`]
+    /// does, with `input` the record that arrived for this one step, when
+    /// one did, and `came_back` what a `query` brought back, when it did.
     pub fn check_with(
         &self,
         record: &Value,
         input: Option<Input<'_>>,
+        came_back: Option<&Value>,
         at: impl Into<Times>,
     ) -> Option<String> {
         let seen = Seen {
             record,
             input,
+            came_back,
             at: at.into(),
         };
         verdict_to_reason(self.verdict(seen))
@@ -293,15 +316,19 @@ impl Expr {
     }
 
     /// **`LOOM-guard`.** This expression as the guard of a transition whose
-    /// record is `R`. The guard is handed the input and the times, so
-    /// [`Expr::Arrived`] inside one asks about that input, [`Expr::Now`] is
-    /// that time now and [`Expr::SinceEntered`] is counted from that time of
-    /// entry.
+    /// record is `R`. The guard is handed the input, what came back and the
+    /// times, so [`Expr::Arrived`] inside one asks about that input,
+    /// [`Expr::Query`] reads what came back, [`Expr::Now`] is that time now
+    /// and [`Expr::SinceEntered`] is counted from that time of entry.
     pub fn into_guard<R: Serialize + 'static, P: 'static>(self) -> Guard<R, P> {
         Box::new(
-            move |record: &R, input: Option<Input<'_>>, _params: &P, at: Times| {
+            move |record: &R,
+                  input: Option<Input<'_>>,
+                  came_back: Option<&Value>,
+                  _params: &P,
+                  at: Times| {
                 match serde_json::to_value(record) {
-                    Ok(json) => self.check_with(&json, input, at),
+                    Ok(json) => self.check_with(&json, input, came_back, at),
                     Err(error) => Some(format!("the record cannot be read as JSON: {error}")),
                 }
             },
@@ -330,13 +357,16 @@ impl Expr {
                 )),
                 None => Some(format!("nothing arrived, so `{effect}` has not failed")),
             }),
-            Self::Field(_) | Self::Input(_) | Self::Literal(_) | Self::Now | Self::SinceEntered => {
-                match self.value(seen)? {
-                    Value::Bool(true) => Ok(None),
-                    Value::Bool(false) => Ok(Some(format!("{} is false", self.describe()))),
-                    other => Err(format!("{} is {other}, not true or false", self.describe())),
-                }
-            }
+            Self::Field(_)
+            | Self::Input(_)
+            | Self::Query(_)
+            | Self::Literal(_)
+            | Self::Now
+            | Self::SinceEntered => match self.value(seen)? {
+                Value::Bool(true) => Ok(None),
+                Value::Bool(false) => Ok(Some(format!("{} is false", self.describe()))),
+                other => Err(format!("{} is {other}, not true or false", self.describe())),
+            },
             Self::Compare { op, left, right } => {
                 let left_value = left.value(seen)?;
                 let right_value = right.value(seen)?;
@@ -419,6 +449,12 @@ impl Expr {
                 .get(name)
                 .cloned()
                 .ok_or_else(|| format!("the input has no field `{name}`")),
+            Self::Query(name) => seen
+                .came_back
+                .ok_or_else(|| format!("nothing came back, so there is no `{name}` to read"))?
+                .get(name)
+                .cloned()
+                .ok_or_else(|| format!("what came back has no field `{name}`")),
             Self::Literal(value) => Ok(value.clone()),
             Self::Now => Ok(Value::from(seen.at.now)),
             Self::SinceEntered => Ok(Value::from(seen.at.in_state())),
@@ -430,6 +466,7 @@ impl Expr {
         match self {
             Self::Field(name) => format!("`{name}`"),
             Self::Input(name) => format!("the input's `{name}`"),
+            Self::Query(name) => format!("the `{name}` that came back"),
             Self::Literal(value) => value.to_string(),
             Self::SinceEntered => "the time in this state".to_string(),
             // Only a block that gave a value is ever described, so the
@@ -440,22 +477,25 @@ impl Expr {
 }
 
 /// What an expression is handed: the record, the input when a record
-/// arrived for this step, and the times.
+/// arrived for this step, what a `query` brought back when it did, and the
+/// times.
 #[derive(Clone, Copy)]
 struct Seen<'a> {
     record: &'a Value,
     input: Option<Input<'a>>,
+    came_back: Option<&'a Value>,
     at: Times,
 }
 
 /// The keys an expression written as a JSON object is known by.
-const KEYS: [&str; 17] = [
+const KEYS: [&str; 18] = [
     "field",
     "input",
     "arrived",
     "failed",
     "now",
     "since_entered",
+    "query",
     "eq",
     "ne",
     "lt",
@@ -472,7 +512,7 @@ const KEYS: [&str; 17] = [
 /// The keys of the blocks that give a value: on the right of a comparison
 /// an object with one of these as its one key is that block, and any other
 /// JSON is a value written as itself.
-const VALUE_KEYS: [&str; 4] = ["field", "input", "now", "since_entered"];
+const VALUE_KEYS: [&str; 5] = ["field", "input", "query", "now", "since_entered"];
 
 /// What the error says when a value is written where it is not read.
 const VALUE_IS_ITSELF: &str =
@@ -510,6 +550,7 @@ impl Serialize for Expr {
         match self {
             Self::Field(name) => serialize_entry(serializer, "field", name),
             Self::Input(name) => serialize_entry(serializer, "input", name),
+            Self::Query(name) => serialize_entry(serializer, "query", name),
             Self::Arrived(record_type) => serialize_entry(serializer, "arrived", record_type),
             Self::Failed(effect) => serialize_entry(serializer, "failed", effect),
             Self::Literal(value) => Err(S::Error::custom(format!(
@@ -686,6 +727,10 @@ fn read_object(fields: &Map<String, Value>) -> Result<Expr, String> {
         "input" => match inner {
             Value::String(name) => Ok(Expr::input(name.clone())),
             other => Err(format!("`input` is a field's name, not {other}")),
+        },
+        "query" => match inner {
+            Value::String(name) => Ok(Expr::query(name.clone())),
+            other => Err(format!("`query` is a field's name, not {other}")),
         },
         "arrived" => match inner {
             Value::String(record_type) => Ok(Expr::arrived(record_type.clone())),

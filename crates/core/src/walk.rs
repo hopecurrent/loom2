@@ -2,6 +2,8 @@
 //! order they are written, and takes the first that is open;
 //! `way_out_after()` does the same when the state's command has ended.
 
+use serde_json::Value;
+
 use crate::types::{Exited, Input, Stateful, Times, Transition, WayOut};
 
 /// **`LOOM-ladder`.** The way out a step takes for one record at the times `at`:
@@ -37,7 +39,7 @@ pub fn way_out<R: Stateful, P>(
     params: &P,
     at: impl Into<Times>,
 ) -> WayOut {
-    ladder(table, record, input, None, params, at.into())
+    ladder(table, record, input, None, None, params, at.into())
 }
 
 /// **`LOOM-exit`** / **`LOOM-ladder`.** The way out a step takes for one
@@ -49,24 +51,39 @@ pub fn way_out<R: Stateful, P>(
 /// passes; a row with no guard passes. A row with `exited: None` is tried
 /// as [`way_out`] tries it. Which rows a state with a command may have at
 /// all is not this function's to say.
+///
+/// **`LOOM-query`.** `came_back` is what the state's `query` brought back,
+/// when it did: each guard is handed it for this one try, and nothing of
+/// it is kept. [`way_out`] hands none.
 pub fn way_out_after<R: Stateful, P>(
     table: &[Transition<R, P>],
     record: &R,
     exited: Exited,
+    came_back: Option<&Value>,
     params: &P,
     at: impl Into<Times>,
 ) -> WayOut {
-    ladder(table, record, None, Some(exited), params, at.into())
+    ladder(
+        table,
+        record,
+        None,
+        Some(exited),
+        came_back,
+        params,
+        at.into(),
+    )
 }
 
 /// The one loop of [`way_out`] and [`way_out_after`]: the first open row out
 /// of the record's state, where a row after a command is open only when
-/// `exited` is how it says the command ended.
+/// `exited` is how it says the command ended. Each guard is handed `input`
+/// and `came_back`.
 fn ladder<R: Stateful, P>(
     table: &[Transition<R, P>],
     record: &R,
     input: Option<Input<'_>>,
     exited: Option<Exited>,
+    came_back: Option<&Value>,
     params: &P,
     at: Times,
 ) -> WayOut {
@@ -80,7 +97,7 @@ fn ladder<R: Stateful, P>(
         let open = row
             .guard
             .as_ref()
-            .is_none_or(|guard| guard(record, input, params, at).is_none());
+            .is_none_or(|guard| guard(record, input, came_back, params, at).is_none());
         if open {
             return WayOut::Open {
                 event: row.event.clone(),
