@@ -109,8 +109,10 @@ fn read(body: &str, by: &str) -> Body {
             let named = id.rsplit_once("::").map_or(id, |(named, _)| named);
             envelope["id"] = Value::from(named);
         }
+        if let Some(held) = envelope.as_object_mut() {
+            held.remove("since");
+        }
         if let Some(record) = envelope["record"].as_object_mut() {
-            record.remove("entered_at");
             record.remove("lease_expiry");
         }
     }

@@ -111,7 +111,7 @@ fn looms_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> Te
     sent["state"] = json!("returned");
     assert_eq!(placed.record(), &sent);
     // Being placed is entering.
-    assert_eq!(placed.entered_at, 2_500);
+    assert_eq!(placed.since, 2_500);
     Ok(())
 }
 
@@ -129,7 +129,7 @@ fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
     assert!(stepped.moved);
     assert_eq!(stepped.held.record()["state"], "candidate");
     assert_eq!(stepped.held.id(), "1");
-    assert_eq!(stepped.held.entered_at, 3_000);
+    assert_eq!(stepped.held.since, 3_000);
     Ok(())
 }
 

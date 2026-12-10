@@ -121,7 +121,7 @@ fn entered_at<R>(engine: &Engine<R, MemoryStore<R>>) -> Option<u64>
 where
     R: Stateful + Clone + Serialize + DeserializeOwned,
 {
-    engine.store().get("1").map(|held| held.entered_at)
+    engine.store().get("1").map(|held| held.since)
 }
 
 /// A record of the dev loom in `state`, with the fields a work item has and
