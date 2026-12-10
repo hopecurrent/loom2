@@ -121,7 +121,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
         .await?
         .json()
         .await?;
-    assert_eq!(held[0].record["state"], "asked");
+    assert_eq!(held[0].state, "asked");
     assert_eq!(held[0].record["text"], "what next?");
 
     // The command is running: it has written the ID of the sleep it started.
@@ -240,10 +240,7 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
             .await?
             .json()
             .await?;
-        states = held
-            .iter()
-            .map(|one| one.record["state"].as_str().unwrap_or_default().to_string())
-            .collect();
+        states = held.iter().map(|one| one.state.clone()).collect();
         if states.iter().all(|state| state != "checking") && states.len() == 2 {
             break;
         }

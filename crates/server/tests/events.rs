@@ -345,8 +345,7 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
     let states: HashSet<(String, String)> = held
         .iter()
         .map(|h| {
-            // The state is beside the record, or still in it.
-            let state = h["state"].as_str().or(h["record"]["state"].as_str());
+            let state = h["state"].as_str();
             (
                 h["id"].as_str().unwrap_or_default().to_string(),
                 state.unwrap_or_default().to_string(),

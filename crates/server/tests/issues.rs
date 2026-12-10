@@ -100,7 +100,7 @@ where
 fn state_of<'a>(held: &'a [AsItStands], id: &str) -> Option<&'a str> {
     held.iter()
         .find(|one| one.id == id)
-        .and_then(|held| held.record["state"].as_str())
+        .map(|one| one.state.as_str())
 }
 
 /// Wait until the loom at `base` holds the record `id` in `state`.

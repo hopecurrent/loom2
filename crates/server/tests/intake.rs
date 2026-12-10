@@ -215,31 +215,34 @@ impl Asking {
     /// Each record the loom holds, by the ID the store handed out: what
     /// `GET /held` serves.
     async fn held(&self) -> Result<Vec<(String, Value)>, Failure> {
-        let held: Vec<AsItStands> = self
+        Ok(self
+            .stands()
+            .await?
+            .into_iter()
+            .map(|one| (one.id, one.record))
+            .collect())
+    }
+
+    /// Each record the loom holds, as `GET /held` serves it, by its ID.
+    async fn stands(&self) -> Result<Vec<AsItStands>, Failure> {
+        let mut held: Vec<AsItStands> = self
             .client
             .get(format!("{}{HELD_PATH}", self.base))
             .send()
             .await?
             .json()
             .await?;
-        let mut held: Vec<(String, Value)> = held
-            .into_iter()
-            .map(|held| (held.id, held.record))
-            .collect();
-        held.sort_by(|a, b| a.0.cmp(&b.0));
+        held.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(held)
     }
 
     /// The state of each record the loom holds, by its ID.
     async fn states(&self) -> Result<Vec<(String, String)>, Failure> {
         Ok(self
-            .held()
+            .stands()
             .await?
             .into_iter()
-            .map(|(id, record)| {
-                let state = record["state"].as_str().unwrap_or_default().to_string();
-                (id, state)
-            })
+            .map(|one| (one.id, one.state))
             .collect())
     }
 
@@ -313,7 +316,6 @@ async fn looms_take_intake_revises_an_idea_and_takes_it_back_to_the_start() -> T
             "text": "a vague idea, done when a test shows it",
             "round": 1,
             "verdict": "clean",
-            "state": "accepted",
         })
     );
     assert_eq!(scratch.lines("revised"), 1);

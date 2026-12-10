@@ -73,15 +73,14 @@ fn work_item(id: &str) -> Value {
     record
 }
 
-/// The records the loom at `base` holds.
-async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<Value>, Failure> {
-    let held: Vec<AsItStands> = client
+/// The records the loom at `base` holds, each with its state beside it.
+async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, Failure> {
+    Ok(client
         .get(format!("{base}{HELD_PATH}"))
         .send()
         .await?
         .json()
-        .await?;
-    Ok(held.into_iter().map(|one| one.record).collect())
+        .await?)
 }
 
 /// Ask until `done` holds of what `ask` gives.
@@ -104,8 +103,13 @@ where
 
 /// Post one piece of work to the dev example as `definition` writes it,
 /// with `work` and `check` as its commands, and wait for it to come to
-/// rest in a state with no command: the record as it is then.
-async fn ended(definition: Definition, work: &str, check: &str) -> Result<Value, Failure> {
+/// rest in a state with no command: the state it is in then, and the
+/// record as it stands.
+async fn ended(
+    definition: Definition,
+    work: &str,
+    check: &str,
+) -> Result<(String, Value), Failure> {
     let loom = serve(definition, work, check).await?;
     let client = reqwest::Client::new();
     let base = loom.base_url().to_string();
@@ -118,15 +122,16 @@ async fn ended(definition: Definition, work: &str, check: &str) -> Result<Value,
 
     let held = wait_until(
         || held(&client, &base),
-        |held| held.len() == 1 && !matches!(held[0]["state"].as_str(), Some("queued" | "checking")),
+        |held| held.len() == 1 && !matches!(held[0].state.as_str(), "queued" | "checking"),
     )
     .await?;
     loom.shutdown().await;
-    Ok(held[0].clone())
+    let first = held.into_iter().next().ok_or("nothing held")?;
+    Ok((first.state, first.record))
 }
 
 /// [`ended`], for the dev example as its file writes it.
-async fn ended_in_dev(work: &str, check: &str) -> Result<Value, Failure> {
+async fn ended_in_dev(work: &str, check: &str) -> Result<(String, Value), Failure> {
     ended(example::definition("dev")?, work, check).await
 }
 
@@ -137,8 +142,8 @@ async fn ended_in_dev(work: &str, check: &str) -> Result<Value, Failure> {
 /// was handed the record `work` printed.
 #[tokio::test]
 async fn looms_take_dev_green_work_that_checks_out_is_done() -> TestResult {
-    let record = ended_in_dev(GREEN_WORK, CHECK_SEES_THE_WORK).await?;
-    assert_eq!(record["state"], "done");
+    let (state, record) = ended_in_dev(GREEN_WORK, CHECK_SEES_THE_WORK).await?;
+    assert_eq!(state, "done");
     assert_eq!(record["id"], "w-1");
     assert_eq!(record["red_tests"], json!(["login"]));
     assert_eq!(record["branch"], "work/w-1");
@@ -152,8 +157,8 @@ async fn looms_take_dev_green_work_that_checks_out_is_done() -> TestResult {
 #[tokio::test]
 async fn looms_exit_dev_work_that_exits_1_has_failed() -> TestResult {
     let work = r#"cat >/dev/null; echo '{"branch":"work/w-1"}'; echo still red >&2; exit 1"#;
-    let record = ended_in_dev(work, "exit 0").await?;
-    assert_eq!(record["state"], "failed");
+    let (state, record) = ended_in_dev(work, "exit 0").await?;
+    assert_eq!(state, "failed");
     assert_eq!(record["id"], "w-1");
     assert_eq!(record.get("branch"), None);
     Ok(())
@@ -164,8 +169,8 @@ async fn looms_exit_dev_work_that_exits_1_has_failed() -> TestResult {
 #[tokio::test]
 async fn looms_exit_dev_work_that_does_not_check_out_is_rejected() -> TestResult {
     let check = "cat >/dev/null; echo changed files outside allowed paths >&2; exit 1";
-    let record = ended_in_dev(GREEN_WORK, check).await?;
-    assert_eq!(record["state"], "rejected");
+    let (state, record) = ended_in_dev(GREEN_WORK, check).await?;
+    assert_eq!(state, "rejected");
     assert_eq!(record["branch"], "work/w-1");
     Ok(())
 }
@@ -177,8 +182,8 @@ async fn looms_exit_dev_work_that_does_not_check_out_is_rejected() -> TestResult
 async fn looms_take_dev_work_that_prints_nothing_readable_has_failed() -> TestResult {
     for printed in ["", "not a record", "[1, 2]", r#"{"a": 1} {"b": 2}"#] {
         let work = format!("cat >/dev/null; printf '%s' '{printed}'");
-        let record = ended_in_dev(&work, "exit 0").await?;
-        assert_eq!(record["state"], "failed", "printed {printed:?}");
+        let (state, record) = ended_in_dev(&work, "exit 0").await?;
+        assert_eq!(state, "failed", "printed {printed:?}");
         assert_eq!(record["id"], "w-1", "printed {printed:?}");
     }
     Ok(())
@@ -190,7 +195,7 @@ async fn looms_take_dev_work_that_prints_nothing_readable_has_failed() -> TestRe
 #[tokio::test]
 async fn looms_timeout_dev_work_that_runs_too_long_is_abandoned() -> TestResult {
     let definition = example::definition_with("dev", Duration::from_millis(50))?;
-    let record = ended(definition, "cat >/dev/null; sleep 600", "exit 0").await?;
-    assert_eq!(record["state"], "abandoned");
+    let (state, _) = ended(definition, "cat >/dev/null; sleep 600", "exit 0").await?;
+    assert_eq!(state, "abandoned");
     Ok(())
 }
