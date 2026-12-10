@@ -20,7 +20,7 @@
 //! }
 //! ```
 //!
-//! **`LOOM-arrival`.** The engine reads nothing of the envelope a record
+//! **`LOOM-arrival`.** The engine reads nothing of the post a record
 //! came in (decision 0019, point 3): every arrival it is given is a record
 //! of its own, held under an ID the store hands out. A record sent twice is
 //! dropped by the host before `step` (R16).

@@ -13,7 +13,7 @@ use loom_worker::host::{Config, Host};
 use loom_worker::http::{Request, Response, Route, route};
 use serde_json::{Value, json};
 
-use support::{Sqlite, carrying, envelope};
+use support::{Post, Sqlite, carrying};
 
 fn get(target: &str) -> Result<Route, Response> {
     route(&Request::get(target))
@@ -63,15 +63,16 @@ fn looms_http_manifest_and_held_take_head_as_get() {
 
 #[test]
 fn looms_http_submit_reads_json_of_any_json_kind() -> Result<(), serde_json::Error> {
-    let posted = envelope("w1", "work-item", 1_000, &[]);
+    let posted = Post::new("w1");
     let typed = |content_type: Option<&str>| {
-        let mut request = Request::post("/records", serde_json::to_vec(&posted)?);
+        let mut request = posted.request();
         request.content_type = content_type.map(str::to_string);
         Ok::<_, serde_json::Error>(route(&request))
     };
 
     let taken = Ok(Route::Submit {
-        envelope: posted.clone(),
+        body: posted.record.clone(),
+        key: Some(posted.key()),
         state: None,
     });
     assert_eq!(typed(Some("application/json"))?, taken);
@@ -117,15 +118,16 @@ fn looms_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
 /// none.
 #[test]
 fn looms_side_channel_a_post_names_its_state_in_the_query() -> Result<(), serde_json::Error> {
-    let posted = envelope("w1", "work-item", 1_000, &[]);
+    let posted = Post::new("w1");
     let sent = |query: Option<&str>| {
-        let mut request = Request::post("/records", serde_json::to_vec(&posted)?);
+        let mut request = posted.request();
         request.query = query.map(str::to_string);
         Ok::<_, serde_json::Error>(route(&request))
     };
     let to = |state: Option<&str>| {
         Ok(Route::Submit {
-            envelope: posted.clone(),
+            body: posted.record.clone(),
+            key: Some(posted.key()),
             state: state.map(str::to_string),
         })
     };
@@ -156,7 +158,7 @@ fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let mut post = |query: &str, id: &str| {
         let work_item = carrying(
-            envelope(id, "work-item", 1_000, &[]),
+            Post::new(id),
             json!({
                 "id": id,
                 "kind": "fix",
@@ -165,7 +167,7 @@ fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn
                 "state": "queued"
             }),
         );
-        let mut request = Request::post("/records", serde_json::to_vec(&work_item)?);
+        let mut request = work_item.request();
         request.query = Some(query.to_string());
         let (response, _) = host.fetch(&request, 2_000);
         Ok::<_, serde_json::Error>(response)
@@ -184,7 +186,7 @@ fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn
     let held: Vec<AsItStands> = serde_json::from_str(&response.body)?;
     let mut states: Vec<(String, Value)> = held
         .into_iter()
-        .map(|envelope| (envelope.id, Value::String(envelope.state)))
+        .map(|one| (one.id, Value::String(one.state)))
         .collect();
     states.sort_by(|a, b| a.0.cmp(&b.0));
     // Held under the IDs the store handed out, in the order posted. Sent
@@ -217,11 +219,14 @@ fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> Result<(), 
         ("wi-weather", "weather"),
     ] {
         let work_item = carrying(
-            envelope(id, record_type, 1_000, &[]),
+            Post::new(id),
             json!({ "id": id, "kind": "fix", "red_tests": ["weave-login"], "allowed_paths": [] }),
         );
-        let request = Request::post("/records", serde_json::to_vec(&work_item)?);
-        let (response, _) = host.fetch(&request, 2_000);
+        let mut work_item = work_item;
+        if !record_type.is_empty() {
+            work_item.record["type"] = json!(record_type);
+        }
+        let (response, _) = host.fetch(&work_item.request(), 2_000);
         assert_eq!(response.status, 201, "{id}: {}", response.body);
         held_as.push(serde_json::from_str::<Value>(&response.body)?["id"].clone());
     }
@@ -233,7 +238,7 @@ fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> Result<(), 
     let held: Vec<AsItStands> = serde_json::from_str(&response.body)?;
     let mut states: Vec<(String, Value)> = held
         .into_iter()
-        .map(|envelope| (envelope.id, Value::String(envelope.state)))
+        .map(|one| (one.id, Value::String(one.state)))
         .collect();
     states.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(

@@ -13,7 +13,19 @@
 //! |---|---|---|
 //! | `DEFINITION` | the loom's definition, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
 //! | `ENDPOINT` | the address the Worker is reached at | no request is replied to |
-//! | `HOST` | a host document, as JSON: the one a native host is started with. It is the only way to say `leaves`. Its `loom` is not read: the definition is `DEFINITION` | no leaf is given |
+//! | `HOST` | a host document, as JSON: the one a native host is started with. It is the only way to say `leaves` and `adapters`. Its `loom` is not read: the definition is `DEFINITION` | no leaf is given, and no event is posted |
+//!
+//! **An event** (decision 0025, points 1 and 2). An adapter of `HOST` is an
+//! address: one that names a command stops the start, as a Worker has no
+//! shell. A header's `{ "env": "NAME" }` is the Worker's secret, or else
+//! its variable, `NAME`. Each event the host says is posted to each address
+//! that takes its type, through `ctx.waitUntil` on the object's state: the
+//! post is under way at once, the reply waits for none, and the object is
+//! not evicted while one is in flight, for up to 15 minutes (Cloudflare's
+//! `DurableObjectState` and Durable Object lifecycle documents). Each post
+//! is given up after [`POST_LIMIT`]. A post that fails, is slow, or is
+//! answered with anything but a success stops nothing, fails no request
+//! and moves no record: it is one line in the Worker's log.
 //!
 //! Every request goes to the one object, [`OBJECT`], so the loom has one
 //! writer (decision 0009).
@@ -37,14 +49,16 @@ use std::cell::RefCell;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsCast, JsValue};
 use worker::{
-    Context, Date, DurableObject, Env, Method, Request, RequestInit, Response, ResponseBuilder,
-    Result, SqlStorage, SqlStorageValue, State, console_log, durable_object, event,
+    AbortSignal, Context, Date, DurableObject, Env, Fetch, Headers, Method, Request, RequestInit,
+    Response, ResponseBuilder, Result, SqlStorage, SqlStorageValue, State, console_log,
+    durable_object, event,
 };
 
 use loom_engine::host::Token;
+use loom_engine::serve;
 
 use crate::git;
-use crate::host::{Alarm, Config, Host};
+use crate::host::{Alarm, Config, Host, POST_LIMIT, Post};
 use crate::http;
 use crate::leaf::{self, CONTAINERS, RESULTS_PATH};
 use crate::sql::{Sql, SqlValue};
@@ -211,8 +225,15 @@ fn read_config(env: &Env) -> std::result::Result<Config, String> {
             .or_else(|_| said(name))
     };
     let definition = json("DEFINITION").map_err(|_| "DEFINITION: not set".to_string())?;
+    // A header's `{ "env": "NAME" }`: the Worker's secret, or its variable.
+    let lookup = |name: &str| {
+        env.secret(name)
+            .or_else(|_| env.var(name))
+            .ok()
+            .map(|value| value.to_string())
+    };
     let mut config = match json("HOST") {
-        Ok(document) => Config::document(&document, &definition, &needed("ENDPOINT")?)?,
+        Ok(document) => Config::document_in(&document, &definition, &needed("ENDPOINT")?, lookup)?,
         Err(_) => Config::read(&definition, &needed("ENDPOINT")?),
     };
     // Decision 0025, point 9: the one shared token, a secret of the Worker's.
@@ -226,6 +247,39 @@ fn read_config(env: &Env) -> std::result::Result<Config, String> {
         );
     }
     Ok(config)
+}
+
+/// Post one event, given up after [`POST_LIMIT`]. A post not made is one
+/// line in the log, and nothing else.
+async fn post(post: Post) {
+    let sent = async {
+        let headers = Headers::new();
+        headers.set("content-type", Post::CONTENT_TYPE)?;
+        for (name, value) in &post.headers {
+            headers.set(name, value)?;
+        }
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post)
+            .with_headers(headers)
+            .with_body(Some(JsValue::from_str(&post.body)));
+        let request = Request::new_with_init(&post.url, &init)?;
+        let limit = u32::try_from(POST_LIMIT.as_millis()).unwrap_or(u32::MAX);
+        let signal = AbortSignal::from(worker::web_sys::AbortSignal::timeout_with_u32(limit));
+        Fetch::Request(request).send_with_signal(&signal).await
+    };
+    match sent.await {
+        Ok(response) if (200..300).contains(&response.status_code()) => {}
+        Ok(mut response) => {
+            let status = response.status_code();
+            let body = response.text().await.unwrap_or_default();
+            let said: String = body.trim().chars().take(200).collect();
+            console_log!(
+                "{}",
+                post.failed(&format!("the address answered {status}: {said}"))
+            );
+        }
+        Err(error) => console_log!("{}", post.failed(&error.to_string())),
+    }
 }
 
 /// The host's response, as the Worker sends it.
@@ -297,7 +351,20 @@ impl LoomObject {
         for line in log {
             console_log!("{line}");
         }
+        self.post_events();
         Ok(())
+    }
+
+    /// Post each event the host has said, off to one side: each post is
+    /// under way at once, and nothing waits for it.
+    fn post_events(&self) {
+        let posts = match &mut *self.host.borrow_mut() {
+            Ok(host) => host.posts(),
+            Err(_) => Vec::new(),
+        };
+        for each in posts {
+            self.state.wait_until(post(each));
+        }
     }
 }
 
@@ -324,6 +391,7 @@ impl DurableObject for LoomObject {
             query: url.query().map(str::to_string),
             content_type: req.headers().get("content-type")?,
             authorization: req.headers().get("authorization")?,
+            idempotency_key: req.headers().get(serve::IDEMPOTENCY_KEY)?,
             body: req.bytes().await?,
         };
 

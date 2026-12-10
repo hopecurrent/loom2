@@ -1,20 +1,21 @@
-//! A stand-in for a loom's records: it keeps the envelopes a test gives
-//! it, or that are posted to it, behind [`Records`].
+//! A stand-in for a loom's records: it keeps the records a test gives it,
+//! or that are posted to it, behind [`Records`].
 
 // Each test file uses its own part of this.
 #![allow(dead_code)]
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use loom_core::Envelope;
 use loom_engine::AsItStands;
 use loom_engine::failure::StoreError;
 use loom_server::http::{Records, SubmitError};
+use serde_json::Value;
 
-/// The envelopes a stand-in loom holds, in the order they were held.
+/// The records a stand-in loom keeps, each under its ID, in the order
+/// they were kept.
 #[derive(Clone, Default)]
 pub struct StandIn {
-    records: Arc<Mutex<Vec<Envelope>>>,
+    records: Arc<Mutex<Vec<(String, Value)>>>,
 }
 
 impl StandIn {
@@ -24,17 +25,18 @@ impl StandIn {
         Self::default()
     }
 
-    /// Hold `envelope`, as the loom's own effects would.
-    pub fn hold(&self, envelope: Envelope) {
+    /// Keep `record` under `id`, as the loom's own effects would.
+    pub fn hold(&self, id: &str, record: Value) {
         self.records
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(envelope);
+            .push((id.to_string(), record));
     }
 
-    /// The envelopes it keeps, in the order they were kept.
+    /// The records it keeps, each under its ID, in the order they were
+    /// kept.
     #[must_use]
-    pub fn kept(&self) -> Vec<Envelope> {
+    pub fn kept(&self) -> Vec<(String, Value)> {
         self.records
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -53,19 +55,26 @@ impl StandIn {
 }
 
 impl Records for StandIn {
-    /// A store of envelopes alone holds no record in a state: it holds
+    /// A store of records alone holds no record in a state: it holds
     /// none, once its lock is read.
     fn held(&self) -> Result<Vec<AsItStands>, StoreError> {
         let _records = self.records.lock().map_err(|_| StoreError::Poisoned)?;
         Ok(Vec::new())
     }
 
-    fn submit(&self, envelope: Envelope, _state: Option<&str>) -> Result<String, SubmitError> {
+    /// Keep `record` under its key, once; a record with no key under the
+    /// number of records kept.
+    fn submit(
+        &self,
+        record: Value,
+        key: Option<String>,
+        _state: Option<&str>,
+    ) -> Result<String, SubmitError> {
         let mut records = self.records.lock().unwrap_or_else(PoisonError::into_inner);
 
-        let id = envelope.id.clone();
-        if !records.iter().any(|held| held.id == envelope.id) {
-            records.push(envelope);
+        let id = key.unwrap_or_else(|| (records.len() + 1).to_string());
+        if !records.iter().any(|(held, _)| *held == id) {
+            records.push((id.clone(), record));
         }
 
         Ok(id)

@@ -42,24 +42,22 @@ fn threading(loom: PathBuf) -> Result<host::Host, Failure> {
     Ok(settled)
 }
 
-/// An issue, posted: an envelope of type `issue` holding `record`.
-fn issue(id: &str, record: Value) -> Value {
-    json!({
-        "id": id,
-        "type": "issue",
-        "schemaVersion": 1,
-        "producedBy": "owner",
-        "producedAt": 1,
-        "dependsOn": [],
-        "record": record,
-    })
+/// An issue, posted: the record is the body, and `id` its
+/// `Idempotency-Key`.
+fn issue(id: &str, record: Value) -> (String, Value) {
+    (format!("\"{id}\""), record)
 }
 
 /// Post `issue` to the loom at `base`: the ID the loom gave it.
-async fn post(client: &reqwest::Client, base: &str, issue: &Value) -> Result<String, Failure> {
+async fn post(
+    client: &reqwest::Client,
+    base: &str,
+    (key, record): &(String, Value),
+) -> Result<String, Failure> {
     let posted = client
         .post(format!("{base}{RECORDS_PATH}"))
-        .json(issue)
+        .header("Idempotency-Key", key)
+        .json(record)
         .send()
         .await?;
     assert_eq!(posted.status().as_u16(), 201);
@@ -101,8 +99,8 @@ where
 /// The state of the record `id` in `held`.
 fn state_of<'a>(held: &'a [AsItStands], id: &str) -> Option<&'a str> {
     held.iter()
-        .find(|envelope| envelope.id == id)
-        .map(|envelope| envelope.state.as_str())
+        .find(|one| one.id == id)
+        .map(|one| one.state.as_str())
 }
 
 /// Wait until the loom at `base` holds the record `id` in `state`.
@@ -151,12 +149,12 @@ async fn looms_take_issues_an_issue_is_held_taken_and_ended_both_ways() -> TestR
 
     let slow = done
         .iter()
-        .find(|envelope| envelope.id == slow)
+        .find(|one| one.id == slow)
         .ok_or("the slow issue is not held")?;
     assert_eq!(slow.record["title"], "The login page is slow");
     let purple = failed
         .iter()
-        .find(|envelope| envelope.id == purple)
+        .find(|one| one.id == purple)
         .ok_or("the purple issue is not held")?;
     assert_eq!(purple.record["wontfix"], true);
     Ok(())

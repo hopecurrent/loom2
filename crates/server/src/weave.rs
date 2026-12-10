@@ -9,12 +9,13 @@
 //! The host calls `step` on three occasions and no other:
 //!
 //! - **A record arrives.** `POST /records` calls `step` with the
-//!   envelope's record, at the time now, and replies with the step's
+//!   record that is its body, at the time now, and replies with the step's
 //!   outcome: the ID the store handed out, the gate's error, or a record
 //!   the loom cannot read. The record is placed in its entry state
 //!   (`LOOM-entry`) and takes its first open way out in that same step, so
-//!   it does not wait to move. An envelope whose ID the host handed to
-//!   `step` before is not handed again: it is replied to with the ID its
+//!   it does not wait to move. A post whose `Idempotency-Key` the host
+//!   handed to `step` before is not handed again: it is replied to with
+//!   the ID its
 //!   record was held under, also when that record is gone
 //!   (**`LOOM-arrival`**, R16). The host keeps those IDs in its store
 //!   ([`Sent`]), each in one write with the step that held its record.
@@ -71,12 +72,13 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use loom_core::{Envelope, LoomManifest};
+use loom_core::LoomManifest;
 use loom_engine::host::Token;
 use loom_engine::serve::{self, Draft};
 use loom_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
     sync::watch,
@@ -118,15 +120,15 @@ pub struct HostConfig {
 
 pub use loom_engine::serve::{AsItStands, Served};
 
-/// **`LOOM-arrival`.** What a host's store keeps of the envelopes the host
-/// handed to `step` (R16): each one's ID, with the ID the store handed out
+/// **`LOOM-arrival`.** What a host's store keeps of the posts the host
+/// handed to `step` (R16): each one's `Idempotency-Key`, with the ID the store handed out
 /// for its record, a record that is gone included. A sender that tries
 /// again does not make two records.
 ///
 /// What a store does not keep, the host keeps in memory for as long as it
 /// runs: that is all a store in memory does.
 pub trait Sent<R>: Served<R> {
-    /// Each envelope ID kept, with the ID its record was held under, as the
+    /// Each `Idempotency-Key` kept, with the ID its record was held under, as the
     /// store read them when it was opened.
     fn sent(&self) -> Vec<(String, String)> {
         Vec::new()
@@ -137,7 +139,7 @@ pub trait Sent<R>: Served<R> {
     fn hold(&mut self) {}
 
     /// Write what was held since [`Sent::hold`], with, when `sent` is
-    /// some, that the envelope it names was handed to `step` and its
+    /// some, that the post whose key it names was handed to `step` and its
     /// record held under the ID beside it, as one write: a store killed in
     /// it keeps all of it or none (`LOOM-arrival`).
     ///
@@ -250,7 +252,7 @@ struct Hosted<R, S> {
     folder: PathBuf,
     /// Told to stop when the loom is: a command still running is killed.
     stopped: watch::Receiver<()>,
-    /// **`LOOM-arrival`.** Each envelope ID handed to `step`, with the ID
+    /// **`LOOM-arrival`.** Each `Idempotency-Key` handed to `step`, with the ID
     /// its record was held under, as the store kept them ([`Sent`]).
     sent: Mutex<HashMap<String, String>>,
     /// Where each event is said (decision 0025).
@@ -266,7 +268,7 @@ where
 {
     /// Call `step` with `arrivals`, and how each command in `ended` ended,
     /// at the time now, have the store write what the step did as one
-    /// write, with `envelope` when it is the envelope of an arrival held,
+    /// write, with `key` when it is the `Idempotency-Key` of an arrival held,
     /// keep the wake time it returns, start each command it
     /// started, write one line to standard error for each record that is
     /// gone, with the state it left (`LOOM-gone`), and return its result for
@@ -291,7 +293,7 @@ where
         self: &Arc<Self>,
         arrivals: &[Arrival],
         ended: &[Ended],
-        envelope: Option<&str>,
+        key: Option<&str>,
         timed_out: Option<&str>,
     ) -> Result<Vec<Outcome>, String> {
         let stepped = {
@@ -301,9 +303,9 @@ where
             self.steps.fetch_add(1, Ordering::Relaxed);
             engine.store_mut().hold();
             let stepped = engine.step(arrivals, ended, unix_ms());
-            let sent = match (&stepped, envelope) {
-                (Ok(stepped), Some(envelope)) => match stepped.outcomes.first() {
-                    Some(Outcome::Accepted(held)) => Some((envelope, held.as_str())),
+            let sent = match (&stepped, key) {
+                (Ok(stepped), Some(key)) => match stepped.outcomes.first() {
+                    Some(Outcome::Accepted(held)) => Some((key, held.as_str())),
                     _ => None,
                 },
                 _ => None,
@@ -319,7 +321,7 @@ where
             Ok(stepped) => {
                 self.wake.send_replace(stepped.wake);
                 self.events
-                    .stepped(arrivals, &stepped, &self.start, envelope, timed_out);
+                    .stepped(arrivals, &stepped, &self.start, key, timed_out);
                 for started in stepped.started {
                     self.start_command(started);
                 }
@@ -438,7 +440,7 @@ where
         })
     }
 
-    /// Call `step` with the envelope, sent to `state` when the sender named
+    /// Call `step` with the record, sent to `state` when the sender named
     /// one (`LOOM-side-channel`), at the time now, and reply with the step's
     /// outcome (`LOOM-host`).
     ///
@@ -447,27 +449,34 @@ where
     /// replied with 500. A record held is replied with the ID the store
     /// handed out for it.
     ///
-    /// **`LOOM-arrival`.** An envelope whose ID was handed to `step` before
-    /// is not handed again: it is replied to with the ID its record was
-    /// held under, whether or not that record is held still. The ID is kept
-    /// in the same write as the record; an envelope that was refused may be
-    /// sent again.
-    fn submit(&self, envelope: Envelope, state: Option<&str>) -> Result<String, SubmitError> {
-        // Held across the step, so the same envelope posted twice at once
-        // is stepped once.
+    /// **`LOOM-arrival`.** A post whose `Idempotency-Key` was handed to
+    /// `step` before is not handed again: it is replied to with the ID its
+    /// record was held under, whether or not that record is held still. The
+    /// key is kept in the same write as the record; a post that was refused
+    /// may be sent again. A post with no key is always new.
+    fn submit(
+        &self,
+        record: Value,
+        key: Option<String>,
+        state: Option<&str>,
+    ) -> Result<String, SubmitError> {
+        // Held across the step, so the same key posted twice at once is
+        // stepped once.
         let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(held) = sent.get(&envelope.id) {
+        if let Some(held) = key.as_ref().and_then(|key| sent.get(key)) {
             return Ok(held.clone());
         }
         let arrival = match state {
-            Some(state) => Arrival::sent(envelope.record, state),
-            None => Arrival::handed(envelope.record),
+            Some(state) => Arrival::sent(record, state),
+            None => Arrival::handed(record),
         };
         let result = self
-            .step(&[arrival], &[], Some(&envelope.id), None)
+            .step(&[arrival], &[], key.as_deref(), None)
             .map(|results| results.into_iter().next());
         let held = serve::verdict(result)?;
-        sent.insert(envelope.id, held.clone());
+        if let Some(key) = key {
+            sent.insert(key, held.clone());
+        }
         Ok(held)
     }
 }

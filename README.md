@@ -185,19 +185,20 @@ said in a host document.
 Then post a work item to the dev loom:
 
 ```bash
-curl -X POST http://localhost:3000/records -H 'content-type: application/json' -d '{
-  "id": "wi-1", "type": "work-item", "schemaVersion": 1,
-  "producedBy": "me", "producedAt": 1, "dependsOn": [],
-  "record": {
-    "id": "wi-1", "kind": "fix",
-    "repository": "/path/to/your/repository.git",
-    "base": "the commit to start from",
-    "brief_path": "briefs/wi-1.md",
-    "red_tests": ["./check"],
-    "allowed_paths": ["src/"]
-  }
+curl -X POST http://localhost:3000/records -H 'content-type: application/json' \
+  -H 'Idempotency-Key: "wi-1"' -d '{
+  "id": "wi-1", "kind": "fix",
+  "repository": "/path/to/your/repository.git",
+  "base": "the commit to start from",
+  "brief_path": "briefs/wi-1.md",
+  "red_tests": ["./check"],
+  "allowed_paths": ["src/"]
 }'
 ```
+
+The body is the record itself, any JSON object. `Idempotency-Key` is the
+post's own ID: the same key sent again is answered as the first time, and
+no second record is held. With no key, every post is a new record.
 
 `curl http://localhost:3000/held/work-item` shows where it stands, and
 `curl http://localhost:3000/records/candidate` shows the commit once the

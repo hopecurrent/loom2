@@ -11,7 +11,7 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use loom_core::{Envelope, LoomManifest};
+use loom_core::LoomManifest;
 use loom_engine::AsItStands;
 use loom_server::host::{self, HostDocument};
 use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
@@ -84,22 +84,10 @@ async fn start(document: &Value) -> Result<RunningLoom, Failure> {
     Ok(host.start().await?)
 }
 
-fn envelope(id: &str, record_type: &str, produced_by: &str, record: Value) -> Envelope {
-    Envelope {
-        id: id.to_string(),
-        envelope_type: record_type.to_string(),
-        schema_version: 1,
-        produced_by: produced_by.to_string(),
-        produced_at: 1_000,
-        depends_on: Vec::new(),
-        record,
-    }
-}
-
-async fn post(client: &reqwest::Client, base: &str, envelope: &Envelope) -> Result<u16, Failure> {
+async fn post(client: &reqwest::Client, base: &str, record: &Value) -> Result<u16, Failure> {
     let posted = client
         .post(format!("{base}{RECORDS_PATH}"))
-        .json(envelope)
+        .json(record)
         .send()
         .await?;
     Ok(posted.status().as_u16())
@@ -128,7 +116,7 @@ async fn wait_for(
     let mut last = Value::Null;
     for _ in 0..TRIES {
         let held = holds(client, base).await?;
-        if let Some(found) = held.into_iter().find(|envelope| envelope.id == id) {
+        if let Some(found) = held.into_iter().find(|one| one.id == id) {
             if found.state == state {
                 return Ok(found.record);
             }
@@ -187,7 +175,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         ("b-3", json!({ "title": "Emma" })),
     ];
     for (id, record) in books {
-        let status = post(&client, &base, &envelope(id, "book", "members", record)).await?;
+        let status = post(&client, &base, &record).await?;
         assert_eq!(status, 201, "{id}");
     }
 
@@ -207,7 +195,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     let held = holds(&client, again.base_url()).await?;
     let states: Vec<(&str, &str)> = held
         .iter()
-        .map(|envelope| (envelope.id.as_str(), envelope.state.as_str()))
+        .map(|one| (one.id.as_str(), one.state.as_str()))
         .collect();
     assert_eq!(
         states,
