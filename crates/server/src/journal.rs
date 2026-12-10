@@ -1,8 +1,8 @@
 //! `Journal`: a loom's store that survives a restart.
 //!
 //! The engine's [`Store`] over one append-only file. Every record a step
-//! saves or lets go, everything it produces and each number it hands a
-//! command is one line of JSON, written and flushed
+//! saves or lets go and each number it hands a command is one line of
+//! JSON, written and flushed
 //! to the disk before the step is replied to; opening the file again replays
 //! it, so the loom holds after a restart what it held before, each record in
 //! its state with the time it entered it and its wake time (`LOOM-host`).
@@ -13,9 +13,8 @@
 //! write that never finished, in a step that was never replied to.
 //! [`Journal::open`] cuts that tail off and carries on.
 //!
-//! A step appends what a record produced before it saves the record. A
-//! process killed between the two finds the record as it was and steps it
-//! again: an envelope is produced twice under one ID, and none is lost.
+//! Nothing produced is kept (**`LOOM-no-produce`**): a file with a line of
+//! what a step produced is not one this store writes.
 
 use std::{
     fs::{File, OpenOptions},
@@ -23,7 +22,6 @@ use std::{
     path::Path,
 };
 
-use loom_core::Envelope;
 use loom_engine::{Held, MemoryStore, Store};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -35,8 +33,6 @@ enum Line<R> {
     /// A record as a step left it, with its wake time. Boxed, as it is the
     /// largest line by far; it is written as the record itself.
     Saved(Box<Held<R>>, Option<u64>),
-    /// What a step produced, as it was handed over to be appended.
-    Produced(Vec<Envelope>),
     /// A number handed out for a command: the next one. A replay hands it
     /// out again, so a number is never handed out twice, across a restart
     /// too.
@@ -51,18 +47,16 @@ enum Line<R> {
 enum Wrote<'a, R> {
     /// See [`Line::Saved`].
     Saved(&'a Held<R>, Option<u64>),
-    /// See [`Line::Produced`].
-    Produced(&'a [Envelope]),
     /// See [`Line::Numbered`].
     Numbered,
     /// See [`Line::Forgotten`].
     Forgotten(&'a str),
 }
 
-/// A loom's records and what it produced, kept in one file.
+/// A loom's records, kept in one file.
 ///
 /// The file is the store; what is in memory is a replay of it, kept so that
-/// a step or a poll does not read the disk. Nothing is in memory that is not
+/// a step or a read of what is held does not read the disk. Nothing is in memory that is not
 /// on the disk.
 #[derive(Debug)]
 pub struct Journal<R> {
@@ -128,9 +122,6 @@ where
                 Line::Saved(held, wake) => {
                     let Ok(()) = kept.save(*held, wake);
                 }
-                Line::Produced(produced) => {
-                    let Ok(_) = kept.append(produced);
-                }
                 Line::Numbered => {
                     let Ok(_) = kept.number();
                 }
@@ -150,11 +141,6 @@ where
     /// Every record held, in the order each was first saved.
     pub fn held(&self) -> Vec<&Held<R>> {
         self.kept.iter().collect()
-    }
-
-    /// What was produced, the latest envelope of each ID.
-    pub fn produced(&self) -> &[Envelope] {
-        self.kept.produced()
     }
 
     /// Write `line` and flush it to the disk. A write that fails leaves the
@@ -221,16 +207,6 @@ where
         self.write(&Wrote::Forgotten(id))?;
         let Ok(()) = self.kept.forget(id);
         Ok(())
-    }
-
-    /// Write the line and flush it, then append as the store in memory
-    /// does. The line carries the envelopes as they were handed over; a
-    /// replay appends the same envelopes in the same order, so it stamps
-    /// them the same.
-    fn append(&mut self, produced: Vec<Envelope>) -> io::Result<Vec<Envelope>> {
-        self.write(&Wrote::Produced(&produced))?;
-        let Ok(appended) = self.kept.append(produced);
-        Ok(appended)
     }
 
     fn next_wake(&self) -> io::Result<Option<u64>> {

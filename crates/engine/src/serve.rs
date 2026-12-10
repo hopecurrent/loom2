@@ -115,7 +115,7 @@ pub enum SubmitError {
 impl SubmitError {
     /// The HTTP status this refusal is replied with: 400 for a shape
     /// error, 422 for a gate error, 500 for a store that could not keep the
-    /// envelope, the status a poll the store could not read gets.
+    /// envelope, the status a read of `/held` the store could not make gets.
     #[must_use]
     pub fn status(&self) -> u16 {
         match self {

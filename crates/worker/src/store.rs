@@ -1,6 +1,6 @@
 //! `SqlStore`: a loom's store in a Durable Object's SQLite.
 //!
-//! The engine's [`Store`] over three tables. Nothing is kept in memory:
+//! The engine's [`Store`] over two tables. Nothing is kept in memory:
 //! every call reads or writes rows, so an object that is dropped and made
 //! again holds what it held before, each record in its state with the time
 //! it entered it and its wake time (`LOOM-host`, decision 0002).
@@ -8,27 +8,24 @@
 //! | table | a row is | read by |
 //! |---|---|---|
 //! | `records` | a record held: its ID, the `producedAt` it arrived with, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON | `holds`, `commanded`, `due`, `next_wake`, `GET /held`; `forget` deletes it |
-//! | `produced` | an envelope produced, the latest of its ID, as JSON, with its type and `producedAt` | a poll, and `append` for the last `producedAt` |
 //! | `numbers` | one row: the last number handed out for a command | `number` |
 //!
 //! `records` has an index on the wake time, so a step reads the records
 //! that are due and no others (decision 0013), one on the command's
-//! number, so an ending finds its record by one read. `produced` has one
-//! on type and `producedAt`, which is what a poll asks by.
+//! number, so an ending finds its record by one read. Nothing produced is
+//! kept (**`LOOM-no-produce`**).
 //!
 //! A Durable Object applies what one event writes together when nothing is
 //! awaited between the writes, and a step awaits nothing. So a step's
-//! appends and saves are kept together or not at all.
+//! saves are kept together or not at all.
 //!
 //! A number SQLite gives back has passed through JavaScript, so a time past
 //! [`MAX_INTEGER`](crate::sql::MAX_INTEGER) milliseconds is kept, in a
-//! column, as that. The record and the envelope themselves are text and are
-//! kept whole.
+//! column, as that. The record itself is text and is kept whole.
 
 use std::fmt;
 use std::marker::PhantomData;
 
-use loom_core::Envelope;
 use loom_engine::{Held, Served, Store};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -37,7 +34,7 @@ use crate::sql::{Sql, SqlValue};
 
 /// The tables and their indexes, one statement each. Each is made only when
 /// it is not there, so opening a store that exists changes nothing.
-pub const SCHEMA: [&str; 7] = [
+pub const SCHEMA: [&str; 4] = [
     "CREATE TABLE IF NOT EXISTS records (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE,
@@ -48,15 +45,6 @@ pub const SCHEMA: [&str; 7] = [
     )",
     "CREATE INDEX IF NOT EXISTS records_wake ON records (wake, id)",
     "CREATE UNIQUE INDEX IF NOT EXISTS records_command ON records (command)",
-    "CREATE TABLE IF NOT EXISTS produced (
-        seq INTEGER PRIMARY KEY AUTOINCREMENT,
-        id TEXT NOT NULL UNIQUE,
-        type TEXT NOT NULL,
-        produced_at INTEGER NOT NULL,
-        envelope TEXT NOT NULL
-    )",
-    "CREATE INDEX IF NOT EXISTS produced_type ON produced (type, produced_at)",
-    "CREATE INDEX IF NOT EXISTS produced_at ON produced (produced_at)",
     "CREATE TABLE IF NOT EXISTS numbers (
         one INTEGER PRIMARY KEY CHECK (one = 1),
         last INTEGER NOT NULL
@@ -90,7 +78,7 @@ impl<E> From<serde_json::Error> for SqlStoreError<E> {
     }
 }
 
-/// A loom's records and what it produced, kept in SQLite.
+/// A loom's records, kept in SQLite.
 #[derive(Debug)]
 pub struct SqlStore<Q, R> {
     sql: Q,
@@ -223,32 +211,6 @@ where
     fn forget(&mut self, id: &str) -> Stored<(), Q> {
         self.run("DELETE FROM records WHERE id = ?", vec![id.into()])?;
         Ok(())
-    }
-
-    fn append(&mut self, produced: Vec<Envelope>) -> Stored<Vec<Envelope>, Q> {
-        let last = self.first_value("SELECT MAX(produced_at) FROM produced", Vec::new())?;
-        let mut produced_at = last.as_ref().and_then(SqlValue::as_u64).unwrap_or(0);
-
-        let mut appended = Vec::with_capacity(produced.len());
-        for mut envelope in produced {
-            produced_at = envelope.produced_at.max(produced_at.saturating_add(1));
-            envelope.produced_at = produced_at;
-            self.run(
-                "INSERT INTO produced (id, type, produced_at, envelope) VALUES (?, ?, ?, ?)
-                 ON CONFLICT (id) DO UPDATE SET
-                    type = excluded.type,
-                    produced_at = excluded.produced_at,
-                    envelope = excluded.envelope",
-                vec![
-                    envelope.id.as_str().into(),
-                    envelope.envelope_type.as_str().into(),
-                    produced_at.into(),
-                    serde_json::to_string(&envelope)?.into(),
-                ],
-            )?;
-            appended.push(envelope);
-        }
-        Ok(appended)
     }
 
     fn next_wake(&self) -> Stored<Option<u64>, Q> {

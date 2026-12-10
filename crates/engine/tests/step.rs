@@ -243,12 +243,6 @@ impl Store<Parcel> for Watched {
         Ok(())
     }
 
-    fn append(&mut self, produced: Vec<Envelope>) -> Result<Vec<Envelope>, Broken> {
-        self.check()?;
-        let Ok(appended) = self.inner.append(produced);
-        Ok(appended)
-    }
-
     fn next_wake(&self) -> Result<Option<u64>, Broken> {
         self.check()?;
         let Ok(wake) = self.inner.next_wake();

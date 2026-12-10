@@ -182,7 +182,6 @@ fn forgotten_record_is_gone<S: Served<Value>>(store: &mut S) -> Result<(), S::Er
     store.save(a, Some(50))?;
     let b = held("b", "parcel", 20, "shelved");
     store.save(b.clone(), Some(60))?;
-    store.append(vec![envelope("a::note", "note", 30, &["a"])])?;
 
     store.forget("a")?;
     store.forget("never")?;
