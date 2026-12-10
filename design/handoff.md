@@ -24,9 +24,10 @@ listed under "Built today".
 Every item that is not done has a draft brief in `design/work/22.*`.
 
 - **Done:** 22.2 to 22.6 (the new model beside the old, used by nothing
-  yet), 22.27 (`dev`, `ci`, `runner` are examples).
-- **Next, waiting on nothing:** 22.28 (the spec), then 22.7 (a command is
-  known by a number), then 22.10, 22.8, 22.11, 22.15, 22.16.
+  yet), 22.27 (`dev`, `ci`, `runner` are examples), 22.28 (the spec says
+  what 0019 settles).
+- **Next, waiting on nothing:** 22.7 (a command is known by a number), then
+  22.10, 22.8, 22.11, 22.15, 22.16.
 - **Waiting on the owner:** 22.9, 22.13, 22.14, 22.17 (the syntax), 22.18
   (side channels), 22.35 (how the engine is split), 22.39 (which of the
   repository's own rules relax now the Rust is internal: a proposal).
@@ -59,15 +60,14 @@ the host, not the engine, drops a record sent twice.
   engine; failures returned, not defaulted; each cause its own error;
   loopback unless told; tests out of source files; the documents agree with
   the tree.
-- 22.2 to 22.6, and 22.27.
+- 22.2 to 22.6, 22.27 and 22.28.
 - Decisions 0018 and 0019.
 - `./check` passed on main after 22.27, at 98.29% of lines.
 
 ## In flight when this was written
 
-- A lane on 22.28 was told to open its pull request and stop. Look for a
-  branch `work/22.28-*` and a pull request before starting it again.
-- 22.7 was not started.
+Nothing. No pull request is open and no lane is running. 22.7 was not
+started.
 
 ## Things that will bite
 
