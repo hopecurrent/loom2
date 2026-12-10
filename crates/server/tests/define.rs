@@ -735,14 +735,6 @@ fn looms_construct_definition_faults_are_construction_failures() {
             },
             "posted: \"work-item\" records are bound to \"leased\", which is not a state the loom has",
         ),
-        (
-            ConstructionError::NotAnEntryState {
-                source: Source::Leaf("work".to_string()),
-                record_type: "worked".to_string(),
-                state: state(),
-            },
-            "leaf \"work\": \"worked\" records are bound to \"leased\", which is not a state the loom has",
-        ),
     ];
 
     for (error, message) in cases {

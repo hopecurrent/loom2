@@ -247,8 +247,8 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
     Ok(())
 }
 
-/// The runner loom with nothing held, as a host that polls the dev loom and
-/// has a leaf for the `work` effect binds it.
+/// The runner loom with nothing held, as a host that polls the dev loom
+/// binds it.
 fn runner_engine() -> Result<Dev, Box<dyn Error>> {
     let mut parts: LoomParts<Value> = woven::definition("runner")?
         .parts("runner")
@@ -256,11 +256,7 @@ fn runner_engine() -> Result<Dev, Box<dyn Error>> {
     parts.manifest.id = "runner::stepped-test".to_string();
     parts.manifest.endpoint = "http://runner.test".to_string();
     parts.effects = vec![WORK.to_string()];
-    parts.bindings = vec![
-        Binding::upstream(DEV, "lease", "queued"),
-        Binding::leaf(WORK, "worked", "reported"),
-        Binding::leaf(WORK, "work-failed", "failed"),
-    ];
+    parts.bindings = vec![Binding::upstream(DEV, "lease", "queued")];
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
     Ok(Engine::new(loom, MemoryStore::new()))
 }

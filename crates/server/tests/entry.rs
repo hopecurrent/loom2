@@ -254,9 +254,7 @@ fn looms_entry_record_is_placed_in_its_bound_state_whatever_its_sender_wrote() -
 /// definition's `queued`, and refused for nothing (decision 0020, point
 /// 8): a `work-result` that is posted, a `work-item` from the runner, an
 /// `admission` from the runner, a `work-result` from an upstream no
-/// binding names. (A leaf's result is the one source that is not placed
-/// when it is bound to nothing: it is the input to the record that ran the
-/// effect, `crates/server/tests/command.rs`.)
+/// binding names.
 #[test]
 fn looms_start_record_from_an_unbound_source_and_type_is_placed_at_the_start() -> TestResult {
     let loom = dev_loom()?;

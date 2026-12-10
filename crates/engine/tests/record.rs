@@ -392,9 +392,8 @@ fn looms_entry_arrival_that_names_a_record_is_its_own_record_and_keeps_the_name(
 
 /// **`LOOM-entry`** / **`LOOM-start`.** The state an arrival is placed in
 /// is the one bound for the source and the record type, whatever order the
-/// bindings are written in. A posted or polled source and type bound to
-/// nothing is placed at the start; a leaf's result bound to nothing is not
-/// placed. A loom with no start places nothing that is not bound. An
+/// bindings are written in. A source and type bound to nothing is placed
+/// at the start. A loom with no start places nothing that is not bound. An
 /// upstream is the same one with or without a trailing slash.
 #[test]
 fn looms_start_takes_what_is_bound_to_no_state_and_a_binding_places_elsewhere() {
@@ -403,13 +402,11 @@ fn looms_start_takes_what_is_bound_to_no_state_and_a_binding_places_elsewhere() 
         Binding::upstream("http://ci.test", "admission", "admitted"),
         Binding::upstream("http://runner.test", "work-result", "returned"),
         Binding::posted("work-item", "queued"),
-        Binding::leaf("work", "worked", "reported"),
     ];
     let table: [Transition<Parcel>; 0] = [];
     let loom = Defined::new(&table).starting("queued").bound(&bindings);
     let ci = Source::upstream("http://ci.test/");
     let runner = Source::upstream("http://runner.test");
-    let leaf = Source::Leaf("work".to_string());
 
     assert_eq!(loom.entry_state(&ci, "admission"), Some("admitted"));
     assert_eq!(loom.entry_state(&ci, "rejection"), Some("checking"));
@@ -418,19 +415,11 @@ fn looms_start_takes_what_is_bound_to_no_state_and_a_binding_places_elsewhere() 
         loom.entry_state(&Source::Posted, "work-item"),
         Some("queued")
     );
-    assert_eq!(loom.entry_state(&leaf, "worked"), Some("reported"));
 
     assert_eq!(loom.entry_state(&runner, "admission"), Some("queued"));
     assert_eq!(
         loom.entry_state(&Source::Posted, "admission"),
         Some("queued")
-    );
-    // A leaf's result bound to nothing has no entry state: it is not
-    // placed, and the step makes it the input and holds nothing.
-    assert_eq!(loom.entry_state(&leaf, "work-failed"), None);
-    assert_eq!(
-        loom.entry_state(&Source::Leaf("tell".to_string()), "worked"),
-        None
     );
     assert_eq!(
         Defined::new(&table).entry_state(&Source::Posted, "work-item"),
@@ -463,7 +452,6 @@ fn looms_entry_the_source_decides_and_produced_by_is_not_read() -> TestResult {
         placed_in(Arrival::polled(from("depot"), "http://other.test"))?,
         "sorting"
     );
-    assert!(placed_in(Arrival::leaf(from("depot"), "weigh")).is_err());
     Ok(())
 }
 

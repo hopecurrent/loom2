@@ -11,7 +11,7 @@
 
 use std::fmt;
 
-use loom_core::{Exited, LoomManifest, Transition, failure_type};
+use loom_core::{Exited, LoomManifest, Transition};
 use serde::{Deserialize, Serialize};
 
 use crate::failure::FailureKind;
@@ -83,9 +83,6 @@ pub enum Source {
     /// It was polled from the upstream at this address, with no trailing
     /// slash.
     Upstream(String),
-    /// It is the result of the leaf the host binds to the effect of this
-    /// name.
-    Leaf(String),
 }
 
 impl Source {
@@ -101,7 +98,6 @@ impl fmt::Display for Source {
         match self {
             Self::Posted => write!(f, "posted"),
             Self::Upstream(address) => write!(f, "upstream {address:?}"),
-            Self::Leaf(effect) => write!(f, "leaf {effect:?}"),
         }
     }
 }
@@ -110,8 +106,7 @@ impl fmt::Display for Source {
 /// a record of `record_type` arriving from `source` is placed in `state`.
 ///
 /// A posted or polled record of a type no binding names is placed at the
-/// start (decision 0020, point 8). A leaf's result no binding names is not
-/// placed.
+/// start (decision 0020, point 8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
     /// Where the record arrives from.
@@ -143,21 +138,6 @@ impl Binding {
     ) -> Self {
         Self {
             source: Source::upstream(address),
-            record_type: record_type.into(),
-            state: state.into(),
-        }
-    }
-
-    /// A record of `record_type` given by the leaf of `effect` is placed
-    /// in `state`.
-    #[must_use]
-    pub fn leaf(
-        effect: impl Into<String>,
-        record_type: impl Into<String>,
-        state: impl Into<String>,
-    ) -> Self {
-        Self {
-            source: Source::Leaf(effect.into()),
             record_type: record_type.into(),
             state: state.into(),
         }
@@ -484,34 +464,6 @@ impl<R, P> Loom<R, P> {
     #[must_use]
     pub fn runs(&self) -> &[Run] {
         &self.runs
-    }
-
-    /// The results the run of `effect` declares, in the order written: the
-    /// ones its command may give, and the order its exit status picks them
-    /// in. Empty when the run declares none, or no way out runs `effect`.
-    /// Every way out that runs an effect declares the same results
-    /// ([`ConstructionError::RunsDisagree`]).
-    #[must_use]
-    pub fn results(&self, effect: &str) -> &[String] {
-        self.runs
-            .iter()
-            .find(|run| run.effect == effect)
-            .map_or(&[], |run| run.results.as_slice())
-    }
-
-    /// **`LOOM-entry`.** Whether a record of `record_type` given by the
-    /// leaf of `effect` is one the loom receives: a result the run of
-    /// `effect` declares, or the host's record that its command broke. A
-    /// declared result need not be consumed: the manifest's `consumes` says
-    /// what other looms may send.
-    #[must_use]
-    pub fn declares_result(&self, effect: &str, record_type: &str) -> bool {
-        self.runs.iter().any(|run| run.effect == effect)
-            && (self
-                .results(effect)
-                .iter()
-                .any(|result| result == record_type)
-                || record_type == failure_type(effect))
     }
 
     /// **`LOOM-verb`.** Each state's command, at most one for a state.

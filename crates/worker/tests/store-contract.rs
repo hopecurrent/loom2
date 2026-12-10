@@ -30,7 +30,6 @@ fn held(id: &str, record_type: &str, produced_at: u64, state: &str) -> Held<Valu
         envelope: arrived,
         entered_at: produced_at,
         names: None,
-        ran: Vec::new(),
         command: None,
     }
 }
@@ -55,9 +54,8 @@ fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error
     Ok(())
 }
 
-/// **`LOOM-arrival`.** A record saved is held under its ID, whole, the
-/// effect envelopes that began its stay included (`LOOM-result-input`);
-/// saved again it takes the place of the one held, and keeps its place in
+/// **`LOOM-arrival`.** A record saved is held under its ID, whole; saved
+/// again it takes the place of the one held, and keeps its place in
 /// the order records are served. An arrival that names it reads it as it
 /// was last saved.
 fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
@@ -71,12 +69,8 @@ fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<
     let naming_a = envelope("reply", "receipt", 99, &["a"]);
     assert_eq!(store.named(&naming_a)?, Some(first));
 
-    // What the stay was begun with is kept with the record, so a result is
-    // still shown to the stay that ran its effect after the store is read
-    // again (`LOOM-result-input`).
     let mut moved = held("a", "parcel", 10, "sent");
     moved.entered_at = 500;
-    moved.ran = vec!["a::post::10".to_string()];
     store.save(moved.clone(), Some(700))?;
 
     assert!(store.holds("a")?);

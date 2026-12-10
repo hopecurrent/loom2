@@ -610,7 +610,6 @@ fn looms_entry_binding_to_a_state_the_loom_does_not_have_is_refused() -> TestRes
         Binding::posted("work-result", "leased"),
         Binding::posted("note", "returned"),
         Binding::upstream("http://runner.test/", "work-result", "candidate"),
-        Binding::leaf("work", "worked", "reported"),
     ];
 
     let not_an_entry =
@@ -629,7 +628,6 @@ fn looms_entry_binding_to_a_state_the_loom_does_not_have_is_refused() -> TestRes
                 "work-result",
                 "candidate"
             ),
-            not_an_entry(Source::Leaf("work".to_string()), "worked", "reported"),
         ]
     );
     assert_eq!(

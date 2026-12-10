@@ -86,16 +86,6 @@ impl Arrival {
             state: None,
         }
     }
-
-    /// An envelope given by the leaf the host binds to `effect`.
-    #[must_use]
-    pub fn leaf(envelope: Envelope, effect: impl Into<String>) -> Self {
-        Self {
-            envelope,
-            source: Source::Leaf(effect.into()),
-            state: None,
-        }
-    }
 }
 
 /// A record as a loom holds it: its identity and data, which are the
@@ -107,9 +97,8 @@ impl Arrival {
 /// arrives again is known because its ID is already held.
 ///
 /// Nor is anything kept of an input. What is kept of the record's own stay
-/// is which effects began it ([`Held::ran`]), so a result is shown to the
-/// stay that ran its effect and to no other, and the number of the command
-/// it started ([`Held::command`]), so an ending is too.
+/// is the number of the command it started ([`Held::command`]), so an
+/// ending is shown to the stay that started the command and to no other.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Held<R> {
     /// The envelope the record arrived in, carrying the record as it stands
@@ -125,17 +114,6 @@ pub struct Held<R> {
     /// record without knowing this loom's IDs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub names: Option<String>,
-    /// **`LOOM-result-input`.** The IDs of the effect envelopes produced on
-    /// entering the state the record is in: the effects run by the way out
-    /// that began its present stay. Each ID is the record's, the effect's
-    /// and the time the record entered the state it left
-    /// (`<record>::<effect>::<since>`), which says which stay this is. A
-    /// result is the input to the record only while this holds the effect
-    /// envelope the result names. Empty for a record placed in its entry
-    /// state, one a loom starts with, and one entered by a way out that runs
-    /// nothing. It changes only when the record moves.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ran: Vec<String>,
     /// **`LOOM-exit`.** The number of the command started for the record's
     /// present stay, when one was. The store handed it out; how the command
     /// ended is reported by it, and finds this record only while it is
@@ -163,7 +141,6 @@ impl<R> Held<R> {
             },
             entered_at,
             names: None,
-            ran: Vec::new(),
             command: None,
         }
     }
@@ -323,22 +300,15 @@ impl<'a, R, P> Defined<'a, R, P> {
 
     /// **`LOOM-entry`.** The state a record of `record_type` arriving from
     /// `source` is placed in: the one the host binds that source and type
-    /// to. A posted or polled record bound to none is placed at the start
-    /// (**`LOOM-start`**; decision 0020, point 8), and `None` only when the
-    /// loom has no start. A leaf's result bound to none is not placed at
-    /// all: it is the input to the record that ran the effect, and is not
-    /// held.
+    /// to. A record bound to none is placed at the start (**`LOOM-start`**;
+    /// decision 0020, point 8), and `None` only when the loom has no start.
     #[must_use]
     pub fn entry_state(&self, source: &Source, record_type: &str) -> Option<&'a str> {
-        let bound = self
-            .bindings
+        self.bindings
             .iter()
             .find(|binding| binding.source == *source && binding.record_type == record_type)
-            .map(|binding| binding.state.as_str());
-        match source {
-            Source::Leaf(_) => bound,
-            Source::Posted | Source::Upstream(_) => bound.or(self.start),
-        }
+            .map(|binding| binding.state.as_str())
+            .or(self.start)
     }
 }
 
@@ -457,7 +427,6 @@ where
         },
         entered_at: now,
         names: names.map(str::to_string),
-        ran: Vec::new(),
         command: None,
     })
 }
@@ -681,9 +650,8 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// one (`LOOM-ladder`).
 ///
 /// **`LOOM-input`.** `input` is the record that arrived naming this one,
-/// when one did, as the envelope it arrived in and the leaf that gave it
-/// ([`Input`]). For this one step the guards may read it; `failed` holds
-/// only for the host's own failure, which a leaf gave (`LOOM-failed`). Nothing of it is written to `held` and nothing about
+/// when one did, as the envelope it arrived in ([`Input`]). For this one
+/// step the guards may read it. Nothing of it is written to `held` and nothing about
 /// it is kept: the record after the step is the record before it, in its
 /// new state. The envelope of each effect the way out runs carries its
 /// fields as `input`, so the command is given the result that opened its
@@ -692,9 +660,8 @@ pub(crate) fn wake_of<R: Stateful>(loom: &Defined<'_, R>, held: &Held<R>, now: u
 /// A record that moves has entered its new state at `now`, and produces an
 /// envelope for each effect the way out names, in declaration order, then
 /// one for each record type the definition produces on entering that state.
-/// It keeps the IDs of those effect envelopes as [`Held::ran`]: they are
-/// what its new stay waits to hear from. A record with no way out open
-/// stays as it is, time of entry and `ran` included, which is not an error.
+/// A record with no way out open stays as it is, time of entry included,
+/// which is not an error.
 ///
 /// **`LOOM-verb`.** A record that moves into a state with a command starts
 /// it: the step says so as [`RecordStep::started`], for the stay begun at
@@ -812,10 +779,6 @@ where
         .iter()
         .map(|effect| envelope_of(loom, effect, &held, (since, now), (input, None)))
         .collect::<Result<Vec<_>, _>>()?;
-    // The stay begun here is the one these effects were run for: a result
-    // to any of them is its input, and a result to anything run before is
-    // not.
-    held.ran = ran.iter().map(|effect| effect.id.clone()).collect();
     let produced = ran
         .into_iter()
         .map(Ok)
