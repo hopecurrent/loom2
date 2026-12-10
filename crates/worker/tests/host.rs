@@ -1060,6 +1060,7 @@ fn looms_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestRes
     assert_eq!(first.record["id"], "c1");
     assert_eq!(first.record["size"], 3);
     let body: Value = serde_json::from_str(&first.body())?;
+    assert_eq!(body["number"], first.number);
     assert_eq!(body["command"], "./check --strict");
     assert_eq!(body["file"], Value::Null);
     assert_eq!(body["record"], first.record);

@@ -248,14 +248,16 @@ impl CommandStart {
         self.number.to_string()
     }
 
-    /// What the container object is told, as JSON: the command as
-    /// `command`, the file to run in its place when the image has it as
-    /// `file` (`null` when there is none), the record as `record`, and the
-    /// limit in milliseconds as `limit_ms`.
+    /// What the container object is told, as JSON: the number as `number`,
+    /// which it says back with how the command ended; the command as
+    /// `command`, a string or a list; the file to run in its place when the
+    /// image has it as `file` (`null` when there is none); the record as
+    /// `record`; and the limit in milliseconds as `limit_ms`.
     #[must_use]
     pub fn body(&self) -> String {
         let limit = u64::try_from(self.limit.as_millis()).unwrap_or(u64::MAX);
         json!({
+            "number": self.number,
             "command": self.command,
             "file": self.file,
             "record": self.record,
