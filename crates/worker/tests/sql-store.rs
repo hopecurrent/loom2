@@ -7,6 +7,7 @@ mod support;
 
 use std::error::Error;
 
+use loom_engine::record::Entry;
 use loom_engine::{Held, Served, Store};
 use loom_worker::sql::{MAX_INTEGER, Sql, SqlValue};
 use loom_worker::store::{SCHEMA, SqlStore, SqlStoreError};
@@ -207,5 +208,42 @@ fn looms_host_sqlite_store_saved_before_state_is_not_read() -> TestResult {
     };
     assert_eq!(kept["state"], "shelved");
     assert_eq!(kept["record"].get("state"), None);
+    Ok(())
+}
+
+/// A store saved before a record's log was kept beside it is not read: its
+/// rows are not what the store writes now (decisions 0024 and 0025, point
+/// 8; as 22.24). A record saved now keeps its log beside it in its row, and
+/// reads it back.
+#[test]
+fn looms_host_sqlite_store_saved_before_log_is_not_read() -> TestResult {
+    let sql = Sqlite::new()?;
+    let store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
+    sql.exec(
+        r#"INSERT INTO records (id, wake, held)
+           VALUES ('1', 1, '{"id":"1","state":"shelved","since":5,"record":{}}')"#,
+        Vec::new(),
+    )?;
+
+    assert!(matches!(store.every_held(), Err(SqlStoreError::Json(_))));
+    assert!(matches!(store.due(5), Err(SqlStoreError::Json(_))));
+
+    let sql = Sqlite::new()?;
+    let mut store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
+    let mut logged = held("a");
+    logged.log.push(Entry::posted("shelved", 5));
+    store.save(logged.clone(), None)?;
+    let row = sql.exec("SELECT held FROM records", Vec::new())?;
+    let kept: Value = match row.first().and_then(|row| row.first()) {
+        Some(SqlValue::Text(json)) => serde_json::from_str(json)?,
+        other => return Err(format!("no row kept: {other:?}").into()),
+    };
+    assert_eq!(
+        kept["log"],
+        json!([{ "at": 5, "to": "shelved", "reason": "Posted" }])
+    );
+    assert_eq!(store.held_under("b")?, None);
+    assert_eq!(store.held_under("a")?, Some(logged.clone()));
+    assert_eq!(store.every_held()?, [logged]);
     Ok(())
 }

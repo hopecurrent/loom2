@@ -93,6 +93,7 @@ use crate::{
 };
 use loom_engine::event::Event;
 use loom_engine::serve::command_out_of_time;
+use loom_engine::step::Ending;
 use loom_engine::{
     construct::{ConstructionError, Loom, LoomParts},
     failure::StoreError,
@@ -415,6 +416,11 @@ where
                 number,
                 exited: ran.exited(),
                 printed: ran.stdout,
+                // 23.7b: what the record's log is told of this ending, its
+                // exit, the kept end of its stderr (`Ending::stderr` with
+                // the threading's `log_keep`) and `timed_out`. Nothing yet:
+                // its entry carries what the engine knows.
+                ending: Ending::default(),
             };
             // A step that failed has set its retry, and its error is the
             // step's: the ending it could not keep is lost, as `step` says.
