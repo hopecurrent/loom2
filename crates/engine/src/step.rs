@@ -38,9 +38,9 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use loom_core::{Exited, Stateful};
-use serde::Serialize;
+use loom_core::{Exited, Opened, Stateful};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::construct::{Loom, Verb};
 use crate::record::{
@@ -86,6 +86,77 @@ pub enum Outcome {
     Unreadable(Unreadable),
 }
 
+/// Why something happened to a record, as one reason (decision 0025): what
+/// a host says beside each event. Written on the wire as the variant's name,
+/// `"Completed"`, `"TimedOut"` and so on.
+///
+/// A move's reason is one of `Completed`, `Failed`, `TimedOut`, `When`,
+/// `Otherwise` and `After`; `Posted` and `Refused` are an arrival's, and
+/// `Gone` is a record's that is let go.
+///
+/// The engine never says `TimedOut`: a command's time limit is the host's
+/// to keep, and the host reports a command that ran out of time as
+/// [`Exited::Failed`], so its move is [`Reason::Failed`]. A host that knows
+/// the command it ended ran out of time says `TimedOut` in place of the
+/// `Failed` of that record's move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reason {
+    /// A record arrived and is held.
+    Posted,
+    /// A record arrived and was refused.
+    Refused,
+    /// The state's command passed, and a way out after it was taken.
+    /// Written `passed` in weavecode.
+    Completed,
+    /// The state's command failed, and a way out after it was taken.
+    Failed,
+    /// The state's command ran out of time. Said by the host only.
+    TimedOut,
+    /// A way out written `when` was taken: its condition held.
+    When,
+    /// A way out with no condition, written `otherwise`, was taken.
+    Otherwise,
+    /// A timeout, written `after`, was taken.
+    After,
+    /// The record's command ended with no way out open, and it is let go.
+    Gone,
+}
+
+impl From<Opened> for Reason {
+    fn from(opened: Opened) -> Self {
+        match opened {
+            Opened::Completed => Self::Completed,
+            Opened::Failed => Self::Failed,
+            Opened::When => Self::When,
+            Opened::Otherwise => Self::Otherwise,
+            Opened::After => Self::After,
+        }
+    }
+}
+
+/// One move a step made (decision 0025): a record took a way out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    /// The ID the record is held under.
+    pub id: String,
+    /// The state it left.
+    pub from: String,
+    /// The state it entered.
+    pub to: String,
+    /// Why the way out was open: never [`Reason::TimedOut`], nor any reason
+    /// that is not a move's.
+    pub reason: Reason,
+}
+
+/// **`LOOM-gone`.** A record a step let go (decision 0025).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gone {
+    /// The ID the record was held under. It is not held any longer.
+    pub id: String,
+    /// The state it left.
+    pub from: String,
+}
+
 /// What one step came to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stepped {
@@ -97,11 +168,15 @@ pub struct Stepped {
     pub started: Vec<Started>,
     /// An outcome for each arrival, in the order the arrivals were given.
     pub outcomes: Vec<Outcome>,
-    /// **`LOOM-gone`.** For each record that is gone in this step, the
-    /// state it left, in the order the endings were given: its command
-    /// ended a way with no way out written, or none open. Nothing else of
-    /// it is said or kept; this is for the host's log.
-    pub gone: Vec<String>,
+    /// Every move the step made, in the order it made them: an arrival's
+    /// first move, then each move after a command ended, then each move of
+    /// a record whose wake time had passed (decision 0025).
+    pub moved: Vec<Moved>,
+    /// **`LOOM-gone`.** For each record that is gone in this step, its ID
+    /// and the state it left, in the order the endings were given: its
+    /// command ended a way with no way out written, or none open. Nothing
+    /// else of it is said or kept.
+    pub gone: Vec<Gone>,
     /// When `step` next needs to be called, in Unix milliseconds: the
     /// earliest wake time among the loom's records. `None` when no record
     /// needs looking at until something arrives.
@@ -238,9 +313,14 @@ where
     /// none written is open (decision 0018 point 10). It is let go from
     /// the store ([`Store::forget`]): it is not held, nothing is started
     /// for it, and nothing of it is kept, its ID and its
-    /// command's number included. [`Stepped::gone`] names the state it
-    /// left. Only such a record is gone: one in a state with no command
+    /// command's number included. [`Stepped::gone`] names it and the state
+    /// it left. Only such a record is gone: one in a state with no command
     /// and no way out is held there.
+    ///
+    /// Every move a record makes, by its arrival, after its command, or by
+    /// the timer, is said in [`Stepped::moved`] with why its way out was
+    /// open (decision 0025). Being placed is not a move, and neither is a
+    /// `take` that replaced a record that stays.
     ///
     /// `arrivals` may be empty: that is a timer.
     ///
@@ -262,6 +342,7 @@ where
         let mut started = Vec::new();
         let mut outcomes = Vec::with_capacity(arrivals.len());
         let mut gone = Vec::new();
+        let mut moved = Vec::new();
         // The records that arrived, moved, or were told their command
         // ended in this step: the timer does not try them again.
         let mut stepped: HashSet<String> = HashSet::new();
@@ -311,6 +392,7 @@ where
             let wake = wake_of(&loom, &as_placed, now);
             self.store.save(as_placed, wake).map_err(StepError::Store)?;
             if step.moved {
+                moved.extend(Moved::of(state, &step));
                 started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
             }
             outcomes.push(Outcome::Accepted(id));
@@ -324,6 +406,7 @@ where
                 continue;
             };
             stepped.insert(held.id().to_string());
+            let from = held.record().state().to_string();
             let mut exited = end.exited;
             let verb = loom
                 .commands
@@ -357,9 +440,13 @@ where
                 self.store
                     .forget(step.held.id())
                     .map_err(StepError::Store)?;
-                gone.push(step.held.record().state().to_string());
+                gone.push(Gone {
+                    id: step.held.id().to_string(),
+                    from,
+                });
                 continue;
             }
+            moved.extend(Moved::of(&from, &step));
             // A record no exit moved or replaced is as it was: there is
             // nothing to save.
             if step.moved || replaced {
@@ -371,15 +458,31 @@ where
             if stepped.contains(held.id()) {
                 continue;
             }
+            let from = held.record().state().to_string();
             let step = step_record(&loom, held, now).map_err(StepError::Unwritable)?;
+            moved.extend(Moved::of(&from, &step));
             started.extend(save(&mut self.store, step).map_err(StepError::Store)?);
         }
 
         Ok(Stepped {
             started,
             outcomes,
+            moved,
             gone,
             wake: self.store.next_wake().map_err(StepError::Store)?,
+        })
+    }
+}
+
+impl Moved {
+    /// The move `step` made out of `from`, when it made one.
+    fn of<R: Stateful>(from: &str, step: &RecordStep<R>) -> Option<Self> {
+        let reason = step.reason?;
+        Some(Self {
+            id: step.held.id().to_string(),
+            from: from.to_string(),
+            to: step.held.record().state().to_string(),
+            reason: reason.into(),
         })
     }
 }

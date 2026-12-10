@@ -28,5 +28,5 @@ pub use construct::{Command, Line, Verb};
 pub use record::{Arrival, Defined, Held, RecordStep, Started, Unreadable, Unwritable};
 pub use record::{place, step_after, step_record};
 pub use serve::{AsItStands, Reply, Served, SubmitError};
-pub use step::{Ended, Engine, Outcome, StepError, Stepped};
+pub use step::{Ended, Engine, Gone, Moved, Outcome, Reason, StepError, Stepped};
 pub use store::{MemoryStore, Store};

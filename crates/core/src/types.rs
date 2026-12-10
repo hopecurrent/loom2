@@ -100,6 +100,50 @@ pub struct Transition<R, P = ()> {
     /// `Some` for a way out after the state's command: open only when the
     /// command ended so (`LOOM-exit`). `None` for every other row.
     pub exited: Option<Exited>,
+    /// Whether the row is a timeout, written `after`: open once the record
+    /// has been in its state long enough. Its guard says how long; this says
+    /// only that the row opens by time, so [`Opened::After`] can be told
+    /// from [`Opened::When`] (decision 0025).
+    pub timeout: bool,
+}
+
+/// Why a way out is open, as one reason (decision 0025): the kind of row
+/// that was taken. A row after the state's command is opened by how the
+/// command ended; any other row by its condition.
+///
+/// A command that ran out of time has failed, as far as core can say
+/// ([`Exited::Failed`]): that it timed out is the host's to know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opened {
+    /// A way out after the state's command, which passed. Written `passed`
+    /// in weavecode.
+    Completed,
+    /// A way out after the state's command, which failed.
+    Failed,
+    /// A way out written `when`: its condition held.
+    When,
+    /// A way out with no condition, written `otherwise`.
+    Otherwise,
+    /// A timeout, written `after`: the record had been in its state long
+    /// enough.
+    After,
+}
+
+impl<R, P> Transition<R, P> {
+    /// Why this row is open when it is: by how the command ended for a row
+    /// after it, else [`Opened::After`] for a timeout, [`Opened::When`] for
+    /// any other row with a guard, and [`Opened::Otherwise`] for a row with
+    /// none.
+    #[must_use]
+    pub fn opened(&self) -> Opened {
+        match (self.exited, self.timeout, &self.guard) {
+            (Some(Exited::Passed), _, _) => Opened::Completed,
+            (Some(Exited::Failed), _, _) => Opened::Failed,
+            (None, true, _) => Opened::After,
+            (None, false, Some(_)) => Opened::When,
+            (None, false, None) => Opened::Otherwise,
+        }
+    }
 }
 
 /// Result of `way_out()` for one record: what a step does with it.
@@ -112,6 +156,8 @@ pub enum WayOut {
         event: String,
         /// Target state.
         new_state: String,
+        /// Why the row is open (decision 0025).
+        reason: Opened,
     },
     /// No transition from the record's state is open. Not an error: the
     /// record stays where it is.

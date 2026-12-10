@@ -12,7 +12,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Expr, Guard, Stateful, Times, Transition, WayOut, way_out};
+use loom_core::{Expr, Guard, Opened, Stateful, Times, Transition, WayOut, way_out};
 use loom_engine::{
     construct::{ConstructionError, Loom, LoomParts, Timeout},
     define::{Definition, days, minutes},
@@ -123,6 +123,7 @@ fn way(from: &str, guard: Option<Guard<Value>>, to: &str) -> Transition<Value> {
         guard,
         to: to.to_string(),
         exited: None,
+        timeout: false,
     }
 }
 
@@ -133,14 +134,17 @@ fn lease_ms() -> u64 {
 
 /// The dev table written out by hand, row by row: each way out named
 /// `from->to`. The lease is the time in the state compared to the lease
-/// length.
+/// length, a timeout.
 fn dev_table_by_hand() -> Vec<Transition<Value>> {
     let expired: Guard<Value> = Box::new(|_: &Value, _: Option<&Value>, _: &(), at: Times| {
         (at.in_state() < lease_ms()).then(|| "the lease stands".to_string())
     });
     vec![
         way("queued", None, "leased"),
-        way("leased", Some(expired), "queued"),
+        Transition {
+            timeout: true,
+            ..way("leased", Some(expired), "queued")
+        },
         way("returned", Some(finish_expr().into_guard()), "candidate"),
         way("returned", None, "refused"),
     ]
@@ -306,10 +310,12 @@ fn taken(definition: impl Into<Definition>) -> Result<WayOut, String> {
     Ok(way_out(&table, &ticket("s", true, true), &(), 0))
 }
 
-fn moved(event: &str, new_state: &str) -> WayOut {
+/// Moved by the way out `event` to `new_state`, open for `reason`.
+fn moved(event: &str, new_state: &str, reason: Opened) -> WayOut {
     WayOut::Open {
         event: event.to_string(),
         new_state: new_state.to_string(),
+        reason,
     }
 }
 
@@ -326,7 +332,7 @@ fn looms_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
         .when(Expr::field("b"))
         .go("y");
 
-    assert_eq!(taken(overlapping)?, moved("s->x", "x"));
+    assert_eq!(taken(overlapping)?, moved("s->x", "x", Opened::When));
     Ok(())
 }
 
@@ -342,7 +348,7 @@ fn looms_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResul
         .when(Expr::field("a"))
         .go("x");
 
-    assert_eq!(taken(swapped)?, moved("s->y", "y"));
+    assert_eq!(taken(swapped)?, moved("s->y", "y", Opened::When));
     Ok(())
 }
 
@@ -375,9 +381,9 @@ fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
         assert!(open(&table, "s->z", &record)?);
 
         let expected = match (a, b) {
-            (true, _) => moved("s->x", "x"),
-            (false, true) => moved("s->y", "y"),
-            (false, false) => moved("s->z", "z"),
+            (true, _) => moved("s->x", "x", Opened::When),
+            (false, true) => moved("s->y", "y", Opened::When),
+            (false, false) => moved("s->z", "z", Opened::Otherwise),
         };
         assert_eq!(way_out(&table, &record, &(), 0), expected, "at {a} {b}");
     }
@@ -404,13 +410,13 @@ fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult
     for (a, b) in [(false, false), (true, true)] {
         assert_eq!(
             way_out(&table, &ticket("alone", a, b), &(), 0),
-            moved("alone->x", "x")
+            moved("alone->x", "x", Opened::Otherwise)
         );
         let unreadable = ticket("unreadable", a, b);
         assert!(!open(&table, "unreadable->x", &unreadable)?);
         assert_eq!(
             way_out(&table, &unreadable, &(), 0),
-            moved("unreadable->y", "y")
+            moved("unreadable->y", "y", Opened::Otherwise)
         );
     }
     Ok(())
@@ -762,11 +768,11 @@ fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Tes
     assert_eq!(after_waiting(&table, false, 59_999), WayOut::Stays);
     assert_eq!(
         after_waiting(&table, false, 60_000),
-        moved("waiting->lost", "lost")
+        moved("waiting->lost", "lost", Opened::After)
     );
     assert_eq!(
         after_waiting(&table, false, 86_400_000),
-        moved("waiting->lost", "lost")
+        moved("waiting->lost", "lost", Opened::After)
     );
     Ok(())
 }
@@ -792,17 +798,17 @@ fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
     for waited in [0, 59_999, 60_000, 600_000] {
         assert_eq!(
             after_waiting(&table, true, waited),
-            moved("waiting->checking", "checking"),
+            moved("waiting->checking", "checking", Opened::When),
             "after {waited}"
         );
     }
     assert_eq!(
         after_waiting(&table, false, 59_999),
-        moved("waiting->asked", "asked")
+        moved("waiting->asked", "asked", Opened::Otherwise)
     );
     assert_eq!(
         after_waiting(&table, false, 60_000),
-        moved("waiting->lost", "lost")
+        moved("waiting->lost", "lost", Opened::After)
     );
     Ok(())
 }
