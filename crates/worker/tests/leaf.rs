@@ -150,6 +150,29 @@ fn looms_host_worker_configuration_holds_a_host_document() -> TestResult {
     Ok(())
 }
 
+/// Every key a threading is read with, in the order the error lists them.
+/// A key added to the threading is added here.
+const KEYS: &str = "`loom`, `port`, `listen`, `data`, `leaves`, `token`";
+
+/// **`LOOM-host`** (decision 0025, item 23.9). A Worker reads a threading
+/// with a word it does not have as an error, as the laptop host does: the
+/// error names its `HOST` variable, the word, and every key that is read,
+/// the same keys on both hosts.
+#[test]
+fn looms_host_threading_with_an_unknown_word_is_refused_on_both_hosts() {
+    let threading = r#"{ "leaves": {}, "adapter": [] }"#;
+    let says = format!("unknown field `adapter`, expected one of {KEYS} at line 1");
+    let worker = Config::document(threading, DEV_DEFINITION, ENDPOINT)
+        .err()
+        .unwrap_or_default();
+    let native = HostDocument::from_json(threading)
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(worker.starts_with(&format!("HOST: {says}")), "{worker}");
+    assert!(native.starts_with(&says), "{native}");
+}
+
 /// **`LOOM-host`.** What is wrong with a host document is wrong on both
 /// hosts: a key the document or a leaf does not know, `posted`, which
 /// bound a record type to a state and is gone (**`LOOM-entry`**), a leaf's

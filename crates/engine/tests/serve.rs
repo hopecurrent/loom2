@@ -125,3 +125,58 @@ fn looms_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Decision 0025. The health reply is 200 and says, in the health check
+/// response format, `status` `pass`, the build as `releaseId`, the
+/// weavecode version as `version`, and the draft: its name and the
+/// SHA-256 of its bytes, in lower-case hex. A draft handed as parts alone
+/// has no `sha256`.
+#[test]
+fn health_says_the_loom_runs_and_what_it_is() {
+    use loom_engine::serve::{Draft, HEALTH_PATH, HEALTH_TYPE, Reply, release_id, sha256};
+
+    // The FIPS 180-2 example: "abc".
+    assert_eq!(
+        sha256(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    let reply = Reply::health(&Draft::of("issues", b"abc"));
+
+    assert_eq!(reply.status, 200);
+    assert_eq!(
+        reply.body,
+        serde_json::json!({
+            "status": "pass",
+            "releaseId": release_id(),
+            "version": "1",
+            "draft": { "name": "issues", "sha256": sha256(b"abc") },
+        })
+    );
+    assert_eq!(HEALTH_PATH, "/health");
+    assert_eq!(HEALTH_TYPE, "application/health+json");
+
+    let parts_alone = Draft {
+        name: "issues".to_string(),
+        sha256: None,
+    };
+    assert_eq!(
+        Reply::health(&parts_alone).body["draft"],
+        serde_json::json!({ "name": "issues" })
+    );
+}
+
+/// Decision 0025. The build is the crate's version and, where the build
+/// has one, the first twelve characters of the commit it was built from.
+#[test]
+fn health_release_is_the_version_and_the_commit() {
+    use loom_engine::serve::{release_id, release_of};
+
+    assert!(release_id().starts_with(env!("CARGO_PKG_VERSION")));
+    assert_eq!(release_of("0.1.0", None), "0.1.0");
+    assert_eq!(release_of("0.1.0", Some(" ")), "0.1.0");
+    assert_eq!(release_of("0.1.0", Some("abc")), "0.1.0+abc");
+    assert_eq!(
+        release_of("0.1.0", Some("1a2b3c4d5e6f7a8b9c0d")),
+        "0.1.0+1a2b3c4d5e6f"
+    );
+}

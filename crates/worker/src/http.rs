@@ -12,7 +12,7 @@
 //! where, which are not always the native host's.
 
 use loom_engine::Reply;
-use loom_engine::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
+use loom_engine::serve::{HEALTH_PATH, HEALTH_TYPE, HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use serde_json::Value;
 
 /// A request, as much of it as a loom reads.
@@ -103,6 +103,17 @@ impl Response {
     }
 }
 
+impl Response {
+    /// The health reply, sent as `application/health+json`.
+    #[must_use]
+    pub fn health(reply: Reply) -> Self {
+        Self {
+            content_type: Some(HEALTH_TYPE),
+            ..reply.into()
+        }
+    }
+}
+
 impl From<Reply> for Response {
     fn from(reply: Reply) -> Self {
         Self {
@@ -132,6 +143,9 @@ pub enum Route {
     },
     /// `GET /held`: every record the loom holds (`LOOM-http-held`).
     Held,
+    /// `GET /health`: that the loom is running, and what it is (decision
+    /// 0025).
+    Health,
 }
 
 /// What `request` asks.
@@ -161,6 +175,13 @@ pub fn route(request: &Request) -> Result<Route, Response> {
             })
         } else {
             Err(Response::empty(405, Some("POST")))
+        };
+    }
+    if path == HEALTH_PATH {
+        return if reading {
+            Ok(Route::Health)
+        } else {
+            Err(Response::empty(405, Some("GET,HEAD")))
         };
     }
     if path == HELD_PATH {

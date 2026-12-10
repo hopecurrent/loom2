@@ -4,7 +4,7 @@
 // Each test file uses its own part of this.
 #![allow(dead_code)]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::rc::Rc;
 
@@ -85,6 +85,8 @@ pub struct Sqlite {
     connection: Rc<Connection>,
     /// How many more statements run before every one fails; `None` is all.
     left: Rc<Cell<Option<usize>>>,
+    /// A statement that holds this text fails.
+    refused: Rc<RefCell<Option<String>>>,
 }
 
 impl Sqlite {
@@ -93,6 +95,7 @@ impl Sqlite {
         Ok(Self {
             connection: Rc::new(Connection::open_in_memory()?),
             left: Rc::new(Cell::new(None)),
+            refused: Rc::new(RefCell::new(None)),
         })
     }
 
@@ -102,9 +105,16 @@ impl Sqlite {
         self.left.set(Some(statements));
     }
 
+    /// From now on, fail every statement that holds `text`, and run the
+    /// others.
+    pub fn refuse(&self, text: &str) {
+        *self.refused.borrow_mut() = Some(text.to_string());
+    }
+
     /// Run every statement again.
     pub fn mend(&self) {
         self.left.set(None);
+        *self.refused.borrow_mut() = None;
     }
 }
 
@@ -116,6 +126,11 @@ impl Sql for Sqlite {
             Some(0) => return Err(Refused::Told),
             Some(left) => self.left.set(Some(left - 1)),
             None => {}
+        }
+        if let Some(text) = self.refused.borrow().as_deref()
+            && query.contains(text)
+        {
+            return Err(Refused::Told);
         }
         let bound = bindings.into_iter().map(|value| match value {
             SqlValue::Null => Bound::Null,
@@ -140,6 +155,24 @@ impl Sql for Sqlite {
             out.push(cells);
         }
         Ok(out)
+    }
+
+    /// `BEGIN`, then `COMMIT` when `work` succeeds and `ROLLBACK` when it
+    /// fails: what a Durable Object's `transactionSync` does. Neither is
+    /// counted as a statement run.
+    fn transaction<T, E>(
+        &self,
+        work: impl FnOnce() -> Result<T, E>,
+    ) -> Result<Result<T, E>, Refused> {
+        self.connection
+            .execute_batch("BEGIN")
+            .map_err(Refused::Sqlite)?;
+        let done = work();
+        let end = if done.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        self.connection
+            .execute_batch(end)
+            .map_err(Refused::Sqlite)?;
+        Ok(done)
     }
 }
 
