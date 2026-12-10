@@ -27,8 +27,11 @@ gives its result by its exit status (decision 0017). A loom with no upstreams
 starts from its definition alone, `loom <definition.json>`; a host document
 says where records come from when there is more to say. Decision 0018, of
 2026-12-09, supersedes 0016 and parts of 0014, 0015 and 0017; it is decided
-and not built, and the tree still does what 0016 and 0017 say. §22 is the
-plan to build it, and its first item is the owner's.
+and not built, and the tree still does what 0016 and 0017 say. Decision
+0019, of the same day, names the language loomcode, makes a record stand
+alone, and removes record types and producing; it is decided and not built.
+§22 is the plan to build both, redone against 0019, and its first item is
+the owner's.
 
 The engine is one call, `step`, with no input or output inside it. Three hosts
 call it: the binary, the same binary inside a container, and a Cloudflare
@@ -310,6 +313,24 @@ line for this plan.
 | 18.7 | dev, ci and the runner deployed to Cloudflare, with 13.8. The owner's account | S | — | 18.1, 18.2 |
 | 18.8 | a piece of work on a real repository, end to end, the owner's machine off | S | — | 18.7 |
 
+**§18 after decision 0019.** One line each.
+
+- **18.1** still applies in part: what checks a piece of work is now a
+  state's `run` command in `dev` (R14), and the owner designs that command,
+  not a ci loom.
+- **18.2** still applies, as the host's: who sent a record is checked
+  before `step`, and `step` is not told (22.31); with polling and
+  notifying gone (22.36, 22.37), only a posted record is left to check.
+- **18.3** is overtaken: a command that fails takes its state's `failed`
+  way out at once.
+- **18.4** still applies.
+- **18.5** still applies.
+- **18.6** is done.
+- **18.7** still applies, for the examples that stay (R14): `dev`, not
+  three looms.
+- **18.8** still applies; the finish line is a piece of work posted to a
+  deployed `dev` loom coming back as a merged commit.
+
 ## 19. A run declares its results (twelve items)
 
 [Decision 0016](../design/decisions/0016-a-run-declares-its-results.md). Ends
@@ -351,6 +372,25 @@ does not hold.
 | 20.8 | the sentences the rename to "result" broke read again | XS | — | — |
 | 20.9 | a rule is explained in one place, and no doc comment retells the design | S | — | — |
 | 20.10 | smaller things in the Rust: a guard returns a `Result`, an arrival is read once, appending does not scan, named arguments, the JSON printer | M | — | — |
+
+**20.8, 20.9 and 20.10 after decision 0019.** Read against the redone §22
+on 2026-12-09. Their briefs are not changed. One line each on what still
+applies; the note after 0018, below it, is kept for its detail, and where
+the two differ this one stands.
+
+- **20.8.** Only 20.8.a's two README sentences ("replied to differently",
+  "docker replies") still apply, and may land with 22.26; the docs of
+  `tests/stepped.rs` it names go in 22.30, with the posted record that
+  names another.
+- **20.9.** The rule stands, and it runs after 22.35, which moves the files
+  it edits; its table loses `LOOM-failed`, `LOOM-result-input`,
+  `LOOM-input` and the loom-to-loom ids (22.25), and 20.9.f still waits on
+  the owner and now on Q1 (the syntax).
+- **20.10.** 20.10.a still applies and waits on the owner; 20.10.b is
+  overtaken by 22.30 and 22.34, which rewrite those lines; 20.10.c goes
+  with 22.38 (nothing produced is kept); 20.10.d goes with 22.32
+  (`envelope_of` goes); 20.10.e still applies, after 22.14; 20.10.f still
+  applies, with the list as it stands after 22.38.
 
 **20.8, 20.9 and 20.10 after decision 0018.** Read against §22 on
 2026-12-09. Their briefs are not changed; this note says which of their
@@ -408,356 +448,392 @@ writing down. 21.7 is overtaken by 22.24. 18.3 (a result that fails is
 tried again at once) is overtaken: after §22 a command that fails takes its
 state's `.failed` way out at once.
 
-## 22. One start, three verbs (twenty-seven items)
+**§21 after decision 0019.** One line each; where this and the note above
+differ, this one stands.
 
-[Decision 0018](../design/decisions/0018-one-start-three-verbs.md). Ends
-when a loom is records in and records out; a state has at most one command,
-run with `run`, `take` or `query`; the ways out after it are `.passed` and
-`.failed`; the engine knows one state apart from the rest, the start, and
-side channels; and nothing of decision 0016's results is left in the tree.
+- **21.1** is gone: no record names another (0019 point 2; 22.30).
+- **21.2** is overtaken by 0019 point 4: a command is known by a number
+  (22.7).
+- **21.3** is overtaken: a record sent to no side channel goes to the start
+  (22.17).
+- **21.4** goes with notifying a downstream (22.36).
+- **21.5** still applies for `/held` only, which R13 reads and 22.25 writes
+  down; the rest went with results.
+- **21.6** still applies.
+- **21.7** is overtaken by 22.24.
 
-**How it is ordered.** 22.1 is the owner's: the decision leaves things
-open, and a builder must not guess them. Every later item says which of
-22.1's questions it waits on. Items 22.2 to 22.6 wait on none, and are
-built first. They add the new model beside the old one, and so the engine
-grows there, once. They are spelled in no public word: their tests build a
-loom's parts by hand. Items 22.7 to 22.20 wait on answers. From 22.21 on,
-each item only removes, and the engine is smaller after each. `./check`
-passes after every item: the old way out's `run` keeps working until
-nothing uses it (22.19, 22.20), and only then goes, from the hosts down to
-the core (22.21, 22.22, 22.23).
+## 22. Loomcode (thirty-seven items)
+
+[Decision 0018](../design/decisions/0018-one-start-three-verbs.md) and
+[decision 0019](../design/decisions/0019-loomcode.md). Ends when:
+
+- the language is loomcode's four parts and nothing else: `define`,
+  `start`; `state`, `go`, `when`, `otherwise`, `after`; `run`, `take`,
+  `query`, `passed`, `failed`; a field, a value, a comparison, `all`,
+  `any`, `not`; it is written as JSON, the one form a host reads, and the
+  Rust calls tests use mirror it exactly, as a part outside the engine;
+- a record stands alone: it moves only by its own table and its own
+  commands, and no record names another or is its input;
+- a state has at most one command, run with `run`, `take` or `query`, and
+  known by a number the loom hands out; the ways out after it are `passed`
+  and `failed`;
+- the engine assumes only a record's `state` and reads nothing from an
+  envelope;
+- nothing is produced, and the hosts' serving of produced records, polling
+  of an upstream and notifying of a downstream are gone;
+- the engine's lines are counted against the owner's aim of near 500, and
+  the language, the build checks, serving and the host document are parts
+  apart from it;
+- nothing of decision 0016's results is left in the tree.
+
+**Redone on 2026-12-09 against decision 0019.** This section was first
+written for decision 0018 alone. Items 22.2 to 22.6 and 22.27 were built
+then. They stay done, with their numbers. Two things they built are changed
+by 0019, in 22.7: a command's stay is named by the record's ID and the time
+it entered its state, and `Started` and `Ended` carry the record's ID. A
+command is known by a number instead (0019, point 4). Every other item is
+rewritten, dropped or new:
+
+- **Dropped: 22.12** (what a state with a command may have). It asked
+  whether a way out beside a command may wait for an arrival. Decision 0019
+  removes arrivals that name a record, so one rule is left: only `after`
+  stands beside a command's `passed` and `failed`. 22.10 builds it, with the
+  other build checks on a state with a command. Its brief is deleted.
+- **Replaced: 22.1's eighteen questions.** Decision 0019 and the owner's
+  word of 2026-12-09 settle most of them or take away what they were about.
+  22.1 below says which, asks three, and lists what the plan reads without
+  asking.
+- **Rewritten for 0019:** 22.7, 22.13 (the Rust calls are for tests now,
+  and mirror the JSON form; they get the new words after the JSON form
+  has them), 22.17, 22.18, 22.19, 22.20, 22.22, 22.24.
+- **Brought up to date:** 22.8 to 22.11, 22.14 to 22.16, 22.21, 22.23,
+  22.25, 22.26.
+- **New:** 22.28 (the spec says what 0019 settles); 22.29 to 22.34 (what
+  0019 removes); 22.35 (the engine is measured, and the parts around it are
+  split from it); 22.36 to 22.38 (the loom-to-loom parts go, now that
+  `produce` is gone).
+
+**How it is ordered.** In four stretches. The table lists the items in the
+order they are built.
+
+1. **The owner** (22.1). An item that waits on one of 22.1's questions says
+   which in `waits on`, and is not built before the owner decides it.
+2. **The new model beside the old** (22.28, then 22.7 to 22.18). The engine
+   grows here, once: a command's number, `take`, `query`, a record that is
+   gone. Then the JSON form of the verbs and of `start`, the Rust calls for
+   tests mirroring it, side channels, and both hosts running a state's
+   command. The old way out's `run` keeps
+   working beside it.
+3. **The examples** (22.19, 22.20) are written in loomcode, or go, so
+   nothing in the tree uses a word or a part that is about to be removed.
+4. **Removal, from the outside in** (22.21 to 22.34). Each item only
+   removes, from the JSON form and the Rust calls together: the hosts' path
+   for results, then what the engine keeps for
+   results, then the loom-to-loom parts, then each thing 0019 removes. The
+   engine crate is smaller after each, and never larger. Then the stores
+   saved before (22.24), the count and the split (22.35), the spec (22.25)
+   and the docs (22.26).
+
+`./check` passes after every item: a word, a field or a route is removed
+only when nothing in the tree uses it.
 
 In the table, `blocks` names the items an item waits for, and `waits on`
 the questions of 22.1.
 
+The test `looms_result_input_is_for_the_stay_that_ran_it_on_both_hosts`
+in `crates/worker/tests/native.rs` failed once on CI on 2026-12-09 by its
+timing, and passed when run again. It tests the result path this section
+removes; 22.21 deletes it.
+
 | # | item | size | state | blocks | waits on |
 |---|---|---|---|---|---|
-| [22.1](../design/work/22.1-the-owner-decides.md) | **the owner decides** the questions below; the answers are written as decision 0019, and each brief that waits on one is brought up to date | L | — | — | — |
-| [22.2](../design/work/22.2-the-spec-says-what-0018-settles.md) | `specs/loom.md` says what the decision settles in no one's spelling: three verbs, one command for each state, passed and failed by exit status, a crash or a timeout is a non-zero exit, `take` replaces on exit 0 only, what `query` brings back lasts for one decision | XS | done | — | — |
-| [22.3](../design/work/22.3-a-way-out-after-a-command.md) | core: a way out may be one that opens only when a command passed, or only when it failed; `way_out` is handed how a command ended | S | done | — | — |
-| [22.4](../design/work/22.4-a-state-carries-one-command.md) | engine: the parts a loom is built from give a state at most one command, with its verb and its line; building refuses a second command on a state, and a passed or failed way out in a state with no command | S | done | 22.3 | — |
+| [22.1](../design/work/22.1-the-owner-decides.md) | **the owner decides** the three questions below; the decisions are written as a decision, and each brief that waits on one is brought up to date | L | — | — | — |
+| [22.2](../design/work/22.2-the-spec-says-what-0018-settles.md) | `specs/loom.md` says what decision 0018 settles in no one's spelling | XS | done | — | — |
+| [22.3](../design/work/22.3-a-way-out-after-a-command.md) | core: a way out may open only when a command passed, or only when it failed; `way_out_after` is handed how a command ended | S | done | — | — |
+| [22.4](../design/work/22.4-a-state-carries-one-command.md) | engine: a state has at most one command, with its verb and its line; building refuses a second, and a passed or failed way out in a state with none | S | done | 22.3 | — |
 | [22.5](../design/work/22.5-entering-a-state-starts-its-command.md) | engine: a record that enters a state with a command, by a move or by being placed, makes `step` return the command for the host to start | S | done | 22.4 | — |
-| [22.6](../design/work/22.6-step-is-told-how-a-command-ended.md) | engine: `step` is told how each command it started ended, for the stay that started it; `run` leaves the record as it was; one reading of an exit for both hosts, a crash or a timeout a non-zero exit | S | done | 22.5 | — |
-| [22.7](../design/work/22.7-which-stay-an-exit-is-for.md) | engine: each stay has its own identity, so an exit counts only for the stay that started its command | XS | — | 22.6 | Q13 |
-| [22.8](../design/work/22.8-take-replaces-on-exit-zero.md) | engine: `take` replaces the record with what its command printed, on exit 0 only | S | — | 22.6 | Q9 |
-| [22.9](../design/work/22.9-what-query-brings-back.md) | engine: what `query` brings back lasts for one decision: the ways out of that state may test it, then it is gone | S | — | 22.6 | Q7, Q10 |
-| [22.10](../design/work/22.10-a-condition-beside-passed-or-failed.md) | core and engine: a passed or failed way out may also have a condition, and they are a ladder among themselves | XS | — | 22.4 | Q7 |
-| [22.11](../design/work/22.11-a-record-with-nowhere-to-go-is-gone.md) | engine and stores: when a command ends a way that has no way out written, the record is gone | M | — | 22.6, 22.10 | Q7, Q11, Q12 |
-| [22.12](../design/work/22.12-what-a-command-state-may-have.md) | engine: building refuses what a state with a command cannot mean | XS | — | 22.13 | Q8 |
-| [22.13](../design/work/22.13-the-builder-writes-the-verbs.md) | the Rust builder writes the three verbs, `.passed` and `.failed` | S | — | 22.4, 22.10 | Q6, Q7 |
-| [22.14](../design/work/22.14-the-json-form-writes-the-verbs.md) | the JSON form of a definition writes them, read and written the same as the builder | S | — | 22.13 | Q6, Q7 |
-| [22.15](../design/work/22.15-the-native-host-runs-a-states-command.md) | the native host runs a state's command and tells `step` how it ended | S | — | 22.6 | Q4, Q5, Q8, Q14, Q18 |
-| [22.16](../design/work/22.16-the-worker-runs-a-states-command.md) | the Worker runs a state's command in a container and tells `step` how it ended | S | — | 22.6, 22.15 | Q4, Q5, Q8, Q14, Q17, Q18 |
-| [22.17](../design/work/22.17-the-engine-knows-only-the-start.md) | engine: the engine knows one state apart from the rest, the start; side channels are the other states a record may be sent to | M | — | 22.14 | Q1, Q3, Q16 |
-| [22.18](../design/work/22.18-a-sender-names-a-side-channel.md) | both hosts: a sender names a side channel when it sends a record | S | — | 22.17 | Q2, Q3 |
-| [22.19](../design/work/22.19-the-built-in-definitions.md) | the example definitions dev, ci and runner, files in `examples/`, are written with the start and the verbs | S | — | 22.8, 22.11, 22.15, 22.16, 22.18 | Q1, Q3, Q4, Q6, Q9 |
-| [22.20](../design/work/22.20-the-intake-example.md) | `examples/intake` is written with the start, a side channel and the verbs | S | — | 22.9, 22.11, 22.15, 22.18 | Q1, Q2, Q3, Q4, Q6, Q7, Q10 |
+| [22.6](../design/work/22.6-step-is-told-how-a-command-ended.md) | engine: `step` is told how each command it started ended; `run` leaves the record as it was; one reading of an exit for both hosts | S | done | 22.5 | — |
+| 22.27 | dev, ci and runner are examples, not built in: no host knows a definition by name (owner, 2026-12-09) | S | done, #105 | — | — |
+| [22.28](../design/work/22.28-the-spec-says-what-0019-settles.md) | `specs/loom.md` says what decision 0019 settles in no one's spelling: a record stands alone, the engine assumes only `state`, a command is known by a number the loom hands out, nothing is produced | XS | — | — | — |
+| [22.7](../design/work/22.7-a-command-is-known-by-a-number.md) | engine: a command is known by a number the loom hands out. `Started` and `Ended` carry the number and no record ID; the stay named by a record's ID and entry time goes; the store finds a record by its command's number | S | — | 22.6 | — |
+| [22.10](../design/work/22.10-what-stands-beside-a-command.md) | engine: a condition may follow `passed` or `failed`, and the passed ways out are a ladder, as are the failed ones; only `after` stands beside them; building refuses the rest | S | — | 22.4 | — |
+| [22.8](../design/work/22.8-take-replaces-on-exit-zero.md) | engine: `take` replaces the record with what its command printed, on exit 0 only | S | — | 22.7 | — |
+| [22.9](../design/work/22.9-what-query-brings-back.md) | core and engine: what `query` brings back lasts for one decision: the ways out after it may read it, then it is gone | S | — | 22.7, 22.10 | Q1 |
+| [22.11](../design/work/22.11-a-record-with-nowhere-to-go-is-gone.md) | engine and stores: when a command ends a way with no way out written, or none open, the record is gone; nothing of it is kept, and the host writes one line | S | — | 22.7, 22.10 | — |
+| [22.14](../design/work/22.14-the-json-form-writes-the-verbs.md) | the JSON form writes `run`, `take`, `query`, `passed` and `failed` | S | — | 22.10 | Q1 |
+| [22.17](../design/work/22.17-the-start.md) | `start` marks the start, in the JSON form; `"entries"` goes; the engine is handed the side channels from outside, and places a record at the start or at the side channel it is sent to | M | — | 22.14 | Q1 |
+| [22.13](../design/work/22.13-the-rust-calls-mirror-the-json-form.md) | the Rust calls tests use get `start`, `run`, `take`, `query`, `passed` and `failed`, written to mirror the JSON form exactly; `.entry` goes | S | — | 22.14, 22.17 | Q1 |
+| [22.15](../design/work/22.15-the-native-host-runs-a-states-command.md) | the native host runs a state's command, hands it the record on standard input, and tells `step` how command N ended | S | — | 22.7 | — |
+| [22.16](../design/work/22.16-the-worker-runs-a-states-command.md) | the Worker does the same in a container | S | — | 22.14, 22.15 | — |
+| [22.18](../design/work/22.18-side-channels-are-declared-outside.md) | both hosts: side channels are declared where the loom is started, and a sender names one when it sends a record | S | — | 22.17 | Q2 |
+| [22.19](../design/work/22.19-the-examples.md) | `dev` is written as one loom with a `take` and a `run`; `runner` and `ci` go, with the tests that stood up three looms (R14) | S | — | 22.8, 22.11, 22.14, 22.16, 22.17 | — |
+| [22.20](../design/work/22.20-the-intake-example.md) | `examples/intake` is written with `query`, `take` and a side channel | S | — | 22.9, 22.11, 22.14, 22.15, 22.18 | — |
 | [22.21](../design/work/22.21-the-hosts-read-no-result.md) | both hosts: the path that carries a command's result into a loom goes, and the host makes no `<effect>-failed` | S | — | 22.19, 22.20 | — |
-| [22.22](../design/work/22.22-step-holds-no-result.md) | engine: a result is no longer a record, kept or not, bound or not: a leaf as a source, `Held::ran`, an envelope's `input`, and effect envelopes produced and kept go | S | — | 22.21 | — |
-| [22.23](../design/work/22.23-a-way-out-runs-nothing.md) | core and builder: a way out runs nothing: `run(effect, [results])`, its build refusals, `failed("effect")` and more than one command started by one move go | S | — | 22.22 | — |
-| [22.24](../design/work/22.24-records-from-before.md) | what a host does with records a loom saved before §22 | XS | — | 22.22 | Q15 |
-| [22.25](../design/work/22.25-the-spec-says-the-rest.md) | `specs/loom.md`: the ids the answers settle are written, and the ids of results are removed | S | — | 22.23, 22.24 | all |
-| [22.26](../design/work/22.26-the-docs-say-what-was-built.md) | `README.md`, `design/glossary.md`, `design/seams/core.md`, `design/hosts.md`, `guides/` and `AGENTS.md` say what was built | S | — | 22.25 | all |
-| 22.27 | dev, ci and runner are examples, not built in: no host knows a definition by name. `crates/server/src/domains/` and the Worker's bundled definitions go; a loom is started from a definition file, or a Worker is handed one as data (owner, 2026-12-09) | S | done, #105 | — | — |
+| [22.22](../design/work/22.22-step-holds-no-result.md) | engine: a result is no longer a record, kept or not, bound or not: a leaf as a source, `Held::ran`, an envelope's `input`, and effect envelopes produced go | S | — | 22.21 | — |
+| [22.23](../design/work/22.23-a-way-out-runs-nothing.md) | core, the JSON form and the Rust calls: a way out runs nothing: `run(effect, [results])`, `sh`, its build refusals, `failed("effect")` and more than one command started by one move go | S | — | 22.22 | — |
+| [22.36](../design/work/22.36-no-downstream-is-notified.md) | both hosts and serving: no downstream is notified: `POST /notify`, the notifier, `notify` in the host document, `news` go | S | — | 22.23 | — |
+| [22.37](../design/work/22.37-no-upstream-is-polled.md) | both hosts, serving and engine: no upstream is polled: the pollers, cursors, `upstreams` and `poll` in the host document, `--poll-ms`, `Source::Upstream` and the upstream bindings go | S | — | 22.36 | — |
+| [22.29](../design/work/22.29-no-condition-reads-another-record.md) | core and language: no condition reads another record: `arrived(...)` and `input(...)` go, and a guard is handed no input | S | — | 22.37 | — |
+| [22.30](../design/work/22.30-no-record-moves-because-another-arrived.md) | engine and stores: no record moves because another arrived: `Store::named`, a held record's `names`, carrying it on in `dependsOn`, and stepping a named record go | S | — | 22.29 | — |
+| [22.31](../design/work/22.31-no-record-types.md) | engine, language and hosts: no record types, and `step` is not told who sent a record: `consumes`, `Source`, `Binding`, the engine's reading of an envelope's `type`, the host document's `posted`, and `/held/{type}` go; `step` is handed the state a record is placed in | M | — | 22.30 | — |
+| [22.32](../design/work/22.32-a-loom-produces-nothing.md) | engine and language: a loom produces nothing: `produces`, `carrying`, `set` and `entered_at_plus` go, with what makes an envelope from a record and `Stepped.produced` | S | — | 22.31 | — |
+| [22.38](../design/work/22.38-nothing-produced-is-kept-or-served.md) | stores, serving and hosts: nothing produced is kept or served: `Store::append`, each store's list of what was produced, `GET /records/{type}` and `Served::produced_of` go | S | — | 22.32 | — |
+| [22.33](../design/work/22.33-the-language-is-its-four-parts.md) | core and language: `gate`, `unless`, `subset`, `prefixed`, `now`, `since_entered` and a way out's `named` go; `after` is read without `since_entered`; one test names every word of the language, and the JSON form and the Rust calls have no other | S | — | 22.38 | — |
+| [22.34](../design/work/22.34-the-engine-reads-no-envelope.md) | engine, stores and hosts: the engine holds a record, not an envelope; the store hands out the ID; the host keeps the envelope IDs it has handed on, and drops a record sent twice (R16) | M | — | 22.33 | — |
+| [22.24](../design/work/22.24-records-from-before.md) | a store saved before §22 is not read: the README says to remove it before upgrading | XS | — | 22.34 | — |
+| [22.35](../design/work/22.35-the-engine-is-measured-and-split.md) | the engine's lines are counted against the aim of near 500, and the language, the build checks, serving and the host document are split from it as Q3 says; `./check` holds the count | M | — | 22.24 | Q3 |
+| [22.25](../design/work/22.25-the-spec-says-the-rest.md) | `specs/loom.md`: the ids the decisions settle are written as built, and the ids of results, inputs, record types and the loom-to-loom parts are removed | S | — | 22.35 | — |
+| [22.26](../design/work/22.26-the-docs-say-what-was-built.md) | `README.md`, `design/glossary.md`, `design/seams/`, `design/hosts.md`, `guides/` and `AGENTS.md` say what was built | S | — | 22.25 | — |
 
 ### 22.1 — The owner decides
 
-Each question has numbered choices and a recommended default. The
-recommendation is the planner's, not the owner's: no item builds it until
-the owner says. The answers are written as decision 0019 (22.1's brief).
-Decision 0018 itself leaves joining several commands in one state with
-and/or open, by the owner's word; it is not built here, and nothing below
-asks it.
+Decision 0018 left eighteen questions open here. Decision 0019, and the
+owner's word of 2026-12-09 beside it, settle most of them or take away what
+they were about. Each is listed below once, with where it went. Three
+questions are left. After them, under "Read as", is what the plan reads
+without asking, because only one reading is sensible. The owner may object
+to any line of it; an objection becomes a question.
 
-**Q1. How is the start written, and how is a side channel marked?** The
-builder and the JSON form both need it. Today a definition lists its entry
-states (`.entry("queued")`, `"entries": [...]`), and the host binds each
-record type to one.
+The owner's word of 2026-12-09, beside decision 0019 and written into it
+the same day (pull request 107): `produce` is gone,
+not set aside; the loom hands out a command's number and reads it back, and
+the definition never names it and the host only passes it on; a command is
+handed the record on its standard input; `start` is written `start`; and
+the syntax as a whole is one question, settled in conversation. Then:
+loomcode is written as JSON ("json is what we'll use"), and it is the only
+form a host reads; the Rust calls stay for tests ("i think we can keep the
+rust calls for tests"), written to mirror the JSON form exactly. They are a
+part outside the engine, and do not count toward its lines.
 
-1. A word of its own for each. The start is `.start("queued")` and
-   `"start": "queued"`; each side channel is `.side_channel("ruling")` and
-   `"side_channels": ["ruling"]`. The owner names the words.
-2. Keep the list of entry states: the first one written is the start, and
-   the rest are side channels.
-3. A state called `start` is the start; a side channel is marked on its
-   own state, as `.state("ruling").accepts()`.
+#### The eighteen questions of 0018, after 0019
 
-Recommended: 1. Choice 2 makes the order of a list mean something, which
-decisions 0007 and 0008 avoid; choice 3 makes a state's name mean
-something, which `LOOM-timeout` forbids.
+| old | what it asked | now |
+|---|---|---|
+| Q1 | how the start and side channels are written | settled: `start` marks the start (0019 point 5, and the owner's word). A side channel has no word in the definition; how it is declared outside is Q2 below. Where `start` sits in JSON is part of the syntax, Q1 below |
+| Q2 | how a sender names a side channel | still open: Q2 below |
+| Q3 | whether the host document binds a record type to an entry state | gone: 0019 point 5 and "What this removes": there are no record types |
+| Q4 | what a command is handed on standard input | settled by the owner's word: the record. 4b (the arrival handed with it) is gone: 0019 point 2 |
+| Q5 | whether a verb names a command or an effect looked up | settled by 0019 "What stands" (0017 points 1, 2 and 4); 5b and 5c read as R8 |
+| Q6 | how the verbs are spelled | loomcode is written as JSON, and the Rust calls for tests mirror it (the owner); the JSON spelling is the syntax, Q1 below |
+| Q7 | what a way out after a command may test | 7a read as R1; 7b (how a condition reads what `query` brought back) is part of the syntax, Q1 below; 7c read as R2 |
+| Q8 | what else a state with a command may have | 8a read as R3; 8b read as R4 |
+| Q9 | what `take` reads | 9a settled by 0018 point 4 ("replaced"); 9b read as R5 |
+| Q10 | what `query` reads | read as R6 |
+| Q11 | whether anything is kept of a record that is gone | read as R7 and R16 |
+| Q12 | which records are gone | settled by 0018 point 10; with R2, read as R7 |
+| Q13 | which stay an exit counts for | settled by 0019 point 4 and the owner's word: a command is known by a number the loom hands out |
+| Q14 | a command still running when its host stops | read as R9 |
+| Q15 | records a loom saved before §22 | read as R12 |
+| Q16 | whether `consumes` still says what a loom takes | gone: 0019 point 5 removes `consumes` |
+| Q17 | the Worker's way back from a container | read as R10 |
+| Q18 | what is done with standard error and with what a verb does not read | settled by 0018 point 3, nothing a command hands back is stored: R11 |
 
-**Q2. How does a sender name a side channel when it sends a record?**
+#### The questions still open
 
-1. A path of its own: `POST /records` is the start, and `POST
-   /channels/{name}` is the side channel `name`. The envelope is not
-   changed.
-2. A key in the envelope, as `"channel": "ruling"`, read only on a post.
-3. A query string: `POST /records?channel=ruling`.
+Each has numbered choices. The first is the plan's recommendation, not the
+owner's: no item builds it until the owner says.
 
-Recommended: 1. With 2, what a sender writes inside the envelope would
-choose where it goes; with 3, one path means two things. In every choice, a
-name that is not a side channel of the loom is refused, and nothing is held
-for it.
+**Q1. What is the syntax?** Loomcode is written as JSON. The question is
+how each word is spelled in JSON, and how a condition reads what `query`
+brought back. The Rust calls for tests mirror whatever it is. The owner
+settles it in conversation. 22.9, 22.13, 22.14 and 22.17 wait on it.
 
-**Q3. Does a host document still bind a record type to an entry state
-(decision 0014), now that a sender may name the state?** A polled record has
-no sender to name a side channel: an upstream only serves what it produced.
+1. As the plan sketches it, so the owner has something to strike out. A
+   definition is an object: the loom's name under `define`, and its states
+   under `states`. A state is a list, in this order: `{ "start": true }`
+   on the start, then its command, then each way out:
 
-1. Yes, for posted and polled records, as today, but only to the start or
-   a side channel.
-2. Not for posted records: one goes where its sender names, or to the start.
-   Yes for polled ones: the host document still says, for each upstream,
-   which record type goes to the start and which to a side channel.
-3. No binding at all: every posted record goes where its sender names, and
-   every polled record goes to the start. A definition tells records apart
-   with ways out that test what arrived.
+   ```json
+   "checking": [
+     { "start": true },
+     { "run": "./check" },
+     { "passed": true, "go": "landing" },
+     { "failed": true, "go": "queued" },
+     { "after": "30m", "go": "queued" }
+   ]
+   ```
 
-Recommended: 2. It keeps today's `upstreams` and drops `posted`, so the
-built-in dev loom still puts an `admission` in its own state. With 3, dev's
-start would hold work items and admissions side by side.
+   A way out after `passed` or `failed` may also hold `when` or
+   `otherwise`. In the ways out after a `query`, a field is a field of what
+   came back, not of the record, so no word is added. Recommended: each
+   entry is one word, and a state with no command reads as it does today.
+2. The owner writes it, in whole or in part, and the plan takes it as
+   written.
 
-**Q4. What is a command handed on its standard input?** Today it is the
-effect envelope, with the record as `.record` and the arrival that opened
-the way out as `.input` (19.12).
+**Q2. How is a side channel declared from outside, and how does a sender
+name it?** 22.18 waits on it; until then 22.17 reads as R17 says.
 
-1. The plain record: its fields, as JSON, as the loom holds it, its `state`
-   field included. Nothing else.
-2. The plain record, and the record's identity and state in environment
-   variables.
-3. The envelope, as today, with no `.input`.
+1. The host document lists the states that take records from outside,
+   `"channels": ["ruling"]`, and the binary takes `--channel <state>` for
+   each. A sender posts to `POST /channels/{state}`; a post to
+   `POST /records` goes to the start. A name not listed is refused, and
+   nothing is held. Recommended: the owner said a side channel "just names
+   a state", and a path of its own leaves the envelope as it is.
+2. As 1, but the sender names the state inside the envelope, under a key
+   of its own, on `POST /records`.
+3. As 1, but each channel has a name of its own, which the host document
+   maps to a state: `"channels": { "<name>": "<state>" }`.
 
-And: **4b.** is the arrival that moved the record into the state still
-handed to its command? 1. No: 19.12 is undone. 2. Yes, beside the record.
+**Q3. How are the engine and the parts around it split?** The engine is
+`step`, the record, the store and the reading of ways out, with the types
+they need: about 1,000 lines of code on 2026-12-09, counted without blank
+lines or comments. The language, the build checks, serving and the host
+document are about 2,600 more, in the same two crates. The owner's aim is
+near 500 for the engine. 22.35 waits on it.
 
-Recommended: 1, and 4b 1. A command that needs the record's identity reads
-it from a field the record has, as the built-in lease's `id`. With 4b 1,
-a command that reads `.input` today (intake's `revise` and `remember`)
-reads instead what an earlier `take` put in the record, or the record that
-arrived runs the command itself, in a state of its own.
+1. Two crates. `loom-engine` holds the engine and nothing else.
+   `loom-core` holds what is added around it, each part a module: the
+   language (the JSON form, the fields, and the Rust calls for tests), the build checks,
+   serving, and the host document. Recommended: the owner, "500ish for
+   engine, core quite a bit more. core is additive". A crate's edge is what
+   lets `./check` hold the engine's size.
+2. A crate for each part: the engine, the language, the build checks,
+   serving, the host document.
+3. The crates stay as they are. The engine is a list of files, and a
+   check counts their lines.
 
-**Q5. Does a verb name its command directly, as in `.run("./check")`, or
-an effect that is looked up as decision 0017 says?** Decision 0018 writes
-`.run("./check")`, and also says that where a command is found stands
-(0017, points 1, 2 and 4).
+#### Read as
 
-1. The string is a shell command line, run with `sh -c`. The host document
-   and the `leaves` folder are not looked in.
-2. The string names an effect, and its command is found in the host
-   document, then in `leaves/<name>`. A definition carries no command line.
-3. Both: the string is looked up as a name, in the host document and then
-   as `leaves/<string>`; when neither has it, it is run as a shell command
-   line.
+What the plan reads without asking. Each line names the item that builds
+it.
 
-And: **5b.** where is a command's time limit written, and **5c.** does the
-`--run <name>=<command>` flag stay? Today both are keyed by the effect's
-name, and the limit is 30 minutes when none is written.
-
-Recommended: 3, with the host document's `leaves` and `--run` keyed by the
-verb's string, and the limit written there, 30 minutes when it is not.
-Choice 3 keeps all three places of 0017 and lets `.run("./check")` work
-with no host document.
-
-**Q6. How are the three verbs, `.passed` and `.failed` spelled?**
-
-In the builder: 1. as decision 0018 writes them: `.run("…")`,
-`.take("…")`, `.query("…")`, `.passed()`, `.failed()`; 2. other words,
-which the owner names.
-
-In the JSON form:
-
-1. A state with a command is an object:
-   `"checking": { "run": "./check", "ways": [{ "passed": true, "go":
-   "landing" }, { "failed": true, "go": "queued" }] }`. A state with no
-   command stays a list.
-2. Every state stays a list, and the command is its first entry:
-   `"checking": [{ "run": "./check" }, { "passed": true, "go": "landing" },
-   { "failed": true, "go": "queued" }]`.
-3. As 2, and `passed` and `failed` are written as conditions:
-   `{ "when": "passed", "go": "landing" }`.
-
-Recommended: builder 1; JSON 2. It keeps every state a list, as today, and
-reads in the order the builder writes. Today's expression key `"failed":
-"<effect>"` goes in 22.23, so `"failed": true` means one thing.
-
-**Q7. What may a way out after a command test, and how is it written?**
-Decision 0018's table says the ways out after `take` may test the new record,
-and after `query` the JSON that came back.
-
-- **7a.** May `.passed` or `.failed` also carry a condition, as
-  `.passed().when(field("ready")).go("landing")`? 1. Yes: the passed ways
-  out are a ladder among themselves, and so are the failed ones. 2. No:
-  each is written once, with no condition, and a test is a state of its own
-  after it.
-- **7b.** How does a condition read what `query` brought back? 1. With the
-  blocks that read the input, `input("x")`. 2. With a block of its own,
-  which the owner names, as `{"returned": "x"}`.
-- **7c.** When a command ended and no way out written for that ending is
-  open (each has a condition, and none holds), what happens? 1. The record
-  is gone, as for a way out not written. 2. The record stays in its state,
-  with its command ended, until another way out moves it.
-
-Recommended: 7a 1, 7b 2, 7c 1. With 7b 1, "input" would have two meanings,
-which the glossary does not allow. With 7c 2, a record could wait in a state
-whose command will not run again.
-
-**Q8. What else may a state with a command have?**
-
-- **8a.** Decision 0011 stands, so a timeout (`.after`) is allowed. May it
-  also have a way out that waits for an arrival (`when(arrived(…))`), or
-  one that is open at once (no condition, `otherwise`, a `when` on the
-  record's own fields)? 1. Arrivals yes; a way out that may be open at once
-  is refused at build, because the command's exit would count for nothing.
-  2. Anything; a way out open at once takes the record away before its
-  command ends.
-- **8b.** A command still running when its record leaves the state, by a
-  timeout or an arrival: 1. runs to its end, and its exit counts for
-  nothing; 2. the host stops it.
-
-Recommended: 8a 1, 8b 1. 8b 1 needs nothing new from the engine.
-
-**Q9. What does `take` read?**
-
-- **9a.** 1. What the command printed is the whole record: it replaces the
-  record's fields. The loom sets the `state` field itself, and the record
-  keeps its identity and its record type. 2. What it printed is laid over the
-  record: fields it names replace those fields, and the rest stay.
-- **9b.** A command that exits 0 and prints nothing a record can be read
-  from (nothing, not JSON, or not a record of the loom's type): 1. counts as
-  a failed exit, and the record is as it was; 2. counts as passed, and the
-  record is as it was.
-
-Recommended: 9a 1, as the decision says "replaced"; 9b 1, as a command that
-did not do what `take` says has not passed.
-
-**Q10. What does `query` read?**
-
-- **10a.** On exit 0 the command prints: 1. one JSON object; 2. any JSON
-  value.
-- **10b.** A command that exits 0 and prints nothing readable: 1. counts as
-  a failed exit; 2. counts as passed, with nothing to test.
-- **10c.** On a non-zero exit, is what it printed read? 1. No; 2. yes, when
-  it can be.
-
-Recommended: 10a 1, 10b 1, 10c 1.
-
-**Q11. When a record is gone, is anything kept of it?**
-
-1. Its identity is kept, and nothing else: the same identity sent again
-   changes nothing (`LOOM-arrival`). The host writes one line to its log.
-2. Nothing is kept: the same identity sent again is a new record.
-
-Recommended: 1. With 2, a record sent twice, as a sender that retries does,
-is held again after it was gone.
-
-**Q12. Which records are gone?** Decision 0018 point 10 says it of a state
-with a command.
-
-1. Only a record whose command ended a way that has no way out written.
-   A record in a state with no command and no way out (as dev's `done`)
-   is held there, as today.
-2. Also a record that enters a state with no way out at all.
-
-Recommended: 1, which is what point 10 says. 2 would empty `/held` of every
-finished record.
-
-**Q13. Which stay does an exit count for?** Today a stay is named by the
-record's identity and the time it entered the state, so two stays begun in
-the same millisecond share a name (21.2).
-
-1. As today: identity and time of entry.
-2. A count kept on the record, one more at each move: identity and count.
-
-Recommended: 2. It settles 21.2.
-
-**Q14. What of a command still running when its host stops?**
-
-1. As today: it is not run again when the host starts, and the state's
-   timeout is the record's way out.
-2. The host runs it again when it starts, for each record held in a state
-   with a command that has not ended.
-3. The host counts it as a failed exit when it starts.
-
-Recommended: 1. It needs nothing new; the README says to write `.after` on
-a state with a command. 2 needs the engine to list the records waiting on a
-command.
-
-**Q15. What of the records a loom saved before §22?** Records waiting on a
-result, `ran` and `input` on held records, and effect envelopes among what
-was produced. Nothing is deployed.
-
-1. Say so: the note for an upgrade says to remove the old store (a
-   journal file, a Worker's storage) first. No code reads an old store.
-2. A host reads an old store and drops what the new tree has no place for.
-   A record in a state the new definition does not have stays there.
-3. A host refuses to open an old store, and says why.
-
-Recommended: 1. With 2, an effect envelope that was kept would be served
-at `GET /records/{effect}` after 22.22, so the host would need to find and
-drop them.
-
-**Q16. Does `consumes` still say what a loom takes?** The decision does
-not say.
-
-1. It stands: a record of a type the definition does not consume is
-   refused, at the start and at a side channel alike.
-2. A side channel takes any type.
-
-Recommended: 1.
-
-**Q17. On a Worker, does the container's way back to the loom's object
-stand?** The decision removes "the path that carries results into a loom
-apart from posted records". A container must still tell its host how its
-command ended.
-
-1. It stands, as the host's own path: it carries how a command ended, and
-   never a record.
-2. It goes, and the owner says what replaces it.
-
-Recommended: 1.
-
-**Q18. What happens to what a command prints that its verb does not read,
-and to its standard error?** What a command hands back is not stored. Today
-the end of stderr is the `failure_reason` of `<effect>-failed`, which
-`/held` can show.
-
-1. The host writes the end of stderr to its own log, with the record's
-   identity and state, and drops what `run` printed. Nothing is kept.
-2. The end of stderr is kept on the record for its next stay.
-
-Recommended: 1. 2 stores what point 3 says is not stored.
+- **R1.** After `passed` or `failed`, a `when` or `otherwise` may come
+  before `go`. The passed ways out are tried in the order written and the
+  first open one is taken (decision 0008), and so are the failed ones.
+  Without it, the ways out after `take` and `query` could test nothing
+  (decision 0018 point 4). How it is spelled is Q1. 22.10, 22.13, 22.14.
+- **R2.** When a command ended and none of the ways out written for that
+  ending is open, the record is gone, as when none is written (decision
+  0018 point 10). 22.11.
+- **R3.** Beside a command's `passed` and `failed`, a state may have
+  `after` (decision 0011) and nothing else. A way out that does not follow
+  `passed` or `failed` and is not `after` is refused when the loom is
+  built: it could take the record away before the command ends. 22.10.
+- **R4.** A command still running when its record leaves the state, by
+  `after`, runs to its end. How it ended counts for nothing: its number is
+  no longer the record's. 22.7, 22.15, 22.16.
+- **R5.** `take`: what the command printed is the whole record, and the
+  loom sets its `state`. Exit 0 with nothing that reads as a JSON object
+  counts as failed, and the record is as it was: the command did not do
+  what `take` says. 22.8.
+- **R6.** `query`: on exit 0 the command prints one JSON object. Exit 0
+  with nothing that reads as one counts as failed. On a non-zero exit
+  nothing it printed is read. 22.9.
+- **R7.** Only a record whose command ended a way with no way out written,
+  or none open (R2), is gone. A record in a state with no command and no
+  way out is held there. Nothing of a record that is gone is kept by the
+  engine or the store; the host writes one line to its log, with the state
+  the record left. 22.11.
+- **R8.** Where a command is found stands (0017 points 1, 2 and 4): the
+  line is looked up as a name in the host document's `leaves`, then as the
+  file `leaves/<line>` beside the definition, and is otherwise run as a
+  command line with `sh -c`. Its time limit is the host document's leaf's
+  `limit` for that name, 30 minutes when none is written. `--run
+  <name>=<command>` stays, keyed by the line. 22.15, 22.16.
+- **R9.** A command still running when its host stops is not run again
+  when the host starts. The state's `after` is the record's way out, and a
+  state with a command should write one. 22.15.
+- **R10.** On a Worker, the container's way back to the loom's object
+  stands as the host's own path. It carries a command's number and how it
+  ended, never a record. 22.16.
+- **R11.** What a command prints that its verb does not read is dropped.
+  The end of its standard error is written to the host's log with the
+  command's number. Nothing of either is kept (0018 point 3). 22.15, 22.16.
+- **R12.** A store saved before §22 is not read. The note for an upgrade
+  says to remove the journal file, or the Worker's storage, first. Nothing
+  is deployed. 22.24.
+- **R13.** A sender still posts an envelope, the wire form. The host hands
+  the engine the envelope's `record` and nothing else. A post no longer
+  needs a `type`. `GET /held` serves every record the loom holds, each as
+  it stands, with its ID; `GET /held/{type}` goes with record types. The
+  manifest keeps `name`, `id` and `endpoint`; `consumes` goes in 22.31,
+  `produces` in 22.32, `gate` in 22.33. 22.31, 22.34.
+- **R14.** Of the examples, `dev` is rewritten as one loom that takes a
+  piece of work through two states with commands: a `take` that does the
+  work and a `run` that checks it. `runner` and `ci` go: each would be one
+  of those states, and they were looms of their own only so that one could
+  wait for another's record, which 0019 removes. `intake` is rewritten with
+  `query`, `take` and a side channel, and shows the rest of the language.
+  22.19, 22.20.
+- **R15.** With `produce` gone, a loom has nothing to serve to another,
+  poll from another, or notify another of. Those parts go once the
+  examples no longer use them (22.36, 22.37, 22.38).
+- **R16.** A record sent twice is dropped by the host (0019 point 3 leaves
+  it to the store or the host). The host keeps the envelope ID of each
+  record it handed to `step`, a record that is gone included, and drops a
+  second one before `step`. The store hands out the ID the record is held
+  under. A sender that tries again, as any sender over HTTP may, does not
+  make two records. 22.34.
+- **R17.** Until 22.18, a state other than the start that a host document
+  binds a record type to is read as a side channel. 22.17.
 
 ### What lands where
 
-Decision 0018's "What this removes" and "What stands", and each new thing,
-land in exactly one item.
+Each word of decision 0019's table, each line of its "What this removes",
+and each line of decision 0018's that is not built, lands in exactly one
+item.
 
-| from decision 0018 | item |
+| from the decisions | item |
 |---|---|
-| the three verbs, carried on a state | 22.4 |
-| `run` | 22.6 |
-| `take`, and that it replaces on exit 0 only | 22.8 |
-| `query`, and that what it brings back lasts for one decision | 22.9 |
-| one command for each state | 22.4 |
-| `.passed` and `.failed` | 22.3 |
-| a crash or a timeout is a non-zero exit | 22.6 |
-| a record with no way out written is gone | 22.11 |
-| the engine knows only the start | 22.17 |
-| side channels | 22.17 (in the engine), 22.18 (the sender) |
-| removes: the list of results on a run, and its build refusals | 22.23 |
-| removes: `failed("effect")` and the `<effect>-failed` record type | 22.23 (the condition and the name), after 22.21 stops the hosts making it |
-| removes: a result as a record, kept or not kept, bound or unbound | 22.22 |
-| removes: the path that carries results into a loom apart from posted records | 22.21 |
-| removes: more than one command started by one move | 22.23 |
-| stands: a posted record may name a held record and is its input | kept by 22.22, which removes only what results added |
-| stands: where a command is found (0017, points 1, 2 and 4) | 22.15, 22.16, as Q5 says |
-| stands: a state's own timeout | 22.12 |
-| stands: an exit counts only for the stay that started it | 22.6, and 22.7 for the stay's identity |
-| the definition's JSON form, beside the Rust builder | 22.13, 22.14 |
+| 0019 contact: `define` | 22.33, kept; the test of the language's words names it |
+| 0019 contact: `start` | 22.17 |
+| 0019 movement: `state`, `go`, `when`, `otherwise`, `after` | 22.33, kept; the test names each. `when` and `otherwise` after `passed` or `failed` are built in 22.10 |
+| 0019 commands: `run`, `take`, `query`, `passed`, `failed` | 22.14, in the JSON form; 22.13 mirrors them in the Rust calls |
+| 0019 fields: a field, a value, a comparison, `all`, `any`, `not` | 22.33, kept; the test names each |
+| 0019 point 3: the engine assumes `state` only, reads no envelope, and the ID is the store's; a record sent twice | 22.34 |
+| 0019 point 4: a command is known by a number, in place of the stay | 22.7 |
+| 0019 point 5: side channels declared from outside | 22.17 (the engine is handed them), 22.18 (the hosts declare them, and a sender names one) |
+| 0019 point 5: `produces` gone, with `carrying`, `set`, `entered_at_plus` | 22.32 |
+| removes: serving produced records, polling an upstream, notifying a downstream | 22.38, 22.37, 22.36 |
+| 0019 point 8: a condition may read what `query` brought back | 22.9 |
+| 0019 point 8: `take` is the only thing that writes a record | 22.8 |
+| 0019 point 9, and removes: the built-in definitions | 22.27, done; the examples themselves, 22.19 and 22.20 |
+| removes: `arrived(...)`, and a condition reading the input's fields | 22.29 |
+| removes: a held record's note of the record it names, and carrying it on | 22.30 |
+| removes: `Store::named`, and stepping a held record because another arrived | 22.30 |
+| removes: who sent a record, as something `step` is told | 22.31 |
+| removes: record types: `consumes`, the envelope's `type` as the engine reads it, a host binding a type to an entry state | 22.31 |
+| removes: `gate`, `unless`, `subset`, `prefixed`, `now`, `since_entered` | 22.33 |
+| 0018: `take` replaces on exit 0 only | 22.8 |
+| 0018: what `query` brings back lasts for one decision | 22.9 |
+| 0018: a record with no way out written is gone | 22.11 |
+| 0018 removes: the path that carries results into a loom | 22.21 |
+| 0018 removes: a result as a record, kept or not, bound or not | 22.22 |
+| 0018 removes: the list of results on a run, its build refusals, `failed("effect")`, more than one command started by one move | 22.23 |
+| no word of loomcode: `"entries"` | 22.17 |
+| no word of loomcode: `.entry`, which 22.17 makes set the start until `.start()` replaces it | 22.13 |
+| no word of loomcode: `sh` | 22.23 |
+| no word of loomcode: a way out's `named` | 22.33 |
+| the JSON form, the one form a host reads | 22.14, and 22.17 for `start` |
+| the Rust calls for tests, mirroring the JSON form | 22.13 |
 | both hosts | 22.15, 22.16, 22.18 |
-| the example definitions in `examples/` | 22.19, 22.20 |
-| `specs/loom.md` | 22.2, 22.25 |
-| README, glossary, `design/seams/` | 22.26 |
-| records saved before the change | 22.24 |
+| the examples | 22.19, 22.20 |
+| `specs/loom.md` | 22.2 (done), 22.28, 22.25 |
+| README, glossary, seams, `design/hosts.md`, guides, `AGENTS.md` | 22.26 |
+| the engine measured, and the parts around it split | 22.35 |
+| stores saved before the change | 22.24 |
+
+### The loom-to-loom parts
+
+`produce` is gone (the owner, 2026-12-09), so the hosts' serving of
+produced records, polling of an upstream and notifying of a downstream have
+nothing to carry. They go in 22.36, 22.37 and 22.38, after the examples no
+longer use them (22.19, 22.20). This is what they are. Lines are lines of
+code, counted on 2026-12-09 without blank lines or comments.
+
+| part | what it is | where | lines | goes in |
+|---|---|---|---|---|
+| notifying a downstream | `POST /notify` with `{"from": …}`, sent after a step that produced something, and read by polling that upstream at once | engine `serve.rs` (`notification`, `notified`, `news`, `NOTIFY_PATH`, `NOTIFIED`); native `http.rs` (the route), `weave.rs` (`notified`, `spawn_notifier`); Worker `upstream.rs` (`notify`, `Notifications`), `host.rs` (`notifications`), `object.rs` (`notify`) | about 100 | 22.36 |
+| polling an upstream | asking each upstream named in the host document for what it produced since a cursor, and placing what comes back | native `upstream.rs` (all of it), `weave.rs` (`Polled`, `poll_and_step`, `spawn_poller`); Worker `upstream.rs` (`poll`, `fetch_records`, `get`, `Polling`, `Polled`), `host.rs` (`polls`, `alarm`, `moved`), `store.rs` (`cursor`, `set_cursor`), `object.rs` (`WorkerFetch`); engine `serve.rs` (`Poll`), `construct.rs` (`bound_upstreams`, `register_upstreams`) | about 400 | 22.37 |
+| keeping produced records | `Store::append` and each store's list of what was produced | engine `store.rs` (`append`, `MemoryStore`'s); native `journal.rs` (the `Produced` line); Worker `store.rs` (`append`, the `produced` table) | about 75 | 22.38 |
+| serving produced records | `GET /records/{type}?since=`: what a loom produced after a time, which a downstream polls | engine `serve.rs` (`polled`, `Reply::polled`, `Served::produced_of`, `RECORDS_PATH`); native `http.rs` (the route, its query, its handler), `weave.rs` (`Records::poll`); Worker `http.rs` (`read_since`, the route), `store.rs` (`produced_of`) | about 80 | 22.38 |
+
+About 650 lines of code in all, about 300 of them in the engine crate.
+Their own tests are `crates/server/tests/upstream.rs`, `notify.rs` and
+`produced.rs`, about 800 lines, and they go with them. The tests that stand
+up `dev`, `ci` and `runner` as three looms (`weave-e2e.rs`, `ci-e2e.rs`,
+`runner-e2e.rs`, and the weave in the Worker's `native.rs`) go earlier, in
+22.19, with those examples.
 
 ## Dependency graph
 
@@ -805,23 +881,23 @@ land in exactly one item.
 
 20.1 → 20.2, 20.6, 20.9, 20.10      20.3, 20.4, 20.5, 20.7, 20.8 (anytime)
 
-22.1 (the owner) ─ answers ─→ 22.7 to 22.20, 22.24 to 22.26
-22.2 (anytime)
-22.3 → 22.4 → 22.5 → 22.6 → 22.7, 22.8, 22.9, 22.15 → 22.16
-22.4 → 22.10 → 22.11        22.6 → 22.11
-22.4, 22.10 → 22.13 → 22.12        22.13 → 22.14 → 22.17 → 22.18
-22.8, 22.11, 22.15, 22.16, 22.18 → 22.19
-22.9, 22.11, 22.15, 22.18 → 22.20
-22.19, 22.20 → 22.21 → 22.22 → 22.23 → 22.25 → 22.26
-22.22 → 22.24 → 22.25
-22.23 → 20.9          22.17 → 20.10.b          22.21 → 20.8
+22.1 (the owner) ─ decides ─→ Q1: 22.9, 22.13, 22.14, 22.17   Q2: 22.18   Q3: 22.35
+22.2 to 22.6, 22.27 done        22.28 (anytime)
+22.6 → 22.7 → 22.8, 22.9, 22.11, 22.15 → 22.16
+22.4 → 22.10 → 22.9, 22.11, 22.14 → 22.17 → 22.13, 22.18
+22.14 → 22.16
+22.8, 22.11, 22.14, 22.16, 22.17 → 22.19
+22.9, 22.11, 22.14, 22.15, 22.18 → 22.20
+22.19, 22.20 → 22.21 → 22.22 → 22.23 → 22.36 → 22.37 → 22.29 → 22.30
+22.30 → 22.31 → 22.32 → 22.38 → 22.33 → 22.34 → 22.24 → 22.35 → 22.25 → 22.26
+22.35 → 20.9          22.14 → 20.10.e          22.26 ← 20.8.a
 ```
 
 **Parallel lanes.** §2 and §3 share no files: two workers can run them at once.
 §6.1 and §6.2 are independent crates. 11.1, 11.2, and 10.4 have no deps on
-anything but 1.3 and can run anytime after it. In §22, 22.2 to 22.6 wait
-on no answer and can be built while the owner decides; 22.2 shares no file
-with 22.3 to 22.6.
+anything but 1.3 and can run anytime after it. In §22, 22.28, 22.7,
+22.8, 22.10, 22.11 and 22.15 wait on no question and can be built
+while the owner decides; 22.28 shares no file with the others.
 
 ## Not here
 
