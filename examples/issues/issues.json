@@ -1,0 +1,16 @@
+{
+  "start": "open",
+  "state": {
+    "open": {
+      "take": "work",
+      "move": [
+        { "passed": "done" },
+        { "failed": "failed" },
+        { "after": "7d", "go": "stale" }
+      ]
+    },
+    "done": {},
+    "failed": {},
+    "stale": {}
+  }
+}

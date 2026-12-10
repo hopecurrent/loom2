@@ -1,0 +1,45 @@
+#!/bin/sh
+# adapters/append-to-file — keep each event as one line of a file.
+#
+# A threading lists it as an adapter that is a command (decision 0025,
+# point 2):
+#
+#     "adapters": [ { "command": "adapters/append-to-file" } ]
+#
+# The host hands it one event at a time. The file it writes is JSON Lines:
+# one event a line, oldest first, which `jq`, `grep` and ClickHouse's
+# `FORMAT JSONEachRow` all read as it is.
+#
+# stdin   One event: a CloudEvent, version 1.0, as JSON (decision 0025,
+#         "Read without asking"). It is not checked: what comes is kept.
+#         Line breaks in it are dropped, so a pretty-printed event is
+#         still one line. A line break inside a JSON string is always
+#         written `\n`, so only whitespace between tokens is dropped.
+#
+# stdout  Nothing.
+#
+# exit    0 when the event was appended. 1 when stdin was empty, or the
+#         file could not be written, with the reason on stderr; the file
+#         is as it was.
+#
+# env     STOE_EVENTS_FILE  The file to append to, made when it is not
+#                           there. Default: events.jsonl, in the directory
+#                           the host runs the command in.
+#
+# needs   sh, tr
+set -eu
+
+fail() {
+    echo "$1" >&2
+    exit 1
+}
+
+file=${STOE_EVENTS_FILE:-events.jsonl}
+
+event=$(tr -d '\r\n') || fail "could not read the event on stdin"
+[ -n "$event" ] || fail "no event on stdin"
+
+# The whole line at once, to a file opened for appending. Two writers at
+# the same moment could interleave a long event: give each host its own
+# file.
+printf '%s\n' "$event" >>"$file" || fail "could not append to $file"

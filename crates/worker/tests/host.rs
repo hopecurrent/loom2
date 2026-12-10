@@ -116,7 +116,8 @@ fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
     let held = held(&mut host)?;
     assert_eq!(held.len(), 1);
     assert_eq!(held[0]["record"]["state"], "leased");
-    assert_eq!(held[0]["record"]["entered_at"], 2_000);
+    assert_eq!(held[0]["since"], "1970-01-01T00:00:02.000Z");
+    assert_eq!(held[0]["record"].get("entered_at"), None);
     assert_eq!(held[0]["id"], "1");
     Ok(())
 }

@@ -7,8 +7,8 @@
 use std::fmt;
 
 use loom_core::Exited;
-use loom_engine::serve::{Exit, exited, verdict};
-use loom_engine::{Outcome, Reply, StepError, SubmitError};
+use loom_engine::serve::{Exit, as_it_stands, exited, verdict};
+use loom_engine::{Held, Outcome, Reply, StepError, SubmitError};
 use serde_json::json;
 
 /// A store's error, as a step returns it.
@@ -81,4 +81,47 @@ fn looms_exit_status_zero_passes_and_every_other_end_fails() {
         Exited::Failed
     );
     assert_eq!(exited(None), Exited::Failed);
+}
+
+/// **`LOOM-http-held`.** A held record is served as `{"id", "since",
+/// "record"}`: since when it has been in its state sits beside the record,
+/// written as RFC 3339 in UTC to the millisecond, and the record is served
+/// as it is held, with nothing added (decision 0025, point 8).
+#[test]
+fn looms_http_held_since_is_served_beside_the_record_in_rfc3339() -> Result<(), String> {
+    let record = json!({ "state": "shelved", "grams": 250 });
+    let held = Held::new("7", record.clone(), 1_765_359_000_000);
+
+    let shown = as_it_stands(&held).map_err(|error| error.to_string())?;
+
+    let served = serde_json::to_value(&shown).map_err(|error| error.to_string())?;
+    assert_eq!(
+        served,
+        json!({ "id": "7", "since": "2025-12-10T09:30:00.000Z", "record": record })
+    );
+    Ok(())
+}
+
+/// **`LOOM-http-held`.** `since` is written as JavaScript's
+/// `Date.toISOString` writes it, across leap days, the end of a year and a
+/// century; a time past the year 9999, which RFC 3339 cannot write and no
+/// clock gives, is written as the last moment of that year (decision 0025,
+/// point 8).
+#[test]
+fn looms_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
+    let cases = [
+        (0, "1970-01-01T00:00:00.000Z"),
+        (951_825_599_999, "2000-02-29T11:59:59.999Z"),
+        (1_709_164_800_123, "2024-02-29T00:00:00.123Z"),
+        (1_798_761_599_999, "2026-12-31T23:59:59.999Z"),
+        (4_102_444_800_000, "2100-01-01T00:00:00.000Z"),
+        (253_402_300_799_999, "9999-12-31T23:59:59.999Z"),
+        (u64::MAX, "9999-12-31T23:59:59.999Z"),
+    ];
+    for (millis, written) in cases {
+        let held = Held::new("1", json!({ "state": "s" }), millis);
+        let shown = as_it_stands(&held).map_err(|error| error.to_string())?;
+        assert_eq!(shown.since, written, "{millis}");
+    }
+    Ok(())
 }
