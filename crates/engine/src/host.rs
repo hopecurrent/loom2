@@ -14,6 +14,7 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer};
 
 use crate::define::read_duration;
+use crate::event::Kind;
 
 /// How long a command may run when its leaf writes no limit: thirty minutes.
 ///
@@ -198,6 +199,11 @@ impl FromIterator<(String, Leaf)> for Leaves {
 /// one of these, so the two are laid one over the other before anything is
 /// decided ([`over`](Self::over)), and what neither says is filled in last,
 /// by the host that reads it.
+///
+/// **`LOOM-host`.** A key it does not have, at the top, in a leaf or in
+/// the token, is a read error on both hosts, which both read it here: the
+/// error names the key and lists every key that is read there. A key
+/// added here is added to that list by itself.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostDocument {
@@ -220,6 +226,10 @@ pub struct HostDocument {
     /// carry (decision 0025, point 9); left out, the host is open.
     #[serde(default)]
     pub token: Option<FromEnv>,
+    /// Who is told each event the host says (decision 0025, point 2): none
+    /// when it lists none.
+    #[serde(default)]
+    pub adapters: Vec<Adapter>,
     /// The directory the document is read from: the directory of its
     /// file, or, for a document not read from a file, the working
     /// directory, an empty path. None when there is no document, only the
@@ -243,7 +253,8 @@ impl HostDocument {
     }
 
     /// This document laid over `under`: what this one says stands, and what
-    /// it does not say is `under`'s.
+    /// it does not say is `under`'s. A document that lists adapters stands
+    /// over one that lists none or others.
     ///
     /// The leaves are said name by name: a leaf here stands
     /// over `under`'s leaf for the same name, and keeps that leaf's command
@@ -265,6 +276,11 @@ impl HostDocument {
             data: self.data.or(under.data),
             leaves,
             token: self.token.or(under.token),
+            adapters: if self.adapters.is_empty() {
+                under.adapters
+            } else {
+                self.adapters
+            },
             folder: self.folder.or(under.folder),
         }
     }
@@ -288,14 +304,182 @@ impl FromEnv {
     /// The variable is not set, or is set to nothing: a secret named and
     /// not there is never read as no secret.
     pub fn read(&self, lookup: impl Fn(&str) -> Option<String>) -> Result<Token, String> {
+        self.value(lookup, "the token").map(Token)
+    }
+
+    /// The secret, as `lookup` reads the variable, for `what` to be read
+    /// from.
+    ///
+    /// # Errors
+    ///
+    /// The variable is not set, or is set to nothing, said with `what`.
+    pub fn value(
+        &self,
+        lookup: impl Fn(&str) -> Option<String>,
+        what: &str,
+    ) -> Result<String, String> {
         match lookup(&self.env) {
-            Some(value) if !value.is_empty() => Ok(Token(value)),
+            Some(value) if !value.is_empty() => Ok(value),
             _ => Err(format!(
-                "the environment variable {} is not set, and the token is read from it",
+                "the environment variable {} is not set, and {what} is read from it",
                 self.env
             )),
         }
     }
+}
+
+/// **Decision 0025, point 2.** One adapter a threading lists: who is told
+/// each event the host says, or only the types it names.
+///
+/// ```json
+/// { "command": "adapters/append-to-file" }
+/// { "url": "https://…", "headers": { "X-Key": { "env": "KEY" } },
+///   "events": ["stoelzl.record.moved"] }
+/// ```
+///
+/// An adapter is a `command` or a `url`, never both and never neither; only
+/// a `url` has `headers`; `events`, when written, names types of the six.
+/// Anything else is an error in words when the threading is read.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "WrittenAdapter")]
+pub struct Adapter {
+    /// Where the event goes.
+    pub to: AdapterTo,
+    /// The kinds of event it takes; none takes all six.
+    pub events: Option<Vec<Kind>>,
+}
+
+/// Where an adapter's events go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AdapterTo {
+    /// A command line, run with `sh -c`, handed each event on its stdin.
+    Command(String),
+    /// An address each event is posted to, with these headers.
+    Url {
+        /// The address.
+        url: String,
+        /// Each header's name, and its value or the variable that holds it.
+        headers: BTreeMap<String, HeaderValue>,
+    },
+}
+
+/// A header's value as a threading writes it: the value, or the
+/// environment variable that holds it, `{ "env": "NAME" }`, for a secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HeaderValue {
+    /// The value, written in the threading.
+    Text(String),
+    /// The variable that holds the value.
+    Env(FromEnv),
+}
+
+impl Adapter {
+    /// Whether the adapter takes events of `kind`.
+    #[must_use]
+    pub fn takes(&self, kind: Kind) -> bool {
+        self.events
+            .as_ref()
+            .is_none_or(|events| events.contains(&kind))
+    }
+
+    /// Each header an address is posted with, its value read, a variable
+    /// by `lookup`; none for a command.
+    ///
+    /// # Errors
+    ///
+    /// A header names a variable that `lookup` finds no value in: a secret
+    /// named and not there is never sent as nothing.
+    pub fn headers(
+        &self,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<Vec<(String, String)>, String> {
+        let AdapterTo::Url { headers, .. } = &self.to else {
+            return Ok(Vec::new());
+        };
+        headers
+            .iter()
+            .map(|(name, value)| match value {
+                HeaderValue::Text(text) => Ok((name.clone(), text.clone())),
+                HeaderValue::Env(env) => env
+                    .value(&lookup, &format!("the header {name}"))
+                    .map(|value| (name.clone(), value)),
+            })
+            .collect()
+    }
+}
+
+/// An adapter as it is written, before it is read as one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenAdapter {
+    #[serde(default)]
+    command: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    headers: Option<BTreeMap<String, serde_json::Value>>,
+    #[serde(default)]
+    events: Option<Vec<String>>,
+}
+
+impl TryFrom<WrittenAdapter> for Adapter {
+    type Error = String;
+
+    fn try_from(written: WrittenAdapter) -> Result<Self, String> {
+        let to = match (written.command, written.url) {
+            (Some(_), Some(_)) => {
+                return Err("an adapter is a \"command\" or a \"url\", not both".to_string());
+            }
+            (None, None) => {
+                return Err("an adapter names a \"command\" or a \"url\"".to_string());
+            }
+            (Some(_), None) if written.headers.is_some() => {
+                return Err(
+                    "only an adapter with a \"url\" has \"headers\": a command is not posted to"
+                        .to_string(),
+                );
+            }
+            (Some(command), None) => AdapterTo::Command(command),
+            (None, Some(url)) => AdapterTo::Url {
+                url,
+                headers: written
+                    .headers
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(name, value)| header(&name, value).map(|value| (name, value)))
+                    .collect::<Result<_, _>>()?,
+            },
+        };
+        let events = written
+            .events
+            .map(|events| events.iter().map(|name| kind_of(name)).collect())
+            .transpose()?;
+        Ok(Self { to, events })
+    }
+}
+
+/// The kind of event whose type is `name`, or why there is none.
+fn kind_of(name: &str) -> Result<Kind, String> {
+    Kind::of_type(name).ok_or_else(|| {
+        let types: Vec<&str> = Kind::ALL.iter().map(|kind| kind.type_name()).collect();
+        format!(
+            "{name:?} is not an event type: the types are {}",
+            types.join(", ")
+        )
+    })
+}
+
+/// The header `name`'s value as it is written: a string, or
+/// `{ "env": "NAME" }`.
+fn header(name: &str, value: serde_json::Value) -> Result<HeaderValue, String> {
+    if let serde_json::Value::String(text) = value {
+        return Ok(HeaderValue::Text(text));
+    }
+    serde_json::from_value(value)
+        .map(HeaderValue::Env)
+        .map_err(|_| {
+            format!("the header {name} is a string, or {{ \"env\": \"NAME\" }} for a secret")
+        })
 }
 
 /// The token every request but `GET /health` must carry. It is never

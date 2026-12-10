@@ -69,6 +69,7 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
             leaves: std::iter::empty().collect(),
             folder: Some(PathBuf::new()),
             token: None,
+            adapters: Vec::new(),
         }
     );
     assert_eq!(DEFAULT_PORT, 3000);
@@ -111,6 +112,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         ]
         .into(),
         token: None,
+        adapters: Vec::new(),
         folder: None,
     };
     let both = flags.over(file.clone());
@@ -283,5 +285,32 @@ async fn looms_host_definition_is_always_a_file() -> TestResult {
         .map(|error| error.to_string())
         .unwrap_or_default();
     assert!(error.starts_with("definition dev: "), "{error}");
+    Ok(())
+}
+
+/// Every key a threading is read with, in the order the error lists them.
+/// A key added to the threading is added here.
+const KEYS: &str = "`loom`, `port`, `listen`, `data`, `leaves`, `token`";
+
+/// **`LOOM-host`** (decision 0025, item 23.9). The laptop host reads a
+/// threading with a word it does not have as an error, and starts
+/// nothing: the error names the file, the word, and every key that is
+/// read.
+#[test]
+fn looms_host_threading_with_an_unknown_word_is_refused() -> TestResult {
+    let path = std::env::temp_dir().join(format!("loom-threading-{}.json", std::process::id()));
+    let threading = r#"{ "loom": "../../examples/definitions/dev.json", "log_kept": "8kb" }"#;
+    std::fs::write(&path, threading)?;
+    let read = host::read(&path);
+    std::fs::remove_file(&path)?;
+
+    let error = read
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    let named = format!("host document {}: ", path.display());
+    let says = format!("unknown field `log_kept`, expected one of {KEYS} at line 1");
+    assert!(error.starts_with(&named), "{error}");
+    assert!(error.contains(&says), "{error}");
     Ok(())
 }

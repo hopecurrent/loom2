@@ -1,0 +1,341 @@
+//! The six events a host says, each a CloudEvent, version 1.0, as JSON
+//! (decision 0025, points 1 and 2, and "Read without asking").
+//!
+//! Built here, with no input or output and no clock, so that every host
+//! says them alike: the time and the event's ID are handed in. What a host
+//! does with an event, a command handed it on its stdin or an address it
+//! is posted to, is the host's own. No event is kept.
+//!
+//! An event is `specversion`, `id`, `source` (the draft's name), `type`,
+//! `time`, `subject` (the record's ID) and `data`, which holds what applies
+//! of `from`, `to`, `reason`, `message`, `command`, `exit`, `stderr` and
+//! `duration_ms`:
+//!
+//! | type | `data` |
+//! |---|---|
+//! | `stoelzl.record.posted` | `to`, `reason` (`Posted`) |
+//! | `stoelzl.record.refused` | `reason` (`Refused`), `message` |
+//! | `stoelzl.record.moved` | `from`, `to`, `reason` |
+//! | `stoelzl.record.gone` | `from`, `reason` (`Gone`) |
+//! | `stoelzl.command.started` | `from`, `command` |
+//! | `stoelzl.command.ended` | `from`, `command`, `exit`, `stderr`, `duration_ms`; `reason` (`TimedOut`) and `message` when they apply |
+
+use serde::Serialize;
+
+use crate::construct::Line;
+use crate::step::{Gone, Moved, Reason};
+
+/// The CloudEvents version every event says.
+pub const SPECVERSION: &str = "1.0";
+
+/// The media type of one event written as JSON, as an address is posted it
+/// (CloudEvents' structured mode).
+pub const CONTENT_TYPE: &str = "application/cloudevents+json";
+
+/// How much of the end of one command's stderr is kept when the threading
+/// says nothing: 8 KB (decision 0025, point 5).
+pub const LOG_KEEP: usize = 8 * 1024;
+
+/// What a stderr that was cut starts with (decision 0025, point 5: "an
+/// entry that was cut says so").
+pub const CUT: &str = "[cut]\n";
+
+/// Which of the six an event is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// A record arrived and is held.
+    Posted,
+    /// A record arrived and was refused: nothing is held for it.
+    Refused,
+    /// A record took a way out.
+    Moved,
+    /// A record was let go.
+    Gone,
+    /// A state's command was started for a record.
+    Started,
+    /// A state's command ended.
+    Ended,
+}
+
+impl Kind {
+    /// The six, in the order decision 0025 names them.
+    pub const ALL: [Self; 6] = [
+        Self::Posted,
+        Self::Refused,
+        Self::Moved,
+        Self::Gone,
+        Self::Started,
+        Self::Ended,
+    ];
+
+    /// The CloudEvents `type` of this kind, as an adapter's `events` names
+    /// it: `stoelzl.record.posted` and so on.
+    #[must_use]
+    pub const fn type_name(self) -> &'static str {
+        match self {
+            Self::Posted => "stoelzl.record.posted",
+            Self::Refused => "stoelzl.record.refused",
+            Self::Moved => "stoelzl.record.moved",
+            Self::Gone => "stoelzl.record.gone",
+            Self::Started => "stoelzl.command.started",
+            Self::Ended => "stoelzl.command.ended",
+        }
+    }
+
+    /// The kind whose `type` is `name`, when it is one of the six.
+    #[must_use]
+    pub fn of_type(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.type_name() == name)
+    }
+}
+
+/// What an event's `data` holds: what applies of the eight. A field that
+/// does not apply is left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Data {
+    /// The state the record left, or is in while its command runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The state the record entered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// Why, as one of the nine reasons.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
+    /// Words: why a record was refused, or why a command has no exit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The state's command line, as the draft writes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The command's exit status, when it exited.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exit: Option<i32>,
+    /// The kept end of what the command wrote on its stderr ([`kept_end`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stderr: Option<String>,
+    /// How long the command ran, in milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+}
+
+/// One event, before it is given its ID, its source and its time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Event {
+    /// Which of the six it is.
+    pub kind: Kind,
+    /// The record's ID; for a record refused, which has none, the ID its
+    /// sender gave it.
+    pub subject: String,
+    /// What applies of the eight.
+    pub data: Data,
+}
+
+impl Event {
+    /// The record held under `id` arrived and was placed in the state `to`.
+    #[must_use]
+    pub fn posted(id: &str, to: &str) -> Self {
+        Self::of(
+            Kind::Posted,
+            id,
+            Data {
+                to: Some(to.to_string()),
+                reason: Some(Reason::Posted),
+                ..Data::default()
+            },
+        )
+    }
+
+    /// A record its sender called `subject` arrived and was refused, for the
+    /// reason `message`.
+    #[must_use]
+    pub fn refused(subject: &str, message: &str) -> Self {
+        Self::of(
+            Kind::Refused,
+            subject,
+            Data {
+                reason: Some(Reason::Refused),
+                message: Some(message.to_string()),
+                ..Data::default()
+            },
+        )
+    }
+
+    /// A record took a way out, as `step` says it did.
+    #[must_use]
+    pub fn moved(moved: &Moved) -> Self {
+        Self::of(
+            Kind::Moved,
+            &moved.id,
+            Data {
+                from: Some(moved.from.clone()),
+                to: Some(moved.to.clone()),
+                reason: Some(moved.reason),
+                ..Data::default()
+            },
+        )
+    }
+
+    /// A record was let go, as `step` says it was.
+    #[must_use]
+    pub fn gone(gone: &Gone) -> Self {
+        Self::of(
+            Kind::Gone,
+            &gone.id,
+            Data {
+                from: Some(gone.from.clone()),
+                reason: Some(Reason::Gone),
+                ..Data::default()
+            },
+        )
+    }
+
+    /// The command `line` of the state `from` was started for the record
+    /// held under `id`.
+    #[must_use]
+    pub fn started(id: &str, from: &str, line: &Line) -> Self {
+        Self::of(
+            Kind::Started,
+            id,
+            Data {
+                from: Some(from.to_string()),
+                command: Some(written(line)),
+                ..Data::default()
+            },
+        )
+    }
+
+    /// The command `line` of the state `from`, started for the record held
+    /// under `id`, ended after `duration_ms`. Its `exit`, `stderr`,
+    /// `message` and `reason` are set on [`Event::data`] by the host, as
+    /// they apply.
+    #[must_use]
+    pub fn ended(id: &str, from: &str, line: &Line, duration_ms: u64) -> Self {
+        Self::of(
+            Kind::Ended,
+            id,
+            Data {
+                from: Some(from.to_string()),
+                command: Some(written(line)),
+                duration_ms: Some(duration_ms),
+                ..Data::default()
+            },
+        )
+    }
+
+    /// The same event, said of a command the host killed at its time
+    /// limit: a move whose reason is `Failed` is `TimedOut` instead, and an
+    /// ending says `TimedOut` (decision 0025). The engine never says it:
+    /// only the host knows it killed the command.
+    #[must_use]
+    pub fn timed_out(mut self) -> Self {
+        let failed = self.data.reason == Some(Reason::Failed);
+        if failed || self.kind == Kind::Ended {
+            self.data.reason = Some(Reason::TimedOut);
+        }
+        self
+    }
+
+    fn of(kind: Kind, subject: &str, data: Data) -> Self {
+        Self {
+            kind,
+            subject: subject.to_string(),
+            data,
+        }
+    }
+
+    /// The event as one CloudEvent written as JSON on one line: `id`, which
+    /// the host makes unique within `source`, the draft's name, and `time`,
+    /// in Unix milliseconds, written as RFC 3339 in UTC ([`rfc3339`]).
+    #[must_use]
+    pub fn to_json(&self, source: &str, id: &str, time_ms: u64) -> String {
+        let wire = Wire {
+            specversion: SPECVERSION,
+            id,
+            source,
+            kind: self.kind.type_name(),
+            time: rfc3339(time_ms),
+            subject: &self.subject,
+            data: &self.data,
+        };
+        // Strings and numbers only, with string keys: writing it cannot fail.
+        serde_json::to_string(&wire).unwrap_or_default()
+    }
+}
+
+/// An event as it is written, in the order the attributes are written.
+#[derive(Serialize)]
+struct Wire<'a> {
+    specversion: &'static str,
+    id: &'a str,
+    source: &'a str,
+    #[serde(rename = "type")]
+    kind: &'static str,
+    time: String,
+    subject: &'a str,
+    data: &'a Data,
+}
+
+/// A command line as one string: a line as it is written, a list its items
+/// with a space between.
+fn written(line: &Line) -> String {
+    match line {
+        Line::String(line) => line.clone(),
+        Line::List(list) => list.join(" "),
+    }
+}
+
+/// The end of `stderr` that is kept, `keep` bytes at most, as text, its
+/// trailing white space trimmed. When more was written, the kept end starts
+/// with [`CUT`], and a character cut in two is dropped (decision 0025,
+/// point 5).
+#[must_use]
+pub fn kept_end(stderr: &[u8], keep: usize) -> String {
+    let from = stderr.len().saturating_sub(keep);
+    let mut tail = stderr.get(from..).unwrap_or_default();
+    if from == 0 {
+        return String::from_utf8_lossy(tail).trim_end().to_string();
+    }
+    // A byte that continues a character begins `10`.
+    while let Some((first, rest)) = tail.split_first()
+        && first & 0b1100_0000 == 0b1000_0000
+    {
+        tail = rest;
+    }
+    format!("{CUT}{}", String::from_utf8_lossy(tail).trim_end())
+}
+
+/// `ms`, Unix milliseconds, as an RFC 3339 time in UTC with milliseconds:
+/// `2026-12-10T09:00:05.501Z`.
+#[must_use]
+pub fn rfc3339(ms: u64) -> String {
+    let days = ms / 86_400_000;
+    let of_day = ms % 86_400_000;
+    let (year, month, day) = civil(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        of_day / 3_600_000,
+        of_day / 60_000 % 60,
+        of_day / 1_000 % 60,
+        of_day % 1_000,
+    )
+}
+
+/// The year, month and day `days` after 1970-01-01, in the proleptic
+/// Gregorian calendar (Howard Hinnant's `civil_from_days`).
+const fn civil(days: u64) -> (u64, u64, u64) {
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let of_era = z % 146_097;
+    let year_of_era = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * shifted + 2) / 5 + 1;
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
+    let year = year_of_era + era * 400 + if month <= 2 { 1 } else { 0 };
+    (year, month, day)
+}

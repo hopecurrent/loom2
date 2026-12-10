@@ -25,6 +25,7 @@
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
 //! | `token` | `{ "env": "NAME" }`: the variable holding the token every request but `GET /health` carries | the host is open, and says so on stderr |
+//! | `adapters` | who is told each event: `{ "command": … }` or `{ "url": …, "headers": … }`, each with an optional `events` list ([`crate::events`]) | no event is said |
 //!
 //! **`LOOM-entry`.** A definition names its start, and this document says
 //! nothing of where a record is placed. **`LOOM-start`.** A posted record
@@ -74,6 +75,7 @@ use serde_json::Value;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
 use crate::command::{self, Leaves};
+use crate::events;
 use crate::journal::Journal;
 use crate::weave::{self, HostConfig, RunningLoom};
 pub use loom_engine::host::{FromEnv, HostDocument, Token, WrittenLeaf};
@@ -115,7 +117,8 @@ pub fn settle(document: HostDocument) -> Result<Host, String> {
 ///
 /// # Errors
 ///
-/// As [`settle`], and the document names a token's variable that `lookup`
+/// As [`settle`], and the document names a variable, for its token or an
+/// adapter's header, that `lookup`
 /// finds no value in.
 pub fn settle_with(
     document: HostDocument,
@@ -126,6 +129,11 @@ pub fn settle_with(
         .as_ref()
         .map(|named| named.read(&lookup))
         .transpose()?;
+    let adapters = document
+        .adapters
+        .into_iter()
+        .map(|written| events::Adapter::settle(written, &lookup))
+        .collect::<Result<_, _>>()?;
     let Some(loom) = document.loom else {
         return Err(
             "no loom selected: say which with \"loom\" in a host document or with --loom, the path of a definition"
@@ -147,6 +155,7 @@ pub fn settle_with(
         leaves: leaves.collect(),
         folder: document.folder,
         token,
+        adapters,
     })
 }
 
@@ -173,6 +182,8 @@ pub struct Host {
     /// The token every request but `GET /health` must carry, read from the
     /// variable the document's `token` names; none serves every request.
     pub token: Option<Token>,
+    /// Who is told each event, each header's variable read.
+    pub adapters: Vec<events::Adapter>,
 }
 
 impl Host {
@@ -198,6 +209,7 @@ impl Host {
             leaves: self.leaves,
             folder: self.folder,
             token: self.token,
+            adapters: self.adapters,
             draft_sha256: None,
         };
         let path = Path::new(&self.loom);
