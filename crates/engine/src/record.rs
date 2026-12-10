@@ -473,6 +473,11 @@ pub struct RecordStep<R> {
     pub wake: Option<u64>,
     /// Whether the record took a way out in this step.
     pub moved: bool,
+    /// **`LOOM-gone`.** Whether the record is gone: its state's command
+    /// ended a way for which no way out is written, or none is open. It
+    /// did not move, produced nothing and started nothing, and is not to
+    /// be held any longer.
+    pub gone: bool,
     /// **`LOOM-verb`.** The command the record's move started: set when it
     /// moved into a state that has one. Not a record: nothing of it is
     /// produced or kept. A record's step has no store, so its
@@ -672,8 +677,13 @@ where
 /// command ended as `exited`: as [`step_record`], with no input, but the
 /// way out is the first open one by [`way_out_after`], so a way out written
 /// for how the command ended may be taken. A record that moves produces and
-/// starts what any move does. A record that takes no way out stays as it
-/// is.
+/// starts what any move does.
+///
+/// **`LOOM-gone`.** A record that takes no way out has nowhere to go: no
+/// way out is written for how its command ended, or none written is open
+/// (decision 0018 point 10). The step says it is
+/// [`gone`](RecordStep::gone); it is as it was, and nothing is assumed in
+/// place of the way out not written.
 ///
 /// Whether the exit is for the record's present stay is not this
 /// function's to say: whoever holds the record finds it by the command's
@@ -693,7 +703,10 @@ where
 {
     let at = Times::at(now).entered(held.entered_at);
     let way = way_out_after(loom.table, held.record(), exited, &(), at);
-    take(loom, held, way, None, now)
+    let gone = matches!(way, WayOut::Stays);
+    let mut step = take(loom, held, way, None, now)?;
+    step.gone = gone;
+    Ok(step)
 }
 
 /// `held` takes `way` at the time `now`, `input` being what opened it when
@@ -718,6 +731,7 @@ where
             held,
             produced: Vec::new(),
             moved: false,
+            gone: false,
             started: None,
         });
     };
@@ -760,6 +774,7 @@ where
         held,
         produced,
         moved: true,
+        gone: false,
         started,
     })
 }

@@ -288,6 +288,12 @@ impl Store<Parcel> for Watched {
         Ok(())
     }
 
+    fn forget(&mut self, id: &str) -> Result<(), Broken> {
+        self.check()?;
+        let Ok(()) = self.inner.forget(id);
+        Ok(())
+    }
+
     fn append(&mut self, produced: Vec<Envelope>) -> Result<Vec<Envelope>, Broken> {
         self.check()?;
         let Ok(appended) = self.inner.append(produced);
@@ -1311,9 +1317,10 @@ fn looms_input_effect_is_given_the_result_that_opened_its_way_out() -> TestResul
 /// **`LOOM-step`** / **`LOOM-exit`.** In one step, beside an arrival, the
 /// host tells of four endings, by number: one no record holds, one that
 /// ended a way no way out is written for, one that passed, and the same
-/// again, for a stay its record has just left. Only the third moves its
-/// record, and the rest change nothing. `shelved` keeps its timeout, and
-/// loses its way out on a signature: beside a command only `after` stands.
+/// again, for a stay its record has just left. The second lets its record
+/// go (`LOOM-gone`), the third moves its record, and the rest change
+/// nothing. `shelved` keeps its timeout, and loses its way out on a
+/// signature: beside a command only `after` stands.
 #[test]
 fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
     let mut parts = post_parts()?;
@@ -1360,10 +1367,8 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         stands(engine.store(), "p1"),
         Some(("collected".to_string(), 1_010))
     );
-    assert_eq!(
-        stands(engine.store(), "p2"),
-        Some(("shelved".to_string(), 1_000))
-    );
+    assert_eq!(stands(engine.store(), "p2"), None);
+    assert_eq!(second.gone, ["shelved"]);
     let numbers: Vec<u64> = second.started.iter().map(|s| s.number).collect();
     assert_eq!(numbers, [3]);
     Ok(())

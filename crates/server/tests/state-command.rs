@@ -227,6 +227,30 @@ async fn looms_exit_start_command_moves_the_record_by_how_it_ended() -> TestResu
     Ok(())
 }
 
+/// **`LOOM-gone`** / **`LOOM-host`.** A command that failed, in a start
+/// with only a passed way out, leaves its record nowhere to go: the host
+/// holds it no longer, and serves it no longer.
+#[tokio::test]
+async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> TestResult {
+    let scratch = Scratch::new("gone")?;
+    let mut parts = parts("exit 3")?;
+    parts.table.retain(|row| row.exited == Some(Exited::Passed));
+    let config = HostConfig {
+        folder: Some(scratch.0.clone()),
+        ..HostConfig::default()
+    };
+    let posted = [Binding::posted("change", "checking")];
+    let loom =
+        weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), &posted, config).await?;
+    let client = reqwest::Client::new();
+    let base = loom.base_url().to_string();
+
+    post(&client, &base, &change("c-1")).await?;
+    wait_until(|| states(&client, &base), Vec::is_empty).await?;
+    loom.shutdown().await;
+    Ok(())
+}
+
 /// **`LOOM-exit`** / **`LOOM-command`.** A command still running when the
 /// limit the host gives for its line passes is killed, and the record
 /// takes its failed way out.
@@ -356,6 +380,10 @@ impl Store<Value> for OneNumber {
 
     fn save(&mut self, held: Held<Value>, wake: Option<u64>) -> Result<(), Infallible> {
         self.0.save(held, wake)
+    }
+
+    fn forget(&mut self, id: &str) -> Result<(), Infallible> {
+        self.0.forget(id)
     }
 
     fn append(&mut self, produced: Vec<Envelope>) -> Result<Vec<Envelope>, Infallible> {

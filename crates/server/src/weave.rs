@@ -311,8 +311,9 @@ where
     /// Call `step` with `arrivals`, and how each command in `ended` ended,
     /// at the time now, keep the wake time it returns, have each downstream
     /// notified when it produced something to poll, start the command for
-    /// each effect it produced and each command it started, and return its
-    /// result for each arrival.
+    /// each effect it produced and each command it started, write one line
+    /// to standard error for each record that is gone, with the state it
+    /// left (`LOOM-gone`), and return its result for each arrival.
     ///
     /// This is the only place the host calls `step`.
     ///
@@ -354,6 +355,11 @@ where
                 }
                 for started in stepped.started {
                     self.start_command(started);
+                }
+                // `LOOM-gone`: nothing of a record that is gone is kept,
+                // and this line is all that is said of it.
+                for state in stepped.gone {
+                    eprintln!("loom: a record left {state:?} for nowhere and is gone");
                 }
                 Ok(stepped.outcomes)
             }
