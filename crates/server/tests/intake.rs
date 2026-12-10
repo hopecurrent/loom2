@@ -325,11 +325,7 @@ async fn looms_take_intake_revises_an_idea_and_takes_it_back_to_the_start() -> T
     let asking = Asking::of(&loom);
 
     asking.post(&idea("i-vague", "a vague idea"), None).await?;
-    let mut held = asking.settled(&[("1", "accepted")]).await?;
-    // The time it entered its state is the host's, and no part of this.
-    if let Some(fields) = held[0].1.as_object_mut() {
-        fields.remove("entered_at");
-    }
+    let held = asking.settled(&[("1", "accepted")]).await?;
     assert_eq!(
         held[0].1,
         json!({

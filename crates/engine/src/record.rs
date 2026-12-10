@@ -61,12 +61,16 @@ impl Arrival {
     }
 }
 
-/// A record as a loom holds it: the ID the store handed out for it, the
-/// record, which carries the state it is in, and when it entered that
-/// state (decision 0014, point 1).
+/// A record as a loom holds it: the record, which carries the state it is
+/// in, and beside it the loom's own facts of it (decision 0025, point 8):
+/// the ID the store handed out for it, and since when it has been in its
+/// state (decision 0014, point 1). A store keeps it as JSON in this shape,
+/// `{"id", "since", "record", …}`, so a store saved before `since` was kept
+/// beside the record is not read.
 ///
-/// The time of entry is not a field of the record, so no record type
-/// declares it. Nothing is kept of the envelope it arrived in.
+/// What is beside the record is not a field of it, so no record type
+/// declares it, and a command handed the record is not handed it. Nothing
+/// is kept of the envelope it arrived in.
 ///
 /// What is kept of the record's own stay
 /// is the number of the command it started ([`Held::command`]), so an
@@ -76,12 +80,12 @@ pub struct Held<R> {
     /// The ID the record is held under: the store handed it out, and the
     /// engine never looks inside it.
     pub id: String,
+    /// Since when the record has been in the state it is in, in Unix
+    /// milliseconds: the time of the step that placed it, or of the step
+    /// that last moved it.
+    pub since: u64,
     /// The record as it stands now.
     pub record: R,
-    /// When the record entered the state it is in, in Unix milliseconds: the
-    /// time it was placed, or the time of the step that last moved it.
-    #[serde(rename = "entered_at")]
-    pub since: u64,
     /// **`LOOM-exit`.** The number of the command started for the record's
     /// present stay, when one was. The store handed it out; how the command
     /// ended is reported by it, and finds this record only while it is

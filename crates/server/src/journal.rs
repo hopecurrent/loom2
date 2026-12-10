@@ -5,7 +5,9 @@
 //! JSON, written and flushed
 //! to the disk before the step is replied to; opening the file again replays
 //! it, so the loom holds after a restart what it held before, each record in
-//! its state with the time it entered it and its wake time (`LOOM-host`).
+//! its state with `since`, the time it entered it, beside it, and its wake
+//! time (`LOOM-host`). A journal saved before `since` was kept beside the
+//! record holds `entered_at` in its place: it is not read.
 //!
 //! The store is crash-only: there is no clean shutdown to run, and a process
 //! killed at any moment leaves a file that opens again. A line ends with its

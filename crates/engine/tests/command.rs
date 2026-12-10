@@ -1218,7 +1218,7 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
     assert_eq!(shown.len(), 1);
     assert_eq!(
         shown[0].record,
-        json!({ "state": "checking", "sha": "abc", "entered_at": 20 })
+        json!({ "state": "checking", "sha": "abc" })
     );
 
     let timed = engine

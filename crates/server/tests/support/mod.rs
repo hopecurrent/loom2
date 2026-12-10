@@ -71,3 +71,36 @@ impl Records for StandIn {
         Ok(id)
     }
 }
+
+/// The time a served `since` says, in Unix milliseconds: `since` is RFC
+/// 3339 in UTC to the millisecond, as `2026-12-10T09:30:00.000Z`. `None`
+/// when it is not written so.
+#[must_use]
+pub fn millis_of(since: &str) -> Option<u64> {
+    let bytes = since.as_bytes();
+    let marks = [
+        (4, b'-'),
+        (7, b'-'),
+        (10, b'T'),
+        (13, b':'),
+        (16, b':'),
+        (19, b'.'),
+        (23, b'Z'),
+    ];
+    let shape = bytes.len() == 24 && marks.iter().all(|(at, byte)| bytes.get(*at) == Some(byte));
+    if !shape {
+        return None;
+    }
+    let part = |from: usize, to: usize| since.get(from..to)?.parse::<u64>().ok();
+    let (year, month, day) = (part(0, 4)?, part(5, 7)?, part(8, 10)?);
+    let (hour, minute) = (part(11, 13)?, part(14, 16)?);
+    let (second, milli) = (part(17, 19)?, part(20, 23)?);
+    // Howard Hinnant's `days_from_civil`, for years from 1970.
+    let year = year - u64::from(month <= 2);
+    let (era, year_of_era) = (year / 400, year % 400);
+    let from_march = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * from_march + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = (era * 146_097 + day_of_era).checked_sub(719_468)?;
+    Some(((days * 24 + hour) * 60 + minute) * 60_000 + second * 1_000 + milli)
+}

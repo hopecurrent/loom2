@@ -245,6 +245,28 @@ fn looms_host_journal_does_not_guess_past_a_damaged_line() -> TestResult {
     Ok(())
 }
 
+/// **`LOOM-host`.** A journal saved before `since` was kept beside the
+/// record, when a record's time of entry was written as `entered_at`, is
+/// not read: it does not open, and says which line (decision 0025, point
+/// 8; as 22.24). One saved with `since` opens, and holds the time.
+#[test]
+fn looms_host_journal_saved_before_since_is_not_read() -> TestResult {
+    let file = JournalFile::new("before-since");
+    let before = r#"{"Saved":[{"id":"1","record":{"state":"queued"},"entered_at":5},null]}"#;
+    fs::write(file.path(), format!("\"Identified\"\n{before}\n"))?;
+    let Err(error) = Journal::<Value>::open(file.path()) else {
+        return Err("a journal saved before since opened".into());
+    };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(error.to_string().starts_with("line 2: "), "{error}");
+
+    let now = r#"{"Saved":[{"id":"1","since":5,"record":{"state":"queued"}},null]}"#;
+    fs::write(file.path(), format!("\"Identified\"\n{now}\n"))?;
+    let journal = Journal::<Value>::open(file.path())?;
+    assert_eq!(journal.held().first().map(|held| held.since), Some(5));
+    Ok(())
+}
+
 /// The records the loom at the address holds, as they stand: what
 /// `GET /held` serves.
 async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, reqwest::Error> {
