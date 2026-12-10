@@ -27,9 +27,10 @@ and on a Worker alike unless said:
   sit beside the record, not in it, and a command is handed the record
   without its state (23.5, 23.6).
 - Every record keeps its log beside it in both stores: the post, then
-  every move with its time, from, to and reason (23.7a). **Not yet
-  served, and a command's exit status and stderr are not yet in it**:
-  that is 23.7b.
+  every move with its time, from, to and reason, and a command's exit
+  status and the kept end of its stderr. `GET /records/{id}` serves one
+  record with its log. A threading's `log_keep` (8 KB when not said)
+  says how much stderr is kept (23.7a, 23.7b).
 - One shared token guards every request but `GET /health`, sent as
   `Authorization: Bearer`. A threading names the variable that holds it;
   the Worker reads the secret `STOE_TOKEN` (23.2).
@@ -55,8 +56,8 @@ Section 23, before the first deploy:
 | item | state |
 |---|---|
 | 23.1 to 23.6, 23.8 to 23.12, 23.14, 23.19, finding 72 | done |
-| 23.7b, the log on the hosts: `log_keep`, exit status and stderr in each entry, `GET /records/{id}` | a worker was building it; see "In flight" |
-| 23.13b, the Worker run on a laptop with the issues example and a small container | a worker was building it; see "In flight" |
+| 23.7b, the log on the hosts | done, #184 |
+| 23.13b, the Worker run on a laptop with the issues example and a small container | done, #183. Nothing in the Worker needed fixing |
 | 23.18, the deploy script | not started. It is `scripts/deploy <directory>` only: the button is not in this repository (decision 0027) |
 | 23.15, `completed` and `"weavecode": 1` required | not started. Alone, when no other worker runs |
 | 23.16, the binary `sto`, the crates `stoe-*`, the threading key `draft` | not started. Alone. The owner allowed the edit to `./check` |
@@ -147,10 +148,12 @@ dropped), 22.25 (the spec), 22.26 (the docs).
 - **A store saved before today is not read.** Three changes today each
   broke the stored form (since, state, log). Remove the journal file, or
   the Worker's storage, before running a new build.
-- **The Worker has run only once, under `wrangler dev`, in an older
-  form.** Posting, listing, a restart and an `after` worked. The token,
-  the event posts, the one-transaction save and the container path have
-  only been compiled. 23.13b is the first real run.
+- **The Worker has run under `wrangler dev` and never on Cloudflare.**
+  With the issues example and its container (23.13b): the token, a
+  command in a container, the idempotency key, a restart and the event
+  posts all worked. `GET /records/{id}` was not yet there to try.
+  Wrangler builds a container for linux/amd64 even in `dev`, so on an
+  Apple chip each command runs emulated, about two seconds.
 - **The ClickHouse adapter is proven against ClickHouse in Docker**, not
   against ClickHouse Cloud.
 - **Two merges that land close together can break `main`.** It happened
@@ -171,26 +174,20 @@ dropped), 22.25 (the spec), 22.26 (the docs).
 
 ## In flight when this was written
 
-Two workers were building, each in its own working copy on the old
-machine. Each was told to push its branch at once. Look for these
-branches on GitHub; if a pull request is open or merged, the work is
-there:
+Nothing of this session's. Both workers that were building finished and
+merged: 23.7b (the log on the hosts, #184) and 23.13b (the Worker run
+with the issues example, #183). Section 24's workers are another
+session's.
 
-- `work/23.7b-the-log-on-the-hosts`
-- `work/23.13b-the-worker-runs-the-issues-example`
+Items split or added today with no brief file of their own (23.1a,
+23.6a, 23.6b, 23.7a, 23.7b, 23.12b, 23.13b, 23.19) are described in the
+"As built" of their parent brief and in the pull requests.
+`design/work/rules-for-a-worker.md` is what every worker is told to read
+first.
 
-If a branch holds a work-in-progress commit and no pull request, a new
-worker starts from that branch and its brief. `design/work/` has the
-brief of every item; items split or added today with no brief file of
-their own (23.1a, 23.6a, 23.6b, 23.7a, 23.7b, 23.12b, 23.13b, 23.19) are
-described in the "As built" of their parent brief and in the pull
-requests. `design/work/rules-for-a-worker.md` is what every worker is
-told to read first.
-
-Local to the old machine and not on GitHub: the images `loom-command:local`
-and `loom-runner:local` (rebuild with `scripts/build-command-image`), and
-the unpushed branch `work/23.13-the-worker-is-run`, which 23.13b
-replaces.
+Local to the old machine and not on GitHub: the images
+`loom-command:local` and `loom-runner:local` (rebuild with
+`scripts/build-command-image`).
 
 ## The weave repository
 
