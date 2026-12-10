@@ -352,7 +352,6 @@ consumes, and what it produces. This is the ci loom, whole:
 
 ```json
 {
-  "loom": "ci",
   "gate": "merge, type, and lint checks green",
   "entries": ["queued"],
   "state": {

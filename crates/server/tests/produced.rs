@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use loom_core::{Envelope, Expr};
 use loom_engine::MemoryStore;
-use loom_engine::construct::{Binding, Loom, LoomParts};
+use loom_engine::construct::{Binding, LoomParts};
 use loom_engine::define::Definition;
 use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use loom_server::weave::{self, ENTERED_AT, HostConfig, Poll, RunningLoom};
@@ -31,7 +31,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// the same type.
 #[rustfmt::skip]
 fn relay() -> Definition {
-    Loom::define("relay")
+    Definition::new()
         .entry("new")
         .state("new")
             .when(Expr::field("good")).go("passed")
@@ -45,7 +45,9 @@ fn relay() -> Definition {
 /// A relay loom on a random localhost port. Its items are posted when
 /// `upstream` is none, and polled from `upstream` otherwise.
 async fn serve(upstream: Option<&str>) -> Result<RunningLoom, Failure> {
-    let parts: LoomParts<Value> = relay().parts().map_err(|errors| format!("{errors:?}"))?;
+    let parts: LoomParts<Value> = relay()
+        .parts("relay")
+        .map_err(|errors| format!("{errors:?}"))?;
     let config = HostConfig {
         poll: Poll::Every(Duration::from_millis(20)),
         ..HostConfig::default()

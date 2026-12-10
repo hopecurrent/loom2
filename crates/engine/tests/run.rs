@@ -18,7 +18,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 #[rustfmt::skip]
 fn landing() -> Definition {
     let limit = minutes(10);
-    Loom::define("landing")
+    Definition::new()
         .entry("queued")
         .state("queued")
             .go("checking").run("check", ["checked"])
@@ -37,7 +37,7 @@ fn landing() -> Definition {
 /// The parts of `definition`, or its faults as one message.
 fn parts(definition: Definition) -> Result<LoomParts<Value>, String> {
     definition
-        .parts()
+        .parts("loom")
         .map_err(|errors: Vec<ConstructionError>| format!("{errors:?}"))
 }
 
@@ -84,7 +84,7 @@ fn looms_construct_a_run_keeps_its_results() -> TestResult {
 #[test]
 fn looms_construct_a_way_out_runs_each_effect_in_order() -> TestResult {
     #[rustfmt::skip]
-    let told: Definition = Loom::define("desk")
+    let told: Definition = Definition::new()
         .entry("new")
         .state("new")
             .go("told").run("stamp", []).run("tell", [])
@@ -145,7 +145,7 @@ fn looms_construct_a_run_is_written_in_json() -> TestResult {
 
 /// The faults of `definition`, or an error if it builds.
 fn faults(definition: Definition) -> Result<Vec<ConstructionError>, String> {
-    match definition.parts::<Value, ()>() {
+    match definition.parts::<Value, ()>("loom") {
         Ok(_) => Err("the definition built".to_string()),
         Err(errors) => Ok(errors),
     }
@@ -179,7 +179,7 @@ fn looms_construct_the_decisions_example_builds() -> TestResult {
 #[test]
 fn looms_construct_an_effect_not_waited_for_builds() -> TestResult {
     #[rustfmt::skip]
-    let told: Definition = Loom::define("desk")
+    let told: Definition = Definition::new()
         .entry("new")
         .state("new")
             .go("told").run("tell", [])
@@ -198,7 +198,7 @@ fn looms_construct_an_effect_not_waited_for_builds() -> TestResult {
 #[test]
 fn looms_construct_an_result_not_waited_for_is_refused() -> TestResult {
     #[rustfmt::skip]
-    let deaf: Definition = Loom::define("landing")
+    let deaf: Definition = Definition::new()
         .entry("queued")
         .state("queued")
             .go("landing").run("land", ["landed", "refused"])
@@ -227,7 +227,7 @@ fn looms_construct_an_result_not_waited_for_is_refused() -> TestResult {
 /// `told`, and leaves `b` when `condition` holds or `ask` failed.
 fn waiting(condition: Expr) -> Definition {
     #[rustfmt::skip]
-    let definition = Loom::define("x")
+    let definition = Definition::new()
         .entry("a")
         .state("a")
             .go("b").run("ask", ["told"])
@@ -256,7 +256,7 @@ fn looms_construct_an_result_is_waited_for_inside_all_or_any() -> TestResult {
     );
 
     #[rustfmt::skip]
-    let unless: Definition = Loom::define("x")
+    let unless: Definition = Definition::new()
         .entry("a")
         .state("a")
             .go("b").run("ask", ["told"])
@@ -274,7 +274,7 @@ fn looms_construct_an_result_is_waited_for_inside_all_or_any() -> TestResult {
 #[test]
 fn looms_construct_a_failure_not_handled_is_refused() -> TestResult {
     #[rustfmt::skip]
-    let stuck: Definition = Loom::define("checks")
+    let stuck: Definition = Definition::new()
         .entry("queued")
         .entry("again")
         .state("queued")
@@ -307,7 +307,7 @@ fn looms_construct_a_failure_not_handled_is_refused() -> TestResult {
 #[test]
 fn looms_construct_an_arrival_nothing_causes_is_refused() -> TestResult {
     #[rustfmt::skip]
-    let hoping = Loom::define("hoping")
+    let hoping = Definition::new()
         .entry("waiting")
         .state("waiting")
             .when(arrived("letter")).go("read")
@@ -351,7 +351,7 @@ fn looms_construct_an_arrival_nothing_causes_is_refused() -> TestResult {
 fn looms_construct_runs_of_one_effect_that_disagree_are_refused() -> TestResult {
     #[rustfmt::skip]
     let twice = |second: [&'static str; 2]| -> Definition {
-        Loom::define("twice")
+        Definition::new()
             .entry("new")
             .state("new")
                 .when(input("urgent")).go("checking").run("check", ["green", "red"])
@@ -387,7 +387,7 @@ fn looms_construct_runs_of_one_effect_that_disagree_are_refused() -> TestResult 
 #[test]
 fn looms_construct_a_run_carries_its_command() -> TestResult {
     #[rustfmt::skip]
-    let built = Loom::define("checker")
+    let built = Definition::new()
         .entry("asked")
         .state("asked")
             .go("checking").run("check", ["green", "red"]).sh("./check")

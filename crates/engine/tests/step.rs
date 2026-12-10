@@ -50,7 +50,7 @@ fn parcel(state: &str) -> Parcel {
 /// placed in `noted`, which has no way out.
 #[rustfmt::skip]
 fn post() -> Definition {
-    Loom::define("post")
+    Definition::new()
         .entry("sorting")
         .entry("returned")
         .entry("noted")
@@ -82,7 +82,9 @@ fn loom() -> Result<Loom<Parcel>, String> {
 
 /// The parts of [`loom`], before they are built.
 fn post_parts() -> Result<LoomParts<Parcel>, String> {
-    let mut parts: LoomParts<Parcel> = post().parts().map_err(|errors| format!("{errors:?}"))?;
+    let mut parts: LoomParts<Parcel> = post()
+        .parts("post")
+        .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "post::test".to_string();
     parts.manifest.endpoint = "http://post.test".to_string();
     parts.effects = vec!["weigh".to_string(), "label".to_string()];
@@ -372,8 +374,9 @@ impl Stateful for Unprintable {
 /// way out of `sorting` runs effects, which cannot be written.
 #[test]
 fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -> TestResult {
-    let mut parts: LoomParts<Unprintable> =
-        post().parts().map_err(|errors| format!("{errors:?}"))?;
+    let mut parts: LoomParts<Unprintable> = post()
+        .parts("post")
+        .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
     parts.effects = vec!["weigh".to_string(), "label".to_string()];
     parts.upstreams = vec![DEPOT.to_string()];
@@ -827,7 +830,7 @@ fn looms_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> Te
 /// do. A result bound to an entry state is placed in `noted`.
 #[rustfmt::skip]
 fn desk() -> Definition {
-    Loom::define("desk")
+    Definition::new()
         .entry("new")
         .entry("noted")
         .state("new")
@@ -848,7 +851,9 @@ type PostEngine = Engine<Parcel, MemoryStore<Parcel>>;
 /// The desk, its results bound as `bindings` say, with the question `q1`
 /// asked twice: the first stay's `ask` envelope, and the second's.
 fn asked_twice(bindings: Vec<Binding>) -> Result<(PostEngine, Envelope, Envelope), Box<dyn Error>> {
-    let mut parts: LoomParts<Parcel> = desk().parts().map_err(|errors| format!("{errors:?}"))?;
+    let mut parts: LoomParts<Parcel> = desk()
+        .parts("desk")
+        .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://desk.test".to_string();
     parts.effects = vec!["ask".to_string()];
     parts.bindings = vec![Binding::posted("question", "new")];
@@ -986,7 +991,7 @@ fn looms_entry_bound_result_is_held_and_is_the_input_in_its_own_stay() -> TestRe
 /// sends, which the desk consumes.
 #[rustfmt::skip]
 fn nudged_desk() -> Definition {
-    Loom::define("desk")
+    Definition::new()
         .entry("new")
         .entry("nudges")
         .state("new")
@@ -1010,7 +1015,7 @@ const COUNTER: &str = "http://counter.test";
 /// `q1`, posted at `1_000` and asked at `1_010`.
 fn nudged() -> Result<(Desk, Envelope), Box<dyn Error>> {
     let mut parts: LoomParts<Value> = nudged_desk()
-        .parts()
+        .parts("desk")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://desk.test".to_string();
     parts.effects = vec!["ask".to_string()];
@@ -1165,7 +1170,7 @@ fn looms_failed_is_made_only_by_the_host() -> TestResult {
 /// commands give is received because each run declares it.
 #[rustfmt::skip]
 fn telling_desk() -> Definition {
-    Loom::define("desk")
+    Definition::new()
         .entry("new")
         .state("new")
             .go("asked").run("ask", ["ask-done"])
@@ -1185,7 +1190,7 @@ type Desk = Engine<Value, MemoryStore<Value>>;
 /// and the `ask` effect envelope its question `q1` produced at `1_000`.
 fn telling() -> Result<(Desk, Envelope), Box<dyn Error>> {
     let mut parts: LoomParts<Value> = telling_desk()
-        .parts()
+        .parts("desk")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://desk.test".to_string();
     parts.effects = vec!["ask".to_string(), "tell".to_string()];

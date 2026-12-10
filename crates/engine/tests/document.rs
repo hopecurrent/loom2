@@ -35,7 +35,7 @@ impl Stateful for Ticket {
 /// A definition that uses every word the builder has.
 #[rustfmt::skip]
 fn code() -> Definition {
-    Loom::define("code")
+    Definition::new()
         .gate("tests green")
         .entry("queued")
         .entry("returned")
@@ -65,7 +65,7 @@ fn code() -> Definition {
 
 /// The parts of `definition` for a [`Ticket`], or its faults.
 fn parts(definition: Definition) -> Result<LoomParts<Ticket>, Vec<ConstructionError>> {
-    definition.parts()
+    definition.parts("code")
 }
 
 /// What a table says of each row, guards aside.
@@ -137,7 +137,6 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
     assert_eq!(
         written,
         json!({
-            "loom": "code",
             "gate": "tests green",
             "entries": ["queued", "returned", "candidate"],
             "state": {
@@ -210,7 +209,7 @@ fn looms_construct_definition_document_is_laid_out_to_be_read() {
     assert!(at("running") < at("returned") && at("returned") < at("candidate"));
 
     // A quote, a backslash and a brace inside a string are part of it.
-    let awkward = Loom::define("x").gate(r#"say "no" to \ and } and ,"#);
+    let awkward = Definition::new().gate(r#"say "no" to \ and } and ,"#);
     let read = Definition::from_json(&awkward.to_json());
     assert_eq!(read.ok(), Some(awkward));
 }
@@ -226,7 +225,7 @@ fn looms_construct_definition_document_is_laid_out_to_be_read() {
 #[test]
 fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResult {
     #[rustfmt::skip]
-    let built = Loom::define("faulty")
+    let built = Definition::new()
         .state("queued")
             .go("leased")
             .when(Expr::field("green")).go("lost")
@@ -234,7 +233,6 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
         .consumes("work-item");
     let read = Definition::from_json(
         r#"{
-            "loom": "faulty",
             "entries": ["nowhere"],
             "state": {
                 "queued": {
@@ -264,20 +262,16 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
     );
     assert_eq!(parts(built).err().unwrap_or_default(), errors);
 
-    let nowhere_to_enter =
-        r#"{ "loom": "bare", "state": { "queued": { "move": [{ "go": "leased" }] } } }"#;
+    let nowhere_to_enter = r#"{ "state": { "queued": { "move": [{ "go": "leased" }] } } }"#;
     let bare = Definition::from_json(nowhere_to_enter)?;
-    assert_eq!(
-        bare,
-        Loom::define("bare").state("queued").go("leased").into()
-    );
+    assert_eq!(bare, Definition::new().state("queued").go("leased").into());
     let errors = parts(bare).err().unwrap_or_default();
     assert_eq!(errors, [ConstructionError::NoEntryState]);
     assert_eq!(errors[0].to_string(), "the definition names no entry state");
 
     for gone in [
-        r#"{ "loom": "old", "enters_at": "queued" }"#,
-        r#"{ "loom": "old", "enters": [{ "from": "runner", "at": "queued" }] }"#,
+        r#"{ "enters_at": "queued" }"#,
+        r#"{ "enters": [{ "from": "runner", "at": "queued" }] }"#,
     ] {
         let error = Definition::from_json(gone)
             .err()
@@ -299,7 +293,6 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
 fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestResult {
     let read = Definition::from_json(
         r#"{
-            "loom": "post",
             "entries": ["sorting"],
             "state": {
                 "sorting": {
@@ -336,10 +329,9 @@ fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestR
 /// one, a condition that is not an expression, a state that is not one.
 #[test]
 fn looms_construct_definition_document_errors_say_what_is_wrong() {
-    let way =
-        |way: &str| format!(r#"{{ "loom": "x", "state": {{ "a": {{ "move": [{way}] }} }} }}"#);
+    let way = |way: &str| format!(r#"{{ "state": {{ "a": {{ "move": [{way}] }} }} }}"#);
     let cases = [
-        (r#"{ "loom": "x", "tabel": [] }"#.to_string(), "tabel"),
+        (r#"{ "tabel": [] }"#.to_string(), "tabel"),
         (way(r#"{ "go": "b", "name": "n" }"#), "name"),
         (
             way(r#"{ "after": "1m", "when": { "field": "f" }, "go": "b" }"#),
@@ -357,7 +349,10 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
             way(r#"{ "otherwise": "b", "go": "c" }"#),
             "`go` \"c\" beside `otherwise` \"b\"",
         ),
-        (way(r#"{ "otherwise": 3 }"#), "the state the way out goes to"),
+        (
+            way(r#"{ "otherwise": 3 }"#),
+            "the state the way out goes to",
+        ),
         (way(r#"{ "after": "soon", "go": "b" }"#), "a length of time"),
         (way(r#"{ "after": 60, "go": "b" }"#), "expected a string"),
         (way(r#"{ "when": "green", "go": "b" }"#), "an expression is"),
@@ -374,17 +369,17 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
             way(r#"{ "go": "b", "run": [{ "effect": "tell", "results": [], "to": "x" }] }"#),
             "unknown field `to`",
         ),
-        (r#"{ "loom": "x", "state": [] }"#.to_string(), "each state"),
+        (r#"{ "state": [] }"#.to_string(), "each state"),
         (
-            r#"{ "loom": "x", "state": { "a": { "moves": [] } } }"#.to_string(),
+            r#"{ "state": { "a": { "moves": [] } } }"#.to_string(),
             "unknown field `moves`, expected `move`",
         ),
         (
-            r#"{ "loom": "x", "state": { "a": "b" } }"#.to_string(),
+            r#"{ "state": { "a": "b" } }"#.to_string(),
             "a state: one object, its ways out a list under `move`",
         ),
         (
-            r#"{ "loom": "x", "produces": [{ "record": "r", "on_entering": "a", "carries": { "copy": [] } }] }"#
+            r#"{ "produces": [{ "record": "r", "on_entering": "a", "carries": { "copy": [] } }] }"#
                 .to_string(),
             "copy",
         ),
@@ -406,19 +401,18 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
 #[test]
 fn looms_construct_definition_document_has_one_spelling() -> TestResult {
     let plain = Definition::from_json(
-        r#"{ "loom": "x", "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "go": "c" }] } } }"#,
+        r#"{ "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "go": "c" }] } } }"#,
     )?;
     let otherwise = Definition::from_json(
-        r#"{ "loom": "x", "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": "c" }] } } }"#,
+        r#"{ "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": "c" }] } } }"#,
     )?;
     assert_eq!(plain, otherwise);
-    let first = Definition::from_json(
-        r#"{ "loom": "x", "state": { "a": { "move": [{ "otherwise": "c" }] } } }"#,
-    )?;
-    assert_eq!(first, Loom::define("x").state("a").go("c").into());
+    let first =
+        Definition::from_json(r#"{ "state": { "a": { "move": [{ "otherwise": "c" }] } } }"#)?;
+    assert_eq!(first, Definition::new().state("a").go("c").into());
 
     #[rustfmt::skip]
-    let twice: Definition = Loom::define("x")
+    let twice: Definition = Definition::new()
         .state("a")
             .when(Expr::field("green")).go("b")
         .state("b")
@@ -441,7 +435,7 @@ fn looms_construct_definition_document_has_one_spelling() -> TestResult {
     );
 
     // What a type carries is said once: said again, the first stands.
-    let said_twice = Loom::define("x")
+    let said_twice = Definition::new()
         .produces("note")
         .carrying(Carries::fields(["a"]))
         .on_entering("b")
@@ -535,7 +529,6 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
 
     let read = Definition::from_json(
         r#"{
-            "loom": "dev",
             "entries": ["queued"],
             "state": { "queued": { "move": [{ "go": "leased" }] } },
             "consumes": ["work-item"],
@@ -549,7 +542,7 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
             ]
         }"#,
     )?;
-    let parts: LoomParts<Item> = read.parts().map_err(|errors| format!("{errors:?}"))?;
+    let parts: LoomParts<Item> = read.parts("dev").map_err(|errors| format!("{errors:?}"))?;
     let item = Item {
         state: "queued".to_string(),
         id: "wi-1".to_string(),
@@ -572,25 +565,29 @@ fn looms_effects_parts_carry_what_the_definition_says() -> TestResult {
 /// refused when it is read, and the error says what is written in its
 /// place: `"states"` is written `"state"`; a state written as a list is one
 /// object, its ways out under `move`; `"otherwise": true` beside `go` is
-/// `otherwise` holding the state; and `go` beside `otherwise` is not
-/// written.
+/// `otherwise` holding the state; `go` beside `otherwise` is not written;
+/// and `"loom"` is not written, for the host names the loom.
 #[test]
 fn looms_construct_definition_old_form_is_refused_in_words() {
     let cases = [
         (
-            r#"{ "loom": "x", "states": { "a": [{ "go": "b" }] } }"#,
+            r#"{ "loom": "x", "state": { "a": {} } }"#,
+            "`loom` is not read: a definition has no name; the host names the loom, with --name or else the definition's file name",
+        ),
+        (
+            r#"{ "states": { "a": [{ "go": "b" }] } }"#,
             "`states` is not read: the states are written under `state`, each one object with its ways out under `move`",
         ),
         (
-            r#"{ "loom": "x", "state": { "a": [{ "go": "b" }] } }"#,
+            r#"{ "state": { "a": [{ "go": "b" }] } }"#,
             "state \"a\": a state is one object, not a list: write its ways out under `move`",
         ),
         (
-            r#"{ "loom": "x", "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": true, "go": "c" }] } } }"#,
+            r#"{ "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": true, "go": "c" }] } } }"#,
             "state \"a\": `otherwise` is true; it holds the state it goes to: write { \"otherwise\": \"c\" } in place of `otherwise` and `go`",
         ),
         (
-            r#"{ "loom": "x", "state": { "a": { "move": [{ "otherwise": "c", "go": "c" }] } } }"#,
+            r#"{ "state": { "a": { "move": [{ "otherwise": "c", "go": "c" }] } } }"#,
             "state \"a\": `go` \"c\" beside `otherwise` \"c\"; `otherwise` holds the state it goes to: write { \"otherwise\": \"c\" }",
         ),
     ];

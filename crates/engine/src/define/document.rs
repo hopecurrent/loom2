@@ -83,7 +83,10 @@ impl<'de> Deserialize<'de> for Span {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Document {
-    loom: String,
+    /// The key a definition's name was written under before decision 0020:
+    /// known, so that it is refused in words.
+    #[serde(default, skip_serializing)]
+    loom: Option<IgnoredAny>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     gate: String,
     #[serde(default)]
@@ -370,7 +373,7 @@ impl From<Definition> for Document {
             .collect();
 
         Self {
-            loom: definition.name,
+            loom: None,
             gate: definition.gate,
             entries: definition.entries,
             state: States(states),
@@ -390,8 +393,13 @@ impl TryFrom<Document> for Definition {
     ///
     /// A way out with more than one condition, naming its state.
     fn try_from(document: Document) -> Result<Self, String> {
+        if document.loom.is_some() {
+            return Err(
+                "`loom` is not read: a definition has no name; the host names the loom, with --name or else the definition's file name"
+                    .to_string(),
+            );
+        }
         let mut definition = Self {
-            name: document.loom,
             gate: document.gate,
             entries: document.entries,
             consumes: document.consumes,

@@ -1,5 +1,4 @@
 {
-  "loom": "dev",
   "gate": "tests green, allowed paths only",
   "entries": ["queued", "returned", "admitted", "rejected"],
   "state": {

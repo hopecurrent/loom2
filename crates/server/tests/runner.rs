@@ -21,7 +21,7 @@ const PATIENCE: Duration = example::THIRTY_MINUTES;
 /// The runner example's parts, waiting `patience` for its work.
 fn parts(patience: Duration) -> Result<LoomParts<Value>, Box<dyn Error>> {
     Ok(example::definition_with("runner", patience)?
-        .parts()
+        .parts("runner")
         .map_err(|errors| format!("{errors:?}"))?)
 }
 

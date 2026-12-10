@@ -60,7 +60,6 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
     let definition = Scratch::holding(
         "desk.json",
         r#"{
-            "loom": "desk",
             "entries": ["new"],
             "state": {
                 "new": { "move": [{ "go": "asked", "run": [{ "effect": "ask", "results": [] }] }] }
@@ -202,7 +201,6 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
     std::fs::write(
         &definition,
         json!({
-            "loom": "check",
             "entries": ["asked"],
             "state": {
                 "asked": { "move": [{

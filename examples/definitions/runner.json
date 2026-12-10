@@ -1,5 +1,4 @@
 {
-  "loom": "runner",
   "gate": "red tests reported green",
   "entries": ["queued", "reported", "failed"],
   "state": {

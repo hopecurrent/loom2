@@ -34,7 +34,7 @@ fn cli(loom: Option<&str>) -> Cli {
         host: None,
         port: Some(0),
         listen: None,
-        name: "test".to_string(),
+        name: None,
         loom: loom.map(str::to_string),
         poll_ms: Some(5),
         data: None,
@@ -322,6 +322,26 @@ impl Drop for Written {
 async fn manifest_at(url: String) -> Result<loom_core::LoomManifest, Failure> {
     let path = loom_server::http::MANIFEST_PATH;
     Ok(reqwest::get(format!("{url}{path}")).await?.json().await?)
+}
+
+/// **`LOOM-http-manifest`** / **`LOOM-host`.** A definition has no name
+/// (decision 0020): the loom is named where it is started. Started with
+/// `--name`, its manifest carries that name; started without, its
+/// definition's file name without `.json`.
+#[test]
+fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Failure> {
+    let named = Cli::try_parse_from(["loom", "--port", "0", "--name", "intake-desk", DEV])?;
+    let served = run(named, manifest_at)??;
+    assert_eq!(served.name, "intake-desk");
+    assert!(served.id.starts_with("intake-desk::"), "{}", served.id);
+
+    let unnamed = Cli::try_parse_from(["loom", "--port", "0", CI])?;
+    assert_eq!(unnamed.name, None);
+    let served = run(unnamed, manifest_at)??;
+    assert_eq!(served.name, "ci");
+    assert_eq!(host::name_of(Path::new("looms/club.json")), "club");
+    assert_eq!(host::name_of(Path::new("looms/club")), "club");
+    Ok(())
 }
 
 /// **`LOOM-host`.** `--host` names a host document, and the binary runs

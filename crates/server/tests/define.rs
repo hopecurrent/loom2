@@ -99,7 +99,7 @@ fn ticket(state: &str, a: bool, b: bool) -> Ticket {
 fn parts<R: Serialize + 'static>(
     definition: impl Into<Definition>,
 ) -> Result<LoomParts<R>, String> {
-    definition.into().parts().map_err(|errors| {
+    definition.into().parts("loom").map_err(|errors| {
         errors
             .iter()
             .map(ToString::to_string)
@@ -110,7 +110,7 @@ fn parts<R: Serialize + 'static>(
 
 /// The faults of `definition`, or an error if it has none.
 fn faults(definition: impl Into<Definition>) -> Result<Vec<ConstructionError>, &'static str> {
-    match definition.into().parts::<Ticket, ()>() {
+    match definition.into().parts::<Ticket, ()>("loom") {
         Ok(_) => Err("the definition was built"),
         Err(errors) => Ok(errors),
     }
@@ -360,7 +360,7 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
         }
 
         // What the dev loom consumes, so what its states wait for can arrive.
-        let consuming = Loom::define("dev")
+        let consuming = Definition::new()
             .entry("queued")
             .consumes("work-result")
             .consumes("admission")
@@ -404,7 +404,7 @@ fn moved(event: &str, new_state: &str) -> WayOut {
 /// taken, and the definition is built without complaint.
 #[test]
 fn looms_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
-    let overlapping = Loom::define("pair")
+    let overlapping = Definition::new()
         .entry("s")
         .state("s")
         .when(Expr::field("a"))
@@ -420,7 +420,7 @@ fn looms_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
 /// matters: the same two overlapping ways out, swapped, take the other.
 #[test]
 fn looms_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResult {
-    let swapped = Loom::define("pair")
+    let swapped = Definition::new()
         .entry("s")
         .state("s")
         .when(Expr::field("b"))
@@ -438,7 +438,7 @@ fn looms_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResul
 #[test]
 fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
     let table = parts::<Ticket>(
-        Loom::define("ladder")
+        Definition::new()
             .entry("s")
             .state("s")
             .when(Expr::field("a"))
@@ -485,7 +485,7 @@ fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
 #[test]
 fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult {
     let table = parts::<Ticket>(
-        Loom::define("edges")
+        Definition::new()
             .entry("alone")
             .state("alone")
             .otherwise()
@@ -522,7 +522,7 @@ fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult
 #[test]
 fn looms_construct_definition_rows_are_named() -> TestResult {
     let table = parts::<Ticket>(
-        Loom::define("small")
+        Definition::new()
             .entry("queued")
             .state("queued")
             .go("leased")
@@ -567,7 +567,7 @@ fn looms_construct_definition_rows_are_named() -> TestResult {
 /// state is refused.
 #[test]
 fn looms_construct_no_entry_state_is_refused() -> TestResult {
-    let definition = Loom::define("lost").state("queued").go("leased");
+    let definition = Definition::new().state("queued").go("leased");
 
     assert_eq!(faults(definition)?, vec![ConstructionError::NoEntryState]);
     Ok(())
@@ -589,18 +589,18 @@ fn dead(state: &str, to: &str) -> ConstructionError {
 /// no fault.
 #[test]
 fn looms_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResult {
-    let together = Loom::define("torn")
+    let together = Definition::new()
         .entry("queued")
         .state("queued")
         .go("leased")
         .go("lost");
-    let conditioned = Loom::define("torn")
+    let conditioned = Definition::new()
         .entry("queued")
         .state("queued")
         .go("leased")
         .when(Expr::field("a"))
         .go("lost");
-    let apart = Loom::define("torn")
+    let apart = Definition::new()
         .entry("queued")
         .state("queued")
         .go("leased")
@@ -623,14 +623,14 @@ fn looms_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResu
 /// included.
 #[test]
 fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
-    let first = Loom::define("torn")
+    let first = Definition::new()
         .entry("leased")
         .state("leased")
         .otherwise()
         .go("running")
         .when(Expr::field("a"))
         .go("lost");
-    let twice = Loom::define("torn")
+    let twice = Definition::new()
         .entry("leased")
         .state("leased")
         .when(Expr::field("a"))
@@ -651,7 +651,7 @@ fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
 /// enough.
 #[test]
 fn looms_construct_unknown_entry_state_is_refused() -> TestResult {
-    let unknown = Loom::define("stray")
+    let unknown = Definition::new()
         .entry("inbox")
         .state("queued")
         .go("leased")
@@ -675,7 +675,7 @@ fn looms_construct_unknown_entry_state_is_refused() -> TestResult {
 
     // `leased` is only gone to and `waiting` is only opened: both terminal,
     // both mentioned.
-    let terminal = Loom::define("ends")
+    let terminal = Definition::new()
         .entry("leased")
         .state("queued")
         .go("leased")
@@ -690,7 +690,7 @@ fn looms_construct_unknown_entry_state_is_refused() -> TestResult {
 /// with the same dead ways out and no entry state says that first.
 #[test]
 fn looms_construct_definition_faults_are_all_reported() -> TestResult {
-    let definition = Loom::define("wrong")
+    let definition = Definition::new()
         .state("b")
         .otherwise()
         .go("x")
@@ -773,11 +773,15 @@ fn looms_construct_definition_faults_are_construction_failures() {
 
 /// **`LOOM-construct`.** The manifest is derived from the definition: the
 /// dev loom consumes work items and the replies that name them, and produces
-/// `lease` and `candidate`, under the definition's name. A type produced on
-/// entering two states is named once.
+/// `lease` and `candidate`, under the name the parts are handed: a
+/// definition has no name of its own. A type produced on entering two
+/// states is named once.
 #[test]
 fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
-    let manifest = parts::<Value>(dev()?)?.manifest;
+    let manifest = dev()?
+        .parts::<Value, ()>("dev")
+        .map_err(|errors| format!("{errors:?}"))?
+        .manifest;
 
     assert_eq!(manifest.name, "dev");
     assert_eq!(manifest.id, "dev");
@@ -787,7 +791,7 @@ fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
     );
     assert_eq!(manifest.produces, ["lease", "candidate"]);
 
-    let twice = Loom::define("twice")
+    let twice = Definition::new()
         .entry("queued")
         .state("queued")
         .go("done")
@@ -879,7 +883,7 @@ fn looms_construct_dev_and_ci_definitions_make_looms() -> TestResult {
 /// offers, and each closes the state: nothing written before is lost.
 #[test]
 fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
-    let parts = Loom::define("closing")
+    let parts = Definition::new()
         .state("queued")
         .entry("queued")
         .state("queued")
@@ -896,7 +900,7 @@ fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
         .state("leased")
         .when(Expr::field("a"))
         .go("lost")
-        .parts::<Ticket, ()>()
+        .parts::<Ticket, ()>("loom")
         .map_err(|errors| format!("{errors:?}"))?;
 
     assert_eq!(parts.entries, ["queued", "returned", "leased"]);
@@ -927,7 +931,7 @@ fn after_waiting(table: &[Transition<Ticket>], a: bool, waited: u64) -> WayOut {
 #[test]
 fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> TestResult {
     let table = parts::<Ticket>(
-        Loom::define("patient")
+        Definition::new()
             .entry("waiting")
             .state("waiting")
             .after(Duration::from_secs(60))
@@ -973,7 +977,7 @@ fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Tes
 #[test]
 fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
     let table = parts::<Ticket>(
-        Loom::define("ladder")
+        Definition::new()
             .entry("waiting")
             .state("waiting")
             .when(Expr::field("a"))
@@ -1009,7 +1013,7 @@ fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
 /// can never be taken, and is refused as any other would be.
 #[test]
 fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
-    let two_timeouts = Loom::define("patient")
+    let two_timeouts = Definition::new()
         .entry("waiting")
         .state("waiting")
         .after(minutes(1))
@@ -1018,7 +1022,7 @@ fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
         .go("lost");
     assert_eq!(parts::<Ticket>(two_timeouts)?.table.len(), 2);
 
-    let unreachable = Loom::define("patient")
+    let unreachable = Definition::new()
         .entry("waiting")
         .state("waiting")
         .go("checking")
@@ -1038,7 +1042,7 @@ fn looms_construct_durations_read_as_they_are_written() -> TestResult {
     assert_eq!(days(7), Duration::from_secs(604_800));
 
     let table = parts::<Ticket>(
-        Loom::define("patient")
+        Definition::new()
             .entry("waiting")
             .state("waiting")
             .after(Duration::MAX)

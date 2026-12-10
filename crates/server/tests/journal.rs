@@ -66,7 +66,7 @@ type Dev = Engine<Value, Journal<Value>>;
 /// The dev loom over the journal at `path`, as it is when a process starts.
 fn dev(path: &Path) -> Result<Dev, Failure> {
     let mut parts: LoomParts<Value> = example::definition("dev")?
-        .parts()
+        .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::journal-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();

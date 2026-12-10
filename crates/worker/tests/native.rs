@@ -278,7 +278,10 @@ const ASKED: [Asked; 40] = [
 async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
     let native = native("dev").await?;
     let client = reqwest::Client::new();
-    let config = Config::read(example("dev"), native.base_url(), POSTED, "", "")?;
+    let mut config = Config::read(example("dev"), native.base_url(), POSTED, "", "")?;
+    // Both hosts serve the loom `dev`: the native one names it after its
+    // definition's file, and the Worker is told the name.
+    config.name = "dev".to_string();
     let mut worker = Host::start(&config, Sqlite::new()?)?;
 
     for (number, asked) in ASKED.iter().enumerate() {
@@ -383,7 +386,6 @@ async fn looms_weave_worker_host_polls_a_native_loom() -> TestResult {
 /// `ask`. What `ask` gives is a record of its own, placed in `heard`; a
 /// nudge is placed in `notes`, and so is an `ask-failed` someone posts.
 const DESK: &str = r#"{
-    "loom": "desk",
     "entries": ["new", "heard", "notes"],
     "state": {
         "new": { "move": [{ "go": "asked", "run": [{ "effect": "ask", "results": ["ask-done"] }] }] },

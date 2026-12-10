@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 /// of its own: the tests give it its command and its ways out by hand.
 #[rustfmt::skip]
 fn checks() -> Definition {
-    Loom::define("checks")
+    Definition::new()
         .entry("queued")
         .state("queued")
             .go("checking")
@@ -24,7 +24,9 @@ fn checks() -> Definition {
 
 /// The parts [`checks`] makes, with an endpoint so they build.
 fn parts() -> Result<LoomParts<Value>, String> {
-    let mut parts: LoomParts<Value> = checks().parts().map_err(|errors| format!("{errors:?}"))?;
+    let mut parts: LoomParts<Value> = checks()
+        .parts("checks")
+        .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://checks.test".to_string();
     Ok(parts)
 }
@@ -269,8 +271,9 @@ impl Stateful for Unprintable {
 /// nothing of the step is returned.
 #[test]
 fn looms_verb_a_record_that_cannot_be_handed_to_its_command_is_an_error() -> Result<(), String> {
-    let mut parts: LoomParts<Unprintable> =
-        checks().parts().map_err(|errors| format!("{errors:?}"))?;
+    let mut parts: LoomParts<Unprintable> = checks()
+        .parts("checks")
+        .map_err(|errors| format!("{errors:?}"))?;
     parts
         .commands
         .push(command("checking", Verb::Run, "./check"));

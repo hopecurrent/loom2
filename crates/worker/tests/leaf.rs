@@ -942,7 +942,6 @@ fn ending_is_written_one_way() -> TestResult {
 /// of its own, placed in `fresh`: it is checked, and is `checked` when the
 /// check results.
 const REVISION: &str = r#"{
-    "loom": "revision",
     "entries": ["new", "fresh"],
     "state": {
         "new": { "move": [{ "go": "revising", "run": [{ "effect": "revise", "results": ["revised"] }] }] },

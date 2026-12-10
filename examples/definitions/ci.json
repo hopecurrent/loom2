@@ -1,5 +1,4 @@
 {
-  "loom": "ci",
   "gate": "merge, type, and lint checks green",
   "entries": ["queued"],
   "state": {

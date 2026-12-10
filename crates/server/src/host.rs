@@ -77,6 +77,10 @@
 //! command is run there. No host knows a definition by name: `loom` is
 //! always a file.
 //!
+//! **The loom's name.** A definition has no name (decision 0020). The loom
+//! is named where it is started: `--name`, or else the definition's file
+//! name without `.json` ([`name_of`]). The manifest carries it.
+//!
 //! A key the document does not know is an error, here and in a leaf.
 //!
 //! **Loopback unless told.** A host listens on `127.0.0.1` unless `listen`
@@ -155,6 +159,7 @@ pub fn settle(document: HostDocument) -> Result<Host, String> {
     }
     Ok(Host {
         loom,
+        name: None,
         port: document.port.unwrap_or(DEFAULT_PORT),
         listen: document
             .listen
@@ -173,6 +178,9 @@ pub fn settle(document: HostDocument) -> Result<Host, String> {
 pub struct Host {
     /// The definition: the path of a definition's document.
     pub loom: String,
+    /// The loom's name, as `--name` gives it; none names it after its
+    /// definition's file ([`name_of`]).
+    pub name: Option<String>,
     /// The port to serve on; 0 lets the system pick one.
     pub port: u16,
     /// The address to listen on: [`DEFAULT_LISTEN`] unless the host was
@@ -218,15 +226,30 @@ impl Host {
             document: self.folder.is_some(),
             folder: self.folder,
         };
-        start_at(
-            Path::new(&self.loom),
-            (self.listen.as_str(), self.port),
+        let path = Path::new(&self.loom);
+        let name = self.name.unwrap_or_else(|| name_of(path));
+        let listener = TcpListener::bind((self.listen.as_str(), self.port)).await?;
+        start_named(
+            path,
+            &name,
+            listener,
             self.data.as_deref(),
             &self.bindings,
             config,
         )
-        .await
     }
+}
+
+/// The name of a loom started from the definition at `path` with no name
+/// of its own: the file's name without `.json`, so
+/// `examples/definitions/dev.json` is `dev`.
+#[must_use]
+pub fn name_of(path: &Path) -> String {
+    let file = path
+        .file_name()
+        .map(|file| file.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    file.strip_suffix(".json").unwrap_or(&file).to_string()
 }
 
 /// The definition written in the JSON document at `path`.
@@ -245,7 +268,8 @@ fn read_definition(path: &Path) -> io::Result<Definition> {
 
 /// Start the loom whose definition is the JSON document at `path` on
 /// `listener`, which is already bound, placing what arrives as `bindings`
-/// say and polling every upstream they name.
+/// say and polling every upstream they name. The loom is named after its
+/// definition's file ([`name_of`]).
 ///
 /// The loom's records are JSON: each is the JSON that arrived, a
 /// `serde_json::Value` whose `state` field is its state. Nothing checks a
@@ -269,10 +293,22 @@ pub fn start_on(
     listener: TcpListener,
     journal: Option<&Path>,
     bindings: &[Binding],
+    config: HostConfig,
+) -> io::Result<RunningLoom> {
+    start_named(path, &name_of(path), listener, journal, bindings, config)
+}
+
+/// Start the loom called `name` as [`start_on`] does.
+fn start_named(
+    path: &Path,
+    name: &str,
+    listener: TcpListener,
+    journal: Option<&Path>,
+    bindings: &[Binding],
     mut config: HostConfig,
 ) -> io::Result<RunningLoom> {
     let parts = read_definition(path)?
-        .parts::<Value, _>()
+        .parts::<Value, _>(name)
         .map_err(|errors| weave::refused(&errors))?;
     config.folder = path.parent().map(Path::to_path_buf);
     match journal {

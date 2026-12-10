@@ -34,7 +34,6 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// it names is then being read, when the announcement reached anyone. A
 /// book that does not get the votes in time is dropped.
 const CLUB: &str = r#"{
-  "loom": "club",
   "gate": "three votes, in time",
   "entries": ["proposed", "announced", "unannounced"],
   "state": {
@@ -220,7 +219,9 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         .await?
         .json()
         .await?;
-    assert_eq!(manifest.name, "club");
+    // The loom is named after its definition's file, without `.json`.
+    let file = format!("loom-definition-file-{}-club", std::process::id());
+    assert_eq!(manifest.name, file);
     assert_eq!(manifest.gate, "three votes, in time");
     assert_eq!(manifest.consumes, ["book", "announce-done"]);
     assert_eq!(manifest.produces, ["pick"]);
