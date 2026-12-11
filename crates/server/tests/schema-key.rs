@@ -1,9 +1,10 @@
 //! Decision 0032: a weave and a threading may say `"$schema"` at the top,
 //! where an editor finds the file's JSON Schema, and each reader reads it
 //! and sets it aside: `sto check`, `sto check --host`, `sto graph`, and
-//! the laptop host at its start. The engine's readers are tested in
-//! `crates/engine/tests/check.rs` and `host.rs`, `sto lsp` in `lsp.rs`,
-//! `sto dash` in `dash.rs`, the Worker in `crates/worker/tests/host.rs`.
+//! the laptop host at its start. The readers are tested in
+//! `crates/tools/tests/check.rs` and `crates/host/tests/threading.rs`,
+//! `sto lsp` in `lsp.rs`, `sto dash` in `dash.rs`, the Worker in
+//! `crates/worker/tests/host.rs`.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};

@@ -1,12 +1,20 @@
-//! stoe-server — a host and the HTTP adapter.
+//! stoe-server — the laptop's host and the `sto` binary.
 //!
-//! Depends on `stoe-core` for its types, and on `stoe-engine` for a sto
-//! built from a weave and its one call, `step`. Adds the IO layer: the
-//! host that keeps a sto's store and calls `step`
-//! (`STOE-host`), the axum HTTP adapter (manifest, poll, submit), the
-//! command that carries out an effect, and the threading that tells a
-//! host everything it needs as data. It knows no weave by name: a sto
-//! is always started from a weave's file.
+//! The host keeps a sto's store, has the clock and the network, and calls
+//! the engine's `step` (`STOE-host`). What it is told and says is
+//! `stoe-host`'s; the tools its commands call are `stoe-tools`'. It knows
+//! no weave by name: a sto is always started from a weave's file.
+//!
+//! - [`sto`]: the host.
+//! - [`threading`]: reads a threading and starts a sto.
+//! - [`http`]: the HTTP surface (manifest, held records, submit).
+//! - [`journal`]: the store that survives a restart.
+//! - [`command`]: the commands that carry out effects.
+//! - [`events`]: the events said to the threading's adapters.
+//! - [`check`] and [`graph`]: the commands `sto check` and `sto graph`.
+//!
+//! `main.rs` reads the command line and calls one of these; `lsp.rs` and
+//! `dash.rs`, `sto lsp` and `sto dash`, are modules of the binary.
 
 pub mod check;
 pub mod command;

@@ -1,4 +1,13 @@
-//! stoe-core — the pure engine: types, the way out, guard combinators and expressions.
+//! stoe-core — the pure part of Stoe: the types, the table's reader, the
+//! guard combinators and the expressions a weave's conditions are written
+//! in. No IO and no clock: the times a guard reads are handed to it.
+//! `step`, the store and construction are `stoe-engine`'s
+//! (`design/seams/core.md`).
+//!
+//! - `types`: the types every sto shares.
+//! - `walk`: the table's reader, `way_out()` and `way_out_after()`.
+//! - `guard`: the combinators `all`, `any` and `not`.
+//! - `expr`: the expressions a guard or a condition is built from.
 
 mod expr;
 mod guard;

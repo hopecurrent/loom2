@@ -15,11 +15,15 @@ submodule: the org's spec, which says how every repository here is built.
 
 ## The parts
 
-- `crates/core` — types, `way_out()` (the table's reader), guards, expressions. No IO, no clock.
-- `crates/engine` — a sto built from a weave, and `step`; what both hosts are told (the threading, `Leaf`, `Leaves`). No IO, no clock.
-- `crates/server` — the host: the axum surface, upstream polling, the journal, the commands that carry out effects. It knows no weave by name: a sto is started from a weave file.
+Each crate holds one thing (decision 0034).
+
+- `crates/core` (`stoe-core`) — types, `way_out()` (the table's reader), guards, expressions. No IO, no clock.
+- `crates/engine` (`stoe-engine`) — the sto and nothing else: a weave read (`define`), a sto built from it (`construct`), one record stepped (`record`), `step`, the store as the engine sees it (`store`), the kinds of failure (`failure`). No IO, no clock.
+- `crates/host` (`stoe-host`) — what every host is told and says: the threading as it is read, the leaves, the token and the adapters (`threading`), what a host replies (`serve`), the six events and what both hosts do alike in saying them (`event`). No IO. It is not a host; both hosts depend on it.
+- `crates/tools` (`stoe-tools`) — the tools over a weave: `check` finds its faults, `graph` draws it. No IO. Only `stoe-server` depends on it.
+- `crates/server` (`stoe-server`) — the laptop's host and the `sto` binary. The host is `sto.rs`; beside it are its HTTP surface (`http.rs`), its journal (`journal.rs`), the commands that carry out effects (`command.rs`) and the events said to adapters (`events.rs`). `threading.rs` reads a threading and starts a sto. `check.rs` and `graph.rs` are `sto check` and `sto graph`; `lsp.rs` and `dash.rs` are modules of the binary; `main.rs` reads the command line. It knows no weave by name: a sto is started from a weave file.
+- `crates/worker` (`stoe-worker`) — the host on Cloudflare: one Durable Object, its SQLite the store, its alarm the timer. The host is `host.rs`.
 - `examples/` — the dev, ci and runner stos, each a weave file under `examples/weaves/` with a threading beside. They are examples, not part of a host.
-- `crates/worker` — the host on Cloudflare: one Durable Object, its SQLite the store, its alarm the timer.
 
 ## Build and check
 
