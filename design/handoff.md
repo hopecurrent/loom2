@@ -94,8 +94,9 @@ What a host does, on a laptop and on a Worker alike unless said:
   command or an address on a laptop, an address on a Worker. An
   adapter's address may be a variable, `{ "env": "NAME" }`, and a host
   never says it (26.1). `adapters/` holds a file adapter and the
-  ClickHouse table. The table as dbmate migrations (#263) and the script
-  that sets ClickHouse up (#273) are open pull requests.
+  ClickHouse adapter: the table as dbmate migrations (#263), and
+  `adapters/clickhouse/setup`, which makes a ClickHouse ready (#273,
+  decision 0037).
 - A weave says `"weavecode": 1`; a way out after a command is
   `completed` or `failed` (23.15). A threading names its weave with
   `weave`, found from the threading's folder (23.23a, 25.5a). A weave's

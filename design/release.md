@@ -82,9 +82,7 @@ answer:
 
 | | what | note |
 |---|---|---|
-| #263 | the ClickHouse table as dbmate migrations | waits for the owner's yes. Its check is green, but it is in conflict with `main` and must be brought up to date. It appends a finding: give it the next free number |
-| #273 | the ClickHouse adapter's own setup script (closes issue #269) | stacks on #263, so it merges after it. Not to be merged by its builder: it makes a database user and hands out a key, so someone else reads it first. **Its decision 0036 and plan item 29.1 are taken on `main`** by #270 (a deploy that checks, a leaf that is a request), and the finding it adds is numbered 126, also taken: give each the next free number before it merges |
-| #247 | a proposed rule on security choices, a draft | not to be merged until the owner decides it. **Its number, 0033, is taken on `main`**; the next free one is 0037, or later if #273 takes it first |
+| #247 | a proposed rule on security choices, a draft | not to be merged until the owner decides it. **Its number, 0033, is taken on `main`**; the next free one is 0038 |
 
 #270 (decision 0036, briefs 29.1 to 29.9) merged after the first
 writing.
