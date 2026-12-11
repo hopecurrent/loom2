@@ -29,8 +29,9 @@ Each crate holds one thing (decision 0034).
 
 - **`scripts/setup`** — run once on a new machine: it installs what `./check`,
   `cue/check`, the images and `wrangler dev` need (`--check` only says what is here).
-- **`./check`** — fmt, clippy with the workspace's denied lints, every test, and
-  the coverage floor; and it fails when more code in `crates/*/src` is written
+- **`./check`** — fmt, clippy with the workspace's denied lints, the crates'
+  documents with every link resolved, every test, and the coverage floor;
+  and it fails when more code in `crates/*/src` is written
   twice than `quality/duplicates.md` allows (`scripts/duplicates`, with jscpd at
   the version `scripts/setup` pins). This is what a commit passes before it is
   pushed. Nothing else is a gate.
