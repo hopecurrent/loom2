@@ -6,7 +6,7 @@
 //! alike. One test below for each status [`route`] gives.
 
 use serde_json::{Value, json};
-use stoe_host::request::{Request, Response, Route, route};
+use stoe_host::request::{BODY_LIMIT, Request, Response, Route, route};
 
 fn get(target: &str) -> Result<Route, Response> {
     route(&Request::get(target))
@@ -160,6 +160,31 @@ fn stoe_http_submit_a_post_not_json_is_415() {
             "{content_type:?}"
         );
     }
+}
+
+/// **`STOE-http-submit`** / finding 129. 413: a post of JSON whose body is
+/// past [`BODY_LIMIT`], 2 MiB, before any of it is read as JSON, in the
+/// words every place says it with; one of the limit exactly is read. One
+/// not said to be JSON is 415 whatever its length.
+#[test]
+fn stoe_http_submit_a_post_past_the_limit_is_413() {
+    let at_limit = |extra: usize| {
+        let body = format!("\"{}\"", "x".repeat(BODY_LIMIT + extra - 2));
+        Request::post("/records", body)
+    };
+    assert_eq!(BODY_LIMIT, 2 * 1024 * 1024);
+    assert!(route(&at_limit(0)).is_ok());
+    assert_eq!(route(&at_limit(1)), Err(Response::too_large()));
+    assert_eq!(
+        Response::too_large(),
+        Response::text(
+            413,
+            "Failed to buffer the request body: length limit exceeded".to_string()
+        )
+    );
+    let mut untyped = at_limit(1);
+    untyped.content_type = Some("text/plain".to_string());
+    assert_eq!(status(route(&untyped)), Some(415));
 }
 
 /// **`STOE-http-submit`.** 400: a post said to be JSON that does not parse,

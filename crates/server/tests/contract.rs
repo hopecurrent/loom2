@@ -264,7 +264,6 @@ cases![
     stoe_arrival_the_same_key_posted_twice,
     decision_0025_a_post_with_no_token,
     stoe_http_each_refusal_route_gives,
-    #[ignore = "finding 129: the laptop answers a post past 2 MiB 413 before the host is asked"]
     stoe_http_submit_a_post_past_two_mebibytes,
     stoe_exit_a_command_that_completes,
     stoe_exit_a_command_that_fails,

@@ -738,9 +738,10 @@ fn a_post_refused() -> Case {
     )
 }
 
-/// **`STOE-http-submit`** / decision 0035, point 4. A post is read
-/// whatever its length: one of more than two mebibytes, sent to a state
-/// the sto has not, is read and refused as any other.
+/// **`STOE-http-submit`** / decision 0035, point 4. A post's body past two
+/// mebibytes is refused 413 in every place, before any of it is read as
+/// JSON: nothing is stepped, held or said (finding 129). The limit and the
+/// reply are the host's (`stoe_host::request::BODY_LIMIT`).
 fn a_post_past_two_mebibytes() -> Case {
     let pad = "x".repeat(2 * 1024 * 1024 + 1024);
     let body = json!({ "id": "big", "pad": pad }).to_string();
@@ -748,9 +749,9 @@ fn a_post_past_two_mebibytes() -> Case {
         "stoe_http_submit_a_post_past_two_mebibytes",
         vec![Step::Send(
             Asked::post("big", Some("nowhere")).body(&body),
-            Reply::json(422, json!({ "error": NOWHERE })),
+            Reply::text(413, "Failed to buffer the request body"),
         )],
-        vec![refused("big", NOWHERE)],
+        Vec::new(),
         json!([]),
     )
 }

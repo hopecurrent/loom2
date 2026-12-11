@@ -258,8 +258,11 @@ impl<Q: Sql> Host<Q> {
     /// The response is 204 when `step` was told: an ending for a number no
     /// record holds, one said a second time among them, is shown to nothing
     /// (R4). It is 422, with the reason, for a body that is not a
-    /// [`Finished`]; and 503 when the store could not keep it, which is the
-    /// one case worth saying again.
+    /// [`Finished`]; and 503 when the store could not keep it. The host says
+    /// that ending again itself at its next wake, a second on, and the
+    /// container object says it again on a 503 too: the container's is the
+    /// copy an object evicted before that wake does not lose. One said
+    /// twice is shown to nothing the second time (R4).
     pub fn finished(&mut self, body: &[u8], now: u64) -> (Response, Option<u64>) {
         match serde_json::from_slice(body) {
             Ok(finished) => self.ended(finished, now),
@@ -271,7 +274,10 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// [`finished`](Self::finished), with the ending already read: the
-    /// Worker says it itself for a command it could not have started.
+    /// Worker says it itself, once, for a command it could not have
+    /// started. One the store could not keep the host says again at the
+    /// alarm it asks for (finding 130); an object evicted before that alarm
+    /// loses it (finding 132).
     pub fn ended(&mut self, finished: Finished, now: u64) -> (Response, Option<u64>) {
         let ran = finished.ended.ran();
         let (kept, alarm) = self.host.command_ended(finished.number, &ran, now);
