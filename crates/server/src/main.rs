@@ -18,7 +18,8 @@
 //! to the loom's `step`.
 //!
 //! `loom check <draft>` serves nothing: it prints every fault the host
-//! would refuse the draft for (decision 0026, point 2).
+//! would refuse the draft for (decision 0026, point 2). `loom graph
+//! <draft>` serves nothing either: it prints the draft as Mermaid.
 
 use std::error::Error;
 use std::future::Future;
@@ -27,7 +28,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use loom_engine::define::write_duration;
+use loom_engine::define::{Definition, write_duration};
+use loom_engine::graph;
 use loom_server::command;
 use loom_server::host::{self, HostDocument, WrittenLeaf};
 use tokio::signal::unix::{SignalKind, signal};
@@ -36,7 +38,7 @@ use tokio::signal::unix::{SignalKind, signal};
 #[derive(Debug, Parser)]
 #[command(
     name = "loom",
-    about = "Serve one loom's HTTP surface",
+    about = "Serve one loom's HTTP surface, or check or draw a draft",
     args_conflicts_with_subcommands = true
 )]
 struct Cli {
@@ -128,6 +130,14 @@ enum Tool {
         #[arg(value_name = "DRAFT")]
         draft: String,
     },
+    /// Print a draft as Mermaid's stateDiagram-v2 and exit 0. A draft with
+    /// faults is not drawn: its faults are printed on stderr and it exits
+    /// 1; one that cannot be read exits 2.
+    Graph {
+        /// The draft's file, or `-` to read the draft from stdin.
+        #[arg(value_name = "DRAFT")]
+        draft: String,
+    },
 }
 
 /// Parse the CLI, then run the tool it names, or else the server. Nothing
@@ -140,6 +150,7 @@ fn main() -> ExitCode {
             let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
             ExitCode::from(check(&draft, std::io::stdin(), &mut out, &mut err))
         }
+        Some(Tool::Graph { draft }) => draw(&draft),
         None => match run(cli, |_| told_to_stop()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -175,6 +186,39 @@ fn check(draft: &str, stdin: impl Read, out: &mut impl Write, err: &mut impl Wri
         let _ = writeln!(out, "{draft}:{fault}");
     }
     u8::from(!faults.is_empty())
+}
+
+/// `loom graph <draft>`: print the draft as Mermaid and exit 0. A draft
+/// with faults, or that is not one, prints each fault on stderr after the
+/// draft's name and exits 1; one that cannot be read exits 2, for "has
+/// faults" and "could not be read" are not the same answer.
+fn draw(draft: &str) -> ExitCode {
+    let (name, text) = if draft == "-" {
+        let mut text = String::new();
+        let read = std::io::stdin().read_to_string(&mut text);
+        ("<stdin>", read.map(|_| text))
+    } else {
+        (draft, std::fs::read_to_string(draft))
+    };
+    let text = match text {
+        Ok(text) => text,
+        Err(error) => {
+            eprintln!("loom: {name}: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    let faults = match Definition::from_json(&text).map(|definition| graph::mermaid(&definition)) {
+        Ok(Ok(drawing)) => {
+            print!("{drawing}");
+            return ExitCode::SUCCESS;
+        }
+        Ok(Err(faults)) => faults.iter().map(ToString::to_string).collect(),
+        Err(error) => vec![error.to_string()],
+    };
+    for fault in faults {
+        eprintln!("{name}: {fault}");
+    }
+    ExitCode::FAILURE
 }
 
 /// Resolves when the process is told to stop: an interrupt, as Ctrl-C
