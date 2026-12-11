@@ -971,9 +971,9 @@ and no address of the owner's servers is written in a repository.
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
-| [26.1](../design/work/26.1-an-adapters-address-from-a-variable.md) | An adapter's `url` may be `{ "env": "NAME" }`, read as a header's value is; a host never says an address it read that way | S | — | — | — |
-| [26.2](../design/work/26.2-a-laptops-container-is-handed-the-variables-named.md) | On a laptop, a command's container is handed the variables the threading's `variables` names, by `docker run -e NAME` | XS | — | 26.1 | — |
-| [26.3](../design/work/26.3-a-workers-container-reaches-what-the-deployment-names.md) | On a Worker, a command's container reaches the addresses the deployment's `WAYS_OUT` names, through the Worker, which adds the address and the key | S | — | — | — |
+| [26.1](../design/work/26.1-an-adapters-address-from-a-variable.md) | An adapter's `url` may be `{ "env": "NAME" }`, read as a header's value is; a host never says an address it read that way | S | done, #235 | — | — |
+| [26.2](../design/work/26.2-a-laptops-container-is-handed-the-variables-named.md) | On a laptop, a command's container is handed the variables the threading's `variables` names, by `docker run -e NAME` | XS | done, #237 | 26.1 | — |
+| [26.3](../design/work/26.3-a-workers-container-reaches-what-the-deployment-names.md) | On a Worker, a command's container reaches the addresses the deployment's `WAYS_OUT` names, through the Worker, which adds the address and the key | S | done, #233 | — | — |
 
 **Parallel.** 26.1 and 26.3 share no file and can run now, side by side.
 26.2 changes `host.rs`, the schema and the `KEYS` lists as 26.1 does: run
