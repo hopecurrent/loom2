@@ -1,7 +1,7 @@
-//! **`LOOM-entry`.** An arriving record is held as a record of its own and
+//! **`STOE-entry`.** An arriving record is held as a record of its own and
 //! placed in the state it is sent to. The weave names its start, and a
 //! record sent to no state is placed at the start, whatever its type
-//! (`LOOM-start`).
+//! (`STOE-start`).
 //! What its sender wrote as its state is not read: the state a record is
 //! in is kept beside it (decision 0025, point 8), and a `state` in the record
 //! is a field like any other. Nothing is copied from one record to another.
@@ -98,12 +98,12 @@ fn state_of(dev: &Dev, id: &str) -> Option<String> {
     Some(held.state.clone())
 }
 
-/// **`LOOM-entry`.** A `work-result` sent to `returned` is placed there
+/// **`STOE-entry`.** A `work-result` sent to `returned` is placed there
 /// as a record of its own: its fields are the ones it
 /// was sent with, the state the runner wrote among them, which is not
 /// read: the state it is in is kept beside it.
 #[test]
-fn looms_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> TestResult {
+fn stoe_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> TestResult {
     let loom = dev_loom()?;
     let result = Arrival::sent(work_result(), "returned");
 
@@ -116,11 +116,11 @@ fn looms_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> Te
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-ladder`.** The result placed in `returned`
+/// **`STOE-entry`** / **`STOE-ladder`.** The result placed in `returned`
 /// takes its own way out, by the condition on its own fields: it
 /// becomes the `candidate`, and is still held under the same ID.
 #[test]
-fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
+fn stoe_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
     let loom = dev_loom()?;
     let result = Arrival::sent(work_result(), "returned");
     let placed = placed(&loom, &result, 2_500)?;
@@ -134,11 +134,11 @@ fn looms_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-entry`.** A record is placed where it is sent, whatever state its
+/// **`STOE-entry`.** A record is placed where it is sent, whatever state its
 /// sender wrote: a work item sent as `done` to no state is placed at the
 /// start, `queued`.
 #[test]
-fn looms_entry_record_is_placed_where_it_is_sent_whatever_its_sender_wrote() -> TestResult {
+fn stoe_entry_record_is_placed_where_it_is_sent_whatever_its_sender_wrote() -> TestResult {
     let loom = dev_loom()?;
     let mut sent = work_item("wi-new");
     sent["state"] = json!("done");
@@ -148,12 +148,12 @@ fn looms_entry_record_is_placed_where_it_is_sent_whatever_its_sender_wrote() -> 
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-start`.** A record sent to no state is
+/// **`STOE-entry`** / **`STOE-start`.** A record sent to no state is
 /// placed at the start, the dev weave's `queued`, whatever it carries,
 /// and refused for nothing (decision 0020, point 8): here a work result, an
 /// admission and a work item.
 #[test]
-fn looms_start_record_sent_to_no_state_is_placed_at_the_start_whatever_it_carries() -> TestResult {
+fn stoe_start_record_sent_to_no_state_is_placed_at_the_start_whatever_it_carries() -> TestResult {
     let loom = dev_loom()?;
     assert_eq!(loom.start(), "queued");
     let arrivals = [
@@ -180,10 +180,10 @@ fn looms_start_record_sent_to_no_state_is_placed_at_the_start_whatever_it_carrie
     Ok(())
 }
 
-/// **`LOOM-entry`.** A record sent with no state at all is still a record:
+/// **`STOE-entry`.** A record sent with no state at all is still a record:
 /// the loom gives it the only state it will have.
 #[test]
-fn looms_entry_record_sent_with_no_state_is_placed() -> TestResult {
+fn stoe_entry_record_sent_with_no_state_is_placed() -> TestResult {
     let loom = dev_loom()?;
     let arriving = Arrival::handed(
         json!({ "id": "wi-bare", "kind": "fix", "red_tests": [], "allowed_paths": [] }),
@@ -195,12 +195,12 @@ fn looms_entry_record_sent_with_no_state_is_placed() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-weave-reverify`.** A record the loom cannot
+/// **`STOE-entry`** / **`STOE-weave-reverify`.** A record the loom cannot
 /// read is not placed: one that is not an object. It is an input failure.
 /// In a step it is replied to as unreadable and left out,
 /// and does not cost the step the record beside it.
 #[test]
-fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
+fn stoe_entry_unreadable_record_is_not_placed() -> TestResult {
     let mut dev = leased()?;
     let not_an_object = json!(7);
     let Err(error) = place::<Value>(&not_an_object) else {

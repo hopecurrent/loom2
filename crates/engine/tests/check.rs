@@ -327,7 +327,7 @@ fn warned(weave: &str) -> Vec<(&'static str, String)> {
         .collect()
 }
 
-/// Decision 0026, item 25.7, `LOOM-side-channel`: a state that is not the
+/// Decision 0026, item 25.7, `STOE-side-channel`: a state that is not the
 /// start and that no way out goes to is a warning, placed at its key under
 /// `state`, code `reached-only-by-a-post`: only a post that names it
 /// places a record there. It is not a fault.
@@ -346,7 +346,7 @@ fn check_0026_side_channel_warns_of_a_state_only_a_post_reaches_at_its_key() {
     );
 }
 
-/// Decision 0026, item 25.7, `LOOM-side-channel`: the start is never said,
+/// Decision 0026, item 25.7, `STOE-side-channel`: the start is never said,
 /// though no way out goes to it.
 #[test]
 fn check_0026_side_channel_never_says_the_start() {
@@ -355,7 +355,7 @@ fn check_0026_side_channel_never_says_the_start() {
     assert_eq!(warned(weave), []);
 }
 
-/// Decision 0026, item 25.7, `LOOM-side-channel`: a state whose only way in
+/// Decision 0026, item 25.7, `STOE-side-channel`: a state whose only way in
 /// is its own way out is said: that way out brings no record in.
 #[test]
 fn check_0026_side_channel_says_a_state_whose_only_way_in_is_its_own() {
@@ -375,7 +375,7 @@ fn check_0026_side_channel_says_a_state_whose_only_way_in_is_its_own() {
     );
 }
 
-/// Decision 0026, item 25.7, `LOOM-side-channel`: the intake example, whose
+/// Decision 0026, item 25.7, `STOE-side-channel`: the intake example, whose
 /// loom posts to `ruling`, warns of `ruling` alone, and has no fault.
 #[test]
 fn check_0026_side_channel_warns_of_ruling_alone_in_the_intake_example() {

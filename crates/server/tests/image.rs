@@ -1,7 +1,7 @@
 //! A threading that names an `image`: on the laptop host, every command of
 //! the weave runs in a new container of it.
 //!
-//! **`LOOM-command`.** Decision 0029, points 1 and 2: a weave's tools live
+//! **`STOE-command`.** Decision 0029, points 1 and 2: a weave's tools live
 //! in its image, and a laptop runs each command there, not with the
 //! machine's tools. The binary is run as a process, talked to over HTTP,
 //! with a fake `docker` first on its `PATH`: a small sh script that writes
@@ -36,7 +36,7 @@ impl Weave {
     /// A folder named for `test`, holding `written` as `weave.json` and `leaves/named`, a
     /// command that passes when its record says `"ok":true`.
     fn new(test: &str, written: &Value) -> Result<Self, Failure> {
-        let folder = std::env::temp_dir().join(format!("loom-image-{}-{test}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("stoe-image-{}-{test}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(folder.join("leaves"))?;
         std::fs::create_dir_all(folder.join("bin"))?;
@@ -197,7 +197,7 @@ fn name_in(call: &str) -> Option<&str> {
         .next()
 }
 
-/// **`LOOM-command`.** Decision 0029, points 1 and 2. With `image`, a
+/// **`STOE-command`.** Decision 0029, points 1 and 2. With `image`, a
 /// line, a leaf's command, a name found in `leaves/` and a list are each
 /// run as `docker run --rm -i --name stoe-<the host's pid>-<number>
 /// --entrypoint "" <image>`, then `sh -c <line>` or the list. A name in
@@ -206,7 +206,7 @@ fn name_in(call: &str) -> Option<&str> {
 /// status: one that says `"ok":true` passes all four, one that does not
 /// fails the first.
 #[tokio::test]
-async fn looms_command_with_an_image_runs_every_command_in_a_container() -> TestResult {
+async fn stoe_command_with_an_image_runs_every_command_in_a_container() -> TestResult {
     let weave = Weave::new("each", &each_kind())?;
     let more = json!({ "image": IMAGE, "leaves": check_leaf() });
     let (process, base) = weave.start(&more, &weave.path()).await?;
@@ -251,11 +251,11 @@ async fn looms_command_with_an_image_runs_every_command_in_a_container() -> Test
     Ok(())
 }
 
-/// **`LOOM-command`.** Decision 0029. A command still running at its limit
+/// **`STOE-command`.** Decision 0029. A command still running at its limit
 /// has its container killed by its name, `docker kill <name>`, before its
 /// `docker` client is: it has failed.
 #[tokio::test]
-async fn looms_command_in_an_image_past_its_limit_has_its_container_killed() -> TestResult {
+async fn stoe_command_in_an_image_past_its_limit_has_its_container_killed() -> TestResult {
     let written = json!({
         "weavecode": 1,
         "start": "slow",
@@ -286,10 +286,10 @@ async fn looms_command_in_an_image_past_its_limit_has_its_container_killed() -> 
     Ok(())
 }
 
-/// **`LOOM-command`.** Decision 0029. With `image`, a `docker` that cannot
+/// **`STOE-command`.** Decision 0029. With `image`, a `docker` that cannot
 /// be found is a command that failed: the record takes the failed way.
 #[tokio::test]
-async fn looms_command_in_an_image_with_no_docker_fails() -> TestResult {
+async fn stoe_command_in_an_image_with_no_docker_fails() -> TestResult {
     let weave = Weave::new("none", &each_kind())?;
     let more = json!({ "image": IMAGE, "leaves": check_leaf() });
     let empty = weave.0.join("leaves");
@@ -306,10 +306,10 @@ fn path_of(folder: &Path) -> String {
     folder.display().to_string()
 }
 
-/// **`LOOM-command`.** Without `image`, `docker` is never called: each
+/// **`STOE-command`.** Without `image`, `docker` is never called: each
 /// command runs on the machine, as it did before decision 0029.
 #[tokio::test]
-async fn looms_command_without_an_image_never_calls_docker() -> TestResult {
+async fn stoe_command_without_an_image_never_calls_docker() -> TestResult {
     let weave = Weave::new("bare", &each_kind())?;
     let more = json!({ "leaves": check_leaf() });
     let (process, base) = weave.start(&more, &weave.path()).await?;

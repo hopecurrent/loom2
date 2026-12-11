@@ -49,7 +49,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn holding(name: &str, text: &str) -> std::io::Result<Self> {
         let path =
-            std::env::temp_dir().join(format!("loom-dash-records-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("stoe-dash-records-{}-{name}", std::process::id()));
         std::fs::write(&path, text)?;
         Ok(Self(path))
     }

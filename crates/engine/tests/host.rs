@@ -1,7 +1,7 @@
 //! What every host is told: a leaf, the leaves, the default limit, and
 //! the threading.
 //!
-//! **`LOOM-leaf`** / **`LOOM-host`.** Both hosts read
+//! **`STOE-leaf`** / **`STOE-host`.** Both hosts read
 //! these, so what one host makes of a leaf or a document the other makes
 //! of it too.
 
@@ -10,10 +10,10 @@ use std::time::Duration;
 use stoe_engine::event::LOG_KEEP;
 use stoe_engine::host::{DEFAULT_LIMIT, Leaf, Leaves, Threading, WrittenLeaf};
 
-/// **`LOOM-leaf`.** The first leaf given for an effect is the one kept,
+/// **`STOE-leaf`.** The first leaf given for an effect is the one kept,
 /// however it is given, and an effect no leaf was given for has none.
 #[test]
-fn looms_leaf_given_twice_keeps_the_first() {
+fn stoe_leaf_given_twice_keeps_the_first() {
     let quick = Leaf::command("true").limited(Duration::from_secs(5));
     let leaves = Leaves::none()
         .with("ask", "cat")
@@ -42,21 +42,21 @@ fn filed(line: &str) -> Option<String> {
         .then(|| format!("leaves/{line}"))
 }
 
-/// **`LOOM-command`.** A state's command is first looked up as a name in
+/// **`STOE-command`.** A state's command is first looked up as a name in
 /// the leaves the host was given: their command, with their limit.
 #[test]
-fn looms_command_line_named_by_the_host_runs_the_hosts_command() {
+fn stoe_command_line_named_by_the_host_runs_the_hosts_command() {
     let slow = Leaf::command("scripts/check --all").limited(Duration::from_secs(9));
     let leaves = Leaves::none().bound("check", slow.clone());
 
     assert_eq!(leaves.for_line("check", filed), slow);
 }
 
-/// **`LOOM-command`.** A line the host names no command for is next the
+/// **`STOE-command`.** A line the host names no command for is next the
 /// file `leaves/<line>`, with the limit the host gives for the name, else
 /// [`DEFAULT_LIMIT`].
 #[test]
-fn looms_command_line_named_by_a_file_runs_the_file() {
+fn stoe_command_line_named_by_a_file_runs_the_file() {
     let slow = Leaf::unnamed().limited(Duration::from_secs(9));
     let leaves = Leaves::none().bound("lint", slow);
 
@@ -71,11 +71,11 @@ fn looms_command_line_named_by_a_file_runs_the_file() {
     assert_eq!(leaves.for_line("check", filed).limit, DEFAULT_LIMIT);
 }
 
-/// **`LOOM-command`.** A line neither the host nor a file names is run as
+/// **`STOE-command`.** A line neither the host nor a file names is run as
 /// a command line, and one that is no name is never looked for as a file:
 /// `./check` and `check --all` are lines, whatever is in the folder.
 #[test]
-fn looms_command_line_named_by_nothing_is_run_as_written() {
+fn stoe_command_line_named_by_nothing_is_run_as_written() {
     let limited = Leaf::unnamed().limited(Duration::from_secs(2));
     let leaves = Leaves::none().bound("exit 3", limited);
     let everything = |line: &str| Some(format!("leaves/{line}"));
@@ -96,12 +96,12 @@ fn looms_command_line_named_by_nothing_is_run_as_written() {
     );
 }
 
-/// **`LOOM-leaf`.** A written leaf with no limit has [`DEFAULT_LIMIT`];
+/// **`STOE-leaf`.** A written leaf with no limit has [`DEFAULT_LIMIT`];
 /// one that writes only a limit names no command. One with a key it does
 /// not know does not parse, and the error names the keys a leaf has: a
 /// leaf's `done` and its `results` are gone.
 #[test]
-fn looms_leaf_written_with_no_limit_has_the_default() -> Result<(), serde_json::Error> {
+fn stoe_leaf_written_with_no_limit_has_the_default() -> Result<(), serde_json::Error> {
     let written: WrittenLeaf = serde_json::from_str(r#"{ "command": "scripts/work" }"#)?;
     assert_eq!(written.leaf(), Leaf::command("scripts/work"));
     assert_eq!(Leaf::command("x").limit, DEFAULT_LIMIT);
@@ -124,16 +124,16 @@ fn looms_leaf_written_with_no_limit_has_the_default() -> Result<(), serde_json::
     Ok(())
 }
 
-/// **`LOOM-host`.** A key the document does not know is an error, with the
+/// **`STOE-host`.** A key the document does not know is an error, with the
 /// key named and the keys there are listed: at the top, and in a leaf. A
 /// leaf of a kind there is not yet, `http`, is such a key, and so are
 /// `notify`, which named downstreams to notify, and `upstreams` and
 /// `poll`, which named upstreams to poll and how often: none is polled.
-/// So is `posted`, which bound a record type to a state (**`LOOM-entry`**):
+/// So is `posted`, which bound a record type to a state (**`STOE-entry`**):
 /// a record is placed where it is sent, or at the start. So is a value of
 /// the wrong kind, and a length of time that is not one.
 #[test]
-fn looms_threading_unknown_keys_are_errors_that_name_them() {
+fn stoe_threading_unknown_keys_are_errors_that_name_them() {
     let cases = [
         (
             r#"{ "weave": "dev", "prot": 3000 }"#,
@@ -205,12 +205,12 @@ fn looms_threading_unknown_keys_are_errors_that_name_them() {
 /// A key added to the threading is added here.
 const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`, `draft`";
 
-/// **`LOOM-host`** (decision 0025, item 23.9). A word a threading does not
+/// **`STOE-host`** (decision 0025, item 23.9). A word a threading does not
 /// have is a read error that names the word and lists every key that is
 /// read, and none more: the list ends where the error says where it is.
 /// A word inside the token's `{ "env": … }` is refused the same way.
 #[test]
-fn looms_host_threading_unknown_word_names_it_and_every_key_read() {
+fn stoe_host_threading_unknown_word_names_it_and_every_key_read() {
     let error = Threading::from_json(r#"{ "port": 0, "adaptors": [] }"#)
         .err()
         .map(|error| error.to_string())

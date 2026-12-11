@@ -1,11 +1,11 @@
 //! The HTTP adapter: a loom's manifest and its records, served over HTTP.
 //!
-//! Implements the wire requirements in `LOOM-http-manifest`,
-//! `LOOM-http-held`, and `LOOM-http-submit`, and says at `GET /health` that
+//! Implements the wire requirements in `STOE-http-manifest`,
+//! `STOE-http-held`, and `STOE-http-submit`, and says at `GET /health` that
 //! the loom is running and what it is (decision 0025). `GET /records/{id}`
 //! serves the record held under that ID with its log (decision 0025, point
 //! 7). Nothing produced is served: a path under `/records` that is not a
-//! record's ID is 404 (`LOOM-no-produce`). The records are read and written
+//! record's ID is 404 (`STOE-no-produce`). The records are read and written
 //! through [`Records`], which the host in `weave.rs` implements; this adapter
 //! keeps no records of its own.
 
@@ -65,9 +65,9 @@ pub trait Records: Send + Sync {
     }
 
     /// Ingest one record, sent to `state` when its sender named one
-    /// (`LOOM-side-channel`), and reply with the ID the store handed out
+    /// (`STOE-side-channel`), and reply with the ID the store handed out
     /// for it. `key` is the post's `Idempotency-Key`, when it has one
-    /// (`LOOM-arrival`).
+    /// (`STOE-arrival`).
     fn submit(
         &self,
         record: Value,
@@ -145,7 +145,7 @@ async fn serve_manifest(State(state): State<AppState>) -> Json<LoomManifest> {
     Json((*state.manifest).clone())
 }
 
-/// **`LOOM-http-held`.** `GET /held` — return every record this loom
+/// **`STOE-http-held`.** `GET /held` — return every record this loom
 /// holds, each with its ID, its state and the time it entered that state.
 async fn held(State(state): State<AppState>) -> Response {
     to_response(Reply::held(state.records.held()))
@@ -173,7 +173,7 @@ fn to_response(reply: Reply) -> Response {
 /// Structured Field String, never reaches the records: it is refused as a
 /// shape error, in words, before the gate is asked.
 ///
-/// **`LOOM-side-channel`.** `POST /records?state=<state>` sends the record
+/// **`STOE-side-channel`.** `POST /records?state=<state>` sends the record
 /// to that state, percent-decoded; with no `state` it goes to the start. A
 /// state the loom does not have is a gate error. Of a `state` given twice,
 /// the last is read, as the Worker reads it.

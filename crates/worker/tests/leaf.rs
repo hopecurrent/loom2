@@ -1,6 +1,6 @@
 //! The Worker host's leaf, with a stand-in for the container.
 //!
-//! **`LOOM-command`** / **`LOOM-host`.** A leaf is a command, written as
+//! **`STOE-command`** / **`STOE-host`.** A leaf is a command, written as
 //! the native host writes one. The host says which state's commands to
 //! start, something that has containers is told, and how each command
 //! ended comes back by its number. Here the thing that has containers is a
@@ -75,14 +75,14 @@ const EVERY_KEY: &str = r#"{
     }
 }"#;
 
-/// **`LOOM-host`.** One threading is read by both hosts. A document
+/// **`STOE-host`.** One threading is read by both hosts. A document
 /// with every key starts a Worker host unchanged: the same loom and the
 /// same leaf, a command with its limit. `port`, `listen` and `data` are
 /// read and say nothing to a Worker. So does the dev example's, as it is
 /// checked in for the native host: the same command for each of `work` and
 /// `check`, with its limit.
 #[test]
-fn looms_host_one_threading_is_read_by_both_hosts() -> TestResult {
+fn stoe_host_one_threading_is_read_by_both_hosts() -> TestResult {
     let dev = host::settle(Threading::from_json(DEV)?)?;
     let config = Config::document(DEV, DEV_WEAVE, ENDPOINT)?;
     for name in ["work", "check"] {
@@ -127,12 +127,12 @@ fn looms_host_one_threading_is_read_by_both_hosts() -> TestResult {
 /// The Worker's own configuration, as it is checked in.
 const WRANGLER: &str = include_str!("../wrangler.jsonc");
 
-/// **`LOOM-host`.** The threading the Worker is configured with, the
+/// **`STOE-host`.** The threading the Worker is configured with, the
 /// variable `HOST` in `wrangler.jsonc`, reads as a threading, and says
 /// for `work` and `check` what the dev example's says. The file is JSON
 /// with comments; a comment there is a line of its own.
 #[test]
-fn looms_host_worker_configuration_holds_a_threading() -> TestResult {
+fn stoe_host_worker_configuration_holds_a_threading() -> TestResult {
     let json: String = WRANGLER
         .lines()
         .filter(|line| !line.trim_start().starts_with("//"))
@@ -154,12 +154,12 @@ fn looms_host_worker_configuration_holds_a_threading() -> TestResult {
 /// A key added to the threading is added here.
 const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`, `draft`";
 
-/// **`LOOM-host`** (decision 0025, item 23.9). A Worker reads a threading
+/// **`STOE-host`** (decision 0025, item 23.9). A Worker reads a threading
 /// with a word it does not have as an error, as the laptop host does: the
 /// error names its `HOST` variable, the word, and every key that is read,
 /// the same keys on both hosts.
 #[test]
-fn looms_host_threading_with_an_unknown_word_is_refused_on_both_hosts() {
+fn stoe_host_threading_with_an_unknown_word_is_refused_on_both_hosts() {
     let threading = r#"{ "leaves": {}, "adapter": [] }"#;
     let says = format!("unknown field `adapter`, expected one of {KEYS} at line 1");
     let worker = Config::document(threading, DEV_WEAVE, ENDPOINT)
@@ -173,15 +173,15 @@ fn looms_host_threading_with_an_unknown_word_is_refused_on_both_hosts() {
     assert!(native.starts_with(&says), "{native}");
 }
 
-/// **`LOOM-host`.** What is wrong with a threading is wrong on both
+/// **`STOE-host`.** What is wrong with a threading is wrong on both
 /// hosts: a key the document or a leaf does not know, `posted`, which
-/// bound a record type to a state and is gone (**`LOOM-entry`**), a leaf's
+/// bound a record type to a state and is gone (**`STOE-entry`**), a leaf's
 /// `done`, `failed` or `results`, which are gone, a length of time that is
 /// not one. A Worker's
 /// error names its `HOST` variable. A Worker does not read the document's
 /// `weave`: a weave handed to it that is not one has nothing to serve.
 #[test]
-fn looms_threading_that_is_wrong_says_why() -> TestResult {
+fn stoe_threading_that_is_wrong_says_why() -> TestResult {
     for (wrong, says_this) in [
         (
             json!({ "weave": "dev", "container": "agent" }),
@@ -265,9 +265,9 @@ fn looms_threading_that_is_wrong_says_why() -> TestResult {
 /// How a command ended, as its container's object writes it and as the
 /// host reads it: one JSON form for each ending, and the same ending read
 /// back. What the object says at [`RESULTS_PATH`] is the number and the
-/// ending (`LOOM-exit`).
+/// ending (`STOE-exit`).
 #[test]
-fn looms_exit_ending_is_written_one_way() -> TestResult {
+fn stoe_exit_ending_is_written_one_way() -> TestResult {
     let ran = Ended::Ran {
         status: 2,
         stdout: "{}".to_string(),
@@ -319,7 +319,7 @@ fn list(words: &[&str]) -> Line {
     Line::List(words.iter().map(|word| (*word).to_string()).collect())
 }
 
-/// **`LOOM-command`** / **`LOOM-verb`.** A state's command is found as the
+/// **`STOE-command`** / **`STOE-verb`.** A state's command is found as the
 /// native host finds it (R8), all but the file, which the container looks
 /// for: the threading's leaf for the line, or for a list's first item,
 /// with its limit; else the file `leaves/<name>` when the line or the item
@@ -328,7 +328,7 @@ fn list(words: &[&str]) -> Line {
 /// `"$@"`, the rest its arguments, as the native host runs it. The record
 /// and the number are passed on as they are.
 #[test]
-fn looms_command_is_found_on_a_worker_as_on_the_native_host() {
+fn stoe_command_is_found_on_a_worker_as_on_the_native_host() {
     let leaves: leaf::Leaves = [(
         "check".to_string(),
         Leaf::command("scripts/check --all").limited(Duration::from_secs(60)),
@@ -391,12 +391,12 @@ const CHECKS: &str = r#"{
     }
 }"#;
 
-/// **`LOOM-verb`** / **`LOOM-exit`.** A state's command is told to the
+/// **`STOE-verb`** / **`STOE-exit`.** A state's command is told to the
 /// container object named by its number, with what [`CommandStart::body`]
 /// says. One that could not be told was never started: the host takes
 /// that as how command N ended, and the record goes by `failed`.
 #[tokio::test]
-async fn looms_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> TestResult {
+async fn stoe_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> TestResult {
     let config = Config::document("{}", CHECKS, ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let change = carrying(Post::new("c1"), json!({ "id": "c1" }));

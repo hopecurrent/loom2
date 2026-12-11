@@ -2,7 +2,7 @@
 //!
 //! [`Host`] is everything the Worker does for a loom that is not a Worker
 //! type. It is handed a weave, as data, and a database; it names no
-//! table, no state and no record type (`LOOM-host`). It chooses no
+//! table, no state and no record type (`STOE-host`). It chooses no
 //! transition and evaluates no guard: every one of those is the engine's
 //! `step`. A record is the JSON that arrived.
 //!
@@ -14,14 +14,14 @@
 //!   `Idempotency-Key` was handed to `step` before is not handed again: it
 //!   is replied to with the
 //!   ID its record was held under, also when that record is gone
-//!   (**`LOOM-arrival`**, R16). The store keeps those IDs in a table of
+//!   (**`STOE-arrival`**, R16). The store keeps those IDs in a table of
 //!   their own.
 //! - **The alarm fires.** [`Host::alarm`] calls `step` with nothing: that
 //!   is a timer.
 //! - **A state's command ends.** [`Host::finished`]: see below.
 //!
-//! **`LOOM-entry`.** The weave names its start, and what the host is
-//! told says nothing of where a record is placed. **`LOOM-start`.** A
+//! **`STOE-entry`.** The weave names its start, and what the host is
+//! told says nothing of where a record is placed. **`STOE-start`.** A
 //! record sent to no state is placed at the start, as on the native host
 //! (decision 0020, point 8). No upstream is polled (decision 0019).
 //!
@@ -32,7 +32,7 @@
 //! decides the wake time, so a host that was stopped at any moment sets the
 //! right alarm on the next request.
 //!
-//! **A state's command** (`LOOM-verb`, `LOOM-exit`). A step also returns
+//! **A state's command** (`STOE-verb`, `STOE-exit`). A step also returns
 //! the commands it started, each with its number. The host says which to
 //! start ([`Host::commands`]), each found in the threading's leaves
 //! (R8), and the Worker tells a container object for each, named by the
@@ -356,7 +356,7 @@ impl<Q: Sql> Host<Q> {
     /// at `now`, sent to `state` when the sender named one, and say
     /// the ID the store handed out for it, or why it was refused.
     ///
-    /// **`LOOM-arrival`.** A post whose `Idempotency-Key` was handed to
+    /// **`STOE-arrival`.** A post whose `Idempotency-Key` was handed to
     /// `step` before is not handed again: the reply is the ID its record was
     /// held under, whether or not that record is held still. The key is kept
     /// with the step's saves, once the record is held; a post that was
@@ -457,7 +457,7 @@ impl<Q: Sql> Host<Q> {
         (response, self.sooner(now))
     }
 
-    /// **`LOOM-exit`.** Call `step` with no arrival and how command
+    /// **`STOE-exit`.** Call `step` with no arrival and how command
     /// `number` ended (R10), and write the end of its standard error, or
     /// why it has no exit, to the log with its number (R11). The error is
     /// the status to reply with, and why: the store could not keep it.
@@ -540,7 +540,7 @@ impl<Q: Sql> Host<Q> {
         wanted.map_or(Alarm::None, Alarm::At)
     }
 
-    /// **`LOOM-verb`.** The state's commands to start now: one for each a
+    /// **`STOE-verb`.** The state's commands to start now: one for each a
     /// step has started since this was last asked. The Worker tells a
     /// container object for each, named by its number.
     pub fn commands(&mut self) -> Vec<CommandStart> {
@@ -549,7 +549,7 @@ impl<Q: Sql> Host<Q> {
 
     /// The lines for the Worker's log since this was last asked: the end of
     /// a state's command's standard error, with its number (R11), and one
-    /// for each record that is gone, with the state it left (`LOOM-gone`).
+    /// for each record that is gone, with the state it left (`STOE-gone`).
     /// Nothing of either is kept.
     pub fn log(&mut self) -> Vec<String> {
         std::mem::take(&mut self.log)
@@ -588,7 +588,7 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// What a step did: a [`CommandStart`] for each command it started, found in the threading's leaves (R8), and a
-    /// line for the log for each record that is gone (`LOOM-gone`), as the
+    /// line for the log for each record that is gone (`STOE-gone`), as the
     /// native host writes it.
     ///
     /// Each move, each record gone and each command started is said as an

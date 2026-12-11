@@ -1,6 +1,6 @@
 //! The host serves any weave (decision 0003).
 //!
-//! **`LOOM-host`** / **`LOOM-construct`.** The loom here is none of the
+//! **`STOE-host`** / **`STOE-construct`.** The loom here is none of the
 //! examples: its record type and its weave are written in this
 //! file, and nothing outside this file knows them. It is started by the same
 //! `loom::start_at` every loom is started by, with a store and no upstream,
@@ -108,14 +108,14 @@ fn state_of(one: &AsItStands) -> Option<&str> {
     Some(one.state.as_str())
 }
 
-/// **`LOOM-host`.** A third loom, defined in this file, is served by the
+/// **`STOE-host`.** A third loom, defined in this file, is served by the
 /// generic start: its manifest is its weave's, a posted parcel is
 /// placed in the weave's entry state and moved by its first way out
 /// before the post is replied to.
 /// The host then sleeps until the shelf's timeout and steps the parcel to
 /// `held` on its own: no interval, and no upstream, brought that step.
 #[tokio::test]
-async fn looms_host_serves_a_loom_defined_in_the_test() -> TestResult {
+async fn stoe_host_serves_a_loom_defined_in_the_test() -> TestResult {
     let loom = serve(MemoryStore::new()).await?;
     let client = reqwest::Client::new();
 
@@ -254,14 +254,14 @@ impl Served<Parcel> for NoRoom {
     }
 }
 
-/// **`LOOM-host`** / **`LOOM-http-submit`.** The store is the host's, and
+/// **`STOE-host`** / **`STOE-http-submit`.** The store is the host's, and
 /// any store will do. A post the store could not keep is a 500, the loom's own
 /// failure, so a sender is never told a record is held when it is not: the
 /// result carries the store's own words, and the loom holds no parcel. A
 /// store that held the parcel and could not keep that its post's key was
-/// sent (`LOOM-arrival`) is a 500 too.
+/// sent (`STOE-arrival`) is a 500 too.
 #[tokio::test]
-async fn looms_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResult {
+async fn stoe_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResult {
     let loom = serve(NoRoom::default()).await?;
     let client = reqwest::Client::new();
 
@@ -284,11 +284,11 @@ async fn looms_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResul
     Ok(())
 }
 
-/// **`LOOM-construct`.** Parts that do not make a loom do not start one: the
+/// **`STOE-construct`.** Parts that do not make a loom do not start one: the
 /// start replies with each reason, and nothing is served. A name that is
 /// not one is a reason.
 #[tokio::test]
-async fn looms_host_does_not_start_what_is_not_a_loom() -> TestResult {
+async fn stoe_host_does_not_start_what_is_not_a_loom() -> TestResult {
     let mut parts = post_parts()?;
     parts.manifest.name = "Not A Name".to_string();
     let started = loom::start_at(

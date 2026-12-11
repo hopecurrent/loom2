@@ -3,7 +3,7 @@
 //! Depends on `stoe-core` for its types, and on `stoe-engine` for a loom
 //! built from a weave and its one call, `step`. Adds the IO layer: the
 //! host that keeps a loom's store and calls `step`
-//! (`LOOM-host`), the axum HTTP adapter (manifest, poll, submit), the
+//! (`STOE-host`), the axum HTTP adapter (manifest, poll, submit), the
 //! command that carries out an effect, and the threading that tells a
 //! host everything it needs as data. It knows no weave by name: a loom
 //! is always started from a weave's file.

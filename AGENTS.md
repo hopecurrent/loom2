@@ -44,7 +44,7 @@ submodule: the org's spec, which says how every repository here is built.
   table. `main.rs` was at 95% of lines on 2026-12-09. A line that cannot be
   covered says why, in a comment beside it.
 - **A test cites the requirement id it checks**, in its name or its doc comment
-  — `LOOM-ladder`, `LOOM-construct`, whatever the spec says. An id no test names is
+  — `STOE-ladder`, `STOE-construct`, whatever the spec says. An id no test names is
   a claim nothing holds.
 - **The Rust is internal.** What Stoe offers outside itself is the JSON
   weave, HTTP for records, and commands handed a record (decision 0019).

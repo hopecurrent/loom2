@@ -1,6 +1,6 @@
 //! The threading: everything a host is told, as data.
 //!
-//! **`LOOM-host`.** A loom is its weave, and a weave is data
+//! **`STOE-host`.** A loom is its weave, and a weave is data
 //! (decision 0003). What a host needs to run one is data too, and it is one
 //! JSON document:
 //!
@@ -29,8 +29,8 @@
 //! | `log_keep` | how much of the end of one command's stderr is kept, in the record's log and in the events: a whole number and `b`, `kb` or `mb`, as in `"8kb"` | 8 KB ([`stoe_engine::event::LOG_KEEP`]) |
 //! | `image` | the image every command of the weave is run in, as `docker run` takes it: each command runs in a new container of it ([`crate::command`]) | each command runs on the machine itself |
 //!
-//! **`LOOM-entry`.** A weave names its start, and this document says
-//! nothing of where a record is placed. **`LOOM-start`.** A posted record
+//! **`STOE-entry`.** A weave names its start, and this document says
+//! nothing of where a record is placed. **`STOE-start`.** A posted record
 //! sent to no state is placed at the start when it arrives. No upstream is
 //! polled (decision 0019).
 //!
@@ -298,7 +298,7 @@ fn read_weave(path: &Path) -> io::Result<(Weave, String)> {
 /// host looks for an effect's command when the threading names none and
 /// the run carries none (decision 0017).
 ///
-/// **`LOOM-command`.** A command that would be run as a file, in that
+/// **`STOE-command`.** A command that would be run as a file, in that
 /// folder or at a path a list names, is looked for before the loom starts:
 /// one that is not there or cannot be run is refused, as
 /// [`command::missing`] says, and the loom does not start.

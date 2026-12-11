@@ -10,7 +10,7 @@
 //! A weave alone is enough to start a loom: `sto <weave.json>`.
 //! Each effect's command is then the `sh` its run carries or the file
 //! `leaves/<effect>` beside the weave, and a posted record is placed
-//! at the weave's start (`LOOM-start`).
+//! at the weave's start (`STOE-start`).
 //!
 //! From there [`stoe_server::host`] reads the weave from the file the
 //! document names, and the host in [`stoe_server::loom`] owns the listener, the router, the
@@ -547,7 +547,7 @@ async fn run<F: Future>(
     println!("sto: {}", host.weave);
 
     // Port 0 lets the OS pick one; the manifest then carries the port actually
-    // bound, so the endpoint it advertises is true (`LOOM-http-manifest`).
+    // bound, so the endpoint it advertises is true (`STOE-http-manifest`).
     let loom = host.start().await?;
 
     let leaves = loom.leaves();

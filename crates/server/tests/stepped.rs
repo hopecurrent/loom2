@@ -1,4 +1,4 @@
-//! **`LOOM-step`.** A dev loom and a ci loom, written here, stepped by hand.
+//! **`STOE-step`.** A dev loom and a ci loom, written here, stepped by hand.
 //!
 //! Each test builds the loom, keeps its records in a store in memory, and calls `Engine::step` at times the test chooses. No
 //! test here sleeps, sets a timer or speaks HTTP: what arrives is handed in
@@ -7,7 +7,7 @@
 //! A record a test wants in a given state is held there from the time 0, as
 //! a loom holds the records it starts with; the steps do the rest.
 //!
-//! **`LOOM-timeout`.** A timeout is one more way out (decision 0011): the
+//! **`STOE-timeout`.** A timeout is one more way out (decision 0011): the
 //! dev loom's lease is `after(lease)` on `leased`, and a state with no
 //! timeout parks its records for as long as nothing arrives for them.
 
@@ -152,7 +152,7 @@ fn testing_candidate(lint_ok: bool) -> Value {
     })
 }
 
-/// **`LOOM-step`** / **`LOOM-host`** / **`LOOM-timeout`.** A whole dev loom
+/// **`STOE-step`** / **`STOE-host`** / **`STOE-timeout`.** A whole dev loom
 /// driven by a hand-held clock, with no sleeping, no timer, no HTTP: this
 /// test is the host. A work item arrives and is claimed; the loom returns
 /// the moment its lease ends, and nothing before that moment moves it. The
@@ -160,7 +160,7 @@ fn testing_candidate(lint_ok: bool) -> Value {
 /// candidate, and the work item stays as it was: no condition reads
 /// another record (decision 0019).
 #[test]
-fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
+fn stoe_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let mut dev = dev_engine()?;
     let state = |dev: &Dev, id: &str| {
@@ -193,12 +193,12 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-ladder`.** A step takes a queued work item to `leased`, with
+/// **`STOE-ladder`.** A step takes a queued work item to `leased`, with
 /// nothing supplied but the weave and the time, and there it waits.
 /// The move is an entry: the item has been `leased` since the step that took
 /// it there.
 #[test]
-fn looms_ladder_a_step_takes_a_queued_work_item_to_leased() -> TestResult {
+fn stoe_ladder_a_step_takes_a_queued_work_item_to_leased() -> TestResult {
     let mut dev = dev_holding(record("queued", false))?;
 
     let mut states = Vec::new();
@@ -211,12 +211,12 @@ fn looms_ladder_a_step_takes_a_queued_work_item_to_leased() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-timeout`.** A leased work item inside its lease does not move,
+/// **`STOE-timeout`.** A leased work item inside its lease does not move,
 /// however many steps run: staying is not an error. The loom returns the moment the lease ends, and
 /// once the item has been leased for the lease length it is queued again:
 /// the lease running out is a timeout, and no one has to report it.
 #[test]
-fn looms_timeout_leased_item_is_queued_after_the_lease_length_and_not_before() -> TestResult {
+fn stoe_timeout_leased_item_is_queued_after_the_lease_length_and_not_before() -> TestResult {
     let mut dev = dev_holding(record("leased", false))?;
 
     for now in [0, 1, 500, lease_ms() - 1] {
@@ -231,13 +231,13 @@ fn looms_timeout_leased_item_is_queued_after_the_lease_length_and_not_before() -
     Ok(())
 }
 
-/// **`LOOM-timeout`.** The lease is counted from each entry, not from the
+/// **`STOE-timeout`.** The lease is counted from each entry, not from the
 /// first claim: a work item claimed, left unresolved and claimed again has a
 /// whole lease the second time. From a queue at T: leased at T, queued a
 /// lease after that, leased on the next step, and still leased one
 /// millisecond short of a lease later.
 #[test]
-fn looms_timeout_a_lease_is_counted_from_each_entry() -> TestResult {
+fn stoe_timeout_a_lease_is_counted_from_each_entry() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let mut dev = dev_holding(record("queued", false))?;
     let lost_at = T + lease_ms();
@@ -262,13 +262,13 @@ fn looms_timeout_a_lease_is_counted_from_each_entry() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-timeout`.** No state has to have a timeout. A record parked in a
+/// **`STOE-timeout`.** No state has to have a timeout. A record parked in a
 /// state with none does not move however many steps run or however long it
 /// has been there, keeps the time it entered, and asks for no wake: a
 /// work-result that is the `candidate`, a work item that is `done`, and one
 /// that is `checking`, which has no way out.
 #[test]
-fn looms_timeout_record_parked_in_a_state_with_no_timeout_never_moves() -> TestResult {
+fn stoe_timeout_record_parked_in_a_state_with_no_timeout_never_moves() -> TestResult {
     let parked = [
         record("candidate", false),
         record("done", false),
@@ -291,10 +291,10 @@ fn looms_timeout_record_parked_in_a_state_with_no_timeout_never_moves() -> TestR
     Ok(())
 }
 
-/// **`LOOM-ladder`.** A returned work-result that is green becomes the
+/// **`STOE-ladder`.** A returned work-result that is green becomes the
 /// candidate, and there it stays.
 #[test]
-fn looms_ladder_returned_result_that_is_green_becomes_a_candidate() -> TestResult {
+fn stoe_ladder_returned_result_that_is_green_becomes_a_candidate() -> TestResult {
     let mut dev = dev_holding(record("returned", true))?;
 
     let (first, stepped) = step(&mut dev, 100)?;
@@ -306,11 +306,11 @@ fn looms_ladder_returned_result_that_is_green_becomes_a_candidate() -> TestResul
     Ok(())
 }
 
-/// **`LOOM-ladder`.** A returned work-result that is not green is
+/// **`STOE-ladder`.** A returned work-result that is not green is
 /// `refused`, with no error: its condition is a guard that has not passed,
 /// and the way out under it is taken.
 #[test]
-fn looms_ladder_returned_result_that_is_not_green_is_refused() -> TestResult {
+fn stoe_ladder_returned_result_that_is_not_green_is_refused() -> TestResult {
     let mut dev = dev_holding(record("returned", false))?;
 
     for now in [100, 200, lease_ms() + 1] {
@@ -321,19 +321,19 @@ fn looms_ladder_returned_result_that_is_not_green_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-ladder`.** A testing candidate with every check green is
+/// **`STOE-ladder`.** A testing candidate with every check green is
 /// admitted.
 #[test]
-fn looms_ladder_testing_candidate_with_green_checks_is_admitted() -> TestResult {
+fn stoe_ladder_testing_candidate_with_green_checks_is_admitted() -> TestResult {
     let mut ci = ci_holding(testing_candidate(true))?;
     assert_eq!(step(&mut ci, 100)?.0, "admitted");
     Ok(())
 }
 
-/// **`LOOM-ladder`.** A testing candidate with a red check is rejected, and
+/// **`STOE-ladder`.** A testing candidate with a red check is rejected, and
 /// is not put back in the queue: further steps leave it `rejected`.
 #[test]
-fn looms_ladder_testing_candidate_with_a_red_check_is_rejected() -> TestResult {
+fn stoe_ladder_testing_candidate_with_a_red_check_is_rejected() -> TestResult {
     let mut ci = ci_holding(testing_candidate(false))?;
 
     let (first, stepped) = step(&mut ci, 100)?;

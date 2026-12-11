@@ -29,7 +29,7 @@
 //! so it is a [`ConstructionError`].
 //!
 //! A state's command and the ways out after it are written as the document
-//! writes them, one call for each key (**`LOOM-verb`**, **`LOOM-exit`**):
+//! writes them, one call for each key (**`STOE-verb`**, **`STOE-exit`**):
 //!
 //! ```
 //! use stoe_engine::define::{Weave, minutes};
@@ -55,14 +55,14 @@
 //!
 //! A weave names its start with `start` (decision 0018, point 2): the
 //! state a record that comes in is placed in, and the only state a
-//! weave must have (**`LOOM-start`**). It names no upstream and no
+//! weave must have (**`STOE-start`**). It names no upstream and no
 //! sender, and no other state a record may come in at: a sender may name
 //! any state the loom has (decision 0020, point 8), and a record sent to none
 //! is placed at the start. So one weave runs unchanged wherever its
-//! records come from (**`LOOM-entry`**).
+//! records come from (**`STOE-entry`**).
 //!
 //! [`Weave::parts`] yields what [`Loom::new`](crate::construct::Loom::new) validates, or every reason
-//! the weave cannot be a loom (**`LOOM-construct`**).
+//! the weave cannot be a loom (**`STOE-construct`**).
 //!
 //! A weave has no name (decision 0020): nothing in it refers to one.
 //! The loom is named where it is started, and [`Weave::parts`] is
@@ -179,7 +179,7 @@ enum Condition {
     When(Expr),
     /// `after(d)`: open once the record has been in the state for `d`.
     After(Duration),
-    /// **`LOOM-exit`.** `completed` or `failed`: open once the state's command
+    /// **`STOE-exit`.** `completed` or `failed`: open once the state's command
     /// ended so, and, with a guard, when the guard holds too (R1).
     Exit(Exited, Option<Expr>),
 }
@@ -245,11 +245,11 @@ impl WayOut {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(try_from = "document::Document", into = "document::Document")]
 pub struct Weave {
-    /// **`LOOM-start`.** The start; empty until it is named.
+    /// **`STOE-start`.** The start; empty until it is named.
     start: String,
     states: Vec<String>,
     ways: Vec<WayOut>,
-    /// **`LOOM-verb`.** Each state's command, in the order written.
+    /// **`STOE-verb`.** Each state's command, in the order written.
     commands: Vec<Command>,
 }
 
@@ -286,7 +286,7 @@ impl Weave {
         document::laid_out(&serde_json::to_string(self).unwrap_or_default())
     }
 
-    /// **`LOOM-start`.** `"start": state`: where a record that comes in is
+    /// **`STOE-start`.** `"start": state`: where a record that comes in is
     /// placed when nothing places it elsewhere. A weave has one start:
     /// said twice, the last one stands. Which source and record type is
     /// placed in another state is the host's to say, not the weave's.
@@ -307,22 +307,22 @@ impl Weave {
         State { weave: self, name }
     }
 
-    /// **`LOOM-construct`.** The parts [`Loom::new`](crate::construct::Loom::new) validates, for the loom
+    /// **`STOE-construct`.** The parts [`Loom::new`](crate::construct::Loom::new) validates, for the loom
     /// called `name` whose record is `R`.
     ///
     /// The table has one row for each way out, in the order written. Every
-    /// `when` is its expression (**`LOOM-guard`**), `after` the time in the
+    /// `when` is its expression (**`STOE-guard`**), `after` the time in the
     /// state compared to the duration in milliseconds, and a way out with no
     /// condition, `otherwise` included, a row with no guard. A way out after
     /// a command, `completed` or `failed`, is a row with `exited` set, and its
-    /// `when`, if it has one, is its guard (**`LOOM-exit`**). Each row is
+    /// `when`, if it has one, is its guard (**`STOE-exit`**). Each row is
     /// named `from->to`.
     ///
     /// The manifest is derived: its `name` and `id` are `name`, the name the
     /// loom is started with. Its `endpoint` is empty:
     /// where a loom runs is not part of what it is, and the caller fills it
     /// in. Each `after` is also one of
-    /// the parts' timeouts (**`LOOM-timeout`**). Each state's command is one of the parts' commands (**`LOOM-verb`**).
+    /// the parts' timeouts (**`STOE-timeout`**). Each state's command is one of the parts' commands (**`STOE-verb`**).
     ///
     /// # Errors
     ///
@@ -352,7 +352,7 @@ impl Weave {
             })
             .collect();
 
-        // **`LOOM-timeout`.** Each `after` is also said as data, so a step
+        // **`STOE-timeout`.** Each `after` is also said as data, so a step
         // can result when the way out opens without evaluating its guard.
         let timeouts: Vec<Timeout> = self
             .ways
@@ -374,7 +374,7 @@ impl Weave {
             }
         }
 
-        // **`LOOM-construct`.** A weave with faults of its own still has its
+        // **`STOE-construct`.** A weave with faults of its own still has its
         // table and its commands checked, by the code `Loom::new` runs, so
         // every fault is said at once: its own first. A dead way out is not
         // said again as a dead row: one fault, one place.
@@ -430,7 +430,7 @@ impl Weave {
     /// way out of another state goes to, in the order written. A way out of
     /// a state to itself does not bring a record in, so it does not count.
     /// Only a post that names such a state places a record there
-    /// (`LOOM-side-channel`): `check` warns of it, for it may be meant.
+    /// (`STOE-side-channel`): `check` warns of it, for it may be meant.
     pub(crate) fn reached_only_by_a_post(&self) -> Vec<&str> {
         self.states
             .iter()
@@ -501,7 +501,7 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.conditioned(Condition::When(condition))
     }
 
-    /// **`LOOM-timeout`.** The next way out is a timeout: open once the record
+    /// **`STOE-timeout`.** The next way out is a timeout: open once the record
     /// has been in this state for `duration`, and not before.
     ///
     /// The time is counted from when the record entered the state, which the
@@ -524,7 +524,7 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.conditioned(Condition::Always).go(target)
     }
 
-    /// **`LOOM-exit`.** `{ "completed": target }`: a way out after the state's
+    /// **`STOE-exit`.** `{ "completed": target }`: a way out after the state's
     /// command, to `target`, taken when the command's exit status was 0. A
     /// [`when`](Exit::when) may follow it (R1).
     #[must_use]
@@ -532,7 +532,7 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.exit(Exited::Completed, target)
     }
 
-    /// **`LOOM-exit`.** `{ "failed": target }`: a way out after the state's
+    /// **`STOE-exit`.** `{ "failed": target }`: a way out after the state's
     /// command, to `target`, taken when the command ended any other way. A
     /// [`when`](Exit::when) may follow it (R1).
     #[must_use]
@@ -589,7 +589,7 @@ impl<const WRITTEN: bool> State<WRITTEN> {
 }
 
 impl State<false> {
-    /// **`LOOM-verb`.** `"run": line`: the state's command, run with the
+    /// **`STOE-verb`.** `"run": line`: the state's command, run with the
     /// record left as it was. `line` is a string, the line to run, or a
     /// list, the program and each argument.
     #[must_use]
@@ -597,16 +597,16 @@ impl State<false> {
         self.command(Verb::Run, line.into())
     }
 
-    /// **`LOOM-verb`.** `"take": line`: the state's command, whose output
-    /// replaces the record when it completed (**`LOOM-take`**). `line` is as
+    /// **`STOE-verb`.** `"take": line`: the state's command, whose output
+    /// replaces the record when it completed (**`STOE-take`**). `line` is as
     /// for [`run`](State::run).
     #[must_use]
     pub fn take(self, line: impl Into<Line>) -> Self {
         self.command(Verb::Take, line.into())
     }
 
-    /// **`LOOM-verb`.** `"query": line`: the state's command, whose output
-    /// the ways out after it may read, for one try (**`LOOM-query`**).
+    /// **`STOE-verb`.** `"query": line`: the state's command, whose output
+    /// the ways out after it may read, for one try (**`STOE-query`**).
     /// `line` is as for [`run`](State::run).
     #[must_use]
     pub fn query(self, line: impl Into<Line>) -> Self {
@@ -623,7 +623,7 @@ impl State<false> {
     }
 }
 
-/// **`LOOM-verb`.** A list, the program and each argument, as a command is
+/// **`STOE-verb`.** A list, the program and each argument, as a command is
 /// written in a document: `.run(["./check", "--strict"])`.
 impl<const N: usize> From<[&str; N]> for Line {
     fn from(list: [&str; N]) -> Self {
@@ -638,7 +638,7 @@ impl<const WRITTEN: bool> From<State<WRITTEN>> for Weave {
     }
 }
 
-/// **`LOOM-exit`.** A way out after the state's command, just written:
+/// **`STOE-exit`.** A way out after the state's command, just written:
 /// `completed` or `failed`, holding the state it goes to. A
 /// [`when`](Exit::when) may follow it, as `when` stands beside it in the
 /// document; anything else written closes it.

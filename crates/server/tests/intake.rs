@@ -1,7 +1,7 @@
 //! The intake example, `examples/intake`, taken through on the native host.
 //!
-//! **`LOOM-verb`** / **`LOOM-take`** / **`LOOM-query`** / **`LOOM-gone`** /
-//! **`LOOM-side-channel`.** The loom is started from the example's
+//! **`STOE-verb`** / **`STOE-take`** / **`STOE-query`** / **`STOE-gone`** /
+//! **`STOE-side-channel`.** The loom is started from the example's
 //! `intake.json` and a threading that binds each command name to a
 //! stub: a small script that reads the record on its standard input and
 //! prints what its verb needs, with no network and no model. Ideas and
@@ -46,7 +46,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Result<Self, Failure> {
-        let folder = format!("loom-intake-{}-{name}", std::process::id());
+        let folder = format!("stoe-intake-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(folder);
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(path.join("stubs"))?;
@@ -275,12 +275,12 @@ async fn until(done: impl Fn() -> bool) -> TestResult {
     Err("it never came to pass".into())
 }
 
-/// **`LOOM-verb`** / **`LOOM-take`.** An idea that passes `check` is
+/// **`STOE-verb`** / **`STOE-take`.** An idea that passes `check` is
 /// reviewed, and one `review` finds clean is accepted, the verdict it
 /// printed kept on it; an idea that fails `check` is returned, and never
 /// reviewed.
 #[tokio::test]
-async fn looms_verb_intake_accepts_a_clean_idea_and_returns_a_short_one() -> TestResult {
+async fn stoe_verb_intake_accepts_a_clean_idea_and_returns_a_short_one() -> TestResult {
     let scratch = Scratch::new("accepted")?;
     let loom = start(&scratch).await?;
     let asking = Asking::of(&loom);
@@ -298,12 +298,12 @@ async fn looms_verb_intake_accepts_a_clean_idea_and_returns_a_short_one() -> Tes
     Ok(())
 }
 
-/// **`LOOM-take`** / **`LOOM-verb`.** An idea `review` comments on is
+/// **`STOE-take`** / **`STOE-verb`.** An idea `review` comments on is
 /// revised: `revise` prints it again, and the loom keeps what it printed
 /// in place of the idea, which goes back to the start under its own ID,
 /// is reviewed again, and is accepted.
 #[tokio::test]
-async fn looms_take_intake_revises_an_idea_and_takes_it_back_to_the_start() -> TestResult {
+async fn stoe_take_intake_revises_an_idea_and_takes_it_back_to_the_start() -> TestResult {
     let scratch = Scratch::new("revised")?;
     let loom = start(&scratch).await?;
     let asking = Asking::of(&loom);
@@ -323,14 +323,14 @@ async fn looms_take_intake_revises_an_idea_and_takes_it_back_to_the_start() -> T
     Ok(())
 }
 
-/// **`LOOM-query`** / **`LOOM-side-channel`** / **`LOOM-verb`.** An idea
+/// **`STOE-query`** / **`STOE-side-channel`** / **`STOE-verb`.** An idea
 /// in conflict is asked about: `ruled` has no ruling yet and fails, so the
 /// idea waits, and asks again. A ruling sent to the state `ruling` is
 /// placed there, not at the start, and `remember` keeps it; the idea's
 /// next ask reads the ruling's `allow` from what `ruled` printed, and the
 /// idea is accepted. What `ruled` printed is not kept on the idea.
 #[tokio::test]
-async fn looms_query_intake_asks_until_a_ruling_sent_to_ruling_allows_it() -> TestResult {
+async fn stoe_query_intake_asks_until_a_ruling_sent_to_ruling_allows_it() -> TestResult {
     let scratch = Scratch::new("ruled")?;
     let loom = start(&scratch).await?;
     let asking = Asking::of(&loom);
@@ -355,11 +355,11 @@ async fn looms_query_intake_asks_until_a_ruling_sent_to_ruling_allows_it() -> Te
     Ok(())
 }
 
-/// **`LOOM-gone`** / **`LOOM-side-channel`.** `ruling` has a completed way
+/// **`STOE-gone`** / **`STOE-side-channel`.** `ruling` has a completed way
 /// out and no failed one: a ruling `remember` cannot keep is held no
 /// longer, and a ruling it kept is remembered.
 #[tokio::test]
-async fn looms_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestResult {
+async fn stoe_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestResult {
     let scratch = Scratch::new("gone")?;
     let loom = start(&scratch).await?;
     let asking = Asking::of(&loom);
@@ -374,11 +374,11 @@ async fn looms_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestRes
     Ok(())
 }
 
-/// **`LOOM-side-channel`.** The example's own threading lists nothing
-/// for `ruling`: it names the weave, found beside it (`LOOM-host`),
+/// **`STOE-side-channel`.** The example's own threading lists nothing
+/// for `ruling`: it names the weave, found beside it (`STOE-host`),
 /// and each command is the file of its name in `leaves/` beside that.
 #[test]
-fn looms_side_channel_intake_threading_declares_nothing() -> TestResult {
+fn stoe_side_channel_intake_threading_declares_nothing() -> TestResult {
     let settled = host::settle(host::read(&example().join("host.json"))?)?;
     assert_eq!(
         settled.weave,

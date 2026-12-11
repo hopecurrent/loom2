@@ -1,7 +1,7 @@
 //! The `sto` binary, run as a process: `sto --host <file>`, and
 //! `sto <weave.json>`.
 //!
-//! **`LOOM-host`.** One threading tells the binary everything. The
+//! **`STOE-host`.** One threading tells the binary everything. The
 //! process here is the real one, started with that flag and nothing else,
 //! serving a loom that exists only as a weave file; it is talked to
 //! over HTTP and stopped as a process is stopped, by a request to terminate.
@@ -26,7 +26,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let file = format!("loom-binary-{}-{name}", std::process::id());
+        let file = format!("stoe-binary-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(file);
         let _ = std::fs::remove_file(&path);
         Self(path)
@@ -50,14 +50,14 @@ fn alive(id: i32) -> bool {
     kill(Pid::from_raw(id), None).is_ok()
 }
 
-/// **`LOOM-host`.** `sto --host <file>` runs what the document says: it
+/// **`STOE-host`.** `sto --host <file>` runs what the document says: it
 /// serves the loom the document's weave file defines, on the port the
 /// system picked, and runs the command of the state a record enters with
 /// the document's leaf. Told to terminate, it stops, exits with success,
 /// and kills the command it was running: nothing the host started outlives
 /// it.
 #[tokio::test]
-async fn looms_host_binary_runs_a_threading_and_stops_when_told() -> TestResult {
+async fn stoe_host_binary_runs_a_threading_and_stops_when_told() -> TestResult {
     let weave = Scratch::holding(
         "desk.json",
         r#"{
@@ -101,7 +101,7 @@ async fn looms_host_binary_runs_a_threading_and_stops_when_told() -> TestResult 
             .any(|line| line.starts_with("leaf ask runs, for 5m at most: sleep 60")),
         "{said:?}"
     );
-    // **`LOOM-host`.** Told no address, the binary listens on loopback.
+    // **`STOE-host`.** Told no address, the binary listens on loopback.
     assert!(
         said.iter()
             .any(|line| line.starts_with("bound to 127.0.0.1:")),
@@ -155,11 +155,11 @@ async fn looms_host_binary_runs_a_threading_and_stops_when_told() -> TestResult 
     Ok(())
 }
 
-/// **`LOOM-host`.** A threading the binary cannot run ends the process
+/// **`STOE-host`.** A threading the binary cannot run ends the process
 /// with failure, and what it says on stderr names the file and the key it
 /// does not know. Nothing is served.
 #[tokio::test]
-async fn looms_host_binary_refuses_a_document_with_an_unknown_key() -> TestResult {
+async fn stoe_host_binary_refuses_a_document_with_an_unknown_key() -> TestResult {
     let document = Scratch::holding("wrong.json", r#"{ "weave": "dev", "leafs": {} }"#)?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_sto"))
@@ -176,17 +176,17 @@ async fn looms_host_binary_refuses_a_document_with_an_unknown_key() -> TestResul
     Ok(())
 }
 
-/// **`LOOM-host`** / **`LOOM-command`.** `sto <weave.json>` runs a
+/// **`STOE-host`** / **`STOE-command`.** `sto <weave.json>` runs a
 /// loom that is a weave and a folder of commands, and nothing else:
 /// no threading. What is posted is placed at the start. The command
 /// for `check` is `leaves/check` beside the weave: it passed, and the
 /// change is `green`, or failed, and it is `red`. Run as a user would run
 /// it, as a process.
 #[tokio::test]
-async fn looms_host_binary_runs_a_weave_and_its_leaves_folder() -> TestResult {
+async fn stoe_host_binary_runs_a_weave_and_its_leaves_folder() -> TestResult {
     use std::os::unix::fs::PermissionsExt;
 
-    let folder = std::env::temp_dir().join(format!("loom-binary-{}-alone", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("stoe-binary-{}-alone", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(folder.join("leaves"))?;
     let weave = folder.join("check.json");

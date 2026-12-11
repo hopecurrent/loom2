@@ -202,7 +202,7 @@ pub fn check(text: &str) -> Vec<Fault> {
 /// Then one for each state written under `state` that is not the start and
 /// that no way out of another state goes to, code `reached-only-by-a-post`,
 /// placed at its key under `state` as a state's fault is: only a post that
-/// names it places a record there (`LOOM-side-channel`), which may be
+/// names it places a record there (`STOE-side-channel`), which may be
 /// meant, or may be a way out written to the wrong state.
 ///
 /// [`check`] says neither, for the host starts such a weave.

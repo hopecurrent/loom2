@@ -1,7 +1,7 @@
 //! The Worker's host beside the native one: the same requests, the same
 //! results.
 //!
-//! **`LOOM-host`.** A loom is the same loom whatever hosts it. The native
+//! **`STOE-host`.** A loom is the same loom whatever hosts it. The native
 //! host here is `stoe-server`, serving a weave's JSON document over
 //! real HTTP; the Worker's host is handed the same document and the same
 //! requests.
@@ -25,7 +25,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// a free local port, from a file `dev.json` in a folder of its own, so the
 /// loom is called `dev`.
 async fn native() -> std::io::Result<RunningLoom> {
-    let folder = std::env::temp_dir().join(format!("loom-native-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("stoe-native-{}", std::process::id()));
     std::fs::create_dir_all(&folder)?;
     let path = folder.join("dev.json");
     std::fs::write(&path, dev())?;
@@ -168,7 +168,7 @@ const ENVELOPE: &str = r#"{"id":"w2","type":"work-item","schemaVersion":1,"produ
 const ASKED: [Asked; 39] = [
     get("/.well-known/loom.json"),
     get("/records/work-item"),
-    // The same key twice is one record (`LOOM-arrival`); no key is always
+    // The same key twice is one record (`STOE-arrival`); no key is always
     // new.
     keyed("\"w1\"", WORK_ITEM),
     keyed("\"w1\"", WORK_ITEM),
@@ -245,11 +245,11 @@ const ASKED: [Asked; 39] = [
     },
 ];
 
-/// **`LOOM-http-manifest`**, **`LOOM-http-submit`**, **`LOOM-http-poll`.**
+/// **`STOE-http-manifest`**, **`STOE-http-submit`**, **`STOE-http-poll`.**
 /// Every request gets from the Worker's host the status, the kind of body
 /// and the body the native host gives it.
 #[tokio::test]
-async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
+async fn stoe_host_worker_replies_as_the_native_host_does() -> TestResult {
     let native = native().await?;
     let client = reqwest::Client::new();
     let mut config = Config::read(&dev(), native.base_url());

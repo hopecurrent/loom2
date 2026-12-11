@@ -6,7 +6,7 @@
 //! to the disk before the step is replied to; opening the file again replays
 //! it, so the loom holds after a restart what it held before, each record in
 //! its state with `since`, the time it entered it, beside it, and its wake
-//! time (`LOOM-host`). A journal saved before `since` was kept beside the
+//! time (`STOE-host`). A journal saved before `since` was kept beside the
 //! record holds `entered_at` in its place: it is not read. Nor is one saved
 //! before the state was kept beside the record, in a `state` beside `since`.
 //!
@@ -20,9 +20,9 @@
 //! the `Idempotency-Key` of the post the step was handed, as one line
 //! ([`Sent::write_held`]): a file cut anywhere in that line holds all of
 //! them or none, so a record is never held without its key
-//! (`LOOM-arrival`).
+//! (`STOE-arrival`).
 //!
-//! Nothing produced is kept (**`LOOM-no-produce`**): a file with a line of
+//! Nothing produced is kept (**`STOE-no-produce`**): a file with a line of
 //! what a step produced is not one this store writes.
 
 use std::{
@@ -49,10 +49,10 @@ enum Line<R> {
     /// An ID handed out for a record placed: the next one. A replay hands
     /// it out again, as for [`Line::Numbered`].
     Identified,
-    /// A record let go (`LOOM-gone`): nothing of it is held after this
+    /// A record let go (`STOE-gone`): nothing of it is held after this
     /// line.
     Forgotten(String),
-    /// **`LOOM-arrival`.** A post the host handed to `step`, by its
+    /// **`STOE-arrival`.** A post the host handed to `step`, by its
     /// `Idempotency-Key`, with the ID its record was held under (R16).
     Sent(String, String),
     /// One step's lines, written as one: replayed in order, all of them or,

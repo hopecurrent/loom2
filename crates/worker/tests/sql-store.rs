@@ -1,7 +1,7 @@
 //! What is the SQLite store's alone: what it keeps is in the database, and
 //! a database that fails or holds something else is said, not guessed past.
 //!
-//! **`LOOM-host`.** What every store replies is in `store-contract.rs`.
+//! **`STOE-host`.** What every store replies is in `store-contract.rs`.
 
 mod support;
 
@@ -24,7 +24,7 @@ fn held(id: &str) -> Held<Value> {
 /// Nothing is kept in memory: a store opened again over the same database
 /// holds each record with its time of entry and its wake time.
 #[test]
-fn looms_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
+fn stoe_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
     before.save(held("a"), Some(700))?;
@@ -42,7 +42,7 @@ fn looms_host_sqlite_store_opened_again_holds_what_it_held() -> TestResult {
 /// A time SQLite could not give back exactly is kept as the largest it
 /// can, so a record asked to wake at the end of time is due then.
 #[test]
-fn looms_host_sqlite_store_keeps_a_time_past_what_sqlite_gives_back() -> TestResult {
+fn stoe_host_sqlite_store_keeps_a_time_past_what_sqlite_gives_back() -> TestResult {
     let mut store: SqlStore<Sqlite, Value> = SqlStore::open(Sqlite::new()?)?;
     store.save(held("a"), Some(u64::MAX))?;
 
@@ -59,7 +59,7 @@ fn looms_host_sqlite_store_keeps_a_time_past_what_sqlite_gives_back() -> TestRes
 /// A database that fails is the store's error, in the database's words,
 /// and a record whose row could not be written is held as it was.
 #[test]
-fn looms_host_sqlite_store_that_cannot_write_keeps_the_record_as_it_was() -> TestResult {
+fn stoe_host_sqlite_store_that_cannot_write_keeps_the_record_as_it_was() -> TestResult {
     let sql = Sqlite::new()?;
     let mut store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
     store.save(held("a"), Some(700))?;
@@ -83,7 +83,7 @@ fn looms_host_sqlite_store_that_cannot_write_keeps_the_record_as_it_was() -> Tes
 
 /// A row this store did not write is damage, and the store says so.
 #[test]
-fn looms_host_sqlite_store_does_not_guess_past_a_row_it_did_not_write() -> TestResult {
+fn stoe_host_sqlite_store_does_not_guess_past_a_row_it_did_not_write() -> TestResult {
     let sql = Sqlite::new()?;
     let mut store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
     sql.exec(
@@ -109,7 +109,7 @@ fn looms_host_sqlite_store_does_not_guess_past_a_row_it_did_not_write() -> TestR
 
 /// Opening a store makes its tables only when they are not there.
 #[test]
-fn looms_host_sqlite_store_schema_is_made_once() -> TestResult {
+fn stoe_host_sqlite_store_schema_is_made_once() -> TestResult {
     let sql = Sqlite::new()?;
     let mut store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
     store.save(held("a"), Some(9))?;
@@ -129,7 +129,7 @@ fn looms_host_sqlite_store_schema_is_made_once() -> TestResult {
 /// `records` table keeps the `producedAt` each record arrived with, which
 /// nothing gives it now, so no record can be saved there.
 #[test]
-fn looms_host_sqlite_store_saved_before_is_not_read() -> TestResult {
+fn stoe_host_sqlite_store_saved_before_is_not_read() -> TestResult {
     let sql = Sqlite::new()?;
     sql.exec(
         "CREATE TABLE records (
@@ -156,7 +156,7 @@ fn looms_host_sqlite_store_saved_before_is_not_read() -> TestResult {
 /// rows are not what the store writes now (decision 0025, point 8; as
 /// 22.24). A record saved now keeps `since` beside it in its row.
 #[test]
-fn looms_host_sqlite_store_saved_before_since_is_not_read() -> TestResult {
+fn stoe_host_sqlite_store_saved_before_since_is_not_read() -> TestResult {
     let sql = Sqlite::new()?;
     let store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
     sql.exec(
@@ -186,7 +186,7 @@ fn looms_host_sqlite_store_saved_before_since_is_not_read() -> TestResult {
 /// store writes now (decision 0025, point 8; as 22.24). A record saved now
 /// keeps `state` beside it in its row, and not in the record.
 #[test]
-fn looms_host_sqlite_store_saved_before_state_is_not_read() -> TestResult {
+fn stoe_host_sqlite_store_saved_before_state_is_not_read() -> TestResult {
     let sql = Sqlite::new()?;
     let store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
     sql.exec(
@@ -216,7 +216,7 @@ fn looms_host_sqlite_store_saved_before_state_is_not_read() -> TestResult {
 /// 8; as 22.24). A record saved now keeps its log beside it in its row, and
 /// reads it back.
 #[test]
-fn looms_host_sqlite_store_saved_before_log_is_not_read() -> TestResult {
+fn stoe_host_sqlite_store_saved_before_log_is_not_read() -> TestResult {
     let sql = Sqlite::new()?;
     let store: SqlStore<Sqlite, Value> = SqlStore::open(sql.clone())?;
     sql.exec(
