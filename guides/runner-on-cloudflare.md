@@ -90,16 +90,21 @@ There are two images:
 
 - **The base image**, [`containers/command/Dockerfile`](../containers/command/Dockerfile),
   is Stoe's. It is Debian with curl and one script,
-  [`loom-command`](../containers/command/loom-command), as its entry. The
+  [`stoe-command`](../containers/command/stoe-command), as its entry. The
   entry asks the Worker for the command line and the envelope, runs
   `sh -c <command>` in the image's working directory, and sends back the
-  status, stdout and the end of stderr. Build it once:
+  status, stdout and the end of stderr. Build it once, for linux/amd64,
+  which wrangler builds your image for:
 
   ```bash
-  scripts/build-command-image
+  STOE_PLATFORM=linux/amd64 scripts/build-command-image
   ```
 
-- **Your image** starts `FROM loom-command:local` and adds what your
+  Without `STOE_PLATFORM` it is built for the machine's own platform. On
+  a machine that is not amd64, an amd64 build is emulated: build it where
+  amd64 is native, in a pipeline.
+
+- **Your image** starts `FROM stoe-command:local` and adds what your
   commands need. It holds nothing else of Stoe's.
   [`containers/runner/Dockerfile`](../containers/runner/Dockerfile) is the
   runner's, as a worked example: git, jq, a C toolchain, Node, pi and Rust,
@@ -114,11 +119,11 @@ Worker and its containers on your machine, with docker and no
 Cloudflare account. The Worker knows no weave by name: it is handed
 the runner's, the file
 `examples/weaves/runner.json`,
-as the variable `DEFINITION`.
+as the variable `WEAVE`.
 
 ```bash
 npx wrangler dev --config wrangler.runner.jsonc \
-  --var "DEFINITION:$(cat ../../examples/weaves/runner.json)"
+  --var "WEAVE:$(cat ../../examples/weaves/runner.json)"
 ```
 
 The first start builds the runner's image, which takes a few minutes.
@@ -132,7 +137,8 @@ GIT_TOKEN=your repository token
 
 ## Deploy
 
-1. Build the base image, if you have not: `scripts/build-command-image`.
+1. Build the base image for linux/amd64, if you have not:
+   `STOE_PLATFORM=linux/amd64 scripts/build-command-image`.
 2. In `crates/worker/wrangler.runner.jsonc`
    set `ENDPOINT` to the address the Worker will have, and in `HOST` the
    dev loom's address, twice. Give the dev loom this Worker's address as an
@@ -153,10 +159,10 @@ GIT_TOKEN=your repository token
 
    ```bash
    npx wrangler deploy --config wrangler.runner.jsonc \
-     --var "DEFINITION:$(cat ../../examples/weaves/runner.json)"
+     --var "WEAVE:$(cat ../../examples/weaves/runner.json)"
    ```
 
-   Hand it each time you deploy: a deploy without `DEFINITION` leaves a
+   Hand it each time you deploy: a deploy without `WEAVE` leaves a
    Worker that replies to no request.
 
    If `secret put` says there is no Worker yet, deploy first and put the
@@ -170,7 +176,7 @@ The work item's `repository` must be an HTTPS address on `GIT_ORIGIN`, as
 1. Ask the Worker for its manifest. It should name `runner`:
 
    ```bash
-   curl https://your-runner-address/.well-known/loom.json
+   curl https://your-runner-address/.well-known/stoe.json
    ```
 
 2. Post a work item to the dev loom, as in the README's "Run it yourself",

@@ -9,10 +9,10 @@
 // says is the weave's: which image, which variables.
 //
 // The Worker knows no weave by name. It is handed the one it serves as
-// data, in the variable DEFINITION, each time it is started, from this
+// data, in the variable WEAVE, each time it is started, from this
 // directory:
 //
-//   npx wrangler dev --var "DEFINITION:$(cat issues.json)"
+//   npx wrangler dev --var "WEAVE:$(cat issues.json)"
 //
 // Nothing here names an account, and no secret is here. The token,
 // STOE_TOKEN, is a secret: for `wrangler dev` it is a line of `.dev.vars`
@@ -20,7 +20,7 @@
 // to anyone, and says so in its log. There is no model key and no git
 // token: `validate` reaches nothing.
 {
-  "name": "loom-issues",
+  "name": "stoe-issues",
   "main": "../../crates/worker/runner/index.js",
   "compatibility_date": "2026-12-01",
 
@@ -38,7 +38,7 @@
     "ENDPOINT": "http://localhost:8787",
 
     // The threading, as threading.json beside it says it to the
-    // laptop host. Its `weave` is not read: the weave is DEFINITION. It
+    // laptop host. Its `weave` is not read: the weave is WEAVE. It
     // gives no command for `validate`, so the container runs the file
     // `leaves/validate` of its image (the Dockerfile beside this file).
     // An adapter here is a "url", its address and its key each named,
@@ -51,8 +51,9 @@
     {
       // The class in crates/worker/runner/index.js that owns a container.
       "class_name": "CommandObject",
-      // Starts FROM loom-command:local: build that first
-      // (scripts/build-command-image).
+      // Starts FROM stoe-command:local: build that first, for
+      // linux/amd64, which wrangler builds for (STOE_PLATFORM=linux/amd64
+      // scripts/build-command-image).
       "image": "./Dockerfile",
       // A quarter vCPU and 1 GiB: jq needs no more.
       "instance_type": "basic",

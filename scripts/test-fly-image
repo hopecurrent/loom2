@@ -3,14 +3,16 @@
 # Fly.io would, and check what plan item 23.22 says it does (decision 0029,
 # point 3). It needs no Fly.io account.
 #
-# It builds three images for linux/amd64, what a Fly.io machine runs:
-#   loom-command:local     the base (scripts/build-command-image)
+# It builds three images for this machine's own platform, so nothing is
+# emulated (a Fly.io machine runs linux/amd64; a pipeline on an amd64
+# machine proves that platform with STOE_PLATFORM=linux/amd64):
+#   stoe-command:local     the base (scripts/build-command-image)
 #   stoe-issues:local      the weave and its tools (examples/issues)
 #   stoe-issues-fly:local  the host in the weave's image
 #                          (containers/host/Dockerfile)
 # then runs the last with a named volume at /data, STOE_TOKEN set and port
 # 8080 published, as fly.toml says, and checks:
-#   - the image is linux/amd64
+#   - the image is for the platform it was built for
 #   - GET /health, with no token: 200, application/health+json, "pass"
 #   - GET /held with no token: 401
 #   - an issue posted with the token and an Idempotency-Key is held in
@@ -19,10 +21,12 @@
 #     the same posts again place nothing
 # Every container and the volume it makes are removed when it ends.
 #
-# ./check does not run it: building on an Apple chip is emulated and slow.
+# ./check does not run it: it builds three images, which takes minutes.
 #
 # env     STOE_TEST_TIMEOUT  Seconds to wait for the host, and for an issue
 #                            to be validated (default: 120).
+#         STOE_PLATFORM      The platform to build and run for (default:
+#                            this machine's, e.g. linux/arm64).
 #
 # exit    0 when every check holds; 1 at the first that does not.
 #
@@ -31,8 +35,8 @@
 set -eu
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-platform=linux/amd64
-base=loom-command:local
+platform=${STOE_PLATFORM:-$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')}
+base=stoe-command:local
 weave=stoe-issues:local
 image=stoe-issues-fly:local
 run=stoe-fly-test-$$
@@ -122,7 +126,7 @@ good='{"title":"The login page is slow","body":"It takes ten seconds to load.","
 bad='{"title":"","labels":"bug"}'
 
 echo "== building $base, $weave and $image for $platform"
-LOOM_COMMAND_IMAGE=$base "$here/scripts/build-command-image"
+STOE_COMMAND_IMAGE=$base STOE_PLATFORM=$platform "$here/scripts/build-command-image"
 docker build --platform "$platform" -t "$weave" "$here/examples/issues"
 docker build --platform "$platform" --build-arg "WEAVE=$weave" \
     -f "$here/containers/host/Dockerfile" -t "$image" "$here"

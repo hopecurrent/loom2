@@ -1,6 +1,6 @@
 // The shape of a threading: the file that deploys one weave
 // (decision 0022), as the loom reads it today. A mirror of the reader,
-// crates/engine/src/host.rs (`HostDocument`), not a second authority.
+// crates/engine/src/host.rs (`Threading`), not a second authority.
 //
 //   cue vet -d '#Threading' cue/ examples/dev.json
 //

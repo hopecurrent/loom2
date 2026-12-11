@@ -48,7 +48,7 @@ fn token_guards_every_request_on_the_worker() -> Result<(), Box<dyn Error>> {
 
     for request in [
         Request::get("/held"),
-        Request::get("/.well-known/loom.json"),
+        Request::get("/.well-known/stoe.json"),
         Request::post("/records", work_item("wi-refused")?),
         Request::get("/nowhere"),
         Request::post("/health", Vec::new()),

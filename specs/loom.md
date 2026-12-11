@@ -85,12 +85,12 @@ Overtaken by decision 0019; removed in 22.25.
 ### 2.3 Manifest
 
 **`STOE-manifest`.** Every loom MUST serve its manifest at
-`/.well-known/loom.json` with: `name`, `id`, `consumes`, `produces`, `gate`,
+`/.well-known/stoe.json` with: `name`, `id`, `consumes`, `produces`, `gate`,
 `endpoint`.
 
 ### 2.4 HTTP
 
-**`STOE-http-manifest`.** `GET /.well-known/loom.json` MUST return the
+**`STOE-http-manifest`.** `GET /.well-known/stoe.json` MUST return the
 manifest.
 
 **`STOE-http-poll`.** `GET /records/{type}?since=<ts>` MUST return the

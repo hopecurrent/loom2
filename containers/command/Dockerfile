@@ -2,13 +2,13 @@
 #
 # A Worker has no shell, so it runs each leaf's command in a container
 # started for that one effect. This image holds the one thing such a
-# container needs of Stoe: `loom-command`, the entry that takes the command
+# container needs of Stoe: `stoe-command`, the entry that takes the command
 # and the effect's record from the Worker, runs the command, and hands back
 # what it wrote.
 #
 # Your own image starts from this one and adds what your commands need:
 #
-#     FROM loom-command:local
+#     FROM stoe-command:local
 #     RUN apt-get update && apt-get install -y --no-install-recommends jq
 #     COPY my-command /work/my-command
 #     WORKDIR /work
@@ -17,7 +17,7 @@
 # working directory, as the user the image says. containers/runner/Dockerfile
 # is a whole example.
 #
-# scripts/build-command-image builds this as `loom-command:local`.
+# scripts/build-command-image builds this as `stoe-command:local`.
 FROM debian:bookworm-slim
 
 # All the entry needs: a shell, which is here already, and curl.
@@ -25,6 +25,6 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY loom-command /usr/local/bin/loom-command
+COPY stoe-command /usr/local/bin/stoe-command
 
-ENTRYPOINT ["/usr/local/bin/loom-command"]
+ENTRYPOINT ["/usr/local/bin/stoe-command"]

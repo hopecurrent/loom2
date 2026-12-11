@@ -27,8 +27,14 @@ Build the image once, and again when `leaves/validate` or the
 
 ```sh
 scripts/build-command-image
-docker build --platform linux/amd64 -t stoe-issues:local examples/issues
+docker build -t stoe-issues:local examples/issues
 ```
+
+Both are built for the machine's own platform, so nothing is emulated and
+Docker prints no platform warning in a command's stderr. Fly.io and
+Cloudflare run linux/amd64: that image is built where amd64 is native, in
+a pipeline (`STOE_PLATFORM=linux/amd64 scripts/build-command-image`, then
+`docker build --platform linux/amd64 …`).
 
 Then, from the root:
 
@@ -91,7 +97,8 @@ held under is answered 404, `{"error":"no record is held under \"7\""}`.
 
 ## On Fly.io
 
-`scripts/test-fly-image` builds the image for `linux/amd64` and runs it as
+`scripts/test-fly-image` builds the image for the machine's own platform
+(`STOE_PLATFORM` names another) and runs it as
 Fly.io would, with a volume at `/data` and `STOE_TOKEN` set: it needs
 Docker and no Fly.io account. A real deploy follows the comments in
 `fly.toml`: the app's name, a volume, `fly secrets set STOE_TOKEN=…`, the

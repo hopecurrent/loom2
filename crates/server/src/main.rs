@@ -14,7 +14,7 @@
 //!
 //! From there [`stoe_server::host`] reads the weave from the file the
 //! document names, and the host in [`stoe_server::loom`] owns the listener, the router, the
-//! manifest this process serves at `/.well-known/loom.json`, and every call
+//! manifest this process serves at `/.well-known/stoe.json`, and every call
 //! to the loom's `step`.
 //!
 //! `sto check <weave>` serves nothing: it prints every fault the host

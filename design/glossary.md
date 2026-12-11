@@ -44,7 +44,7 @@ pass.
 | **step** | the one thing a loom does: take what arrived and the time, place and move its records, and return what was produced and when to wake next (decision 0013) | "pass", "tick", "cycle", "deliver" |
 | **notification** | a host telling a downstream "I have something new", so that it polls now. It carries no record and may be lost; the verb is **notify** (notify, then pull) | |
 | **upstream** | a loom this one polls at `GET /records/{type}?since=` for what it produced, found by its manifest | "parent", "source", "dependency" |
-| **manifest** | what a loom declares about itself at `/.well-known/loom.json` | "descriptor", "metadata", "config" |
+| **manifest** | what a loom declares about itself at `/.well-known/stoe.json` | "descriptor", "metadata", "config" |
 
 ## check, and why it is not retired
 
