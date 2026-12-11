@@ -64,7 +64,11 @@ going out be on timeout."
 
 ## Consequences
 
-- Plan item 28.10. Finding 136 is settled by it: an ending owed and
+- Plan item 28.10, built after the first release: the owner,
+  2026-12-11, "probably too much work for first release. I do want to
+  get this out and stood up". Until then a weave that must not leave a
+  record waiting writes an `after` on each state with a command.
+  Finding 136 is settled by it: an ending owed and
   forgotten is ended at the deadline.
 - The contract (28.7) gains a case: a command whose ending is never
   said.

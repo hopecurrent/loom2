@@ -1038,7 +1038,7 @@ duplication must be minimized as much as possible for q/a to pass."
 | [28.7](../design/work/28.7-every-place-passes-one-contract.md) | Every place passes one contract: one list of cases, run against the host and each adapter | S | — | 28.5 | — |
 | [28.8](../design/work/28.8-the-documents-say-how-a-place-is-added.md) | The documents say what an adapter does and how a place is added | XS | — | 28.1 to 28.7 | — |
 | [28.9](../design/work/28.9-the-places-agree-where-the-contract-found-they-did-not.md) | The two places agree where the contract found they did not (findings 129 and 130) | S | done, #281 | 28.7 | — |
-| [28.10](../design/work/28.10-a-command-has-a-deadline-the-sto-keeps.md) | A command has a deadline the sto keeps: with no ending said by its limit and a margin, `step` ends it as failed (decision 0038) | S | — | 28.9 | — |
+| [28.10](../design/work/28.10-a-command-has-a-deadline-the-sto-keeps.md) | A command has a deadline the sto keeps: with no ending said by its limit and a margin, `step` ends it as failed (decision 0038) | S | — | 28.9 | the first release: the owner, 2026-12-11, "probably too much work for first release" |
 
 **Parallel.** 28.1, 28.2 and 28.3 can run side by side: 28.1 touches no
 source, and 28.2 and 28.3 share only `crates/host/src/lib.rs` and a few
