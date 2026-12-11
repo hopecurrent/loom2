@@ -42,8 +42,8 @@ use std::time::Duration;
 use serde_json::Value;
 use stoe_core::{Exited, Expr, Op};
 
-use crate::construct::{ConstructionError, Line, Sto, Verb};
-use crate::define::{Weave, write_duration};
+use stoe_engine::construct::{ConstructionError, Line, Sto, Verb};
+use stoe_engine::define::{Weave, write_duration};
 
 /// The name and endpoint a sto is built with to be drawn. They are the
 /// host's, not the weave's, so these are any that pass, and only the

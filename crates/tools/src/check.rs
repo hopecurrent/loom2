@@ -30,8 +30,8 @@ use std::fmt;
 use serde::Serialize;
 use serde_json::error::Category;
 
-use crate::construct::{ConstructionError, Sto};
-use crate::define::Weave;
+use stoe_engine::construct::{ConstructionError, Sto};
+use stoe_engine::define::Weave;
 
 /// The name a weave is built under: one [`Sto::new`] takes.
 const NAME: &str = "weave";

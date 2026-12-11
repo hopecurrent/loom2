@@ -32,11 +32,11 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use stoe_engine::Verb;
-use stoe_engine::check::Fault;
 use stoe_engine::define::{Weave, write_duration};
-use stoe_engine::graph::Drawing;
 use stoe_server::command;
 use stoe_server::host::{self, Threading, WrittenLeaf};
+use stoe_tools::check::Fault;
+use stoe_tools::graph::Drawing;
 use tokio::signal::unix::{SignalKind, signal};
 
 mod dash;
@@ -259,8 +259,8 @@ fn main() -> ExitCode {
 }
 
 /// `sto check <weave>`: read the weave, from `stdin` when it is `-`, and
-/// print each fault [`stoe_engine::check::check`] finds to `out`, the file
-/// first, then each of its [`stoe_engine::check::warnings`], after
+/// print each fault [`stoe_tools::check::check`] finds to `out`, the file
+/// first, then each of its [`stoe_tools::check::warnings`], after
 /// `warning: `. The status is 0 with no fault and 1 with any, the warnings
 /// aside; a weave that
 /// cannot be read is 2, with the reason on `err`: "has faults" and "could
@@ -292,8 +292,8 @@ fn check(
             return 2;
         }
     };
-    let faults = stoe_engine::check::check(&text);
-    let warnings = stoe_engine::check::warnings(&text);
+    let faults = stoe_tools::check::check(&text);
+    let warnings = stoe_tools::check::warnings(&text);
     if json {
         let checked = serde_json::json!({ "weave": weave, "faults": faults, "warnings": warnings });
         let _ = writeln!(out, "{checked}");
@@ -383,11 +383,11 @@ fn faults_of_threading(threading: &Path) -> Said {
         }) => (weave, leaves),
         Ok(_) => {
             let message = "the threading names no weave: say which with \"weave\"".to_string();
-            let fault = stoe_engine::check::at(&text, &[], "no-weave", message);
+            let fault = stoe_tools::check::at(&text, &[], "no-weave", message);
             return Ok((None, vec![fault], Vec::new()));
         }
         Err(error) => {
-            let mut fault = stoe_engine::check::unread(&error);
+            let mut fault = stoe_tools::check::unread(&error);
             if fault.code == "not-a-weave" {
                 fault.code = "not-a-threading";
             }
@@ -395,7 +395,7 @@ fn faults_of_threading(threading: &Path) -> Said {
         }
     };
     let text = read(Path::new(&weave)).map_err(|error| (Some(weave.clone()), error))?;
-    let mut faults = stoe_engine::check::check(&text);
+    let mut faults = stoe_tools::check::check(&text);
     // A weave that does not build says only why: the host stops there too.
     let parts = Weave::from_json(&text)
         .ok()
@@ -414,10 +414,10 @@ fn faults_of_threading(threading: &Path) -> Said {
                 Verb::Query => "query",
             };
             let path = ["state", &missing.state, key];
-            stoe_engine::check::at(&text, &path, "missing-command", missing.to_string())
+            stoe_tools::check::at(&text, &path, "missing-command", missing.to_string())
         }));
     }
-    let warnings = stoe_engine::check::warnings(&text);
+    let warnings = stoe_tools::check::warnings(&text);
     Ok((Some(weave), faults, warnings))
 }
 
@@ -441,7 +441,7 @@ fn draw(weave: &str, format: Format) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let faults = stoe_engine::check::check(&text);
+    let faults = stoe_tools::check::check(&text);
     if !faults.is_empty() {
         print_said(&mut std::io::stderr(), weave, &faults, &[]);
         return ExitCode::FAILURE;

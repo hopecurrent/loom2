@@ -1912,7 +1912,18 @@ dependencies = [
  "serde_json",
  "stoe-core",
  "stoe-engine",
+ "stoe-tools",
  "tokio",
+]
+
+[[package]]
+name = "stoe-tools"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "stoe-core",
+ "stoe-engine",
 ]
 
 [[package]]

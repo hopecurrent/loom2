@@ -9,8 +9,8 @@
 
 use std::error::Error;
 
-use stoe_engine::check::check;
 use stoe_engine::define::Weave;
+use stoe_tools::check::check;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
