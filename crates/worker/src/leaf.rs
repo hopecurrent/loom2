@@ -69,7 +69,7 @@ pub const RESULTS_PATH: &str = "/results";
 /// Which image those containers are is the deployment's to say.
 pub const CONTAINERS: &str = "COMMAND_OBJECT";
 
-pub use stoe_engine::host::{DEFAULT_LIMIT, Leaf, Leaves};
+pub use stoe_host::threading::{DEFAULT_LIMIT, Leaf, Leaves};
 
 /// **`STOE-verb`.** A state's command to run in a container: one for each
 /// [`Started`] a step returns.

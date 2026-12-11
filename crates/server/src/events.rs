@@ -1,7 +1,7 @@
 //! The host says each event to its adapters (decision 0025, points 1 and
 //! 2).
 //!
-//! A threading lists adapters ([`stoe_engine::host::Adapter`]). Each event
+//! A threading lists adapters ([`stoe_host::threading::Adapter`]). Each event
 //! a step makes, and each command started and ended, is written as a
 //! CloudEvent ([`stoe_engine::event`]) and handed to every adapter that
 //! takes its type:
@@ -27,9 +27,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use stoe_engine::event::{CONTENT_TYPE, Event};
-use stoe_engine::host::{Adapter as Written, AdapterTo};
 use stoe_engine::step::Ending;
 use stoe_engine::{Arrival, Outcome, Stepped};
+use stoe_host::threading::{Adapter as Written, AdapterTo};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 

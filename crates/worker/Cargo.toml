@@ -16,6 +16,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 stoe-core = { workspace = true }
 stoe-engine = { workspace = true }
+stoe-host = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

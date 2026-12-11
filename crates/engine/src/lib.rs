@@ -14,7 +14,6 @@
 //! - [`step`]: the engine, a validated weave and a store.
 //! - [`serve`]: what a host replies over HTTP, decided with no HTTP in it.
 //! - [`failure`]: the kinds of failure a sto can meet.
-//! - [`host`]: what every host is told, whichever host it is.
 //! - [`event`]: the six events a host says, as CloudEvents.
 //! - [`check`]: every fault the host would refuse a weave for, placed in
 //!   its text.
@@ -25,7 +24,6 @@ pub mod define;
 pub mod event;
 pub mod failure;
 pub mod graph;
-pub mod host;
 pub mod record;
 pub mod serve;
 pub mod step;

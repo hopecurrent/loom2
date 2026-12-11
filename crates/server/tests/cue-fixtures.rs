@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use stoe_engine::construct::Sto;
 use stoe_engine::define::Weave;
-use stoe_engine::host::Threading;
+use stoe_host::threading::Threading;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

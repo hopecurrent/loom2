@@ -62,7 +62,7 @@ use stoe_engine::serve::{self, Exit, STDERR_TAIL, command_not_started, command_o
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-pub use stoe_engine::host::{DEFAULT_LIMIT, Leaf, Leaves};
+pub use stoe_host::threading::{DEFAULT_LIMIT, Leaf, Leaves};
 
 /// The path the file `leaves/<name>` in `folder` is run by, when it is
 /// there: its path on this machine, or, run `inside` an image,

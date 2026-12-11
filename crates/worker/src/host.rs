@@ -61,12 +61,12 @@ use stoe_core::StoManifest;
 use stoe_engine::construct::Sto;
 use stoe_engine::define::Weave;
 use stoe_engine::event::{CONTENT_TYPE, Event, LOG_KEEP};
-use stoe_engine::host::{
-    Adapter, AdapterTo, CHALLENGE, RETRY_MS, Threading, Token, UrlValue, allows,
-};
 use stoe_engine::serve::{self, Reply, SubmitError, WeaveId};
 use stoe_engine::step::Ending;
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, StepError, Stepped, Store};
+use stoe_host::threading::{
+    Adapter, AdapterTo, CHALLENGE, RETRY_MS, Threading, Token, UrlValue, allows,
+};
 
 use crate::http::{Request, Response, Route, route};
 use crate::leaf::{self, CommandStart, Finished, Leaves};
