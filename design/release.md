@@ -47,7 +47,7 @@ and `design/handoff.md` first.
 |---|---|---|
 | #263 | the ClickHouse table as dbmate migrations | waits for the owner's yes |
 | for #269 | the ClickHouse adapter's own setup script | being built; stacks on #263; not to be merged by its builder |
-| #270 | decision 0036 proposed, briefs 29.1 to 29.9 | another session's |
+| #270 | decision 0036, briefs 29.1 to 29.9 | another session's; the decision is marked decided since this was written, its points 8 to 15 chosen by the writer on the owner's word |
 | #247 | a proposed rule on security choices, a draft | **its number, 0033, is taken on main**: give it the next free one before it merges |
 
 **Security, before anything public is called a release:**
@@ -73,8 +73,40 @@ and `design/handoff.md` first.
   released Stoe.
 - `quality/findings.md`: 69 rows are `open`. Go through them: each is
   fixed, waits with a plan item named, or is listed in the notes as known.
-  Finding 125 is a test that fails on timing; a release's check should not
-  be a coin toss.
+  Findings 118 and 128 are each a test that fails on timing, 128 about
+  one run in three; a release's check should not be a coin toss.
+- The repository's description on GitHub still reads "A loom checks one
+  thing. Several looms together move work from start to finish." "Loom"
+  is retired (decision 0033), and the description is the first thing a
+  visitor to a public repository reads.
+
+**The host is half moved.** Section 28 writes the host once. On main
+today 28.1 to 28.4 are merged: the Worker runs the one host, and the
+laptop still runs its own (28.5 is open). A tag cut now names a commit
+where the two places are two programs again in a new way. Cut before
+28.4, which is past, or after 28.5 to 28.7, when every place passes the
+one contract.
+
+**What the org's spec says of a release.** `spec/` is pinned at
+`e5c4b11`. These of its rules name a release or a repository that ships,
+read from `spec/WORKING.md` and `spec/README.md` on 2026-12-11 and held
+against main. Whether each binds Stoe, which is installed on no device,
+is the owner's to say; none is made up here.
+
+| rule | what it asks | main today |
+|---|---|---|
+| `git-license-and-conduct-files` | `LICENSE` and `CODE_OF_CONDUCT.md` at the root | `LICENSE` is there; `CODE_OF_CONDUCT.md` is not |
+| `git-security-policy-file` | a `SECURITY.md` at the root of a repository that ships a program | not there |
+| `git-spdx-license-identifier` | `SPDX-License-Identifier:` near the top of every code file | 0 of 131 `.rs`, `.js` and `.ts` files have it |
+| `git-protected-branches` | the server protects `main` and `release` | `main` is protected, with `check` required; there is no `release` branch |
+| `test-end-to-end-marked-release-only` | a test that runs the whole program as a person does is marked, and runs at release, not at merge | no mark and no release run: every test runs in `./check` |
+| `git-code-signed-release` | a build machine signs each release it builds | nothing builds or signs; the spec says "Not yet checked" |
+| `git-sbom` | a build writes what it contains, in SPDX or CycloneDX, beside the release | nothing writes one; "Not yet checked" |
+| `git-install-from-build-artifact` | an install is a copy of a build, never a checkout | a weave's pipeline checks Stoe out at a commit and builds it; "Not yet checked", and the spec says the owner has not confirmed the reading |
+
+The last three matter only if something is built for the release
+(decision 1 above). The first three are small and hold whatever is
+shipped.
 
 **The check is green on the commit that is tagged**, on main, in the
 pipeline, with `cue/check --test` in it.
@@ -108,6 +140,22 @@ pipeline, with `cue/check --test` in it.
 
 - Whether the owner wants crates published; `publish = false` says no.
 - What `releaseId` (decision 0025, the health reply) should say for a
-  tagged build.
+  tagged build. Read from `crates/host/src/serve.rs`, `release_id`: it
+  is the workspace's version, then `+` and twelve characters of
+  `GITHUB_SHA` or `WORKERS_CI_COMMIT_SHA` as the build saw it. A weave's
+  pipeline builds Stoe itself, so there `GITHUB_SHA` is the weave's
+  commit, not Stoe's: a deployed sto would say `0.1.0+` and a commit of
+  another repository. Read, not run. If so, every build between two
+  releases also says `0.1.0`, and only the wrong commit tells them
+  apart.
 - How far Fly.io and Cloudflare deploys work for real: no deploy has been
   made.
+
+## Who wrote what
+
+The report is one session's, written 2026-12-11. A second session, asked
+the same thing the same day, found it here and added to it in place of
+writing another: "The host is half moved", "What the org's spec says of
+a release", the line on the repository's description, what `release_id`
+reads, and the numbers of the two findings that fail on timing (118 and
+128; 125 is a stale sentence in `AGENTS.md`).
