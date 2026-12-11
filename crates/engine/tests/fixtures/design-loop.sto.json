@@ -1,0 +1,86 @@
+{
+  "weavecode": 1,
+  "start": "mechanical",
+  "state": {
+    "mechanical": {
+      "take": "mechanical",
+      "move": [
+        { "completed": "refused", "when": { "eq": ["result", "refused"] } },
+        { "completed": "reading-issue" },
+        { "failed": "broken" }
+      ]
+    },
+    "reading-issue": {
+      "take": "read-issue",
+      "move": [
+        { "completed": "refused", "when": { "eq": ["result", "refused"] } },
+        { "completed": "waiting-reading-issue", "when": { "eq": ["result", "waiting"] } },
+        { "completed": "reading-guidelines" },
+        { "failed": "broken" }
+      ]
+    },
+    "waiting-reading-issue": { "move": [{ "after": "1h", "go": "reading-issue" }] },
+    "reading-guidelines": {
+      "take": "read-guidelines",
+      "move": [
+        { "completed": "refused", "when": { "eq": ["result", "refused"] } },
+        { "completed": "waiting-reading-guidelines", "when": { "eq": ["result", "waiting"] } },
+        { "completed": "reading-code" },
+        { "failed": "broken" }
+      ]
+    },
+    "waiting-reading-guidelines": { "move": [{ "after": "1h", "go": "reading-guidelines" }] },
+    "reading-code": {
+      "take": "read-code",
+      "move": [
+        { "completed": "refused", "when": { "eq": ["result", "refused"] } },
+        { "completed": "waiting-reading-code", "when": { "eq": ["result", "waiting"] } },
+        { "completed": "clean" },
+        { "failed": "broken" }
+      ]
+    },
+    "waiting-reading-code": { "move": [{ "after": "1h", "go": "reading-code" }] },
+
+    "refused": {
+      "run": ["send", "refusal"],
+      "move": [{ "completed": "sent-back" }, { "failed": "unsent" }]
+    },
+
+    "clean": {
+      "run": ["send", "work-item"],
+      "move": [{ "completed": "awaiting-ci" }, { "failed": "unsent" }]
+    },
+    "awaiting-ci": {
+      "query": "ci",
+      "move": [
+        { "completed": "held-up", "when": { "eq": [{ "query": "passed" }, true] } },
+        { "completed": "escaped" },
+        { "failed": "ci-waiting" }
+      ]
+    },
+    "ci-waiting": { "move": [{ "after": "1m", "go": "awaiting-ci" }] },
+    "ci-result": {
+      "run": ["remember", "ci-result"],
+      "move": [{ "failed": "unkept" }]
+    },
+    "held-up": {
+      "run": ["send", "confirmation"],
+      "move": [{ "completed": "keeping-agreed" }, { "failed": "unsent" }]
+    },
+    "keeping-agreed": {
+      "run": ["remember", "agreed"],
+      "move": [{ "completed": "confirmed" }, { "failed": "unkept" }]
+    },
+    "escaped": {
+      "run": ["send", "escape"],
+      "move": [{ "completed": "keeping-escape" }, { "failed": "unsent" }]
+    },
+    "keeping-escape": {
+      "run": ["remember", "escape"],
+      "move": [{ "completed": "reported" }, { "failed": "unkept" }]
+    },
+
+    "sent-back": {}, "confirmed": {}, "reported": {},
+    "broken": {}, "unsent": {}, "unkept": {}
+  }
+}

@@ -3,7 +3,9 @@
 # starting a loom. Needs `cue` (cuelang.org) on the PATH, or CUE=<path>.
 #
 #   cue/check FILE...            each file: a weave if it has `state` or
-#                                `start`, else a threading. A threading
+#                                `start`, else a threading, whatever the
+#                                file is called (a weave is best
+#                                `*.sto.json`, but need not be). A threading
 #                                whose `weave` names a weave found beside
 #                                it, as the host finds it, is checked
 #                                with it.
@@ -84,7 +86,7 @@ if [ "${1:-}" = --strict ]; then
 	weave='#StrictWeave'
 	shift
 fi
-[ "$#" -gt 0 ] || { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ "$#" -gt 0 ] || { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 status=0
 for file in "$@"; do

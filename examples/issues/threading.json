@@ -1,5 +1,5 @@
 {
-  "weave": "issues.json",
+  "weave": "issues.sto.json",
   "port": 3000,
   "image": "stoe-issues:local"
 }

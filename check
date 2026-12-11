@@ -17,5 +17,11 @@ cargo check -p stoe-core --target wasm32-unknown-unknown
 cargo check -p stoe-engine --target wasm32-unknown-unknown
 cargo check -p stoe-worker --target wasm32-unknown-unknown
 
+echo "== the JSON Schemas in schema/ are what cue makes of cue/"
+schema/make --check
+
+echo "== the CUE in cue/ agrees with its fixtures and the examples"
+cue/check --test
+
 echo "== tests and coverage"
 cargo llvm-cov --workspace --fail-under-lines "${COVERAGE_FLOOR:-93}" --summary-only

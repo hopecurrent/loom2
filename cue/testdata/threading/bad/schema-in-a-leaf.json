@@ -1,0 +1,6 @@
+{
+  "weave": "weave.json",
+  "leaves": {
+    "work": { "$schema": "https://example.com/leaf.json", "command": "true" }
+  }
+}

@@ -30,7 +30,7 @@ COPY --from=builder /app/target/release/sto /usr/local/bin/sto
 
 # No host knows a weave by name: a loom is started from a weave
 # file. The examples are here, so the image starts one as
-# `docker run <image> --weave /examples/weaves/dev.json`; a weave
+# `docker run <image> --weave /examples/weaves/dev.sto.json`; a weave
 # of your own is a file you mount.
 COPY examples/weaves /examples/weaves
 

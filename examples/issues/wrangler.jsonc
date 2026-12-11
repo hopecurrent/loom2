@@ -12,7 +12,7 @@
 // data, in the variable WEAVE, each time it is started, from this
 // directory:
 //
-//   npx wrangler dev --var "WEAVE:$(cat issues.json)"
+//   npx wrangler dev --var "WEAVE:$(cat issues.sto.json)"
 //
 // Nothing here names an account, and no secret is here. The token,
 // STOE_TOKEN, is a secret: for `wrangler dev` it is a line of `.dev.vars`
@@ -34,7 +34,8 @@
 
   "vars": {
     // The address this Worker is reached at, with no trailing slash: the
-    // manifest's `endpoint`. `wrangler dev` serves on this one.
+    // manifest's `endpoint`. `wrangler dev` serves on this one;
+    // scripts/deploy hands the deployed one, STOE_ENDPOINT, in its place.
     "ENDPOINT": "http://localhost:8787",
 
     // The threading, as threading.json beside it says it to the

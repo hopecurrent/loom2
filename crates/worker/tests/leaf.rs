@@ -31,7 +31,7 @@ const ENDPOINT: &str = "https://runner.test";
 /// The threading the dev example is started with, as it is checked
 /// in, and its weave.
 const DEV: &str = include_str!("../../../examples/dev.json");
-const DEV_WEAVE: &str = include_str!("../../../examples/weaves/dev.json");
+const DEV_WEAVE: &str = include_str!("../../../examples/weaves/dev.sto.json");
 
 /// The state of each record the host holds: what `GET /held` serves.
 fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
@@ -66,7 +66,7 @@ impl Containers for StandIn {
 /// A threading with every key a threading has, and a leaf with
 /// every key a leaf has.
 const EVERY_KEY: &str = r#"{
-    "weave": "../../examples/weaves/dev.json",
+    "weave": "../../examples/weaves/dev.sto.json",
     "port": 3002,
     "listen": "0.0.0.0",
     "data": "dev.journal",
@@ -96,7 +96,7 @@ fn stoe_host_one_threading_is_read_by_both_hosts() -> TestResult {
     let native = host::settle(Threading::from_json(EVERY_KEY)?)?;
     let config = Config::document(EVERY_KEY, DEV_WEAVE, ENDPOINT)?;
 
-    assert!(native.weave.ends_with("dev.json"));
+    assert!(native.weave.ends_with("dev.sto.json"));
     assert_eq!(
         config.leaves.names().collect::<Vec<_>>(),
         native.leaves.names().collect::<Vec<_>>()
@@ -152,7 +152,7 @@ fn stoe_host_worker_configuration_holds_a_threading() -> TestResult {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `variables`, `loom`, `draft`";
+const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `variables`, `loom`, `draft`, `$schema`";
 
 /// **`STOE-host`** (decision 0025, item 23.9). A Worker reads a threading
 /// with a word it does not have as an error, as the laptop host does: the
