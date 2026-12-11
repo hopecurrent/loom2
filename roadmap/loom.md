@@ -866,9 +866,9 @@ up `dev`, `ci` and `runner` as three looms (`weave-e2e.rs`, `ci-e2e.rs`,
 `runner-e2e.rs`, and the weave in the Worker's `native.rs`) go earlier, in
 22.19, with those examples.
 
-## 23. Before the first deploy (eighteen items)
+## 23. Before the first deploy (twenty-one items)
 
-Decisions 0022 to 0025. The owner, 2026-12-10: "we are close to deploy",
+Decisions 0022 to 0025, and 0029 for where a weave's tools live and where Stoe runs. The owner, 2026-12-10: "we are close to deploy",
 and "make issues - all xs or s. parallelize as much as possible". The
 names in the code stay as they are until 23.15 to 23.17, which run last
 and alone, so that the items before them can be built side by side.
@@ -892,8 +892,10 @@ and alone, so that the items before them can be built side by side.
 | [23.15](../design/work/23.15-the-sweep-of-weavecode.md) | `completed`, and `"weavecode": 1` required | S | — | 23.1 to 23.14 | — |
 | [23.16](../design/work/23.16-the-sweep-of-names.md) | The binary is `sto`, the crates `stoe-*` | S | — | 23.15 | — |
 | [23.17](../design/work/23.17-the-sweep-of-words.md) | The documents say the words of decision 0022 | S | — | 23.16 | — |
-| [23.18](../design/work/23.18-deploy.md) | One script deploys. The button is in a weave's own repository (decision 0027) | S | — | 23.13, 23.16 | — |
+| [23.18](../design/work/23.18-deploy.md) | One script deploys, to Cloudflare or Fly.io (decision 0029). The button is in a weave's own repository (decision 0027) | S | — | 23.13, 23.16 | — |
 | 23.19 | A post's body is the record; its ID is the `Idempotency-Key` header (decision 0027) | S | done, #174 | — | — |
+| [23.21](../design/work/23.21-a-laptop-runs-a-command-in-the-weaves-image.md) | On a laptop, the loom runs a state's command in the weave's image when the threading says so (decision 0029) | S | — | — | — |
+| [23.22](../design/work/23.22-stoe-runs-on-fly.md) | Stoe runs on Fly.io: one image, a `fly.toml`, a volume, the token, the health check; proven by running that image locally the way Fly.io would (decision 0029) | S | — | — | — |
 
 Not before the first deploy: `retry`, a comment in a draft,
 written limits, watching, labels (`design/what-stoe-learns.md`), and
