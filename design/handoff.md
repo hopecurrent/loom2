@@ -9,6 +9,9 @@ sections 24 and 25 landed: "The names", "Where Stoe stands" and "The
 plan" say what is true now. "Choices workers made", "In flight when this
 was written" and "Outside this repository" are as written on 2026-12-10.
 
+For the first release, what must be settled and the steps: `design/release.md`
+(2026-12-11).
+
 ## The names
 
 The project is **Stoelzl**, **Stoe** for short (decisions 0022, 0023).

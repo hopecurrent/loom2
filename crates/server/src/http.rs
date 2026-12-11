@@ -1,199 +1,104 @@
-//! The HTTP adapter: a sto's manifest and its records, served over HTTP.
+//! The laptop's HTTP: axum carries each request to the host and its reply
+//! back (decision 0035, point 2, "listen").
 //!
-//! Implements the wire requirements in `STOE-http-manifest`,
-//! `STOE-http-held`, and `STOE-http-submit`, and says at `GET /health` that
-//! the sto is running and what it is (decision 0025). `GET /records/{id}`
-//! serves the record held under that ID with its log (decision 0025, point
-//! 7). Nothing produced is served: a path under `/records` that is not a
-//! record's ID is 404 (`STOE-no-produce`). The records are read and written
-//! through [`Records`], which the host in `weave.rs` implements; this adapter
-//! keeps no records of its own.
+//! What a request asks, how one is refused, the token and what the sto
+//! replies are the host's, written once for every place ([`stoe_host`]):
+//! axum here reads a request's bytes into a [`request::Request`], hands it
+//! to the host ([`Fetch`]), and sends back the [`request::Response`] it
+//! gets. A body is read only when the host reads one ([`Fetch::reads_body`]),
+//! a post of JSON to `/records`, to [`BODY_LIMIT`]: over it, the request is
+//! answered 413 here, the laptop's own limit, and the host is not asked.
 
-use std::{
-    sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::sync::Arc;
 
 use axum::{
-    Json, Router,
-    extract::{Path, Query, Request, State},
+    Router,
+    body::{Body, to_bytes},
+    extract::{Request, State},
     http::{
-        HeaderMap, HeaderValue, StatusCode,
-        header::{AUTHORIZATION, CONTENT_TYPE},
+        HeaderName, HeaderValue, StatusCode,
+        header::{ALLOW, AUTHORIZATION, CONTENT_TYPE},
+        request::Parts,
     },
-    middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post},
 };
-use serde_json::Value;
-use stoe_core::StoManifest;
-use stoe_host::serve::{self, AsItStands, HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, WithLog};
-use stoe_host::threading::{CHALLENGE, Token, allows};
+use stoe_host::request;
+use stoe_host::serve;
+use stoe_host::threading::CHALLENGE;
 
-use stoe_engine::failure::StoreError;
-
-/// The time now, in Unix milliseconds.
-///
-/// A clock set before 1970 reads as zero, and one past the range of `u64`
-/// as its largest value.
-pub(crate) fn unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-        })
-}
+/// The most a request's body may be, in bytes: axum's own limit, which the
+/// laptop has always held a post to. A post of JSON over it is 413.
+const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
 pub use stoe_host::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
 
-/// The record surface the HTTP adapter reads and writes.
-///
-/// The host implements it over its sto's engine, so what is held and
-/// submitted here is the sto's own state.
-pub trait Records: Send + Sync {
-    /// Every record the sto holds, each as it stands now. What holds no
-    /// record in a state returns none, which is the default.
-    fn held(&self) -> Result<Vec<AsItStands>, StoreError> {
-        Ok(Vec::new())
-    }
+/// What axum hands each request to: the host, behind its lock.
+pub(crate) trait Fetch: Send + Sync {
+    /// Whether the host reads the body of `request`, whose body is not
+    /// read yet.
+    fn reads_body(&self, request: &request::Request) -> bool;
 
-    /// The record held under `id`, with its log (decision 0025, point 7):
-    /// none when nothing is held under it, which is the default.
-    fn record(&self, id: &str) -> Result<Option<WithLog>, StoreError> {
-        let _ = id;
-        Ok(None)
-    }
-
-    /// Ingest one record, sent to `state` when its sender named one
-    /// (`STOE-side-channel`), and reply with the ID the store handed out
-    /// for it. `key` is the post's `Idempotency-Key`, when it has one
-    /// (`STOE-arrival`).
-    fn submit(
-        &self,
-        record: Value,
-        key: Option<String>,
-        state: Option<&str>,
-    ) -> Result<String, SubmitError>;
+    /// The host's reply to `request`.
+    fn fetch(&self, request: &request::Request) -> request::Response;
 }
 
-/// Build the router for a sto with `manifest`, backed by any [`Records`],
-/// that says at `GET /health` it runs `weave`.
-pub fn router<S: Records + 'static>(manifest: StoManifest, records: S, weave: WeaveId) -> Router {
-    let state = AppState {
-        manifest: Arc::new(manifest),
-        records: Arc::new(records),
-        weave: Arc::new(weave),
-    };
-
-    Router::new()
-        .route(MANIFEST_PATH, get(serve_manifest))
-        .route(HEALTH_PATH, get(health))
-        .route(RECORDS_PATH, post(submit))
-        .route(HELD_PATH, get(held))
-        .route(&format!("{RECORDS_PATH}/{{id}}"), get(record))
-        .with_state(state)
+/// The router that hands every request to `host`: it has no route of its
+/// own.
+pub(crate) fn router(host: Arc<dyn Fetch>) -> Router {
+    Router::new().fallback(answer).with_state(host)
 }
 
-/// **Decision 0025, point 9.** `router`, guarded by `token`: every request
-/// but `GET /health` must carry `Authorization: Bearer <token>`, and one
-/// that does not is answered 401 with `WWW-Authenticate: Bearer` before
-/// anything else is done. A path no route serves is guarded too. With no
-/// token, `router` as it is.
-pub fn guarded(router: Router, token: Option<Token>) -> Router {
-    let Some(token) = token else {
-        return router;
-    };
-    let token = Arc::new(token);
-    router.layer(middleware::from_fn(move |request: Request, next: Next| {
-        let token = Arc::clone(&token);
-        async move {
-            let authorization = request
-                .headers()
-                .get(AUTHORIZATION)
-                .and_then(|value| value.to_str().ok());
-            let method = request.method().as_str();
-            if allows(Some(&token), method, request.uri().path(), authorization) {
-                next.run(request).await
-            } else {
-                (StatusCode::UNAUTHORIZED, [CHALLENGE]).into_response()
+/// Any request: its bytes read, handed to the host, and its reply sent.
+async fn answer(State(host): State<Arc<dyn Fetch>>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    let mut read = read(&parts, Vec::new());
+    if host.reads_body(&read) {
+        match to_bytes(body, BODY_LIMIT).await {
+            Ok(body) => read.body = body.to_vec(),
+            Err(error) => {
+                let refused = format!("Failed to buffer the request body: {error}");
+                return send(request::Response::text(413, refused));
             }
         }
-    }))
+    }
+    send(host.fetch(&read))
 }
 
-#[derive(Clone)]
-struct AppState {
-    manifest: Arc<StoManifest>,
-    records: Arc<dyn Records>,
-    weave: Arc<WeaveId>,
+/// The request as `stoe-host` reads one. A header that is not UTF-8 is
+/// read with what is not replaced.
+fn read(parts: &Parts, body: Vec<u8>) -> request::Request {
+    let header = |name: &str| {
+        parts
+            .headers
+            .get(name)
+            .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned())
+    };
+    request::Request {
+        method: parts.method.as_str().to_string(),
+        path: parts.uri.path().to_string(),
+        query: parts.uri.query().map(str::to_string),
+        content_type: header(CONTENT_TYPE.as_str()),
+        authorization: header(AUTHORIZATION.as_str()),
+        idempotency_key: header(serve::IDEMPOTENCY_KEY),
+        body,
+    }
 }
 
-/// `GET /health` — 200, as `application/health+json`: the sto is running,
-/// its build, the weavecode version, and the weave it runs (decision 0025).
-/// It is served with or without the token ([`guarded`]).
-async fn health(State(state): State<AppState>) -> Response {
-    let reply = Reply::health(&state.weave);
-    let mut response = to_response(reply);
-    response
-        .headers_mut()
-        .insert(CONTENT_TYPE, HeaderValue::from_static(HEALTH_TYPE));
-    response
-}
-
-/// `GET /.well-known/stoe.json` — return this sto's manifest.
-async fn serve_manifest(State(state): State<AppState>) -> Json<StoManifest> {
-    Json((*state.manifest).clone())
-}
-
-/// **`STOE-http-held`.** `GET /held` — return every record this sto
-/// holds, each with its ID, its state and the time it entered that state.
-async fn held(State(state): State<AppState>) -> Response {
-    to_response(Reply::held(state.records.held()))
-}
-
-/// **Decision 0025, point 7.** `GET /records/{id}` — the record held under
-/// `id`, with its log: `{"id", "state", "since", "log", "record"}`. 404, in
-/// words, when nothing is held under it, a record let go included.
-async fn record(State(state): State<AppState>, Path(id): Path<String>) -> Response {
-    to_response(Reply::record(&id, state.records.record(&id)))
-}
-
-/// The reply as axum sends it: its status, and its body as JSON.
-fn to_response(reply: Reply) -> Response {
-    let status = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    (status, Json(reply.body)).into_response()
-}
-
-/// `POST /records` — ingest the record that is the body, and reply with
-/// the ID the store handed out for it. A refused record is replied with
-/// the status its [`SubmitError`] names — 400 for a shape error, 422 for a
-/// gate error — and a body carrying the error's message.
-///
-/// A body that is not a JSON object, or an `Idempotency-Key` that is not a
-/// Structured Field String, never reaches the records: it is refused as a
-/// shape error, in words, before the gate is asked.
-///
-/// **`STOE-side-channel`.** `POST /records?state=<state>` sends the record
-/// to that state, percent-decoded; with no `state` it goes to the start. A
-/// state the sto does not have is a gate error. Of a `state` given twice,
-/// the last is read, as the Worker reads it.
-async fn submit(
-    State(state): State<AppState>,
-    Query(query): Query<Vec<(String, String)>>,
-    headers: HeaderMap,
-    Json(body): Json<Value>,
-) -> Response {
-    let sent_to = query
-        .into_iter()
-        .filter(|(key, _)| key == "state")
-        .map(|(_, value)| value)
-        .next_back();
-    let key = headers
-        .get(serve::IDEMPOTENCY_KEY)
-        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
-    let result = serve::posted(body).and_then(|record| {
-        let key = serve::idempotency_key(key.as_deref())?;
-        state.records.submit(record, key, sent_to.as_deref())
-    });
-    to_response(Reply::submitted(&result))
+/// The response as axum sends it: its status, its headers and its body.
+fn send(response: request::Response) -> Response {
+    let mut sent = Body::from(response.body).into_response();
+    *sent.status_mut() =
+        StatusCode::from_u16(response.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let headers = sent.headers_mut();
+    let named = [
+        (CONTENT_TYPE, response.content_type),
+        (ALLOW, response.allow),
+        (HeaderName::from_static(CHALLENGE.0), response.challenge),
+    ];
+    for (name, value) in named {
+        if let Some(value) = value {
+            headers.insert(name, HeaderValue::from_static(value));
+        }
+    }
+    sent
 }

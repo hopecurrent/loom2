@@ -7,9 +7,9 @@
 //! it is told and says (the threading, the replies, the events) is
 //! `stoe-host`'s, as it is for the laptop's host.
 //!
-//! - [`host`]: the host, as plain Rust: what it is told, what it replies to a
-//!   request, what it does when the alarm fires, and when it next needs
-//!   the alarm.
+//! - [`host`]: the Worker's side of the host: what its variables say, and
+//!   what the host of `stoe-host`, which it runs, says turned into a
+//!   Worker's: a container to tell, an address to post to, an alarm.
 //! - [`http`]: a request read and a response to send.
 //! - [`store`]: the engine's store over SQLite, behind [`sql`], the one
 //!   call it asks of a database.

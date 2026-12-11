@@ -1026,10 +1026,10 @@ duplication must be minimized as much as possible for q/a to pass."
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
-| [28.1](../design/work/28.1-check-counts-what-is-written-twice.md) | `./check` counts what is written twice across the crates, and fails when the count rises | S | — | — | — |
-| [28.2](../design/work/28.2-a-request-is-read-once.md) | A request is read once, in `stoe-host`; the laptop's HTTP library only carries bytes | S | — | — | — |
-| [28.3](../design/work/28.3-what-a-host-asks-of-a-store.md) | What a host asks of a store is one trait: a post's key, and a step with its key as one write | S | — | — | — |
-| [28.4](../design/work/28.4-the-host-is-written-once.md) | The host is written once, in `stoe-host`, and the Worker runs it | M | — | 28.2, 28.3 | — |
+| [28.1](../design/work/28.1-check-counts-what-is-written-twice.md) | `./check` counts what is written twice across the crates, and fails when the count rises | S | done, #264 | — | — |
+| [28.2](../design/work/28.2-a-request-is-read-once.md) | A request is read once, in `stoe-host`; the laptop's HTTP library only carries bytes | S | done, #265, #267 | — | — |
+| [28.3](../design/work/28.3-what-a-host-asks-of-a-store.md) | What a host asks of a store is one trait: a post's key, and a step with its key as one write | S | done, #266 | — | — |
+| [28.4](../design/work/28.4-the-host-is-written-once.md) | The host is written once, in `stoe-host`, and the Worker runs it | M | done, #268 | 28.2, 28.3 | — |
 | [28.5](../design/work/28.5-the-laptop-runs-the-host.md) | The laptop runs the same host: `sto.rs` only listens, runs, delivers and wakes | M | — | 28.4 | — |
 | [28.6](../design/work/28.6-an-ending-and-an-address-once.md) | An ending and an adapter's address are each read once (findings 120 to 122) | S | — | 28.4 | — |
 | [28.7](../design/work/28.7-every-place-passes-one-contract.md) | Every place passes one contract: one list of cases, run against the host and each adapter | S | — | 28.5 | — |
@@ -1039,6 +1039,37 @@ duplication must be minimized as much as possible for q/a to pass."
 source, and 28.2 and 28.3 share only `crates/host/src/lib.rs` and a few
 lines of each host. 28.4 and 28.5 run one after the other, alone. 28.6
 runs after 28.5 if both are ready, as both change `sto.rs`.
+
+## 29. A deploy that checks, and a sto that watches (nine items)
+
+Decision 0036. Its points 8 to 15 are the writer's choice, made on the
+owner's word ("don't care - pick something good. you're good enough."),
+and the owner may change any of them.
+The owner, 2026-12-11: "immediately needs are deployment scripts and
+health checks", and "i kinda want everything that can be re-used for
+each weave inside stoe".
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [29.1](../design/work/29.1-a-leaf-may-be-a-request.md) | A threading's leaf may be a request: `url`, `method`, `headers`, `body`, with one address. Read, refused and in the schema; nothing sends one yet | S | — | — | — |
+| [29.2](../design/work/29.2-a-worker-makes-the-request.md) | A Worker makes a leaf's request itself and starts no container for it | S | — | 29.1, 28.4 | — |
+| [29.3](../design/work/29.3-the-laptop-makes-the-request.md) | The laptop makes a leaf's request itself, also when the threading names an image | S | — | 29.1, 28.5 | — |
+| [29.4](../design/work/29.4-the-health-weave.md) | `examples/health`: a weave that asks the one thing it watches every five minutes and tells when it stays down, with a threading for a Worker | S | — | 29.3 | — |
+| [29.5](../design/work/29.5-deploy-refuses-a-weave-that-strands-a-record.md) | `scripts/deploy` asks the place's `/held` first, and refuses a weave that has no state a held record is in | S | — | — | — |
+| [29.6](../design/work/29.6-deploy-posts-records-and-sees-where-they-end.md) | `scripts/deploy` posts each record under `after-deploy/<state>/` and waits until each is held there | S | — | 29.5 | — |
+| [29.7](../design/work/29.7-deploy-goes-back.md) | `scripts/deploy` notes what the place runs, and deploys that again when a check after the deploy fails | S | — | 29.6 | — |
+| [29.8](../design/work/29.8-deploy-says-watch-this.md) | `scripts/deploy` posts `{ "watch": "<name>" }` to the health sto when all checks hold | XS | — | 29.7, 29.4 | — |
+| [29.9](../design/work/29.9-the-documents-say-a-leaf-may-be-a-request.md) | The glossary, `design/hosts.md`, the README and the guides say a leaf may be a request, and what a deploy checks | XS | — | 29.1 to 29.8 | — |
+
+**Parallel.** Two lanes that share no file: 29.1 to 29.4, and 29.5 to
+29.7. 29.2 and 29.3 can run side by side once 28.5 is on `main`. 29.5,
+29.6, 29.7 and 29.8 all change `scripts/deploy` and its tests: run them
+one after the other.
+
+**Not in this repository.** The design loop weave is the first thing
+watched, and gets its `after-deploy` records: its own brief 42, in
+`hopecurrent/design-loop`. Deploying the health sto to a Worker is the
+owner's, as every deploy is.
 
 ## Dependency graph
 

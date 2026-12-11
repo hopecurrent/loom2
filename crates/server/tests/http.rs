@@ -8,58 +8,44 @@ mod support;
 use std::error::Error;
 
 use axum::http::StatusCode;
-use stoe_core::StoManifest;
+use serde_json::Value;
 use stoe_host::AsItStands;
-use stoe_host::serve::WeaveId;
 use stoe_server::command::Leaves;
-use stoe_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
-use stoe_server::sto::HostConfig;
+use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
+use stoe_server::sto::{self, HostConfig, RunningSto};
 use stoe_server::threading;
-use support::StandIn;
+use support::Failing;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-fn sample_manifest() -> StoManifest {
-    StoManifest {
-        name: "dev-sto".into(),
-        id: "dev-sto::test".into(),
-        endpoint: "http://127.0.0.1:3001".into(),
+/// What the dev example's sto is told here: its two commands run until the
+/// sto stops, so a record placed where one runs stays there.
+fn config() -> HostConfig {
+    HostConfig {
+        leaves: Leaves::none()
+            .with("work", "sleep 600")
+            .with("check", "sleep 600"),
+        ..HostConfig::default()
     }
 }
 
-/// A real server bound to an ephemeral localhost port.
-///
-/// Dropping it aborts the serve task, so a test never leaves a listener
-/// behind for the next test on the same runtime.
-struct Server {
-    base: String,
-    task: tokio::task::JoinHandle<()>,
+/// The dev example's sto on `127.0.0.1:0`, its records in memory: the
+/// laptop's host, axum and all, as `sto` runs it (decision 0035, point 2).
+async fn start() -> Result<RunningSto, Box<dyn Error>> {
+    Ok(threading::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config()).await?)
 }
 
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
+/// The records the sto at `base` holds, as `GET /held` serves them.
+async fn held(base: &str) -> Result<Vec<AsItStands>, Box<dyn Error>> {
+    Ok(reqwest::get(format!("{base}{HELD_PATH}"))
+        .await?
+        .json()
+        .await?)
 }
 
-/// Bind `127.0.0.1:0`, learn the assigned port, and serve `router` there.
-async fn start(manifest: StoManifest, records: StandIn) -> Result<Server, Box<dyn Error>> {
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
-    let address = listener.local_addr()?;
-    let weave = WeaveId {
-        name: manifest.name.clone(),
-        sha256: None,
-    };
-    let app = http::router(manifest, records, weave);
-
-    let task = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
-
-    Ok(Server {
-        base: format!("http://{address}"),
-        task,
-    })
+/// A work item, `id`, as the dev example's sto reads one.
+fn work_item(id: &str) -> serde_json::Value {
+    example::work_item(id, "fix", &["weave-login"], &[])
 }
 
 // -----------------------------------------------------------------------
@@ -69,43 +55,45 @@ async fn start(manifest: StoManifest, records: StandIn) -> Result<Server, Box<dy
 
 #[tokio::test]
 async fn stoe_http_manifest_returns_200_with_every_manifest_field() -> TestResult {
-    let expected = sample_manifest();
-    let server = start(expected.clone(), StandIn::new()).await?;
+    let sto = start().await?;
 
     let response = reqwest::Client::new()
-        .get(format!("{}{MANIFEST_PATH}", server.base))
+        .get(format!("{}{MANIFEST_PATH}", sto.base_url()))
         .send()
         .await?;
 
     assert_eq!(response.status().as_u16(), 200);
 
-    let manifest: StoManifest = serde_json::from_str(&response.text().await?)?;
-    assert_eq!(manifest.name, expected.name);
-    assert_eq!(manifest.id, expected.id);
-    assert_eq!(manifest.endpoint, expected.endpoint);
+    let manifest: Value = serde_json::from_str(&response.text().await?)?;
+    assert_eq!(manifest["name"], "dev");
+    assert_eq!(manifest["id"], format!("dev::{}", sto.base_url()));
+    assert_eq!(manifest["endpoint"], sto.base_url());
+    sto.shutdown().await;
     Ok(())
 }
 
-/// **`STOE-http-held`.** `GET /held` replies to a poisoned store with 500
-/// and the JSON error body a refused submit gets.
+/// **`STOE-http-held`.** `GET /held` replies to a store that cannot be read
+/// with 500 and the JSON error body a refused submit gets, in the store's
+/// words.
 #[tokio::test]
-async fn stoe_http_held_poisoned_store_replies_500() -> TestResult {
-    let records = StandIn::new();
-    records.poison();
-
-    let server = start(sample_manifest(), records).await?;
+async fn stoe_http_held_a_store_that_cannot_be_read_replies_500() -> TestResult {
+    let parts = example::weave("dev")?
+        .parts("dev")
+        .map_err(|errors| format!("{errors:?}"))?;
+    let sto = sto::start_at(("127.0.0.1", 0), parts, Failing::unreadable(), config()).await?;
     let response = reqwest::Client::new()
-        .get(format!("{}{HELD_PATH}", server.base))
+        .get(format!("{}{HELD_PATH}", sto.base_url()))
         .send()
         .await?;
 
     assert_eq!(response.status().as_u16(), 500);
 
-    let body: serde_json::Value = serde_json::from_str(&response.text().await?)?;
+    let body: Value = serde_json::from_str(&response.text().await?)?;
     assert_eq!(
         body.get("error").and_then(|error| error.as_str()),
-        Some("record store poisoned")
+        Some("the disk failed")
     );
+    sto.shutdown().await;
     Ok(())
 }
 
@@ -117,14 +105,13 @@ async fn stoe_http_held_poisoned_store_replies_500() -> TestResult {
 
 #[tokio::test]
 async fn stoe_http_submit_returns_201_and_duplicate_id_is_idempotent() -> TestResult {
-    let records = StandIn::new();
-    let server = start(sample_manifest(), records.clone()).await?;
+    let sto = start().await?;
     let client = reqwest::Client::new();
-    let body = serde_json::to_vec(&serde_json::json!({ "id": "ev-001" }))?;
+    let body = serde_json::to_vec(&work_item("ev-001"))?;
 
     for _ in 0..2 {
         let response = client
-            .post(format!("{}{RECORDS_PATH}", server.base))
+            .post(format!("{}{RECORDS_PATH}", sto.base_url()))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header("Idempotency-Key", r#""ev-001""#)
             .body(body.clone())
@@ -133,35 +120,31 @@ async fn stoe_http_submit_returns_201_and_duplicate_id_is_idempotent() -> TestRe
 
         assert_eq!(response.status().as_u16(), 201);
 
-        let submitted: serde_json::Value = serde_json::from_str(&response.text().await?)?;
-        assert_eq!(
-            submitted.get("id").and_then(|id| id.as_str()),
-            Some("ev-001")
-        );
+        // The ID the store handed out, both times.
+        let submitted: Value = serde_json::from_str(&response.text().await?)?;
+        assert_eq!(submitted.get("id").and_then(|id| id.as_str()), Some("1"));
     }
 
-    let kept = records.kept();
+    let kept = held(sto.base_url()).await?;
     assert_eq!(kept.len(), 1);
-    assert_eq!(kept[0].0, "ev-001");
+    assert_eq!(kept[0].id, "1");
+    sto.shutdown().await;
     Ok(())
 }
 
-/// A store of records alone holds no record in a state: what it keeps it
-/// does not hold.
+/// A sto that was posted nothing holds nothing.
 #[tokio::test]
-async fn stoe_http_plain_store_holds_nothing() -> TestResult {
-    let records = StandIn::new();
-    records.hold("known", serde_json::json!({ "id": "known" }));
-
-    let server = start(sample_manifest(), records).await?;
+async fn stoe_http_a_sto_posted_nothing_holds_nothing() -> TestResult {
+    let sto = start().await?;
     let response = reqwest::Client::new()
-        .get(format!("{}{HELD_PATH}", server.base))
+        .get(format!("{}{HELD_PATH}", sto.base_url()))
         .send()
         .await?;
 
     assert_eq!(response.status().as_u16(), 200);
     let held: Vec<AsItStands> = serde_json::from_str(&response.text().await?)?;
     assert!(held.is_empty());
+    sto.shutdown().await;
     Ok(())
 }
 
@@ -204,11 +187,10 @@ fn stoe_http_submit_gate_error_is_422_and_carries_the_message() {
 /// POST `body` with `key` and check it is refused as a shape error saying
 /// `said`, with nothing stored.
 async fn assert_shape_refusal(body: &str, key: Option<&str>, said: &str) -> TestResult {
-    let records = StandIn::new();
-    let server = start(sample_manifest(), records.clone()).await?;
+    let sto = start().await?;
 
     let mut request = reqwest::Client::new()
-        .post(format!("{}{RECORDS_PATH}", server.base))
+        .post(format!("{}{RECORDS_PATH}", sto.base_url()))
         .header(reqwest::header::CONTENT_TYPE, "application/json");
     if let Some(key) = key {
         request = request.header("Idempotency-Key", key);
@@ -222,7 +204,8 @@ async fn assert_shape_refusal(body: &str, key: Option<&str>, said: &str) -> Test
         Some(said)
     );
 
-    assert!(records.kept().is_empty());
+    assert!(held(sto.base_url()).await?.is_empty());
+    sto.shutdown().await;
     Ok(())
 }
 
@@ -261,13 +244,14 @@ async fn stoe_http_submit_a_key_not_a_string_replies_400_in_words() -> TestResul
 
 #[tokio::test]
 async fn stoe_http_unknown_path_returns_404() -> TestResult {
-    let server = start(sample_manifest(), StandIn::new()).await?;
+    let sto = start().await?;
     let response = reqwest::Client::new()
-        .get(format!("{}/not-a-sto-path", server.base))
+        .get(format!("{}/not-a-sto-path", sto.base_url()))
         .send()
         .await?;
 
     assert_eq!(response.status().as_u16(), 404);
+    sto.shutdown().await;
     Ok(())
 }
 
@@ -275,11 +259,6 @@ async fn stoe_http_unknown_path_returns_404() -> TestResult {
 // **`STOE-side-channel`** / **`STOE-http-submit`.** A sender names the
 // state a record is placed in with `?state=`.
 // -----------------------------------------------------------------------
-
-/// A work item, `id`, as the dev example's sto reads one.
-fn work_item(id: &str) -> serde_json::Value {
-    example::work_item(id, "fix", &["weave-login"], &[])
-}
 
 /// **`STOE-side-channel`** / **`STOE-http-submit`.** On the native host, a
 /// post with `?state=` lands in that state, its value percent-decoded; a
@@ -289,13 +268,7 @@ fn work_item(id: &str) -> serde_json::Value {
 /// where one runs stays there.
 #[tokio::test]
 async fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
-    let config = HostConfig {
-        leaves: Leaves::none()
-            .with("work", "sleep 600")
-            .with("check", "sleep 600"),
-        ..HostConfig::default()
-    };
-    let sto = threading::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
+    let sto = start().await?;
     let client = reqwest::Client::new();
     let post = |query: &str, id: &str| {
         client
@@ -355,13 +328,7 @@ async fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
 /// is served: `GET /records/{anything}` is 404 too.
 #[tokio::test]
 async fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> TestResult {
-    let config = HostConfig {
-        leaves: Leaves::none()
-            .with("work", "sleep 600")
-            .with("check", "sleep 600"),
-        ..HostConfig::default()
-    };
-    let sto = threading::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
+    let sto = start().await?;
     let client = reqwest::Client::new();
     let base = sto.base_url();
     let mut typed = work_item("wi-typed");
@@ -411,6 +378,160 @@ async fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> TestRe
             .await?;
         assert_eq!(response.status().as_u16(), 404, "{by_type}");
     }
+    sto.shutdown().await;
+    Ok(())
+}
+
+// -----------------------------------------------------------------------
+// **Decision 0035, point 4.** The laptop reads a request as every host
+// does: `stoe-host`'s `route` decides 404, 405, 415 and 400, and axum only
+// carries the bytes. A post of JSON over the body limit is still 413.
+// -----------------------------------------------------------------------
+
+/// Send `method` to `target` with `content_type` and `body`, and say the
+/// status, the `Allow`, the `Content-Type` and the body that come back.
+async fn asked(
+    base: &str,
+    method: &str,
+    target: &str,
+    content_type: Option<&str>,
+    body: String,
+) -> Result<(u16, Option<String>, Option<String>, String), Box<dyn Error>> {
+    let mut request = reqwest::Client::new().request(
+        reqwest::Method::from_bytes(method.as_bytes())?,
+        format!("{base}{target}"),
+    );
+    if let Some(content_type) = content_type {
+        request = request.header(reqwest::header::CONTENT_TYPE, content_type);
+    }
+    let response = request.body(body).send().await?;
+    let header = |name: &str| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+    };
+    let (allow, content_type) = (header("allow"), header("content-type"));
+    Ok((
+        response.status().as_u16(),
+        allow,
+        content_type,
+        response.text().await?,
+    ))
+}
+
+/// Send the head of `method` to `target` with `content_type`, saying a
+/// body of 3 MiB follows, and none of the body: the status of the reply.
+/// A request whose body is not read is answered before its body is sent,
+/// and as none of it was sent, none of it is left unread when the sto
+/// closes the connection (finding 128).
+async fn unsent(
+    base: &str,
+    method: &str,
+    target: &str,
+    content_type: &str,
+) -> Result<u16, Box<dyn Error>> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let address = base.trim_start_matches("http://");
+    let mut stream = tokio::net::TcpStream::connect(address).await?;
+    let head = format!(
+        "{method} {target} HTTP/1.1\r\nHost: {address}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n",
+        3 * 1024 * 1024
+    );
+    stream.write_all(head.as_bytes()).await?;
+    let mut read = Vec::new();
+    let mut chunk = [0_u8; 1024];
+    while !read.windows(4).any(|end| end == b"\r\n\r\n") {
+        let count =
+            tokio::time::timeout(std::time::Duration::from_secs(10), stream.read(&mut chunk))
+                .await??;
+        if count == 0 {
+            break;
+        }
+        read.extend_from_slice(chunk.get(..count).unwrap_or_default());
+    }
+    let reply = String::from_utf8_lossy(&read);
+    let status = reply.split(' ').nth(1).unwrap_or_default();
+    Ok(status.parse()?)
+}
+
+#[tokio::test]
+async fn stoe_http_the_laptop_refuses_a_request_as_route_does() -> TestResult {
+    let sto = start().await?;
+    let base = sto.base_url();
+    let text = Some("text/plain; charset=utf-8".to_string());
+    let json = Some("application/json");
+
+    assert_eq!(
+        asked(base, "PUT", "/nowhere", None, String::new()).await?,
+        (404, None, None, String::new())
+    );
+    assert_eq!(
+        asked(base, "GET", RECORDS_PATH, None, String::new()).await?,
+        (405, Some("POST".to_string()), None, String::new())
+    );
+    assert_eq!(
+        asked(base, "POST", HELD_PATH, json, "{}".to_string()).await?,
+        (405, Some("GET,HEAD".to_string()), None, String::new())
+    );
+    assert_eq!(
+        asked(
+            base,
+            "POST",
+            RECORDS_PATH,
+            Some("text/plain"),
+            "{}".to_string()
+        )
+        .await?,
+        (
+            415,
+            None,
+            text.clone(),
+            "Expected request with `Content-Type: application/json`".to_string()
+        )
+    );
+    assert_eq!(
+        asked(base, "POST", RECORDS_PATH, json, "{\"id\": }".to_string()).await?,
+        (
+            400,
+            None,
+            text.clone(),
+            "Failed to parse the request body as JSON: expected value at line 1 column 8"
+                .to_string()
+        )
+    );
+    assert_eq!(
+        asked(base, "GET", "/records/%E2%82", None, String::new()).await?,
+        (
+            400,
+            None,
+            text.clone(),
+            "Failed to read the record ID in the path: %E2%82 is not UTF-8 once its escapes are read"
+                .to_string()
+        )
+    );
+    // Over the limit: a post of JSON is 413; one that is not JSON is 415
+    // before its body is read; a body nothing reads is not looked at: each
+    // is answered before any of it is sent.
+    let large = format!("{{\"id\":\"{}\"}}", "x".repeat(3 * 1024 * 1024));
+    assert_eq!(
+        asked(base, "POST", RECORDS_PATH, json, large).await?,
+        (
+            413,
+            None,
+            text,
+            "Failed to buffer the request body: length limit exceeded".to_string()
+        )
+    );
+    assert_eq!(unsent(base, "POST", RECORDS_PATH, "text/plain").await?, 415);
+    assert_eq!(
+        unsent(base, "GET", HELD_PATH, "application/json").await?,
+        200
+    );
+    let head = asked(base, "HEAD", MANIFEST_PATH, None, String::new()).await?;
+    assert_eq!((head.0, head.3), (200, String::new()));
     sto.shutdown().await;
     Ok(())
 }

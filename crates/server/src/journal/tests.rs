@@ -22,7 +22,6 @@ fn stoe_host_journal_that_cannot_write_keeps_nothing() -> Result<(), Box<dyn Err
         file: File::open(&path)?,
         len: 0,
         kept: MemoryStore::new(),
-        sent: Vec::new(),
         holding: None,
     };
     let saved = journal.save(Held::new("r1", "s", json!({}), 0), Some(5));
@@ -52,7 +51,6 @@ fn stoe_gone_journal_that_cannot_write_keeps_the_record() -> Result<(), Box<dyn 
         file: File::open(&path)?,
         len: 0,
         kept,
-        sent: Vec::new(),
         holding: None,
     };
 
@@ -79,7 +77,6 @@ fn stoe_arrival_journal_that_cannot_write_a_step_keeps_none_of_it() -> Result<()
         file: File::open(&path)?,
         len: 0,
         kept: MemoryStore::new(),
-        sent: Vec::new(),
         holding: None,
     };
 
@@ -96,7 +93,7 @@ fn stoe_arrival_journal_that_cannot_write_a_step_keeps_none_of_it() -> Result<()
 
     assert!(written.is_err());
     assert!(journal.held().is_empty());
-    assert!(journal.sent().is_empty());
+    assert_eq!(journal.sent("e-1")?, None);
     assert_eq!(journal.next_wake()?, None);
     journal.hold();
     assert_eq!(journal.id()?, id);
@@ -124,6 +121,6 @@ fn stoe_arrival_journal_writes_nothing_for_nothing_held() -> Result<(), Box<dyn 
 
     assert!(empty.is_empty());
     assert_eq!(one, "{\"Step\":[{\"Sent\":[\"e-1\",\"1\"]}]}\n");
-    assert_eq!(opened.sent(), [("e-1".to_string(), "1".to_string())]);
+    assert_eq!(opened.sent("e-1")?.as_deref(), Some("1"));
     Ok(())
 }

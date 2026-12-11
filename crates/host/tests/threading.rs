@@ -7,8 +7,9 @@
 
 use std::time::Duration;
 
+use stoe_engine::Line;
 use stoe_host::event::LOG_KEEP;
-use stoe_host::threading::{DEFAULT_LIMIT, Leaf, Leaves, Threading, WrittenLeaf};
+use stoe_host::threading::{DEFAULT_LIMIT, Leaf, Leaves, Settled, Threading, WrittenLeaf};
 
 /// **`STOE-leaf`.** The first leaf given for an effect is the one kept,
 /// however it is given, and an effect no leaf was given for has none.
@@ -331,5 +332,116 @@ fn decision_0032_a_threading_may_say_its_schema() -> Result<(), serde_json::Erro
             .unwrap_or_default();
         assert!(error.contains(says), "{document}: {error:?}");
     }
+    Ok(())
+}
+
+/// **`STOE-command`.** A state's command is found as it is run, by one
+/// function every host calls (`Leaves::found`): a string as `for_line`
+/// finds it, a file quoted as one word for `sh -c`; a list's first item
+/// looked up as a string is, the rest its arguments, never handed to a
+/// shell; the limit that of the leaf for the line or the first item.
+#[test]
+fn stoe_command_a_line_and_a_list_are_found_as_they_are_run() {
+    let slow = Duration::from_secs(9);
+    let leaves = Leaves::none()
+        .bound("check", Leaf::command("scripts/check").limited(slow))
+        .bound("lint", Leaf::unnamed().limited(slow));
+    let quoted = |name: &str| Some(format!("it's/{name}"));
+    let list = |items: &[&str]| Line::List(items.iter().map(ToString::to_string).collect());
+
+    assert_eq!(
+        leaves.found(Line::String("check".to_string()), filed),
+        (Line::String("scripts/check".to_string()), slow)
+    );
+    assert_eq!(
+        leaves.found(Line::String("lint".to_string()), quoted),
+        (Line::String("'it'\\''s/lint'".to_string()), slow)
+    );
+    assert_eq!(
+        leaves.found(Line::String("./run".to_string()), filed),
+        (Line::String("./run".to_string()), DEFAULT_LIMIT)
+    );
+    assert_eq!(
+        leaves.found(list(&["check", "a b", "$c"]), filed),
+        (
+            list(&["sh", "-c", "scripts/check \"$@\"", "check", "a b", "$c"]),
+            slow
+        )
+    );
+    assert_eq!(
+        leaves.found(list(&["lint", "a b"]), quoted),
+        (list(&["it's/lint", "a b"]), slow)
+    );
+    assert_eq!(
+        leaves.found(list(&["build", "x"]), filed),
+        (list(&["build", "x"]), DEFAULT_LIMIT)
+    );
+    assert_eq!(leaves.found(list(&[]), filed), (list(&[]), DEFAULT_LIMIT));
+}
+
+/// **Decision 0025, point 2; decision 0031, point 2.** An adapter is
+/// settled once, for every host (finding 122): its address and each
+/// header's value read by `lookup`. A variable not set is an error naming
+/// the adapter as `label` does; the settled adapter's `Debug` names each
+/// header and no value, and an address read from a variable by its name.
+#[test]
+fn decision_0025_an_adapter_is_settled_once_and_its_debug_says_no_value()
+-> Result<(), serde_json::Error> {
+    let threading = Threading::from_json(
+        r#"{ "adapters": [
+            { "url": "https://example.test/in?key=q", "headers": { "X-Key": { "env": "KEY" }, "X-Open": "o" } },
+            { "url": { "env": "HOOK_URL" }, "events": ["stoelzl.record.moved"] },
+            { "command": "adapters/append-to-file" }
+        ] }"#,
+    )?;
+    let lookup = |name: &str| match name {
+        "KEY" => Some("s3cret".to_string()),
+        "HOOK_URL" => Some("https://hidden.test/?q=1".to_string()),
+        _ => None,
+    };
+    let settled: Vec<Settled> = threading
+        .adapters
+        .iter()
+        .cloned()
+        .map(|adapter| adapter.settle(lookup))
+        .collect::<Result<_, _>>()
+        .unwrap_or_default();
+    assert_eq!(settled.len(), 3);
+    assert_eq!(settled[0].url(), Some("https://example.test/in?key=q"));
+    assert_eq!(
+        settled[0].headers(),
+        [
+            ("X-Key".to_string(), "s3cret".to_string()),
+            ("X-Open".to_string(), "o".to_string())
+        ]
+    );
+    assert_eq!(settled[0].read_from(), None);
+    assert_eq!(settled[1].url(), Some("https://hidden.test/?q=1"));
+    assert_eq!(settled[1].read_from(), Some("HOOK_URL"));
+    assert_eq!(settled[2].url(), None);
+    assert!(settled[2].headers().is_empty());
+    assert_eq!(settled[2].written(), &threading.adapters[2]);
+
+    let shown = format!("{settled:?}");
+    assert!(
+        shown.contains("X-Key") && shown.contains("$HOOK_URL"),
+        "{shown}"
+    );
+    for value in ["s3cret", "hidden.test", "key=q"] {
+        assert!(!shown.contains(value), "{shown}");
+    }
+
+    let unset: Vec<String> = threading
+        .adapters
+        .into_iter()
+        .filter_map(|adapter| adapter.settle(|_| None).err())
+        .collect();
+    assert_eq!(
+        unset,
+        [
+            "adapter https://example.test/in: the environment variable KEY is not set, and the header X-Key is read from it",
+            "adapter $HOOK_URL: the environment variable HOOK_URL is not set, and the address is read from it"
+        ]
+    );
     Ok(())
 }

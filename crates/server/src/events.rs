@@ -1,10 +1,9 @@
-//! The host says each event to its adapters (decision 0025, points 1 and
-//! 2).
+//! The laptop delivers each event the host says to its adapters (decision
+//! 0025, points 1 and 2; decision 0035, point 2, "deliver").
 //!
-//! A threading lists adapters ([`stoe_host::threading::Adapter`]). Each event
-//! a step makes, and each command started and ended, is written as a
-//! CloudEvent ([`stoe_host::event`]) and handed to every adapter that
-//! takes its type:
+//! A threading lists adapters ([`stoe_host::threading::Adapter`]). The host
+//! writes each event as a CloudEvent and says which adapters take it
+//! ([`Delivery`]); here each is handed to those adapters:
 //!
 //! - **a command** is run with `sh -c` in the directory the host runs in,
 //!   the event, one line of JSON, on its stdin;
@@ -13,27 +12,24 @@
 //!   headers. An address read from a variable (decision 0031, point 2) is
 //!   never said: a line on stderr names the variable in its place.
 //!
-//! Saying an event never blocks, delays or fails a step or a request: each
-//! adapter has a queue of its own, [`QUEUE`] events long, drained in order
-//! by a task of its own, and each send has a time limit, [`SEND_LIMIT`]. An
-//! adapter that fails, is slow, hangs or is not there stops nothing and
-//! moves no record: each failure, and each event dropped because its queue
-//! is full, is one line on stderr. No event is kept: what is in a queue
-//! when the sto stops is lost.
+//! Delivering an event never blocks, delays or fails a step or a request:
+//! each adapter has a queue of its own, [`QUEUE`] events long, drained in
+//! order by a task of its own, and each send has a time limit,
+//! [`SEND_LIMIT`]. An adapter that fails, is slow, hangs or is not there
+//! stops nothing and moves no record: each failure, and each event dropped
+//! because its queue is full, is one line on stderr. No event is kept: what
+//! is in a queue when the sto stops is lost.
 
-use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use stoe_engine::{Arrival, Outcome, Stepped};
-use stoe_host::event::{CONTENT_TYPE, Event};
-use stoe_host::threading::{Adapter as Written, AdapterTo};
+use stoe_host::event::CONTENT_TYPE;
+use stoe_host::host::Delivery;
+use stoe_host::threading::{AdapterTo, Settled};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::command;
-use crate::http::unix_ms;
 
 /// How long one send may take: a command still running then is killed,
 /// and a post not answered by then is given up.
@@ -43,75 +39,24 @@ pub const SEND_LIMIT: Duration = Duration::from_secs(10);
 /// adapter's queue is full is dropped, with one line on stderr.
 pub const QUEUE: usize = 1024;
 
-/// An adapter as the host sends to it: as the threading wrote it, with its
-/// address and each header's value read. Its `Debug` names no header's
-/// value, as one may be a secret, and no address read from a variable.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Adapter {
-    written: Written,
-    url: Option<String>,
-    headers: Vec<(String, String)>,
-}
-
-impl Adapter {
-    /// `written`, its address and each header that names a variable read
-    /// by `lookup`.
-    ///
-    /// # Errors
-    ///
-    /// The address or a header names a variable `lookup` finds no value
-    /// in, said with the adapter it is in.
-    pub fn settle(
-        written: Written,
-        lookup: impl Fn(&str) -> Option<String>,
-    ) -> Result<Self, String> {
-        let said = |error: String| format!("adapter {}: {error}", written.label());
-        let url = written.url(&lookup).map_err(said)?;
-        let headers = written.headers(&lookup).map_err(said)?;
-        Ok(Self {
-            written,
-            url,
-            headers,
-        })
-    }
-}
-
-impl fmt::Debug for Adapter {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
-        formatter
-            .debug_struct("Adapter")
-            .field("to", &self.written.label())
-            .field("events", &self.written.events)
-            .field("headers", &names)
-            .finish()
-    }
-}
-
-/// One adapter's queue: the kinds it takes, and where its events wait.
+/// One adapter's queue: its name, and where its events wait.
 struct Queue {
-    written: Written,
+    label: String,
     sender: mpsc::Sender<Arc<str>>,
 }
 
-/// Where a host says its events: one queue for each adapter.
+/// Where the host's events are delivered: one queue for each adapter, in
+/// the threading's order.
 pub struct Events {
-    /// The weave's name: each event's `source`.
-    source: String,
-    /// When the host started, in Unix milliseconds, and its process: with
-    /// [`Self::count`], each event's ID, unique within its source.
-    began: String,
-    count: AtomicU64,
     queues: Vec<Queue>,
 }
 
 impl Events {
-    /// Say events of the weave called `source` to each of `adapters`, each
-    /// drained by a task of its own until `stopped` says stop. Replies with
-    /// the tasks, for the sto to wait for when it stops.
+    /// Deliver events to each of `adapters`, each drained by a task of its
+    /// own until `stopped` says stop. Replies with the tasks, for the sto to
+    /// wait for when it stops.
     pub fn start(
-        source: &str,
-        adapters: Vec<Adapter>,
+        adapters: Vec<Settled>,
         stopped: &watch::Receiver<()>,
     ) -> (Self, Vec<JoinHandle<()>>) {
         let mut queues = Vec::with_capacity(adapters.len());
@@ -119,70 +64,29 @@ impl Events {
         for adapter in adapters {
             let (sender, receiver) = mpsc::channel(QUEUE);
             queues.push(Queue {
-                written: adapter.written.clone(),
+                label: adapter.written().label(),
                 sender,
             });
             tasks.push(tokio::spawn(drain(adapter, receiver, stopped.clone())));
         }
-        let events = Self {
-            source: source.to_string(),
-            began: format!("{}-{}", unix_ms(), std::process::id()),
-            count: AtomicU64::new(0),
-            queues,
-        };
-        (events, tasks)
+        (Self { queues }, tasks)
     }
 
-    /// Hand `event` to each adapter that takes its type, at the time now.
-    /// This never waits: an adapter whose queue is full is not handed it,
-    /// and that is one line on stderr.
-    pub fn say(&self, event: &Event) {
-        let mut takers = self
-            .queues
-            .iter()
-            .filter(|queue| queue.written.takes(event.kind))
-            .peekable();
-        if takers.peek().is_none() {
-            return;
-        }
-        let number = self.count.fetch_add(1, Ordering::Relaxed);
-        let id = format!("{}-{number}", self.began);
-        let json: Arc<str> = event.to_json(&self.source, &id, unix_ms()).into();
-        for queue in takers {
+    /// Hand `delivery` to each adapter it names. This never waits: an
+    /// adapter whose queue is full is not handed it, and that is one line
+    /// on stderr.
+    pub fn deliver(&self, delivery: &Delivery) {
+        let body: Arc<str> = delivery.body.as_str().into();
+        for queue in delivery.to.iter().filter_map(|at| self.queues.get(*at)) {
             if let Err(mpsc::error::TrySendError::Full(_)) =
-                queue.sender.try_send(Arc::clone(&json))
+                queue.sender.try_send(Arc::clone(&body))
             {
                 eprintln!(
                     "sto: adapter {}: its queue is full, and an event {} is dropped",
-                    queue.written.label(),
-                    event.kind.type_name()
+                    queue.label,
+                    delivery.event.kind.type_name()
                 );
             }
-        }
-    }
-
-    /// Say what one step did: an event `posted` or `refused` for each of
-    /// `arrivals`, by its outcome, then the events the step makes, in their
-    /// order ([`Event::stepped`]): each move, each record gone and each
-    /// command started.
-    ///
-    /// An arrival placed with no state named was placed in `start`; one
-    /// refused is called by `key`, the post's `Idempotency-Key`, or by
-    /// nothing when it had none.
-    pub fn stepped(&self, arrivals: &[Arrival], stepped: &Stepped, start: &str, key: Option<&str>) {
-        let sender = key.unwrap_or_default();
-        for (arrival, outcome) in arrivals.iter().zip(&stepped.outcomes) {
-            let event = match outcome {
-                Outcome::Accepted(id) => {
-                    Event::posted(id, arrival.state.as_deref().unwrap_or(start))
-                }
-                Outcome::Refused { reason } => Event::refused(sender, reason),
-                Outcome::Unreadable(unreadable) => Event::refused(sender, &unreadable.to_string()),
-            };
-            self.say(&event);
-        }
-        for event in Event::stepped(stepped) {
-            self.say(&event);
         }
     }
 }
@@ -205,22 +109,22 @@ enum Target {
 /// closed or `stopped` says stop. A send still running then is ended: a
 /// command is killed.
 async fn drain(
-    adapter: Adapter,
+    adapter: Settled,
     mut receiver: mpsc::Receiver<Arc<str>>,
     mut stopped: watch::Receiver<()>,
 ) {
-    let name = adapter.written.label();
-    let hidden = adapter.written.hides_its_address();
-    let target = match (adapter.written.to, adapter.url) {
-        (AdapterTo::Command(line), _) => Target::Command(line),
+    let name = adapter.written().label();
+    let hidden = adapter.written().hides_its_address();
+    let target = match (&adapter.written().to, adapter.url()) {
+        (AdapterTo::Command(line), _) => Target::Command(line.clone()),
         // A settled adapter that posts has its address read: `settle` says so.
         (AdapterTo::Url { .. }, None) => return,
         (AdapterTo::Url { .. }, Some(url)) => {
             match reqwest::Client::builder().timeout(SEND_LIMIT).build() {
                 Ok(client) => Target::Post {
                     client,
-                    url,
-                    headers: adapter.headers,
+                    url: url.to_string(),
+                    headers: adapter.headers().to_vec(),
                     hidden,
                 },
                 // Only a system with no TLS roots to load comes here.
