@@ -19,8 +19,8 @@ const DEV: &str = "../../examples/definitions/dev.json";
 /// What the dev example is drawn as.
 const DEV_DRAWN: &str = "\
 stateDiagram-v2
-    classDef waiting fill:#fdf2d0,stroke:#b7791f
-    classDef running fill:#dbeafe,stroke:#2563eb
+    queued : take work
+    checking : run check
     [*] --> queued
     queued --> checking: passed
     queued --> failed: failed
@@ -31,8 +31,6 @@ stateDiagram-v2
     failed --> [*]
     abandoned --> [*]
     rejected --> [*]
-    class queued waiting
-    class checking running
 ";
 
 /// A file in the temporary directory, removed when dropped.
