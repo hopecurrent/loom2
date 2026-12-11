@@ -7,6 +7,7 @@
 //!
 //! - [`define`] and [`construct`]: a loom's definition, and the checks that
 //!   make it a [`Loom`](construct::Loom).
+//! - [`graph`]: a draft drawn, as Mermaid (decision 0026).
 //! - [`record`]: the strictly pure function that steps one record.
 //! - [`store`]: what the engine asks of the place records are kept, and the
 //!   store kept in memory.
@@ -23,6 +24,7 @@ pub mod construct;
 pub mod define;
 pub mod event;
 pub mod failure;
+pub mod graph;
 pub mod host;
 pub mod record;
 pub mod serve;
