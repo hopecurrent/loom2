@@ -6,7 +6,8 @@
 #   scripts/setup           install what is missing, then say what is here
 #   scripts/setup --check   install nothing; only say what is here
 #   scripts/setup cue       install only cue, as below, and say its version:
-#                           what CI runs, for schema/make --check in ./check
+#                           what CI runs, for schema/make --check and
+#                           cue/check --test in ./check
 #
 # It ends by printing each tool with its version, and exits 1 naming any
 # tool still missing. It asks no question and edits no shell profile.
@@ -18,8 +19,9 @@
 #                                 llvm-tools-preview, wasm32-unknown-unknown),
 #                                 and cargo-llvm-cov
 #   cargo nextest run             cargo-nextest (AGENTS.md's inner loop)
-#   cue/check, schema/make        cue v0.18 (./check runs schema/make --check;
-#                                 its validator, the jsonschema crate, is a
+#   cue/check, schema/make        cue v0.18 (./check runs schema/make --check
+#                                 and cue/check --test; the schemas'
+#                                 validator, the jsonschema crate, is a
 #                                 dev-dependency, pinned in Cargo.lock)
 #   scripts/build-command-image   docker, with buildx
 #   wrangler dev                  wrangler 4.173.1, on Node

@@ -60,8 +60,9 @@ a typo:
 
 `testdata/weave` and `testdata/threading` each hold `ok/` and `bad/` files.
 `cue/check --test` holds the schemas to them, and
-`crates/server/tests/cue-fixtures.rs` holds the loom to the same files, so
-`./check` fails if the loom stops agreeing with them. A change to what the
+`crates/server/tests/cue-fixtures.rs` holds the loom to the same files.
+`./check` runs both, so it fails if the schemas or the loom stop agreeing
+with them. A change to what the
 loom reads adds a fixture here, and the schema follows.
 
 The two agree on whether a file is read, not on the words: a refusal by the
