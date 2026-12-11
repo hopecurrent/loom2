@@ -48,12 +48,12 @@ and `design/handoff.md` first.
 
 | | what | note |
 |---|---|---|
-| #263 | the ClickHouse table as dbmate migrations | waits for the owner's yes |
-| #273 | the ClickHouse adapter's own setup script | stacks on #263; not to be merged by its builder |
+| #273 | the ClickHouse adapter's own setup script | stacked on #263; not to be merged by its builder |
 | #278 | the documents for the first release | another session's; touches this file, the handoff, the plan and the findings |
 | #247 | a proposed rule on security choices, a draft | **its number, 0033, is taken on main**: give it the next free one before it merges |
 
-#270 (decision 0036, briefs 29.1 to 29.9) merged.
+#270 (decision 0036, briefs 29.1 to 29.9) and #263 (the ClickHouse table
+as dbmate migrations) merged.
 
 **Security, before anything public is called a release:**
 
