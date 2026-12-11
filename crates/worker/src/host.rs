@@ -25,14 +25,14 @@
 //!   to wake it at is the time it is set to ([`Alarm`]).
 
 use std::fmt;
+use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 
 use serde_json::Value;
-use stoe_core::StoManifest;
 use stoe_engine::define::Weave;
 use stoe_host::event::{self, CONTENT_TYPE, LOG_KEEP};
 use stoe_host::host::{self as shared, Told};
-use stoe_host::request::{Request, Response};
+use stoe_host::request::Response;
 use stoe_host::serve::WeaveId;
 use stoe_host::threading::{Adapter, AdapterTo, Threading, Token, UrlValue};
 
@@ -195,6 +195,13 @@ pub enum Alarm {
 
 /// A sto, hosted on a Worker: the shared host over a store in SQLite, and
 /// what the Worker makes of what it says.
+///
+/// What the Worker takes from the host as the host says it, it reaches
+/// through this one ([`Deref`]): the manifest, a reply to a request
+/// ([`shared::Host::fetch`]: the second result is the time to set the
+/// object's alarm to, when it needs setting) and the lines for its log.
+/// What it makes its own, a container to tell, an address to post to and
+/// the alarm, is said here, under the host's names.
 pub struct Host<Q: Sql> {
     host: shared::Host<Value, SqlStore<Q, Value>>,
     /// The leaves the threading gives, as it gives them: where a
@@ -240,24 +247,6 @@ impl<Q: Sql> Host<Q> {
             lines: config.leaves.clone(),
             addresses: config.adapters.clone(),
         })
-    }
-
-    /// The manifest the sto serves.
-    pub fn manifest(&self) -> &StoManifest {
-        self.host.manifest()
-    }
-
-    /// The store the sto's records are kept in.
-    pub fn store(&self) -> &SqlStore<Q, Value> {
-        self.host.store()
-    }
-
-    /// Reply to `request` at the time `now`, in Unix milliseconds
-    /// ([`shared::Host::fetch`]). The second result is the time to set the
-    /// object's alarm to, when it needs setting; otherwise the alarm is
-    /// left as it is.
-    pub fn fetch(&mut self, request: &Request, now: u64) -> (Response, Option<u64>) {
-        self.host.fetch(request, now)
     }
 
     /// A container object says how its command ended: `body` is a
@@ -312,12 +301,6 @@ impl<Q: Sql> Host<Q> {
             .collect()
     }
 
-    /// The lines for the Worker's log since this was last asked
-    /// ([`shared::Host::log`]).
-    pub fn log(&mut self) -> Vec<String> {
-        self.host.log()
-    }
-
     /// The events to post since this was last asked: one [`Post`] for each
     /// event and each address that takes its type, in the order the events
     /// were said. The Worker posts each, and waits for none.
@@ -334,6 +317,20 @@ impl<Q: Sql> Host<Q> {
             }
         }
         posts
+    }
+}
+
+impl<Q: Sql> Deref for Host<Q> {
+    type Target = shared::Host<Value, SqlStore<Q, Value>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.host
+    }
+}
+
+impl<Q: Sql> DerefMut for Host<Q> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.host
     }
 }
 

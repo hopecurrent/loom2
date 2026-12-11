@@ -10,7 +10,7 @@
 use std::error::Error;
 
 use serde_json::{Value, json};
-use stoe_core::{Exited, Expr};
+use stoe_core::Expr;
 use stoe_engine::define::{Weave, minutes};
 use stoe_engine::{MemoryStore, Store};
 use stoe_host::AsItStands;
@@ -691,25 +691,12 @@ fn stoe_exit_an_ending_with_no_status_has_failed() -> TestResult {
         stderr: b"half way\n".to_vec(),
         timed_out: false,
     };
-    assert_eq!(signal.exited(), Exited::Failed);
-    assert_eq!(signal.said(), "half way");
     let limit = Ran {
         end: End::Unwaited("it ran out of time".to_string()),
         stdout: Vec::new(),
         stderr: Vec::new(),
         timed_out: true,
     };
-    assert_eq!(limit.exited(), Exited::Failed);
-    assert_eq!(limit.said(), "it ran out of time");
-    assert_eq!(
-        Ran {
-            end: End::Status(0),
-            ..limit.clone()
-        }
-        .exited(),
-        Exited::Completed
-    );
-
     let weave = checks();
     let every = Threading::from_json(
         &json!({ "adapters": [{ "url": "https://every.test" }] }).to_string(),
@@ -728,6 +715,12 @@ fn stoe_exit_an_ending_with_no_status_has_failed() -> TestResult {
 
         assert_eq!(kept, Ok(()));
         assert_eq!(states(&mut host)?, ["queued"]);
+        let said = if ran.end == signal.end {
+            "half way"
+        } else {
+            message
+        };
+        assert_eq!(host.log(), [format!("sto: command {number}: {said}")]);
         let deliveries = host.deliveries();
         let ended: Value = serde_json::from_str(&deliveries[0].body)?;
         assert_eq!(ended["type"], "stoelzl.command.ended", "{ended}");

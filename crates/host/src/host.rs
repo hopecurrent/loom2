@@ -106,6 +106,15 @@ pub fn reasons<E: ToString>(errors: Vec<E>) -> String {
     reasons.join("; ")
 }
 
+/// The end of `stderr` a host writes to its log (R11): [`STDERR_TAIL`]
+/// bytes at most, trimmed.
+fn stderr_tail(stderr: &[u8]) -> String {
+    let tail = stderr
+        .get(stderr.len().saturating_sub(STDERR_TAIL)..)
+        .unwrap_or_default();
+    String::from_utf8_lossy(tail).trim().to_string()
+}
+
 /// How a state's command came to its end, as the place that ran it says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum End {
@@ -126,22 +135,21 @@ pub enum End {
 pub struct Ran {
     /// How it came to its end.
     pub end: End,
-    /// What it printed on its standard output: empty when it was not
-    /// waited for.
+    /// Its standard output, which `take` and `query` read; none when it
+    /// was not waited for.
     pub stdout: Vec<u8>,
-    /// What it printed on its standard error: empty when it was not
-    /// waited for.
+    /// Its standard error, whose end is kept and logged; none when it was
+    /// not waited for.
     pub stderr: Vec<u8>,
-    /// Whether it was still running at its limit, and was stopped: the
-    /// host says `TimedOut` of it.
+    /// Whether its limit passed while it ran: the move after it and its
+    /// event `ended` say `TimedOut`.
     pub timed_out: bool,
 }
 
 impl Ran {
     /// **`STOE-exit`.** How it ended, as a way out reads it
     /// ([`serve::exited`]).
-    #[must_use]
-    pub fn exited(&self) -> stoe_core::Exited {
+    fn exited(&self) -> stoe_core::Exited {
         match &self.end {
             End::Status(status) => serve::exited(Some(Exit::Status(*status))),
             End::Otherwise(words) => serve::exited(Some(Exit::Otherwise(words))),
@@ -153,15 +161,10 @@ impl Ran {
     /// (R11): the end of what it wrote on stderr, [`STDERR_TAIL`] bytes at
     /// most, trimmed; or why it was not waited for. Empty when it ran and
     /// wrote nothing there.
-    #[must_use]
-    pub fn said(&self) -> String {
+    fn said(&self) -> String {
         match &self.end {
-            End::Status(_) | End::Otherwise(_) => {
-                let from = self.stderr.len().saturating_sub(STDERR_TAIL);
-                let tail = self.stderr.get(from..).unwrap_or_default();
-                String::from_utf8_lossy(tail).trim().to_string()
-            }
             End::Unwaited(why) => why.clone(),
+            End::Status(_) | End::Otherwise(_) => stderr_tail(&self.stderr),
         }
     }
 
