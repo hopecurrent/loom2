@@ -1,11 +1,11 @@
 //! `sto check --json <weave>`, run as a process (decision 0026, point 2;
 //! plan item 24.2).
 //!
-//! It prints one JSON object whatever it finds, `{"draft", "faults"}`,
+//! It prints one JSON object whatever it finds, `{"weave", "faults"}`,
 //! each fault `{"line", "column", "path", "code", "message"}`: `path` a
 //! JSON Pointer to what the fault is about, `code` a stable kebab-case name
 //! of its kind. The exit statuses are those without `--json`. A weave that
-//! cannot be read is `{"draft", "error"}` and exits 2.
+//! cannot be read is `{"weave", "error"}` and exits 2.
 
 use std::error::Error;
 use std::io::Write;
@@ -103,7 +103,7 @@ fn check_0026_json_prints_one_object_on_one_line() -> TestResult {
 }
 
 /// Decision 0026, item 24.2: a weave that cannot be read is
-/// `{"draft", "error"}` and exits 2.
+/// `{"weave", "error"}` and exits 2.
 #[test]
 fn check_0026_json_a_draft_that_cannot_be_read_is_an_error_and_exits_2() -> TestResult {
     let (status, out, err) = checked("no/such/draft.json", "")?;
