@@ -866,7 +866,7 @@ up `dev`, `ci` and `runner` as three looms (`weave-e2e.rs`, `ci-e2e.rs`,
 `runner-e2e.rs`, and the weave in the Worker's `native.rs`) go earlier, in
 22.19, with those examples.
 
-## 23. Before the first deploy (twenty-four items)
+## 23. Before the first deploy (twenty-five items)
 
 Decisions 0022 to 0025, and 0029 for where a weave's tools live and where Stoe runs. The owner, 2026-12-10: "we are close to deploy",
 and "make issues - all xs or s. parallelize as much as possible". The
@@ -906,12 +906,13 @@ retired "draft"; 23.23 renames what still says it, and what still says
 | [23.23d](../design/work/23.23d-the-images-and-scripts-say-stoe.md) | The images are `stoe-*:local`, the scripts' variables `STOE_*`, and a local image is built for the machine's own platform (finding 99) | S | — | 23.23c | — |
 | [23.23e](../design/work/23.23e-the-worker-and-the-manifest-say-stoe.md) | The Workers are `stoe-*`, the weave is the variable `WEAVE`, the manifest is at `/.well-known/stoe.json` | XS | — | 23.23d | — |
 | [23.24](../design/work/23.24-a-weaves-file-ends-in-sto-json.md) | A weave's file ends in `.sto.json`, and a loom's name drops it (decision 0026) | S | — | 23.23e | — |
+| [23.25](../design/work/23.25-setup-installs-what-deploy-runs.md) | `scripts/setup` installs every tool `scripts/deploy` runs, each at a pinned version: flyctl from its own release, checked by SHA-256 (finding 112) | XS | done, #242 | 23.18, 23.20 | — |
 
 Not before the first deploy: `retry`, a comment in a draft,
 written limits, watching, labels (`design/what-stoe-learns.md`), and
 22.35, 22.25 and 22.26.
 
-## 24. Stoe says what it does (fifteen items)
+## 24. Stoe says what it does (seventeen items)
 
 Decision 0026. The owner, 2026-12-10: "communication is key". 24.1 to
 24.6 come before the first deploy and share no file with section 23 but
@@ -934,7 +935,9 @@ section 23 serves.
 | [24.12](../design/work/24.12-dash-health-and-held.md) | `sto dash`, given threadings, shows each loom's health and what it holds, as the drawing with a count in each state | S | done, #205 | 23.3, 23.6, 24.4 | — |
 | [24.13](../design/work/24.13-dash-a-records-log.md) | `sto dash` shows a record's log, and the records waiting longest | XS | done, #212 | 23.7, 24.12 | — |
 | [24.14](../design/work/24.14-dash-what-happened.md) | `sto dash` shows what happened, from the file adapter's file and from ClickHouse | S | done, #215 | 23.11, 24.12 | — |
-| [24.15](../design/work/24.15-graph-draws-a-weave-a-person-can-read.md) | `sto graph` draws a weave a person can read: short labels, never JSON; the dead ends reached only by `failed` folded into one box (`--all` draws them); top to bottom, the main path first; `dash` follows (the owner, 2026-12-11); the SVG's width is finding 115 | S | done, #241 | 24.4, 24.5, 24.12 | — |
+| [24.15](../design/work/24.15-a-file-may-name-its-schema.md) | A weave and a threading may say `"$schema"`, read and set aside by every reader, the CUE and the schemas (decision 0032, finding 115) | XS | done, #244 | 24.7 | — |
+| [24.16](../design/work/24.16-check-runs-the-cues-tests.md) | `./check` runs `cue/check --test`, so the CUE is held to its fixtures and the examples on every commit (finding 110) | XS | done, #245 | 24.7 | — |
+| [24.17](../design/work/24.17-graph-draws-a-weave-a-person-can-read.md) | `sto graph` draws a weave a person can read: short labels, never JSON; the dead ends reached only by `failed` folded into one box (`--all` draws them); top to bottom, the main path first; `dash` follows (the owner, 2026-12-11); the SVG's width is finding 116 | S | done, #241 | 24.4, 24.5, 24.12 | — |
 
 ## 25. What the first runs found (nine items)
 

@@ -1,4 +1,4 @@
-//! Decision 0026, items 24.4 and 24.15: `sto graph <weave>` prints the
+//! Decision 0026, items 24.4 and 24.17: `sto graph <weave>` prints the
 //! weave as Mermaid's `stateDiagram-v2`, run as a user runs it, as a
 //! process.
 //!
@@ -15,7 +15,7 @@ use std::process::{Command, Output, Stdio};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, from the crate's folder.
-const DEV: &str = "../../examples/weaves/dev.json";
+const DEV: &str = "../../examples/weaves/dev.sto.json";
 
 /// What the dev example is drawn as.
 const DEV_DRAWN: &str = include_str!("../../engine/tests/fixtures/dev.mmd");
@@ -64,11 +64,11 @@ fn graph_0026_24_4_prints_the_dev_example_and_exits_0() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: the design loop's weave is printed folded by default and
+/// Item 24.17: the design loop's weave is printed folded by default and
 /// whole with `--all`, as the engine draws it (`crates/engine/tests/fixtures`).
 #[test]
-fn graph_0026_24_15_prints_the_design_loop_folded_and_with_all() -> TestResult {
-    let weave = "../engine/tests/fixtures/design-loop.json";
+fn graph_0026_24_17_prints_the_design_loop_folded_and_with_all() -> TestResult {
+    let weave = "../engine/tests/fixtures/design-loop.sto.json";
     for (args, expected) in [
         (
             vec!["graph", weave],
@@ -152,7 +152,7 @@ fn graph_0026_25_4_names_a_weave_from_stdin_as_check_does() -> TestResult {
 /// `ruling`, which only a post reaches.
 #[test]
 fn graph_0026_25_4_draws_a_weave_with_only_a_warning() -> TestResult {
-    let output = graph(Path::new("../../examples/intake/intake.json"), "")?;
+    let output = graph(Path::new("../../examples/intake/intake.sto.json"), "")?;
     assert_eq!(output.status.code(), Some(0));
     assert!(String::from_utf8(output.stdout)?.starts_with("stateDiagram-v2\n"));
     assert!(output.stderr.is_empty());

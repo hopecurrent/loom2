@@ -70,3 +70,46 @@ fn health_takes_get_and_head_only() {
         })
     );
 }
+
+/// **`STOE-host`**, decision 0032, with decision 0025. The Worker starts
+/// from a `HOST` threading and a weave that each say `"$schema"`, read and
+/// set aside. `/health` says the SHA-256 of the weave as the Worker was
+/// handed it, the `$schema` key with it, so not that of the same weave
+/// without the key.
+#[test]
+fn health_hashes_a_weave_that_says_its_schema_on_the_worker() -> Result<(), Box<dyn Error>> {
+    let weave = dev().replacen(
+        '{',
+        "{ \"$schema\": \"https://example.com/weavecode.schema.json\",",
+        1,
+    );
+    let threading = json!({
+        "$schema": "https://example.com/threading.schema.json",
+        "leaves": { "work": { "command": "true" } },
+    });
+    let config = Config::document(
+        &threading.to_string(),
+        &weave,
+        "https://issues.example.workers.dev",
+    )?;
+    let mut host = Host::start(&config, Sqlite::new()?)?;
+
+    let (health, _) = host.fetch(&Request::get("/health"), 2_000);
+    assert_eq!(health.status, 200);
+    let body: Value = serde_json::from_str(&health.body)?;
+    assert_eq!(body["weave"]["sha256"], json!(sha256(weave.as_bytes())));
+    assert_ne!(body["weave"]["sha256"], json!(sha256(dev().as_bytes())));
+
+    let numbered = Config::document(
+        r#"{ "$schema": 1 }"#,
+        &weave,
+        "https://issues.example.workers.dev",
+    )
+    .err()
+    .unwrap_or_default();
+    assert!(
+        numbered.starts_with("HOST: invalid type: integer `1`, expected a string"),
+        "{numbered}"
+    );
+    Ok(())
+}

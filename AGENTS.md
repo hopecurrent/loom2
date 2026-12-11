@@ -31,7 +31,7 @@ submodule: the org's spec, which says how every repository here is built.
 - Inner loop, seconds: `cargo check -p <crate>`, `cargo nextest run -p <crate>`.
   Never `--workspace` for a one-crate edit.
 - `cargo llvm-cov --workspace --summary-only` — the per-file table.
-- `cargo run --bin sto -- --weave examples/weaves/dev.json --port 3000` — one loom, on the wire.
+- `cargo run --bin sto -- --weave examples/weaves/dev.sto.json --port 3000` — one loom, on the wire.
   `--host <file>` names a threading, which binds each source and record
   type to an entry state; `--poll-ms` says how often upstreams are polled, and
   `--data <file>` keeps the records across a restart.

@@ -22,7 +22,7 @@
 //! what the host starts but is likely a slip. `sto check --host
 //! <threading>` checks the weave a threading names, and each command the
 //! host would not find. `sto graph <weave>` serves nothing either: it
-//! prints the weave as Mermaid, to be read by a person (item 24.15).
+//! prints the weave as Mermaid, to be read by a person (item 24.17).
 
 use std::error::Error;
 use std::future::Future;
@@ -70,12 +70,13 @@ struct Cli {
     listen: Option<String>,
 
     /// The loom's name, which its manifest carries, e.g. dev-loom. The
-    /// weave's file name without `.json` when it is not given.
+    /// weave's file name without `.sto.json` or `.json` when it is not
+    /// given.
     #[arg(long = "name", value_name = "NAME")]
     name: Option<String>,
 
     /// The weave to serve: the path of a weave's JSON document, as
-    /// `examples/weaves/dev.json`.
+    /// `examples/weaves/dev.sto.json`.
     #[arg(long = "weave", value_name = "WEAVE")]
     weave: Option<String>,
 
@@ -134,6 +135,7 @@ impl Cli {
             variables: Vec::new(),
             old_loom: None,
             old_draft: None,
+            schema: None,
             folder: None,
         }
     }

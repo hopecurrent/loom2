@@ -24,7 +24,7 @@
 //! records held in each state as a line of its own under the state's
 //! command (decision 0028); it is folded as `sto graph` folds it, each dead
 //! end reached only by `failed` listed in one box with its count beside its
-//! name (item 24.15), and laid out as SVG inside the binary, as
+//! name (item 24.17), and laid out as SVG inside the binary, as
 //! `sto graph --format svg` lays it out.
 //!
 //! What happened is read from where the loom's adapters wrote it, never

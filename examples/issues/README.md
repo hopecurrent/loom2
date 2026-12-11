@@ -9,7 +9,7 @@ there, `labels`, an array of strings. `validate` is a small sh script in
 `leaves/` that checks the issue with `jq`, says on stderr every rule it
 breaks, and leaves the issue as it was posted.
 
-- `issues.json` — the weave.
+- `issues.sto.json` — the weave.
 - `threading.json` — the laptop host's threading: the weave, the port,
   and the image `validate` runs in. It names no leaf: the host finds
   `validate` in `leaves/`, beside the weave.
@@ -105,7 +105,7 @@ Docker and no Fly.io account.
 ## Deploying
 
 `scripts/deploy` deploys this directory, and asks the place's
-`GET /health` until it serves this `issues.json`. The directory holds both
+`GET /health` until it serves this `issues.sto.json`. The directory holds both
 `fly.toml` and `wrangler.jsonc`, so it is told which:
 
 ```sh

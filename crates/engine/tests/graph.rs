@@ -1,4 +1,4 @@
-//! Decision 0026, items 24.4 and 24.15: a weave is drawn as Mermaid's
+//! Decision 0026, items 24.4 and 24.17: a weave is drawn as Mermaid's
 //! `stateDiagram-v2`, read from the weave and never written back, to be
 //! read by a person.
 //!
@@ -19,11 +19,11 @@ use stoe_engine::graph::{Drawing, mermaid};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, as it is checked in.
-const DEV: &str = include_str!("../../../examples/weaves/dev.json");
+const DEV: &str = include_str!("../../../examples/weaves/dev.sto.json");
 
 /// The design loop's weave: 22 states, a ladder of reading states each with
 /// a state to wait in, and 13 ways out on failure to three dead ends.
-const DESIGN_LOOP: &str = include_str!("fixtures/design-loop.json");
+const DESIGN_LOOP: &str = include_str!("fixtures/design-loop.sto.json");
 
 /// The first lines of every drawing.
 const HEAD: &str = "stateDiagram-v2\n    direction TB\n";
@@ -64,11 +64,11 @@ fn labels(drawing: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Decision 0026, item 24.15: the design loop's weave is drawn exactly so,
+/// Decision 0026, item 24.17: the design loop's weave is drawn exactly so,
 /// its three dead ends reached only by `failed` folded into one box, the
 /// main path first, every label short.
 #[test]
-fn graph_0026_24_15_draws_the_design_loop_folded() -> TestResult {
+fn graph_0026_24_17_draws_the_design_loop_folded() -> TestResult {
     assert_eq!(
         drawn(DESIGN_LOOP)?,
         include_str!("fixtures/design-loop.mmd")
@@ -76,10 +76,10 @@ fn graph_0026_24_15_draws_the_design_loop_folded() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.15: drawn with nothing folded, every way out is an
+/// Decision 0026, item 24.17: drawn with nothing folded, every way out is an
 /// arrow, with the same short labels.
 #[test]
-fn graph_0026_24_15_draws_the_design_loop_whole() -> TestResult {
+fn graph_0026_24_17_draws_the_design_loop_whole() -> TestResult {
     assert_eq!(
         drawn_all(DESIGN_LOOP)?,
         include_str!("fixtures/design-loop.all.mmd")
@@ -87,10 +87,10 @@ fn graph_0026_24_15_draws_the_design_loop_whole() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.15: no label of the folded drawing of the design
+/// Decision 0026, item 24.17: no label of the folded drawing of the design
 /// loop is JSON or holds an escape, and none is longer than 30 characters.
 #[test]
-fn graph_0026_24_15_no_label_is_json() -> TestResult {
+fn graph_0026_24_17_no_label_is_json() -> TestResult {
     let drawing = drawn(DESIGN_LOOP)?;
     for label in labels(&drawing) {
         assert!(!label.contains("#34;"), "{label}");
@@ -103,29 +103,29 @@ fn graph_0026_24_15_no_label_is_json() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.15: each example weave is drawn exactly so.
+/// Decision 0026, item 24.17: each example weave is drawn exactly so.
 #[test]
-fn graph_0026_24_15_draws_each_example() -> TestResult {
+fn graph_0026_24_17_draws_each_example() -> TestResult {
     assert_eq!(drawn(DEV)?, include_str!("fixtures/dev.mmd"));
     assert_eq!(
-        drawn(include_str!("../../../examples/intake/intake.json"))?,
+        drawn(include_str!("../../../examples/intake/intake.sto.json"))?,
         include_str!("fixtures/intake.mmd")
     );
     assert_eq!(
-        drawn(include_str!("../../../examples/issues/issues.json"))?,
+        drawn(include_str!("../../../examples/issues/issues.sto.json"))?,
         include_str!("fixtures/issues.mmd")
     );
     Ok(())
 }
 
-/// Decision 0026, items 24.4 and 24.15: every kind of way out has a short
+/// Decision 0026, items 24.4 and 24.17: every kind of way out has a short
 /// label: none for a `completed` or `go` with no condition, `otherwise`
 /// included; `failed`, with its condition after a comma when it has one;
 /// the condition said for a `completed` or a `when`; `after` and its time.
 /// A state with a command says it under its name, after `take` or `query`
 /// for those verbs (decision 0028).
 #[test]
-fn graph_0026_24_15_labels_each_kind_of_way_out() -> TestResult {
+fn graph_0026_24_17_labels_each_kind_of_way_out() -> TestResult {
     let weave = r#"{
       "weavecode": 1,
       "start": "proposed",
@@ -177,16 +177,16 @@ fn graph_0026_24_15_labels_each_kind_of_way_out() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: a field equal to a string is drawn as the string.
+/// Item 24.17: a field equal to a string is drawn as the string.
 #[test]
-fn graph_0026_24_15_says_eq_a_string_as_the_string() -> TestResult {
+fn graph_0026_24_17_says_eq_a_string_as_the_string() -> TestResult {
     assert_eq!(label_of(r#"{ "eq": ["result", "refused"] }"#)?, "refused");
     Ok(())
 }
 
-/// Item 24.15: `ne` a string is `not` and the string.
+/// Item 24.17: `ne` a string is `not` and the string.
 #[test]
-fn graph_0026_24_15_says_ne_a_string_after_not() -> TestResult {
+fn graph_0026_24_17_says_ne_a_string_after_not() -> TestResult {
     assert_eq!(
         label_of(r#"{ "ne": ["result", "refused"] }"#)?,
         "not refused"
@@ -194,10 +194,10 @@ fn graph_0026_24_15_says_ne_a_string_after_not() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: equal to `true` is the field's name, to `false` `not` and its
+/// Item 24.17: equal to `true` is the field's name, to `false` `not` and its
 /// name; `ne` says the opposite.
 #[test]
-fn graph_0026_24_15_says_a_flag_by_its_name() -> TestResult {
+fn graph_0026_24_17_says_a_flag_by_its_name() -> TestResult {
     assert_eq!(label_of(r#"{ "eq": ["passed", true] }"#)?, "passed");
     assert_eq!(label_of(r#"{ "eq": ["passed", false] }"#)?, "not passed");
     assert_eq!(label_of(r#"{ "ne": ["passed", true] }"#)?, "not passed");
@@ -205,36 +205,36 @@ fn graph_0026_24_15_says_a_flag_by_its_name() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: equal to `null` is `no` and the name; `ne` `null` is `has`.
+/// Item 24.17: equal to `null` is `no` and the name; `ne` `null` is `has`.
 #[test]
-fn graph_0026_24_15_says_null_as_no_or_has() -> TestResult {
+fn graph_0026_24_17_says_null_as_no_or_has() -> TestResult {
     assert_eq!(label_of(r#"{ "eq": ["owner", null] }"#)?, "no owner");
     assert_eq!(label_of(r#"{ "ne": ["owner", null] }"#)?, "has owner");
     Ok(())
 }
 
-/// Item 24.15: equal to the empty string is `is empty`; `ne` it `is not
+/// Item 24.17: equal to the empty string is `is empty`; `ne` it `is not
 /// empty`.
 #[test]
-fn graph_0026_24_15_says_the_empty_string_as_empty() -> TestResult {
+fn graph_0026_24_17_says_the_empty_string_as_empty() -> TestResult {
     assert_eq!(label_of(r#"{ "eq": ["note", ""] }"#)?, "note is empty");
     assert_eq!(label_of(r#"{ "ne": ["note", ""] }"#)?, "note is not empty");
     Ok(())
 }
 
-/// Item 24.15: equal to a number is the field, `is` and the number; `ne`
+/// Item 24.17: equal to a number is the field, `is` and the number; `ne`
 /// `is not`.
 #[test]
-fn graph_0026_24_15_says_eq_a_number_with_is() -> TestResult {
+fn graph_0026_24_17_says_eq_a_number_with_is() -> TestResult {
     assert_eq!(label_of(r#"{ "eq": ["round", 3] }"#)?, "round is 3");
     assert_eq!(label_of(r#"{ "ne": ["round", 2.5] }"#)?, "round is not 2.5");
     Ok(())
 }
 
-/// Item 24.15: each ordering comparison says its two sides with words
+/// Item 24.17: each ordering comparison says its two sides with words
 /// between, never a symbol.
 #[test]
-fn graph_0026_24_15_says_each_ordering_in_words() -> TestResult {
+fn graph_0026_24_17_says_each_ordering_in_words() -> TestResult {
     assert_eq!(label_of(r#"{ "lt": ["size", 3] }"#)?, "size under 3");
     assert_eq!(label_of(r#"{ "le": ["size", 3] }"#)?, "size at most 3");
     assert_eq!(label_of(r#"{ "gt": ["size", 3] }"#)?, "size over 3");
@@ -243,10 +243,10 @@ fn graph_0026_24_15_says_each_ordering_in_words() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: a field compared to another field, or to what a `query`
+/// Item 24.17: a field compared to another field, or to what a `query`
 /// brought back, says both names.
 #[test]
-fn graph_0026_24_15_says_two_fields_by_name() -> TestResult {
+fn graph_0026_24_17_says_two_fields_by_name() -> TestResult {
     assert_eq!(
         label_of(r#"{ "ge": ["size", { "field": "limit" }] }"#)?,
         "size at least limit"
@@ -262,10 +262,10 @@ fn graph_0026_24_15_says_two_fields_by_name() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: what a `query` brought back is said by its name, as a field
+/// Item 24.17: what a `query` brought back is said by its name, as a field
 /// is.
 #[test]
-fn graph_0026_24_15_says_a_query_by_its_name() -> TestResult {
+fn graph_0026_24_17_says_a_query_by_its_name() -> TestResult {
     assert_eq!(
         label_of(r#"{ "eq": [{ "query": "passed" }, true] }"#)?,
         "passed"
@@ -277,17 +277,17 @@ fn graph_0026_24_15_says_a_query_by_its_name() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: a value that is a list or an object is said as `…`.
+/// Item 24.17: a value that is a list or an object is said as `…`.
 #[test]
-fn graph_0026_24_15_says_a_list_or_an_object_as_an_ellipsis() -> TestResult {
+fn graph_0026_24_17_says_a_list_or_an_object_as_an_ellipsis() -> TestResult {
     assert_eq!(label_of(r#"{ "eq": ["tags", ["a", "b"]] }"#)?, "tags is …");
     assert_eq!(label_of(r#"{ "ne": ["at", { "x": 1 }] }"#)?, "at is not …");
     Ok(())
 }
 
-/// Item 24.15: `all` says its parts with `and` between, `any` with `or`.
+/// Item 24.17: `all` says its parts with `and` between, `any` with `or`.
 #[test]
-fn graph_0026_24_15_says_all_and_any_with_and_and_or() -> TestResult {
+fn graph_0026_24_17_says_all_and_any_with_and_and_or() -> TestResult {
     assert_eq!(
         label_of(r#"{ "all": [{ "eq": ["verdict", "comments"] }, { "ge": ["round", 3] }] }"#)?,
         "comments and round at least 3"
@@ -300,18 +300,18 @@ fn graph_0026_24_15_says_all_and_any_with_and_and_or() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: an `all` or an `any` with no part is `always` or `never`.
+/// Item 24.17: an `all` or an `any` with no part is `always` or `never`.
 #[test]
-fn graph_0026_24_15_says_an_empty_all_and_any() -> TestResult {
+fn graph_0026_24_17_says_an_empty_all_and_any() -> TestResult {
     assert_eq!(label_of(r#"{ "all": [] }"#)?, "always");
     assert_eq!(label_of(r#"{ "any": [] }"#)?, "never");
     Ok(())
 }
 
-/// Item 24.15: an `all` inside an `any`, or an `any` inside an `all`, is in
+/// Item 24.17: an `all` inside an `any`, or an `any` inside an `all`, is in
 /// brackets.
 #[test]
-fn graph_0026_24_15_brackets_an_all_inside_an_any() -> TestResult {
+fn graph_0026_24_17_brackets_an_all_inside_an_any() -> TestResult {
     assert_eq!(
         label_of(
             r#"{ "any": [{ "eq": ["x", "a"] }, { "all": [{ "eq": ["y", true] }, { "eq": ["z", true] }] }] }"#
@@ -321,10 +321,10 @@ fn graph_0026_24_15_brackets_an_all_inside_an_any() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: `not` says `not` and what it holds, in brackets when that is
+/// Item 24.17: `not` says `not` and what it holds, in brackets when that is
 /// an `all` or an `any`.
 #[test]
-fn graph_0026_24_15_says_not_before_what_it_holds() -> TestResult {
+fn graph_0026_24_17_says_not_before_what_it_holds() -> TestResult {
     assert_eq!(
         label_of(r#"{ "not": { "eq": ["result", "refused"] } }"#)?,
         "not refused"
@@ -336,10 +336,10 @@ fn graph_0026_24_15_says_not_before_what_it_holds() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: a label longer than 30 characters is cut to 30, the last of
+/// Item 24.17: a label longer than 30 characters is cut to 30, the last of
 /// them `…`; a command's line too.
 #[test]
-fn graph_0026_24_15_cuts_a_long_label() -> TestResult {
+fn graph_0026_24_17_cuts_a_long_label() -> TestResult {
     let label = label_of(r#"{ "eq": ["result", "a reason far too long to be drawn whole"] }"#)?;
     assert_eq!(label, "a reason far too long to be d…");
     assert_eq!(label.chars().count(), 30);
@@ -355,12 +355,12 @@ fn graph_0026_24_15_cuts_a_long_label() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: the main path is drawn first: from the start, each state's
+/// Item 24.17: the main path is drawn first: from the start, each state's
 /// way out with no condition, until a state is met again; then the other
 /// states in the order the weave writes them, and each state's other ways
 /// out in the order written.
 #[test]
-fn graph_0026_24_15_draws_the_main_path_first() -> TestResult {
+fn graph_0026_24_17_draws_the_main_path_first() -> TestResult {
     let weave = r#"{
       "weavecode": 1,
       "start": "c",
@@ -385,12 +385,12 @@ fn graph_0026_24_15_draws_the_main_path_first() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: a dead end reached only by `failed` is folded into one box
+/// Item 24.17: a dead end reached only by `failed` is folded into one box
 /// listing every such state; a dead end any other way out reaches is drawn,
 /// and so is a state whose only way out goes to a folded one, `c`. With nothing
 /// folded, each is drawn with its arrows.
 #[test]
-fn graph_0026_24_15_folds_the_dead_ends_reached_only_by_failure() -> TestResult {
+fn graph_0026_24_17_folds_the_dead_ends_reached_only_by_failure() -> TestResult {
     let weave = r#"{
       "weavecode": 1,
       "start": "a",
@@ -425,10 +425,10 @@ fn graph_0026_24_15_folds_the_dead_ends_reached_only_by_failure() -> TestResult 
     Ok(())
 }
 
-/// Item 24.15: the start is never folded, even with nothing but `failed` to
+/// Item 24.17: the start is never folded, even with nothing but `failed` to
 /// it and no way out.
 #[test]
-fn graph_0026_24_15_never_folds_the_start() -> TestResult {
+fn graph_0026_24_17_never_folds_the_start() -> TestResult {
     let weave = r#"{
       "weavecode": 1,
       "start": "a",
@@ -453,7 +453,7 @@ fn graph_0026_24_4_is_the_same_every_time() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, items 24.4 and 24.15: a state whose name Mermaid would
+/// Decision 0026, items 24.4 and 24.17: a state whose name Mermaid would
 /// misread is drawn under an id of its own, with its name as its label: its
 /// runs of letters and digits joined by `_`, or `_` and its place in
 /// the drawing when that is taken or misread too (one of Mermaid's words, or
@@ -500,10 +500,10 @@ fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: a command written as a list, the program and each argument,
+/// Item 24.17: a command written as a list, the program and each argument,
 /// is drawn as its words, never as JSON.
 #[test]
-fn graph_0026_24_15_draws_a_command_written_as_a_list_as_its_words() -> TestResult {
+fn graph_0026_24_17_draws_a_command_written_as_a_list_as_its_words() -> TestResult {
     let weave = r#"{
       "weavecode": 1,
       "start": "checking",
@@ -581,11 +581,11 @@ fn graph_0026_24_4_does_not_draw_a_weave_with_faults() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: a weave built in Rust whose condition cannot be written as a
+/// Item 24.17: a weave built in Rust whose condition cannot be written as a
 /// weave, a value on the left of a comparison, is still drawn, the value
 /// said as itself.
 #[test]
-fn graph_0026_24_15_says_a_value_on_the_left_as_itself() -> TestResult {
+fn graph_0026_24_17_says_a_value_on_the_left_as_itself() -> TestResult {
     let weave: Weave = Weave::new()
         .start("a")
         .state("a")

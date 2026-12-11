@@ -225,7 +225,7 @@ fn cloudflare_env(health: &str) -> Vec<(&str, &str)> {
 #[test]
 fn deploy_fly_deploys_the_app_fly_app_names_and_asks_its_health() -> TestResult {
     let place = Place::new("deploy-fly")?;
-    let want = sha256_of(&repo().join(ISSUES).join("issues.json"))?;
+    let want = sha256_of(&repo().join(ISSUES).join("issues.sto.json"))?;
     let served = health(&want);
     let ran = place.deploy(&[ISSUES, "fly"], &fly_env(&served))?;
     assert_eq!(ran.code(), Some(0), "{}", ran.stderr());
@@ -263,7 +263,7 @@ fn deploy_fly_deploys_the_app_fly_app_names_and_asks_its_health() -> TestResult 
 #[test]
 fn deploy_fails_when_health_serves_another_weave() -> TestResult {
     let place = Place::new("deploy-other-weave")?;
-    let want = sha256_of(&repo().join(ISSUES).join("issues.json"))?;
+    let want = sha256_of(&repo().join(ISSUES).join("issues.sto.json"))?;
     let other = "0".repeat(64);
     let served = health(&other);
     let ran = place.deploy(&[ISSUES, "fly"], &fly_env(&served))?;
@@ -388,12 +388,40 @@ fn deploy_fly_refuses_a_fly_toml_that_names_an_app() -> TestResult {
     Ok(())
 }
 
+/// Plan item 23.25. Without `fly` on the machine a Fly.io deploy stops
+/// before anything runs and says `scripts/setup` installs it; a dry run
+/// says the same as a note and goes on.
+#[test]
+fn deploy_fly_without_fly_says_scripts_setup_installs_it() -> TestResult {
+    let place = Place::new("deploy-no-fly")?;
+    std::fs::remove_file(place.0.join("bin/fly"))?;
+    let ran = place.deploy(&[ISSUES, "fly"], &fly_env(""))?;
+    assert_eq!(ran.code(), Some(1), "{}", ran.stderr());
+    assert!(
+        ran.stderr()
+            .contains("fly is not on this machine. scripts/setup installs it."),
+        "{}",
+        ran.stderr()
+    );
+    assert!(ran.calls.is_empty(), "{:?}", ran.calls);
+    let dry = place.deploy(&["--dry-run", ISSUES, "fly"], &fly_env(""))?;
+    assert_eq!(dry.code(), Some(0), "{}", dry.stderr());
+    assert!(
+        dry.stderr().contains(
+            "deploy: note: fly is not on this machine, and a real run stops here. scripts/setup installs it."
+        ),
+        "{}",
+        dry.stderr()
+    );
+    Ok(())
+}
+
 /// Plan item 23.18. `--dry-run` checks as a real run does, prints each
 /// command it would run, and runs none.
 #[test]
 fn deploy_dry_run_prints_what_it_would_run_and_runs_nothing() -> TestResult {
     let place = Place::new("deploy-dry")?;
-    let want = sha256_of(&repo().join(ISSUES).join("issues.json"))?;
+    let want = sha256_of(&repo().join(ISSUES).join("issues.sto.json"))?;
     let ran = place.deploy(&["--dry-run", ISSUES, "fly"], &fly_env(""))?;
     assert_eq!(ran.code(), Some(0), "{}", ran.stderr());
     assert_eq!(
@@ -449,7 +477,7 @@ fn deploy_is_told_the_place_by_the_directory_or_refuses_to_guess() -> TestResult
 #[test]
 fn deploy_cloudflare_hands_the_weave_and_endpoint_and_asks_health() -> TestResult {
     let place = Place::new("deploy-cloudflare")?;
-    let weave = repo().join(ISSUES).join("issues.json");
+    let weave = repo().join(ISSUES).join("issues.sto.json");
     let want = sha256_of(&weave)?;
     let served = health(&want);
     let ran = place.deploy(&[ISSUES, "cloudflare"], &cloudflare_env(&served))?;

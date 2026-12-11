@@ -8,8 +8,8 @@
 // crates/engine/src/construct.rs (`Loom::new`). The fixtures in
 // cue/testdata are read by both, so the two cannot drift unseen.
 //
-//   cue vet -d '#Weave'       cue/ examples/intake/intake.json
-//   cue vet -d '#StrictWeave' cue/ examples/intake/intake.json
+//   cue vet -d '#Weave'       cue/ examples/intake/intake.sto.json
+//   cue vet -d '#StrictWeave' cue/ examples/intake/intake.sto.json
 //
 // Or cue/check, which picks the weave for each file.
 package stoe
@@ -34,13 +34,19 @@ import (
 
 // #Weave is a weave as the loom reads it.
 #Weave: {
+	// Where an editor finds this file's JSON Schema, set aside (decision 0032).
+	"$schema"?: string
 	// The weavecode version, required; only 1 is read (decision 0025, point 12).
 	weavecode!: 1
 	// STOE-start. The state a record that comes in is placed in.
 	start!: #Name
 	// Each state, its command and its ways out. A state that a way out
 	// goes to is a state of the loom even when it is not written here.
-	state: [#Name]: #State
+	// A state's name is any string but the empty one, held here by a
+	// regular expression and not by #Name, so that the JSON Schema made
+	// from this file (schema/make) keeps each state's shape: `cue def --out
+	// jsonschema` drops a pattern that is a definition.
+	state: [=~"[\\s\\S]"]: #State
 
 	// `loom`, `entries` and `states` were read before decision 0020: the
 	// weave is closed, so each is refused as a field not allowed.
@@ -105,7 +111,7 @@ import (
 
 	// Set by #StrictWeave.
 	_strict: *false | bool
-	_named: [for s, _ in state {s}]
+	_named:  [for s, _ in state {s}]
 	_typos: [
 		if _strict for s, rows in _rows for w in rows if !list.Contains(_named, w.to) {
 			"state \"\(s)\": the way out to \"\(w.to)\" goes to a state not written under `state`"
@@ -130,9 +136,13 @@ _verbs: ["run", "take", "query"]
 // #State is one state: at most one command, under its verb, and its ways
 // out, a list under `move`, top rung first.
 #State: close({
-	run?:   #Line
-	take?:  #Line
+	// The state's command; the record is left as it was.
+	run?: #Line
+	// The state's command; the record is replaced by what it printed.
+	take?: #Line
+	// The state's command; the JSON it printed is for the ways out to read.
 	query?: #Line
+	// The ways out of the state, tried in the order written: the first open one is taken.
 	move?: [...#Way]
 })
 
@@ -142,8 +152,11 @@ _verbs: ["run", "take", "query"]
 #Way: #Go | #Otherwise | #Completed | #Failed
 
 #Go: close({
-	go:     #Name
-	when?:  #Expr
+	// The state the record goes to.
+	go: #Name
+	// The guard: the way out is open when it holds.
+	when?: #Expr
+	// The way out is open once the record has been in the state this long.
 	after?: #Duration
 	// Not both: a way out has at most one condition.
 	if when != _|_ if after != _|_ {
@@ -151,30 +164,76 @@ _verbs: ["run", "take", "query"]
 	}
 })
 
-#Otherwise: close({otherwise: #Name})
+#Otherwise: close({
+	// The state the record goes to when no way out above is open.
+	otherwise: #Name
+})
 
-#Completed: close({completed: #Name, when?: #Expr})
+#Completed: close({
+	// The state the record goes to when the command ended with status 0.
+	completed: #Name
+	// The guard: the way out is open when it holds.
+	when?: #Expr
+})
 
-#Failed: close({failed: #Name, when?: #Expr})
+#Failed: close({
+	// The state the record goes to when the command ended with any other status, a timeout included.
+	failed: #Name
+	// The guard: the way out is open when it holds.
+	when?: #Expr
+})
 
 // #Expr is a condition (STOE-guard): an object with exactly one key.
 #Expr: #Field | #Query | #Compare | #All | #Any | #Not
 
-#Field: close({field: string})
+#Field: close({
+	// The value of the record's field of this name.
+	field: string
+})
 
 // STOE-query. What a `query` brought back.
-#Query: close({query: string})
+#Query: close({
+	// The value of this name in what the state's query brought back.
+	query: string
+})
 
-#All: close({all: [...#Expr]})
+// `!`: written, if only as `[]`. CUE refuses `{}` without it too, as
+// incomplete; with it, the JSON Schema made from this file says so.
+#All: close({
+	// Holds when every condition in the list holds.
+	all!: [...#Expr]
+})
 
-#Any: close({any: [...#Expr]})
+#Any: close({
+	// Holds when any condition in the list holds.
+	any!: [...#Expr]
+})
 
-#Not: close({not: #Expr})
+#Not: close({
+	// Holds when the condition does not.
+	not: #Expr
+})
 
 // A comparison takes a field's name, then a value (decision 0020).
-#Compare: close({eq: #Sides}) | close({ne: #Sides}) |
-	close({lt: #Sides}) | close({le: #Sides}) |
-	close({gt: #Sides}) | close({ge: #Sides})
+#Compare: close({
+	// Holds when the field's value equals the value.
+	eq: #Sides
+}) | close({
+	// Holds when the field's value does not equal the value.
+	ne: #Sides
+}) | close({
+	// Holds when the field's value is less than the value.
+	lt: #Sides
+}) | close({
+	// Holds when the field's value is less than or equal to the value.
+	le: #Sides
+}) | close({
+	// Holds when the field's value is greater than the value.
+	gt: #Sides
+}) | close({
+	// Holds when the field's value is greater than or equal to the value.
+	ge: #Sides
+})
 
 #Sides: [#Left, #Right]
 

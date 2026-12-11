@@ -77,3 +77,43 @@ async fn health_says_the_loom_runs_and_what_it_is() -> TestResult {
     loom.shutdown().await;
     Ok(())
 }
+
+/// Decision 0026, point 8: a weave's file is best named `*.sto.json`, and
+/// a loom started from one with no name of its own drops the whole suffix,
+/// on `GET /health` and in the manifest. The name is a convention: a weave
+/// in a file with any other name is read and served as well, named after
+/// its file as before, or by the name it is given where its file's name is
+/// not a loom's name (`[a-z0-9-]+`).
+#[tokio::test]
+async fn health_names_the_loom_without_sto_json_and_any_name_is_served() -> TestResult {
+    let stem = format!("stoe-health-{}-named", std::process::id());
+    for (file, given, name) in [
+        (format!("{stem}.sto.json"), None, stem.as_str()),
+        (format!("{stem}.json"), None, stem.as_str()),
+        (stem.clone(), None, stem.as_str()),
+        (format!("{stem}.weave"), Some("desk"), "desk"),
+    ] {
+        let file = Scratch(std::env::temp_dir().join(file));
+        std::fs::write(&file.0, DESK)?;
+        let document = Threading::from_json(&json!({ "weave": file.0, "port": 0 }).to_string())?;
+        let mut host = host::settle_with(document, |_| None)?;
+        host.name = given.map(str::to_string);
+        let loom = host.start().await?;
+        let client = reqwest::Client::new();
+        let health: Value = client
+            .get(format!("{}/health", loom.base_url()))
+            .send()
+            .await?
+            .json()
+            .await?;
+        assert_eq!(health["weave"]["name"], json!(name), "{}", file.0.display());
+        assert_eq!(
+            health["weave"]["sha256"],
+            json!(sha256(DESK.as_bytes())),
+            "{}",
+            file.0.display()
+        );
+        loom.shutdown().await;
+    }
+    Ok(())
+}

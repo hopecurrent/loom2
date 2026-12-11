@@ -1,5 +1,5 @@
 //! Graph — a weave drawn as Mermaid's `stateDiagram-v2`, or as Graphviz
-//! DOT (decision 0026, point 3), to be read by a person (item 24.15).
+//! DOT (decision 0026, point 3), to be read by a person (item 24.17).
 //!
 //! The drawing is read from the weave and never written back. It is a
 //! function of the [`Weave`] with no IO, so the binary, a language
@@ -105,7 +105,7 @@ pub struct State {
     /// The state's name, as the weave writes it.
     pub name: String,
     /// What it runs, `take work` or `send refusal`, or `None` for a state
-    /// with no command (decision 0028, item 24.15).
+    /// with no command (decision 0028, item 24.17).
     pub command: Option<String>,
 }
 
@@ -421,7 +421,7 @@ impl Drawing {
     }
 }
 
-/// Decision 0026, items 24.4 and 24.15. The weave `weave` drawn as
+/// Decision 0026, items 24.4 and 24.17. The weave `weave` drawn as
 /// Mermaid's `stateDiagram-v2`, its dead ends reached only by `failed`
 /// folded, as [`Drawing::mermaid`] writes it. DOT is [`Drawing::dot`].
 ///
@@ -433,7 +433,7 @@ pub fn mermaid(weave: &Weave) -> Result<String, Vec<ConstructionError>> {
     Ok(Drawing::of(weave)?.mermaid())
 }
 
-/// Item 24.15. The condition `expr` said in a few words, never as JSON:
+/// Item 24.17. The condition `expr` said in a few words, never as JSON:
 ///
 /// - a field or what a `query` brought back: its name;
 /// - a field equal to a string: the string (`refused`); to `true`: the

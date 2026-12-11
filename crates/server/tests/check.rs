@@ -14,7 +14,7 @@ use std::process::{Command, Output, Stdio};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, by its path from this crate's directory.
-const DEV: &str = "../../examples/weaves/dev.json";
+const DEV: &str = "../../examples/weaves/dev.sto.json";
 
 /// A weave with two faults: a completed way out after one with no condition,
 /// and a way out beside a command.
@@ -86,6 +86,29 @@ fn check_0026_a_weave_with_no_fault_prints_nothing_and_exits_0() -> TestResult {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(text(&output.stdout), "");
     assert_eq!(text(&output.stderr), "");
+    Ok(())
+}
+
+/// Decision 0026, point 8: `*.sto.json` is a convention, not a rule.
+/// `sto check` and `sto graph` read a weave by its bytes, whatever its
+/// file is called: `.sto.json`, `.json`, another suffix, or none.
+#[test]
+fn check_0026_a_weave_is_read_whatever_its_file_is_called() -> TestResult {
+    let dev = std::fs::read_to_string(DEV)?;
+    for name in ["any.sto.json", "any.json", "any.weave", "any"] {
+        let weave = WeaveFile::holding(name, &dev)?;
+        let output = check(&weave.path(), "")?;
+        assert_eq!(output.status.code(), Some(0), "check {name}");
+        assert_eq!(text(&output.stdout), "", "check {name}");
+        let graph = Command::new(env!("CARGO_BIN_EXE_sto"))
+            .args(["graph", &weave.path()])
+            .output()?;
+        assert_eq!(graph.status.code(), Some(0), "graph {name}");
+        assert!(
+            text(&graph.stdout).starts_with("stateDiagram-v2"),
+            "graph {name}"
+        );
+    }
     Ok(())
 }
 

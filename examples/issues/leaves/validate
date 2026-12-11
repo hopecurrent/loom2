@@ -2,7 +2,7 @@
 # examples/issues/leaves/validate — check that an issue follows the format.
 #
 # The issues weave runs this as the `run` of its start, `posted`
-# (examples/issues/issues.json names `validate`, and the host finds this
+# (examples/issues/issues.sto.json names `validate`, and the host finds this
 # file in the weave's leaves/ folder):
 #
 #     sto --host examples/issues/threading.json

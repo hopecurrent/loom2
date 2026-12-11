@@ -1,5 +1,5 @@
 {
-  "weave": "weaves/dev.json",
+  "weave": "weaves/dev.sto.json",
   "port": 3000,
   "data": "dev.journal",
   "leaves": {

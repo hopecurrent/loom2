@@ -1,0 +1,177 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "Adapter": {
+            "description": "#Adapter is a command handed each event, or an address each event is\nposted to; `events` names the kinds it takes, all of them when left out.",
+            "anyOf": [
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "command": {
+                            "type": "string",
+                            "description": "The command line each event is handed to, on its stdin."
+                        },
+                        "events": {
+                            "type": "array",
+                            "description": "The kinds of event the adapter takes; all six when left out.",
+                            "items": {
+                                "$ref": "#/$defs/EventType"
+                            }
+                        }
+                    },
+                    "required": [
+                        "command"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "events": {
+                            "type": "array",
+                            "description": "The kinds of event the adapter takes; all six when left out.",
+                            "items": {
+                                "$ref": "#/$defs/EventType"
+                            }
+                        },
+                        "headers": {
+                            "type": "object",
+                            "description": "Each header's value, or the variable that holds it.",
+                            "additionalProperties": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/FromEnv"
+                                    }
+                                ]
+                            }
+                        },
+                        "url": {
+                            "description": "The address each event is posted to, or the variable that holds it.",
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/$defs/FromEnv"
+                                }
+                            ]
+                        }
+                    },
+                    "required": [
+                        "url"
+                    ]
+                }
+            ]
+        },
+        "Duration": {
+            "type": "string",
+            "description": "#Duration is a length of time: a whole number and ms, s, m, h or d, as\nin \"10m\" (read_duration).",
+            "pattern": "^[0-9]+(ms|s|m|h|d)$"
+        },
+        "EventType": {
+            "description": "The six kinds of event (crates/engine/src/event.rs, `Kind::type_name`).",
+            "enum": [
+                "stoelzl.record.posted",
+                "stoelzl.record.refused",
+                "stoelzl.record.moved",
+                "stoelzl.record.gone",
+                "stoelzl.command.started",
+                "stoelzl.command.ended"
+            ]
+        },
+        "FromEnv": {
+            "type": "object",
+            "description": "#FromEnv is a secret, or an address held as a secret is (decision 0031,\npoint 2), read from the environment variable it names.",
+            "additionalProperties": false,
+            "properties": {
+                "env": {
+                    "type": "string",
+                    "description": "The name of the environment variable."
+                }
+            },
+            "required": [
+                "env"
+            ]
+        },
+        "Leaf": {
+            "type": "object",
+            "description": "#Leaf is a command and how long it may run. With no command, the\ncommand is the file leaves/<name>, or the line itself.",
+            "additionalProperties": false,
+            "properties": {
+                "command": {
+                    "type": "string",
+                    "description": "The command line the leaf runs."
+                },
+                "limit": {
+                    "description": "How long the command may run, as in \"10m\".",
+                    "$ref": "#/$defs/Duration"
+                }
+            }
+        }
+    },
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+        "$schema": {
+            "type": "string",
+            "description": "Where an editor finds this file's JSON Schema, set aside (decision 0032)."
+        },
+        "adapters": {
+            "type": "array",
+            "description": "Where the events go (decision 0023).",
+            "items": {
+                "$ref": "#/$defs/Adapter"
+            }
+        },
+        "data": {
+            "type": "string",
+            "description": "Where the records are kept across a restart."
+        },
+        "image": {
+            "type": "string",
+            "description": "The image every command runs in, as `docker run` takes it (decision\n0029): on a laptop, a new container of it for each command. The\nWorker reads it and uses the image its wrangler.jsonc names."
+        },
+        "leaves": {
+            "type": "object",
+            "description": "The leaf for each name a state's command line may be.",
+            "additionalProperties": {
+                "$ref": "#/$defs/Leaf"
+            }
+        },
+        "listen": {
+            "type": "string",
+            "description": "The address the loom listens on; left out, loopback."
+        },
+        "log_keep": {
+            "type": "string",
+            "description": "How much of the end of one command's stderr is kept, in the\nrecord's log and in the events (decision 0025, point 5): a whole\nnumber and b, kb or mb, as in \"8kb\"; 8kb when left out.",
+            "pattern": "^[0-9]+(b|kb|mb)$"
+        },
+        "port": {
+            "type": "integer",
+            "description": "The port the loom serves on.",
+            "maximum": 65535,
+            "minimum": 0
+        },
+        "token": {
+            "description": "The bearer token, read from the environment.",
+            "$ref": "#/$defs/FromEnv"
+        },
+        "variables": {
+            "type": "array",
+            "description": "The variables a command's container is handed, by name (decision\n0031, point 4): with `image`, each one set on the laptop is passed as\n`docker run -e NAME`, its value never written. The Worker reads it\nand does nothing with it.",
+            "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            }
+        },
+        "weave": {
+            "type": "string",
+            "description": "The weave, as a path."
+        }
+    }
+}

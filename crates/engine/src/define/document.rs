@@ -130,6 +130,17 @@ pub(super) struct Document {
         deserialize_with = "no_states"
     )]
     _states: Option<IgnoredAny>,
+    /// Where an editor finds the weave's JSON Schema, by the key JSON
+    /// Schema names for it (decision 0032): a string, read and set aside,
+    /// so a document that is read never holds it and it is not written
+    /// back. Any other value, `null` too, is refused at its place.
+    #[serde(
+        default,
+        skip_serializing,
+        rename = "$schema",
+        deserialize_with = "schema_url"
+    )]
+    _schema: Option<IgnoredAny>,
 }
 
 /// The weavecode versions this loom reads.
@@ -142,6 +153,11 @@ fn written<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D:
     deserializer
         .deserialize_any(Judged(weavecode))
         .map(|version| version.as_u64())
+}
+
+/// The value under `$schema`, set aside once it is read as a string.
+fn schema_url<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<IgnoredAny>, D::Error> {
+    String::deserialize(deserializer).map(|_| None)
 }
 
 /// What a weave without `weavecode` is refused with.
@@ -671,6 +687,7 @@ impl From<Weave> for Document {
             _entries: None,
             state: States(states),
             _states: None,
+            _schema: None,
         }
     }
 }

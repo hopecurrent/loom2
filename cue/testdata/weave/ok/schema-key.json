@@ -1,0 +1,8 @@
+{
+  "$schema": "https://raw.githubusercontent.com/hopecurrent/stoe/main/schema/weavecode.schema.json",
+  "weavecode": 1,
+  "start": "queued",
+  "state": {
+    "queued": { "move": [{ "go": "done" }] }
+  }
+}

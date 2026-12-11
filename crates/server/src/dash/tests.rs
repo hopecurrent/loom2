@@ -348,7 +348,7 @@ fn an_event_is_shaped_for_the_page() {
     );
 }
 
-/// Item 24.15. The dashboard draws the weave folded, as `sto graph` does:
+/// Item 24.17. The dashboard draws the weave folded, as `sto graph` does:
 /// a dead end reached only by `failed` gets no arrow and is listed in one
 /// box, with the number held in it beside its name; every other state has
 /// its count on a line of its own.

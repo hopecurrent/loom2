@@ -1,7 +1,7 @@
-//! Decision 0026, items 24.5 and 24.15: `sto graph --format dot` prints the
+//! Decision 0026, items 24.5 and 24.17: `sto graph --format dot` prints the
 //! weave as Graphviz DOT and `--format svg` as SVG, each drawing what
 //! Mermaid draws (decision 0028: each state's command under its name, no
-//! colours; item 24.15: short labels, the dead ends reached only by
+//! colours; item 24.17: short labels, the dead ends reached only by
 //! `failed` folded into one box, top to bottom); `--format mermaid` is the
 //! default. Run as a user runs it, as a process.
 //!
@@ -17,7 +17,7 @@ use std::process::{Command, Output, Stdio};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, from the crate's folder.
-const DEV: &str = "../../examples/weaves/dev.json";
+const DEV: &str = "../../examples/weaves/dev.sto.json";
 
 /// What every DOT drawing starts with: how a state, the start and the end
 /// are drawn.
@@ -143,7 +143,7 @@ fn graph_0026_24_5_draws_mermaid_unless_asked_otherwise() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, items 24.5 and 24.15: `--format dot` prints the dev
+/// Decision 0026, items 24.5 and 24.17: `--format dot` prints the dev
 /// example as DOT, exactly: top to bottom, the same states, edges and
 /// labels as Mermaid, the start from a point and each end to a double
 /// circle, what each state runs on the line under its name (decision 0028),
@@ -171,7 +171,7 @@ fn graph_0026_24_5_prints_the_dev_example_as_dot() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, items 24.5 and 24.15: in DOT each kind of way out is
+/// Decision 0026, items 24.5 and 24.17: in DOT each kind of way out is
 /// labelled as Mermaid labels it (none for a `completed`, `otherwise` or
 /// `go` with no condition; `failed`, with its condition after a comma; the
 /// condition said; `after` and its time), the states in Mermaid's order,
@@ -238,7 +238,7 @@ fn graph_0026_24_5_quotes_what_dot_would_misread() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, items 24.5 and 24.15: `--format svg` prints well-formed
+/// Decision 0026, items 24.5 and 24.17: `--format svg` prints well-formed
 /// XML, an `svg` element, that names every state of the dev example, the
 /// folded among them, and labels every edge that has a label.
 #[test]
@@ -338,7 +338,7 @@ fn graph_0026_24_5_draws_no_weave_with_faults_in_any_format() -> TestResult {
 }
 
 /// The design loop's weave (see `crates/engine/tests/graph.rs`).
-const DESIGN_LOOP: &str = "../engine/tests/fixtures/design-loop.json";
+const DESIGN_LOOP: &str = "../engine/tests/fixtures/design-loop.sto.json";
 
 /// The width and height an SVG says it is.
 fn size_of(svg: &str) -> Result<(f64, f64), Box<dyn Error>> {
@@ -353,12 +353,12 @@ fn size_of(svg: &str) -> Result<(f64, f64), Box<dyn Error>> {
     Ok((number("width")?, number("height")?))
 }
 
-/// Item 24.15: folded, the design loop's weave is drawn as SVG under 2,000
+/// Item 24.17: folded, the design loop's weave is drawn as SVG under 2,000
 /// pixels wide (5,767 before, every way out an arrow) and no taller than
 /// 1,400; drawn with nothing folded it is wider. The 1,400 pixels wide the
 /// owner was promised is not reached: the brief says why.
 #[test]
-fn graph_0026_24_15_draws_the_design_loop_as_svg_within_bounds() -> TestResult {
+fn graph_0026_24_17_draws_the_design_loop_as_svg_within_bounds() -> TestResult {
     let (width, height) = size_of(&drawn(&["--format", "svg", DESIGN_LOOP], "")?)?;
     assert!(width < 2000.0, "{width} wide");
     assert!(height <= 1400.0, "{height} high");
@@ -370,10 +370,10 @@ fn graph_0026_24_15_draws_the_design_loop_as_svg_within_bounds() -> TestResult {
     Ok(())
 }
 
-/// Item 24.15: `--all` draws every state with its arrows, in DOT as in
+/// Item 24.17: `--all` draws every state with its arrows, in DOT as in
 /// Mermaid: no box of folded states.
 #[test]
-fn graph_0026_24_15_draws_everything_with_all() -> TestResult {
+fn graph_0026_24_17_draws_everything_with_all() -> TestResult {
     let dot = drawn(&["--format", "dot", "--all", DEV], "")?;
     assert!(!dot.contains("folded"), "{dot}");
     assert!(dot.contains("    s0 -> s3 [label=\"failed\"];\n"), "{dot}");

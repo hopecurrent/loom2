@@ -25,6 +25,6 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --chmod=755 leaves/validate /work/leaves/validate
-COPY issues.json threading.fly.json /work/
+COPY issues.sto.json threading.fly.json /work/
 
 WORKDIR /work

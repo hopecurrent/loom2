@@ -447,7 +447,7 @@ impl Weave {
 
     /// The condition each way out of `state` tests, in the order written:
     /// its `when`, alone or beside `completed` or `failed`, or `None`. The
-    /// drawing labels a way out with it (item 24.15).
+    /// drawing labels a way out with it (item 24.17).
     pub(crate) fn conditions(&self, state: &str) -> Vec<Option<&Expr>> {
         self.ways
             .iter()
