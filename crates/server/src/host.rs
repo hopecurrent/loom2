@@ -28,6 +28,7 @@
 //! | `adapters` | who is told each event: `{ "command": … }` or `{ "url": …, "headers": … }`, each with an optional `events` list ([`crate::events`]) | no event is said |
 //! | `log_keep` | how much of the end of one command's stderr is kept, in the record's log and in the events: a whole number and `b`, `kb` or `mb`, as in `"8kb"` | 8 KB ([`stoe_engine::event::LOG_KEEP`]) |
 //! | `image` | the image every command of the weave is run in, as `docker run` takes it: each command runs in a new container of it ([`crate::command`]) | each command runs on the machine itself |
+//! | `variables` | the names of the variables a command's container is handed, with `image`: each one set here is passed as `docker run -e NAME`, its value never on a command line ([`crate::command`]) | a container is handed no variable |
 //!
 //! **`STOE-entry`.** A weave names its start, and this document says
 //! nothing of where a record is placed. **`STOE-start`.** A posted record
@@ -181,6 +182,7 @@ pub fn settle_with(
         adapters,
         log_keep,
         image: document.image,
+        variables: document.variables,
     })
 }
 
@@ -215,6 +217,9 @@ pub struct Host {
     /// The image every command is run in, a new container of it for each;
     /// none runs each command on the machine itself.
     pub image: Option<String>,
+    /// The variables a command's container is handed, by name, each one
+    /// that is set; nothing without an image.
+    pub variables: Vec<String>,
 }
 
 impl Host {
@@ -244,6 +249,7 @@ impl Host {
             log_keep: Some(self.log_keep),
             weave_sha256: None,
             image: self.image,
+            variables: self.variables,
         };
         let path = Path::new(&self.weave);
         let name = self.name.unwrap_or_else(|| name_of(path));

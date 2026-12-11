@@ -30,6 +30,11 @@ import (
 	// 0029): on a laptop, a new container of it for each command. The
 	// Worker reads it and uses the image its wrangler.jsonc names.
 	image?: string
+	// The variables a command's container is handed, by name (decision
+	// 0031, point 4): with `image`, each one set on the laptop is passed as
+	// `docker run -e NAME`, its value never written. The Worker reads it
+	// and does nothing with it.
+	variables?: [...=~"^[A-Za-z_][A-Za-z0-9_]*$"]
 })
 
 // #Leaf is a command and how long it may run. With no command, the

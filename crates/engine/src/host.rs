@@ -105,6 +105,29 @@ fn deserialize_size<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option
     read_size(&text).map(Some).map_err(serde::de::Error::custom)
 }
 
+/// Whether `name` is a variable's name: a letter or `_`, then letters,
+/// digits and `_`.
+fn is_variable(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Read the names of variables, refusing the first that is not one.
+fn deserialize_variables<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    let names = Vec::<String>::deserialize(deserializer)?;
+    match names.iter().find(|name| !is_variable(name)) {
+        Some(name) => Err(serde::de::Error::custom(format!(
+            "{name:?} is not a variable's name: a letter or `_`, then letters, digits and `_`"
+        ))),
+        None => Ok(names),
+    }
+}
+
 /// A leaf as it is written: a command, and its time limit when it says
 /// one.
 ///
@@ -273,6 +296,17 @@ pub struct Threading {
     /// its `wrangler.jsonc` names.
     #[serde(default)]
     pub image: Option<String>,
+    /// The environment variables a command's container is handed, by name
+    /// (decision 0031, point 4): with `image`, on the laptop host, each one
+    /// that is set in the host's environment is passed to `docker run` as
+    /// `-e NAME`, so its value is never on a command line. Without `image`
+    /// it changes nothing: a command is the host's child and has its whole
+    /// environment. Each is a variable's name, a letter or `_` and then
+    /// letters, digits and `_`; anything else is a read error that says
+    /// which. The Worker reads it and does nothing with it: what its
+    /// containers are handed is the deployment's.
+    #[serde(default, deserialize_with = "deserialize_variables")]
+    pub variables: Vec<String>,
     /// The key the weave was named under before the sweep of names
     /// (decision 0025, point 13): known, so that it is refused in words.
     /// A document that is read never holds it.
@@ -306,8 +340,8 @@ impl Threading {
     }
 
     /// This document laid over `under`: what this one says stands, and what
-    /// it does not say is `under`'s. A document that lists adapters stands
-    /// over one that lists none or others.
+    /// it does not say is `under`'s. A document that lists adapters, or
+    /// variables, stands over one that lists none or others.
     ///
     /// The leaves are said name by name: a leaf here stands
     /// over `under`'s leaf for the same name, and keeps that leaf's command
@@ -336,6 +370,11 @@ impl Threading {
             },
             log_keep: self.log_keep.or(under.log_keep),
             image: self.image.or(under.image),
+            variables: if self.variables.is_empty() {
+                under.variables
+            } else {
+                self.variables
+            },
             old_loom: None,
             old_draft: None,
             folder: self.folder.or(under.folder),

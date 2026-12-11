@@ -88,6 +88,7 @@ where
         log_keep: None,
         weave_sha256: None,
         image: None,
+        variables: Vec::new(),
     };
     Ok(loom::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
 }
