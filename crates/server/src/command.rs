@@ -58,6 +58,7 @@ use nix::unistd::Pid;
 use stoe_core::Exited;
 use stoe_engine::Line;
 use stoe_engine::construct::{Command as EngineCommand, Verb};
+use stoe_host::host::{self, End};
 use stoe_host::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
@@ -120,6 +121,23 @@ pub(crate) fn for_list(
     };
     run.extend(arguments.iter().cloned());
     (run, leaf.limit)
+}
+
+/// **`STOE-command`.** The state's command `line` as it is run, and its
+/// limit: a line found as [`for_line`] finds it, a list as [`for_list`]
+/// does.
+pub(crate) fn found(leaves: &Leaves, line: Line, folder: &Path, inside: bool) -> (Line, Duration) {
+    match line {
+        Line::String(line) => {
+            let leaf = for_line(leaves, &line, folder, inside);
+            // `for_line` always gives a leaf with a command.
+            (Line::String(leaf.command.unwrap_or(line)), leaf.limit)
+        }
+        Line::List(list) => {
+            let (list, limit) = for_list(leaves, &list, folder, inside);
+            (Line::List(list), limit)
+        }
+    }
 }
 
 /// **`STOE-command`.** Why each of `commands` cannot be run, one line for
@@ -327,6 +345,25 @@ impl Ran {
                 String::from_utf8_lossy(tail).trim().to_string()
             }
             Err(why) => why.clone(),
+        }
+    }
+
+    /// How it ended, as plain things every host reads: an exit with a code
+    /// is that status, one with none (a signal) is said in the status's
+    /// own words, and a command with no exit was not waited for, and why.
+    #[must_use]
+    pub fn ran(self) -> host::Ran {
+        let end = match self.exit {
+            Ok(status) => status
+                .code()
+                .map_or_else(|| End::Otherwise(status.to_string()), End::Status),
+            Err(why) => End::Unwaited(why),
+        };
+        host::Ran {
+            end,
+            stdout: self.stdout,
+            stderr: self.stderr,
+            timed_out: self.timed_out,
         }
     }
 

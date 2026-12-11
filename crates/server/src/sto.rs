@@ -1,83 +1,62 @@
-//! A host: a sto's store, the clock, the network, and calls to `step`.
+//! The laptop's host: the one host, [`stoe_host::host::Host`], carried out
+//! with tokio, axum, processes and the journal (decision 0035, point 2).
 //!
 //! [`start`] serves any sto: it is handed the sto's parts, a store and
-//! where the sto's records come from, and knows nothing else about it. This module
-//! names no table, no state and no record type (`STOE-host`). It chooses no
-//! transition and evaluates no guard: every one of those is the engine's
-//! `step`.
+//! what the threading says, and knows nothing else about it. Every choice is
+//! the host's: what a request is answered, when `step` is called, the events
+//! and their IDs, how a command's ending is read and the time to wake. This
+//! module names no table, no state and no record type (`STOE-host`); it
+//! calls `step` nowhere, and holds the host behind one lock, so at any
+//! moment one `step` is writing (`STOE-writer`). It only carries out what
+//! the host says:
 //!
-//! The host calls `step` on three occasions and no other:
+//! - **listen.** axum hands each request to [`Host::fetch`](shared::Host::fetch) and sends its
+//!   reply ([`http`]).
+//! - **run** (`STOE-verb`, `STOE-exit`, `STOE-command`). Each command the
+//!   host says to start ([`Host::commands`](shared::Host::commands)) is found for its line
+//!   ([`Leaves::for_line`]): the threading's leaf of that name, else the
+//!   file `leaves/<line>` beside the weave, else the line itself, run with
+//!   `sh -c`, for no longer than the leaf's limit; in a new container of
+//!   the threading's image when it names one ([`command`]). A command
+//!   written as a list is the program and each argument, and is never
+//!   handed to `sh -c`: its first item is looked up as a line is. It runs
+//!   off to one side, the record as JSON and nothing else on its standard
+//!   input, and how it ended is handed back by its number
+//!   ([`Host::command_ended`](shared::Host::command_ended)). An ending the store could not keep is said
+//!   again a second later, until it is kept (decision 0035, "Where the two
+//!   hosts differ"). A command whose number is running is not started
+//!   again. A command still running when the sto stops is killed, and is
+//!   not run again when it starts: the state's `after` is the record's way
+//!   out.
+//! - **deliver** (decision 0025). Each event the host says
+//!   ([`Host::deliveries`](shared::Host::deliveries)) is queued for the adapters it names ([`events`]):
+//!   delivering never waits.
+//! - **wake.** One task sleeps until the time the host last asked for, and
+//!   calls [`Host::alarm`](shared::Host::alarm). With no time it calls nothing: a sto with
+//!   nothing to do is idle.
+//! - **log.** Each line the host says ([`Host::log`](shared::Host::log)) is written to
+//!   standard error.
 //!
-//! - **A record arrives.** `POST /records` calls `step` with the
-//!   record that is its body, at the time now, and replies with the step's
-//!   outcome: the ID the store handed out, the gate's error, or a record
-//!   the sto cannot read. The record is placed in its entry state
-//!   (`STOE-entry`) and takes its first open way out in that same step, so
-//!   it does not wait to move. A post whose `Idempotency-Key` the host
-//!   handed to `step` before is not handed again: it is replied to with
-//!   the ID its
-//!   record was held under, also when that record is gone
-//!   (**`STOE-arrival`**, R16). The store keeps those IDs ([`Keep`]),
-//!   each in one write with the step that held its record.
-//! - **The wake time passes.** Every `step` returns the next time a record
-//!   needs looking at, or none. The host sleeps until the time the last
-//!   step returned and calls `step` with nothing. With no wake time it does
-//!   not call at all: a sto with nothing to do is idle.
-//! - **A state's command ends.** The host calls `step` with how it ended,
-//!   by its number: see below.
-//!
-//! **A state's command** (`STOE-verb`, `STOE-exit`, `STOE-command`). A
-//! step also returns the commands it started, one for each record that
-//! entered a state with a command, each with its number. For each, the
-//! host finds the leaf for its line ([`Leaves::for_line`]): the
-//! threading's leaf of that name, else the file `leaves/<line>` beside the
-//! weave, else the line itself, run with `sh -c`, for no longer than
-//! the leaf's limit. A command written as a list is the program and each
-//! argument, and is never handed to `sh -c`: its first item is looked up
-//! as a line is. It runs the command off to one side, the record as
-//! JSON and nothing else on its standard input, and calls `step` with no
-//! arrival and how command N ended: completed on status 0, failed on any
-//! other end, a kill at its limit among them, with what it printed. It
-//! never learns which record the command was for: it passes the number
-//! back. The end of the command's standard error is written to the host's
-//! standard error with its number, and nothing of it is kept. A command
-//! whose number is running is not started again. A command runs to its
-//! end when its record has left the state, and `step` shows that ending to
-//! nothing. A command still running when the host stops is killed, and is
-//! not run again when the host starts: the state's `after` is the record's
-//! way out.
-//!
-//! **Events** (decision 0025). After each step the host says what it did,
-//! and it says each command it starts and each that ends, with its exit,
-//! the end of its stderr and how long it ran, to the threading's adapters
-//! ([`events`]). A command the host killed at its limit is said `TimedOut`,
-//! in its ending and in the move after it. Saying an event never waits.
-//!
-//! **`STOE-entry`.** Every record the host is handed was posted, and it
-//! tells the engine only the state its sender named. **`STOE-start`.** A
-//! posted record sent to no state is placed at the start (decision 0020,
-//! point 8). No upstream is polled (decision 0019). Nothing
-//! checks that a sender is who it says it is: authenticating senders is
-//! not done here.
-//!
-//! Nothing produced is served. Every record a sto
-//! holds is served at `GET /held`, whatever type it arrived as, as it
-//! stands now, with its ID and since when it has been in the state the last
-//! step left it in, beside it.
+//! What the laptop does that another place need not: a command is killed
+//! when the sto stops, an adapter's queue drops an event when it is full,
+//! and [`RunningSto::steps`] counts the calls to `step`.
 
 use std::collections::HashSet;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
-use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde::{Serialize, de::DeserializeOwned};
 use stoe_core::StoManifest;
-use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError};
-use stoe_host::serve::{self, WeaveId, WithLog};
-use stoe_host::threading::Token;
+use stoe_engine::construct::{ConstructionError, StoParts};
+use stoe_engine::{Line, Started};
+use stoe_host::Keep;
+use stoe_host::event::LOG_KEEP;
+use stoe_host::host::{self as shared, Ran, Told};
+use stoe_host::request::{Request, Response};
+use stoe_host::serve::WeaveId;
+use stoe_host::threading::{RETRY_MS, Token};
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
     sync::watch,
@@ -88,15 +67,23 @@ use tokio::{
 use crate::{
     command::{self, Leaves},
     events::{self, Events},
-    http::{self, Records, SubmitError, unix_ms},
+    http::{self, Fetch},
 };
-use stoe_engine::step::Ending;
-use stoe_engine::{
-    construct::{ConstructionError, Sto, StoParts},
-    failure::StoreError,
-};
-use stoe_host::Keep;
-use stoe_host::event::{self, Event, LOG_KEEP};
+
+/// The host this module carries out, over the store `S`.
+type Host<R, S> = shared::Host<R, S>;
+
+/// A record a sto on the laptop holds: read and written as JSON, and
+/// handed between its tasks.
+pub trait Record: Serialize + DeserializeOwned + Send + Sync + 'static {}
+
+impl<R: Serialize + DeserializeOwned + Send + Sync + 'static> Record for R {}
+
+/// A store a sto on the laptop keeps its records in, handed between its
+/// tasks.
+pub trait Kept<R>: Keep<R> + Send + 'static {}
+
+impl<R, S: Keep<R> + Send + 'static> Kept<R> for S {}
 
 /// What a host is told when it starts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -109,7 +96,7 @@ pub struct HostConfig {
     /// weave's file. None is the directory the host was started in.
     pub folder: Option<PathBuf>,
     /// The token every request but `GET /health` must carry; none serves
-    /// every request ([`http::guarded`]).
+    /// every request. The host checks it ([`Host::fetch`](shared::Host::fetch)).
     pub token: Option<Token>,
     /// Who is told each event the host says ([`events`]): none when empty.
     pub adapters: Vec<events::Adapter>,
@@ -195,8 +182,19 @@ impl RunningSto {
 /// Why a sto was not built, as the error a start replies with.
 #[must_use]
 pub fn refused(errors: &[ConstructionError]) -> std::io::Error {
-    let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
-    std::io::Error::other(reasons.join("; "))
+    std::io::Error::other(shared::reasons(errors.iter().collect()))
+}
+
+/// The time now, in Unix milliseconds.
+///
+/// A clock set before 1970 reads as zero, and one past the range of `u64`
+/// as its largest value.
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
 }
 
 fn base_url(listener: &TcpListener) -> Result<String, std::io::Error> {
@@ -212,30 +210,25 @@ fn base_url(listener: &TcpListener) -> Result<String, std::io::Error> {
     Ok(format!("http://{address}"))
 }
 
-/// A sto's engine with its host's side of it: the lock, the wake time the
-/// last step returned, and the count of steps.
-///
-/// One lock, so at any moment one `step` is writing (`STOE-writer`).
+/// The host with the laptop's side of it: the one lock, the time to wake
+/// at, and what carries out the commands and the events.
 struct Hosted<R, S> {
-    engine: Mutex<Engine<R, S>>,
-    /// The wake time the last step returned, for the task that sleeps
-    /// until it.
+    /// The host. One lock, so at any moment one `step` is writing
+    /// (`STOE-writer`).
+    host: Mutex<Host<R, S>>,
+    /// The time the host last asked to be woken at, for the task that
+    /// sleeps until it.
     wake: watch::Sender<Option<u64>>,
-    steps: AtomicU64,
     /// The leaf for each name a state's command line may be.
     leaves: Leaves,
     /// The number of each state's command that is running.
-    commands: Mutex<HashSet<u64>>,
+    running: Mutex<HashSet<u64>>,
     /// The folder `leaves/` is looked for in.
     folder: PathBuf,
     /// Told to stop when the sto is: a command still running is killed.
     stopped: watch::Receiver<()>,
-    /// Where each event is said (decision 0025).
+    /// Where each event is delivered (decision 0025).
     events: Events,
-    /// The sto's start: where a record sent to no state is placed.
-    start: String,
-    /// How much of the end of one command's stderr is kept, in bytes.
-    log_keep: usize,
     /// The image every command is run in; none runs each on the machine.
     image: Option<String>,
     /// The variables each container is handed, by name.
@@ -244,118 +237,74 @@ struct Hosted<R, S> {
 
 impl<R, S> Hosted<R, S>
 where
-    R: Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Keep<R> + Send + 'static,
+    R: Record,
+    S: Kept<R>,
 {
-    /// Call `step` with `arrivals`, and how each command in `ended` ended,
-    /// at the time now, have the store keep what the step did as one
-    /// write, with `key` when it is the `Idempotency-Key` of an arrival held
-    /// ([`Keep::one_write`]), keep the wake time it returns, start each
-    /// command it started, write one line to standard error for each record
-    /// that is gone, with the state it left (`STOE-gone`), and return its
-    /// result for each arrival.
-    ///
-    /// **`STOE-arrival`.** A post whose `key` was handed to `step` before
-    /// is not handed again: its result is the ID its record was held under,
-    /// whether or not that record is held still, and nothing is stepped or
-    /// said. The key is looked up under the lock the step is taken under,
-    /// so the same key posted twice at once is stepped once.
-    ///
-    /// What the step did is said as events (decision 0025): each arrival
-    /// posted or refused, each move, each record gone and each command
-    /// started.
-    ///
-    /// This is the only place the host calls `step`.
-    ///
-    /// # Errors
-    ///
-    /// The step's error, as words: the store could not keep what it did,
-    /// or a record that moved cannot be written as JSON. Nothing the step
-    /// wrote is kept. The host then calls again in a second. Nothing else
-    /// is done with it here: how a command ended, handed in with a step
-    /// that failed, is not kept, and is lost ([`Self::start_command`]).
-    fn step(
-        self: &Arc<Self>,
-        arrivals: &[Arrival],
-        ended: &[Ended],
-        key: Option<&str>,
-    ) -> Result<Vec<Outcome>, String> {
-        let stepped = {
-            // A poisoned lock is taken anyway: a step changes the store only
-            // through the store, which keeps itself whole.
-            let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(key) = key {
-                match engine.store().sent(key) {
-                    Ok(Some(held)) => return Ok(vec![Outcome::Accepted(held)]),
-                    Ok(None) => {}
-                    Err(error) => return Err(format!("record store: {error}")),
-                }
-            }
-            self.steps.fetch_add(1, Ordering::Relaxed);
-            let now = unix_ms();
-            match S::one_write(&mut engine, key, |engine| engine.step(arrivals, ended, now)) {
-                Ok(Ok(stepped)) => Ok(stepped),
-                Ok(Err(error)) => Err(error.to_string()),
-                Err(error) => Err(format!("record store: {error}")),
-            }
-        };
-        match stepped {
-            Ok(stepped) => {
-                self.wake.send_replace(stepped.wake);
-                self.events.stepped(arrivals, &stepped, &self.start, key);
-                for started in stepped.started {
-                    self.start_command(started);
-                }
-                // `STOE-gone`: nothing of a record that is gone is kept,
-                // and this line is all that is said of it.
-                for gone in &stepped.gone {
-                    eprintln!("{}", event::gone_line(gone));
-                }
-                Ok(stepped.outcomes)
-            }
-            Err(error) => {
-                self.wake.send_replace(Some(
-                    unix_ms().saturating_add(stoe_host::threading::RETRY_MS),
-                ));
-                Err(error)
-            }
+    /// The host, under its lock. A poisoned lock is taken anyway: a step
+    /// changes the store only through the store, which keeps itself whole.
+    fn host(&self) -> MutexGuard<'_, Host<R, S>> {
+        self.host.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The host asked to be woken at `at` when it is some.
+    fn wake_at(&self, at: Option<u64>) {
+        if let Some(at) = at {
+            self.wake.send_replace(Some(at));
         }
     }
 
-    /// **`STOE-verb`** / **`STOE-exit`.** Run the command `step` started,
-    /// off to one side, with its record as JSON on its standard input, and
-    /// call `step` with how it ended, by its number.
+    /// Carry out what `host` has said since it was last asked: write each
+    /// line to standard error, queue each event for its adapters, and run
+    /// each command. Done under the host's lock, so events are queued in
+    /// the order they were said; none of it waits.
+    fn carry_out(self: &Arc<Self>, host: &mut Host<R, S>) {
+        for line in host.log() {
+            eprintln!("{line}");
+        }
+        for delivery in host.deliveries() {
+            self.events.deliver(&delivery);
+        }
+        for started in host.commands() {
+            self.run(started);
+        }
+    }
+
+    /// The time to wake came: the host is woken, and asks for the next.
+    fn alarm(self: &Arc<Self>) {
+        let mut host = self.host();
+        let next = host.alarm(unix_ms());
+        self.wake.send_replace(next);
+        self.carry_out(&mut host);
+    }
+
+    /// Hand the host how command `number` ended; its error says why the
+    /// store could not keep it.
+    fn ended(self: &Arc<Self>, number: u64, ran: &Ran) -> Result<(), String> {
+        let mut host = self.host();
+        let (kept, wake) = host.command_ended(number, ran, unix_ms());
+        self.wake_at(wake);
+        self.carry_out(&mut host);
+        kept
+    }
+
+    /// **`STOE-verb`** / **`STOE-exit`.** Run the command the host said to
+    /// start, off to one side, with its record as JSON on its standard
+    /// input, and hand back how it ended, by its number.
     ///
-    /// Its event `started` is said with the step's ([`Event::stepped`]).
-    /// A command whose number is running already starts nothing. The end
-    /// of its standard error is written to the host's, with its number
-    /// (R11). An ending the store could not keep is lost, and the state's
-    /// `after` is the record's way out. A command still running when the
-    /// sto stops is killed, and `step` is not told of it.
-    fn start_command(self: &Arc<Self>, started: Started) {
+    /// A command whose number is running already starts nothing: a store
+    /// that hands out a number twice runs its command once. An ending the
+    /// store could not keep is said again a second later, until it is kept
+    /// or the sto stops. A command still running when the sto stops is
+    /// killed, and the host is not told of it.
+    fn run(self: &Arc<Self>, started: Started) {
         let number = started.number;
-        let mut commands = self.commands.lock().unwrap_or_else(PoisonError::into_inner);
-        if !commands.insert(number) {
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        if !running.insert(number) {
             return;
         }
-        drop(commands);
-        // The record is in the state whose command this is, and stays in it
-        // while the command runs.
-        let id = started.id;
-        let from = started.state.clone();
-        let written = started.line.clone();
+        drop(running);
         let inside = self.image.is_some();
-        let (line, limit) = match started.line {
-            Line::String(line) => {
-                let leaf = command::for_line(&self.leaves, &line, &self.folder, inside);
-                // `for_line` always gives a leaf with a command.
-                (Line::String(leaf.command.unwrap_or(line)), leaf.limit)
-            }
-            Line::List(list) => {
-                let (list, limit) = command::for_list(&self.leaves, &list, &self.folder, inside);
-                (Line::List(list), limit)
-            }
-        };
+        let (line, limit) = command::found(&self.leaves, started.line, &self.folder, inside);
         let container = self
             .image
             .as_deref()
@@ -366,7 +315,6 @@ where
         let hosted = Arc::clone(self);
         let mut stopped = self.stopped.clone();
         tokio::spawn(async move {
-            let began = std::time::Instant::now();
             let running = async {
                 match (&container, &line) {
                     (Some(container), line) => container.run(line, limit, input).await,
@@ -379,112 +327,42 @@ where
                 _ = stopped.changed() => None,
             };
             hosted
-                .commands
+                .running
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .remove(&number);
             let Some(ran) = ran else {
                 return;
             };
-            let said = ran.said();
-            if !said.is_empty() {
-                eprintln!("sto: command {number}: {said}");
-            }
-            let timed_out = ran.timed_out;
-            let took = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
-            // What the record's log is told of this ending, and the event
-            // says the same: its exit, the kept end of its stderr, and
-            // whether it was killed at its limit. One with no exit status
-            // to wait for has no stderr either.
-            let none = Ending {
-                timed_out,
-                ..Ending::default()
-            };
-            let ending = match &ran.exit {
-                Ok(status) => Ending {
-                    exit: status.code(),
-                    ..none
+            let ran = ran.ran();
+            while let Err(why) = hosted.ended(number, &ran) {
+                eprintln!(
+                    "sto: command {number}: its ending was not kept, and is said again: {why}"
+                );
+                tokio::select! {
+                    () = tokio::time::sleep(Duration::from_millis(RETRY_MS)) => {}
+                    _ = stopped.changed() => break,
                 }
-                .stderr(&ran.stderr, hosted.log_keep),
-                Err(_) => none,
-            };
-            // Ended by a signal: no exit status, and the words say which.
-            let message = match &ran.exit {
-                Ok(status) => status.code().is_none().then(|| status.to_string()),
-                Err(why) => Some(why.clone()),
-            };
-            hosted
-                .events
-                .say(&Event::ending(&id, &from, &written, took, &ending, message));
-            let ended = Ended {
-                number,
-                exited: ran.exited(),
-                printed: ran.stdout,
-                ending,
-            };
-            // A step that failed has set its retry, and its error is the
-            // step's: the ending it could not keep is lost, as `step` says.
-            let _ = hosted.step(&[], &[ended], None);
+            }
         });
     }
 }
 
-/// A step's error as a [`StoreError`]. The step's error says
-/// `record store:` itself, so the store's own words are what it is given.
-fn store_error<E: std::fmt::Display>(error: StepError<E>) -> StoreError {
-    match error {
-        StepError::Store(error) => StoreError::Unreadable {
-            cause: error.to_string(),
-        },
-        StepError::Unwritable(unwritable) => StoreError::Unwritable(unwritable),
-    }
-}
-
-impl<R, S> Records for Arc<Hosted<R, S>>
+impl<R, S> Fetch for Arc<Hosted<R, S>>
 where
-    R: Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Keep<R> + Send + 'static,
+    R: Record,
+    S: Kept<R>,
 {
-    fn held(&self) -> Result<Vec<AsItStands>, StoreError> {
-        let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        // The step's error says `record store:` itself, so the store's own
-        // words are what `StoreError` is given.
-        serve::held(&engine).map_err(store_error)
+    fn reads_body(&self, request: &Request) -> bool {
+        self.host().reads_body(request)
     }
 
-    fn record(&self, id: &str) -> Result<Option<WithLog>, StoreError> {
-        let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        serve::record(&engine, id).map_err(store_error)
-    }
-
-    /// Call `step` with the record, sent to `state` when the sender named
-    /// one (`STOE-side-channel`), at the time now, and reply with the step's
-    /// outcome (`STOE-host`).
-    ///
-    /// A record this sto cannot read is a shape error, and nothing is held
-    /// for it. A store that could not write is [`SubmitError::Local`],
-    /// replied with 500. A record held is replied with the ID the store
-    /// handed out for it.
-    ///
-    /// **`STOE-arrival`.** A post whose `Idempotency-Key` was handed to
-    /// `step` before is not handed again: it is replied to with the ID its
-    /// record was held under, whether or not that record is held still. The
-    /// key is kept in the same write as the record; a post that was refused
-    /// may be sent again. A post with no key is always new.
-    fn submit(
-        &self,
-        record: Value,
-        key: Option<String>,
-        state: Option<&str>,
-    ) -> Result<String, SubmitError> {
-        let arrival = match state {
-            Some(state) => Arrival::sent(record, state),
-            None => Arrival::handed(record),
-        };
-        let result = self
-            .step(&[arrival], &[], key.as_deref())
-            .map(|results| results.into_iter().next());
-        serve::verdict(result)
+    fn fetch(&self, request: &Request) -> Response {
+        let mut host = self.host();
+        let (response, wake) = host.fetch(request, unix_ms());
+        self.wake_at(wake);
+        self.carry_out(&mut host);
+        response
     }
 }
 
@@ -507,16 +385,16 @@ fn spawn_server(
     })
 }
 
-/// Sleep until the wake time the last step returned, then call `step` with
-/// nothing; and again, until `stopped` is told to stop.
+/// Sleep until the time the host last asked to be woken at, then wake it;
+/// and again, until `stopped` is told to stop.
 ///
-/// With no wake time the task waits for a step to return one, and calls
-/// nothing. A step that returns a new wake time while the task sleeps
-/// changes what it sleeps until.
+/// With no time the task waits for the host to ask for one, and calls
+/// nothing. A time asked for while the task sleeps changes what it sleeps
+/// until.
 fn spawn_waker<R, S>(hosted: Arc<Hosted<R, S>>, mut stopped: watch::Receiver<()>) -> JoinHandle<()>
 where
-    R: Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Keep<R> + Send + 'static,
+    R: Record,
+    S: Kept<R>,
 {
     let mut wake = hosted.wake.subscribe();
 
@@ -533,11 +411,7 @@ where
                 }
             };
             tokio::select! {
-                // A store that failed is asked again: `step` set the time.
-                () = slept => {
-                    // Its error is the step's: it has set the time to try again.
-                    let _ = hosted.step(&[], &[], None);
-                }
+                () = slept => hosted.alarm(),
                 _ = wake.changed() => {}
                 _ = stopped.changed() => break,
             }
@@ -546,8 +420,8 @@ where
 }
 
 /// Start the sto `parts` make on `listener`, which is already bound: keep
-/// its records in `store`, serve its routes over them, and call `step` as the
-/// module says.
+/// its records in `store`, and carry out the host over them as the module
+/// says.
 ///
 /// This is the one way a sto is started, whatever its weave. The
 /// parts are a weave's, with whatever payloads its author gave them.
@@ -563,54 +437,51 @@ where
 /// not make a sto, each reason given, or when the store cannot be read.
 pub fn start<R, S>(
     listener: TcpListener,
-    mut parts: StoParts<R>,
+    parts: StoParts<R>,
     store: S,
     config: HostConfig,
 ) -> Result<RunningSto, std::io::Error>
 where
-    R: Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Keep<R> + Send + 'static,
+    R: Record,
+    S: Kept<R>,
 {
     let bound = listener.local_addr()?;
     let base_url = base_url(&listener)?;
-    parts.manifest.id = format!("{}::{base_url}", parts.manifest.name);
-    parts.manifest.endpoint = base_url;
-    let folder = config.folder.clone().unwrap_or_default();
-    let leaves = config.leaves;
-    let sto = Sto::new(parts).map_err(|errors| refused(&errors))?;
-
+    let sto = shared::placed(parts, &base_url).map_err(std::io::Error::other)?;
     let manifest = sto.manifest().clone();
-    let due = store
+    store
         .next_wake()
         .map_err(|error| std::io::Error::other(error.to_string()))?;
-    let (stop, _) = watch::channel(());
-    let (events, mut tasks) = Events::start(&manifest.name, config.adapters, &stop.subscribe());
-    let hosted = Arc::new(Hosted {
-        start: sto.start().to_string(),
+    let told = Told {
+        weave: WeaveId {
+            name: manifest.name.clone(),
+            sha256: config.weave_sha256,
+        },
+        token: config.token,
+        adapters: config
+            .adapters
+            .iter()
+            .map(|adapter| adapter.written().clone())
+            .collect(),
         log_keep: config.log_keep.unwrap_or(LOG_KEEP),
+    };
+    let mut host = Host::new(sto, store, told);
+    let due = host.sooner(unix_ms());
+    let (stop, _) = watch::channel(());
+    let (events, mut tasks) = Events::start(config.adapters, &stop.subscribe());
+    let hosted = Arc::new(Hosted {
+        host: Mutex::new(host),
+        wake: watch::Sender::new(due),
+        leaves: config.leaves.clone(),
+        running: Mutex::new(HashSet::new()),
+        folder: config.folder.unwrap_or_default(),
+        stopped: stop.subscribe(),
+        events,
         image: config.image,
         variables: config.variables,
-        events,
-        engine: Mutex::new(Engine::new(sto, store)),
-        wake: watch::Sender::new(due),
-        steps: AtomicU64::new(0),
-        leaves: leaves.clone(),
-        commands: Mutex::new(HashSet::new()),
-        folder,
-        stopped: stop.subscribe(),
     });
 
-    let app = http::guarded(
-        http::router(
-            manifest.clone(),
-            Arc::clone(&hosted),
-            WeaveId {
-                name: manifest.name.clone(),
-                sha256: config.weave_sha256,
-            },
-        ),
-        config.token,
-    );
+    let app = http::router(Arc::new(Arc::clone(&hosted)));
     tasks.push(spawn_server(listener, app, stop.subscribe()));
     tasks.push(spawn_waker(Arc::clone(&hosted), stop.subscribe()));
 
@@ -618,8 +489,8 @@ where
         base_url: manifest.endpoint.clone(),
         bound,
         manifest,
-        steps: Arc::new(move || hosted.steps.load(Ordering::Relaxed)),
-        leaves,
+        steps: Arc::new(move || hosted.host().steps()),
+        leaves: config.leaves,
         stop,
         tasks,
     })
@@ -631,15 +502,11 @@ where
 /// # Errors
 ///
 /// As [`start`], and when the address cannot be bound.
-pub async fn start_at<R, S>(
+pub async fn start_at<R: Record, S: Kept<R>>(
     address: impl ToSocketAddrs,
     parts: StoParts<R>,
     store: S,
     config: HostConfig,
-) -> Result<RunningSto, std::io::Error>
-where
-    R: Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Keep<R> + Send + 'static,
-{
+) -> std::io::Result<RunningSto> {
     start(TcpListener::bind(address).await?, parts, store, config)
 }

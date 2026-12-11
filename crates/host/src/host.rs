@@ -247,6 +247,8 @@ pub struct Host<R, S> {
     /// Each command started and not yet ended, by its number: what its
     /// ending is said with.
     running: BTreeMap<u64, Running>,
+    /// How many times the host has called `step`.
+    steps: u64,
 }
 
 impl<R, S> Host<R, S>
@@ -269,7 +271,45 @@ where
             deliveries: Vec::new(),
             said: None,
             running: BTreeMap::new(),
+            steps: 0,
         }
+    }
+
+    /// How many times the host has called `step`, a step that failed
+    /// among them. A post whose key was handed to `step` before is not
+    /// stepped, and reading what is held is not stepping: a sto with
+    /// nothing arriving and no record due is not stepped, so this stands
+    /// still while the sto is idle.
+    #[must_use]
+    pub const fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    /// Whether the host reads the body of `request`, the head of a request
+    /// with its body not yet read: only a post of JSON to `/records` that
+    /// carries the token, when there is one. A place reads the body of no
+    /// other request, and hands it to [`fetch`](Self::fetch) as it is.
+    #[must_use]
+    pub fn reads_body(&self, request: &Request) -> bool {
+        // Asked with a body that is any JSON, `route` says whether it
+        // reads one.
+        let asked = Request {
+            body: b"{}".to_vec(),
+            ..request.clone()
+        };
+        self.allows(request) && matches!(route(&asked), Ok(Route::Submit { .. }))
+    }
+
+    /// **Decision 0025, point 9.** Whether `request` may be served: with a
+    /// token, a request but `GET /health` must carry
+    /// `Authorization: Bearer <token>`.
+    fn allows(&self, request: &Request) -> bool {
+        allows(
+            self.token.as_ref(),
+            &request.method,
+            &request.path,
+            request.authorization.as_deref(),
+        )
     }
 
     /// The manifest the sto serves.
@@ -291,13 +331,7 @@ where
     /// that does not carry `Authorization: Bearer <token>` is answered 401
     /// with `WWW-Authenticate: Bearer`, and nothing else is done.
     pub fn fetch(&mut self, request: &Request, now: u64) -> (Response, Option<u64>) {
-        let authorization = request.authorization.as_deref();
-        if !allows(
-            self.token.as_ref(),
-            &request.method,
-            &request.path,
-            authorization,
-        ) {
+        if !self.allows(request) {
             let mut refused = Response::empty(401, None);
             refused.challenge = Some(CHALLENGE.1);
             return (refused, None);
@@ -340,7 +374,9 @@ where
     ///
     /// A post refused is a step too: a record it refused is not held, and
     /// what else the step did, the records that were due moved, is kept and
-    /// said, as for any other step (finding 126).
+    /// said, as for any other step (finding 126). A post refused whose step
+    /// the store could not keep is refused all the same: its event
+    /// `refused` is said, and the reply is the store's error.
     fn submit(
         &mut self,
         body: serde_json::Value,
@@ -364,31 +400,41 @@ where
         };
         let start = self.engine.sto().start().to_string();
         let placed = state.unwrap_or(&start).to_string();
+        // A record refused has no ID: it is called by the post's
+        // `Idempotency-Key`, or by nothing.
+        let sender = key.as_deref().unwrap_or_default().to_string();
+        let mut refusal = None;
+        self.steps += 1;
         let kept = S::one_write(&mut self.engine, key.as_deref(), |engine| {
-            engine.step(&[arrival], &[], now)
+            let stepped = engine.step(&[arrival], &[], now);
+            if let Ok(stepped) = &stepped {
+                refusal = refused(stepped.outcomes.first());
+            }
+            stepped
         });
         let stepped = match kept {
-            Ok(Ok(stepped)) => stepped,
-            Ok(Err(error)) => {
-                return Err(SubmitError::Local {
-                    message: error.to_string(),
-                });
+            Ok(Ok(stepped)) => Ok(stepped),
+            Ok(Err(error)) => Err(SubmitError::Local {
+                message: error.to_string(),
+            }),
+            Err(error) => Err(local(error)),
+        };
+        let stepped = match stepped {
+            Ok(stepped) => stepped,
+            Err(error) => {
+                // The post is refused whether or not its step was kept
+                // (decision 0035, "Where the two hosts differ").
+                if let Some(reason) = refusal {
+                    self.say(&Event::refused(&sender, &reason), now);
+                }
+                return Err(error);
             }
-            Err(error) => return Err(local(error)),
         };
         let outcome = stepped.outcomes.first().cloned();
-        let event = match &outcome {
-            Some(Outcome::Accepted(held)) => Some(Event::posted(held, &placed)),
-            // A record refused has no ID: it is called by the post's
-            // `Idempotency-Key`, or by nothing.
-            Some(Outcome::Refused { reason }) => {
-                Some(Event::refused(key.as_deref().unwrap_or_default(), reason))
-            }
-            Some(Outcome::Unreadable(unreadable)) => Some(Event::refused(
-                key.as_deref().unwrap_or_default(),
-                &unreadable.to_string(),
-            )),
-            None => None,
+        let event = match (&outcome, refusal) {
+            (Some(Outcome::Accepted(held)), _) => Some(Event::posted(held, &placed)),
+            (_, Some(reason)) => Some(Event::refused(&sender, &reason)),
+            _ => None,
         };
         if let Some(event) = event {
             self.say(&event, now);
@@ -443,6 +489,7 @@ where
             printed: ran.stdout.clone(),
             ending,
         };
+        self.steps += 1;
         let stepped = match S::one_write(&mut self.engine, None, |engine| {
             engine.step(&[], &[ended], now)
         }) {
@@ -480,6 +527,7 @@ where
     /// next, or none: the sto is idle. When the store failed, nothing the
     /// step wrote is kept, and the host is woken a second on.
     pub fn alarm(&mut self, now: u64) -> Option<u64> {
+        self.steps += 1;
         let stepped = S::one_write(&mut self.engine, None, |engine| engine.step(&[], &[], now));
         let wanted = match stepped {
             Ok(Ok(stepped)) => {
@@ -574,6 +622,16 @@ where
             Ok(wake) => wake,
             Err(_) => Some(now.saturating_add(RETRY_MS)),
         }
+    }
+}
+
+/// Why the post whose step's first `outcome` this is was refused, when it
+/// was: the gate's words, or why its record cannot be read.
+fn refused(outcome: Option<&Outcome>) -> Option<String> {
+    match outcome? {
+        Outcome::Accepted(_) => None,
+        Outcome::Refused { reason } => Some(reason.clone()),
+        Outcome::Unreadable(unreadable) => Some(unreadable.to_string()),
     }
 }
 
