@@ -24,11 +24,13 @@
 #   scripts/build-command-image   docker, with buildx
 #   wrangler dev                  wrangler 4.173.1, on Node
 #   scripts/work, scripts/check   jq (the dev loom's commands, on a laptop)
+#   scripts/deploy                flyctl 0.5.31 (as `fly`), wrangler, curl, jq
 #
 # Where each comes from:
 #
 #   macOS   Homebrew, from the Brewfile at the root (`brew bundle`); then the
-#           toolchain through rustup, and wrangler from npm. Homebrew's
+#           toolchain through rustup, wrangler from npm, and flyctl from its
+#           own GitHub release (as on Linux, below). Homebrew's
 #           rustup is keg-only: cargo is in $(brew --prefix rustup)/bin, which
 #           is not on the PATH until you put it there.
 #   Linux   rustup's own installer (https://sh.rustup.rs); cargo-nextest and
@@ -36,8 +38,10 @@
 #           jq from their own GitHub releases, checked by SHA-256 (cue's pinned
 #           here, jq's from its release), into ~/.local/bin; wrangler from npm
 #           into ~/.local.
-#           Node and docker are not installed here: install them with your
-#           distribution's package manager, and run this again.
+#           Node, docker and curl are not installed here: install them with
+#           your distribution's package manager, and run this again.
+#   Both    flyctl from its own GitHub release, checked by the SHA-256 pinned
+#           here, into ~/.local/bin as flyctl, with fly beside it.
 #
 # A Dockerfile installs what its own image needs; this is for the machine.
 set -u
@@ -52,6 +56,13 @@ NODE_LEAST=22.19.0 # what wrangler $WRANGLER_VERSION asks of Node (its `engines`
 # GitHub records for v0.18.0's two Linux archives.
 CUE_SHA256_amd64=6f763cc20c42174344fbead70737714d63a50c3fa7ec71179e67974c4f9c5f81
 CUE_SHA256_arm64=20b99a70821f358413318d80c956d36214aa98f61307af19130d31c3490b8451
+# flyctl's v0.5.31 archives, as its release's checksums.txt and GitHub
+# both record them.
+FLYCTL_VERSION=0.5.31
+FLYCTL_SHA256_Linux_amd64=12df9f489c830da10c9f762de65a65b2a5738635b836acae5d63bdee19d640bb
+FLYCTL_SHA256_Linux_arm64=0b973f62dee9fbc15e5396f9299cbb70c3a4a844f62de258cea2de5d78c93b62
+FLYCTL_SHA256_Darwin_amd64=2e7fc462f412a1e63c8e31d2cf981d1abf387fbd538df376baca1df5048da0ce
+FLYCTL_SHA256_Darwin_arm64=31a0b6ee8ce7c7a8726cb52ce4c7cdff5b65a2b001d13069b12b7b8fd2a75ea9
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 # From the root, rustup reads rust-toolchain.toml.
@@ -158,6 +169,51 @@ install_linux() {
 	have docker || say "docker is not installed: install Docker Engine and its buildx plugin with your distribution's package manager"
 }
 
+# Whether file $1 has the SHA-256 $2: sha256sum on Linux, shasum on a Mac.
+sha256_is() {
+	[ -n "$2" ] || return 1
+	if have sha256sum; then
+		got=$(sha256sum "$1") || return 1
+	else
+		got=$(shasum -a 256 "$1") || return 1
+	fi
+	[ "${got%% *}" = "$2" ]
+}
+
+# flyctl, which scripts/deploy runs as fly, from its own release.
+install_flyctl() {
+	[ "$(fly_version)" = "$FLYCTL_VERSION" ] && return
+	case "$os" in
+	Darwin) name=macOS ;;
+	Linux) name=Linux ;;
+	*) return ;;
+	esac
+	case "$arch" in
+	amd64) farch=x86_64 ;;
+	arm64) farch=arm64 ;;
+	*)
+		say "flyctl has no release for $arch"
+		return
+		;;
+	esac
+	eval "digest=\${FLYCTL_SHA256_${os}_$arch:-}"
+	file="flyctl_${FLYCTL_VERSION}_${name}_$farch.tar.gz"
+	base="https://github.com/superfly/flyctl/releases/download/v$FLYCTL_VERSION"
+	local scratch
+	scratch=$(mktemp -d) || return
+	mkdir -p "$HOME/.local/bin"
+	if fetch "$base/$file" "$scratch/$file" &&
+		sha256_is "$scratch/$file" "$digest" &&
+		tar -xzf "$scratch/$file" -C "$scratch" flyctl; then
+		install -m 755 "$scratch/flyctl" "$HOME/.local/bin/flyctl"
+		ln -sf flyctl "$HOME/.local/bin/fly"
+		say "installed flyctl $FLYCTL_VERSION in ~/.local/bin, as flyctl and fly, from github.com/superfly/flyctl (SHA-256 $digest)"
+	else
+		say "flyctl did not install"
+	fi
+	rm -rf "$scratch"
+}
+
 # cue $CUE_VERSION, from its GitHub release, checked by SHA-256.
 install_cue_linux() {
 	cue_ok && return
@@ -207,6 +263,7 @@ node_ok() {
 }
 
 cue_ok() { have cue && cue version 2>/dev/null | head -n 1 | grep -q "cue version v0\.18\."; }
+fly_version() { have fly && fly version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1; }
 wrangler_version() { have wrangler && wrangler --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1; }
 
 missing=()
@@ -282,6 +339,17 @@ report() {
 		row wrangler "MISSING"
 		missing+=(wrangler)
 	fi
+	fv=$(fly_version)
+	if [ "$fv" = "$FLYCTL_VERSION" ]; then
+		row fly "$(fly version | head -n 1)"
+	elif [ -n "$fv" ]; then
+		row fly "$fv, not $FLYCTL_VERSION"
+		missing+=("fly $FLYCTL_VERSION")
+	else
+		row fly "MISSING"
+		missing+=(fly)
+	fi
+	report_tool curl curl --version
 	report_tool docker docker --version
 	report_tool docker-buildx docker buildx version
 	if have docker && ! docker info >/dev/null 2>&1; then
@@ -324,6 +392,7 @@ if [ -z "$check_only" ]; then
 	esac
 	[ "$os" = Linux ] || install_toolchain
 	install_wrangler
+	install_flyctl
 fi
 
 report

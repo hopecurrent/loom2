@@ -1,9 +1,10 @@
 # What a Mac needs to build, check and run Stoe, from Homebrew.
 # scripts/setup runs `brew bundle` on this file, then installs the Rust
-# toolchain rust-toolchain.toml names (through rustup) and wrangler (from
-# npm, at the version scripts/setup pins). Homebrew installs the newest of
-# each; scripts/setup says which version each is, and refuses a cue that is
-# not v0.18.
+# toolchain rust-toolchain.toml names (through rustup), wrangler (from
+# npm, at the version scripts/setup pins) and flyctl (from its own release,
+# at the version and SHA-256 scripts/setup pins; not Homebrew's, which is
+# the newest). Homebrew installs the newest of each; scripts/setup says
+# which version each is, and refuses a cue that is not v0.18.
 
 brew "rustup"          # keg-only: cargo is in $(brew --prefix rustup)/bin
 brew "cargo-nextest"   # the inner loop in AGENTS.md
