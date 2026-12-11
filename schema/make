@@ -1,0 +1,47 @@
+#!/bin/sh
+# schema/make — make the JSON Schemas of a weave and a threading from the
+# CUE in cue/, which they follow and never stand beside: never edit them by
+# hand. Needs the cue scripts/setup pins (v0.18) on the PATH, or CUE=<path>.
+#
+#   schema/make           write schema/weavecode.schema.json (#Weave) and
+#                         schema/threading.schema.json (#Threading)
+#   schema/make --check   write nothing; exit 1 naming each one that is not
+#                         what cue makes of cue/ now. ./check runs this.
+#
+# cue says its JSON Schema output may change from one release to the next:
+# so the version is held to the one scripts/setup installs.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+cue=${CUE:-cue}
+"$cue" version 2>/dev/null | head -n 1 | grep -q 'cue version v0\.18\.' || {
+	echo "schema/make: needs cue v0.18, as scripts/setup installs it, on the PATH or as CUE" >&2
+	exit 2
+}
+
+check=
+case "${1:-}" in
+"") ;;
+--check) check=1 ;;
+*)
+	echo "usage: schema/make [--check]" >&2
+	exit 2
+	;;
+esac
+
+scratch=$(mktemp -d) || exit 2
+trap 'rm -rf "$scratch"' EXIT
+status=0
+for pair in weavecode:'#Weave' threading:'#Threading'; do
+	name=${pair%%:*}
+	def=${pair#*:}
+	file=$here/$name.schema.json
+	"$cue" def --out jsonschema -e "$def" "$here"/../cue/weavecode.cue "$here"/../cue/threading.cue \
+		>"$scratch/$name.json" || exit 2
+	if [ -n "$check" ]; then
+		cmp -s "$scratch/$name.json" "$file" ||
+			{ echo "schema/make: $file is not what cue makes of cue/: run schema/make" >&2; status=1; }
+	else
+		cp "$scratch/$name.json" "$file"
+	fi
+done
+exit "$status"

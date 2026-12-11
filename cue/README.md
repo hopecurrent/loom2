@@ -43,8 +43,8 @@ before it is built (`STOE-construct`), worded as the loom words them:
   the loom does not have.
 
 `#Threading` holds a threading to `Threading` in
-`crates/engine/src/host.rs`: its keys, leaves, the token, adapters and the
-six event types. It refuses `null` under an optional key, which the loom
+`crates/engine/src/host.rs`: its keys, leaves, the token, `log_keep`'s
+size, adapters and the six event types. It refuses `null` under an optional key, which the loom
 reads as no key.
 
 `--strict` adds two checks the loom does not make, for what is most likely
@@ -67,3 +67,59 @@ The two agree on whether a file is read, not on the words: a refusal by the
 loom and one by CUE may be worded differently, and CUE's own errors for an
 object that fits none of its shapes ("empty disjunction") are less plain
 than the loom's.
+
+## The JSON Schemas, for an editor
+
+`schema/weavecode.schema.json` (from `#Weave`) and
+`schema/threading.schema.json` (from `#Threading`) are JSON Schema, draft
+2020-12, made from these files by `schema/make`, which runs `cue def --out
+jsonschema` with the cue `scripts/setup` pins. Never edit them by hand:
+change the CUE and run `schema/make`. `./check` runs `schema/make --check`
+and fails when either is not what cue makes of `cue/` now, and
+`crates/engine/tests/schema.rs` holds them, with another validator, to the
+fixtures and the examples.
+
+They give an editor completion, a description of each key on hover, and
+the faults of shape: a key not known, a value of the wrong type, a way out
+with no `go`, `otherwise`, `completed` or `failed`, no `start`. They are
+not the whole check. These bad fixtures pass them, and `cue/check` and
+`sto check` refuse each:
+
+- what needs the whole weave, which the CUE says with comprehensions that
+  `cue def --out jsonschema` leaves out: `no-rows`, `two-commands`,
+  `unknown-start`, `dead-way-out`, `no-command`, `dead-after-command`,
+  `beside-command`;
+- `when` and `after` on one way out (`two-conditions`): an `error()`
+  beside two optional keys, also left out;
+- on the right of a comparison, an object whose one key is `value`, or is
+  `field` or `query` with a value not a string (`expr-value-key`,
+  `expr-field-number`): CUE says such a key may not be there, and the
+  generator writes that it may hold anything.
+
+`--strict`'s two checks are not in them either. Run `sto check` (or
+`cue/check`) before a weave is deployed.
+
+### Picking the schema up
+
+A weave may not say `"$schema"`: `sto check`, a loom and `cue/check` each
+refuse it as a key they do not know, and so does the schema. Map the
+schema to the file's name in the editor instead. In VS Code, in
+`.vscode/settings.json`:
+
+```json
+"json.schemas": [
+  { "fileMatch": ["*.sto.json"],
+    "url": "https://raw.githubusercontent.com/hopecurrent/stoe/main/schema/weavecode.schema.json" },
+  { "fileMatch": ["threading*.json"],
+    "url": "https://raw.githubusercontent.com/hopecurrent/stoe/main/schema/threading.schema.json" }
+]
+```
+
+`url` may be a path in the workspace instead, as `./schema/weavecode.schema.json`
+in Stoe itself. A JetBrains editor maps a schema to a file pattern under
+Settings, Languages & Frameworks, Schemas and DTDs, JSON Schema Mappings;
+an editor that runs `vscode-json-languageserver`, as Neovim and Helix can,
+takes the same `json.schemas` setting. A weave's name ends in `.sto.json`
+(decision 0026, point 8) once item 23.24 renames them; until then, list
+the weaves' own names in `fileMatch`. A threading's name has no rule:
+list yours.
