@@ -19,11 +19,11 @@ use stoe_engine::construct::{Sto, StoParts};
 use stoe_engine::define::Weave;
 use stoe_engine::record::Entry;
 use stoe_engine::{Arrival, Engine, Outcome, Store};
-use stoe_host::AsItStands;
+use stoe_host::{AsItStands, Keep};
 use stoe_server::{
     http::{HELD_PATH, RECORDS_PATH},
     journal::Journal,
-    sto::{HostConfig, Sent},
+    sto::HostConfig,
     threading,
 };
 
@@ -215,11 +215,11 @@ fn stoe_arrival_journal_cut_anywhere_holds_the_record_and_its_envelope_or_neithe
 
     let mut before = dev(file.path())?;
     for (n, key) in ["wi-0", "wi-1"].into_iter().enumerate() {
-        before.store_mut().hold();
-        let stepped = before.step(&[Arrival::handed(work_item(key))], &[], T)?;
+        let stepped = Journal::one_write(&mut before, Some(key), |engine| {
+            engine.step(&[Arrival::handed(work_item(key))], &[], T)
+        })??;
         let id = (n + 1).to_string();
-        assert_eq!(stepped.outcomes, [Outcome::Accepted(id.clone())]);
-        before.store_mut().write_held(Some((key, &id)))?;
+        assert_eq!(stepped.outcomes, [Outcome::Accepted(id)]);
     }
     drop(before);
     let whole = fs::read(file.path())?;
@@ -231,12 +231,11 @@ fn stoe_arrival_journal_cut_anywhere_holds_the_record_and_its_envelope_or_neithe
         fs::write(file.path(), &whole[..cut])?;
         let after = dev(file.path())?;
         let both = cut == whole.len();
-        let mut sent = vec![("wi-0".to_string(), "1".to_string())];
-        if both {
-            sent.push(("wi-1".to_string(), "2".to_string()));
-        }
-        assert_eq!(after.store().sent(), sent, "cut at {cut}");
-        assert_eq!(after.store().held().len(), sent.len(), "cut at {cut}");
+        assert_eq!(after.store().sent("wi-0")?.as_deref(), Some("1"));
+        let second = both.then(|| "2".to_string());
+        assert_eq!(after.store().sent("wi-1")?, second, "cut at {cut}");
+        let held = if both { 2 } else { 1 };
+        assert_eq!(after.store().held().len(), held, "cut at {cut}");
         assert_eq!(stands(&after, "1"), Some(("leased".to_string(), T)));
         assert_eq!(stands(&after, "2").is_some(), both, "cut at {cut}");
     }

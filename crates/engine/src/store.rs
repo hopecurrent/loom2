@@ -121,6 +121,11 @@ pub struct MemoryStore<R> {
     /// by the command's number.
     #[serde(default)]
     commands: HashMap<u64, String>,
+    /// **`STOE-arrival`.** What a host keeps beside the records: each
+    /// post's `Idempotency-Key` it handed to `step`, with the ID its record
+    /// was held under (R16). The engine never reads it.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    sent: HashMap<String, String>,
 }
 
 impl<R> Default for MemoryStore<R> {
@@ -132,6 +137,7 @@ impl<R> Default for MemoryStore<R> {
             numbered: 0,
             identified: 0,
             commands: HashMap::new(),
+            sent: HashMap::new(),
         }
     }
 }
@@ -184,6 +190,19 @@ impl<R> MemoryStore<R> {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.kept.is_empty()
+    }
+
+    /// **`STOE-arrival`.** The ID the record of the post whose
+    /// `Idempotency-Key` is `key` was held under, when that key was kept.
+    #[must_use]
+    pub fn sent(&self, key: &str) -> Option<&str> {
+        self.sent.get(key).map(String::as_str)
+    }
+
+    /// **`STOE-arrival`.** Keep that the post whose `Idempotency-Key` is
+    /// `key` was handed to `step`, and its record held under `held`.
+    pub fn keep_sent(&mut self, key: impl Into<String>, held: impl Into<String>) {
+        self.sent.insert(key.into(), held.into());
     }
 
     /// Keep `held` to be looked at again at `wake`.

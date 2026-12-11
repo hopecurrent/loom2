@@ -10,6 +10,8 @@
 //! - [`request`]: what a request asks, and the status of each request
 //!   refused, read once for every host (decision 0035, point 4).
 //! - [`serve`]: what a host replies over HTTP, decided with no HTTP in it.
+//! - [`keep`]: what a host asks of its store beyond `step`: the ID a
+//!   post's key was held under, and a step with its key as one write.
 //! - [`event`]: the six events a host says, as CloudEvents, and what both
 //!   hosts do alike in saying them: the events a step makes
 //!   ([`Event::stepped`](event::Event::stepped)), the event a command's
@@ -18,8 +20,10 @@
 //!   adapter's name ([`label`](event::label)).
 
 pub mod event;
+pub mod keep;
 pub mod request;
 pub mod serve;
 pub mod threading;
 
+pub use keep::Keep;
 pub use serve::{AsItStands, Reply, Served, SubmitError};
