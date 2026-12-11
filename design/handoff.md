@@ -12,8 +12,8 @@ file of it a draft, the language weavecode. The deployment is the
 threading. **The code and most documents still say the old words**:
 crates `loom-*`, the binary `loom`, `passed`, the threading key `loom`,
 "definition". Three sweeps change them (23.15 to 23.17) and none has
-run. The repository is still `hopecurrent/loom2`; the owner renames it to
-`stoelzl`.
+run. The repository is `hopecurrent/stoe`, renamed from `loom2` (the
+owner chose `stoe`, 2026-12-10).
 
 ## Where Stoe stands
 
@@ -23,6 +23,8 @@ and on a Worker alike unless said:
 - `POST /records` takes the record itself as the body, any JSON object.
   The post's own ID is the `Idempotency-Key` header, a quoted string; the
   same key again gets the same reply and places nothing (23.19).
+- `POST /records?state=<state>` places the record in that state, not at
+  the start; a state the draft does not have is refused (22.18).
 - `GET /held` serves `{"id","state","since","record"}`. State and since
   sit beside the record, not in it, and a command is handed the record
   without its state (23.5, 23.6).
@@ -58,10 +60,18 @@ Section 23, before the first deploy:
 | 23.1 to 23.6, 23.8 to 23.12, 23.14, 23.19, finding 72 | done |
 | 23.7b, the log on the hosts | done, #184 |
 | 23.13b, the Worker run on a laptop with the issues example and a small container | done, #183. Nothing in the Worker needed fixing |
-| 23.18, the deploy script | not started. It is `scripts/deploy <directory>` only: the button is not in this repository (decision 0027) |
+| 23.18, the deploy script | not started. It is `scripts/deploy <directory>` only: the button is not in this repository (decision 0027). With decision 0029 it deploys to Fly.io too |
 | 23.15, `completed` and `"weavecode": 1` required | not started. Alone, when no other worker runs |
 | 23.16, the binary `sto`, the crates `stoe-*`, the threading key `draft` | not started. Alone. The owner allowed the edit to `./check` |
 | 23.17, the documents say the new words | not started. Alone, last |
+| 23.21, a laptop runs a command in the weave's image (the threading key `image`) | ready, brief written. Not alone: may run beside the others, before 23.16 |
+| 23.22, Stoe runs on Fly.io: one image with the host and the weave's tools, `fly.toml`, a volume, the token, `/health` | ready, brief written. Proven locally; a real `fly deploy` is the owner's |
+
+Decision 0029 (2026-12-10): a weave's tools live in its container image,
+built and published by the weave repository's own pipeline; every place
+its commands run uses that image; Stoe runs on Cloudflare and on Fly.io.
+The pipeline, `Dockerfile` and `fly.toml` of each weave are built in the
+weave's repository, not here.
 
 Section 24, "Stoe says what it does" (decision 0026): `check`, `graph`,
 a dashboard, a language server, a VS Code extension. The session "Stoe
@@ -71,31 +81,16 @@ files: run the sweeps when no section 24 worker runs.
 
 | item | state |
 |---|---|
-| 24.1 `loom check`: every fault, `file:line:column` | built, `./check` green (97.98%). On `work/24.1-check-says-every-fault` @ `2c3076a`. **No pull request** |
-| 24.4 `loom graph`: Mermaid | built, `./check` green (98.00%). On `work/24.4-graph-as-mermaid` @ `eb5c08f`. **No pull request** |
-| 24.2, 24.3, 24.5, 24.12 | ready once 24.1 and 24.4 are on `main` |
+| 24.1 `loom check`: every fault, `file:line:column` | done, #189 |
+| 24.4 `loom graph`: Mermaid | done, #190 |
+| 24.2, 24.3, 24.5 | being built |
+| 24.12 | starts when 24.5 lands |
 | 24.13 (a record's log in the dashboard) | ready once 24.12 is; 23.7b, which it waited on, is merged |
 | 24.6, 24.8, 24.14, then 24.9 | after those |
 | 24.7, 24.10, 24.11 (schema, VS Code) | wait on 23.15 |
 
-To land 24.1 and 24.4: both branches are cut from the briefs commit
-before it was squashed (#180); rebase each on `main` and that commit
-drops out. Land one, then rebase the other. They meet in three places,
-all small:
-
-- `crates/server/src/main.rs`: **the two shapes differ; pick one.**
-  24.1 adds `enum Tool` as a subcommand of `Cli`, with
-  `args_conflicts_with_subcommands`. 24.4 wraps the old `Cli`, unchanged,
-  in a new `Invocation` with `enum Reading`. Land 24.1 first and move
-  24.4's `Graph` into `Tool` as one more variant; 24.4's `draw` function
-  stays.
-- `crates/engine/src/lib.rs`: one `pub mod` line each.
-- `quality/findings.md`: `main` already has a row 80 (the CUE schemas: a
-  way out to a state not written). Each branch also wrote a **row 80**,
-  both of the same gap (below). Keep one, as 81; 24.1's row 81 becomes
-  82.
-- Both branches' commits carry a `Co-Authored-By` line. Drop it in the
-  squash message: no attribution lines.
+24.1 landed first, then 24.4, whose `Graph` became one more variant of
+24.1's `Tool`. Their two findings are numbered 81 and 82.
 
 To settle when they land:
 
@@ -109,8 +104,13 @@ To settle when they land:
 - 24.1 went outside its `touches`: four `ConstructionError` variants
   carry `row` (`construct.rs`, `define.rs`, five test files). The brief
   allowed the field.
-- `check` prints faults to stdout and `graph` to stderr. Pick one.
-- The Mermaid `graph` prints has not been read by a real renderer.
+- `check` prints faults to stdout and `graph` to stderr. The owner was
+  asked on 2026-12-10 and it stands as built, so `graph x > x.mmd` writes
+  no fault into the drawing.
+- The Mermaid `graph` prints was read by Mermaid 11 on 2026-12-11 and
+  the owner read the drawing. It then made no sense to them, and decision
+  0028 has each state say its command; the waiting and running colours
+  are gone.
 
 Before the next wave:
 
@@ -129,6 +129,15 @@ Before the next wave:
 
 Still waiting from before: 22.35 (the split of the engine; the count is
 dropped), 22.25 (the spec), 22.26 (the docs).
+
+Section 25, "What the first runs found" (findings 80 to 88 and the
+spec's change of 2026-12-10), each brief S or smaller: `check` warns of a
+way out to a state not written (25.1) and of a state only a post reaches
+(25.7); every fault at once (25.2, **waits on the owner**: question 2
+below); document faults placed (25.3); `graph` says faults as `check`
+does (25.4); a threading's draft found beside it (25.5a, 25.5b);
+`cue/check` from any folder (25.6); the spec pin moved (25.8). 25.3,
+25.5a, 25.6 and 25.8 can start now; 25.1 after 24.3 and 24.8.
 
 ## The CUE schemas (#181, on `main`)
 
@@ -175,11 +184,16 @@ What it means for the plan:
 
 ## What the owner still has to do or say
 
-- Rename the repository to `stoelzl` on GitHub, when no worker runs.
 - A Cloudflare API token, as a GitHub secret of the weave repository.
+- A Fly.io API token (`FLY_API_TOKEN`), as a GitHub secret of the weave
+  repository, and `STOE_TOKEN` as a Fly.io secret of the app
+  (`fly secrets set`), for a real `fly deploy` (23.22, decision 0029).
 - In Cloudflare, beside the Worker: `STOE_TOKEN`, and the ClickHouse
   Cloud address and key.
-- Say what the first real weave does. The issues example is a toy.
+- The first real weave is the design loop, in its own repository
+  `hopecurrent/weave-design-loop` (private), with its briefs in `work/`
+  there. Its draft passes `cue/check --strict`; its commands are being
+  written.
 - How the engine is split (22.35).
 - From decision 0020, still open: where a command comes from (the owner
   doubts decision 0017), and how a condition reads a bare true or false
@@ -191,7 +205,9 @@ What it means for the plan:
      the loom's own, so `check` has them?
   2. Finding 81: should the host report every fault of a draft at
      once? Until it does, `check` reports only the first group.
-  3. Do `check` and `graph` print faults to stdout or to stderr?
+  3. Do `check` and `graph` print faults to stdout or to stderr? Asked
+     on 2026-12-10: it stands as built, `check` to stdout and `graph` to
+     stderr, so `graph x > x.mmd` writes no fault into the drawing.
 - Proposed in the section 24 talk and not decided: a pipeline step
   that posts the drawing before and after on a pull request that
   changes a draft; `sto held`, `sto show` and `sto post`, so no one
@@ -287,7 +303,7 @@ What it means for the plan:
 Nothing of this session's. Both workers that were building finished and
 merged: 23.7b (the log on the hosts, #184) and 23.13b (the Worker run
 with the issues example, #183). Section 24's two workers finished too:
-24.1 and 24.4 are pushed, with no pull request (see "The plan").
+24.1 and 24.4 are on `main` (#189, #190; see "The plan").
 
 Items split or added today with no brief file of their own (23.1a,
 23.6a, 23.6b, 23.7a, 23.7b, 23.12b, 23.13b, 23.19) are described in the
@@ -307,6 +323,10 @@ workers under `.claude/worktrees/agent-a7b3dd2a61c3ad241` and
 `agent-a8bbb337184717f54`. The main checkout was left on the merged
 branch `docs/24-briefs`.
 
+On the new machine the clone is `/Users/spark/hopecurrent/loom2`, with
+`origin` at `hopecurrent/stoe`, and `cargo` is under
+`/opt/homebrew/opt/rustup/bin`.
+
 ## The weave repository
 
 `hopecurrent/weave-template` (private) is one weave and what deploys it.
@@ -318,11 +338,11 @@ repository is public, so a weave repository can fetch it with no token.
 
 ## Outside this repository
 
-- `../design-loop` holds the design loop weave, moved out of
-  `examples/intake`. It has its own `HANDOFF.md`, and other unsaved work in
-  it that is not this session's. Its definition is in the old form and
-  cannot run on a binary built from `main`. `examples/intake` is the same
-  loom in loomcode.
+- `../design-loop` held the design loop weave, moved out of
+  `examples/intake`. It is now in its own repository,
+  `hopecurrent/weave-design-loop` (private), with its briefs in `work/`
+  there: its draft passes `cue/check --strict`, and its commands are being
+  written. `examples/intake` is the same loom in loomcode.
 - `../loom-trial` runs an older copy of the binary by name (`dev`, `ci`,
   `runner`). It still works with that copy, and with nothing built from
   `main`.

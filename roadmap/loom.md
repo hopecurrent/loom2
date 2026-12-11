@@ -866,9 +866,9 @@ up `dev`, `ci` and `runner` as three looms (`weave-e2e.rs`, `ci-e2e.rs`,
 `runner-e2e.rs`, and the weave in the Worker's `native.rs`) go earlier, in
 22.19, with those examples.
 
-## 23. Before the first deploy (eighteen items)
+## 23. Before the first deploy (twenty-one items)
 
-Decisions 0022 to 0025. The owner, 2026-12-10: "we are close to deploy",
+Decisions 0022 to 0025, and 0029 for where a weave's tools live and where Stoe runs. The owner, 2026-12-10: "we are close to deploy",
 and "make issues - all xs or s. parallelize as much as possible". The
 names in the code stay as they are until 23.15 to 23.17, which run last
 and alone, so that the items before them can be built side by side.
@@ -892,8 +892,10 @@ and alone, so that the items before them can be built side by side.
 | [23.15](../design/work/23.15-the-sweep-of-weavecode.md) | `completed`, and `"weavecode": 1` required | S | — | 23.1 to 23.14 | — |
 | [23.16](../design/work/23.16-the-sweep-of-names.md) | The binary is `sto`, the crates `stoe-*` | S | — | 23.15 | — |
 | [23.17](../design/work/23.17-the-sweep-of-words.md) | The documents say the words of decision 0022 | S | — | 23.16 | — |
-| [23.18](../design/work/23.18-deploy.md) | One script deploys. The button is in a weave's own repository (decision 0027) | S | — | 23.13, 23.16 | — |
+| [23.18](../design/work/23.18-deploy.md) | One script deploys, to Cloudflare or Fly.io (decision 0029). The button is in a weave's own repository (decision 0027) | S | — | 23.13, 23.16 | — |
 | 23.19 | A post's body is the record; its ID is the `Idempotency-Key` header (decision 0027) | S | done, #174 | — | — |
+| [23.21](../design/work/23.21-a-laptop-runs-a-command-in-the-weaves-image.md) | On a laptop, the loom runs a state's command in the weave's image when the threading says so (decision 0029) | S | — | — | — |
+| [23.22](../design/work/23.22-stoe-runs-on-fly.md) | Stoe runs on Fly.io: one image, a `fly.toml`, a volume, the token, the health check; proven by running that image locally the way Fly.io would (decision 0029) | S | — | — | — |
 
 Not before the first deploy: `retry`, a comment in a draft,
 written limits, watching, labels (`design/what-stoe-learns.md`), and
@@ -908,10 +910,10 @@ section 23 serves.
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
-| [24.1](../design/work/24.1-check-says-every-fault.md) | `sto check` prints every fault in a draft, each with its line and column, and exits 1 when there is one | S | — | — | — |
+| [24.1](../design/work/24.1-check-says-every-fault.md) | `sto check` prints every fault in a draft, each with its line and column, and exits 1 when there is one | S | done, #189 | — | — |
 | [24.2](../design/work/24.2-check-as-data.md) | `sto check --json` prints the faults as data | XS | — | 24.1 | — |
 | [24.3](../design/work/24.3-check-finds-commands.md) | `sto check`, given a threading, says each command it cannot find and where it looked | XS | — | 24.1, 23.8 | — |
-| [24.4](../design/work/24.4-graph-as-mermaid.md) | `sto graph` prints a draft as Mermaid: waiting and running states apart, the start and the ends marked | S | — | — | — |
+| [24.4](../design/work/24.4-graph-as-mermaid.md) | `sto graph` prints a draft as Mermaid: each state's verb and command under its name (decision 0028), the start and the ends marked | S | done, #190 | — | — |
 | [24.5](../design/work/24.5-graph-as-dot-and-svg.md) | `sto graph --format dot` and `--format svg` | S | — | 24.4 | — |
 | [24.6](../design/work/24.6-check-runs-check-and-graph.md) | `./check` runs `sto check` and `sto graph` on every draft under `examples/` | XS | — | 24.2, 24.4 | — |
 | [24.7](../design/work/24.7-a-schema-for-weavecode.md) | A JSON Schema for weavecode, matched to `*.sto.json` | S | — | 23.15 | — |
@@ -922,6 +924,32 @@ section 23 serves.
 | [24.12](../design/work/24.12-dash-health-and-held.md) | `sto dash`, given threadings, shows each loom's health and what it holds, as the drawing with a count in each state | S | — | 23.3, 23.6, 24.4 | — |
 | [24.13](../design/work/24.13-dash-a-records-log.md) | `sto dash` shows a record's log, and the records waiting longest | XS | — | 23.7, 24.12 | — |
 | [24.14](../design/work/24.14-dash-what-happened.md) | `sto dash` shows what happened, from the file adapter's file and from ClickHouse | S | — | 23.11, 24.12 | — |
+
+## 25. What the first runs found (nine items)
+
+From findings 80 to 88, written by the first runs of `check`, `graph`,
+the CUE schemas and the design loop's weave, and from the org spec's
+change of 2026-12-10. Each is S or smaller. 25.2 waits on the owner.
+`check` says a warning where decision 0026 does not settle that the host
+should refuse; whether the host refuses a way out to a state the draft
+does not write is the owner's (25.1).
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [25.1](../design/work/25.1-check-says-a-state-the-draft-does-not-write.md) | `check` warns of a way out to a state the draft does not write; the host still starts (finding 80) | S | — | 24.3, 24.8 | — |
+| [25.2](../design/work/25.2-every-fault-at-once.md) | A draft with faults of two kinds says both, at start and in `check` (finding 81) | S | — | — | the owner: should the host report every fault at once? |
+| [25.3](../design/work/25.3-a-document-fault-has-its-place.md) | A fault in a draft's document is placed at its line and column (finding 82) | S | — | — | — |
+| [25.4](../design/work/25.4-graph-says-faults-as-check-does.md) | `graph` says a draft's faults as `check` says them, on stderr (finding 83) | XS | — | 25.1 | — |
+| [25.5a](../design/work/25.5a-the-host-finds-a-threadings-draft-beside-it.md) | The host finds a threading's draft from the threading's folder (finding 85) | S | — | — | — |
+| [25.5b](../design/work/25.5b-the-checks-find-a-threadings-draft-beside-it.md) | `check --host`, `cue/check` and the examples' test find it the same way (finding 85) | XS | — | 25.5a, 25.6, 24.3 | — |
+| [25.6](../design/work/25.6-cue-check-from-any-folder.md) | `cue/check` runs from any folder (finding 86) | XS | — | — | — |
+| [25.7](../design/work/25.7-check-says-a-state-only-a-post-reaches.md) | `check` warns of a state only a post can reach (finding 88) | XS | — | 25.1 | — |
+| [25.8](../design/work/25.8-the-spec-pinned-after-its-change.md) | The spec submodule is pinned after its change of 2026-12-10, and what its new rules ask of Stoe's documents is written as findings | S | — | — | — |
+
+**Parallel.** 25.3, 25.5a, 25.6 and 25.8 share no file and can run now,
+side by side. 25.1 starts when 24.3 and 24.8 are on `main`; then 25.4 and
+25.7 run side by side. 25.5b touches `main.rs` as 25.1 and 25.4 do: run
+it apart from them. 25.2 touches `define.rs` as 25.1 and 25.7 do.
 
 ## Dependency graph
 

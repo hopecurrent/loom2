@@ -261,3 +261,52 @@ fn check_0026_a_draft_and_a_threading_together_are_refused() -> TestResult {
     assert!(text(&output.stderr).contains("cannot be used with"));
     Ok(())
 }
+
+/// Decision 0026, point 2, item 24.3: with `--json` a command it cannot
+/// find is a fault like the others, code `missing-command`, in one object
+/// that names the threading and the draft. A threading's own fault names
+/// no draft; one that cannot be read is `error`.
+#[test]
+fn check_0026_json_says_a_missing_command_as_a_fault() -> TestResult {
+    let folder = Folder::new("json")?;
+    folder.write("looms/draft.json", DRAFT)?;
+    folder.script("looms/leaves/work")?;
+    folder.script("bin/ask")?;
+    folder.write("threading.json", r#"{ "loom": "looms/draft.json" }"#)?;
+    folder.write("none.json", "{}")?;
+
+    let missing = folder.loom(&["check", "--json", "--host", "threading.json"])?;
+    let none = folder.loom(&["check", "--json", "--host", "none.json"])?;
+    let unread = folder.loom(&["check", "--json", "--host", "nothing.json"])?;
+
+    assert_eq!(missing.status.code(), Some(1));
+    let said: serde_json::Value = serde_json::from_slice(&missing.stdout)?;
+    assert_eq!(
+        said,
+        serde_json::json!({
+            "threading": "threading.json",
+            "draft": "looms/draft.json",
+            "faults": [{
+                "line": 9,
+                "column": 7,
+                "path": "/state/checking/run",
+                "code": "missing-command",
+                "message": "state \"checking\": command \"check\": looms/leaves/check: there is no such file"
+            }]
+        })
+    );
+    assert_eq!(none.status.code(), Some(1));
+    let said: serde_json::Value = serde_json::from_slice(&none.stdout)?;
+    assert_eq!(said["threading"], "none.json");
+    assert!(said.get("draft").is_none(), "{said}");
+    assert_eq!(said["faults"][0]["code"], "no-draft");
+    assert_eq!(unread.status.code(), Some(2));
+    let said: serde_json::Value = serde_json::from_slice(&unread.stdout)?;
+    assert!(
+        said["error"]
+            .as_str()
+            .is_some_and(|error| error.starts_with("nothing.json: ")),
+        "{said}"
+    );
+    Ok(())
+}

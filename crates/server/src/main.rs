@@ -29,13 +29,16 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use loom_engine::Verb;
+use loom_engine::check::Fault;
 use loom_engine::define::{Definition, write_duration};
 use loom_engine::graph;
 use loom_server::command;
 use loom_server::host::{self, HostDocument, WrittenLeaf};
 use tokio::signal::unix::{SignalKind, signal};
+
+mod lsp;
 
 /// The command line.
 #[derive(Debug, Parser)]
@@ -133,20 +136,48 @@ enum Tool {
         /// The draft's file, or `-` to read the draft from stdin.
         #[arg(value_name = "DRAFT", required_unless_present = "host")]
         draft: Option<String>,
-
         /// A threading: check the draft it names, and that each command
         /// is found.
         #[arg(long = "host", value_name = "FILE", conflicts_with = "draft")]
         host: Option<PathBuf>,
+        /// Print one JSON object whatever is found: `{"draft": <file>,
+        /// "faults": [...]}`, each fault `{"line", "column", "path",
+        /// "code", "message"}`; `path` is a JSON Pointer (RFC 6901) to what
+        /// the fault is about, `code` a stable kebab-case name of its kind
+        /// (`dead-way-out`, `unknown-start`, ...). A draft that cannot be
+        /// read is `{"draft": <file>, "error": <reason>}`. With `--host`,
+        /// the object also has `"threading": <file>`, and has no `draft`
+        /// when the faults are the threading's. The exit statuses are the
+        /// same.
+        #[arg(long)]
+        json: bool,
     },
-    /// Print a draft as Mermaid's stateDiagram-v2 and exit 0. A draft with
-    /// faults is not drawn: its faults are printed on stderr and it exits
-    /// 1; one that cannot be read exits 2.
+    /// Print a draft as Mermaid's stateDiagram-v2, or as `--format` says,
+    /// and exit 0. A draft with faults is not drawn: its faults are printed
+    /// on stderr and it exits 1; one that cannot be read exits 2.
     Graph {
         /// The draft's file, or `-` to read the draft from stdin.
         #[arg(value_name = "DRAFT")]
         draft: String,
+        /// What the drawing is written in.
+        #[arg(long, value_enum, default_value_t = Format::Mermaid)]
+        format: Format,
     },
+    /// Serve the Language Server Protocol on stdin and stdout: each draft
+    /// opened or changed in an editor gets every fault `check` finds, as
+    /// diagnostics.
+    Lsp,
+}
+
+/// What `loom graph` writes the drawing in (decision 0026).
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Format {
+    /// Mermaid's stateDiagram-v2.
+    Mermaid,
+    /// Graphviz DOT.
+    Dot,
+    /// SVG, laid out from the DOT inside the binary.
+    Svg,
 }
 
 /// Parse the CLI, then run the tool it names, or else the server. Nothing
@@ -155,19 +186,16 @@ enum Tool {
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
     match cli.tool.take() {
-        Some(Tool::Check { draft, host }) => {
+        Some(Tool::Check { draft, host, json }) => {
             let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
-            ExitCode::from(match (draft, host) {
-                (_, Some(threading)) => check_threading(&threading, &mut out, &mut err),
-                (draft, None) => check(
-                    &draft.unwrap_or_default(),
-                    std::io::stdin(),
-                    &mut out,
-                    &mut err,
-                ),
+            let stdin = std::io::stdin();
+            ExitCode::from(match host {
+                Some(threading) => check_threading(&threading, json, &mut out, &mut err),
+                None => check(&draft.unwrap_or_default(), json, stdin, &mut out, &mut err),
             })
         }
-        Some(Tool::Graph { draft }) => draw(&draft),
+        Some(Tool::Graph { draft, format }) => draw(&draft, format),
+        Some(Tool::Lsp) => lsp::run(),
         None => match run(cli, |_| told_to_stop()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -182,8 +210,15 @@ fn main() -> ExitCode {
 /// print each fault [`loom_engine::check::check`] finds to `out`, the file
 /// first. The status is 0 with no fault and 1 with any; a draft that
 /// cannot be read is 2, with the reason on `err`: "has faults" and "could
-/// not be checked" are not the same answer.
-fn check(draft: &str, stdin: impl Read, out: &mut impl Write, err: &mut impl Write) -> u8 {
+/// not be checked" are not the same answer. With `json`, one object is
+/// printed to `out` whatever is found, the reason included.
+fn check(
+    draft: &str,
+    json: bool,
+    stdin: impl Read,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> u8 {
     let text = if draft == "-" {
         std::io::read_to_string(stdin)
     } else {
@@ -191,6 +226,12 @@ fn check(draft: &str, stdin: impl Read, out: &mut impl Write, err: &mut impl Wri
     };
     let text = match text {
         Ok(text) => text,
+        Err(error) if json => {
+            let unread = serde_json::json!({ "draft": draft, "error": error.to_string() });
+            // A reader that has gone is not a fault of the draft.
+            let _ = writeln!(out, "{unread}");
+            return 2;
+        }
         Err(error) => {
             // Nowhere is left to say that stderr could not be written.
             let _ = writeln!(err, "loom: {draft}: {error}");
@@ -198,6 +239,11 @@ fn check(draft: &str, stdin: impl Read, out: &mut impl Write, err: &mut impl Wri
         }
     };
     let faults = loom_engine::check::check(&text);
+    if json {
+        let checked = serde_json::json!({ "draft": draft, "faults": faults });
+        let _ = writeln!(out, "{checked}");
+        return u8::from(!faults.is_empty());
+    }
     for fault in &faults {
         // A reader that has gone, as `head` goes, is not a fault of the draft.
         let _ = writeln!(out, "{draft}:{fault}");
@@ -207,87 +253,109 @@ fn check(draft: &str, stdin: impl Read, out: &mut impl Write, err: &mut impl Wri
 
 /// `loom check --host <threading>`: check the draft the threading names,
 /// as [`check`] does, then each command the host's start would refuse it
-/// for ([`command::unfound`]), each said at its state's command key. A
-/// threading that does not parse, or names no draft, is a fault of the
-/// threading's own file. A threading or a draft that cannot be read is
-/// 2, as in [`check`].
-fn check_threading(threading: &Path, out: &mut impl Write, err: &mut impl Write) -> u8 {
-    let read = |path: &Path, err: &mut dyn Write| {
-        std::fs::read_to_string(path).map_err(|error| {
-            // Nowhere is left to say that stderr could not be written.
-            let _ = writeln!(err, "loom: {}: {error}", path.display());
+/// for ([`command::unfound`]), each said at its state's command key, code
+/// `missing-command`. A threading that does not parse, or names no draft,
+/// is a fault of the threading's own file. A threading or a draft that
+/// cannot be read is 2, as in [`check`]. With `json`, one object is
+/// printed whatever is found, as [`check`] prints, with `threading`.
+fn check_threading(threading: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> u8 {
+    let threading_said = threading.display().to_string();
+    let (file, said) = match faults_of_threading(threading) {
+        Ok((file, faults)) => (file, Ok(faults)),
+        Err((file, error)) => (file, Err(error)),
+    };
+    let mut object = serde_json::json!({ "threading": threading_said });
+    if let Some(draft) = &file {
+        object["draft"] = serde_json::json!(draft);
+    }
+    let shown = file.unwrap_or_else(|| threading_said.clone());
+    match said {
+        Ok(faults) if json => {
+            object["faults"] = serde_json::json!(faults);
+            // A reader that has gone is not a fault of the draft.
+            let _ = writeln!(out, "{object}");
+            u8::from(!faults.is_empty())
+        }
+        Ok(faults) => {
+            for fault in &faults {
+                let _ = writeln!(out, "{shown}:{fault}");
+            }
+            u8::from(!faults.is_empty())
+        }
+        Err(error) if json => {
+            object["error"] = serde_json::json!(error);
+            let _ = writeln!(out, "{object}");
             2
-        })
+        }
+        Err(error) => {
+            // Nowhere is left to say that stderr could not be written.
+            let _ = writeln!(err, "loom: {error}");
+            2
+        }
+    }
+}
+
+/// The faults [`check_threading`] says, and the draft they are in: none
+/// when they are the threading's. A file that cannot be read is why, and
+/// the draft, when it was the draft that could not be.
+type Said = Result<(Option<String>, Vec<Fault>), (Option<String>, String)>;
+
+/// What [`check_threading`] finds in `threading` and the draft it names.
+fn faults_of_threading(threading: &Path) -> Said {
+    let read = |path: &Path| {
+        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
     };
-    let said = threading.display();
-    let document = match read(threading, err) {
-        Ok(text) => HostDocument::from_json(&text),
-        Err(status) => return status,
-    };
-    let loom = match document {
+    let text = read(threading).map_err(|error| (None, error))?;
+    let (draft, leaves) = match HostDocument::from_json(&text) {
         Ok(HostDocument {
             loom: Some(loom),
             leaves,
             ..
         }) => (loom, leaves),
         Ok(_) => {
-            let _ = writeln!(
-                out,
-                "{said}:1:1: the threading names no draft: say which with \"loom\""
-            );
-            return 1;
+            let message = "the threading names no draft: say which with \"loom\"".to_string();
+            let fault = loom_engine::check::at(&text, &[], "no-draft", message);
+            return Ok((None, vec![fault]));
         }
         Err(error) => {
-            let _ = writeln!(out, "{said}:{}", loom_engine::check::unread(&error));
-            return 1;
+            let mut fault = loom_engine::check::unread(&error);
+            if fault.code == "not-a-draft" {
+                fault.code = "not-a-threading";
+            }
+            return Ok((None, vec![fault]));
         }
     };
-    let (draft, leaves) = loom;
-    let text = match read(Path::new(&draft), err) {
-        Ok(text) => text,
-        Err(status) => return status,
-    };
+    let text = read(Path::new(&draft)).map_err(|error| (Some(draft.clone()), error))?;
     let mut faults = loom_engine::check::check(&text);
     // A draft that does not build says only why: the host stops there too.
     let parts = Definition::from_json(&text)
         .ok()
         .and_then(|definition| definition.parts::<serde_json::Value, ()>("draft").ok());
     if let Some(parts) = parts {
-        let commands = parts.commands;
         let leaves = leaves
             .into_iter()
             .map(|(name, leaf)| (name, leaf.leaf()))
             .collect();
         let folder = Path::new(&draft).parent().unwrap_or(Path::new(""));
-        faults.extend(
-            command::unfound(&leaves, &commands, folder)
-                .into_iter()
-                .map(|missing| {
-                    let key = match missing.verb {
-                        Verb::Run => "run",
-                        Verb::Take => "take",
-                        Verb::Query => "query",
-                    };
-                    loom_engine::check::at(
-                        &text,
-                        &["state", &missing.state, key],
-                        missing.to_string(),
-                    )
-                }),
-        );
+        let missing = command::unfound(&leaves, &parts.commands, folder);
+        faults.extend(missing.into_iter().map(|missing| {
+            let key = match missing.verb {
+                Verb::Run => "run",
+                Verb::Take => "take",
+                Verb::Query => "query",
+            };
+            let path = ["state", &missing.state, key];
+            loom_engine::check::at(&text, &path, "missing-command", missing.to_string())
+        }));
     }
-    for fault in &faults {
-        // A reader that has gone, as `head` goes, is not a fault of the draft.
-        let _ = writeln!(out, "{draft}:{fault}");
-    }
-    u8::from(!faults.is_empty())
+    Ok((Some(draft), faults))
 }
 
-/// `loom graph <draft>`: print the draft as Mermaid and exit 0. A draft
+/// `loom graph <draft>`: print the draft in `format` and exit 0. A draft
 /// with faults, or that is not one, prints each fault on stderr after the
 /// draft's name and exits 1; one that cannot be read exits 2, for "has
 /// faults" and "could not be read" are not the same answer.
-fn draw(draft: &str) -> ExitCode {
+fn draw(draft: &str, format: Format) -> ExitCode {
     let (name, text) = if draft == "-" {
         let mut text = String::new();
         let read = std::io::stdin().read_to_string(&mut text);
@@ -302,18 +370,63 @@ fn draw(draft: &str) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let faults = match Definition::from_json(&text).map(|definition| graph::mermaid(&definition)) {
-        Ok(Ok(drawing)) => {
+    let drawing = Definition::from_json(&text)
+        .map_err(|error| vec![error.to_string()])
+        .and_then(|definition| {
+            let drawn = match format {
+                Format::Mermaid => graph::mermaid(&definition),
+                Format::Dot | Format::Svg => graph::dot(&definition),
+            };
+            drawn.map_err(|faults| faults.iter().map(ToString::to_string).collect())
+        })
+        .and_then(|drawing| match format {
+            Format::Svg => svg(&drawing).map_err(|error| vec![error]),
+            Format::Mermaid | Format::Dot => Ok(drawing),
+        });
+    match drawing {
+        Ok(drawing) => {
             print!("{drawing}");
-            return ExitCode::SUCCESS;
+            ExitCode::SUCCESS
         }
-        Ok(Err(faults)) => faults.iter().map(ToString::to_string).collect(),
-        Err(error) => vec![error.to_string()],
-    };
-    for fault in faults {
-        eprintln!("{name}: {fault}");
+        Err(faults) => {
+            for fault in faults {
+                eprintln!("{name}: {fault}");
+            }
+            ExitCode::FAILURE
+        }
     }
-    ExitCode::FAILURE
+}
+
+/// The DOT `dot` laid out and drawn as SVG by `layout-rs`, inside the
+/// binary: no program outside it and nothing from the network.
+fn svg(dot: &str) -> Result<String, String> {
+    let parsed = layout::gv::DotParser::new(dot)
+        .process()
+        // Uncovered: the engine writes only DOT that parses.
+        .map_err(|error| format!("the drawing could not be laid out: {error}"))?;
+    let mut builder = layout::gv::GraphBuilder::new();
+    builder.visit_graph(&parsed);
+    let mut graph = builder.get();
+    let mut writer = layout::backends::svg::SVGWriter::new();
+    graph.do_it(false, false, false, &mut writer);
+    Ok(styles_sorted(&writer.finalize()))
+}
+
+/// `svg` with the lines of its `<style>` sorted. `layout-rs` writes its
+/// font styles in a hash map's order, which changes from run to run;
+/// sorted, a draft is drawn the same every time.
+fn styles_sorted(svg: &str) -> String {
+    let Some((head, rest)) = svg.split_once("<style>\n") else {
+        // Uncovered: `layout-rs` always writes a `<style>`.
+        return svg.to_string();
+    };
+    let Some((styles, tail)) = rest.split_once("</style>") else {
+        // Uncovered: and always closes it.
+        return svg.to_string();
+    };
+    let mut lines: Vec<&str> = styles.lines().collect();
+    lines.sort_unstable();
+    format!("{head}<style>\n{}\n</style>{tail}", lines.join("\n"))
 }
 
 /// Resolves when the process is told to stop: an interrupt, as Ctrl-C
