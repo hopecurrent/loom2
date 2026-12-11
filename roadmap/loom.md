@@ -912,7 +912,7 @@ Not before the first deploy: `retry`, a comment in a draft,
 written limits, watching, labels (`design/what-stoe-learns.md`), and
 22.35, 22.25 and 22.26.
 
-## 24. Stoe says what it does (sixteen items)
+## 24. Stoe says what it does (seventeen items)
 
 Decision 0026. The owner, 2026-12-10: "communication is key". 24.1 to
 24.6 come before the first deploy and share no file with section 23 but
@@ -937,6 +937,7 @@ section 23 serves.
 | [24.14](../design/work/24.14-dash-what-happened.md) | `sto dash` shows what happened, from the file adapter's file and from ClickHouse | S | done, #215 | 23.11, 24.12 | — |
 | [24.15](../design/work/24.15-a-file-may-name-its-schema.md) | A weave and a threading may say `"$schema"`, read and set aside by every reader, the CUE and the schemas (decision 0032, finding 115) | XS | done, #244 | 24.7 | — |
 | [24.16](../design/work/24.16-check-runs-the-cues-tests.md) | `./check` runs `cue/check --test`, so the CUE is held to its fixtures and the examples on every commit (finding 110) | XS | done, #245 | 24.7 | — |
+| [24.17](../design/work/24.17-graph-draws-a-weave-a-person-can-read.md) | `sto graph` draws a weave a person can read: short labels, never JSON; the dead ends reached only by `failed` folded into one box (`--all` draws them); top to bottom, the main path first; `dash` follows (the owner, 2026-12-11); the SVG's width is finding 116 | S | done, #241 | 24.4, 24.5, 24.12 | — |
 
 ## 25. What the first runs found (nine items)
 

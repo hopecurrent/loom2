@@ -22,7 +22,9 @@
 //! down, and the others are shown as ever. The drawing is the engine's
 //! ([`Drawing`]), of the weave's file on this machine, with the number of
 //! records held in each state as a line of its own under the state's
-//! command (decision 0028); it is laid out as SVG inside the binary, as
+//! command (decision 0028); it is folded as `sto graph` folds it, each dead
+//! end reached only by `failed` listed in one box with its count beside its
+//! name (item 24.17), and laid out as SVG inside the binary, as
 //! `sto graph --format svg` lays it out.
 //!
 //! What happened is read from where the loom's adapters wrote it, never

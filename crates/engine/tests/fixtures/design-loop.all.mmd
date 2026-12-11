@@ -1,0 +1,69 @@
+stateDiagram-v2
+    direction TB
+    state "reading-issue" as reading_issue
+    state "reading-guidelines" as reading_guidelines
+    state "reading-code" as reading_code
+    state "awaiting-ci" as awaiting_ci
+    state "keeping-escape" as keeping_escape
+    state "waiting-reading-issue" as waiting_reading_issue
+    state "waiting-reading-guidelines" as waiting_reading_guidelines
+    state "waiting-reading-code" as waiting_reading_code
+    state "ci-waiting" as ci_waiting
+    state "ci-result" as ci_result
+    state "held-up" as held_up
+    state "keeping-agreed" as keeping_agreed
+    state "sent-back" as sent_back
+    mechanical : take mechanical
+    reading_issue : take read-issue
+    reading_guidelines : take read-guidelines
+    reading_code : take read-code
+    clean : send work-item
+    awaiting_ci : query ci
+    escaped : send escape
+    keeping_escape : remember escape
+    refused : send refusal
+    ci_result : remember ci-result
+    held_up : send confirmation
+    keeping_agreed : remember agreed
+    [*] --> mechanical
+    mechanical --> reading_issue
+    reading_issue --> reading_guidelines
+    reading_guidelines --> reading_code
+    reading_code --> clean
+    clean --> awaiting_ci
+    awaiting_ci --> escaped
+    escaped --> keeping_escape
+    keeping_escape --> reported
+    mechanical --> refused: refused
+    mechanical --> broken: failed
+    reading_issue --> refused: refused
+    reading_issue --> waiting_reading_issue: waiting
+    reading_issue --> broken: failed
+    reading_guidelines --> refused: refused
+    reading_guidelines --> waiting_reading_guidelines: waiting
+    reading_guidelines --> broken: failed
+    reading_code --> refused: refused
+    reading_code --> waiting_reading_code: waiting
+    reading_code --> broken: failed
+    clean --> unsent: failed
+    awaiting_ci --> held_up: passed
+    awaiting_ci --> ci_waiting: failed
+    escaped --> unsent: failed
+    keeping_escape --> unkept: failed
+    waiting_reading_issue --> reading_issue: after 1h
+    waiting_reading_guidelines --> reading_guidelines: after 1h
+    waiting_reading_code --> reading_code: after 1h
+    refused --> sent_back
+    refused --> unsent: failed
+    ci_waiting --> awaiting_ci: after 1m
+    ci_result --> unkept: failed
+    held_up --> keeping_agreed
+    held_up --> unsent: failed
+    keeping_agreed --> confirmed
+    keeping_agreed --> unkept: failed
+    reported --> [*]
+    sent_back --> [*]
+    confirmed --> [*]
+    broken --> [*]
+    unsent --> [*]
+    unkept --> [*]

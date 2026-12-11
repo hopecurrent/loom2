@@ -1,0 +1,26 @@
+stateDiagram-v2
+    direction TB
+    state "failed → returned, broken" as _folded
+    posted : check
+    reviewing : take review
+    revising : take revise
+    asking : query ruled
+    ruling : remember
+    [*] --> posted
+    posted --> reviewing
+    reviewing --> revising
+    reviewing --> accepted: clean
+    reviewing --> declined: settled
+    reviewing --> asking: conflict
+    reviewing --> spent: comments and round at least 3
+    revising --> posted
+    revising --> spent: failed
+    asking --> accepted: allow
+    asking --> declined
+    asking --> waiting: failed
+    waiting --> asking: after 1h
+    ruling --> remembered
+    accepted --> [*]
+    declined --> [*]
+    spent --> [*]
+    remembered --> [*]

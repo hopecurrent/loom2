@@ -1,5 +1,6 @@
-//! Decision 0026, item 24.4: `sto graph <weave>` prints the weave as
-//! Mermaid's `stateDiagram-v2`, run as a user runs it, as a process.
+//! Decision 0026, items 24.4 and 24.17: `sto graph <weave>` prints the
+//! weave as Mermaid's `stateDiagram-v2`, run as a user runs it, as a
+//! process.
 //!
 //! No spec id names the drawing yet; each test names the decision and the
 //! item. What is drawn is the engine's to say (`crates/engine/tests/graph.rs`);
@@ -17,21 +18,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 const DEV: &str = "../../examples/weaves/dev.sto.json";
 
 /// What the dev example is drawn as.
-const DEV_DRAWN: &str = "\
-stateDiagram-v2
-    queued : take work
-    checking : run check
-    [*] --> queued
-    queued --> checking: completed
-    queued --> failed: failed
-    queued --> abandoned: after 30m
-    checking --> done: completed
-    checking --> rejected: failed
-    done --> [*]
-    failed --> [*]
-    abandoned --> [*]
-    rejected --> [*]
-";
+const DEV_DRAWN: &str = include_str!("../../engine/tests/fixtures/dev.mmd");
 
 /// A file in the temporary directory, removed when dropped.
 struct Scratch(PathBuf);
@@ -74,6 +61,30 @@ fn graph_0026_24_4_prints_the_dev_example_and_exits_0() -> TestResult {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(String::from_utf8(output.stdout)?, DEV_DRAWN);
     assert!(output.stderr.is_empty());
+    Ok(())
+}
+
+/// Item 24.17: the design loop's weave is printed folded by default and
+/// whole with `--all`, as the engine draws it (`crates/engine/tests/fixtures`).
+#[test]
+fn graph_0026_24_17_prints_the_design_loop_folded_and_with_all() -> TestResult {
+    let weave = "../engine/tests/fixtures/design-loop.sto.json";
+    for (args, expected) in [
+        (
+            vec!["graph", weave],
+            include_str!("../../engine/tests/fixtures/design-loop.mmd"),
+        ),
+        (
+            vec!["graph", "--all", weave],
+            include_str!("../../engine/tests/fixtures/design-loop.all.mmd"),
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_sto"))
+            .args(&args)
+            .output()?;
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(String::from_utf8(output.stdout)?, expected);
+    }
     Ok(())
 }
 

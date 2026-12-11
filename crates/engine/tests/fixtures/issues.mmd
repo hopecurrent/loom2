@@ -1,0 +1,7 @@
+stateDiagram-v2
+    direction TB
+    state "failed → rejected" as _folded
+    posted : validate
+    [*] --> posted
+    posted --> accepted
+    accepted --> [*]
