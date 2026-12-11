@@ -19,11 +19,10 @@ const URI: &str = "file:///drafts/two.sto.json";
 
 /// A state `a` whose second way out can never be taken: one fault, the
 /// entry `{ "go": "c" }` at byte column 59 of the one line.
-const DEAD: &str =
-    r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#;
+const DEAD: &str = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
 
 /// A draft with no fault.
-const CLEAN: &str = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }] } } }"#;
+const CLEAN: &str = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }] }, "b": {} } }"#;
 
 /// `loom lsp` as a child, spoken to over its stdin and stdout.
 struct Server {
@@ -210,7 +209,7 @@ fn lsp_0026_a_draft_that_does_not_parse_is_a_diagnostic() -> TestResult {
 #[test]
 fn lsp_0026_a_position_counts_utf16_units_not_bytes() -> TestResult {
     let mut server = Server::start()?;
-    let draft = r#"{ "start": "é", "state": { "é": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#;
+    let draft = r#"{ "start": "é", "state": { "é": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
     let published = server.open(draft)?;
     let range = &published["diagnostics"][0]["range"];
     assert_eq!(range["start"], json!({ "line": 0, "character": 58 }));
@@ -307,5 +306,38 @@ fn lsp_0026_an_editor_gone_before_initialize_exits_1() -> TestResult {
         .output()?;
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).starts_with("loom lsp: "));
+    Ok(())
+}
+
+/// Decision 0026, point 7; item 25.1: a way out to a state the draft does
+/// not write is a diagnostic of severity warning (2), after the faults'
+/// errors (1), at its entry, code `unwritten-state`.
+#[test]
+fn lsp_0026_a_warning_is_a_diagnostic_of_severity_2() -> TestResult {
+    let mut server = Server::start()?;
+    let draft = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "a" }, { "go": "b" }] } } }"#;
+    let published = server.open(draft)?;
+    let said: Vec<(Value, Value, Value)> = published["diagnostics"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|said| {
+            (
+                said["severity"].clone(),
+                said["code"].clone(),
+                said["range"]["start"].clone(),
+            )
+        })
+        .collect();
+    let at = json!({ "line": 0, "character": 58 });
+    assert_eq!(
+        said,
+        [
+            (json!(1), json!("dead-way-out"), at.clone()),
+            (json!(2), json!("unwritten-state"), at)
+        ]
+    );
+    server.stop()?;
     Ok(())
 }

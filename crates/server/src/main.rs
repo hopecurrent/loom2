@@ -18,7 +18,8 @@
 //! to the loom's `step`.
 //!
 //! `loom check <draft>` serves nothing: it prints every fault the host
-//! would refuse the draft for (decision 0026, point 2). `loom check --host
+//! would refuse the draft for (decision 0026, point 2), then each warning:
+//! what the host starts but is likely a slip. `loom check --host
 //! <threading>` checks the draft a threading names, and each command the
 //! host would not find. `loom graph <draft>` serves nothing either: it
 //! prints the draft as Mermaid.
@@ -130,10 +131,14 @@ impl Cli {
 #[derive(Debug, Subcommand)]
 enum Tool {
     /// Print every fault the host would refuse a draft for at its start,
-    /// one a line, as `<file>:<line>:<column>: <message>`. Exits 0 when
-    /// there is none, 1 when there is any, and 2 when the draft cannot be
-    /// read. Given a threading in place of a draft, it checks the draft
-    /// the threading names, and says each command the host would not find.
+    /// one a line, as `<file>:<line>:<column>: <message>`, then each
+    /// warning, as `<file>:<line>:<column>: warning: <message>`: what the
+    /// host starts the draft with but is likely a slip, as a way out to a
+    /// state the draft does not write under `state`. Exits 0 when there is
+    /// no fault, warnings or not, 1 when there is any, and 2 when the draft
+    /// cannot be read. Given a threading in place of a draft, it checks the
+    /// draft the threading names, and says each command the host would not
+    /// find.
     Check {
         /// The draft's file, or `-` to read the draft from stdin.
         #[arg(value_name = "DRAFT", required_unless_present = "host")]
@@ -143,10 +148,12 @@ enum Tool {
         #[arg(long = "host", value_name = "FILE", conflicts_with = "draft")]
         host: Option<PathBuf>,
         /// Print one JSON object whatever is found: `{"draft": <file>,
-        /// "faults": [...]}`, each fault `{"line", "column", "path",
-        /// "code", "message"}`; `path` is a JSON Pointer (RFC 6901) to what
-        /// the fault is about, `code` a stable kebab-case name of its kind
-        /// (`dead-way-out`, `unknown-start`, ...). A draft that cannot be
+        /// "faults": [...], "warnings": [...]}`, each fault `{"line",
+        /// "column", "path", "code", "message"}`; `path` is a JSON Pointer
+        /// (RFC 6901) to what the fault is about, `code` a stable kebab-case
+        /// name of its kind (`dead-way-out`, `unknown-start`, ...). Each
+        /// warning is written as a fault is (`unwritten-state`), `[]` when
+        /// there is none; `faults` is only what the host refuses. A draft that cannot be
         /// read is `{"draft": <file>, "error": <reason>}`. With `--host`,
         /// the object also has `"threading": <file>`, and has no `draft`
         /// when the faults are the threading's. The exit statuses are the
@@ -224,7 +231,9 @@ fn main() -> ExitCode {
 
 /// `loom check <draft>`: read the draft, from `stdin` when it is `-`, and
 /// print each fault [`loom_engine::check::check`] finds to `out`, the file
-/// first. The status is 0 with no fault and 1 with any; a draft that
+/// first, then each of its [`loom_engine::check::warnings`], after
+/// `warning: `. The status is 0 with no fault and 1 with any, the warnings
+/// aside; a draft that
 /// cannot be read is 2, with the reason on `err`: "has faults" and "could
 /// not be checked" are not the same answer. With `json`, one object is
 /// printed to `out` whatever is found, the reason included.
@@ -255,29 +264,42 @@ fn check(
         }
     };
     let faults = loom_engine::check::check(&text);
+    let warnings = loom_engine::check::warnings(&text);
     if json {
-        let checked = serde_json::json!({ "draft": draft, "faults": faults });
+        let checked = serde_json::json!({ "draft": draft, "faults": faults, "warnings": warnings });
         let _ = writeln!(out, "{checked}");
         return u8::from(!faults.is_empty());
     }
-    for fault in &faults {
-        // A reader that has gone, as `head` goes, is not a fault of the draft.
-        let _ = writeln!(out, "{draft}:{fault}");
-    }
+    print_said(out, draft, &faults, &warnings);
     u8::from(!faults.is_empty())
+}
+
+/// Each fault of the draft `shown`, one a line after the file, then each
+/// warning after `warning: `.
+fn print_said(out: &mut impl Write, shown: &str, faults: &[Fault], warnings: &[Fault]) {
+    for fault in faults {
+        // A reader that has gone, as `head` goes, is not a fault of the draft.
+        let _ = writeln!(out, "{shown}:{fault}");
+    }
+    for warning in warnings {
+        let (line, column, message) = (warning.line, warning.column, &warning.message);
+        let _ = writeln!(out, "{shown}:{line}:{column}: warning: {message}");
+    }
 }
 
 /// `loom check --host <threading>`: check the draft the threading names,
 /// as [`check`] does, then each command the host's start would refuse it
 /// for ([`command::unfound`]), each said at its state's command key, code
 /// `missing-command`. A threading that does not parse, or names no draft,
-/// is a fault of the threading's own file. A threading or a draft that
-/// cannot be read is 2, as in [`check`]. With `json`, one object is
-/// printed whatever is found, as [`check`] prints, with `threading`.
+/// is a fault of the threading's own file. The draft's warnings follow,
+/// as [`check`] says them; a threading's own file has none. A threading or
+/// a draft that cannot be read is 2, as in [`check`]. With `json`, one
+/// object is printed whatever is found, as [`check`] prints, with
+/// `threading`.
 fn check_threading(threading: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> u8 {
     let threading_said = threading.display().to_string();
     let (file, said) = match faults_of_threading(threading) {
-        Ok((file, faults)) => (file, Ok(faults)),
+        Ok((file, faults, warnings)) => (file, Ok((faults, warnings))),
         Err((file, error)) => (file, Err(error)),
     };
     let mut object = serde_json::json!({ "threading": threading_said });
@@ -286,16 +308,15 @@ fn check_threading(threading: &Path, json: bool, out: &mut impl Write, err: &mut
     }
     let shown = file.unwrap_or_else(|| threading_said.clone());
     match said {
-        Ok(faults) if json => {
+        Ok((faults, warnings)) if json => {
             object["faults"] = serde_json::json!(faults);
+            object["warnings"] = serde_json::json!(warnings);
             // A reader that has gone is not a fault of the draft.
             let _ = writeln!(out, "{object}");
             u8::from(!faults.is_empty())
         }
-        Ok(faults) => {
-            for fault in &faults {
-                let _ = writeln!(out, "{shown}:{fault}");
-            }
+        Ok((faults, warnings)) => {
+            print_said(out, &shown, &faults, &warnings);
             u8::from(!faults.is_empty())
         }
         Err(error) if json => {
@@ -311,10 +332,10 @@ fn check_threading(threading: &Path, json: bool, out: &mut impl Write, err: &mut
     }
 }
 
-/// The faults [`check_threading`] says, and the draft they are in: none
-/// when they are the threading's. A file that cannot be read is why, and
-/// the draft, when it was the draft that could not be.
-type Said = Result<(Option<String>, Vec<Fault>), (Option<String>, String)>;
+/// The faults and the warnings [`check_threading`] says, and the draft
+/// they are in: none when they are the threading's. A file that cannot be
+/// read is why, and the draft, when it was the draft that could not be.
+type Said = Result<(Option<String>, Vec<Fault>, Vec<Fault>), (Option<String>, String)>;
 
 /// What [`check_threading`] finds in `threading` and the draft it names.
 fn faults_of_threading(threading: &Path) -> Said {
@@ -331,14 +352,14 @@ fn faults_of_threading(threading: &Path) -> Said {
         Ok(_) => {
             let message = "the threading names no draft: say which with \"loom\"".to_string();
             let fault = loom_engine::check::at(&text, &[], "no-draft", message);
-            return Ok((None, vec![fault]));
+            return Ok((None, vec![fault], Vec::new()));
         }
         Err(error) => {
             let mut fault = loom_engine::check::unread(&error);
             if fault.code == "not-a-draft" {
                 fault.code = "not-a-threading";
             }
-            return Ok((None, vec![fault]));
+            return Ok((None, vec![fault], Vec::new()));
         }
     };
     let text = read(Path::new(&draft)).map_err(|error| (Some(draft.clone()), error))?;
@@ -364,7 +385,8 @@ fn faults_of_threading(threading: &Path) -> Said {
             loom_engine::check::at(&text, &path, "missing-command", missing.to_string())
         }));
     }
-    Ok((Some(draft), faults))
+    let warnings = loom_engine::check::warnings(&text);
+    Ok((Some(draft), faults, warnings))
 }
 
 /// `loom graph <draft>`: print the draft in `format` and exit 0. A draft
