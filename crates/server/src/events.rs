@@ -26,14 +26,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use stoe_engine::step::Ending;
 use stoe_engine::{Arrival, Outcome, Stepped};
 use stoe_host::event::{CONTENT_TYPE, Event};
 use stoe_host::threading::{Adapter as Written, AdapterTo};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
-use crate::command::{self, Ran};
+use crate::command;
 use crate::http::unix_ms;
 
 /// How long one send may take: a command still running then is killed,
@@ -162,37 +161,14 @@ impl Events {
         }
     }
 
-    /// Say that a command ended: `told`, an event [`Event::ended`], with
-    /// what applies of how it `ran`: its exit and the kept end of its
-    /// stderr as `ending` keeps it for the record's log (the threading's
-    /// `log_keep`), or why it has none. One the host killed at its limit
-    /// ([`Ending::timed_out`]) says `TimedOut`.
-    pub fn ended(&self, mut told: Event, ran: &Ran, ending: &Ending) {
-        match &ran.exit {
-            Ok(status) => {
-                told.data.exit = ending.exit;
-                told.data.stderr.clone_from(&ending.stderr);
-                // Ended by a signal: no exit status, and the words say which.
-                if status.code().is_none() {
-                    told.data.message = Some(status.to_string());
-                }
-            }
-            Err(why) => told.data.message = Some(why.clone()),
-        }
-        self.say(&if ending.timed_out {
-            told.timed_out()
-        } else {
-            told
-        });
-    }
-
     /// Say what one step did: an event `posted` or `refused` for each of
-    /// `arrivals`, by its outcome, then each move, then each record gone.
+    /// `arrivals`, by its outcome, then the events the step makes, in their
+    /// order ([`Event::stepped`]): each move, each record gone and each
+    /// command started.
     ///
     /// An arrival placed with no state named was placed in `start`; one
     /// refused is called by `key`, the post's `Idempotency-Key`, or by
-    /// nothing when it had none. A move says the reason the step says:
-    /// `TimedOut` for a command the host killed at its time limit.
+    /// nothing when it had none.
     pub fn stepped(&self, arrivals: &[Arrival], stepped: &Stepped, start: &str, key: Option<&str>) {
         let sender = key.unwrap_or_default();
         for (arrival, outcome) in arrivals.iter().zip(&stepped.outcomes) {
@@ -205,11 +181,8 @@ impl Events {
             };
             self.say(&event);
         }
-        for moved in &stepped.moved {
-            self.say(&Event::moved(moved));
-        }
-        for gone in &stepped.gone {
-            self.say(&Event::gone(gone));
+        for event in Event::stepped(stepped) {
+            self.say(&event);
         }
     }
 }

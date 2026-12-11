@@ -19,10 +19,17 @@
 //! | `stoelzl.record.gone` | `from`, `reason` (`Gone`) |
 //! | `stoelzl.command.started` | `from`, `command` |
 //! | `stoelzl.command.ended` | `from`, `command`, `exit`, `stderr`, `duration_ms`; `reason` (`TimedOut`) and `message` when they apply |
+//!
+//! What both hosts do alike with them is written here once (decision 0034,
+//! point 6): the events a step makes, in their order ([`Event::stepped`]),
+//! the event a command's ending is said as ([`Event::ending`]), the line
+//! said of a record that is gone ([`gone_line`]), and an address up to its
+//! query ([`label`]).
 
 use serde::Serialize;
+use stoe_engine::Stepped;
 use stoe_engine::construct::Line;
-use stoe_engine::step::{Gone, Moved, Reason};
+use stoe_engine::step::{Ending, Gone, Moved, Reason};
 
 /// What a stderr that was cut starts with, and the end of a stderr that is
 /// kept: the engine's, because `step` keeps the log's end as the events
@@ -223,6 +230,48 @@ impl Event {
         )
     }
 
+    /// The events `stepped`, what one step did, makes, in their order: a
+    /// move for each record moved, then one for each record gone, then one
+    /// for each command started. A move says the reason the step says:
+    /// `TimedOut` for a command that ran past its limit. What arrived is
+    /// said by the host, which knows what it was posted.
+    #[must_use]
+    pub fn stepped(stepped: &Stepped) -> Vec<Self> {
+        let moved = stepped.moved.iter().map(Self::moved);
+        let gone = stepped.gone.iter().map(Self::gone);
+        let started = stepped
+            .started
+            .iter()
+            .map(|started| Self::started(&started.id, &started.state, &started.line));
+        moved.chain(gone).chain(started).collect()
+    }
+
+    /// The command `line` of the state `from`, started for the record held
+    /// under `id`, ended after `duration_ms` as `ending` says, the ending
+    /// the record's log is told: its exit and the kept end of its stderr.
+    /// `message` is what the host said of an ending with no exit to tell,
+    /// in its own words: the signal that ended it, or why it was lost or
+    /// never started. One that ran past its limit says `TimedOut`.
+    #[must_use]
+    pub fn ending(
+        id: &str,
+        from: &str,
+        line: &Line,
+        duration_ms: u64,
+        ending: &Ending,
+        message: Option<String>,
+    ) -> Self {
+        let mut told = Self::ended(id, from, line, duration_ms);
+        told.data.exit = ending.exit;
+        told.data.stderr.clone_from(&ending.stderr);
+        told.data.message = message;
+        if ending.timed_out {
+            told.timed_out()
+        } else {
+            told
+        }
+    }
+
     /// The same event, said of a command the host killed at its time
     /// limit: a move whose reason is `Failed` is `TimedOut` instead, and an
     /// ending says `TimedOut` (decision 0025). The engine never says it:
@@ -261,6 +310,20 @@ impl Event {
         // Strings and numbers only, with string keys: writing it cannot fail.
         serde_json::to_string(&wire).unwrap_or_default()
     }
+}
+
+/// **`STOE-gone`.** The one line a host writes of a record that is
+/// `gone`, with the state it left: nothing else of it is kept.
+#[must_use]
+pub fn gone_line(gone: &Gone) -> String {
+    format!("sto: a record left {:?} for nowhere and is gone", gone.from)
+}
+
+/// An address up to its query, which may be long or hold a key: what an
+/// adapter that posts to it is called.
+#[must_use]
+pub fn label(url: &str) -> String {
+    url.split('?').next().unwrap_or(url).to_string()
 }
 
 /// An event as it is written, in the order the attributes are written.
