@@ -34,7 +34,8 @@
 
   "vars": {
     // The address this Worker is reached at, with no trailing slash: the
-    // manifest's `endpoint`. `wrangler dev` serves on this one.
+    // manifest's `endpoint`. `wrangler dev` serves on this one;
+    // scripts/deploy hands the deployed one, STOE_ENDPOINT, in its place.
     "ENDPOINT": "http://localhost:8787",
 
     // The threading, as threading.json beside it says it to the
