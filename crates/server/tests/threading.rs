@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use stoe_server::command::{DEFAULT_LIMIT, Leaf};
-use stoe_server::host::{self, DEFAULT_LISTEN, DEFAULT_PORT, Host, Threading, WrittenLeaf};
+use stoe_server::threading::{self, DEFAULT_LISTEN, DEFAULT_PORT, Host, Threading, WrittenLeaf};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
@@ -37,7 +37,7 @@ const WHOLE: &str = r#"{
 /// that writes no limit has the default one, thirty minutes.
 #[test]
 fn stoe_threading_says_everything_a_host_is_told() -> TestResult {
-    let host = host::settle(Threading::from_json(WHOLE)?)?;
+    let host = threading::settle(Threading::from_json(WHOLE)?)?;
 
     assert_eq!(host.weave, "../../examples/weaves/dev.sto.json");
     assert_eq!(host.port, 3002);
@@ -61,7 +61,7 @@ fn stoe_threading_says_everything_a_host_is_told() -> TestResult {
 /// no weave is refused, and the error says how to name one.
 #[test]
 fn stoe_threading_fills_in_what_is_left_out() -> TestResult {
-    let host = host::settle(Threading::from_json(
+    let host = threading::settle(Threading::from_json(
         r#"{ "weave": "../../examples/weaves/dev.sto.json" }"#,
     )?)?;
 
@@ -84,7 +84,7 @@ fn stoe_threading_fills_in_what_is_left_out() -> TestResult {
     );
     assert_eq!(DEFAULT_PORT, 3000);
 
-    let error = host::settle(Threading::from_json("{}")?)
+    let error = threading::settle(Threading::from_json("{}")?)
         .err()
         .unwrap_or_default();
     assert!(error.contains("no weave selected"), "{error}");
@@ -162,7 +162,7 @@ fn stoe_threading_laid_over_another_stands_where_it_speaks() -> TestResult {
         port: Some(4002),
         ..Threading::default()
     };
-    let host = host::settle(port_only.over(file.clone()))?;
+    let host = threading::settle(port_only.over(file.clone()))?;
     assert_eq!(host.port, 4002);
     assert_eq!(host.image.as_deref(), Some("stoe-dev:local"));
     assert_eq!(host.weave, "../../examples/weaves/dev.sto.json");
@@ -177,15 +177,15 @@ fn stoe_threading_is_read_from_a_file() -> TestResult {
     let path =
         std::env::temp_dir().join(format!("stoe-threading-file-{}.json", std::process::id()));
     std::fs::write(&path, WHOLE)?;
-    let read = host::read(&path);
+    let read = threading::read(&path);
     std::fs::write(&path, r#"{ "lom": "dev" }"#)?;
-    let misspelt = host::read(&path);
+    let misspelt = threading::read(&path);
     let results =
         r#"{ "leaves": { "work": { "command": "w", "results": { "worked": "done" } } } }"#;
     std::fs::write(&path, results)?;
-    let results = host::read(&path);
+    let results = threading::read(&path);
     std::fs::remove_file(&path)?;
-    let absent = host::read(&path);
+    let absent = threading::read(&path);
 
     let mut written = Threading::from_json(WHOLE)?;
     written.folder = Some(std::env::temp_dir());
@@ -220,7 +220,7 @@ fn example(name: &str) -> std::io::Result<Threading> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples")
         .join(format!("{name}.json"));
-    host::read(&path)
+    threading::read(&path)
 }
 
 /// **`STOE-host`.** The threading checked in under `examples/` is the
@@ -236,7 +236,7 @@ fn example(name: &str) -> std::io::Result<Threading> {
 #[tokio::test]
 async fn stoe_host_checked_in_document_starts_the_dev_sto() -> TestResult {
     let ten_minutes = Duration::from_secs(600);
-    let host = host::settle(example("dev")?)?;
+    let host = threading::settle(example("dev")?)?;
     let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     assert_eq!(
         host.weave,
@@ -268,7 +268,7 @@ async fn stoe_host_checked_in_document_starts_the_dev_sto() -> TestResult {
 /// to: a host started on `127.0.0.1` is bound to loopback.
 #[tokio::test]
 async fn stoe_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
-    let host = host::settle(Threading::from_json(
+    let host = threading::settle(Threading::from_json(
         r#"{ "weave": "../../examples/weaves/dev.sto.json", "port": 0,
              "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
     )?)?;
@@ -284,13 +284,13 @@ async fn stoe_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
 /// `"listen": "0.0.0.0"` starts a sto bound to every interface.
 #[tokio::test]
 async fn stoe_host_listens_on_loopback_unless_told() -> TestResult {
-    let untold = host::settle(Threading::from_json(
+    let untold = threading::settle(Threading::from_json(
         r#"{ "weave": "../../examples/weaves/dev.sto.json" }"#,
     )?)?;
     assert_eq!(untold.listen, "127.0.0.1");
     assert_eq!(DEFAULT_LISTEN, "127.0.0.1");
 
-    let told = host::settle(Threading::from_json(
+    let told = threading::settle(Threading::from_json(
         r#"{ "weave": "../../examples/weaves/dev.sto.json", "port": 0, "listen": "0.0.0.0",
              "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
     )?)?;
@@ -306,7 +306,7 @@ async fn stoe_host_listens_on_loopback_unless_told() -> TestResult {
 /// error names the file it could not read.
 #[tokio::test]
 async fn stoe_host_weave_is_always_a_file() -> TestResult {
-    let host = host::settle(Threading::from_json(r#"{ "weave": "dev", "port": 0 }"#)?)?;
+    let host = threading::settle(Threading::from_json(r#"{ "weave": "dev", "port": 0 }"#)?)?;
     let error = host
         .start()
         .await
@@ -330,7 +330,7 @@ fn stoe_host_threading_with_an_unknown_word_is_refused() -> TestResult {
     let path = std::env::temp_dir().join(format!("stoe-threading-{}.json", std::process::id()));
     let threading = r#"{ "weave": "../../examples/weaves/dev.sto.json", "log_kept": "8kb" }"#;
     std::fs::write(&path, threading)?;
-    let read = host::read(&path);
+    let read = threading::read(&path);
     std::fs::remove_file(&path)?;
 
     let error = read
@@ -352,7 +352,7 @@ fn stoe_host_threading_with_an_unknown_word_is_refused() -> TestResult {
 fn stoe_host_threading_that_says_loom_is_told_to_say_weave() -> TestResult {
     let path = std::env::temp_dir().join(format!("stoe-old-key-{}.json", std::process::id()));
     std::fs::write(&path, "{\n  \"loom\": \"beside.json\",\n  \"port\": 0\n}\n")?;
-    let read = host::read(&path);
+    let read = threading::read(&path);
     std::fs::remove_file(&path)?;
 
     let error = read
@@ -386,7 +386,7 @@ fn stoe_host_threading_that_says_draft_is_told_to_say_weave() -> TestResult {
         &path,
         "{\n  \"draft\": \"beside.json\",\n  \"port\": 0\n}\n",
     )?;
-    let read = host::read(&path);
+    let read = threading::read(&path);
     std::fs::remove_file(&path)?;
 
     let error = read
@@ -444,7 +444,7 @@ async fn stoe_host_threading_finds_its_weave_beside_it_from_another_folder() -> 
     let threading = folder.holding("threading.json", r#"{ "weave": "beside.json", "port": 0 }"#)?;
     assert_ne!(std::env::current_dir()?, folder.0);
 
-    let host = host::settle(host::read(&threading)?)?;
+    let host = threading::settle(threading::read(&threading)?)?;
     assert_eq!(host.weave, weave.display().to_string());
     let sto = host.start().await?;
     assert_eq!(sto.manifest().name, "beside");
@@ -468,7 +468,7 @@ async fn stoe_host_threading_with_an_absolute_weave_reads_it_as_written() -> Tes
         &serde_json::json!({ "weave": weave, "port": 0 }).to_string(),
     )?;
 
-    let host = host::settle(host::read(&threading)?)?;
+    let host = threading::settle(threading::read(&threading)?)?;
     assert_eq!(host.weave, weave.display().to_string());
     let sto = host.start().await?;
     assert_eq!(sto.manifest().name, "elsewhere");

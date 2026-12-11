@@ -169,10 +169,10 @@ fn listen_flag_stands_over_the_documents_listen() -> Result<(), Failure> {
         r#"{ "weave": "../../examples/weaves/dev.sto.json", "listen": "127.0.0.1" }"#,
     )?;
     let flags = Cli::try_parse_from(["sto", "--listen", "0.0.0.0"])?.document();
-    assert_eq!(host::settle(flags.over(document))?.listen, "0.0.0.0");
+    assert_eq!(threading::settle(flags.over(document))?.listen, "0.0.0.0");
 
     let untold = Cli::try_parse_from(["sto", "--weave", DEV])?.document();
-    assert_eq!(host::settle(untold)?.listen, "127.0.0.1");
+    assert_eq!(threading::settle(untold)?.listen, "127.0.0.1");
     Ok(())
 }
 
@@ -221,11 +221,14 @@ fn name_flag_names_the_sto_and_the_file_names_it_otherwise() -> Result<(), Failu
     assert_eq!(unnamed.name, None);
     let served = run(unnamed, manifest_at)??;
     assert_eq!(served.name, "dev");
-    assert_eq!(host::name_of(Path::new("weaves/club.sto.json")), "club");
-    assert_eq!(host::name_of(Path::new("weaves/club.json")), "club");
-    assert_eq!(host::name_of(Path::new("weaves/club")), "club");
-    assert_eq!(host::name_of(Path::new("weaves/club.sto")), "club.sto");
-    assert_eq!(host::name_of(Path::new("club.weave")), "club.weave");
+    assert_eq!(
+        threading::name_of(Path::new("weaves/club.sto.json")),
+        "club"
+    );
+    assert_eq!(threading::name_of(Path::new("weaves/club.json")), "club");
+    assert_eq!(threading::name_of(Path::new("weaves/club")), "club");
+    assert_eq!(threading::name_of(Path::new("weaves/club.sto")), "club.sto");
+    assert_eq!(threading::name_of(Path::new("club.weave")), "club.weave");
     Ok(())
 }
 

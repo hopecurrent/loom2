@@ -12,8 +12,8 @@ use std::error::Error;
 use std::time::Duration;
 
 use serde_json::Value;
-use stoe_server::host;
 use stoe_server::sto::{HostConfig, RunningSto};
+use stoe_server::threading;
 use stoe_worker::host::{Config, Host};
 use stoe_worker::http::{Request, Response};
 
@@ -29,7 +29,7 @@ async fn native() -> std::io::Result<RunningSto> {
     std::fs::create_dir_all(&folder)?;
     let path = folder.join("dev.json");
     std::fs::write(&path, dev())?;
-    let started = host::start_at(&path, ("127.0.0.1", 0), None, HostConfig::default()).await;
+    let started = threading::start_at(&path, ("127.0.0.1", 0), None, HostConfig::default()).await;
     let _ = std::fs::remove_dir_all(&folder);
     started
 }
