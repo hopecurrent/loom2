@@ -189,6 +189,34 @@ fn stoe_http_submit_json_that_does_not_parse_is_400() {
     }
 }
 
+/// **Decision 0025, point 7.** 400: a record ID that is not UTF-8 once
+/// its escapes are read is not understood, in words that say where. The
+/// owner, 2026-12-11: "400 - it's an \"i don't get you\", right?" A
+/// method the path does not take is still 405.
+#[test]
+fn stoe_http_record_id_not_utf8_is_400() {
+    assert_eq!(
+        get("/records/%E2%82"),
+        Err(Response::text(
+            400,
+            "Failed to read the record ID in the path: %E2%82 is not UTF-8 once its escapes are read"
+                .to_string()
+        ))
+    );
+    assert_eq!(status(get("/records/a%E2%82b?since=1")), Some(400));
+    assert_eq!(
+        status(route(&with_method("PUT", Request::get("/records/%E2%82")))),
+        Some(405)
+    );
+    assert_eq!(
+        get("/records/%E2%82%AC"),
+        Ok(Route::Record {
+            id: "\u{20ac}".into()
+        })
+    );
+    assert_eq!(get("/records/%ZZ"), Ok(Route::Record { id: "%ZZ".into() }));
+}
+
 /// **`STOE-side-channel`** / **`STOE-http-submit`.** The state a post
 /// names is read from its query string, as a query is read: percent-decoded,
 /// `+` a space, the last of two, and none when it names none.
