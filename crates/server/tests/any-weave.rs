@@ -20,7 +20,7 @@ use stoe_engine::construct::StoParts;
 use stoe_engine::define::Weave;
 use stoe_engine::{Engine, Held, MemoryStore, Stepped, Store};
 use stoe_host::AsItStands;
-use stoe_host::keep::{self, Keep};
+use stoe_host::keep::{self, Keep, Work};
 use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use stoe_server::sto::{self, HostConfig, RunningSto, Served};
 
@@ -248,7 +248,7 @@ impl Keep<Parcel> for NoRoom {
     fn one_write<E>(
         engine: &mut Engine<Parcel, Self>,
         key: Option<&str>,
-        work: impl FnOnce(&mut Engine<Parcel, Self>) -> Result<Stepped, E>,
+        work: impl Work<Parcel, Self, E>,
     ) -> Result<Result<Stepped, E>, Full> {
         let before = engine.store().0.clone();
         let stepped = work(engine);

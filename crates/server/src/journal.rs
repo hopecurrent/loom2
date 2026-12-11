@@ -33,7 +33,7 @@ use std::{
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use stoe_engine::{Engine, Held, MemoryStore, Stepped, Store};
-use stoe_host::keep::{self, Keep};
+use stoe_host::keep::{self, Keep, Work};
 use stoe_host::serve::Served;
 
 /// One line of the file: what one call to the store was handed.
@@ -348,7 +348,7 @@ where
     fn one_write<E>(
         engine: &mut Engine<R, Self>,
         key: Option<&str>,
-        work: impl FnOnce(&mut Engine<R, Self>) -> Result<Stepped, E>,
+        work: impl Work<R, Self, E>,
     ) -> io::Result<Result<Stepped, E>> {
         engine.store_mut().hold();
         let stepped = work(engine);

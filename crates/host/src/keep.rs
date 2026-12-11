@@ -52,9 +52,15 @@ pub trait Keep<R>: Served<R> + Sized {
     fn one_write<E>(
         engine: &mut Engine<R, Self>,
         key: Option<&str>,
-        work: impl FnOnce(&mut Engine<R, Self>) -> Result<Stepped, E>,
+        work: impl Work<R, Self, E>,
     ) -> Result<Result<Stepped, E>, Self::Error>;
 }
+
+/// A step a store runs as one write ([`Keep::one_write`]): handed the
+/// engine, it says what the step did, or why it failed.
+pub trait Work<R, S, E>: FnOnce(&mut Engine<R, S>) -> Result<Stepped, E> {}
+
+impl<R, S, E, F> Work<R, S, E> for F where F: FnOnce(&mut Engine<R, S>) -> Result<Stepped, E> {}
 
 /// The post's `key` a step keeps, with the ID the step held its first
 /// arrival's record under: both, or none, as when the post was refused.
@@ -78,7 +84,7 @@ where
     fn one_write<E>(
         engine: &mut Engine<R, Self>,
         key: Option<&str>,
-        work: impl FnOnce(&mut Engine<R, Self>) -> Result<Stepped, E>,
+        work: impl Work<R, Self, E>,
     ) -> Result<Result<Stepped, E>, Self::Error> {
         let before = engine.store().clone();
         let stepped = work(engine);

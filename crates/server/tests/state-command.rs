@@ -22,7 +22,7 @@ use stoe_engine::define::Weave;
 use stoe_engine::{Command, Engine, Held, Line, MemoryStore, Stepped, Store, Verb};
 use stoe_host::AsItStands;
 use stoe_host::Served;
-use stoe_host::keep::{self, Keep};
+use stoe_host::keep::{self, Keep, Work};
 use stoe_server::command::{Leaf, Leaves, run_line, run_list};
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
 use stoe_server::sto::{self, HostConfig, RunningSto};
@@ -395,7 +395,7 @@ impl Keep<Value> for OneNumber {
     fn one_write<E>(
         engine: &mut Engine<Value, Self>,
         key: Option<&str>,
-        work: impl FnOnce(&mut Engine<Value, Self>) -> Result<Stepped, E>,
+        work: impl Work<Value, Self, E>,
     ) -> Result<Result<Stepped, E>, Infallible> {
         let before = engine.store().0.clone();
         let stepped = work(engine);

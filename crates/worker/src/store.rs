@@ -43,7 +43,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use stoe_engine::{Engine, Held, Stepped, Store};
 use stoe_host::Served;
-use stoe_host::keep::{self, Keep};
+use stoe_host::keep::{self, Keep, Work};
 
 use crate::sql::{Sql, SqlValue};
 
@@ -293,7 +293,7 @@ where
     fn one_write<E>(
         engine: &mut Engine<R, Self>,
         key: Option<&str>,
-        work: impl FnOnce(&mut Engine<R, Self>) -> Result<Stepped, E>,
+        work: impl Work<R, Self, E>,
     ) -> Stored<Result<Stepped, E>, Q> {
         let sql = engine.store().sql.clone();
         let done = sql
