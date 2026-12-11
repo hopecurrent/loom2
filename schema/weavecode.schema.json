@@ -393,6 +393,10 @@
     "description": "#Weave is a weave as the loom reads it.",
     "additionalProperties": false,
     "properties": {
+        "$schema": {
+            "type": "string",
+            "description": "Where an editor finds this file's JSON Schema, set aside (decision 0032)."
+        },
         "start": {
             "description": "STOE-start. The state a record that comes in is placed in.",
             "$ref": "#/$defs/Name"

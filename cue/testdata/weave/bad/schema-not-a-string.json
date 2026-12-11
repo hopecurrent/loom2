@@ -1,0 +1,8 @@
+{
+  "$schema": 1,
+  "weavecode": 1,
+  "start": "queued",
+  "state": {
+    "queued": { "move": [{ "go": "done" }] }
+  }
+}

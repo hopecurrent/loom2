@@ -342,3 +342,29 @@ fn lsp_0026_a_warning_is_a_diagnostic_of_severity_2() -> TestResult {
     server.stop()?;
     Ok(())
 }
+
+/// Decision 0032, with decision 0026, point 7: a weave that says
+/// `"$schema"` at the top, for the editor's JSON Schema, gets no
+/// diagnostic for it; one whose `$schema` is not a string gets one, at
+/// the value.
+#[test]
+fn lsp_0032_a_weave_that_says_its_schema_gets_no_diagnostic() -> TestResult {
+    let mut server = Server::start()?;
+    let with = CLEAN.replacen(
+        '{',
+        r#"{ "$schema": "https://example.com/weavecode.schema.json","#,
+        1,
+    );
+    let published = server.open(&with)?;
+    assert_eq!(
+        published,
+        json!({ "uri": URI, "version": 1, "diagnostics": [] })
+    );
+    let numbered = server.change(2, &CLEAN.replacen('{', r#"{ "$schema": 1,"#, 1))?;
+    assert_eq!(
+        numbered["diagnostics"][0]["message"],
+        "invalid type: integer `1`, expected a string"
+    );
+    server.stop()?;
+    Ok(())
+}

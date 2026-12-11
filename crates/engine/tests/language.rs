@@ -268,9 +268,10 @@ fn stoe_words_the_json_form_writes_exactly_the_words() -> TestResult {
 }
 
 /// **`STOE-words`** / **`STOE-guard`.** The keys the reader reads, at each
-/// place a key is written, are exactly the words, and `weavecode` at the
-/// top, which says the version and is no word. A key it knows only to
-/// refuse, as written before decision 0018, 0020 or 0023, is not read.
+/// place a key is written, are exactly the words, and `weavecode` and
+/// `$schema` at the top, which say the version and the schema and are no
+/// words. A key it knows only to refuse, as written before decision 0018,
+/// 0020 or 0023, is not read.
 #[test]
 fn stoe_words_the_reader_reads_exactly_the_words() -> TestResult {
     let places = [
@@ -316,6 +317,13 @@ fn stoe_words_the_reader_reads_exactly_the_words() -> TestResult {
     assert!(
         read(r#"{ "weavecode": 1, "start": "a" }"#),
         "weavecode is not read"
+    );
+    // `$schema` at the top is where an editor finds the weave's JSON
+    // Schema (decision 0032): read and set aside, and no word either.
+    assert!(reads.remove("$schema"), "$schema is not listed");
+    assert!(
+        read(r#"{ "$schema": "weavecode.schema.json", "weavecode": 1, "start": "a" }"#),
+        "$schema is not read"
     );
 
     let words: BTreeSet<String> = words().into_iter().map(str::to_string).collect();

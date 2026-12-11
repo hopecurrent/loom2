@@ -589,3 +589,42 @@ async fn a_port_in_use_refuses_the_start() -> TestResult {
     assert!(said.contains("cannot listen on 127.0.0.1"), "{said}");
     Ok(())
 }
+
+/// Decision 0032, with decision 0026, point 5. A threading and a weave
+/// that each say `"$schema"` are read by `dash` as by the host: the loom
+/// is shown, its weave drawn and the same as the one that runs.
+#[tokio::test]
+async fn dash_reads_a_threading_and_a_weave_that_say_their_schema() -> TestResult {
+    let text = DESK.replacen(
+        '{',
+        "{\n  \"$schema\": \"https://example.com/weavecode.schema.json\",",
+        1,
+    );
+    let weave = Scratch::holding("schema.json", &text)?;
+    let mut document = json!({
+        "$schema": "https://example.com/threading.schema.json",
+        "weave": weave.0,
+        "port": 0,
+    });
+    let running = host::settle(Threading::from_json(&document.to_string())?)?
+        .start()
+        .await?;
+    document["port"] = json!(running.bound().port());
+    let threading = Scratch::holding("schema-threading.json", &document.to_string())?;
+
+    let dash = Dash::start(&[&threading.0], false).await?;
+    let seen = &dash.looms().await?[0];
+    assert_eq!(seen["health"]["up"], json!(true), "{seen}");
+    assert_eq!(seen["weave"]["sha256"], json!(sha256(text.as_bytes())));
+    assert_eq!(seen["weave"]["same"], json!(true), "{seen}");
+    assert!(
+        seen["drawing"]["svg"]
+            .as_str()
+            .is_some_and(|svg| svg.contains("after 1h")),
+        "{seen}"
+    );
+
+    dash.stop().await?;
+    running.shutdown().await;
+    Ok(())
+}

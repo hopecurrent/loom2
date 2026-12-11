@@ -34,6 +34,8 @@ import (
 
 // #Weave is a weave as the loom reads it.
 #Weave: {
+	// Where an editor finds this file's JSON Schema, set aside (decision 0032).
+	"$schema"?: string
 	// The weavecode version, required; only 1 is read (decision 0025, point 12).
 	weavecode!: 1
 	// STOE-start. The state a record that comes in is placed in.

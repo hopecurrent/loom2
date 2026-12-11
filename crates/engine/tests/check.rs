@@ -62,7 +62,7 @@ fn check_0026_says_an_unknown_key_as_reading_does() {
     assert_eq!(
         said(weave),
         [
-            "1:38: unknown field `stat`, expected one of `weavecode`, `loom`, `start`, `entries`, `state`, `states`"
+            "1:38: unknown field `stat`, expected one of `weavecode`, `loom`, `start`, `entries`, `state`, `states`, `$schema`"
         ]
     );
 }
@@ -405,4 +405,47 @@ fn check_0026_namings_pass_over_a_key_that_names_no_state() {
             ("a".to_string(), Place::Key)
         ]
     );
+}
+
+/// A weave that points an editor at its JSON Schema.
+const WITH_SCHEMA: &str = "{\n  \"$schema\": \"https://example.com/weavecode.schema.json\",\n  \"weavecode\": 1,\n  \"start\": \"a\",\n  \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] }, \"b\": {} }\n}\n";
+
+/// **`STOE-construct`**, decision 0032: a weave may say `"$schema"` at the
+/// top, a string. It is read and set aside: no fault, and the weave read
+/// is the weave without it, written back without it.
+#[test]
+fn decision_0032_a_weave_may_say_its_schema() -> TestResult {
+    assert_eq!(check(WITH_SCHEMA), Vec::<Fault>::new());
+    let without = WITH_SCHEMA.replace(
+        "  \"$schema\": \"https://example.com/weavecode.schema.json\",\n",
+        "",
+    );
+    assert_eq!(
+        Weave::from_json(WITH_SCHEMA)?.to_json(),
+        Weave::from_json(&without)?.to_json()
+    );
+    assert!(!Weave::from_json(WITH_SCHEMA)?.to_json().contains("$schema"));
+    Ok(())
+}
+
+/// **`STOE-construct`**, decision 0032: a `"$schema"` that is not a
+/// string, `null` too, is a fault at its value, as any value of the wrong
+/// type is; written anywhere but the top, it is a key the document does
+/// not know.
+#[test]
+fn decision_0032_a_schema_not_a_string_or_not_at_the_top_is_a_fault() {
+    for (value, read) in [("1", "integer `1`"), ("null", "null")] {
+        let weave = WITH_SCHEMA.replace("\"https://example.com/weavecode.schema.json\"", value);
+        assert_eq!(
+            said(&weave),
+            [format!(
+                "2:{}: invalid type: {read}, expected a string",
+                13 + value.len()
+            )]
+        );
+    }
+    let in_a_state = "{ \"weavecode\": 1, \"start\": \"a\", \"state\": { \"a\": { \"$schema\": \"s\", \"move\": [{ \"go\": \"b\" }] } } }";
+    let faults = said(in_a_state);
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(faults[0].contains("unknown field `$schema`"), "{faults:?}");
 }
