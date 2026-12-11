@@ -76,9 +76,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use stoe_core::StoManifest;
-use stoe_engine::host::Token;
 use stoe_engine::serve::{self, WeaveId, WithLog};
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError};
+use stoe_host::threading::Token;
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
     sync::watch,
@@ -347,8 +347,9 @@ where
                 Ok(stepped.outcomes)
             }
             Err(error) => {
-                self.wake
-                    .send_replace(Some(unix_ms().saturating_add(stoe_engine::host::RETRY_MS)));
+                self.wake.send_replace(Some(
+                    unix_ms().saturating_add(stoe_host::threading::RETRY_MS),
+                ));
                 Err(error)
             }
         }

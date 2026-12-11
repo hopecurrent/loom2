@@ -27,8 +27,8 @@ use axum::{
 };
 use serde_json::Value;
 use stoe_core::StoManifest;
-use stoe_engine::host::{CHALLENGE, Token, allows};
 use stoe_engine::serve::{self, AsItStands, HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, WithLog};
+use stoe_host::threading::{CHALLENGE, Token, allows};
 
 use stoe_engine::failure::StoreError;
 

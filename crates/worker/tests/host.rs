@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stoe_engine::AsItStands;
 use stoe_engine::Line;
-use stoe_engine::host::DEFAULT_LIMIT;
+use stoe_host::threading::DEFAULT_LIMIT;
 use stoe_worker::host::{Alarm, Config, Host, name_of};
 use stoe_worker::http::{Request, Response};
 use stoe_worker::sql::Sql;
