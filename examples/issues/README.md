@@ -10,17 +10,33 @@ there, `labels`, an array of strings. `validate` is a small sh script in
 breaks, and leaves the issue as it was posted.
 
 - `issues.json` — the draft.
-- `threading.json` — the laptop host's threading: the draft and the port.
-  It names no leaf: the host finds `validate` in `leaves/`, beside the
-  draft.
-- `leaves/validate` — the check. It needs `jq`, and says so when it is not
-  installed.
+- `threading.json` — the laptop host's threading: the draft, the port,
+  and the image `validate` runs in. It names no leaf: the host finds
+  `validate` in `leaves/`, beside the draft.
+- `leaves/validate` — the check.
+- `Dockerfile` — the image every command of the draft runs in, on a laptop
+  as on a Worker (decision 0029). It holds `jq` and `leaves/validate`;
+  nothing is installed on the machine but Docker.
 
-From the root of the repository:
+Build the image once, and again when `leaves/validate` or the
+`Dockerfile` changes, from the root of the repository:
+
+```sh
+scripts/build-command-image
+docker build --platform linux/amd64 -t stoe-issues:local examples/issues
+```
+
+Then, from the root:
 
 ```sh
 cargo run --bin loom -- --host examples/issues/threading.json
 ```
+
+Because the threading names `"image": "stoe-issues:local"`, the host runs
+each command in a new container of it, `docker run --rm -i --name
+stoe-<pid>-<number> --entrypoint "" stoe-issues:local sh -c 'leaves/validate'`,
+the issue on its stdin. A command past its limit, or still running when
+the host stops, has its container killed with `docker kill`.
 
 Post an issue that follows the format, one that does not, and see where
 each is held:
