@@ -48,12 +48,11 @@ and `design/handoff.md` first.
 
 | | what | note |
 |---|---|---|
-| #273 | the ClickHouse adapter's own setup script | stacked on #263; not to be merged by its builder |
 | #278 | the documents for the first release | another session's; touches this file, the handoff, the plan and the findings |
 | #247 | a proposed rule on security choices, a draft | **its number, 0033, is taken on main**: give it the next free one before it merges |
 
-#270 (decision 0036, briefs 29.1 to 29.9) and #263 (the ClickHouse table
-as dbmate migrations) merged.
+#270 (decision 0036, briefs 29.1 to 29.9), #263 (the ClickHouse table
+as dbmate migrations) and #273 (its setup script) merged.
 
 **Security, before anything public is called a release:**
 
@@ -83,14 +82,14 @@ as dbmate migrations) merged.
   a busy machine); a release's check should not be a coin toss. Finding
   128 was fixed in 28.5 for two of its requests, but the post of 3 MiB of
   JSON in the same test still fails now and then the same way (finding
-  135).
+  137).
 - The repository's description on GitHub said "loom"; it now reads "A sto
   checks one thing. Several stos together move work from start to
   finish." (read 2026-12-11).
 - `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps` fails on `stoe-server`
   (links to private items in `command.rs` and `http.rs`, an unresolved
   `events` in `sto.rs`) and on `stoe-worker` (`host.rs`); `./check` does
-  not run it (finding 133). If the notes point at the API documents, fix
+  not run it (finding 135). If the notes point at the API documents, fix
   it first.
 
 **The host is written once** (section 28, decision 0035). On main, read
@@ -272,8 +271,8 @@ none is met yet. Decide with the first decision which hold for `0.1.0`:
 46 and 69 (a Worker's tables are never altered once made, so a second
 release cannot move the first's data); 57, 64, 65, 68, 73, 78 and 109
 (the README says things no longer so); 105 (CI installs its own tools and
-does not call `scripts/setup`); 118 and 135 (tests that fail on timing;
-128 is fixed, 135 is what it left).
+does not call `scripts/setup`); 118 and 137 (tests that fail on timing;
+128 is fixed, 137 is what it left).
 
 **There are four weave repositories, not one**, each pinning Stoe by
 commit in `versions` and in a `$schema` URL, and each building Stoe from
