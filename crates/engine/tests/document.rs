@@ -1047,3 +1047,126 @@ fn stoe_guard_a_condition_with_arrived_or_input_is_a_read_error() {
         );
     }
 }
+
+/// **`STOE-construct`**, decision 0034, point 4: a weave says its states
+/// as the sto built from it has them, each once: the start first, then
+/// each written under `state` in the order written, then each only a way
+/// out goes to.
+#[test]
+fn stoe_construct_a_weave_says_its_states_in_the_order_parts_gives() -> TestResult {
+    let weave = Weave::from_json(
+        r#"{
+  "weavecode": 1,
+  "start": "b",
+  "state": {
+    "a": { "move": [{ "go": "c" }] },
+    "b": { "move": [{ "when": { "field": "green" }, "go": "d" }, { "otherwise": "a" }] }
+  }
+}"#,
+    )?;
+
+    assert_eq!(weave.states(), ["b", "a", "c", "d"]);
+    let parts = parts(weave.clone()).map_err(|errors| format!("{errors:?}"))?;
+    assert_eq!(parts.states, weave.states());
+    Ok(())
+}
+
+/// A way out as a weave says it: where it goes, how the command ended,
+/// its `after`, its `when`.
+type Read = (String, Option<Exited>, Option<Duration>, Option<Expr>);
+
+/// **`STOE-guard`**, **`STOE-exit`**, **`STOE-timeout`**, decision 0034,
+/// point 4: a weave says each way out of a state in the order written,
+/// with where it goes and what opens it: its `when`, how the command
+/// ended, its `after`. `otherwise` and a way out with no condition read
+/// alike, with none of the three.
+#[test]
+fn stoe_exit_a_weave_says_each_way_out_as_written() -> TestResult {
+    let weave = Weave::from_json(
+        r#"{
+  "weavecode": 1,
+  "start": "a",
+  "state": {
+    "a": {
+      "query": ["ci", "--wait"],
+      "move": [
+        { "completed": "b", "when": { "field": "green" } },
+        { "completed": "c" },
+        { "failed": "d", "when": { "field": "late" } },
+        { "failed": "d" },
+        { "after": "30m", "go": "d" }
+      ]
+    },
+    "b": { "move": [{ "when": { "field": "green" }, "go": "c" }, { "otherwise": "a" }] },
+    "c": { "move": [{ "go": "a" }] }
+  }
+}"#,
+    )?;
+    let read = |state: &str| -> Vec<Read> {
+        weave
+            .ways_out(state)
+            .map(|way| {
+                (
+                    way.to().to_string(),
+                    way.exited(),
+                    way.after(),
+                    way.when().cloned(),
+                )
+            })
+            .collect()
+    };
+    let green = || Some(Expr::field("green"));
+
+    assert_eq!(
+        read("a"),
+        [
+            ("b".to_string(), Some(Exited::Completed), None, green()),
+            ("c".to_string(), Some(Exited::Completed), None, None),
+            (
+                "d".to_string(),
+                Some(Exited::Failed),
+                None,
+                Some(Expr::field("late"))
+            ),
+            ("d".to_string(), Some(Exited::Failed), None, None),
+            ("d".to_string(), None, Some(minutes(30)), None),
+        ]
+    );
+    assert_eq!(
+        read("b"),
+        [
+            ("c".to_string(), None, None, green()),
+            ("a".to_string(), None, None, None),
+        ]
+    );
+    assert_eq!(read("c"), [("a".to_string(), None, None, None)]);
+    assert_eq!(read("d"), []);
+    Ok(())
+}
+
+/// **`STOE-verb`**, decision 0034, point 4: a weave says the command of a
+/// state as written, and none for a state with none.
+#[test]
+fn stoe_verb_a_weave_says_each_states_command() -> TestResult {
+    let weave = Weave::from_json(
+        r#"{
+  "weavecode": 1,
+  "start": "a",
+  "state": {
+    "a": { "take": "./work", "move": [{ "completed": "b" }] },
+    "b": {}
+  }
+}"#,
+    )?;
+
+    assert_eq!(
+        weave.command("a"),
+        Some(&Command {
+            state: "a".to_string(),
+            verb: Verb::Take,
+            line: Line::from("./work"),
+        })
+    );
+    assert_eq!(weave.command("b"), None);
+    Ok(())
+}
