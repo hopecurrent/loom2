@@ -292,7 +292,8 @@ fn check_0026_json_says_a_missing_command_as_a_fault() -> TestResult {
                 "path": "/state/checking/run",
                 "code": "missing-command",
                 "message": "state \"checking\": command \"check\": looms/leaves/check: there is no such file"
-            }]
+            }],
+            "warnings": []
         })
     );
     assert_eq!(none.status.code(), Some(1));

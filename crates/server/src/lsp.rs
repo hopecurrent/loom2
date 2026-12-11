@@ -5,7 +5,9 @@
 //! [`loom_engine::check::check`] on the document's text, in this process,
 //! and publishes every fault as a diagnostic: its range from the fault's
 //! line and column to the end of that line, the fault's `code`, its
-//! message, severity error. A document with no fault gets an empty list, so
+//! message, severity error. Each of
+//! [`loom_engine::check::warnings`] follows, placed and said the same way,
+//! severity warning. A document with no fault gets an empty list, so
 //! the faults said before clear; so does a document that is closed.
 //!
 //! It also goes to a state, renames one, and says what one does (item
@@ -29,7 +31,7 @@ use std::error::Error;
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
-use loom_engine::check::{Fault, Naming, Place, check, namings};
+use loom_engine::check::{Fault, Naming, Place, check, namings, warnings};
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::notification::{
     DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Notification as _,
@@ -382,17 +384,23 @@ fn diagnostics(notification: Notification) -> Option<PublishDiagnosticsParams> {
     }
 }
 
-/// Every fault of `text`, as the diagnostics of the document at `uri`.
+/// Every fault of `text`, then every warning, as the diagnostics of the
+/// document at `uri`.
 fn said(uri: Uri, text: &str, version: Option<i32>) -> PublishDiagnosticsParams {
     let faults = check(text)
         .iter()
-        .map(|fault| diagnostic(text, fault))
+        .map(|fault| diagnostic(text, fault, DiagnosticSeverity::ERROR))
+        .chain(
+            warnings(text)
+                .iter()
+                .map(|warning| diagnostic(text, warning, DiagnosticSeverity::WARNING)),
+        )
         .collect();
     PublishDiagnosticsParams::new(uri, faults, version)
 }
 
-/// `fault` as a diagnostic of `text`.
-fn diagnostic(text: &str, fault: &Fault) -> Diagnostic {
+/// `fault` as a diagnostic of `text`, of `severity`.
+fn diagnostic(text: &str, fault: &Fault, severity: DiagnosticSeverity) -> Diagnostic {
     let row = fault.line.saturating_sub(1);
     let line = text.lines().nth(row).unwrap_or_default();
     let line_number = u32::try_from(row).unwrap_or(u32::MAX);
@@ -400,7 +408,7 @@ fn diagnostic(text: &str, fault: &Fault) -> Diagnostic {
     let end = Position::new(line_number, utf16(line, line.len()));
     Diagnostic {
         range: Range::new(start, end),
-        severity: Some(DiagnosticSeverity::ERROR),
+        severity: Some(severity),
         code: Some(NumberOrString::String(fault.code.to_string())),
         source: Some("loom".to_string()),
         message: fault.message.clone(),
