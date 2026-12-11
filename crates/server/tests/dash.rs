@@ -12,12 +12,12 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::routing::get;
-use loom_engine::serve::sha256;
-use loom_server::host::{self, HostDocument};
-use loom_server::weave::RunningLoom;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
+use stoe_engine::serve::sha256;
+use stoe_server::host::{self, HostDocument};
+use stoe_server::weave::RunningLoom;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -247,7 +247,7 @@ async fn dash_shows_health_and_what_each_loom_holds() -> TestResult {
         seen["health"],
         json!({
             "up": true,
-            "release": loom_engine::serve::release_id(),
+            "release": stoe_engine::serve::release_id(),
             "version": seen["health"]["version"],
             "name": host::name_of(&first.draft.0),
             "sha256": here,

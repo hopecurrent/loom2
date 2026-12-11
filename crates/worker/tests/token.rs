@@ -8,11 +8,11 @@ mod support;
 
 use std::error::Error;
 
-use loom_engine::AsItStands;
-use loom_engine::host::Token;
-use loom_worker::host::{Config, Host};
-use loom_worker::http::Request;
 use serde_json::json;
+use stoe_engine::AsItStands;
+use stoe_engine::host::Token;
+use stoe_worker::host::{Config, Host};
+use stoe_worker::http::Request;
 
 use support::{Post, Sqlite, carrying, dev};
 

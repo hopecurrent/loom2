@@ -9,10 +9,10 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use loom_engine::host::HostDocument;
-use loom_server::host;
-use loom_server::http::RECORDS_PATH;
 use serde_json::{Value, json};
+use stoe_engine::host::HostDocument;
+use stoe_server::host;
+use stoe_server::http::RECORDS_PATH;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;

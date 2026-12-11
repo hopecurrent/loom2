@@ -8,11 +8,11 @@
 use std::fmt;
 use std::time::Duration;
 
-use loom_core::{Exited, Expr};
 use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
 use serde::de::{DeserializeSeed, Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use stoe_core::{Exited, Expr};
 
 use super::{Condition, Definition, WayOut};
 use crate::construct::{Command, Line, Verb};

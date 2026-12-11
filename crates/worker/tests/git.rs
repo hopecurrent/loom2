@@ -4,7 +4,7 @@
 //! four requests git's smart HTTP protocol makes for a fetch and a push of
 //! the repository the work names, and everything that is not one of them.
 
-use loom_worker::git::{PUSHED, pushed, refused};
+use stoe_worker::git::{PUSHED, pushed, refused};
 
 const REPOSITORY: &str = "https://git.test/owner/toy.git";
 

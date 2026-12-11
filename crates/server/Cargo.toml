@@ -1,5 +1,5 @@
 [package]
-name = "loom-server"
+name = "stoe-server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,8 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-loom-core = { workspace = true }
-loom-engine = { workspace = true }
+stoe-core = { workspace = true }
+stoe-engine = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

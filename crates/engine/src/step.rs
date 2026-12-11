@@ -38,9 +38,9 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use loom_core::{Exited, Opened};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use stoe_core::{Exited, Opened};
 
 use crate::construct::{Line, Loom, Verb};
 use crate::event::kept_end;
@@ -318,7 +318,7 @@ where
     /// has ended since (`LOOM-exit`). After the arrivals, each, in order, is
     /// shown to the record whose present command has its number
     /// ([`Store::commanded`]): the record takes its first open way out by
-    /// [`way_out_after`](loom_core::way_out_after), and moves and starts as
+    /// [`way_out_after`](stoe_core::way_out_after), and moves and starts as
     /// any move does. With `run` and `query` the record is
     /// otherwise as it was.
     ///

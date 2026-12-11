@@ -8,16 +8,16 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::Transition;
-use loom_engine::construct::{Loom, LoomParts, Timeout};
-use loom_engine::define::Definition;
-use loom_engine::failure::FailureKind;
-use loom_engine::serve;
-use loom_engine::{
-    Arrival, Defined, Engine, Held, MemoryStore, StepError, Store, place, step_record,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use stoe_core::Transition;
+use stoe_engine::construct::{Loom, LoomParts, Timeout};
+use stoe_engine::define::Definition;
+use stoe_engine::failure::FailureKind;
+use stoe_engine::serve;
+use stoe_engine::{
+    Arrival, Defined, Engine, Held, MemoryStore, StepError, Store, place, step_record,
+};
 
 type TestResult = Result<(), Box<dyn Error>>;
 

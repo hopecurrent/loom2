@@ -2,16 +2,16 @@
 //! (decision 0026, point 7).
 //!
 //! On open and on each change of a document it runs
-//! [`loom_engine::check::check`] on the document's text, in this process,
+//! [`stoe_engine::check::check`] on the document's text, in this process,
 //! and publishes every fault as a diagnostic: its range from the fault's
 //! line and column to the end of that line, the fault's `code`, its
 //! message, severity error. Each of
-//! [`loom_engine::check::warnings`] follows, placed and said the same way,
+//! [`stoe_engine::check::warnings`] follows, placed and said the same way,
 //! severity warning. A document with no fault gets an empty list, so
 //! the faults said before clear; so does a document that is closed.
 //!
 //! It also goes to a state, renames one, and says what one does (item
-//! 24.9), each from the places [`loom_engine::check::namings`] finds a
+//! 24.9), each from the places [`stoe_engine::check::namings`] finds a
 //! state named, with the reader of positions faults are placed with:
 //!
 //! - **Go to definition** on any place a state is named goes to its key
@@ -31,7 +31,6 @@ use std::error::Error;
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
-use loom_engine::check::{Fault, Naming, Place, check, namings, warnings};
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::notification::{
     DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Notification as _,
@@ -47,6 +46,7 @@ use lsp_types::{
     WorkspaceEdit,
 };
 use serde_json::Value;
+use stoe_engine::check::{Fault, Naming, Place, check, namings, warnings};
 
 /// What [`serve`] fails with: the protocol broken, or the editor gone.
 type Failure = Box<dyn Error + Send + Sync>;

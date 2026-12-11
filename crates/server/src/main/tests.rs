@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use loom_engine::AsItStands;
-use loom_server::http::{HELD_PATH, RECORDS_PATH};
+use stoe_engine::AsItStands;
+use stoe_server::http::{HELD_PATH, RECORDS_PATH};
 
 use super::*;
 
@@ -184,8 +184,8 @@ impl Drop for Written {
 }
 
 /// The manifest the loom at `url` serves.
-async fn manifest_at(url: String) -> Result<loom_core::LoomManifest, Failure> {
-    let path = loom_server::http::MANIFEST_PATH;
+async fn manifest_at(url: String) -> Result<stoe_core::LoomManifest, Failure> {
+    let path = stoe_server::http::MANIFEST_PATH;
     Ok(reqwest::get(format!("{url}{path}")).await?.json().await?)
 }
 

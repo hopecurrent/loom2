@@ -4,8 +4,8 @@
 //! **`LOOM-ladder`.** This is the record a loom served from a definition
 //! file holds (decision 0003): a table walks it as it walks any other.
 
-use loom_core::{Expr, Transition, WayOut, way_out};
 use serde_json::{Value, json};
+use stoe_core::{Expr, Transition, WayOut, way_out};
 
 /// **`LOOM-ladder`.** A table whose record is plain JSON takes the first
 /// open way out of the state it is handed, its guard reading the record's
@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 /// (decision 0025, point 8): it is not read.
 #[test]
 fn looms_ladder_json_record_takes_its_way_out() {
-    let enough = Expr::compare(loom_core::Op::Ge, Expr::field("votes"), Expr::literal(3));
+    let enough = Expr::compare(stoe_core::Op::Ge, Expr::field("votes"), Expr::literal(3));
     let table: Vec<Transition<Value>> = vec![
         Transition {
             from: "proposed".to_string(),

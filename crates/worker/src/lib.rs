@@ -1,4 +1,4 @@
-//! loom-worker — a host for a loom on Cloudflare: one Durable Object.
+//! stoe-worker — a host for a loom on Cloudflare: one Durable Object.
 //!
 //! A loom on a Worker is one Durable Object (decision 0002). Its fetch
 //! handler is the loom's HTTP surface, its SQLite storage is the store, and

@@ -14,14 +14,14 @@ mod support;
 use std::error::Error;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use loom_engine::AsItStands;
-use loom_engine::MemoryStore;
-use loom_engine::construct::LoomParts;
-use loom_engine::define::Definition;
-use loom_server::command::Leaves;
-use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use loom_server::weave::{self, HostConfig, RunningLoom};
 use serde_json::{Value, json};
+use stoe_engine::AsItStands;
+use stoe_engine::MemoryStore;
+use stoe_engine::construct::LoomParts;
+use stoe_engine::define::Definition;
+use stoe_server::command::Leaves;
+use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
+use stoe_server::weave::{self, HostConfig, RunningLoom};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;

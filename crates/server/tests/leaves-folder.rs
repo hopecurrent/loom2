@@ -13,11 +13,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use loom_engine::AsItStands;
-use loom_server::host::{self, HostDocument};
-use loom_server::http::{HELD_PATH, RECORDS_PATH};
-use loom_server::weave::RunningLoom;
 use serde_json::{Value, json};
+use stoe_engine::AsItStands;
+use stoe_server::host::{self, HostDocument};
+use stoe_server::http::{HELD_PATH, RECORDS_PATH};
+use stoe_server::weave::RunningLoom;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;

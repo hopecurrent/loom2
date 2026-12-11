@@ -2,7 +2,7 @@
 //! it.
 //!
 //! The binary holds no domain knowledge. What it is told is a host document
-//! ([`loom_server::host`]): `--host <file>` reads one, and every other flag
+//! ([`stoe_server::host`]): `--host <file>` reads one, and every other flag
 //! says one thing a document says, so the flags build a document too, and a
 //! flag given beside a file stands over the file. Nothing is polled, so
 //! `--upstream` and `--poll-ms` are gone.
@@ -12,8 +12,8 @@
 //! `leaves/<effect>` beside the definition, and a posted record is placed
 //! at the definition's start (`LOOM-start`).
 //!
-//! From there [`loom_server::host`] reads the definition from the file the
-//! document names, and the host in [`loom_server::weave`] owns the listener, the router, the
+//! From there [`stoe_server::host`] reads the definition from the file the
+//! document names, and the host in [`stoe_server::weave`] owns the listener, the router, the
 //! manifest this process serves at `/.well-known/loom.json`, and every call
 //! to the loom's `step`.
 //!
@@ -31,12 +31,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use loom_engine::Verb;
-use loom_engine::check::Fault;
-use loom_engine::define::{Definition, write_duration};
-use loom_engine::graph;
-use loom_server::command;
-use loom_server::host::{self, HostDocument, WrittenLeaf};
+use stoe_engine::Verb;
+use stoe_engine::check::Fault;
+use stoe_engine::define::{Definition, write_duration};
+use stoe_engine::graph;
+use stoe_server::command;
+use stoe_server::host::{self, HostDocument, WrittenLeaf};
 use tokio::signal::unix::{SignalKind, signal};
 
 mod dash;
@@ -241,8 +241,8 @@ fn main() -> ExitCode {
 }
 
 /// `loom check <draft>`: read the draft, from `stdin` when it is `-`, and
-/// print each fault [`loom_engine::check::check`] finds to `out`, the file
-/// first, then each of its [`loom_engine::check::warnings`], after
+/// print each fault [`stoe_engine::check::check`] finds to `out`, the file
+/// first, then each of its [`stoe_engine::check::warnings`], after
 /// `warning: `. The status is 0 with no fault and 1 with any, the warnings
 /// aside; a draft that
 /// cannot be read is 2, with the reason on `err`: "has faults" and "could
@@ -274,8 +274,8 @@ fn check(
             return 2;
         }
     };
-    let faults = loom_engine::check::check(&text);
-    let warnings = loom_engine::check::warnings(&text);
+    let faults = stoe_engine::check::check(&text);
+    let warnings = stoe_engine::check::warnings(&text);
     if json {
         let checked = serde_json::json!({ "draft": draft, "faults": faults, "warnings": warnings });
         let _ = writeln!(out, "{checked}");
@@ -365,11 +365,11 @@ fn faults_of_threading(threading: &Path) -> Said {
         }) => (loom, leaves),
         Ok(_) => {
             let message = "the threading names no draft: say which with \"loom\"".to_string();
-            let fault = loom_engine::check::at(&text, &[], "no-draft", message);
+            let fault = stoe_engine::check::at(&text, &[], "no-draft", message);
             return Ok((None, vec![fault], Vec::new()));
         }
         Err(error) => {
-            let mut fault = loom_engine::check::unread(&error);
+            let mut fault = stoe_engine::check::unread(&error);
             if fault.code == "not-a-draft" {
                 fault.code = "not-a-threading";
             }
@@ -377,7 +377,7 @@ fn faults_of_threading(threading: &Path) -> Said {
         }
     };
     let text = read(Path::new(&draft)).map_err(|error| (Some(draft.clone()), error))?;
-    let mut faults = loom_engine::check::check(&text);
+    let mut faults = stoe_engine::check::check(&text);
     // A draft that does not build says only why: the host stops there too.
     let parts = Definition::from_json(&text)
         .ok()
@@ -396,10 +396,10 @@ fn faults_of_threading(threading: &Path) -> Said {
                 Verb::Query => "query",
             };
             let path = ["state", &missing.state, key];
-            loom_engine::check::at(&text, &path, "missing-command", missing.to_string())
+            stoe_engine::check::at(&text, &path, "missing-command", missing.to_string())
         }));
     }
-    let warnings = loom_engine::check::warnings(&text);
+    let warnings = stoe_engine::check::warnings(&text);
     Ok((Some(draft), faults, warnings))
 }
 
@@ -422,7 +422,7 @@ fn draw(draft: &str, format: Format) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let faults = loom_engine::check::check(&text);
+    let faults = stoe_engine::check::check(&text);
     if !faults.is_empty() {
         print_said(&mut std::io::stderr(), draft, &faults, &[]);
         return ExitCode::FAILURE;

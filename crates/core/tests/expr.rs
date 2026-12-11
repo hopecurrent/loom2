@@ -2,9 +2,9 @@
 //! from, evaluated against a record read as JSON, and what a `query` brought
 //! back. An expression reads no time (decision 0019).
 
-use loom_core::{Expr, Guard, Op, Times};
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
+use stoe_core::{Expr, Guard, Op, Times};
 
 fn record() -> Value {
     json!({

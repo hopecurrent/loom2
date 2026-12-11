@@ -10,11 +10,11 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use loom_server::host::{self, HostDocument};
-use loom_server::weave::RunningLoom;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
+use stoe_server::host::{self, HostDocument};
+use stoe_server::weave::RunningLoom;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 

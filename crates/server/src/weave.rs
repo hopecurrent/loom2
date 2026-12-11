@@ -72,13 +72,13 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use loom_core::LoomManifest;
-use loom_engine::host::Token;
-use loom_engine::serve::{self, Draft, WithLog};
-use loom_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use stoe_core::LoomManifest;
+use stoe_engine::host::Token;
+use stoe_engine::serve::{self, Draft, WithLog};
+use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError};
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
     sync::watch,
@@ -91,9 +91,9 @@ use crate::{
     events::{self, Events},
     http::{self, Records, SubmitError, unix_ms},
 };
-use loom_engine::event::{Event, LOG_KEEP};
-use loom_engine::step::Ending;
-use loom_engine::{
+use stoe_engine::event::{Event, LOG_KEEP};
+use stoe_engine::step::Ending;
+use stoe_engine::{
     construct::{ConstructionError, Loom, LoomParts},
     failure::StoreError,
 };
@@ -126,7 +126,7 @@ pub struct HostConfig {
     pub image: Option<String>,
 }
 
-pub use loom_engine::serve::{AsItStands, Served};
+pub use stoe_engine::serve::{AsItStands, Served};
 
 /// **`LOOM-arrival`.** What a host's store keeps of the posts the host
 /// handed to `step` (R16): each one's `Idempotency-Key`, with the ID the store handed out
@@ -160,7 +160,7 @@ pub trait Sent<R>: Served<R> {
     }
 }
 
-impl<R: Clone> Sent<R> for loom_engine::MemoryStore<R> {}
+impl<R: Clone> Sent<R> for stoe_engine::MemoryStore<R> {}
 
 /// A loom serving its manifest and records, with a host calling its `step`.
 ///
@@ -345,7 +345,7 @@ where
             }
             Err(error) => {
                 self.wake
-                    .send_replace(Some(unix_ms().saturating_add(loom_engine::host::RETRY_MS)));
+                    .send_replace(Some(unix_ms().saturating_add(stoe_engine::host::RETRY_MS)));
                 Err(error)
             }
         }

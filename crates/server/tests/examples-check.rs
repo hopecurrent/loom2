@@ -11,8 +11,8 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use loom_server::host;
 use serde_json::Value;
+use stoe_server::host;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

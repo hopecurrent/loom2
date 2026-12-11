@@ -7,8 +7,8 @@
 
 use std::time::Duration;
 
-use loom_engine::event::LOG_KEEP;
-use loom_engine::host::{DEFAULT_LIMIT, HostDocument, Leaf, Leaves, WrittenLeaf};
+use stoe_engine::event::LOG_KEEP;
+use stoe_engine::host::{DEFAULT_LIMIT, HostDocument, Leaf, Leaves, WrittenLeaf};
 
 /// **`LOOM-leaf`.** The first leaf given for an effect is the one kept,
 /// however it is given, and an effect no leaf was given for has none.

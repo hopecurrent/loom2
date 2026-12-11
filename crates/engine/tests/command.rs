@@ -3,16 +3,16 @@
 //! loom's parts by hand, and push the command onto them; one reads them from
 //! the JSON form.
 
-use loom_core::{Exited, Expr, Guard, Op, Times, Transition, all};
-use loom_engine::construct::{ConstructionError, Loom, LoomParts, Timeout};
-use loom_engine::define::Definition;
-use loom_engine::failure::FailureKind;
-use loom_engine::{
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use stoe_core::{Exited, Expr, Guard, Op, Times, Transition, all};
+use stoe_engine::construct::{ConstructionError, Loom, LoomParts, Timeout};
+use stoe_engine::define::Definition;
+use stoe_engine::failure::FailureKind;
+use stoe_engine::{
     Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Started, Store, Verb, serve,
     step_record,
 };
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
 /// A record is queued, and goes at once to `checking`, which has no way out
 /// of its own: the tests give it its command and its ways out by hand.
@@ -520,7 +520,7 @@ fn ended(number: u64, exited: Exited) -> Ended {
         number,
         exited,
         printed: Vec::new(),
-        ending: loom_engine::step::Ending::default(),
+        ending: stoe_engine::step::Ending::default(),
     }
 }
 

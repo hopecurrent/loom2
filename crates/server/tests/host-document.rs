@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use loom_server::command::{DEFAULT_LIMIT, Leaf};
-use loom_server::host::{self, DEFAULT_LISTEN, DEFAULT_PORT, Host, HostDocument, WrittenLeaf};
+use stoe_server::command::{DEFAULT_LIMIT, Leaf};
+use stoe_server::host::{self, DEFAULT_LISTEN, DEFAULT_PORT, Host, HostDocument, WrittenLeaf};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 

@@ -7,9 +7,9 @@
 use std::error::Error;
 use std::path::PathBuf;
 
-use loom_engine::serve::{release_id, sha256};
-use loom_server::host::{self, HostDocument};
 use serde_json::{Value, json};
+use stoe_engine::serve::{release_id, sha256};
+use stoe_server::host::{self, HostDocument};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 

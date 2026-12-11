@@ -197,7 +197,7 @@ fn clickhouse_is_known_by_the_table_it_inserts_into() {
 /// listed; ClickHouse, its headers read, a variable not set said.
 #[test]
 fn a_threading_says_where_its_events_are() -> Result<(), String> {
-    let document = loom_engine::host::HostDocument::from_json(
+    let document = stoe_engine::host::HostDocument::from_json(
         r#"{ "adapters": [
             { "command": "adapters/append-to-file" },
             { "command": "STOE_EVENTS_FILE=events.jsonl adapters/append-to-file" },

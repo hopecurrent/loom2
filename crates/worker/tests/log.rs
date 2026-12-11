@@ -10,13 +10,13 @@ mod support;
 
 use std::error::Error;
 
-use loom_core::Expr;
-use loom_engine::define::Definition;
-use loom_engine::host::Token;
-use loom_worker::host::{Config, Host};
-use loom_worker::http::Request;
-use loom_worker::leaf::{Ended, Finished};
 use serde_json::{Value, json};
+use stoe_core::Expr;
+use stoe_engine::define::Definition;
+use stoe_engine::host::Token;
+use stoe_worker::host::{Config, Host};
+use stoe_worker::http::Request;
+use stoe_worker::leaf::{Ended, Finished};
 
 use support::{Sqlite, carrying};
 

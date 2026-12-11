@@ -11,8 +11,8 @@
 
 use std::fmt;
 
-use loom_core::{Exited, LoomManifest, Transition};
 use serde::{Deserialize, Serialize};
+use stoe_core::{Exited, LoomManifest, Transition};
 
 use crate::failure::FailureKind;
 use crate::record::Defined;

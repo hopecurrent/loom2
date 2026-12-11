@@ -3,10 +3,10 @@
 
 use std::time::Duration;
 
-use loom_core::Exited;
-use loom_server::command::{DEFAULT_LIMIT, Leaf, Leaves, Ran, parse, run_line};
 use nix::sys::signal::Signal;
 use nix::unistd::Pid;
+use stoe_core::Exited;
+use stoe_server::command::{DEFAULT_LIMIT, Leaf, Leaves, Ran, parse, run_line};
 
 /// Run `command` with `sh -c`, with nothing on its stdin, for no longer
 /// than `limit`.
@@ -197,7 +197,7 @@ async fn looms_exit_command_done_in_time_leaves_its_background_alone() {
 /// of a command.
 #[tokio::test]
 async fn looms_host_says_only_the_end_of_a_long_stderr() {
-    use loom_engine::serve::STDERR_TAIL;
+    use stoe_engine::serve::STDERR_TAIL;
 
     let long = "x".repeat(STDERR_TAIL * 2);
     let command = format!("echo {long} >&2; echo the reason >&2; exit 1");

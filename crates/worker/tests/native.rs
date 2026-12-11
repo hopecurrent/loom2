@@ -2,7 +2,7 @@
 //! results.
 //!
 //! **`LOOM-host`.** A loom is the same loom whatever hosts it. The native
-//! host here is `loom-server`, serving a definition's JSON document over
+//! host here is `stoe-server`, serving a definition's JSON document over
 //! real HTTP; the Worker's host is handed the same document and the same
 //! requests.
 
@@ -11,11 +11,11 @@ mod support;
 use std::error::Error;
 use std::time::Duration;
 
-use loom_server::host;
-use loom_server::weave::{HostConfig, RunningLoom};
-use loom_worker::host::{Config, Host};
-use loom_worker::http::{Request, Response};
 use serde_json::Value;
+use stoe_server::host;
+use stoe_server::weave::{HostConfig, RunningLoom};
+use stoe_worker::host::{Config, Host};
+use stoe_worker::http::{Request, Response};
 
 use support::{Sqlite, dev};
 

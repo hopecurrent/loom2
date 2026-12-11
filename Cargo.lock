@@ -897,58 +897,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "loom-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "loom-engine"
-version = "0.1.0"
-dependencies = [
- "loom-core",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "loom-server"
-version = "0.1.0"
-dependencies = [
- "axum",
- "clap",
- "layout-rs",
- "loom-core",
- "loom-engine",
- "lsp-server",
- "lsp-types",
- "nix",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "loom-worker"
-version = "0.1.0"
-dependencies = [
- "loom-core",
- "loom-engine",
- "loom-server",
- "reqwest",
- "rusqlite",
- "serde",
- "serde_json",
- "tokio",
- "wasm-bindgen",
- "worker",
-]
-
-[[package]]
 name = "lru-slab"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1599,6 +1547,58 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "stoe-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "stoe-engine"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "stoe-core",
+]
+
+[[package]]
+name = "stoe-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "clap",
+ "layout-rs",
+ "lsp-server",
+ "lsp-types",
+ "nix",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "stoe-core",
+ "stoe-engine",
+ "tokio",
+]
+
+[[package]]
+name = "stoe-worker"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "stoe-core",
+ "stoe-engine",
+ "stoe-server",
+ "tokio",
+ "wasm-bindgen",
+ "worker",
+]
 
 [[package]]
 name = "strsim"

@@ -45,16 +45,16 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
-use loom_core::Exited;
-use loom_engine::Line;
-use loom_engine::construct::{Command as EngineCommand, Verb};
-use loom_engine::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
+use stoe_core::Exited;
+use stoe_engine::Line;
+use stoe_engine::construct::{Command as EngineCommand, Verb};
+use stoe_engine::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-pub use loom_engine::host::{DEFAULT_LIMIT, Leaf, Leaves};
+pub use stoe_engine::host::{DEFAULT_LIMIT, Leaf, Leaves};
 
 /// The path the file `leaves/<name>` in `folder` is run by, when it is
 /// there: its path on this machine, or, run `inside` an image,

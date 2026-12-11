@@ -12,14 +12,14 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Expr, Guard, Opened, Times, Transition, WayOut, way_out};
-use loom_engine::{
+use serde::Serialize;
+use serde_json::{Value, json};
+use stoe_core::{Expr, Guard, Opened, Times, Transition, WayOut, way_out};
+use stoe_engine::{
     construct::{ConstructionError, Loom, LoomParts, Timeout},
     define::{Definition, days, minutes},
     failure::FailureKind,
 };
-use serde::Serialize;
-use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 

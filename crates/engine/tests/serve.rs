@@ -6,10 +6,10 @@
 
 use std::fmt;
 
-use loom_core::Exited;
-use loom_engine::serve::{Exit, as_it_stands, exited, verdict};
-use loom_engine::{Held, Outcome, Reply, StepError, SubmitError};
 use serde_json::json;
+use stoe_core::Exited;
+use stoe_engine::serve::{Exit, as_it_stands, exited, verdict};
+use stoe_engine::{Held, Outcome, Reply, StepError, SubmitError};
 
 /// A store's error, as a step returns it.
 #[derive(Debug)]
@@ -143,7 +143,7 @@ fn looms_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
 /// has no `sha256`.
 #[test]
 fn health_says_the_loom_runs_and_what_it_is() {
-    use loom_engine::serve::{Draft, HEALTH_PATH, HEALTH_TYPE, Reply, release_id, sha256};
+    use stoe_engine::serve::{Draft, HEALTH_PATH, HEALTH_TYPE, Reply, release_id, sha256};
 
     // The FIPS 180-2 example: "abc".
     assert_eq!(
@@ -179,7 +179,7 @@ fn health_says_the_loom_runs_and_what_it_is() {
 /// has one, the first twelve characters of the commit it was built from.
 #[test]
 fn health_release_is_the_version_and_the_commit() {
-    use loom_engine::serve::{release_id, release_of};
+    use stoe_engine::serve::{release_id, release_of};
 
     assert!(release_id().starts_with(env!("CARGO_PKG_VERSION")));
     assert_eq!(release_of("0.1.0", None), "0.1.0");
