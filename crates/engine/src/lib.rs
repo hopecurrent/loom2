@@ -1,12 +1,13 @@
 //! stoe-engine — a sto as one call, `step`, with no input or output inside.
 //!
-//! Depends on `stoe-core`, serde and nothing else, so it builds for
+//! Depends on `stoe-core`, serde, serde_json and nothing else, so it builds for
 //! WebAssembly and runs unchanged in a process, in a Durable Object or in a
 //! test. A host keeps the store, has the clock and the network, and calls
 //! [`Engine::step`] (decisions 0012 and 0013).
 //!
 //! The engine is the sto and nothing else (decision 0034, point 1): what a
-//! host is told, replies and says is `stoe-host`'s. What `step` itself
+//! host is told, replies and says is `stoe-host`'s, and the tools over a
+//! weave, `check` and `graph`, are `stoe-tools`'. What `step` itself
 //! reads of it, the end of a stderr that is kept ([`step::kept_end`]), is
 //! here.
 //!

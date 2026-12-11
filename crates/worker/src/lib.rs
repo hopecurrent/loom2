@@ -3,7 +3,9 @@
 //! A sto on a Worker is one Durable Object (decision 0002). Its fetch
 //! handler is the sto's HTTP surface, its SQLite storage is the store, and
 //! its alarm is what calls `step` when a record's wake time comes. The sto itself is the engine's, unchanged: this
-//! crate is a host (decisions 0012 and 0013), and holds no sto logic.
+//! crate is a host (decisions 0012 and 0013), and holds no sto logic. What
+//! it is told and says (the threading, the replies, the events) is
+//! `stoe-host`'s, as it is for the laptop's host.
 //!
 //! - [`host`]: the host, as plain Rust: what it is told, what it replies to a
 //!   request, what it does when the alarm fires, and when it next needs
