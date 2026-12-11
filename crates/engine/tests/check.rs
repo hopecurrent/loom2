@@ -1,9 +1,9 @@
-//! `check`: every fault the host would refuse a draft for, each placed in
-//! the draft's text (decision 0026, point 2; plan item 24.1).
+//! `check`: every fault the host would refuse a weave for, each placed in
+//! the weave's text (decision 0026, point 2; plan item 24.1).
 //!
 //! The check is a function of the text, with no IO, so a language server
 //! can call it in its own process. It adds no rule of its own: its faults
-//! are the ones reading and building the draft return.
+//! are the ones reading and building the weave return.
 
 use std::error::Error;
 
@@ -29,20 +29,20 @@ fn placed(draft: &str) -> Vec<(usize, usize, String)> {
         .collect()
 }
 
-/// Decision 0026, item 24.1: a draft with no fault has none. The dev
+/// Decision 0026, item 24.1: a weave with no fault has none. The dev
 /// example is one.
 #[test]
 fn check_0026_finds_no_fault_in_the_dev_example() {
     assert_eq!(check(DEV), Vec::<Fault>::new());
 }
 
-/// Decision 0026, item 24.1: a draft that does not parse is one fault, at
+/// Decision 0026, item 24.1: a weave that does not parse is one fault, at
 /// serde's own line and column, its message serde's without the place.
 #[test]
 fn check_0026_places_a_draft_that_does_not_parse_where_serde_does() -> TestResult {
     let draft = "{\n  \"weavecode\": 1,\n  \"start\": \"a\"\n  \"state\": {}\n}\n";
     let Err(serde) = Definition::from_json(draft) else {
-        return Err("the draft parsed".into());
+        return Err("the weave parsed".into());
     };
 
     assert_eq!(
@@ -67,7 +67,7 @@ fn check_0026_says_an_unknown_key_as_reading_does() {
     );
 }
 
-/// Decision 0026, item 24.1: every fault building the draft returns is
+/// Decision 0026, item 24.1: every fault building the weave returns is
 /// said, not the first, each with the message the host would refuse it
 /// with.
 #[test]
@@ -199,11 +199,11 @@ fn check_0026_places_the_starts_fault_at_start() {
         ["4:3: the start \"z\" is not a state the loom has"]
     );
     assert_eq!(placed(unknown)[0].2, "/start");
-    assert_eq!(said(empty), ["1:19: the definition names no start"]);
+    assert_eq!(said(empty), ["1:19: the weave names no start"]);
 }
 
 /// Decision 0026, item 24.1: a fault that names no place is at 1:1, with
-/// the path of the whole draft: no start written, no way out at all, and
+/// the path of the whole weave: no start written, no way out at all, and
 /// no `weavecode` (decision 0025, point 12).
 #[test]
 fn check_0026_places_a_fault_that_names_no_place_at_the_top() {
@@ -216,7 +216,7 @@ fn check_0026_places_a_fault_that_names_no_place_at_the_top() {
     assert_eq!(placed(no_start), [(1, 1, String::new())]);
     assert_eq!(
         said(no_weavecode),
-        ["1:1: a draft says the weavecode it is written in, at the top: write \"weavecode\": 1"]
+        ["1:1: a weave says the weavecode it is written in, at the top: write \"weavecode\": 1"]
     );
     assert_eq!(said(no_way_out), ["1:1: the table has no rows"]);
 }
@@ -240,7 +240,7 @@ fn check_0026_counts_a_column_in_bytes_as_serde_does() {
     assert_eq!(placed(draft)[0].1, 70);
 }
 
-/// A draft whose way out goes to `acepted`, a state it does not write
+/// A weave whose way out goes to `acepted`, a state it does not write
 /// under `state`: the host starts it, and makes `acepted` a state with no
 /// way out.
 const UNWRITTEN: &str = r#"{
@@ -252,10 +252,10 @@ const UNWRITTEN: &str = r#"{
   }
 }"#;
 
-/// Decision 0026, item 25.1: a way out to a state the draft does not write
+/// Decision 0026, item 25.1: a way out to a state the weave does not write
 /// under `state` is a warning, placed at its entry under `move` as a way
 /// out's fault is, code `unwritten-state`; it is not a fault, for the host
-/// starts the draft.
+/// starts the weave.
 #[test]
 fn check_0026_warns_of_a_way_out_to_a_state_not_written_at_the_way_out() {
     assert_eq!(check(UNWRITTEN), Vec::<Fault>::new());
@@ -266,12 +266,12 @@ fn check_0026_warns_of_a_way_out_to_a_state_not_written_at_the_way_out() {
             column: 60,
             path: "/state/new/move/1".to_string(),
             code: "unwritten-state",
-            message: "state \"new\": the way out to \"acepted\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out".to_string(),
+            message: "state \"new\": the way out to \"acepted\" goes to a state the weave does not write under \"state\"; the loom makes it a state with no way out".to_string(),
         }]
     );
 }
 
-/// Decision 0026, item 25.1: a draft with no such way out has no warning;
+/// Decision 0026, item 25.1: a weave with no such way out has no warning;
 /// nor has one that does not parse, whose fault `check` says.
 #[test]
 fn check_0026_has_no_warning_without_such_a_way_out() {
@@ -281,7 +281,7 @@ fn check_0026_has_no_warning_without_such_a_way_out() {
 
 /// Decision 0026, item 25.1: the start is no exception: a way out to a
 /// start not written under `state` is a warning, one for each such way
-/// out, in the order written, beside any fault the draft has.
+/// out, in the order written, beside any fault the weave has.
 #[test]
 fn check_0026_warns_of_each_way_out_beside_the_faults() {
     let draft = r#"{ "weavecode": 1, "start": "b", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#;
@@ -307,7 +307,7 @@ fn check_0026_warns_of_each_way_out_beside_the_faults() {
     );
 }
 
-/// Finding 88's draft: `ci-result` is not the start and no way out goes to
+/// Finding 88's weave: `ci-result` is not the start and no way out goes to
 /// it.
 const POSTED: &str = r#"{
   "weavecode": 1,

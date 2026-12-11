@@ -1,10 +1,10 @@
-//! `sto check <draft>`, run as a process (decision 0026, point 2; plan
+//! `sto check <weave>`, run as a process (decision 0026, point 2; plan
 //! item 24.1).
 //!
-//! It prints every fault the host would refuse the draft for at start, one
-//! a line, `<file>:<line>:<column>: <message>`, and exits 1; a draft with
-//! none prints nothing and exits 0; a draft that cannot be read exits 2
-//! with the reason. `-` reads the draft from stdin.
+//! It prints every fault the host would refuse the weave for at start, one
+//! a line, `<file>:<line>:<column>: <message>`, and exits 1; a weave with
+//! none prints nothing and exits 0; a weave that cannot be read exits 2
+//! with the reason. `-` reads the weave from stdin.
 
 use std::error::Error;
 use std::io::Write;
@@ -16,7 +16,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// The dev example, by its path from this crate's directory.
 const DEV: &str = "../../examples/definitions/dev.json";
 
-/// A draft with two faults: a completed way out after one with no condition,
+/// A weave with two faults: a completed way out after one with no condition,
 /// and a way out beside a command.
 const TWO_FAULTS: &str = r#"{
   "weavecode": 1,
@@ -37,7 +37,7 @@ const TWO_FAULTS: &str = r#"{
 }
 "#;
 
-/// A draft in the temporary directory, removed when dropped.
+/// A weave in the temporary directory, removed when dropped.
 struct Draft(PathBuf);
 
 impl Draft {
@@ -59,7 +59,7 @@ impl Drop for Draft {
     }
 }
 
-/// `sto check <draft>`, with `stdin` handed to it.
+/// `sto check <weave>`, with `stdin` handed to it.
 fn check(draft: &str, stdin: &str) -> std::io::Result<Output> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_sto"))
         .args(["check", draft])
@@ -77,7 +77,7 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// Decision 0026, item 24.1: a draft with no fault prints nothing and
+/// Decision 0026, item 24.1: a weave with no fault prints nothing and
 /// exits 0. The dev example is one.
 #[test]
 fn check_0026_a_draft_with_no_fault_prints_nothing_and_exits_0() -> TestResult {
@@ -110,7 +110,7 @@ fn check_0026_prints_every_fault_one_a_line_and_exits_1() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.1: a draft that does not parse is a fault too,
+/// Decision 0026, item 24.1: a weave that does not parse is a fault too,
 /// at serde's line and column, and exits 1: it was checked.
 #[test]
 fn check_0026_a_draft_that_does_not_parse_is_a_fault() -> TestResult {
@@ -130,7 +130,7 @@ fn check_0026_a_draft_that_does_not_parse_is_a_fault() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.1: a draft that cannot be read is not a draft
+/// Decision 0026, item 24.1: a weave that cannot be read is not a weave
 /// with faults: it exits 2, prints no fault, and says why on stderr.
 #[test]
 fn check_0026_a_draft_that_cannot_be_read_exits_2_with_the_reason() -> TestResult {
@@ -144,7 +144,7 @@ fn check_0026_a_draft_that_cannot_be_read_exits_2_with_the_reason() -> TestResul
     Ok(())
 }
 
-/// Decision 0026, item 24.1: `-` reads the draft from stdin, so an editor
+/// Decision 0026, item 24.1: `-` reads the weave from stdin, so an editor
 /// can check text it has not saved; its faults are said of `-`.
 #[test]
 fn check_0026_dash_reads_the_draft_from_stdin() -> TestResult {
@@ -161,7 +161,7 @@ fn check_0026_dash_reads_the_draft_from_stdin() -> TestResult {
     Ok(())
 }
 
-/// A draft whose way out goes to `acepted`, which it does not write under
+/// A weave whose way out goes to `acepted`, which it does not write under
 /// `state`: no fault, one warning.
 const UNWRITTEN: &str = r#"{
   "weavecode": 1,
@@ -176,11 +176,11 @@ const UNWRITTEN: &str = r#"{
 /// The warning [`UNWRITTEN`] has, said of `file`.
 fn unwritten(file: &str) -> String {
     format!(
-        "{file}:5:60: warning: state \"new\": the way out to \"acepted\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out\n"
+        "{file}:5:60: warning: state \"new\": the way out to \"acepted\" goes to a state the weave does not write under \"state\"; the loom makes it a state with no way out\n"
     )
 }
 
-/// Decision 0026, item 25.1: a draft with warnings and no fault prints
+/// Decision 0026, item 25.1: a weave with warnings and no fault prints
 /// each warning, as `<file>:<line>:<column>: warning: <message>`, and
 /// exits 0: the host starts it.
 #[test]
@@ -193,7 +193,7 @@ fn check_0026_a_draft_with_warnings_alone_prints_them_and_exits_0() -> TestResul
     Ok(())
 }
 
-/// Decision 0026, item 25.1: a draft with a fault and a warning prints the
+/// Decision 0026, item 25.1: a weave with a fault and a warning prints the
 /// fault, then the warning, and exits 1.
 #[test]
 fn check_0026_a_draft_with_a_fault_and_a_warning_prints_both_and_exits_1() -> TestResult {
@@ -204,12 +204,12 @@ fn check_0026_a_draft_with_a_fault_and_a_warning_prints_both_and_exits_1() -> Te
     assert_eq!(
         text(&output.stdout),
         "-:1:75: state \"a\": the way out to \"b\" can never be taken, it is written after a way out with no condition\n\
-         -:1:75: warning: state \"a\": the way out to \"b\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out\n"
+         -:1:75: warning: state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the loom makes it a state with no way out\n"
     );
     Ok(())
 }
 
-/// Decision 0026, item 25.1: `check --host` says the warnings of the draft
+/// Decision 0026, item 25.1: `check --host` says the warnings of the weave
 /// the threading names, as `check` says them, and exits 0 on them alone.
 #[test]
 fn check_0026_host_says_the_drafts_warnings() -> TestResult {

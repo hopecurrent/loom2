@@ -253,7 +253,7 @@ fn hover(documents: &Documents, at: &TextDocumentPositionParams) -> Option<Hover
 }
 
 /// What the state `name` of `text` does: whether it is the start, its
-/// command or that it has none, and each way out, as the draft writes it,
+/// command or that it has none, and each way out, as the weave writes it,
 /// or that it is an end.
 fn what(text: &str, name: &str, all: &[Naming]) -> String {
     let draft: Value = serde_json::from_str(text).unwrap_or_default();
@@ -293,7 +293,7 @@ fn what(text: &str, name: &str, all: &[Naming]) -> String {
     said
 }
 
-/// One way out, as the draft writes it: how it opens, then where it goes.
+/// One way out, as the weave writes it: how it opens, then where it goes.
 fn way_out(way: &Value) -> String {
     let mut opens = Vec::new();
     let mut to = None;

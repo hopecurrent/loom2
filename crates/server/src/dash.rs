@@ -3,7 +3,7 @@
 //!
 //! From each threading the dashboard learns the loom's address (`listen`
 //! and `port`, as a host settles them), the variable its token is read
-//! from, and its draft's file. It serves two things:
+//! from, and its weave's file. It serves two things:
 //!
 //! - `GET /` — the page, built into the binary. It loads nothing from the
 //!   network: it asks `GET /looms` of the dashboard every
@@ -20,7 +20,7 @@
 //! `GET /records/{id}`; nothing else: it changes nothing on any loom, and
 //! no token reaches the page. A loom that does not answer is shown as
 //! down, and the others are shown as ever. The drawing is the engine's
-//! ([`Drawing`]), of the draft's file on this machine, with the number of
+//! ([`Drawing`]), of the weave's file on this machine, with the number of
 //! records held in each state as a line of its own under the state's
 //! command (decision 0028); it is laid out as SVG inside the binary, as
 //! `sto graph --format svg` lays it out.
@@ -96,7 +96,7 @@ struct Watched {
     /// The token: `None` for a loom with none, the reason when the variable
     /// the threading names is not set.
     token: Result<Option<String>, String>,
-    /// The draft's file on this machine, found beside the threading as a
+    /// The weave's file on this machine, found beside the threading as a
     /// host finds it ([`host::beside`]).
     draft: PathBuf,
     /// Where its adapters keep what happened, those the dashboard can read,
@@ -137,7 +137,7 @@ struct Seen {
     /// What `GET /health` says: `up` true with what it runs, or `up` false
     /// and why.
     health: Value,
-    /// The draft's file on this machine: its `path`, its `sha256`, and
+    /// The weave's file on this machine: its `path`, its `sha256`, and
     /// `same`, whether the loom says it runs those bytes; or `error`.
     draft: Value,
     /// What `GET /held` says, counted: `states`, each state's count,
@@ -146,7 +146,7 @@ struct Seen {
     /// The [`LONGEST`] records that have been in their state longest, the
     /// longest first: empty when `held` is an error.
     waiting: Vec<Waiting>,
-    /// The draft drawn as SVG with the counts in it: `svg`, or the
+    /// The weave drawn as SVG with the counts in it: `svg`, or the
     /// `faults` it was not drawn for.
     drawing: Value,
     /// What happened, from each adapter the dashboard can read, in the
@@ -186,7 +186,7 @@ struct Waiting {
     waited_ms: Option<u64>,
     /// When the state's `after` way out opens for it, written as `since`
     /// is: the soonest, when the state has more than one; none when it has
-    /// none, in the draft here.
+    /// none, in the weave here.
     #[serde(skip_serializing_if = "Option::is_none")]
     due: Option<String>,
 }
@@ -195,7 +195,7 @@ struct Waiting {
 /// from its threading, serve the page on `127.0.0.1:<port>`, and stop when
 /// the process is told to. `events`, when given, is the file each loom's
 /// events are read from, over what its threading says. A threading that
-/// cannot be read, or names no draft, refuses the start, with the reason
+/// cannot be read, or names no weave, refuses the start, with the reason
 /// on stderr, and exits 1.
 pub(crate) fn serve(threadings: &[PathBuf], port: u16, events: Option<&Path>) -> ExitCode {
     let lookup = |name: &str| std::env::var(name).ok();
@@ -257,7 +257,7 @@ fn watched(
     let kept = kept(&document.adapters, &folder, events, &lookup);
     let Some(draft) = document.draft else {
         return Err(format!(
-            "{}: the threading names no draft (\"draft\")",
+            "{}: the threading names no weave (\"draft\")",
             path.display()
         ));
     };
@@ -401,7 +401,7 @@ async fn looms_now(State(dash): State<Arc<Dash>>) -> Json<Vec<Seen>> {
     Json(seen)
 }
 
-/// One loom as it is now: its health, its draft here, what it holds, and
+/// One loom as it is now: its health, its weave here, what it holds, and
 /// the drawing with the counts in it.
 async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
     let (health, records) = tokio::join!(health(client, loom), held(client, loom));
@@ -693,9 +693,9 @@ fn longest(records: &[Value], afters: &BTreeMap<String, u64>, now: u64) -> Vec<W
     waiting
 }
 
-/// For each state of the draft whose bytes are `bytes` that has an
+/// For each state of the weave whose bytes are `bytes` that has an
 /// `after` way out, the soonest it opens, in milliseconds. None for a
-/// draft with faults: its drawing says them.
+/// weave with faults: its drawing says them.
 fn afters(bytes: &[u8]) -> BTreeMap<String, u64> {
     let mut afters = BTreeMap::new();
     let parts = Definition::from_json(&String::from_utf8_lossy(bytes))
@@ -823,9 +823,9 @@ fn said(error: &dyn std::error::Error) -> String {
     text
 }
 
-/// The draft whose bytes are `bytes` drawn as SVG, each state with the
+/// The weave whose bytes are `bytes` drawn as SVG, each state with the
 /// number `states` counts held in it on a line under its command; with no
-/// count when `states` is `None`. A draft with faults is not drawn: its
+/// count when `states` is `None`. A weave with faults is not drawn: its
 /// faults are said instead.
 fn drawn(bytes: &[u8], states: Option<&Value>) -> Value {
     let text = String::from_utf8_lossy(bytes);

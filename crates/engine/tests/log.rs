@@ -125,7 +125,7 @@ fn being_placed_is_the_first_entry_and_each_move_the_next() -> Result<(), String
 }
 
 /// Decision 0025, points 5 and 6; decision 0024. A move after a command
-/// ended carries the command's line as the draft writes it, and the exit,
+/// ended carries the command's line as the weave writes it, and the exit,
 /// the kept end of the stderr and whether it was cut, as the host said them
 /// in [`Ending`]: the engine cuts nothing. The move the timer makes after
 /// it is the next entry: every move is in the log, in order.

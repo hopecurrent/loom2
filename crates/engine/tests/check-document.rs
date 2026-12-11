@@ -1,4 +1,4 @@
-//! A fault of a draft's document is placed at the line and column of the
+//! A fault of a weave's document is placed at the line and column of the
 //! value it is about (decision 0026, point 2; plan item 25.3, finding 82).
 //!
 //! These faults are refused while serde reads the document: `weavecode` at
@@ -32,11 +32,11 @@ fn read_error(draft: &str) -> Result<(usize, String), Box<dyn Error>> {
 }
 
 /// Decision 0026, point 2, item 25.3: a fault of a key at the top of the
-/// draft is placed on that key's line, in its own words, the code
+/// weave is placed on that key's line, in its own words, the code
 /// `not-a-draft`; the host's error says the same line. The key is written
 /// last, before the `}` on a line of its own, and is still placed on its
-/// own line. The draft says no `"weavecode": 1`: the key is refused where
-/// it is read, before a draft without it is.
+/// own line. The weave says no `"weavecode": 1`: the key is refused where
+/// it is read, before a weave without it is.
 #[test]
 fn check_0026_places_a_refused_key_on_its_line() -> TestResult {
     let cases = [
@@ -46,11 +46,11 @@ fn check_0026_places_a_refused_key_on_its_line() -> TestResult {
         ),
         (
             r#""loom": "x""#,
-            "`loom` is not read: a definition has no name; the host names the loom, with --name or else the definition's file name",
+            "`loom` is not read: a weave has no name; the host names the loom, with --name or else the weave's file name",
         ),
         (
             r#""entries": ["a"]"#,
-            "`entries` is not read: a definition names its one start, as in \"start\": \"received\", and a sender may name any other state",
+            "`entries` is not read: a weave names its one start, as in \"start\": \"received\", and a sender may name any other state",
         ),
         (
             r#""states": { "a": {} }"#,

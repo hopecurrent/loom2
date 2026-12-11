@@ -1,8 +1,8 @@
-//! Decision 0026, item 24.4: a draft is drawn as Mermaid's
-//! `stateDiagram-v2`, read from the draft and never written back.
+//! Decision 0026, item 24.4: a weave is drawn as Mermaid's
+//! `stateDiagram-v2`, read from the weave and never written back.
 //!
 //! No spec id names the drawing yet; each test names the decision and the
-//! item. The drawing is made in the engine, as a function of the draft, with
+//! item. The drawing is made in the engine, as a function of the weave, with
 //! no IO, so every caller draws the same thing.
 
 use std::error::Error;
@@ -26,7 +26,7 @@ fn drawn(draft: &str) -> Result<String, Box<dyn Error>> {
 }
 
 /// Decision 0026, item 24.4: the dev example is drawn exactly so. The start
-/// has an edge from `[*]`, each way out is an edge labelled as the draft
+/// has an edge from `[*]`, each way out is an edge labelled as the weave
 /// writes it, each state with no way out has an edge to `[*]`, and each
 /// state with a command says its verb and its command (decision 0028).
 #[test]
@@ -50,7 +50,7 @@ fn graph_0026_24_4_draws_the_dev_example_exactly() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.4: every kind of way out is labelled as the draft
+/// Decision 0026, item 24.4: every kind of way out is labelled as the weave
 /// writes it: `completed` and `failed`, each with its `when` if it has one,
 /// `when` with its condition as written, `otherwise`, `after` with its time,
 /// and a plain `go` with no label. Each state with a command says its verb,
@@ -108,7 +108,7 @@ fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
 }
 
 /// Decision 0026, item 24.4: the start is drawn first, then the states in
-/// the order the draft writes them, then each state only a way out goes to,
+/// the order the weave writes them, then each state only a way out goes to,
 /// in the order the ways out are written.
 #[test]
 fn graph_0026_24_4_draws_the_start_first_then_the_order_written() -> TestResult {
@@ -120,8 +120,8 @@ fn graph_0026_24_4_draws_the_start_first_then_the_order_written() -> TestResult 
         "c": { "move": [{ "go": "a" }, { "otherwise": "z" }] }
       }
     }"#;
-    // `c`'s second way out is never taken, so the draft has a fault: the
-    // order is shown with a draft that has none.
+    // `c`'s second way out is never taken, so the weave has a fault: the
+    // order is shown with a weave that has none.
     assert!(drawn(draft).is_err());
     let draft = r#"{
       "weavecode": 1,
@@ -145,7 +145,7 @@ fn graph_0026_24_4_draws_the_start_first_then_the_order_written() -> TestResult 
 }
 
 /// Decision 0026, item 24.4: the drawing is the same every time for the same
-/// draft, and the same for the draft as the definition writes it back.
+/// weave, and the same for the weave as it is written back.
 #[test]
 fn graph_0026_24_4_is_the_same_every_time() -> TestResult {
     let definition = Definition::from_json(DEV)?;
@@ -203,7 +203,7 @@ fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
 }
 
 /// Decision 0028: a command written as a list, the program and each
-/// argument, is drawn as the draft writes it, as JSON.
+/// argument, is drawn as the weave writes it, as JSON.
 #[test]
 fn graph_0028_draws_a_command_written_as_a_list_as_json() -> TestResult {
     let draft = r#"{
@@ -222,7 +222,7 @@ fn graph_0028_draws_a_command_written_as_a_list_as_json() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.4: a new line in a state's name, which a draft can
+/// Decision 0026, item 24.4: a new line in a state's name, which a weave can
 /// hold as `\n`, is written as its entity code, so the label stays on its
 /// line.
 #[test]
@@ -236,7 +236,7 @@ fn graph_0026_24_4_keeps_a_name_on_its_line() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.4: a draft with faults is not drawn: every fault
+/// Decision 0026, item 24.4: a weave with faults is not drawn: every fault
 /// building it finds is said instead, the same the host refuses it for.
 #[test]
 fn graph_0026_24_4_does_not_draw_a_draft_with_faults() -> TestResult {
@@ -283,8 +283,8 @@ fn graph_0026_24_4_does_not_draw_a_draft_with_faults() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.4: a definition built in Rust whose condition
-/// cannot be written as a draft, a value on the left of a comparison, is
+/// Decision 0026, item 24.4: a weave built in Rust whose condition
+/// cannot be written as a weave, a value on the left of a comparison, is
 /// still drawn, its edge labelled `when` alone.
 #[test]
 fn graph_0026_24_4_labels_a_condition_that_cannot_be_written_when() -> TestResult {

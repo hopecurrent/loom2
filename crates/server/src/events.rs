@@ -99,7 +99,7 @@ struct Queue {
 
 /// Where a host says its events: one queue for each adapter.
 pub struct Events {
-    /// The draft's name: each event's `source`.
+    /// The weave's name: each event's `source`.
     source: String,
     /// When the host started, in Unix milliseconds, and its process: with
     /// [`Self::count`], each event's ID, unique within its source.
@@ -109,7 +109,7 @@ pub struct Events {
 }
 
 impl Events {
-    /// Say events of the draft called `source` to each of `adapters`, each
+    /// Say events of the weave called `source` to each of `adapters`, each
     /// drained by a task of its own until `stopped` says stop. Replies with
     /// the tasks, for the loom to wait for when it stops.
     pub fn start(

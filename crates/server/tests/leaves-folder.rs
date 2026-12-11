@@ -1,11 +1,11 @@
 //! Where a state's command comes from (decision 0017), when the loom is
-//! started as a user starts it: from a definition's file.
+//! started as a user starts it: from a weave's file.
 //!
 //! **`LOOM-command`** / **`LOOM-host`.** The host finds the command for a
-//! state's line in three places, the first that has one: the host
-//! document's leaf of that name, the file `leaves/<line>` beside the
-//! definition's file, never beside the host document, and the line itself.
-//! A definition alone is enough to start a loom: a posted record is placed
+//! state's line in three places, the first that has one: the
+//! threading's leaf of that name, the file `leaves/<line>` beside the
+//! weave's file, never beside the threading, and the line itself.
+//! A weave alone is enough to start a loom: a posted record is placed
 //! at its start.
 
 use std::error::Error;
@@ -75,7 +75,7 @@ impl Drop for Folder {
 }
 
 /// Start what `document` says, on localhost, as a host told it from a
-/// file in `folder`; or, with no document, the definition `loom` alone.
+/// file in `folder`; or, with no document, the weave `loom` alone.
 async fn start(document: Option<&Value>, loom: &Path) -> Result<RunningLoom, Failure> {
     let document = match document {
         Some(document) => HostDocument::from_json(&document.to_string())?,
@@ -118,8 +118,8 @@ async fn asked(url: &str) -> Result<String, Failure> {
     Err("the question never left checking".into())
 }
 
-/// **`LOOM-host`** / **`LOOM-command`.** A definition alone starts a loom,
-/// with no host document: what is posted is placed at its start, and the
+/// **`LOOM-host`** / **`LOOM-command`.** A weave alone starts a loom,
+/// with no threading: what is posted is placed at its start, and the
 /// command for its line is the file beside it, which exits with status 0:
 /// it passed, and the question is `green`. With no such file, the loom
 /// does not start: the command is missing.
@@ -138,9 +138,9 @@ async fn looms_host_a_definition_alone_runs_with_its_leaves_folder() -> TestResu
     Ok(())
 }
 
-/// **`LOOM-command`.** A leaf in the host document that writes only a
+/// **`LOOM-command`.** A leaf in the threading that writes only a
 /// `limit` for a line names no command: the loom starts, and the command is
-/// found as if the leaf were not there, the file beside the definition;
+/// found as if the leaf were not there, the file beside the weave;
 /// the leaf's limit stands. Here the file sleeps past the limit, and is
 /// killed: the question is `red`. With no file, the loom does not start:
 /// the limit names no command.
@@ -163,10 +163,10 @@ async fn looms_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult 
     Ok(())
 }
 
-/// **`LOOM-command`.** Every definition is a file, so its `leaves/` folder
-/// is beside that file, and the one beside the host document is not looked
-/// in. The `check` beside the definition passes, though the host
-/// document's folder has a `leaves/check` that fails.
+/// **`LOOM-command`.** Every weave is a file, so its `leaves/` folder
+/// is beside that file, and the one beside the threading is not looked
+/// in. The `check` beside the weave passes, though the
+/// threading's folder has a `leaves/check` that fails.
 #[tokio::test]
 async fn looms_command_definition_finds_its_folder_beside_its_file_not_the_host_document()
 -> TestResult {
@@ -186,12 +186,12 @@ async fn looms_command_definition_finds_its_folder_beside_its_file_not_the_host_
     Ok(())
 }
 
-/// Why a loom whose definition `definition` writes, in `folder`, with
-/// `document` as its host document, was not started; empty when it
+/// Why a loom whose weave `definition` writes, in `folder`, with
+/// `document` as its threading, was not started; empty when it
 /// started.
 async fn refusal(folder: &Folder, document: Option<&Value>, definition: &Value) -> String {
     let Ok(file) = folder.holding("draft.json", &definition.to_string()) else {
-        return "the definition could not be written".to_string();
+        return "the weave could not be written".to_string();
     };
     match start(document, &file).await {
         Ok(loom) => {
@@ -210,7 +210,7 @@ fn checking(command: &Value) -> Value {
 }
 
 /// **`LOOM-command`** (decision 0025, item 23.8). At start the host finds
-/// what each command the definition names would run: the host document's
+/// what each command the weave names would run: the threading's
 /// leaf, then the `leaves` folder. A name in neither is missing, and the
 /// loom does not start: the error names the state, the command and the
 /// path looked at.
@@ -271,9 +271,9 @@ async fn looms_command_a_list_naming_a_missing_path_refuses_the_start() -> TestR
 }
 
 /// **`LOOM-command`** (decision 0025, item 23.8). A command line run by
-/// `sh -c` is not checked: the host document's command for a name, and a
-/// line that is not a name, start whatever they say, and a name the host
-/// document gives a command for is not looked for in the folder.
+/// `sh -c` is not checked: the threading's command for a name, and a
+/// line that is not a name, start whatever they say, and a name the
+/// threading gives a command for is not looked for in the folder.
 #[tokio::test]
 async fn looms_command_a_line_run_by_sh_is_not_checked() -> TestResult {
     let folder = Folder::new("unchecked")?;

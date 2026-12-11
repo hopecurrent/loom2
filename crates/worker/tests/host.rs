@@ -69,7 +69,7 @@ fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
 fn work_item(id: &str) -> Post {
     carrying(
         Post::new(id),
-        json!({ "id": id, "repository": "loom2", "red_tests": ["a"] }),
+        json!({ "id": id, "repository": "stoelzl", "red_tests": ["a"] }),
     )
 }
 
@@ -84,7 +84,7 @@ fn candidate(id: &str) -> Post {
 // 13.5: the HTTP surface
 // ---------------------------------------------------------------------------
 
-/// **`LOOM-http-manifest`.** The manifest is the definition's, with where
+/// **`LOOM-http-manifest`.** The manifest is the weave's, with where
 /// the loom runs filled in as the native host fills it in.
 #[test]
 fn looms_http_manifest_names_the_loom_and_where_it_is() -> TestResult {
@@ -443,7 +443,7 @@ fn looms_host_post_whose_sent_row_fails_keeps_nothing_of_its_step() -> TestResul
 // ---------------------------------------------------------------------------
 
 /// **`LOOM-host`** / **`LOOM-entry`.** What a host is told is data: a
-/// definition, as its document, and an address. **`LOOM-start`.** A
+/// weave, as its document, and an address. **`LOOM-start`.** A
 /// posted record is placed at the start.
 #[test]
 fn looms_host_config_reads_the_workers_variables() -> TestResult {
@@ -461,13 +461,13 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
     // timeout sets the alarm.
     assert!(alarm.is_some());
 
-    // A Worker knows no definition by name: a name is no definition, and
+    // A Worker knows no weave by name: a name is no weave, and
     // the host does not start.
     let named = Config::read("dev", ENDPOINT);
     let refused = Host::start(&named, Sqlite::new()?)
         .err()
         .unwrap_or_default();
-    assert!(refused.starts_with("definition: "), "{refused}");
+    assert!(refused.starts_with("weave: "), "{refused}");
     Ok(())
 }
 
@@ -496,9 +496,9 @@ fn looms_host_that_cannot_start_says_why() -> TestResult {
         "{reasons}"
     );
 
-    assert!(reason(&not_json).starts_with("definition: "));
+    assert!(reason(&not_json).starts_with("weave: "));
 
-    // A draft that does not say its weavecode is not started (decision
+    // A weave that does not say its weavecode is not started (decision
     // 0025, point 12).
     let unversioned = Config {
         definition: r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }] } } }"#
@@ -507,7 +507,7 @@ fn looms_host_that_cannot_start_says_why() -> TestResult {
     };
     assert!(
         reason(&unversioned).starts_with(
-            "definition: a draft says the weavecode it is written in, at the top: write \"weavecode\": 1"
+            "weave: a weave says the weavecode it is written in, at the top: write \"weavecode\": 1"
         ),
         "{}",
         reason(&unversioned)
@@ -518,7 +518,7 @@ fn looms_host_that_cannot_start_says_why() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-http-manifest`** / **`LOOM-host`.** A definition has no name
+/// **`LOOM-http-manifest`** / **`LOOM-host`.** A weave has no name
 /// (decision 0020). A Worker names the loom it serves after the endpoint
 /// its configuration gives: the first label of its host, which on
 /// workers.dev is the Worker's name. The manifest carries it, and a name
@@ -568,8 +568,8 @@ fn checks(command: &Value) -> String {
     .to_string()
 }
 
-/// The host for [`checks`] with `command`, given `leaves` in its host
-/// document, over `sql`.
+/// The host for [`checks`] with `command`, given `leaves` in its
+/// threading, over `sql`.
 fn checking_over(command: &Value, leaves: &Value, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
     let document = json!({ "leaves": leaves });
     let config = Config::document(&document.to_string(), &checks(command), ENDPOINT)?;
@@ -581,10 +581,10 @@ fn change(id: &str) -> Post {
     carrying(Post::new(id), json!({ "id": id, "size": 3 }))
 }
 
-/// **`LOOM-verb`** / **`LOOM-host`.** A definition whose start has a
+/// **`LOOM-verb`** / **`LOOM-host`.** A weave whose start has a
 /// command gives one container start for each record placed there: named
 /// by the command's number, with the line as written, the record as it
-/// stands in the state, and the default limit, the host document giving no
+/// stands in the state, and the default limit, the threading giving no
 /// leaf for the line. It is said once: asked again, there is nothing to
 /// start. The record waits in its state.
 #[test]
@@ -619,7 +619,7 @@ fn looms_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestRes
 }
 
 /// **`LOOM-command`** / **`LOOM-host`.** The line is looked up as a name in
-/// the host document's leaves (R8): the leaf's command and its limit are
+/// the threading's leaves (R8): the leaf's command and its limit are
 /// what the container is told. A leaf that writes only a limit keeps the
 /// line, its limit, and the file `leaves/<line>` for the container to look
 /// for. A list is told as a list.

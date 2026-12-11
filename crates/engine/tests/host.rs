@@ -1,5 +1,5 @@
 //! What every host is told: a leaf, the leaves, the default limit, and
-//! the host document.
+//! the threading.
 //!
 //! **`LOOM-leaf`** / **`LOOM-host`.** Both hosts read
 //! these, so what one host makes of a leaf or a document the other makes

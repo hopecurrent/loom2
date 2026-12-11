@@ -380,10 +380,10 @@ fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** The laptop host, started with a draft that has
+/// **`LOOM-construct`.** The laptop host, started with a weave that has
 /// faults of two kinds, is refused naming both: it names no start, and a
 /// `failed` way out leaves a state with no command (finding 81). The
-/// draft's own fault is said first.
+/// weave's own fault is said first.
 #[tokio::test]
 async fn looms_construct_host_refuses_a_draft_naming_faults_of_both_kinds() -> TestResult {
     let draft = r#"{ "weavecode": 1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#;
@@ -407,7 +407,7 @@ async fn looms_construct_host_refuses_a_draft_naming_faults_of_both_kinds() -> T
     };
     assert_eq!(
         error.to_string(),
-        "the definition names no start; \
+        "the weave names no start; \
          state \"a\": a way out to \"b\" is after a command, and the state has none"
     );
     Ok(())

@@ -158,7 +158,7 @@ fn looms_side_channel_a_post_names_its_state_in_the_query() -> Result<(), serde_
     Ok(())
 }
 
-/// The dev example's definition: what a Worker is handed as its
+/// The dev example's weave: what a Worker is handed as its
 /// `DEFINITION`.
 const DEV: &str = include_str!("../../../examples/definitions/dev.json");
 

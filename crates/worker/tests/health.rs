@@ -18,7 +18,7 @@ use support::{Sqlite, dev};
 
 /// Decision 0025. `GET /health` replies 200 as `application/health+json`:
 /// `status` `pass`, `releaseId` the build, `version` the weavecode
-/// version, and the draft's name and the SHA-256 of the definition as the
+/// version, and the weave's name and the SHA-256 of the weave as the
 /// Worker was handed it. It is served without the token, where `GET /held`
 /// is not.
 #[test]

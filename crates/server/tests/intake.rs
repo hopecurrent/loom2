@@ -2,7 +2,7 @@
 //!
 //! **`LOOM-verb`** / **`LOOM-take`** / **`LOOM-query`** / **`LOOM-gone`** /
 //! **`LOOM-side-channel`.** The loom is started from the example's
-//! `intake.json` and a host document that binds each command name to a
+//! `intake.json` and a threading that binds each command name to a
 //! stub: a small script that reads the record on its standard input and
 //! prints what its verb needs, with no network and no model. Ideas and
 //! rulings are posted over HTTP, and the test reads where each is held.
@@ -40,8 +40,8 @@ fn example() -> PathBuf {
 }
 
 /// A folder in the temporary directory, of its own in this process,
-/// removed when dropped: the stubs, what they keep, the definition and the
-/// host document.
+/// removed when dropped: the stubs, what they keep, the weave and the
+/// threading.
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -84,7 +84,7 @@ impl Drop for Scratch {
     }
 }
 
-/// The example's definition, with `waiting` asking again after [`AGAIN`]
+/// The example's weave, with `waiting` asking again after [`AGAIN`]
 /// where the file says an hour.
 fn definition() -> Result<Value, Failure> {
     let json = std::fs::read_to_string(example().join("intake.json"))?;
@@ -152,7 +152,7 @@ esac",
 }
 
 /// Start the intake loom in `scratch` on a random localhost port: its
-/// definition as [`definition`] writes it, and a host document that binds
+/// weave as [`definition`] writes it, and a threading that binds
 /// each command name to its stub.
 async fn start(scratch: &Scratch) -> Result<RunningLoom, Failure> {
     stubs(scratch)?;
@@ -374,8 +374,8 @@ async fn looms_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestRes
     Ok(())
 }
 
-/// **`LOOM-side-channel`.** The example's own host document lists nothing
-/// for `ruling`: it names the definition, found beside it (`LOOM-host`),
+/// **`LOOM-side-channel`.** The example's own threading lists nothing
+/// for `ruling`: it names the weave, found beside it (`LOOM-host`),
 /// and each command is the file of its name in `leaves/` beside that.
 #[test]
 fn looms_side_channel_intake_host_document_declares_nothing() -> TestResult {

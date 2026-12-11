@@ -5,18 +5,18 @@
 //! test. A host keeps the store, has the clock and the network, and calls
 //! [`Engine::step`] (decisions 0012 and 0013).
 //!
-//! - [`define`] and [`construct`]: a loom's definition, and the checks that
+//! - [`define`] and [`construct`]: a loom's weave, and the checks that
 //!   make it a [`Loom`](construct::Loom).
-//! - [`graph`]: a draft drawn, as Mermaid (decision 0026).
+//! - [`graph`]: a weave drawn, as Mermaid (decision 0026).
 //! - [`record`]: the strictly pure function that steps one record.
 //! - [`store`]: what the engine asks of the place records are kept, and the
 //!   store kept in memory.
-//! - [`step`]: the engine, a validated definition and a store.
+//! - [`step`]: the engine, a validated weave and a store.
 //! - [`serve`]: what a host replies over HTTP, decided with no HTTP in it.
 //! - [`failure`]: the kinds of failure a loom can meet.
 //! - [`host`]: what every host is told, whichever host it is.
 //! - [`event`]: the six events a host says, as CloudEvents.
-//! - [`check`]: every fault the host would refuse a draft for, placed in
+//! - [`check`]: every fault the host would refuse a weave for, placed in
 //!   its text.
 
 pub mod check;

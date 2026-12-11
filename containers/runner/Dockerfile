@@ -4,9 +4,9 @@
 # command (containers/command/Dockerfile; build it first, with
 # scripts/build-command-image). Everything below is the dev loom's own:
 # what its commands, `scripts/work` and `scripts/check`, need to do a piece
-# of work and check it. Nothing below is loom's.
+# of work and check it. Nothing below is Stoe's.
 #
-# The host document binds `work` to the command `scripts/work` and `check`
+# The threading binds `work` to the command `scripts/work` and `check`
 # to `scripts/check`. A command runs in the working directory, /work, so
 # that is where the scripts are put.
 #
@@ -63,7 +63,7 @@ ENV HOME=/home/agent \
     CARGO_HOME=/home/agent/.cargo
 COPY --chown=agent:agent containers/agent/models.json /home/agent/.pi/agent/models.json
 
-# The commands, where the host document says they are, and the part of
+# The commands, where the threading says they are, and the part of
 # `work` that runs the agent and the tests.
 COPY scripts/work scripts/work-inside scripts/check /work/scripts/
 

@@ -6,7 +6,7 @@
 //! does with an event, a command handed it on its stdin or an address it
 //! is posted to, is the host's own. No event is kept.
 //!
-//! An event is `specversion`, `id`, `source` (the draft's name), `type`,
+//! An event is `specversion`, `id`, `source` (the weave's name), `type`,
 //! `time`, `subject` (the record's ID) and `data`, which holds what applies
 //! of `from`, `to`, `reason`, `message`, `command`, `exit`, `stderr` and
 //! `duration_ms`:
@@ -105,7 +105,7 @@ pub struct Data {
     /// Words: why a record was refused, or why a command has no exit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
-    /// The state's command line, as the draft writes it.
+    /// The state's command line, as the weave writes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
     /// The command's exit status, when it exited.
@@ -245,7 +245,7 @@ impl Event {
     }
 
     /// The event as one CloudEvent written as JSON on one line: `id`, which
-    /// the host makes unique within `source`, the draft's name, and `time`,
+    /// the host makes unique within `source`, the weave's name, and `time`,
     /// in Unix milliseconds, written as RFC 3339 in UTC ([`rfc3339`]).
     #[must_use]
     pub fn to_json(&self, source: &str, id: &str, time_ms: u64) -> String {

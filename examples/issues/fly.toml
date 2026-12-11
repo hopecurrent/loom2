@@ -1,4 +1,4 @@
-# The issues draft on Fly.io (decision 0029, point 3): one machine runs
+# The issues weave on Fly.io (decision 0029, point 3): one machine runs
 # one image, the host and the weave's tools together, built from
 # containers/host/Dockerfile. Its journal is one file on one volume, so
 # there is one machine.

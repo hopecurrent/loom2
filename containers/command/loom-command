@@ -3,7 +3,7 @@
 #
 # A host on a Worker has no shell, so it runs each command in a container
 # that exists only while the command runs. This is what that container
-# runs, and all an image needs of loom. It is the ENTRYPOINT of the base
+# runs, and all an image needs of Stoe. It is the ENTRYPOINT of the base
 # image (containers/command/Dockerfile), which your image starts from.
 #
 # The contract with the command is the native host's, unchanged. It is run
@@ -18,9 +18,9 @@
 #     it and it is executable; else the list as it is. It is never handed
 #     to `sh -c`: nothing in it is split or quoted.
 #
-# The host looks up the line, or the list's first item, in the host
-# document's leaves before it tells the container anything; it names a
-# file only when the line or the item is a name the host document gives no
+# The host looks up the line, or the list's first item, in the
+# threading's leaves before it tells the container anything; it names a
+# file only when the line or the item is a name the threading gives no
 # command for. The command's status is passed to the host unchanged, with
 # what it printed on stdout and the end of its stderr, and the host reads
 # them as the native host does.

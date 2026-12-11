@@ -1,10 +1,10 @@
-# The image the issues draft's one command, `validate`, runs in on a Worker.
+# The image the issues weave's one command, `validate`, runs in on a Worker.
 #
 # It starts from the base image, which holds the entry that runs a
 # command (containers/command/Dockerfile; build it first, with
 # scripts/build-command-image). All `validate` needs beside it is jq.
 #
-# The draft names `validate` and the threading gives no command for it,
+# The weave names `validate` and the threading gives no command for it,
 # so the host names the file `leaves/validate`, and the entry runs it from
 # the image's working directory: /work/leaves/validate.
 #
@@ -12,7 +12,7 @@
 # with this directory as the build context.
 #
 # It is also what the Fly.io image starts from (containers/host/Dockerfile):
-# that image adds the host, which reads the draft and the threading from
+# that image adds the host, which reads the weave and the threading from
 # /work. The entry stays loom-command, the Worker's; the Fly.io image
 # names its own.
 FROM loom-command:local

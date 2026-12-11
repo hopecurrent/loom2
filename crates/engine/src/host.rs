@@ -1,7 +1,7 @@
 //! What every host is told, whichever host it is.
 //!
 //! **`LOOM-host`.** A native host and a Worker run one engine, and each is
-//! told the same things, in the same host document ([`HostDocument`]):
+//! told the same things, in the same threading ([`HostDocument`]):
 //! which command a state's line names, how long a command may run, how
 //! long to wait before a store is tried again. They are written here once. What a host does
 //! with them, a process group or a container, a listener or an alarm, is
@@ -21,7 +21,7 @@ use crate::event::{Kind, LOG_KEEP};
 ///
 /// It is as long as the runner example waits for its work before it gives
 /// the lease up, so a host that is told no limit kills no command a
-/// definition is still waiting for.
+/// weave is still waiting for.
 pub const DEFAULT_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// How long a host waits before it calls `step` again after its store
@@ -32,7 +32,7 @@ pub const RETRY_MS: u64 = 1_000;
 /// is a command, and how long the command may run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Leaf {
-    /// The command line, run with `sh -c`. None when the host document
+    /// The command line, run with `sh -c`. None when the threading
     /// names none: the file in the leaves folder, or the line itself, is
     /// the command then ([`Leaves::for_line`]).
     pub command: Option<String>,
@@ -69,7 +69,7 @@ impl Leaf {
     }
 }
 
-/// Read a length of time written as a definition writes one, when it is
+/// Read a length of time written as a weave writes one, when it is
 /// there.
 fn deserialize_duration<'de, D: Deserializer<'de>>(
     deserializer: D,
@@ -176,9 +176,9 @@ impl Leaves {
     /// (R8, decision 0017): the first of
     ///
     /// 1. the leaf these give for `line` as a name, when it names a
-    ///    command, as the host document or `--run` wrote it;
+    ///    command, as the threading or `--run` wrote it;
     /// 2. what `file` gives for `line`, when `line` is a name: the host's
-    ///    own way to run the file `leaves/<line>` beside the definition;
+    ///    own way to run the file `leaves/<line>` beside the weave;
     /// 3. `line` itself, as a command line.
     ///
     /// A line is a name when it is not empty, holds no `/` and no white
@@ -233,7 +233,7 @@ impl FromIterator<(String, Leaf)> for Leaves {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostDocument {
-    /// The draft: the path of a draft's document. Written in a
+    /// The weave: the path of a weave's document. Written in a
     /// document's file, a relative path is read from that file's folder;
     /// given by `--draft`, from the directory the host is started in. A
     /// document built by [`HostDocument::from_json`] keeps it as written.
@@ -265,7 +265,7 @@ pub struct HostDocument {
     /// [`HostDocument::log_keep`] says.
     #[serde(default, deserialize_with = "deserialize_size")]
     pub log_keep: Option<usize>,
-    /// The image every command of the draft is run in, an image reference
+    /// The image every command of the weave is run in, an image reference
     /// as `docker run` takes it (decision 0029, points 1 and 2): on the
     /// laptop host each command is run in a new container of it. None when
     /// it says nothing: the commands run on the machine itself. The Worker
@@ -273,7 +273,7 @@ pub struct HostDocument {
     /// its `wrangler.jsonc` names.
     #[serde(default)]
     pub image: Option<String>,
-    /// The key the draft was named under before the sweep of names
+    /// The key the weave was named under before the sweep of names
     /// (decision 0025, point 13): known, so that it is refused in words.
     /// A document that is read never holds it.
     #[serde(default, rename = "loom", deserialize_with = "no_loom")]
@@ -347,9 +347,9 @@ impl HostDocument {
 /// The value under `loom`, refused: the key is `draft` now.
 fn no_loom<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Infallible>, D::Error> {
     let written = serde_json::Value::deserialize(deserializer)?;
-    let draft = written.as_str().unwrap_or("<draft>.json");
+    let draft = written.as_str().unwrap_or("<weave>.json");
     Err(serde::de::Error::custom(format!(
-        "`loom` is not read: a threading names its draft with `draft`, as in \"draft\": {draft:?}"
+        "`loom` is not read: a threading names its weave with `draft`, as in \"draft\": {draft:?}"
     )))
 }
 

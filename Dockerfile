@@ -28,9 +28,9 @@ FROM gcr.io/distroless/cc-debian12:nonroot
 
 COPY --from=builder /app/target/release/sto /usr/local/bin/sto
 
-# No host knows a definition by name: a loom is started from a definition
+# No host knows a weave by name: a loom is started from a weave
 # file. The examples are here, so the image starts one as
-# `docker run <image> --draft /examples/definitions/dev.json`; a definition
+# `docker run <image> --draft /examples/definitions/dev.json`; a weave
 # of your own is a file you mount.
 COPY examples/definitions /examples/definitions
 

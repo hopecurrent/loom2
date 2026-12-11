@@ -1,7 +1,7 @@
-# cue — the shape of a draft and a threading, in CUE
+# cue — the shape of a weave and a threading, in CUE
 
 Schemas, written in [CUE](https://cuelang.org), for the two files a person
-writes for Stoe: a **draft** (`weavecode.cue`, `#Draft`) and a **threading**
+writes for Stoe: a **weave** (`weavecode.cue`, `#Draft`) and a **threading**
 (`threading.cue`, `#Threading`). They say what is wrong with a file without
 starting a loom: in an editor, in CI, or for an agent that just wrote one.
 
@@ -12,7 +12,7 @@ loom disagree, the schema is the bug.
 ## Use
 
 ```sh
-cue/check examples/intake/intake.json      # a draft
+cue/check examples/intake/intake.json      # a weave
 cue/check examples/dev.json                # a threading
 cue/check --strict examples/dev.json       # and the typos the loom accepts
 cue/check --test                           # the fixtures and the examples
@@ -21,18 +21,18 @@ cue/check --test                           # the fixtures and the examples
 `cue/check` needs `cue` on the PATH, or `CUE=<path to cue>`. It may be run
 from any folder: `../cue/check ../examples/dev.json` from `crates/` is the
 same check. Plain `cue` works too, from Stoe's root:
-`cue vet -d '#Draft' cue/ my-draft.json`; from another folder, name the
+`cue vet -d '#Draft' cue/ my-weave.json`; from another folder, name the
 schema files in place of the folder:
-`cue vet -d '#Draft' path/to/cue/weavecode.cue path/to/cue/threading.cue my-draft.json`.
+`cue vet -d '#Draft' path/to/cue/weavecode.cue path/to/cue/threading.cue my-weave.json`.
 
 ## What is checked
 
-`#Draft` holds a draft to what the reader in
+`#Draft` holds a weave to what the reader in
 `crates/engine/src/define/document.rs` reads, and to the checks a loom makes
 before it is built (`LOOM-construct`), worded as the loom words them:
 
-- `"weavecode": 1`, which a draft must say;
-- the keys of the draft, a state and a way out, each refusing a key it does
+- `"weavecode": 1`, which a weave must say;
+- the keys of the weave, a state and a way out, each refusing a key it does
   not know, and `passed`, written `completed` since decision 0023;
 - `go`, `otherwise`, `completed`, `failed`, and at most one condition beside;
 - conditions: one key each, comparisons of a field's name and a value;
@@ -42,7 +42,7 @@ before it is built (`LOOM-construct`), worded as the loom words them:
   state with a command that is not `completed`, `failed` or `after`; a start
   the loom does not have.
 
-`#Threading` holds a host document to `HostDocument` in
+`#Threading` holds a threading to `HostDocument` in
 `crates/engine/src/host.rs`: its keys, leaves, the token, adapters and the
 six event types. It refuses `null` under an optional key, which the loom
 reads as no key.

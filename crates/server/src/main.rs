@@ -1,28 +1,28 @@
 //! The `sto` binary: read what the host is told, start one loom, and serve
 //! it.
 //!
-//! The binary holds no domain knowledge. What it is told is a host document
+//! The binary holds no domain knowledge. What it is told is a threading
 //! ([`stoe_server::host`]): `--host <file>` reads one, and every other flag
 //! says one thing a document says, so the flags build a document too, and a
 //! flag given beside a file stands over the file. Nothing is polled, so
 //! `--upstream` and `--poll-ms` are gone.
 //!
-//! A definition alone is enough to start a loom: `sto <definition.json>`.
+//! A weave alone is enough to start a loom: `sto <weave.json>`.
 //! Each effect's command is then the `sh` its run carries or the file
-//! `leaves/<effect>` beside the definition, and a posted record is placed
-//! at the definition's start (`LOOM-start`).
+//! `leaves/<effect>` beside the weave, and a posted record is placed
+//! at the weave's start (`LOOM-start`).
 //!
-//! From there [`stoe_server::host`] reads the definition from the file the
+//! From there [`stoe_server::host`] reads the weave from the file the
 //! document names, and the host in [`stoe_server::weave`] owns the listener, the router, the
 //! manifest this process serves at `/.well-known/loom.json`, and every call
 //! to the loom's `step`.
 //!
-//! `sto check <draft>` serves nothing: it prints every fault the host
-//! would refuse the draft for (decision 0026, point 2), then each warning:
+//! `sto check <weave>` serves nothing: it prints every fault the host
+//! would refuse the weave for (decision 0026, point 2), then each warning:
 //! what the host starts but is likely a slip. `sto check --host
-//! <threading>` checks the draft a threading names, and each command the
-//! host would not find. `sto graph <draft>` serves nothing either: it
-//! prints the draft as Mermaid.
+//! <threading>` checks the weave a threading names, and each command the
+//! host would not find. `sto graph <weave>` serves nothing either: it
+//! prints the weave as Mermaid.
 
 use std::error::Error;
 use std::future::Future;
@@ -46,7 +46,7 @@ mod lsp;
 #[derive(Debug, Parser)]
 #[command(
     name = "sto",
-    about = "Serve one loom's HTTP surface, or check or draw a draft",
+    about = "Serve one loom's HTTP surface, or check or draw a weave",
     args_conflicts_with_subcommands = true
 )]
 struct Cli {
@@ -54,33 +54,33 @@ struct Cli {
     #[command(subcommand)]
     tool: Option<Tool>,
 
-    /// A host document: one JSON file that says everything the flags below
+    /// A threading: one JSON file that says everything the flags below
     /// say, and what no flag says: each leaf's time limit. A flag given too
     /// stands over it.
     #[arg(long = "host", value_name = "FILE")]
     host: Option<PathBuf>,
 
-    /// Port to serve on. 3000 when neither this nor the host document says.
+    /// Port to serve on. 3000 when neither this nor the threading says.
     #[arg(short = 'p', long = "port", value_name = "PORT")]
     port: Option<u16>,
 
     /// The address to listen on; the unspecified address is every interface.
-    /// 127.0.0.1, loopback, when neither this nor the host document says.
+    /// 127.0.0.1, loopback, when neither this nor the threading says.
     #[arg(long = "listen", value_name = "ADDRESS")]
     listen: Option<String>,
 
     /// The loom's name, which its manifest carries, e.g. dev-loom. The
-    /// definition's file name without `.json` when it is not given.
+    /// weave's file name without `.json` when it is not given.
     #[arg(long = "name", value_name = "NAME")]
     name: Option<String>,
 
-    /// The definition to serve: the path of a definition's JSON document, as
+    /// The weave to serve: the path of a weave's JSON document, as
     /// `examples/definitions/dev.json`.
-    #[arg(long = "draft", value_name = "DEFINITION")]
+    #[arg(long = "draft", value_name = "WEAVE")]
     draft: Option<String>,
 
-    /// The definition to serve, as `--draft` gives it: `sto looms/club.json`.
-    #[arg(value_name = "DEFINITION", conflicts_with = "draft")]
+    /// The weave to serve, as `--draft` gives it: `sto looms/club.json`.
+    #[arg(value_name = "WEAVE", conflicts_with = "draft")]
     definition: Option<String>,
 
     /// File to keep the loom's records in, so a restart loses none. Without
@@ -92,13 +92,13 @@ struct Cli {
     /// `<effect>=<command>`. The command is run with `sh -c`, is handed the
     /// effect's envelope as JSON on stdin, and prints one JSON object.
     /// Repeatable. Its time limit, and the entry states of what it gives,
-    /// are the host document's for that effect.
+    /// are the threading's for that effect.
     #[arg(long = "run", value_name = "EFFECT=COMMAND", value_parser = command::parse)]
     run: Vec<(String, String)>,
 }
 
 impl Cli {
-    /// What the flags say, as the host document they spell: a flag that was
+    /// What the flags say, as the threading they spell: a flag that was
     /// not given says nothing.
     fn document(&self) -> HostDocument {
         HostDocument {
@@ -131,20 +131,20 @@ impl Cli {
 /// prints, and touches no clock and no network (decision 0026, point 4).
 #[derive(Debug, Subcommand)]
 enum Tool {
-    /// Print every fault the host would refuse a draft for at its start,
+    /// Print every fault the host would refuse a weave for at its start,
     /// one a line, as `<file>:<line>:<column>: <message>`, then each
     /// warning, as `<file>:<line>:<column>: warning: <message>`: what the
-    /// host starts the draft with but is likely a slip, as a way out to a
-    /// state the draft does not write under `state`. Exits 0 when there is
-    /// no fault, warnings or not, 1 when there is any, and 2 when the draft
-    /// cannot be read. Given a threading in place of a draft, it checks the
-    /// draft the threading names, and says each command the host would not
+    /// host starts the weave with but is likely a slip, as a way out to a
+    /// state the weave does not write under `state`. Exits 0 when there is
+    /// no fault, warnings or not, 1 when there is any, and 2 when the weave
+    /// cannot be read. Given a threading in place of a weave, it checks the
+    /// weave the threading names, and says each command the host would not
     /// find.
     Check {
-        /// The draft's file, or `-` to read the draft from stdin.
-        #[arg(value_name = "DRAFT", required_unless_present = "host")]
+        /// The weave's file, or `-` to read the weave from stdin.
+        #[arg(value_name = "WEAVE", required_unless_present = "host")]
         draft: Option<String>,
-        /// A threading: check the draft it names, and that each command
+        /// A threading: check the weave it names, and that each command
         /// is found.
         #[arg(long = "host", value_name = "FILE", conflicts_with = "draft")]
         host: Option<PathBuf>,
@@ -154,7 +154,7 @@ enum Tool {
         /// (RFC 6901) to what the fault is about, `code` a stable kebab-case
         /// name of its kind (`dead-way-out`, `unknown-start`, ...). Each
         /// warning is written as a fault is (`unwritten-state`), `[]` when
-        /// there is none; `faults` is only what the host refuses. A draft that cannot be
+        /// there is none; `faults` is only what the host refuses. A weave that cannot be
         /// read is `{"draft": <file>, "error": <reason>}`. With `--host`,
         /// the object also has `"threading": <file>`, and has no `draft`
         /// when the faults are the threading's. The exit statuses are the
@@ -162,31 +162,31 @@ enum Tool {
         #[arg(long)]
         json: bool,
     },
-    /// Print a draft as Mermaid's stateDiagram-v2, or as `--format` says,
-    /// and exit 0. A draft with faults is not drawn: its faults are printed
-    /// on stderr as `check` prints them, `<draft>:<line>:<column>:
+    /// Print a weave as Mermaid's stateDiagram-v2, or as `--format` says,
+    /// and exit 0. A weave with faults is not drawn: its faults are printed
+    /// on stderr as `check` prints them, `<weave>:<line>:<column>:
     /// <message>`, and it exits 1; one that cannot be read exits 2. Its
     /// warnings are not printed and do not stop the drawing.
     Graph {
-        /// The draft's file, or `-` to read the draft from stdin.
-        #[arg(value_name = "DRAFT")]
+        /// The weave's file, or `-` to read the weave from stdin.
+        #[arg(value_name = "WEAVE")]
         draft: String,
         /// What the drawing is written in.
         #[arg(long, value_enum, default_value_t = Format::Mermaid)]
         format: Format,
     },
-    /// Serve the Language Server Protocol on stdin and stdout: each draft
+    /// Serve the Language Server Protocol on stdin and stdout: each weave
     /// opened or changed in an editor gets every fault `check` finds, as
     /// diagnostics.
     Lsp,
     /// Serve one page on 127.0.0.1 that shows each loom the threadings
-    /// name: its health, whether it runs the draft here, and its drawing
+    /// name: its health, whether it runs the weave here, and its drawing
     /// with the records held in each state, asked again every few seconds.
     /// It asks each loom, with its token, and changes nothing on any.
     /// What happened it reads from where each loom's adapters wrote it.
     Dash {
         /// Each loom's threading: where it listens, its token's variable,
-        /// its draft.
+        /// its weave.
         #[arg(value_name = "THREADING", required = true)]
         threadings: Vec<PathBuf>,
         /// The port to serve the page on.
@@ -241,11 +241,11 @@ fn main() -> ExitCode {
     }
 }
 
-/// `sto check <draft>`: read the draft, from `stdin` when it is `-`, and
+/// `sto check <weave>`: read the weave, from `stdin` when it is `-`, and
 /// print each fault [`stoe_engine::check::check`] finds to `out`, the file
 /// first, then each of its [`stoe_engine::check::warnings`], after
 /// `warning: `. The status is 0 with no fault and 1 with any, the warnings
-/// aside; a draft that
+/// aside; a weave that
 /// cannot be read is 2, with the reason on `err`: "has faults" and "could
 /// not be checked" are not the same answer. With `json`, one object is
 /// printed to `out` whatever is found, the reason included.
@@ -265,7 +265,7 @@ fn check(
         Ok(text) => text,
         Err(error) if json => {
             let unread = serde_json::json!({ "draft": draft, "error": error.to_string() });
-            // A reader that has gone is not a fault of the draft.
+            // A reader that has gone is not a fault of the weave.
             let _ = writeln!(out, "{unread}");
             return 2;
         }
@@ -286,11 +286,11 @@ fn check(
     u8::from(!faults.is_empty())
 }
 
-/// Each fault of the draft `shown`, one a line after the file, then each
+/// Each fault of the weave `shown`, one a line after the file, then each
 /// warning after `warning: `.
 fn print_said(out: &mut impl Write, shown: &str, faults: &[Fault], warnings: &[Fault]) {
     for fault in faults {
-        // A reader that has gone, as `head` goes, is not a fault of the draft.
+        // A reader that has gone, as `head` goes, is not a fault of the weave.
         let _ = writeln!(out, "{shown}:{fault}");
     }
     for warning in warnings {
@@ -299,14 +299,14 @@ fn print_said(out: &mut impl Write, shown: &str, faults: &[Fault], warnings: &[F
     }
 }
 
-/// `sto check --host <threading>`: check the draft the threading names,
+/// `sto check --host <threading>`: check the weave the threading names,
 /// found beside the threading as a host finds it ([`host::beside`]), as
 /// [`check`] does, then each command the host's start would refuse it
 /// for ([`command::unfound`]), each said at its state's command key, code
-/// `missing-command`. A threading that does not parse, or names no draft,
-/// is a fault of the threading's own file. The draft's warnings follow,
+/// `missing-command`. A threading that does not parse, or names no weave,
+/// is a fault of the threading's own file. The weave's warnings follow,
 /// as [`check`] says them; a threading's own file has none. A threading or
-/// a draft that cannot be read is 2, as in [`check`]. With `json`, one
+/// a weave that cannot be read is 2, as in [`check`]. With `json`, one
 /// object is printed whatever is found, as [`check`] prints, with
 /// `threading`.
 fn check_threading(threading: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> u8 {
@@ -324,7 +324,7 @@ fn check_threading(threading: &Path, json: bool, out: &mut impl Write, err: &mut
         Ok((faults, warnings)) if json => {
             object["faults"] = serde_json::json!(faults);
             object["warnings"] = serde_json::json!(warnings);
-            // A reader that has gone is not a fault of the draft.
+            // A reader that has gone is not a fault of the weave.
             let _ = writeln!(out, "{object}");
             u8::from(!faults.is_empty())
         }
@@ -345,18 +345,18 @@ fn check_threading(threading: &Path, json: bool, out: &mut impl Write, err: &mut
     }
 }
 
-/// The faults and the warnings [`check_threading`] says, and the draft
+/// The faults and the warnings [`check_threading`] says, and the weave
 /// they are in: none when they are the threading's. A file that cannot be
-/// read is why, and the draft, when it was the draft that could not be.
+/// read is why, and the weave, when it was the weave that could not be.
 type Said = Result<(Option<String>, Vec<Fault>, Vec<Fault>), (Option<String>, String)>;
 
-/// What [`check_threading`] finds in `threading` and the draft it names.
+/// What [`check_threading`] finds in `threading` and the weave it names.
 fn faults_of_threading(threading: &Path) -> Said {
     let read = |path: &Path| {
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
     };
     let text = read(threading).map_err(|error| (None, error))?;
-    // The draft is found beside the threading, as the host finds it.
+    // The weave is found beside the threading, as the host finds it.
     let document = HostDocument::from_json(&text).map(|document| host::beside(document, threading));
     let (draft, leaves) = match document {
         Ok(HostDocument {
@@ -365,7 +365,7 @@ fn faults_of_threading(threading: &Path) -> Said {
             ..
         }) => (draft, leaves),
         Ok(_) => {
-            let message = "the threading names no draft: say which with \"draft\"".to_string();
+            let message = "the threading names no weave: say which with \"draft\"".to_string();
             let fault = stoe_engine::check::at(&text, &[], "no-draft", message);
             return Ok((None, vec![fault], Vec::new()));
         }
@@ -379,7 +379,7 @@ fn faults_of_threading(threading: &Path) -> Said {
     };
     let text = read(Path::new(&draft)).map_err(|error| (Some(draft.clone()), error))?;
     let mut faults = stoe_engine::check::check(&text);
-    // A draft that does not build says only why: the host stops there too.
+    // A weave that does not build says only why: the host stops there too.
     let parts = Definition::from_json(&text)
         .ok()
         .and_then(|definition| definition.parts::<serde_json::Value, ()>("draft").ok());
@@ -404,10 +404,10 @@ fn faults_of_threading(threading: &Path) -> Said {
     Ok((Some(draft), faults, warnings))
 }
 
-/// `sto graph <draft>`: print the draft in `format` and exit 0. A draft
+/// `sto graph <weave>`: print the weave in `format` and exit 0. A weave
 /// with faults, or that is not one, prints each fault on stderr as
-/// [`check`] prints it on stdout, `<draft>:<line>:<column>: <message>`, the
-/// draft `-` when read from stdin, and exits 1; its warnings are not
+/// [`check`] prints it on stdout, `<weave>:<line>:<column>: <message>`, the
+/// weave `-` when read from stdin, and exits 1; its warnings are not
 /// printed and do not stop the drawing. One that cannot be read exits 2,
 /// for "has faults" and "could not be read" are not the same answer.
 fn draw(draft: &str, format: Format) -> ExitCode {
@@ -438,9 +438,9 @@ fn draw(draft: &str, format: Format) -> ExitCode {
     let drawing = match (drawn, format) {
         (Some(dot), Format::Svg) => svg(&dot),
         (Some(drawing), Format::Mermaid | Format::Dot) => Ok(drawing),
-        // Uncovered: `check` read and built the draft as these do, and
+        // Uncovered: `check` read and built the weave as these do, and
         // found no fault.
-        (None, _) => Err("the draft could not be drawn".to_string()),
+        (None, _) => Err("the weave could not be drawn".to_string()),
     };
     match drawing {
         Ok(drawing) => {
@@ -448,7 +448,7 @@ fn draw(draft: &str, format: Format) -> ExitCode {
             ExitCode::SUCCESS
         }
         // Uncovered: neither `svg`'s fault nor the one above is reached
-        // by a draft.
+        // by a weave.
         Err(fault) => {
             eprintln!("{draft}: {fault}");
             ExitCode::FAILURE
@@ -473,7 +473,7 @@ fn svg(dot: &str) -> Result<String, String> {
 
 /// `svg` with the lines of its `<style>` sorted. `layout-rs` writes its
 /// font styles in a hash map's order, which changes from run to run;
-/// sorted, a draft is drawn the same every time.
+/// sorted, a weave is drawn the same every time.
 fn styles_sorted(svg: &str) -> String {
     let Some((head, rest)) = svg.split_once("<style>\n") else {
         // Uncovered: `layout-rs` always writes a `<style>`.
@@ -510,7 +510,7 @@ async fn told_to_stop() {
     }
 }
 
-/// Start the loom the host document names, as the document says: the
+/// Start the loom the threading names, as the document says: the
 /// document is the file `--host` gives, with what the other flags say laid
 /// over it, or the flags alone. Then serve until the future `until` makes
 /// resolves, stop the loom, and return what the future resolved to.

@@ -129,7 +129,7 @@ struct AppState {
 }
 
 /// `GET /health` — 200, as `application/health+json`: the loom is running,
-/// its build, the weavecode version, and the draft it runs (decision 0025).
+/// its build, the weavecode version, and the weave it runs (decision 0025).
 /// It is served with or without the token ([`guarded`]).
 async fn health(State(state): State<AppState>) -> Response {
     let reply = Reply::health(&state.draft);

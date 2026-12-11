@@ -6,7 +6,7 @@
 # same tools here as in the weave's image anywhere else. There is no
 # Docker inside the machine.
 #
-# WEAVE is the weave's image: it holds the tools, the draft, its leaves/
+# WEAVE is the weave's image: it holds the tools, the weave, its leaves/
 # and the threading the host reads, /work/threading.fly.json. Built from
 # the root of this repository, after the weave's image:
 #
@@ -54,7 +54,7 @@ FROM ${WEAVE}
 COPY --from=builder /sto /usr/local/bin/sto
 
 # A path in the threading is read from the directory the host is started
-# in: the draft and leaves/ are here.
+# in: the weave and leaves/ are here.
 WORKDIR /work
 
 # The weave's image runs as root, so the volume Fly.io mounts at /data,

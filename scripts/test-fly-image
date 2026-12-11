@@ -5,7 +5,7 @@
 #
 # It builds three images for linux/amd64, what a Fly.io machine runs:
 #   loom-command:local     the base (scripts/build-command-image)
-#   stoe-issues:local      the weave's tools and draft (examples/issues)
+#   stoe-issues:local      the weave and its tools (examples/issues)
 #   stoe-issues-fly:local  the host in the weave's image
 #                          (containers/host/Dockerfile)
 # then runs the last with a named volume at /data, STOE_TOKEN set and port

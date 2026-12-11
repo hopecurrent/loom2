@@ -7,13 +7,13 @@
 //! reaches it.
 //!
 //! One Worker serves one loom. Its variables say which, and the Worker
-//! knows no definition by name: it is handed the one it serves as data.
+//! knows no weave by name: it is handed the one it serves as data.
 //!
 //! | variable | what it says | when it is left out |
 //! |---|---|---|
-//! | `DEFINITION` | the loom's definition, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
+//! | `DEFINITION` | the loom's weave, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
 //! | `ENDPOINT` | the address the Worker is reached at | no request is replied to |
-//! | `HOST` | a host document, as JSON: the one a native host is started with. It is the only way to say `leaves` and `adapters`. Its `draft` is not read: the definition is `DEFINITION` | no leaf is given, and no event is posted |
+//! | `HOST` | a threading, as JSON: the one a native host is started with. It is the only way to say `leaves` and `adapters`. Its `draft` is not read: the weave is `DEFINITION` | no leaf is given, and no event is posted |
 //!
 //! **An event** (decision 0025, points 1 and 2). An adapter of `HOST` is an
 //! address: one that names a command stops the start, as a Worker has no

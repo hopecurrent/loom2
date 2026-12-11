@@ -1,6 +1,6 @@
-//! The host document: everything a host is told, as data.
+//! The threading: everything a host is told, as data.
 //!
-//! **`LOOM-host`.** A loom is its definition, and a definition is data
+//! **`LOOM-host`.** A loom is its weave, and a weave is data
 //! (decision 0003). What a host needs to run one is data too, and it is one
 //! JSON document:
 //!
@@ -19,7 +19,7 @@
 //!
 //! | key | what it says | when it is left out |
 //! |---|---|---|
-//! | `draft` | the definition: the path of a definition's JSON document, read from the document's own folder when it is relative ([`beside`]) | the host does not start |
+//! | `draft` | the weave: the path of a weave's JSON document, read from the document's own folder when it is relative ([`beside`]) | the host does not start |
 //! | `port` | the port to serve on; 0 lets the system pick one | [`DEFAULT_PORT`] |
 //! | `listen` | the address of the interface to listen on; `0.0.0.0` is every interface | [`DEFAULT_LISTEN`], loopback |
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
@@ -27,9 +27,9 @@
 //! | `token` | `{ "env": "NAME" }`: the variable holding the token every request but `GET /health` carries | the host is open, and says so on stderr |
 //! | `adapters` | who is told each event: `{ "command": … }` or `{ "url": …, "headers": … }`, each with an optional `events` list ([`crate::events`]) | no event is said |
 //! | `log_keep` | how much of the end of one command's stderr is kept, in the record's log and in the events: a whole number and `b`, `kb` or `mb`, as in `"8kb"` | 8 KB ([`stoe_engine::event::LOG_KEEP`]) |
-//! | `image` | the image every command of the draft is run in, as `docker run` takes it: each command runs in a new container of it ([`crate::command`]) | each command runs on the machine itself |
+//! | `image` | the image every command of the weave is run in, as `docker run` takes it: each command runs in a new container of it ([`crate::command`]) | each command runs on the machine itself |
 //!
-//! **`LOOM-entry`.** A definition names its start, and this document says
+//! **`LOOM-entry`.** A weave names its start, and this document says
 //! nothing of where a record is placed. **`LOOM-start`.** A posted record
 //! sent to no state is placed at the start when it arrives. No upstream is
 //! polled (decision 0019).
@@ -47,16 +47,16 @@
 //!
 //! A length of time is a whole number and a unit, `ms`, `s`, `m`, `h` or
 //! `d`. A relative `draft` in a document's file is read from that file's
-//! folder, wherever the host is started, as the definition's `leaves/`
-//! folder is found beside the definition; an absolute one is as written.
-//! `--draft`, or a definition given as the one argument, is read from the
+//! folder, wherever the host is started, as the weave's `leaves/`
+//! folder is found beside the weave; an absolute one is as written.
+//! `--draft`, or a weave given as the one argument, is read from the
 //! directory the host is started in, as any path typed on a command line
 //! is. Every other path, `data` among them, is read from the directory the
 //! host is started in, and a command is run there. No host knows a
-//! definition by name: `draft` is always a file.
+//! weave by name: `draft` is always a file.
 //!
-//! **The loom's name.** A definition has no name (decision 0020). The loom
-//! is named where it is started: `--name`, or else the definition's file
+//! **The loom's name.** A weave has no name (decision 0020). The loom
+//! is named where it is started: `--name`, or else the weave's file
 //! name without `.json` ([`name_of`]). The manifest carries it.
 //!
 //! A key the document does not know is an error, here and in a leaf.
@@ -99,10 +99,10 @@ pub const DEFAULT_LISTEN: &str = "127.0.0.1";
 /// # Errors
 ///
 /// An [`io::Error`] that names the file: it could not be read, or it is
-/// not a host document, as [`HostDocument::from_json`] says.
+/// not a threading, as [`HostDocument::from_json`] says.
 pub fn read(path: &Path) -> io::Result<HostDocument> {
     let named = |error: &dyn std::fmt::Display| {
-        io::Error::other(format!("host document {}: {error}", path.display()))
+        io::Error::other(format!("threading {}: {error}", path.display()))
     };
     let json = std::fs::read_to_string(path).map_err(|error| named(&error))?;
     let document = HostDocument::from_json(&json).map_err(|error| named(&error))?;
@@ -110,12 +110,12 @@ pub fn read(path: &Path) -> io::Result<HostDocument> {
 }
 
 /// `document`, as read from the file at `path`: its folder is the file's,
-/// and a relative `draft` is that folder joined to it, so the definition is
+/// and a relative `draft` is that folder joined to it, so the weave is
 /// found beside the document wherever the host is started. An absolute
 /// `draft` is kept as written.
 ///
 /// [`read`] reads a document through this, and so do `sto check --host`
-/// and `sto dash`, so the three find the same definition.
+/// and `sto dash`, so the three find the same weave.
 pub fn beside(mut document: HostDocument, path: &Path) -> HostDocument {
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
     document.draft = document
@@ -129,7 +129,7 @@ pub fn beside(mut document: HostDocument, path: &Path) -> HostDocument {
 ///
 /// # Errors
 ///
-/// The document names no draft: there is nothing to serve.
+/// The document names no weave: there is nothing to serve.
 pub fn settle(document: HostDocument) -> Result<Host, String> {
     settle_with(document, |name| std::env::var(name).ok())
 }
@@ -159,7 +159,7 @@ pub fn settle_with(
         .collect::<Result<_, _>>()?;
     let Some(draft) = document.draft else {
         return Err(
-            "no draft selected: say which with \"draft\" in a host document or with --draft, the path of a definition"
+            "no weave selected: say which with \"draft\" in a threading or with --draft, the path of a weave"
                 .to_string(),
         );
     };
@@ -187,10 +187,10 @@ pub fn settle_with(
 /// Everything a host is told, settled: nothing is left to fill in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Host {
-    /// The draft: the path of a draft's document.
+    /// The weave: the path of a weave's document.
     pub draft: String,
     /// The loom's name, as `--name` gives it; none names it after its
-    /// definition's file ([`name_of`]).
+    /// weave's file ([`name_of`]).
     pub name: Option<String>,
     /// The port to serve on; 0 lets the system pick one.
     pub port: u16,
@@ -199,9 +199,9 @@ pub struct Host {
     pub listen: String,
     /// The file the loom's records are kept in; none keeps them in memory.
     pub data: Option<PathBuf>,
-    /// The leaf for each effect the host document gives one for.
+    /// The leaf for each effect the threading gives one for.
     pub leaves: Leaves,
-    /// The directory of the host document the host was told this from;
+    /// The directory of the threading the host was told this from;
     /// none when it was told by flags alone.
     pub folder: Option<PathBuf>,
     /// The token every request but `GET /health` must carry, read from the
@@ -225,8 +225,8 @@ impl Host {
     /// # Errors
     ///
     /// An [`io::Error`] when the address cannot be bound, when the
-    /// definition is not a document that can be read, and
-    /// as [`crate::weave::start`]: the definition is not a loom, an effect
+    /// weave is not a document that can be read, and
+    /// as [`crate::weave::start`]: the weave is not a loom, an effect
     /// has no leaf, the data file cannot be
     /// opened.
     pub async fn start(self) -> io::Result<RunningLoom> {
@@ -252,7 +252,7 @@ impl Host {
     }
 }
 
-/// The name of a loom started from the definition at `path` with no name
+/// The name of a loom started from the weave at `path` with no name
 /// of its own: the file's name without `.json`, so
 /// `examples/definitions/dev.json` is `dev`.
 #[must_use]
@@ -264,16 +264,16 @@ pub fn name_of(path: &Path) -> String {
     file.strip_suffix(".json").unwrap_or(&file).to_string()
 }
 
-/// The definition written in the JSON document at `path`, and the SHA-256
+/// The weave written in the JSON document at `path`, and the SHA-256
 /// of the document's bytes.
 ///
 /// # Errors
 ///
 /// An [`io::Error`] that names the file: it could not be read, or it is not
-/// a definition's document.
+/// a weave's document.
 fn read_definition(path: &Path) -> io::Result<(Definition, String)> {
     let named = |error: &dyn std::fmt::Display| {
-        io::Error::other(format!("definition {}: {error}", path.display()))
+        io::Error::other(format!("weave {}: {error}", path.display()))
     };
     let bytes = std::fs::read(path).map_err(|error| named(&error))?;
     let json = String::from_utf8(bytes).map_err(|error| named(&error))?;
@@ -281,9 +281,9 @@ fn read_definition(path: &Path) -> io::Result<(Definition, String)> {
     Ok((definition, sha256(json.as_bytes())))
 }
 
-/// Start the loom whose definition is the JSON document at `path` on
+/// Start the loom whose weave is the JSON document at `path` on
 /// `listener`, which is already bound. The loom is named after its
-/// definition's file ([`name_of`]).
+/// weave's file ([`name_of`]).
 ///
 /// The loom's records are JSON: each is the JSON that arrived, a
 /// `serde_json::Value` whose `state` field is its state. Nothing checks a
@@ -294,8 +294,8 @@ fn read_definition(path: &Path) -> io::Result<(Definition, String)> {
 /// from it when it starts again ([`Journal`]); with none it keeps them in
 /// memory.
 ///
-/// The definition's `leaves/` folder is beside its file: that is where the
-/// host looks for an effect's command when the host document names none and
+/// The weave's `leaves/` folder is beside its file: that is where the
+/// host looks for an effect's command when the threading names none and
 /// the run carries none (decision 0017).
 ///
 /// **`LOOM-command`.** A command that would be run as a file, in that
@@ -305,7 +305,7 @@ fn read_definition(path: &Path) -> io::Result<(Definition, String)> {
 ///
 /// # Errors
 ///
-/// An [`io::Error`] when the definition's document cannot be read or is not
+/// An [`io::Error`] when the weave's document cannot be read or is not
 /// a loom, when a command it names is missing, when the journal cannot be
 /// opened, and as [`weave::start`].
 pub fn start_on(
@@ -335,7 +335,7 @@ fn start_named(
     let missing = command::missing(&config.leaves, &parts.commands, &folder);
     if !missing.is_empty() {
         return Err(io::Error::other(format!(
-            "definition {}: {}",
+            "weave {}: {}",
             path.display(),
             missing.join("; ")
         )));
@@ -346,7 +346,7 @@ fn start_named(
     }
 }
 
-/// Bind `address` and start the loom whose definition is the document at
+/// Bind `address` and start the loom whose weave is the document at
 /// `path` on it, as [`start_on`] does; port 0 picks a free port.
 ///
 /// # Errors
