@@ -37,7 +37,7 @@ fn written(event: &Event, example: &Value) -> Result<Value, Box<dyn Error>> {
 /// Decision 0025, points 1 and "Read without asking". Each of the six
 /// events is built with the attributes and the `data` fields
 /// `adapters/examples.jsonl` holds for its type, and no others: the file
-/// `adapters/clickhouse.sql` reads is the file a host writes.
+/// `adapters/clickhouse/migrations` reads is the file a host writes.
 #[test]
 fn decision_0025_each_event_is_the_example_of_its_type() -> TestResult {
     let line = Line::from("work");

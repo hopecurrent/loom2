@@ -277,7 +277,7 @@ impl<Q: Sql> Host<Q> {
     /// Worker says it itself, once, for a command it could not have
     /// started. One the store could not keep the host says again at the
     /// alarm it asks for (finding 130); an object evicted before that alarm
-    /// loses it (finding 132).
+    /// loses it (finding 135).
     pub fn ended(&mut self, finished: Finished, now: u64) -> (Response, Option<u64>) {
         let ran = finished.ended.ran();
         let (kept, alarm) = self.host.command_ended(finished.number, &ran, now);

@@ -44,7 +44,7 @@
 //! memory, and a host started again remembers none: a place that may stop
 //! between the failure and the wake, as a Durable Object may be evicted,
 //! loses such an ending unless something outside the host says it again
-//! (finding 132).
+//! (finding 135).
 //!
 //! **A state's command** (`STOE-verb`, `STOE-exit`). A step also returns
 //! the commands it started, each with its number: the host says each to

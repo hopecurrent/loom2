@@ -9,7 +9,9 @@ six types.
 | file | what it is |
 |---|---|
 | `append-to-file` | a command: appends each event as one line of a file |
-| `clickhouse.sql` | the table `stoe_events`, for the address below |
+| `clickhouse/migrations/` | the table `stoe_events`, for the address below, and `stoe_users_in_use`, as the changes that make them, in order |
+| `clickhouse/schema.sql` | what those changes leave in the database, written by dbmate, never by hand |
+| `clickhouse/setup` | makes a ClickHouse ready for the events: the table, the users that write and read, their keys, and the address |
 | `examples.jsonl` | six example events, one of each type |
 
 ## A file
@@ -25,15 +27,100 @@ loaded into ClickHouse later with one `curl --data-binary @events.jsonl`.
 
 ## ClickHouse Cloud
 
-Once, in the service's SQL console: run `adapters/clickhouse.sql`. Then, in
-the threading:
+### Setting a ClickHouse up
+
+`clickhouse/setup` does what the sections below say, one step a
+subcommand (decision 0037). It needs Docker and curl and nothing else:
+jq and dbmate run from their images. It is told the ClickHouse in the
+environment, never as an argument:
+
+| variable | what it holds |
+|---|---|
+| `CLICKHOUSE_ENDPOINT` | `https://host:8443`. `http://` is taken only for `localhost`, `127.0.0.1` and `[::1]`: a password is never sent over a plain connection to another machine |
+| `CLICKHOUSE_ADMIN_KEY` | the password of `default` |
+
+Three identities, each with the least it needs: `default` changes the
+table and the users; a writer may insert into `stoe_events` and nothing
+else, and is what a host posts as; a reader may select from
+`stoe_events` and nothing else, and is what `sto dash` and any check of a
+live service read as. Each role has two users, `stoe_writer_a` and
+`stoe_writer_b`, `stoe_reader_a` and `stoe_reader_b`, so that a new
+password never locks out a host still using the one before.
+
+| subcommand | what it does | stdout |
+|---|---|---|
+| `table` | refuses a ClickHouse older than 25.3; applies the migrations dbmate has not; stops when the database is not what `schema.sql` says | one line, that it is |
+| `users` | the two writers and the two readers exist, each with a password no one is told and exactly its one grant. A grant beyond it is revoked; a role granted to one stops the script | their grants |
+| `credentials writer` or `credentials reader` | gives the user of the pair not in use a new password, and that user is then the one in use. The other keeps the password it has until the next time | two lines and nothing else: the user's name, then its password |
+| `address` | asks nothing of ClickHouse; needs only `CLICKHOUSE_ENDPOINT` | the address events are posted to, one line, nothing else |
+| `intended <weave> <source>` | a sketch: each move the weave intends, held, never seen or broken, by the events of `<source>`, which is sent as a query parameter | two tables |
+
+Which user of a pair is in use is kept in the database, in the table
+`stoe_users_in_use` (a migration): one row each time `credentials` gives
+a password, the newest row of a role naming its user. Only `default`
+reads or writes it; it holds names, never a password.
+
+What it is doing goes to stderr. It says the endpoint only in `address`,
+a password only in `credentials`, and writes neither to a file nor into
+an argument of a program: curl reads the user and key from a pipe, dbmate
+from its environment. For a new ClickHouse:
+
+```sh
+export CLICKHOUSE_ENDPOINT=…  CLICKHOUSE_ADMIN_KEY=…   # from where they are kept
+adapters/clickhouse/setup table
+adapters/clickhouse/setup users
+adapters/clickhouse/setup credentials writer   # into the host's CLICKHOUSE_USER and CLICKHOUSE_KEY
+adapters/clickhouse/setup address              # into the host's CLICKHOUSE_URL
+adapters/clickhouse/setup credentials reader   # into what reads: sto dash, a check
+```
+
+`table` and `users` may be run again at any time and change nothing that
+is right. To give a host a new key, run `credentials writer` again and
+hand the host both lines; the user it holds now keeps working until the
+`credentials writer` after that one. Pipe what `credentials` writes
+straight to where it is read, a Worker's or a Fly.io app's secrets, never
+a terminal; `hopecurrent/infra` does this for hopecurrent's own service.
+
+The proof is a test, not a step run on a service:
+`crates/server/tests/clickhouse.rs` starts a ClickHouse in Docker, runs
+`table`, `users`, `credentials` and `address`, posts every event of
+`examples.jsonl` as a writer, reads each back as a reader with each field
+in its column, and shows the writer may not read, the reader may not
+write, and a new key leaves the user in use working. `./check` runs it,
+here and in the pipeline.
+
+### The table
+
+`clickhouse/migrations/` is what the table is: each file is one change, in
+the order of its name, and a file that is on main is never changed. What
+comes next is a new file. [dbmate](https://github.com/amacneil/dbmate)
+applies the files the database has not seen and records each in the table
+`schema_migrations`:
+
+```sh
+DATABASE_URL='clickhouse+https://USER:PASSWORD@HOST:8443/default' \
+  docker run --rm -e DATABASE_URL -v "$PWD/adapters/clickhouse:/db" \
+  ghcr.io/amacneil/dbmate:2.39.0 --no-dump-schema up
+```
+
+`clickhouse/schema.sql` is what the files leave behind, as ClickHouse says
+it. After a new migration, write it again with `dbmate dump` against a
+database the files were applied to, and commit both. A database made in the
+SQL console by running `schema.sql` whole is one dbmate takes as up to date.
+
+ClickHouse does not undo a change that failed halfway: keep each migration
+to one statement.
+
+### The threading
+
+Then, in the threading:
 
 ```json
 "adapters": [
   {
     "url": { "env": "CLICKHOUSE_URL" },
     "headers": {
-      "X-ClickHouse-User": "stoe_writer",
+      "X-ClickHouse-User": { "env": "CLICKHOUSE_USER" },
       "X-ClickHouse-Key": { "env": "CLICKHOUSE_KEY" }
     }
   }
@@ -47,8 +134,10 @@ host name in place of `abc123.eu-west-1.aws.clickhouse.cloud`:
 https://abc123.eu-west-1.aws.clickhouse.cloud:8443/?query=INSERT%20INTO%20stoe_events%20FORMAT%20JSONEachRow&async_insert=1&wait_for_async_insert=1&date_time_input_format=best_effort&input_format_skip_unknown_fields=1
 ```
 
-`CLICKHOUSE_KEY` holds that user's password. The address is held as the
-key is (decision 0031): each is set where the host runs, on a laptop in
+`CLICKHOUSE_USER` and `CLICKHOUSE_KEY` hold the writer's name and
+password, the two lines `setup credentials writer` writes: the name is
+not fixed, as a new key goes to the other user of the pair. The address
+is held as the key is (decision 0031): each is set where the host runs, on a laptop in
 its environment and on a Worker as a secret, and neither is written in the
 threading or in this repository. A host never says the address: where it
 names the adapter, in a refusal to start, in a line for a post that
@@ -56,11 +145,10 @@ failed, or in `sto dash`, it says `$CLICKHOUSE_URL`. An address written
 out in the threading, `"url": "https://…"`, still works, and is said up to
 its query, as before. A variable named and not set stops the start, and
 the host says which.
-Give the user only what it needs:
+Each writer is given only what it needs, as `setup users` gives it:
 
 ```sql
-CREATE USER stoe_writer IDENTIFIED BY '…';
-GRANT INSERT ON default.stoe_events TO stoe_writer;
+GRANT INSERT ON default.stoe_events TO stoe_writer_a;
 ```
 
 Each event is one HTTPS `POST` to that address, with the event as its body.
@@ -144,9 +232,12 @@ column (the 23.11 brief records the output). A pretty-printed event with an
 extra attribute and an undeclared `data` field was taken too, its
 nanoseconds cut to milliseconds; an event whose `time` was not a time was
 answered `HTTP 400` with `CANNOT_PARSE_DATETIME`, and no row was written.
-The user `stoe_writer`, made and granted as above, could insert (200) and
+A user then called `stoe_writer`, granted only `INSERT`, could insert (200) and
 not read (403, `ACCESS_DENIED`). The six lines of `examples.jsonl` sent in
 one `POST` became six rows.
+
+That proof is now `crates/server/tests/clickhouse.rs`, run by `./check`
+("Setting a ClickHouse up").
 
 Not proved here: ClickHouse Cloud itself, and HTTPS. The URL and headers
 are the ones its documentation gives for port 8443.

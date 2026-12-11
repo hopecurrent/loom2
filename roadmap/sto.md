@@ -1072,6 +1072,18 @@ watched, and gets its `after-deploy` records: its own brief 42, in
 `hopecurrent/design-loop`. Deploying the health sto to a Worker is the
 owner's, as every deploy is.
 
+## 30. Stoe's ClickHouse adapter (one item)
+
+Decision 0037. The owner, 2026-12-11: "so that's making the statement,
+stoe speaks to clickhouse. fine by me. clickhouse-loom too, sure." Then:
+follow common practice as far as it can. What Stoe needs of a ClickHouse
+is written once, here; `hopecurrent/infra` keeps ClickHouse Cloud's API,
+Fly.io and Cloudflare, and calls it.
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [30.1](../design/work/30.1-the-clickhouse-adapter-sets-itself-up.md) | `adapters/clickhouse/setup` makes a ClickHouse ready for Stoe's events: `table`, `users` (two writers and two readers, one grant each), `credentials writer\|reader` (the one of the pair not in use), `address`, `intended`; a test proves it against a ClickHouse in Docker (issue #269) | S | — | #263 | — |
+
 ## Dependency graph
 
 ```
