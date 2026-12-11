@@ -1,7 +1,7 @@
 //! The host's commands: a state's command, run in a process group of its
 //! own, within its limit.
 //!
-//! **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-command`.** A step returns
+//! **`STOE-verb`** / **`STOE-exit`** / **`STOE-command`.** A step returns
 //! each command it started, with its number. The host finds the command for
 //! its line ([`for_line`], [`for_list`]): the threading's leaf of that
 //! name, else the file `leaves/<line>` beside the weave, else the line
@@ -70,7 +70,7 @@ fn leaf_file(folder: &Path, name: &str, inside: bool) -> Option<String> {
     })
 }
 
-/// **`LOOM-command`.** The leaf that runs the state's command `line`, as
+/// **`STOE-command`.** The leaf that runs the state's command `line`, as
 /// [`Leaves::for_line`] finds it: the host's leaf named `line`, else the
 /// file `leaves/<line>` in `folder`, as a quoted path, `leaves/<line>`
 /// when it is run `inside` an image, else `line` itself.
@@ -81,7 +81,7 @@ pub(crate) fn for_line(leaves: &Leaves, line: &str, folder: &Path, inside: bool)
     })
 }
 
-/// **`LOOM-command`.** The state's command `list`, the program and each
+/// **`STOE-command`.** The state's command `list`, the program and each
 /// argument, as it is run, and its limit. Its first item is looked up as a
 /// line is ([`for_line`]): when the host names a command for it, that
 /// command is run with `sh -c`, the rest of the list its arguments; else
@@ -114,7 +114,7 @@ pub(crate) fn for_list(
     (run, leaf.limit)
 }
 
-/// **`LOOM-command`.** Why each of `commands` cannot be run, one line for
+/// **`STOE-command`.** Why each of `commands` cannot be run, one line for
 /// each, as [`unfound`] finds them: what a host's start refuses with.
 pub(crate) fn missing(leaves: &Leaves, commands: &[EngineCommand], folder: &Path) -> Vec<String> {
     unfound(leaves, commands, folder)
@@ -153,7 +153,7 @@ impl fmt::Display for Missing {
     }
 }
 
-/// **`LOOM-command`.** Each of `commands` that cannot be run, found as
+/// **`STOE-command`.** Each of `commands` that cannot be run, found as
 /// [`for_line`] and [`for_list`] find it, before any is started: what a
 /// host's start and `sto check --host` both ask.
 ///
@@ -295,7 +295,7 @@ pub struct Ran {
 }
 
 impl Ran {
-    /// **`LOOM-exit`.** How the command ended, as a way out reads it:
+    /// **`STOE-exit`.** How the command ended, as a way out reads it:
     /// completed on status 0, failed on any other end, and failed when it was
     /// not started or was killed at its limit.
     #[must_use]
@@ -307,7 +307,7 @@ impl Ran {
         serve::exited(Some(exit_of(*status, &words)))
     }
 
-    /// **`LOOM-host`.** What the host writes of the command to its own
+    /// **`STOE-host`.** What the host writes of the command to its own
     /// standard error: the end of what the command wrote there,
     /// [`STDERR_TAIL`] bytes at most, trimmed; or why it has no exit.
     #[must_use]

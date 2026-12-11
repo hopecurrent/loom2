@@ -1,6 +1,6 @@
 //! A weave with faults of two kinds says both (item 25.2, finding 81).
 //!
-//! **`LOOM-construct`.** A loom MUST report every inconsistency. A weave's
+//! **`STOE-construct`.** A loom MUST report every inconsistency. A weave's
 //! own faults (no start, a dead way out, a start it does not have) and the
 //! faults of its table and its commands are said at once, its own first:
 //! not the first kind alone.
@@ -29,10 +29,10 @@ fn no_command(row: usize, state: &str, to: &str) -> ConstructionError {
     }
 }
 
-/// **`LOOM-construct`.** The finding's weave, with no start and a `failed`
+/// **`STOE-construct`.** The finding's weave, with no start and a `failed`
 /// way out of a state with no command, gives both faults, its own first.
 #[test]
-fn looms_construct_a_weave_with_faults_of_two_kinds_says_both() -> Result<(), serde_json::Error> {
+fn stoe_construct_a_weave_with_faults_of_two_kinds_says_both() -> Result<(), serde_json::Error> {
     let weave = Weave::from_json(
         r#"{ "weavecode": 1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#,
     )?;
@@ -44,12 +44,12 @@ fn looms_construct_a_weave_with_faults_of_two_kinds_says_both() -> Result<(), se
     Ok(())
 }
 
-/// **`LOOM-construct`.** A start the loom does not have, with a way out
+/// **`STOE-construct`.** A start the loom does not have, with a way out
 /// beside a command and a dead `completed` way out: all three are said, the
 /// weave's own first, then the commands' in the order `Loom::new` says
 /// them.
 #[test]
-fn looms_construct_an_unknown_start_does_not_hide_the_commands_faults() {
+fn stoe_construct_an_unknown_start_does_not_hide_the_commands_faults() {
     let weave = Weave::new()
         .start("nowhere")
         .state("a")
@@ -82,11 +82,11 @@ fn looms_construct_an_unknown_start_does_not_hide_the_commands_faults() {
     );
 }
 
-/// **`LOOM-construct`.** A way out said as a dead way out is not said
+/// **`STOE-construct`.** A way out said as a dead way out is not said
 /// again as a dead row: the same state, the same state it goes to, no
 /// condition on either is one fault, said once.
 #[test]
-fn looms_construct_a_dead_way_out_is_said_once() {
+fn stoe_construct_a_dead_way_out_is_said_once() {
     let weave = Weave::new().start("a").state("a").go("b").go("b");
 
     assert_eq!(
@@ -99,10 +99,10 @@ fn looms_construct_a_dead_way_out_is_said_once() {
     );
 }
 
-/// **`LOOM-construct`.** A weave whose faults are all of one kind is
+/// **`STOE-construct`.** A weave whose faults are all of one kind is
 /// refused as before: its own alone, or its table's alone.
 #[test]
-fn looms_construct_faults_of_one_kind_are_said_as_before() {
+fn stoe_construct_faults_of_one_kind_are_said_as_before() {
     let own = Weave::new().state("a").go("b");
     assert_eq!(faults(own), [ConstructionError::NoStart]);
 

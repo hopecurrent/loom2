@@ -38,7 +38,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn holding(name: &str, text: &str) -> std::io::Result<Self> {
-        let file = format!("loom-graph-{}-{name}", std::process::id());
+        let file = format!("stoe-graph-{}-{name}", std::process::id());
         let scratch = Self(std::env::temp_dir().join(file));
         std::fs::write(&scratch.0, text)?;
         Ok(scratch)
@@ -152,7 +152,7 @@ fn graph_0026_25_4_draws_a_weave_with_only_a_warning() -> TestResult {
 /// with faults: it says why and exits 2.
 #[test]
 fn graph_0026_24_4_says_a_file_it_cannot_read_and_exits_2() -> TestResult {
-    let missing = std::env::temp_dir().join(format!("loom-graph-{}-none.json", std::process::id()));
+    let missing = std::env::temp_dir().join(format!("stoe-graph-{}-none.json", std::process::id()));
     let output = graph(&missing, "")?;
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());

@@ -107,7 +107,7 @@ pub(super) struct Document {
         deserialize_with = "no_loom"
     )]
     _loom: Option<IgnoredAny>,
-    /// **`LOOM-start`.** The start, at the top of the document.
+    /// **`STOE-start`.** The start, at the top of the document.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     start: String,
     /// The key the entry states were written under before decision 0020:
@@ -265,7 +265,7 @@ struct Body {
     ways: Vec<WayOut>,
 }
 
-/// **`LOOM-verb`.** The key `verb` is written under.
+/// **`STOE-verb`.** The key `verb` is written under.
 fn word(verb: Verb) -> &'static str {
     match verb {
         Verb::Run => "run",

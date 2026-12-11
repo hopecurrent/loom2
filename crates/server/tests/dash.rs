@@ -44,7 +44,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn holding(name: &str, text: &str) -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!("loom-dash-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("stoe-dash-{}-{name}", std::process::id()));
         std::fs::write(&path, text)?;
         Ok(Self(path))
     }
@@ -341,7 +341,7 @@ async fn dash_says_when_the_weave_here_is_not_what_runs() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 5, item 25.5a (`LOOM-host`): run from another
+/// Decision 0026, point 5, item 25.5a (`STOE-host`): run from another
 /// folder, `dash` finds the weave a threading names beside the threading,
 /// as the host does, and says the loom runs what is here.
 #[tokio::test]
@@ -547,7 +547,7 @@ async fn answers_that_are_not_a_looms_are_said() -> TestResult {
 #[tokio::test]
 async fn a_threading_that_cannot_be_read_refuses_the_start() -> TestResult {
     let missing =
-        std::env::temp_dir().join(format!("loom-dash-{}-missing.json", std::process::id()));
+        std::env::temp_dir().join(format!("stoe-dash-{}-missing.json", std::process::id()));
     let nameless = Scratch::holding("nameless.json", "{ \"port\": 3000 }")?;
     for threading in [&missing, &nameless.0] {
         let output = Command::new(env!("CARGO_BIN_EXE_sto"))

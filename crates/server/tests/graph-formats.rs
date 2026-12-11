@@ -82,7 +82,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn holding(name: &str, text: &str) -> std::io::Result<Self> {
-        let file = format!("loom-graph-formats-{}-{name}", std::process::id());
+        let file = format!("stoe-graph-formats-{}-{name}", std::process::id());
         let scratch = Self(std::env::temp_dir().join(file));
         std::fs::write(&scratch.0, text)?;
         Ok(scratch)

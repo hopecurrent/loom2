@@ -1,7 +1,7 @@
 //! The host's commands, on a Worker: a state's command, run in a
 //! container.
 //!
-//! **`LOOM-host`.** A leaf is what it is on the native host, written the
+//! **`STOE-host`.** A leaf is what it is on the native host, written the
 //! same way (`stoe-server`'s `command`): a command line and a time limit.
 //!
 //! ```json
@@ -29,7 +29,7 @@
 //! has lost that start, as a native host that stops has lost its command:
 //! the state's `after` is the record's way out.
 //!
-//! **A state's command** (`LOOM-verb`, `LOOM-command`). A step also returns
+//! **A state's command** (`STOE-verb`, `STOE-command`). A step also returns
 //! a command for each record that entered a state with one, with its
 //! number. Each is a [`CommandStart`], run in a container, behind a
 //! container object of its own named by the number
@@ -44,7 +44,7 @@
 //! Its container object says how it ended at [`RESULTS_PATH`] (R10), as a
 //! [`Finished`]: the number it was told, and one [`Ended`], never a
 //! record. The host calls `step` with no arrival and how command N
-//! ended ([`Ended::exited`], `LOOM-exit`), and writes the end of its
+//! ended ([`Ended::exited`], `STOE-exit`), and writes the end of its
 //! standard error to the Worker's log with its number ([`Ended::said`],
 //! R11). Said twice, the second changes nothing: the number is no longer
 //! the record's. The container of a command whose record has left its
@@ -71,7 +71,7 @@ pub const CONTAINERS: &str = "COMMAND_OBJECT";
 
 pub use stoe_engine::host::{DEFAULT_LIMIT, Leaf, Leaves};
 
-/// **`LOOM-verb`.** A state's command to run in a container: one for each
+/// **`STOE-verb`.** A state's command to run in a container: one for each
 /// [`Started`] a step returns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommandStart {
@@ -93,7 +93,7 @@ pub struct CommandStart {
 }
 
 impl CommandStart {
-    /// **`LOOM-command`.** The command `started` names, as `leaves` find it
+    /// **`STOE-command`.** The command `started` names, as `leaves` find it
     /// (R8, [`Leaves::for_line`]), and as the native host runs it:
     ///
     /// - A string is looked up as a name: the command the threading's
@@ -203,7 +203,7 @@ pub enum Ended {
 }
 
 impl Ended {
-    /// **`LOOM-exit`.** How a state's command ended, as a way out reads it
+    /// **`STOE-exit`.** How a state's command ended, as a way out reads it
     /// ([`serve::exited`]): completed on status 0, failed on any other status,
     /// and failed when it has none, as when its limit passed, its container
     /// was lost, or it was never started.
@@ -215,7 +215,7 @@ impl Ended {
         }
     }
 
-    /// **`LOOM-host`.** What the host writes of the command to its log
+    /// **`STOE-host`.** What the host writes of the command to its log
     /// (R11): the end of what it wrote on stderr, [`STDERR_TAIL`] bytes at
     /// most, trimmed; or why it has no exit status. Empty when it ran and
     /// wrote nothing there.
@@ -261,7 +261,7 @@ fn lost_or_not_started(ended: &Ended) -> Option<String> {
     }
 }
 
-/// **`LOOM-exit`.** What a container object says to the host at
+/// **`STOE-exit`.** What a container object says to the host at
 /// [`RESULTS_PATH`] for a state's command (R10): `{"number": 7, "ended":
 /// …}`. It carries the number and how the command ended, never a record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

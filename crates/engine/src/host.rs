@@ -1,6 +1,6 @@
 //! What every host is told, whichever host it is.
 //!
-//! **`LOOM-host`.** A native host and a Worker run one engine, and each is
+//! **`STOE-host`.** A native host and a Worker run one engine, and each is
 //! told the same things, in the same threading ([`Threading`]):
 //! which command a state's line names, how long a command may run, how
 //! long to wait before a store is tried again. They are written here once. What a host does
@@ -172,7 +172,7 @@ impl Leaves {
         self.0.get(name)
     }
 
-    /// **`LOOM-command`.** The leaf that runs a state's command, `line`
+    /// **`STOE-command`.** The leaf that runs a state's command, `line`
     /// (R8, decision 0017): the first of
     ///
     /// 1. the leaf these give for `line` as a name, when it names a
@@ -226,7 +226,7 @@ impl FromIterator<(String, Leaf)> for Leaves {
 /// decided ([`over`](Self::over)), and what neither says is filled in last,
 /// by the host that reads it.
 ///
-/// **`LOOM-host`.** A key it does not have, at the top, in a leaf or in
+/// **`STOE-host`.** A key it does not have, at the top, in a leaf or in
 /// the token, is a read error on both hosts, which both read it here: the
 /// error names the key and lists every key that is read there. A key
 /// added here is added to that list by itself.

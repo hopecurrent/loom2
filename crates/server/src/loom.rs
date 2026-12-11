@@ -2,7 +2,7 @@
 //!
 //! [`start`] serves any loom: it is handed the loom's parts, a store and
 //! where the loom's records come from, and knows nothing else about it. This module
-//! names no table, no state and no record type (`LOOM-host`). It chooses no
+//! names no table, no state and no record type (`STOE-host`). It chooses no
 //! transition and evaluates no guard: every one of those is the engine's
 //! `step`.
 //!
@@ -12,12 +12,12 @@
 //!   record that is its body, at the time now, and replies with the step's
 //!   outcome: the ID the store handed out, the gate's error, or a record
 //!   the loom cannot read. The record is placed in its entry state
-//!   (`LOOM-entry`) and takes its first open way out in that same step, so
+//!   (`STOE-entry`) and takes its first open way out in that same step, so
 //!   it does not wait to move. A post whose `Idempotency-Key` the host
 //!   handed to `step` before is not handed again: it is replied to with
 //!   the ID its
 //!   record was held under, also when that record is gone
-//!   (**`LOOM-arrival`**, R16). The host keeps those IDs in its store
+//!   (**`STOE-arrival`**, R16). The host keeps those IDs in its store
 //!   ([`Sent`]), each in one write with the step that held its record.
 //! - **The wake time passes.** Every `step` returns the next time a record
 //!   needs looking at, or none. The host sleeps until the time the last
@@ -26,7 +26,7 @@
 //! - **A state's command ends.** The host calls `step` with how it ended,
 //!   by its number: see below.
 //!
-//! **A state's command** (`LOOM-verb`, `LOOM-exit`, `LOOM-command`). A
+//! **A state's command** (`STOE-verb`, `STOE-exit`, `STOE-command`). A
 //! step also returns the commands it started, one for each record that
 //! entered a state with a command, each with its number. For each, the
 //! host finds the leaf for its line ([`Leaves::for_line`]): the
@@ -53,8 +53,8 @@
 //! ([`events`]). A command the host killed at its limit is said `TimedOut`,
 //! in its ending and in the move after it. Saying an event never waits.
 //!
-//! **`LOOM-entry`.** Every record the host is handed was posted, and it
-//! tells the engine only the state its sender named. **`LOOM-start`.** A
+//! **`STOE-entry`.** Every record the host is handed was posted, and it
+//! tells the engine only the state its sender named. **`STOE-start`.** A
 //! posted record sent to no state is placed at the start (decision 0020,
 //! point 8). No upstream is polled (decision 0019). Nothing
 //! checks that a sender is who it says it is: authenticating senders is
@@ -128,7 +128,7 @@ pub struct HostConfig {
 
 pub use stoe_engine::serve::{AsItStands, Served};
 
-/// **`LOOM-arrival`.** What a host's store keeps of the posts the host
+/// **`STOE-arrival`.** What a host's store keeps of the posts the host
 /// handed to `step` (R16): each one's `Idempotency-Key`, with the ID the store handed out
 /// for its record, a record that is gone included. A sender that tries
 /// again does not make two records.
@@ -149,7 +149,7 @@ pub trait Sent<R>: Served<R> {
     /// Write what was held since [`Sent::hold`], with, when `sent` is
     /// some, that the post whose key it names was handed to `step` and its
     /// record held under the ID beside it, as one write: a store killed in
-    /// it keeps all of it or none (`LOOM-arrival`).
+    /// it keeps all of it or none (`STOE-arrival`).
     ///
     /// # Errors
     ///
@@ -245,7 +245,7 @@ fn base_url(listener: &TcpListener) -> Result<String, std::io::Error> {
 /// A loom's engine with its host's side of it: the lock, the wake time the
 /// last step returned, and the count of steps.
 ///
-/// One lock, so at any moment one `step` is writing (`LOOM-writer`).
+/// One lock, so at any moment one `step` is writing (`STOE-writer`).
 struct Hosted<R, S> {
     engine: Mutex<Engine<R, S>>,
     /// The wake time the last step returned, for the task that sleeps
@@ -260,7 +260,7 @@ struct Hosted<R, S> {
     folder: PathBuf,
     /// Told to stop when the loom is: a command still running is killed.
     stopped: watch::Receiver<()>,
-    /// **`LOOM-arrival`.** Each `Idempotency-Key` handed to `step`, with the ID
+    /// **`STOE-arrival`.** Each `Idempotency-Key` handed to `step`, with the ID
     /// its record was held under, as the store kept them ([`Sent`]).
     sent: Mutex<HashMap<String, String>>,
     /// Where each event is said (decision 0025).
@@ -283,7 +283,7 @@ where
     /// write, with `key` when it is the `Idempotency-Key` of an arrival held,
     /// keep the wake time it returns, start each command it
     /// started, write one line to standard error for each record that is
-    /// gone, with the state it left (`LOOM-gone`), and return its result for
+    /// gone, with the state it left (`STOE-gone`), and return its result for
     /// each arrival.
     ///
     /// What the step did is said as events (decision 0025): each arrival
@@ -333,7 +333,7 @@ where
                 for started in stepped.started {
                     self.start_command(started);
                 }
-                // `LOOM-gone`: nothing of a record that is gone is kept,
+                // `STOE-gone`: nothing of a record that is gone is kept,
                 // and this line is all that is said of it.
                 for gone in stepped.gone {
                     eprintln!("sto: a record left {:?} for nowhere and is gone", gone.from);
@@ -348,7 +348,7 @@ where
         }
     }
 
-    /// **`LOOM-verb`** / **`LOOM-exit`.** Run the command `step` started,
+    /// **`STOE-verb`** / **`STOE-exit`.** Run the command `step` started,
     /// off to one side, with its record as JSON on its standard input, and
     /// call `step` with how it ended, by its number.
     ///
@@ -478,15 +478,15 @@ where
     }
 
     /// Call `step` with the record, sent to `state` when the sender named
-    /// one (`LOOM-side-channel`), at the time now, and reply with the step's
-    /// outcome (`LOOM-host`).
+    /// one (`STOE-side-channel`), at the time now, and reply with the step's
+    /// outcome (`STOE-host`).
     ///
     /// A record this loom cannot read is a shape error, and nothing is held
     /// for it. A store that could not write is [`SubmitError::Local`],
     /// replied with 500. A record held is replied with the ID the store
     /// handed out for it.
     ///
-    /// **`LOOM-arrival`.** A post whose `Idempotency-Key` was handed to
+    /// **`STOE-arrival`.** A post whose `Idempotency-Key` was handed to
     /// `step` before is not handed again: it is replied to with the ID its
     /// record was held under, whether or not that record is held still. The
     /// key is kept in the same write as the record; a post that was refused

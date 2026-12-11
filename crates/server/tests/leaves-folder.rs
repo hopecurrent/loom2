@@ -1,7 +1,7 @@
 //! Where a state's command comes from (decision 0017), when the loom is
 //! started as a user starts it: from a weave's file.
 //!
-//! **`LOOM-command`** / **`LOOM-host`.** The host finds the command for a
+//! **`STOE-command`** / **`STOE-host`.** The host finds the command for a
 //! state's line in three places, the first that has one: the
 //! threading's leaf of that name, the file `leaves/<line>` beside the
 //! weave's file, never beside the threading, and the line itself.
@@ -45,7 +45,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> std::io::Result<Self> {
-        let dir = format!("loom-leaves-{}-{name}", std::process::id());
+        let dir = format!("stoe-leaves-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(dir);
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(path.join("leaves"))?;
@@ -118,13 +118,13 @@ async fn asked(url: &str) -> Result<String, Failure> {
     Err("the question never left checking".into())
 }
 
-/// **`LOOM-host`** / **`LOOM-command`.** A weave alone starts a loom,
+/// **`STOE-host`** / **`STOE-command`.** A weave alone starts a loom,
 /// with no threading: what is posted is placed at its start, and the
 /// command for its line is the file beside it, which exits with status 0:
 /// it passed, and the question is `green`. With no such file, the loom
 /// does not start: the command is missing.
 #[tokio::test]
-async fn looms_host_a_weave_alone_runs_with_its_leaves_folder() -> TestResult {
+async fn stoe_host_a_weave_alone_runs_with_its_leaves_folder() -> TestResult {
     let folder = Folder::new("alone")?;
     folder.leaf("check", "cat > /dev/null; exit 0")?;
     let bare = folder.holding("bare.json", &checker().to_string())?;
@@ -138,14 +138,14 @@ async fn looms_host_a_weave_alone_runs_with_its_leaves_folder() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-command`.** A leaf in the threading that writes only a
+/// **`STOE-command`.** A leaf in the threading that writes only a
 /// `limit` for a line names no command: the loom starts, and the command is
 /// found as if the leaf were not there, the file beside the weave;
 /// the leaf's limit stands. Here the file sleeps past the limit, and is
 /// killed: the question is `red`. With no file, the loom does not start:
 /// the limit names no command.
 #[tokio::test]
-async fn looms_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult {
+async fn stoe_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult {
     let limited = json!({ "leaves": { "check": { "limit": "200ms" } } });
 
     let folder = Folder::new("limited")?;
@@ -163,12 +163,12 @@ async fn looms_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult 
     Ok(())
 }
 
-/// **`LOOM-command`.** Every weave is a file, so its `leaves/` folder
+/// **`STOE-command`.** Every weave is a file, so its `leaves/` folder
 /// is beside that file, and the one beside the threading is not looked
 /// in. The `check` beside the weave passes, though the
 /// threading's folder has a `leaves/check` that fails.
 #[tokio::test]
-async fn looms_command_weave_finds_its_folder_beside_its_file_not_the_threading() -> TestResult {
+async fn stoe_command_weave_finds_its_folder_beside_its_file_not_the_threading() -> TestResult {
     let defined = Folder::new("defined")?;
     defined.leaf("check", "exit 0")?;
     let weave = defined.holding("weave.json", &checker().to_string())?;
@@ -208,13 +208,13 @@ fn checking(command: &Value) -> Value {
     weave
 }
 
-/// **`LOOM-command`** (decision 0025, item 23.8). At start the host finds
+/// **`STOE-command`** (decision 0025, item 23.8). At start the host finds
 /// what each command the weave names would run: the threading's
 /// leaf, then the `leaves` folder. A name in neither is missing, and the
 /// loom does not start: the error names the state, the command and the
 /// path looked at.
 #[tokio::test]
-async fn looms_command_a_missing_command_refuses_the_start() -> TestResult {
+async fn stoe_command_a_missing_command_refuses_the_start() -> TestResult {
     let folder = Folder::new("missing")?;
     let error = refusal(&folder, None, &checker()).await;
     let looked = folder.0.join("leaves").join("check");
@@ -229,11 +229,11 @@ async fn looms_command_a_missing_command_refuses_the_start() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-command`** (decision 0025, item 23.8). A command that resolves
+/// **`STOE-command`** (decision 0025, item 23.8). A command that resolves
 /// to a file that cannot be run, one that is not executable or is not a
 /// file, refuses the start, and the error says which.
 #[tokio::test]
-async fn looms_command_a_file_that_cannot_be_run_refuses_the_start() -> TestResult {
+async fn stoe_command_a_file_that_cannot_be_run_refuses_the_start() -> TestResult {
     let folder = Folder::new("unrunnable")?;
     folder.holding("leaves/check", "#!/bin/sh\nexit 0\n")?;
     let error = refusal(&folder, None, &checker()).await;
@@ -247,12 +247,12 @@ async fn looms_command_a_file_that_cannot_be_run_refuses_the_start() -> TestResu
     Ok(())
 }
 
-/// **`LOOM-command`** (decision 0025, item 23.8). A list whose first item
+/// **`STOE-command`** (decision 0025, item 23.8). A list whose first item
 /// is a path runs that file: when it is not there, the start is refused,
 /// and the error names the path. When it is there and can be run, the
 /// loom starts.
 #[tokio::test]
-async fn looms_command_a_list_naming_a_missing_path_refuses_the_start() -> TestResult {
+async fn stoe_command_a_list_naming_a_missing_path_refuses_the_start() -> TestResult {
     let folder = Folder::new("list-path")?;
     let path = folder.0.join("bin").join("check");
     let list = json!([path.to_string_lossy(), "--strict"]);
@@ -269,12 +269,12 @@ async fn looms_command_a_list_naming_a_missing_path_refuses_the_start() -> TestR
     Ok(())
 }
 
-/// **`LOOM-command`** (decision 0025, item 23.8). A command line run by
+/// **`STOE-command`** (decision 0025, item 23.8). A command line run by
 /// `sh -c` is not checked: the threading's command for a name, and a
 /// line that is not a name, start whatever they say, and a name the
 /// threading gives a command for is not looked for in the folder.
 #[tokio::test]
-async fn looms_command_a_line_run_by_sh_is_not_checked() -> TestResult {
+async fn stoe_command_a_line_run_by_sh_is_not_checked() -> TestResult {
     let folder = Folder::new("unchecked")?;
     let named = json!({ "leaves": { "check": { "command": "./no/such/check" } } });
     assert_eq!(refusal(&folder, Some(&named), &checker()).await, "");

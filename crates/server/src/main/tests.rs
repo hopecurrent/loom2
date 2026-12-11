@@ -54,7 +54,7 @@ fn cli(weave: Option<&str>) -> Cli {
     }
 }
 
-/// **`LOOM-construct`.** A loom is not built without a weave: with
+/// **`STOE-construct`.** A loom is not built without a weave: with
 /// no `--weave` the binary refuses before it starts a loom. The ready
 /// shutdown future means a run that did proceed would return here, so
 /// `Err` is the flag being absent, not the server failing.
@@ -63,7 +63,7 @@ fn run_refuses_without_a_loom() {
     assert!(run(cli(None), |_| async {}).is_err());
 }
 
-/// **`LOOM-construct`.** `run` starts and serves the dev example without a
+/// **`STOE-construct`.** `run` starts and serves the dev example without a
 /// process, given the path of its file. A ready shutdown future lets it return
 /// instead of serving forever, so the binary's whole body is reachable
 /// from a test.
@@ -72,7 +72,7 @@ fn run_accepts_the_dev_loom() {
     assert!(run(cli(Some(DEV)), |_| async {}).is_ok());
 }
 
-/// **`LOOM-construct`.** `--weave` takes the path of a weave's file,
+/// **`STOE-construct`.** `--weave` takes the path of a weave's file,
 /// so any word parses. A weave given alone is `--weave` too, and
 /// the two are not given together; `--loom`, its name before 23.16, is not
 /// a flag, and `--draft`, its name before 23.23, is a read error that
@@ -105,7 +105,7 @@ fn cli_reads_its_flags() {
     );
 }
 
-/// **`LOOM-construct`.** A `--weave` that is not a weave's document
+/// **`STOE-construct`.** A `--weave` that is not a weave's document
 /// is refused by `run`, which starts no loom with no weave behind
 /// it. No name is known: `--weave dev` is the file `dev`, and the error
 /// names the file it could not read.
@@ -121,7 +121,7 @@ fn run_refuses_an_unknown_loom() {
     }
 }
 
-/// **`LOOM-host`.** The flags build the threading they spell: a flag
+/// **`STOE-host`.** The flags build the threading they spell: a flag
 /// that was not given says nothing, so the document's own word, or the
 /// default, stands.
 #[test]
@@ -155,12 +155,12 @@ fn flags_build_the_threading_they_spell() -> Result<(), Failure> {
     written.folder = None;
     assert_eq!(all.document(), written);
 
-    // **`LOOM-entry`.** No flag binds a source to an entry state.
+    // **`STOE-entry`.** No flag binds a source to an entry state.
     assert!(Cli::try_parse_from(["sto", "--upstream", "http://127.0.0.1:1"]).is_err());
     Ok(())
 }
 
-/// **`LOOM-host`.** `--listen` names the address to listen on, and
+/// **`STOE-host`.** `--listen` names the address to listen on, and
 /// stands over a document's `listen`; with neither, the host listens on
 /// loopback.
 #[test]
@@ -181,7 +181,7 @@ struct Written(PathBuf);
 
 impl Written {
     fn new(name: &str, json: &str) -> std::io::Result<Self> {
-        let file = format!("loom-main-{}-{name}.json", std::process::id());
+        let file = format!("stoe-main-{}-{name}.json", std::process::id());
         let path = std::env::temp_dir().join(file);
         std::fs::write(&path, json)?;
         Ok(Self(path))
@@ -200,7 +200,7 @@ async fn manifest_at(url: String) -> Result<stoe_core::LoomManifest, Failure> {
     Ok(reqwest::get(format!("{url}{path}")).await?.json().await?)
 }
 
-/// **`LOOM-http-manifest`** / **`LOOM-host`.** A weave has no name
+/// **`STOE-http-manifest`** / **`STOE-host`.** A weave has no name
 /// (decision 0020): the loom is named where it is started. Started with
 /// `--name`, its manifest carries that name; started without, its
 /// weave's file name without `.json`.
@@ -225,7 +225,7 @@ fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Fail
     Ok(())
 }
 
-/// **`LOOM-host`.** `--host` names a threading, and the binary runs
+/// **`STOE-host`.** `--host` names a threading, and the binary runs
 /// what it says with no other flag: here the dev loom, with the leaf for
 /// the command of its start. A flag given beside the document stands over
 /// it: `--weave` with the intake example's file serves the intake loom from
@@ -273,7 +273,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
-    assert!(error.contains("loom-main-"), "{error}");
+    assert!(error.contains("stoe-main-"), "{error}");
     assert!(error.contains("unknown field `prot`"), "{error}");
 
     let mut absent = cli(Some(DEV));
@@ -286,7 +286,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
     Ok(())
 }
 
-/// **`LOOM-effects`.** `--run` gives the host the command for an effect,
+/// **`STOE-effects`.** `--run` gives the host the command for an effect,
 /// and may be given more than once; one with no `=` is rejected at parse
 /// time. The dev example's start takes `work`, and the loom starts with
 /// the command the flag gives for it.
@@ -314,7 +314,7 @@ fn run_flag_gives_the_host_the_command_for_its_effect() {
     assert!(run(with_command, |_| async {}).is_ok());
 }
 
-/// **`LOOM-host`.** The binary serves until it is told to stop, and a
+/// **`STOE-host`.** The binary serves until it is told to stop, and a
 /// request to terminate is that: the future `main` waits on resolves
 /// when one arrives. The request is sent to this process, which hears
 /// it and carries on.
@@ -365,13 +365,13 @@ async fn work_items(url: String) -> Result<Vec<String>, Failure> {
     Ok(held.into_iter().map(|held| held.id).collect())
 }
 
-/// **`LOOM-host`.** `--data` names the file the loom keeps its records
+/// **`STOE-host`.** `--data` names the file the loom keeps its records
 /// in. A loom started with it, posted three records and stopped has
 /// written the file; started again with the same flag it serves the
 /// three. Without the flag, the second loom would hold nothing.
 #[test]
 fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> {
-    let file = std::env::temp_dir().join(format!("loom-main-{}.jsonl", std::process::id()));
+    let file = std::env::temp_dir().join(format!("stoe-main-{}.jsonl", std::process::id()));
     let _ = std::fs::remove_file(&file);
     let document = Written::new(
         "data",
@@ -401,7 +401,7 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     Ok(())
 }
 
-/// **`LOOM-start`.** With no threading the loom starts, and a posted
+/// **`STOE-start`.** With no threading the loom starts, and a posted
 /// record is placed at the start.
 #[test]
 fn run_places_a_posted_record_at_the_start_with_no_threading() -> Result<(), Failure> {

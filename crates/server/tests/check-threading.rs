@@ -2,7 +2,7 @@
 //! 2; plan item 24.3).
 //!
 //! Given a threading, `check` checks the weave the threading names, and
-//! also each command the host's start would refuse it for (`LOOM-command`,
+//! also each command the host's start would refuse it for (`STOE-command`,
 //! item 23.8): the state, the command and the path looked at, each said at
 //! that state's command key in the weave. A threading that does not parse,
 //! has a key it does not know, or names no weave is a fault of the
@@ -45,7 +45,7 @@ struct Folder(PathBuf);
 impl Folder {
     fn new(name: &str) -> std::io::Result<Self> {
         let path = std::env::temp_dir().join(format!(
-            "loom-check-threading-{}-{name}",
+            "stoe-check-threading-{}-{name}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&path);
@@ -92,7 +92,7 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// Decision 0026, point 2, item 24.3; `LOOM-command`: each command the host
+/// Decision 0026, point 2, item 24.3; `STOE-command`: each command the host
 /// would not find is one line, at its state's command key, naming the
 /// state, the command and the path looked at, and the status is 1. A name
 /// is looked for in `leaves/` beside the weave; a list's first item that
@@ -116,7 +116,7 @@ fn check_0026_says_each_command_it_cannot_find_at_its_key() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 2, item 25.5a; `LOOM-host`: run from another
+/// Decision 0026, point 2, item 25.5a; `STOE-host`: run from another
 /// folder, `check --host` finds the weave beside the threading, as the
 /// host does, and says its faults in the weave found there.
 #[test]
@@ -138,7 +138,7 @@ fn check_0026_finds_the_weave_beside_the_threading_from_another_folder() -> Test
     Ok(())
 }
 
-/// Decision 0026, point 2, item 24.3; `LOOM-command`: a command found and
+/// Decision 0026, point 2, item 24.3; `STOE-command`: a command found and
 /// able to run is not said, nor is a line the threading gives, which the
 /// host runs with `sh -c`. A file that is not executable, or a folder
 /// where a file is looked for, is said with why.

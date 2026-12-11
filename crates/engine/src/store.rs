@@ -1,6 +1,6 @@
 //! The store a loom's records live in, as the engine sees it.
 //!
-//! **`LOOM-step-record`.** The engine asks a store for four things: an ID
+//! **`STOE-step-record`.** The engine asks a store for four things: an ID
 //! to hold an arriving record under; a number for a command; the record a
 //! command's ending is about, found by that number; and the records whose
 //! wake time has passed.
@@ -8,7 +8,7 @@
 //! records costs nothing to step. It saves each record it stepped with the
 //! time the record next needs looking at, and asks for the earliest wake
 //! time saved, which is what `step` returns. Nothing produced is kept
-//! (**`LOOM-no-produce`**).
+//! (**`STOE-no-produce`**).
 //!
 //! Everything a loom knows is in its store (decision 0012): a host that
 //! stops at any moment starts again from the store alone.
@@ -28,7 +28,7 @@ pub trait Store<R> {
     /// Why the store could not do what it was asked.
     type Error: std::error::Error;
 
-    /// **`LOOM-arrival`.** A new ID to hold an arriving record under: one
+    /// **`STOE-arrival`.** A new ID to hold an arriving record under: one
     /// this store has never handed out before, also across a reopen. The
     /// ID is the store's (decision 0019, point 3): the engine never looks
     /// inside it.
@@ -38,7 +38,7 @@ pub trait Store<R> {
     /// When the store could not keep that the ID was handed out.
     fn id(&mut self) -> Result<String, Self::Error>;
 
-    /// **`LOOM-exit`.** A new number for a command: one this store has
+    /// **`STOE-exit`.** A new number for a command: one this store has
     /// never handed out before, also across a reopen. The loom hands it
     /// out and reads it back; the host only passes it on.
     ///
@@ -47,7 +47,7 @@ pub trait Store<R> {
     /// When the store could not keep that the number was handed out.
     fn number(&mut self) -> Result<u64, Self::Error>;
 
-    /// **`LOOM-exit`.** The held record whose [`Held::command`] is
+    /// **`STOE-exit`.** The held record whose [`Held::command`] is
     /// `number`, when one is: the record whose present stay started the
     /// command a host says has ended. None is a command whose record has
     /// left that stay, or is not held.
@@ -74,7 +74,7 @@ pub trait Store<R> {
     /// not stepped: the store holds it as it was.
     fn save(&mut self, held: Held<R>, wake: Option<u64>) -> Result<(), Self::Error>;
 
-    /// **`LOOM-gone`.** The record held under `id` is no longer held: it
+    /// **`STOE-gone`.** The record held under `id` is no longer held: it
     /// has no wake time and its command's number finds nothing. Nothing of
     /// it is kept, also
     /// across a reopen. An `id` that is not held is not an error.

@@ -196,7 +196,7 @@ fn decision_0025_a_started_command_names_its_record() -> TestResult {
     Ok(())
 }
 
-/// Decision 0025 and `LOOM-gone`: a record let go is said with its ID and
+/// Decision 0025 and `STOE-gone`: a record let go is said with its ID and
 /// the state it left, and is not said to have moved.
 #[test]
 fn decision_0025_a_record_let_go_says_its_id_and_the_state_it_left() -> TestResult {

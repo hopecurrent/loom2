@@ -1,6 +1,6 @@
 //! Weaves are data (decision 0003, plan item 14.7).
 //!
-//! **`LOOM-construct`.** The dev example, `examples/weaves/dev.json`,
+//! **`STOE-construct`.** The dev example, `examples/weaves/dev.json`,
 //! is written whole as one JSON document. No host knows it by name, and
 //! nothing of it is written in Rust.
 
@@ -19,11 +19,11 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// How long the dev example waits for its work.
 const LEASE: Duration = Duration::from_secs(30 * 60);
 
-/// **`LOOM-construct`.** The dev example round-trips through JSON, and its
+/// **`STOE-construct`.** The dev example round-trips through JSON, and its
 /// document is the one the weave it reads as writes, to the letter: a
 /// weave that produces nothing writes no `produces` (finding 61).
 #[test]
-fn looms_construct_weaves_are_written_as_the_json_form_writes_them() -> TestResult {
+fn stoe_construct_weaves_are_written_as_the_json_form_writes_them() -> TestResult {
     let dev = example::weave("dev")?;
     assert_eq!(Weave::from_json(&dev.to_json())?, dev);
     assert_eq!(example::json("dev")?, dev.to_json() + "\n");
@@ -39,11 +39,11 @@ fn rows(parts: &LoomParts<Value>) -> Vec<(&str, &str, &str)> {
         .collect()
 }
 
-/// **`LOOM-construct`.** The dev example written to JSON and read back
+/// **`STOE-construct`.** The dev example written to JSON and read back
 /// builds the table it builds: the same rows, and the same way out for a
 /// record in each state, before and after the time it waits for its work.
 #[test]
-fn looms_construct_dev_weave_read_from_json_builds_an_equal_table() -> TestResult {
+fn stoe_construct_dev_weave_read_from_json_builds_an_equal_table() -> TestResult {
     let parts = |weave: Weave| -> Result<LoomParts<Value>, String> {
         weave.parts("dev").map_err(|errors| format!("{errors:?}"))
     };
@@ -79,11 +79,11 @@ fn looms_construct_dev_weave_read_from_json_builds_an_equal_table() -> TestResul
     Ok(())
 }
 
-/// **`LOOM-construct`.** A dev weave edited by hand into one that
+/// **`STOE-construct`.** A dev weave edited by hand into one that
 /// cannot be a loom is refused with the `ConstructionError` a Rust one
 /// gets: here a way out written after the unconditioned one.
 #[test]
-fn looms_construct_dev_document_with_a_dead_way_out_is_refused() -> TestResult {
+fn stoe_construct_dev_document_with_a_dead_way_out_is_refused() -> TestResult {
     let document = example::json("dev")?.replace(
         r#""done": {}"#,
         r#""done": { "move": [{ "go": "failed" }, { "after": "1m", "go": "lost" }] }"#,

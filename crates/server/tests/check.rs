@@ -42,7 +42,7 @@ struct WeaveFile(PathBuf);
 
 impl WeaveFile {
     fn holding(name: &str, text: &str) -> std::io::Result<Self> {
-        let file = format!("loom-check-{}-{name}", std::process::id());
+        let file = format!("stoe-check-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(file);
         std::fs::write(&path, text)?;
         Ok(Self(path))
