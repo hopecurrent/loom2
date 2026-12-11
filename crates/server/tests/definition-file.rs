@@ -141,7 +141,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     let definition = Scratch::holding("club.json", CLUB)?;
     let data = Scratch::new("club.journal");
     let document = json!({
-        "draft": definition.path(),
+        "weave": definition.path(),
         "port": 0,
         "data": data.path(),
         "leaves": {
@@ -220,19 +220,19 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
         }
     };
 
-    let absent = refused(json!({ "draft": "no/such/club.json", "port": 0 })).await;
+    let absent = refused(json!({ "weave": "no/such/club.json", "port": 0 })).await;
     assert!(absent.starts_with("weave no/such/club.json: "), "{absent}");
 
     let misspelt = Scratch::holding(
         "misspelt.json",
         &CLUB.replace(r#""start""#, r#""starts_at""#),
     )?;
-    let error = refused(json!({ "draft": misspelt.path(), "port": 0 })).await;
+    let error = refused(json!({ "weave": misspelt.path(), "port": 0 })).await;
     assert!(error.contains("unknown field `starts_at`"), "{error}");
 
     let unversioned =
         Scratch::holding("unversioned.json", &CLUB.replace(r#""weavecode": 1,"#, ""))?;
-    let error = refused(json!({ "draft": unversioned.path(), "port": 0 })).await;
+    let error = refused(json!({ "weave": unversioned.path(), "port": 0 })).await;
     assert!(
         error.contains(
             "a weave says the weavecode it is written in, at the top: write \"weavecode\": 1"
@@ -246,7 +246,7 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     );
     let dead = Scratch::holding("dead.json", &dead)?;
     let error = refused(json!({
-        "draft": dead.path(),
+        "weave": dead.path(),
         "port": 0,
         "leaves": { "announce": { "command": "cat" } }
     }))

@@ -386,7 +386,7 @@ impl Reply {
     /// `GET /health`: 200, and that the loom is running and what it is, in
     /// the health check response format, sent as [`HEALTH_TYPE`]:
     /// `status` `pass`, `releaseId` the build ([`release_id`]), `version`
-    /// the weavecode version, and `draft`.
+    /// the weavecode version, and `weave`.
     #[must_use]
     pub fn health(draft: &Draft) -> Self {
         Self {
@@ -395,7 +395,7 @@ impl Reply {
                 "status": "pass",
                 "releaseId": release_id(),
                 "version": WEAVECODE_VERSION.to_string(),
-                "draft": draft,
+                "weave": draft,
             }),
         }
     }

@@ -15,7 +15,7 @@ import (
 
 #Threading: close({
 	// The weave, as a path.
-	draft?:  string
+	weave?:  string
 	port?:   int & >=0 & <=65535
 	listen?: string
 	// Where the records are kept across a restart.
@@ -58,18 +58,18 @@ import (
 	"stoelzl.record.moved" | "stoelzl.record.gone" |
 	"stoelzl.command.started" | "stoelzl.command.ended"
 
-// #DraftAndThreading is a weave and the threading that deploys it, read
-// together: cue/check puts them under `draft` and `threading`. Beside what
+// #WeaveAndThreading is a weave and the threading that deploys it, read
+// together: cue/check puts them under `weave` and `threading`. Beside what
 // each says of itself, it says no to a leaf that no state's command names,
 // which the loom accepts and never runs: most likely a typo. Not a rule of
 // the loom; ask for it.
-#DraftAndThreading: {
-	draft:     #Draft
+#WeaveAndThreading: {
+	weave:     #Weave
 	threading: #Threading
 
 	// The names a state's command may look a leaf up by: a line that is a
 	// string, or the program, the first of a list.
-	_lines: [for _, body in draft.state for k in _verbs if body[k] != _|_ {
+	_lines: [for _, body in weave.state for k in _verbs if body[k] != _|_ {
 		*body[k][0] | body[k]
 	}]
 	_unused: [for name, _ in *threading.leaves | {} if !list.Contains(_lines, name) {

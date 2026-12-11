@@ -43,7 +43,7 @@ const DESK: &str = r#"{ "weavecode": 1, "start": "new", "state": { "new": { "mov
 /// A threading for `definition`, on a port the system picks, with `token`
 /// as its `token` when there is one.
 fn threading(name: &str, definition: &Scratch, token: Option<Value>) -> std::io::Result<Scratch> {
-    let mut document = json!({ "draft": definition.0, "port": 0 });
+    let mut document = json!({ "weave": definition.0, "port": 0 });
     if let Some(token) = token {
         document["token"] = token;
     }

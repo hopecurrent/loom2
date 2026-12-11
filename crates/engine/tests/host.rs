@@ -136,20 +136,20 @@ fn looms_leaf_written_with_no_limit_has_the_default() -> Result<(), serde_json::
 fn looms_host_document_unknown_keys_are_errors_that_name_them() {
     let cases = [
         (
-            r#"{ "draft": "dev", "prot": 3000 }"#,
-            "unknown field `prot`, expected one of `draft`, `port`, `listen`, `data`, `leaves`",
+            r#"{ "weave": "dev", "prot": 3000 }"#,
+            "unknown field `prot`, expected one of `weave`, `port`, `listen`, `data`, `leaves`",
         ),
         (
-            r#"{ "draft": "dev", "upstream": {} }"#,
+            r#"{ "weave": "dev", "upstream": {} }"#,
             "unknown field `upstream`",
         ),
         (
-            r#"{ "draft": "dev", "upstreams": { "http://127.0.0.1:3001": { "lease": "queued" } } }"#,
-            "unknown field `upstreams`, expected one of `draft`, `port`, `listen`, `data`, `leaves`",
+            r#"{ "weave": "dev", "upstreams": { "http://127.0.0.1:3001": { "lease": "queued" } } }"#,
+            "unknown field `upstreams`, expected one of `weave`, `port`, `listen`, `data`, `leaves`",
         ),
         (
             r#"{ "posted": { "work-item": "queued" } }"#,
-            "unknown field `posted`, expected one of `draft`, `port`, `listen`, `data`, `leaves`",
+            "unknown field `posted`, expected one of `weave`, `port`, `listen`, `data`, `leaves`",
         ),
         (
             r#"{ "leaves": { "work": { "command": "cat", "timeout": "1m" } } }"#,
@@ -183,13 +183,13 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
         (r#"{ "poll": "1s" }"#, "unknown field `poll`"),
         (
             r#"{ "notify": ["http://127.0.0.1:1"] }"#,
-            "unknown field `notify`, expected one of `draft`, `port`, `listen`, `data`, `leaves`",
+            "unknown field `notify`, expected one of `weave`, `port`, `listen`, `data`, `leaves`",
         ),
         (
             r#"{ "leaves": { "work": { "command": "cat", "limit": "10" } } }"#,
             "a length of time",
         ),
-        (r#"{ "draft": "dev""#, "EOF"),
+        (r#"{ "weave": "dev""#, "EOF"),
     ];
 
     for (document, says) in cases {
@@ -203,8 +203,7 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str =
-    "`draft`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`";
+const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`, `draft`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). A word a threading does not
 /// have is a read error that names the word and lists every key that is

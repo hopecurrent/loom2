@@ -74,7 +74,7 @@ async fn a_record_keeps_its_log_on_the_laptop() -> TestResult {
     std::fs::write(&draft, DRAFT)?;
     let kept = scratch.0.join("events.jsonl");
     let threading = json!({
-        "draft": draft,
+        "weave": draft,
         "port": 0,
         "token": { "env": "LOG_TOKEN" },
         "log_keep": "8b",

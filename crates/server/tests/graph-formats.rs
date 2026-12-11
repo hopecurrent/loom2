@@ -15,7 +15,7 @@ use std::process::{Command, Output, Stdio};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, from the crate's folder.
-const DEV: &str = "../../examples/definitions/dev.json";
+const DEV: &str = "../../examples/weaves/dev.json";
 
 /// What every DOT drawing starts with: how a state, the start and the end
 /// are drawn.

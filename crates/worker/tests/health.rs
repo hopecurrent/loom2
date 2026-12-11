@@ -40,7 +40,7 @@ fn health_says_the_loom_runs_and_what_it_is_on_the_worker() -> Result<(), Box<dy
             "status": "pass",
             "releaseId": release_id(),
             "version": "1",
-            "draft": { "name": "issues", "sha256": sha256(dev().as_bytes()) },
+            "weave": { "name": "issues", "sha256": sha256(dev().as_bytes()) },
         })
     );
 

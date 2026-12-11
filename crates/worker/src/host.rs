@@ -132,7 +132,7 @@ impl Config {
     /// }
     /// ```
     ///
-    /// `draft`, `port`, `listen`, `data` and `token` are read and not used:
+    /// `weave`, `port`, `listen`, `data` and `token` are read and not used:
     /// a Worker's token is its secret `STOE_TOKEN`, and a Worker
     /// is handed its weave as data, is reached at its own address, and
     /// keeps its records in its object's storage. A state's command is run in a container

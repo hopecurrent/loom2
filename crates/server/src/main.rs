@@ -75,13 +75,18 @@ struct Cli {
     name: Option<String>,
 
     /// The weave to serve: the path of a weave's JSON document, as
-    /// `examples/definitions/dev.json`.
-    #[arg(long = "draft", value_name = "WEAVE")]
-    draft: Option<String>,
+    /// `examples/weaves/dev.json`.
+    #[arg(long = "weave", value_name = "WEAVE")]
+    weave: Option<String>,
 
-    /// The weave to serve, as `--draft` gives it: `sto looms/club.json`.
-    #[arg(value_name = "WEAVE", conflicts_with = "draft")]
+    /// The weave to serve, as `--weave` gives it: `sto looms/club.json`.
+    #[arg(value_name = "WEAVE", conflicts_with = "weave")]
     definition: Option<String>,
+
+    /// The flag the weave was named with before the last sweep (decision
+    /// 0030): known, so that it is refused in words.
+    #[arg(long = "draft", value_name = "WEAVE", hide = true, value_parser = no_draft)]
+    _old_draft: Option<String>,
 
     /// File to keep the loom's records in, so a restart loses none. Without
     /// it they are kept in memory.
@@ -97,12 +102,17 @@ struct Cli {
     run: Vec<(String, String)>,
 }
 
+/// `--draft`, refused: the flag is `--weave` now (decision 0030).
+fn no_draft(_: &str) -> Result<String, String> {
+    Err("--draft is not read: name the weave with --weave".to_string())
+}
+
 impl Cli {
     /// What the flags say, as the threading they spell: a flag that was
     /// not given says nothing.
     fn document(&self) -> HostDocument {
         HostDocument {
-            draft: self.draft.clone().or_else(|| self.definition.clone()),
+            weave: self.weave.clone().or_else(|| self.definition.clone()),
             port: self.port,
             listen: self.listen.clone(),
             data: self.data.clone(),
@@ -122,6 +132,7 @@ impl Cli {
             log_keep: None,
             image: None,
             old_loom: None,
+            old_draft: None,
             folder: None,
         }
     }
@@ -148,15 +159,15 @@ enum Tool {
         /// is found.
         #[arg(long = "host", value_name = "FILE", conflicts_with = "draft")]
         host: Option<PathBuf>,
-        /// Print one JSON object whatever is found: `{"draft": <file>,
+        /// Print one JSON object whatever is found: `{"weave": <file>,
         /// "faults": [...], "warnings": [...]}`, each fault `{"line",
         /// "column", "path", "code", "message"}`; `path` is a JSON Pointer
         /// (RFC 6901) to what the fault is about, `code` a stable kebab-case
         /// name of its kind (`dead-way-out`, `unknown-start`, ...). Each
         /// warning is written as a fault is (`unwritten-state`), `[]` when
         /// there is none; `faults` is only what the host refuses. A weave that cannot be
-        /// read is `{"draft": <file>, "error": <reason>}`. With `--host`,
-        /// the object also has `"threading": <file>`, and has no `draft`
+        /// read is `{"weave": <file>, "error": <reason>}`. With `--host`,
+        /// the object also has `"threading": <file>`, and has no `weave`
         /// when the faults are the threading's. The exit statuses are the
         /// same.
         #[arg(long)]
@@ -264,7 +275,7 @@ fn check(
     let text = match text {
         Ok(text) => text,
         Err(error) if json => {
-            let unread = serde_json::json!({ "draft": draft, "error": error.to_string() });
+            let unread = serde_json::json!({ "weave": draft, "error": error.to_string() });
             // A reader that has gone is not a fault of the weave.
             let _ = writeln!(out, "{unread}");
             return 2;
@@ -278,7 +289,7 @@ fn check(
     let faults = stoe_engine::check::check(&text);
     let warnings = stoe_engine::check::warnings(&text);
     if json {
-        let checked = serde_json::json!({ "draft": draft, "faults": faults, "warnings": warnings });
+        let checked = serde_json::json!({ "weave": draft, "faults": faults, "warnings": warnings });
         let _ = writeln!(out, "{checked}");
         return u8::from(!faults.is_empty());
     }
@@ -317,7 +328,7 @@ fn check_threading(threading: &Path, json: bool, out: &mut impl Write, err: &mut
     };
     let mut object = serde_json::json!({ "threading": threading_said });
     if let Some(draft) = &file {
-        object["draft"] = serde_json::json!(draft);
+        object["weave"] = serde_json::json!(draft);
     }
     let shown = file.unwrap_or_else(|| threading_said.clone());
     match said {
@@ -360,18 +371,18 @@ fn faults_of_threading(threading: &Path) -> Said {
     let document = HostDocument::from_json(&text).map(|document| host::beside(document, threading));
     let (draft, leaves) = match document {
         Ok(HostDocument {
-            draft: Some(draft),
+            weave: Some(draft),
             leaves,
             ..
         }) => (draft, leaves),
         Ok(_) => {
-            let message = "the threading names no weave: say which with \"draft\"".to_string();
-            let fault = stoe_engine::check::at(&text, &[], "no-draft", message);
+            let message = "the threading names no weave: say which with \"weave\"".to_string();
+            let fault = stoe_engine::check::at(&text, &[], "no-weave", message);
             return Ok((None, vec![fault], Vec::new()));
         }
         Err(error) => {
             let mut fault = stoe_engine::check::unread(&error);
-            if fault.code == "not-a-draft" {
+            if fault.code == "not-a-weave" {
                 fault.code = "not-a-threading";
             }
             return Ok((None, vec![fault], Vec::new()));
@@ -533,7 +544,7 @@ async fn run<F: Future>(
     };
     let mut host = host::settle(document)?;
     host.name.clone_from(&cli.name);
-    println!("sto: {}", host.draft);
+    println!("sto: {}", host.weave);
 
     // Port 0 lets the OS pick one; the manifest then carries the port actually
     // bound, so the endpoint it advertises is true (`LOOM-http-manifest`).
