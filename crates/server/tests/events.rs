@@ -386,7 +386,7 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
         ]
     });
     let threading = scratch.write("host.json", &threading.to_string())?;
-    let mut process = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("--host")
         .arg(&threading)
         .stdout(Stdio::piped())
@@ -412,13 +412,13 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let failures: Vec<&str> = stderr
         .lines()
-        .filter(|line| line.starts_with("loom: adapter "))
+        .filter(|line| line.starts_with("sto: adapter "))
         .collect();
     let refused = format!(
-        "loom: adapter {}: an event was not sent: the address answered 500 Internal Server Error: no table",
+        "sto: adapter {}: an event was not sent: the address answered 500 Internal Server Error: no table",
         refusing.trim_end_matches('/')
     );
-    let exited = "loom: adapter echo nope >&2; exit 3: an event was not sent: exit status: 3: nope";
+    let exited = "sto: adapter echo nope >&2; exit 3: an event was not sent: exit status: 3: nope";
     assert_eq!(failures.len(), 4, "{stderr}");
     assert_eq!(
         failures.iter().filter(|line| **line == refused).count(),

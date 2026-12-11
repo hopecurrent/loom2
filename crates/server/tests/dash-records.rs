@@ -1,4 +1,4 @@
-//! Decision 0026, point 5, item 24.13: `loom dash` shows, for each loom,
+//! Decision 0026, point 5, item 24.13: `sto dash` shows, for each loom,
 //! the records that have waited longest in their state, and opens a
 //! record's log, as the loom's `GET /records/{id}` serves it (decision
 //! 0025, point 7). Run as a user runs it, as a process, beside looms
@@ -90,17 +90,17 @@ async fn loom(name: &str) -> Result<Loom, Failure> {
     })
 }
 
-/// `loom dash`, running, and the address it serves on.
+/// `sto dash`, running, and the address it serves on.
 struct Dash {
     process: Child,
     url: String,
 }
 
 impl Dash {
-    /// `loom dash` started with `threadings`, the token's variable set
+    /// `sto dash` started with `threadings`, the token's variable set
     /// when `token` is.
     async fn start(threadings: &[&PathBuf], token: bool) -> Result<Self, Failure> {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_loom"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
         command
             .arg("dash")
             .args(threadings)

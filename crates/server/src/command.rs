@@ -155,7 +155,7 @@ impl fmt::Display for Missing {
 
 /// **`LOOM-command`.** Each of `commands` that cannot be run, found as
 /// [`for_line`] and [`for_list`] find it, before any is started: what a
-/// host's start and `loom check --host` both ask.
+/// host's start and `sto check --host` both ask.
 ///
 /// A command that is a name, a line or a list's first item, and that the
 /// host names no command for, is the file `leaves/<name>` in `folder`:

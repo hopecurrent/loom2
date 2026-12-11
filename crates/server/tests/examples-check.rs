@@ -115,7 +115,7 @@ fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let at = draft.display();
     let mut faults = Vec::new();
 
-    let checked = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let checked = Command::new(env!("CARGO_BIN_EXE_sto"))
         .args(["check", "--json"])
         .arg(&draft)
         .output()?;
@@ -134,7 +134,7 @@ fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
         faults.push(format!("{at}: check says {fault}"));
     }
 
-    let drawn = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let drawn = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("graph")
         .arg(&draft)
         .output()?;

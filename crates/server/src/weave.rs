@@ -336,10 +336,7 @@ where
                 // `LOOM-gone`: nothing of a record that is gone is kept,
                 // and this line is all that is said of it.
                 for gone in stepped.gone {
-                    eprintln!(
-                        "loom: a record left {:?} for nowhere and is gone",
-                        gone.from
-                    );
+                    eprintln!("sto: a record left {:?} for nowhere and is gone", gone.from);
                 }
                 Ok(stepped.outcomes)
             }
@@ -417,7 +414,7 @@ where
             };
             let said = ran.said();
             if !said.is_empty() {
-                eprintln!("loom: command {number}: {said}");
+                eprintln!("sto: command {number}: {said}");
             }
             let timed_out = ran.timed_out;
             let took = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);

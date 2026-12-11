@@ -50,10 +50,10 @@ fn threading(name: &str, definition: &Scratch, token: Option<Value>) -> std::io:
     Scratch::holding(name, &document.to_string())
 }
 
-/// The `loom` binary, started with `--host <threading>` and `STOE_TOKEN`
+/// The `sto` binary, started with `--host <threading>` and `STOE_TOKEN`
 /// set to `token`, or unset, with its output piped.
 fn loom(threading: &Scratch, token: Option<&str>) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_loom"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
     command
         .arg("--host")
         .arg(&threading.0)

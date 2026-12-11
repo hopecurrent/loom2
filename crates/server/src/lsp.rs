@@ -1,4 +1,4 @@
-//! `loom lsp`: a language server, the Language Server Protocol over stdio
+//! `sto lsp`: a language server, the Language Server Protocol over stdio
 //! (decision 0026, point 7).
 //!
 //! On open and on each change of a document it runs
@@ -51,7 +51,7 @@ use stoe_engine::check::{Fault, Naming, Place, check, namings, warnings};
 /// What [`serve`] fails with: the protocol broken, or the editor gone.
 type Failure = Box<dyn Error + Send + Sync>;
 
-/// `loom lsp`: serve on stdin and stdout until the editor says `exit`.
+/// `sto lsp`: serve on stdin and stdout until the editor says `exit`.
 /// Exits 0 after `shutdown` and `exit`; 1, saying why on stderr, when the
 /// protocol is broken or the editor goes away first.
 pub(crate) fn run() -> ExitCode {
@@ -62,7 +62,7 @@ pub(crate) fn run() -> ExitCode {
     match served.and_then(|()| threads.join().map_err(Failure::from)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("loom lsp: {error}");
+            eprintln!("sto lsp: {error}");
             ExitCode::FAILURE
         }
     }
@@ -147,7 +147,7 @@ fn answer(documents: &Documents, request: Request) -> Response {
             }
         }
         method => {
-            let unknown = format!("loom lsp does not answer {method}");
+            let unknown = format!("sto lsp does not answer {method}");
             Response::new_err(id, ErrorCode::MethodNotFound as i32, unknown)
         }
     }

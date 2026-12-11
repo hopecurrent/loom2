@@ -1,4 +1,4 @@
-//! `loom check --host <threading>`, run as a process (decision 0026, point
+//! `sto check --host <threading>`, run as a process (decision 0026, point
 //! 2; plan item 24.3).
 //!
 //! Given a threading, `check` checks the draft the threading names, and
@@ -69,9 +69,9 @@ impl Folder {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
     }
 
-    /// `loom <args>`, run in this folder.
+    /// `sto <args>`, run in this folder.
     fn loom(&self, args: &[&str]) -> std::io::Result<Output> {
-        Command::new(env!("CARGO_BIN_EXE_loom"))
+        Command::new(env!("CARGO_BIN_EXE_sto"))
             .args(args)
             .current_dir(&self.0)
             .output()
@@ -265,10 +265,10 @@ fn check_0026_a_threading_or_draft_that_cannot_be_read_exits_2() -> TestResult {
 
     assert_eq!(no_threading.status.code(), Some(2));
     assert_eq!(text(&no_threading.stdout), "");
-    assert!(text(&no_threading.stderr).starts_with("loom: nothing.json: "));
+    assert!(text(&no_threading.stderr).starts_with("sto: nothing.json: "));
     assert_eq!(no_draft.status.code(), Some(2));
     assert_eq!(text(&no_draft.stdout), "");
-    assert!(text(&no_draft.stderr).starts_with("loom: no/such.json: "));
+    assert!(text(&no_draft.stderr).starts_with("sto: no/such.json: "));
     Ok(())
 }
 

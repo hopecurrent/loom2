@@ -1,4 +1,4 @@
-//! The `loom` binary: read what the host is told, start one loom, and serve
+//! The `sto` binary: read what the host is told, start one loom, and serve
 //! it.
 //!
 //! The binary holds no domain knowledge. What it is told is a host document
@@ -7,7 +7,7 @@
 //! flag given beside a file stands over the file. Nothing is polled, so
 //! `--upstream` and `--poll-ms` are gone.
 //!
-//! A definition alone is enough to start a loom: `loom <definition.json>`.
+//! A definition alone is enough to start a loom: `sto <definition.json>`.
 //! Each effect's command is then the `sh` its run carries or the file
 //! `leaves/<effect>` beside the definition, and a posted record is placed
 //! at the definition's start (`LOOM-start`).
@@ -17,11 +17,11 @@
 //! manifest this process serves at `/.well-known/loom.json`, and every call
 //! to the loom's `step`.
 //!
-//! `loom check <draft>` serves nothing: it prints every fault the host
+//! `sto check <draft>` serves nothing: it prints every fault the host
 //! would refuse the draft for (decision 0026, point 2), then each warning:
-//! what the host starts but is likely a slip. `loom check --host
+//! what the host starts but is likely a slip. `sto check --host
 //! <threading>` checks the draft a threading names, and each command the
-//! host would not find. `loom graph <draft>` serves nothing either: it
+//! host would not find. `sto graph <draft>` serves nothing either: it
 //! prints the draft as Mermaid.
 
 use std::error::Error;
@@ -45,7 +45,7 @@ mod lsp;
 /// The command line.
 #[derive(Debug, Parser)]
 #[command(
-    name = "loom",
+    name = "sto",
     about = "Serve one loom's HTTP surface, or check or draw a draft",
     args_conflicts_with_subcommands = true
 )]
@@ -79,7 +79,7 @@ struct Cli {
     #[arg(long = "loom", value_name = "DEFINITION")]
     loom: Option<String>,
 
-    /// The definition to serve, as `--loom` gives it: `loom looms/club.json`.
+    /// The definition to serve, as `--loom` gives it: `sto looms/club.json`.
     #[arg(value_name = "DEFINITION", conflicts_with = "loom")]
     definition: Option<String>,
 
@@ -126,7 +126,7 @@ impl Cli {
     }
 }
 
-/// What `loom` does in place of serving a loom: each reads a file and
+/// What `sto` does in place of serving a loom: each reads a file and
 /// prints, and touches no clock and no network (decision 0026, point 4).
 #[derive(Debug, Subcommand)]
 enum Tool {
@@ -198,7 +198,7 @@ enum Tool {
     },
 }
 
-/// What `loom graph` writes the drawing in (decision 0026).
+/// What `sto graph` writes the drawing in (decision 0026).
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum Format {
     /// Mermaid's stateDiagram-v2.
@@ -233,14 +233,14 @@ fn main() -> ExitCode {
         None => match run(cli, |_| told_to_stop()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("loom: {error}");
+                eprintln!("sto: {error}");
                 ExitCode::FAILURE
             }
         },
     }
 }
 
-/// `loom check <draft>`: read the draft, from `stdin` when it is `-`, and
+/// `sto check <draft>`: read the draft, from `stdin` when it is `-`, and
 /// print each fault [`stoe_engine::check::check`] finds to `out`, the file
 /// first, then each of its [`stoe_engine::check::warnings`], after
 /// `warning: `. The status is 0 with no fault and 1 with any, the warnings
@@ -270,7 +270,7 @@ fn check(
         }
         Err(error) => {
             // Nowhere is left to say that stderr could not be written.
-            let _ = writeln!(err, "loom: {draft}: {error}");
+            let _ = writeln!(err, "sto: {draft}: {error}");
             return 2;
         }
     };
@@ -298,7 +298,7 @@ fn print_said(out: &mut impl Write, shown: &str, faults: &[Fault], warnings: &[F
     }
 }
 
-/// `loom check --host <threading>`: check the draft the threading names,
+/// `sto check --host <threading>`: check the draft the threading names,
 /// found beside the threading as a host finds it ([`host::beside`]), as
 /// [`check`] does, then each command the host's start would refuse it
 /// for ([`command::unfound`]), each said at its state's command key, code
@@ -338,7 +338,7 @@ fn check_threading(threading: &Path, json: bool, out: &mut impl Write, err: &mut
         }
         Err(error) => {
             // Nowhere is left to say that stderr could not be written.
-            let _ = writeln!(err, "loom: {error}");
+            let _ = writeln!(err, "sto: {error}");
             2
         }
     }
@@ -403,7 +403,7 @@ fn faults_of_threading(threading: &Path) -> Said {
     Ok((Some(draft), faults, warnings))
 }
 
-/// `loom graph <draft>`: print the draft in `format` and exit 0. A draft
+/// `sto graph <draft>`: print the draft in `format` and exit 0. A draft
 /// with faults, or that is not one, prints each fault on stderr as
 /// [`check`] prints it on stdout, `<draft>:<line>:<column>: <message>`, the
 /// draft `-` when read from stdin, and exits 1; its warnings are not
@@ -418,7 +418,7 @@ fn draw(draft: &str, format: Format) -> ExitCode {
     let text = match text {
         Ok(text) => text,
         Err(error) => {
-            eprintln!("loom: {draft}: {error}");
+            eprintln!("sto: {draft}: {error}");
             return ExitCode::from(2);
         }
     };
@@ -532,7 +532,7 @@ async fn run<F: Future>(
     };
     let mut host = host::settle(document)?;
     host.name.clone_from(&cli.name);
-    println!("loom: {}", host.loom);
+    println!("sto: {}", host.loom);
 
     // Port 0 lets the OS pick one; the manifest then carries the port actually
     // bound, so the endpoint it advertises is true (`LOOM-http-manifest`).

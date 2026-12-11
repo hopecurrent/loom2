@@ -90,7 +90,7 @@ impl Weave {
         }
         let file = self.0.join("threading.json");
         std::fs::write(&file, threading.to_string())?;
-        let mut process = Command::new(env!("CARGO_BIN_EXE_loom"))
+        let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
             .arg("--host")
             .arg(&file)
             .env("PATH", path)

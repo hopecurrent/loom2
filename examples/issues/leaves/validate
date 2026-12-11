@@ -5,7 +5,7 @@
 # (examples/issues/issues.json names `validate`, and the host finds this
 # file in the draft's leaves/ folder):
 #
-#     loom --host examples/issues/threading.json
+#     sto --host examples/issues/threading.json
 #
 # stdin   The record, as JSON: the issue.
 #           title   a string, not empty, at most 120 characters

@@ -156,7 +156,7 @@ impl Events {
                 queue.sender.try_send(Arc::clone(&json))
             {
                 eprintln!(
-                    "loom: adapter {}: its queue is full, and an event {} is dropped",
+                    "sto: adapter {}: its queue is full, and an event {} is dropped",
                     label(&queue.written),
                     event.kind.type_name()
                 );
@@ -248,7 +248,7 @@ async fn drain(
                 },
                 // Only a system with no TLS roots to load comes here.
                 Err(error) => {
-                    eprintln!("loom: adapter {name}: no event can be posted: {error}");
+                    eprintln!("sto: adapter {name}: no event can be posted: {error}");
                     return;
                 }
             }
@@ -266,7 +266,7 @@ async fn drain(
         match sent {
             None => break,
             Some(Ok(())) => {}
-            Some(Err(why)) => eprintln!("loom: adapter {name}: an event was not sent: {why}"),
+            Some(Err(why)) => eprintln!("sto: adapter {name}: an event was not sent: {why}"),
         }
     }
 }

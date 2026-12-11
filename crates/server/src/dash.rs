@@ -1,4 +1,4 @@
-//! `loom dash <threading>…`: one page, on `127.0.0.1`, that shows each loom
+//! `sto dash <threading>…`: one page, on `127.0.0.1`, that shows each loom
 //! its threadings name (decision 0026, point 5; item 24.12).
 //!
 //! From each threading the dashboard learns the loom's address (`listen`
@@ -23,7 +23,7 @@
 //! ([`Drawing`]), of the draft's file on this machine, with the number of
 //! records held in each state as a line of its own under the state's
 //! command (decision 0028); it is laid out as SVG inside the binary, as
-//! `loom graph --format svg` lays it out.
+//! `sto graph --format svg` lays it out.
 //!
 //! What happened is read from where the loom's adapters wrote it, never
 //! from the loom (decision 0023, point 3; decision 0026, point 6; item
@@ -191,7 +191,7 @@ struct Waiting {
     due: Option<String>,
 }
 
-/// `loom dash <threading>… [--port N] [--events FILE]`: learn each loom
+/// `sto dash <threading>… [--port N] [--events FILE]`: learn each loom
 /// from its threading, serve the page on `127.0.0.1:<port>`, and stop when
 /// the process is told to. `events`, when given, is the file each loom's
 /// events are read from, over what its threading says. A threading that
@@ -206,7 +206,7 @@ pub(crate) fn serve(threadings: &[PathBuf], port: u16, events: Option<&Path>) ->
     match looms.and_then(|looms| listen(looms, port)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("loom: {error}");
+            eprintln!("sto: {error}");
             ExitCode::FAILURE
         }
     }

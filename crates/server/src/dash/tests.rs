@@ -1,5 +1,5 @@
 //! The dashboard's own tests: how a threading is read, reached in-process.
-//! What `loom dash` serves is tested through the binary, in
+//! What `sto dash` serves is tested through the binary, in
 //! `crates/server/tests/dash.rs`.
 
 use super::*;

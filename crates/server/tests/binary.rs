@@ -1,5 +1,5 @@
-//! The `loom` binary, run as a process: `loom --host <file>`, and
-//! `loom <definition.json>`.
+//! The `sto` binary, run as a process: `sto --host <file>`, and
+//! `sto <definition.json>`.
 //!
 //! **`LOOM-host`.** One host document tells the binary everything. The
 //! process here is the real one, started with that flag and nothing else,
@@ -50,7 +50,7 @@ fn alive(id: i32) -> bool {
     kill(Pid::from_raw(id), None).is_ok()
 }
 
-/// **`LOOM-host`.** `loom --host <file>` runs what the document says: it
+/// **`LOOM-host`.** `sto --host <file>` runs what the document says: it
 /// serves the loom the document's definition file defines, on the port the
 /// system picked, and runs the command of the state a record enters with
 /// the document's leaf. Told to terminate, it stops, exits with success,
@@ -79,7 +79,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
     });
     let document = Scratch::holding("host.json", &document.to_string())?;
 
-    let mut process = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("--host")
         .arg(&document.0)
         .stdout(Stdio::piped())
@@ -95,7 +95,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
         }
         said.push(line);
     };
-    assert!(said.contains(&format!("loom: {}", definition.0.display())));
+    assert!(said.contains(&format!("sto: {}", definition.0.display())));
     assert!(
         said.iter()
             .any(|line| line.starts_with("leaf ask runs, for 5m at most: sleep 60")),
@@ -162,7 +162,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
 async fn looms_host_binary_refuses_a_document_with_an_unknown_key() -> TestResult {
     let document = Scratch::holding("wrong.json", r#"{ "loom": "dev", "leafs": {} }"#)?;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let output = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("--host")
         .arg(&document.0)
         .output()
@@ -170,13 +170,13 @@ async fn looms_host_binary_refuses_a_document_with_an_unknown_key() -> TestResul
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("loom: host document"), "{stderr}");
+    assert!(stderr.contains("sto: host document"), "{stderr}");
     assert!(stderr.contains("wrong.json"), "{stderr}");
     assert!(stderr.contains("unknown field `leafs`"), "{stderr}");
     Ok(())
 }
 
-/// **`LOOM-host`** / **`LOOM-command`.** `loom <definition.json>` runs a
+/// **`LOOM-host`** / **`LOOM-command`.** `sto <definition.json>` runs a
 /// loom that is a definition and a folder of commands, and nothing else:
 /// no host document. What is posted is placed at the start. The command
 /// for `check` is `leaves/check` beside the definition: it passed, and the
@@ -209,7 +209,7 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
     std::fs::write(&check, "#!/bin/sh\ngrep -q '\"ok\":true'\n")?;
     std::fs::set_permissions(&check, std::fs::Permissions::from_mode(0o755))?;
 
-    let mut process = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg(&definition)
         .args(["--port", "0"])
         .stdout(Stdio::piped())

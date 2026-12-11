@@ -421,7 +421,7 @@ async fn said_before_listening(
     folder: &Path,
     args: &[&OsStr],
 ) -> Result<Vec<String>, Box<dyn Error + Send + Sync>> {
-    let mut process = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
         .current_dir(folder)
         .args(args)
         .stdout(Stdio::piped())
@@ -464,7 +464,7 @@ async fn looms_host_loom_flag_is_read_from_where_the_host_starts() -> TestResult
 
     let found = said_before_listening(&here.0, &["--host".as_ref(), threading.as_os_str()]).await?;
     assert!(
-        found.contains(&format!("loom: {}", beside.display())),
+        found.contains(&format!("sto: {}", beside.display())),
         "{found:?}"
     );
 
@@ -478,6 +478,6 @@ async fn looms_host_loom_flag_is_read_from_where_the_host_starts() -> TestResult
         ],
     )
     .await?;
-    assert!(typed.contains(&"loom: typed.json".to_string()), "{typed:?}");
+    assert!(typed.contains(&"sto: typed.json".to_string()), "{typed:?}");
     Ok(())
 }

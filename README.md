@@ -78,7 +78,7 @@ happened".
 scripts/setup                # once on a new machine: installs what is missing, says what is here
 cargo test --workspace       # every test
 cargo clippy --workspace --all-targets -- -D warnings
-cargo run --bin loom -- --loom examples/definitions/dev.json --port 3000   # /.well-known/loom.json
+cargo run --bin sto -- --loom examples/definitions/dev.json --port 3000   # /.well-known/loom.json
 ```
 
 ## Run it yourself
@@ -92,9 +92,9 @@ starts it. Start each in its own
 terminal, from this directory:
 
 ```bash
-cargo run --bin loom -- --host examples/dev.json
-cargo run --bin loom -- --host examples/ci.json
-LOOM_AGENT='your-agent-command' cargo run --bin loom -- --host examples/runner.json
+cargo run --bin sto -- --host examples/dev.json
+cargo run --bin sto -- --host examples/ci.json
+LOOM_AGENT='your-agent-command' cargo run --bin sto -- --host examples/runner.json
 ```
 
 A host document is everything a host is told, as data. This is the
@@ -322,7 +322,7 @@ pi reads its OpenRouter key from `OPENROUTER_API_KEY`, so with that set in
 the terminal the runner is started from, this is all it takes:
 
 ```bash
-cargo run --bin loom -- --host examples/runner.json
+cargo run --bin sto -- --host examples/runner.json
 ```
 
 That agent costs money: each piece of work is a request to a model you pay
@@ -332,7 +332,7 @@ Dockerfile, and name its key in `LOOM_AGENT_KEY_VAR`.
 To run on your machine instead, with no container and no image:
 
 ```bash
-LOOM_WORK_IN=host LOOM_AGENT='your-agent-command' cargo run --bin loom -- --host examples/runner.json
+LOOM_WORK_IN=host LOOM_AGENT='your-agent-command' cargo run --bin sto -- --host examples/runner.json
 ```
 
 Then the agent runs as you, in a checkout under `$TMPDIR`, and can see
@@ -392,7 +392,7 @@ A host serves any definition file the same way: put its path in the host
 document, `"loom": "examples/definitions/ci.json"`, or give it to
 `--loom`. Nothing is compiled for it, and no Rust type describes its
 record: the record is the JSON that arrived. A name that is not a file is
-not a definition: `loom --loom dev` stops with `loom: definition dev: No
+not a definition: `sto --loom dev` stops with `sto: definition dev: No
 such file or directory (os error 2)`.
 
 A way out that has something done says so with `run`: the effect, and the
@@ -406,7 +406,7 @@ otherwise it is the input to the record that ran the effect and is not
 kept. The command after a result is given that result's fields as
 `.input`, beside the record as `.record`.
 
-A loom of your own may be that file alone: `loom looms/check.json`. With no
+A loom of your own may be that file alone: `sto looms/check.json`. With no
 host document, a record posted of a type the definition consumes enters its
 entry state, when it names one; when it names several, a host document says
 which. Each effect's command is then the `sh` its run carries, or the file

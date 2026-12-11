@@ -19,14 +19,14 @@ COPY crates ./crates
 # --bin:    ship the loom executable, not just the library.
 # strip:    drop debug symbols before the binary is copied.
 ENV RUSTFLAGS="-C strip=symbols"
-RUN cargo build --release --locked --bin loom
+RUN cargo build --release --locked --bin sto
 
 # ---- runtime ---------------------------------------------------------------
 # Distroless: no shell, no package manager, no compiler.
 # :nonroot is the same base image, with USER nonroot (uid 65532) preset.
 FROM gcr.io/distroless/cc-debian12:nonroot
 
-COPY --from=builder /app/target/release/loom /usr/local/bin/loom
+COPY --from=builder /app/target/release/sto /usr/local/bin/sto
 
 # No host knows a definition by name: a loom is started from a definition
 # file. The examples are here, so the image starts one as
@@ -41,4 +41,4 @@ EXPOSE 3000
 # Exec form: PID 1 is the server itself, never a shell.
 # --listen 0.0.0.0: a container's loopback is not reachable from outside the
 # container, and the host listens on loopback unless it is told.
-ENTRYPOINT ["/usr/local/bin/loom", "--listen", "0.0.0.0"]
+ENTRYPOINT ["/usr/local/bin/sto", "--listen", "0.0.0.0"]

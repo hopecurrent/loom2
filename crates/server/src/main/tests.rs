@@ -408,7 +408,7 @@ fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(),
     Ok(())
 }
 
-/// Decision 0026, item 24.1: `loom check <draft>` is a subcommand beside
+/// Decision 0026, item 24.1: `sto check <draft>` is a subcommand beside
 /// serving: it parses to `check`, a definition alone still parses as the
 /// definition to serve, and a serving flag is not given with `check`.
 #[test]
@@ -472,5 +472,5 @@ fn check_0026_a_draft_that_cannot_be_read_is_status_2() {
     let (status, out, err) = checked("no/such/draft.json", "");
 
     assert_eq!((status, out.as_str()), (2, ""));
-    assert!(err.starts_with("loom: no/such/draft.json: "), "{err}");
+    assert!(err.starts_with("sto: no/such/draft.json: "), "{err}");
 }

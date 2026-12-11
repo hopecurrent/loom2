@@ -1,4 +1,4 @@
-//! Decision 0026, point 6, item 24.14: `loom dash` shows what happened to
+//! Decision 0026, point 6, item 24.14: `sto dash` shows what happened to
 //! each loom, read from where its adapters wrote the events, never from the
 //! loom (decision 0023, point 3): the file `adapters/append-to-file`
 //! appends to, and ClickHouse's `stoe_events`. Run as a user runs it, as a
@@ -114,17 +114,17 @@ async fn away(scratch: &Scratch, adapters: &Value) -> Result<PathBuf, Failure> {
     )?)
 }
 
-/// `loom dash`, running, and the address it serves on.
+/// `sto dash`, running, and the address it serves on.
 struct Dash {
     process: Child,
     url: String,
 }
 
 impl Dash {
-    /// `loom dash` started with `threadings` and `more`, the variables of
+    /// `sto dash` started with `threadings` and `more`, the variables of
     /// the token and of ClickHouse's key set.
     async fn start(threadings: &[&PathBuf], more: &[&str]) -> Result<Self, Failure> {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_loom"))
+        let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
             .arg("dash")
             .args(threadings)
             .args(["--port", "0"])

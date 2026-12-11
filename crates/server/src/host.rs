@@ -114,8 +114,8 @@ pub fn read(path: &Path) -> io::Result<HostDocument> {
 /// found beside the document wherever the host is started. An absolute
 /// `loom` is kept as written.
 ///
-/// [`read`] reads a document through this, and so do `loom check --host`
-/// and `loom dash`, so the three find the same definition.
+/// [`read`] reads a document through this, and so do `sto check --host`
+/// and `sto dash`, so the three find the same definition.
 pub fn beside(mut document: HostDocument, path: &Path) -> HostDocument {
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
     document.loom = document
@@ -232,7 +232,7 @@ impl Host {
     pub async fn start(self) -> io::Result<RunningLoom> {
         if self.token.is_none() {
             eprintln!(
-                "loom: no token is set: this loom is open, and serves anyone who can reach {}:{}",
+                "sto: no token is set: this loom is open, and serves anyone who can reach {}:{}",
                 self.listen, self.port
             );
         }

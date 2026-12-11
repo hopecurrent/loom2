@@ -1,4 +1,4 @@
-//! Decision 0026, point 5, item 24.12: `loom dash <threading>… [--port N]`
+//! Decision 0026, point 5, item 24.12: `sto dash <threading>… [--port N]`
 //! serves one page on `127.0.0.1` that shows each loom's health and what
 //! it holds. Run as a user runs it, as a process, beside looms started
 //! here; no spec id names the dashboard yet, so each test names the
@@ -83,7 +83,7 @@ async fn loom(name: &str, guarded: bool) -> Result<Loom, Box<dyn Error + Send + 
     })
 }
 
-/// `loom dash`, running, and the address it serves on.
+/// `sto dash`, running, and the address it serves on.
 struct Dash {
     process: Child,
     url: String,
@@ -91,13 +91,13 @@ struct Dash {
 }
 
 impl Dash {
-    /// `loom dash` started with `threadings` on a port the system picks,
+    /// `sto dash` started with `threadings` on a port the system picks,
     /// with the token's variable set when `token` is.
     async fn start(
         threadings: &[&PathBuf],
         token: bool,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_loom"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
         command
             .arg("dash")
             .args(threadings)
@@ -167,7 +167,7 @@ async fn closed_port() -> std::io::Result<u16> {
     listener.local_addr().map(|address| address.port())
 }
 
-/// Decision 0026, point 5. `loom dash` serves one page, on `127.0.0.1`
+/// Decision 0026, point 5. `sto dash` serves one page, on `127.0.0.1`
 /// and nowhere else, built into the binary: it loads nothing from the
 /// network, asks the dashboard's own `looms` and asks again every three
 /// seconds. It says where it serves and where each loom is.
@@ -543,7 +543,7 @@ async fn answers_that_are_not_a_looms_are_said() -> TestResult {
 }
 
 /// Decision 0026, point 5. A threading that cannot be read, or that
-/// names no draft, refuses the start: `loom dash` exits 1 and says why.
+/// names no draft, refuses the start: `sto dash` exits 1 and says why.
 /// One with no threading is refused by the command line.
 #[tokio::test]
 async fn a_threading_that_cannot_be_read_refuses_the_start() -> TestResult {
@@ -551,7 +551,7 @@ async fn a_threading_that_cannot_be_read_refuses_the_start() -> TestResult {
         std::env::temp_dir().join(format!("loom-dash-{}-missing.json", std::process::id()));
     let nameless = Scratch::holding("nameless.json", "{ \"port\": 3000 }")?;
     for threading in [&missing, &nameless.0] {
-        let output = Command::new(env!("CARGO_BIN_EXE_loom"))
+        let output = Command::new(env!("CARGO_BIN_EXE_sto"))
             .arg("dash")
             .arg(threading)
             .output()
@@ -560,7 +560,7 @@ async fn a_threading_that_cannot_be_read_refuses_the_start() -> TestResult {
         let said = String::from_utf8(output.stderr)?;
         assert!(said.contains(&threading.display().to_string()), "{said}");
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let output = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("dash")
         .output()
         .await?;
@@ -579,7 +579,7 @@ async fn a_port_in_use_refuses_the_start() -> TestResult {
         "taken-threading.json",
         &json!({ "loom": draft.0 }).to_string(),
     )?;
-    let output = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let output = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("dash")
         .arg(&threading.0)
         .args(["--port", &port.to_string()])
