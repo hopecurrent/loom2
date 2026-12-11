@@ -7,7 +7,7 @@
 
 use std::error::Error;
 
-use loom_engine::check::{Fault, check, warnings};
+use loom_engine::check::{Fault, Place, check, namings, warnings};
 use loom_engine::construct::Loom;
 use loom_engine::define::Definition;
 
@@ -285,6 +285,7 @@ fn check_0026_warns_of_each_way_out_beside_the_faults() {
     );
     let warned: Vec<(usize, String)> = warnings(draft)
         .into_iter()
+        .filter(|warning| warning.code == "unwritten-state")
         .map(|warning| (warning.column, warning.path))
         .collect();
     assert_eq!(
@@ -292,6 +293,104 @@ fn check_0026_warns_of_each_way_out_beside_the_faults() {
         [
             (44, "/state/a/move/0".to_string()),
             (59, "/state/a/move/1".to_string())
+        ]
+    );
+}
+
+/// Finding 88's draft: `ci-result` is not the start and no way out goes to
+/// it.
+const POSTED: &str = r#"{
+  "start": "waiting",
+  "state": {
+    "waiting": { "run": "ok", "move": [{ "passed": "done" }, { "failed": "done" }] },
+    "done": {},
+    "ci-result": {}
+  }
+}"#;
+
+/// Each warning's code and path.
+fn warned(draft: &str) -> Vec<(&'static str, String)> {
+    warnings(draft)
+        .into_iter()
+        .map(|warning| (warning.code, warning.path))
+        .collect()
+}
+
+/// Decision 0026, item 25.7, `LOOM-side-channel`: a state that is not the
+/// start and that no way out goes to is a warning, placed at its key under
+/// `state`, code `reached-only-by-a-post`: only a post that names it
+/// places a record there. It is not a fault.
+#[test]
+fn check_0026_side_channel_warns_of_a_state_only_a_post_reaches_at_its_key() {
+    assert_eq!(check(POSTED), Vec::<Fault>::new());
+    assert_eq!(
+        warnings(POSTED),
+        [Fault {
+            line: 6,
+            column: 5,
+            path: "/state/ci-result".to_string(),
+            code: "reached-only-by-a-post",
+            message: "state \"ci-result\": it is not the start and no way out goes to it; only a post that names it, POST /records?state=ci-result, places a record here".to_string(),
+        }]
+    );
+}
+
+/// Decision 0026, item 25.7, `LOOM-side-channel`: the start is never said,
+/// though no way out goes to it.
+#[test]
+fn check_0026_side_channel_never_says_the_start() {
+    let draft = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }] }, "b": {} } }"#;
+
+    assert_eq!(warned(draft), []);
+}
+
+/// Decision 0026, item 25.7, `LOOM-side-channel`: a state whose only way in
+/// is its own way out is said: that way out brings no record in.
+#[test]
+fn check_0026_side_channel_says_a_state_whose_only_way_in_is_its_own() {
+    let draft = r#"{
+  "start": "a",
+  "state": {
+    "a": { "move": [{ "go": "c" }] },
+    "b": { "move": [{ "after": "1h", "go": "b" }, { "go": "c" }] },
+    "c": {}
+  }
+}"#;
+
+    assert_eq!(
+        warned(draft),
+        [("reached-only-by-a-post", "/state/b".to_string())]
+    );
+}
+
+/// Decision 0026, item 25.7, `LOOM-side-channel`: the intake example, whose
+/// loom posts to `ruling`, warns of `ruling` alone, and has no fault.
+#[test]
+fn check_0026_side_channel_warns_of_ruling_alone_in_the_intake_example() {
+    let intake = include_str!("../../../examples/intake/intake.json");
+
+    assert_eq!(check(intake), Vec::<Fault>::new());
+    assert_eq!(
+        warned(intake),
+        [("reached-only-by-a-post", "/state/ruling".to_string())]
+    );
+}
+
+/// Decision 0026, point 7; item 24.9: `namings` passes over a key that is
+/// neither `start` nor `state`, and still names the states after it.
+#[test]
+fn check_0026_namings_pass_over_a_key_that_names_no_state() {
+    let draft = r#"{ "note": "x", "start": "a", "state": { "a": {} } }"#;
+
+    let found: Vec<(String, Place)> = namings(draft)
+        .into_iter()
+        .map(|naming| (naming.state, naming.place))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("a".to_string(), Place::Start),
+            ("a".to_string(), Place::Key)
         ]
     );
 }
