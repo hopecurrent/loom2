@@ -100,6 +100,24 @@ pub struct Config {
 }
 
 impl Config {
+    /// The weave a Worker is handed: its variable `WEAVE`, as `weave`
+    /// gives it. `definition` is its variable `DEFINITION`, the name it
+    /// had before item 23.23e: set with no `WEAVE`, it is refused in words
+    /// that say what to set, not taken.
+    ///
+    /// # Errors
+    ///
+    /// No `WEAVE`: why, naming the variable to set.
+    pub fn weave_of(weave: Option<String>, definition: Option<String>) -> Result<String, String> {
+        match (weave, definition) {
+            (Some(weave), _) => Ok(weave),
+            (None, Some(_)) => {
+                Err("DEFINITION is not read: the weave is the variable WEAVE".to_string())
+            }
+            (None, None) => Err("WEAVE: not set".to_string()),
+        }
+    }
+
     /// What a Worker's variables say.
     ///
     /// `weave` is the loom's weave, as its JSON document: the
@@ -185,8 +203,8 @@ impl Config {
 /// The name of the loom a Worker reached at `endpoint` serves: the first
 /// label of the endpoint's host. A Worker reached at workers.dev is reached
 /// at the name its configuration gives it, so the Worker configured as
-/// `loom-dev` and reached at `https://loom-dev.example.workers.dev` serves
-/// the loom `loom-dev`.
+/// `stoe-dev` and reached at `https://stoe-dev.example.workers.dev` serves
+/// the loom `stoe-dev`.
 #[must_use]
 pub fn name_of(endpoint: &str) -> String {
     let endpoint = endpoint.trim();

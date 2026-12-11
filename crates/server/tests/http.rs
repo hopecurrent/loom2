@@ -64,7 +64,7 @@ async fn start(manifest: LoomManifest, records: StandIn) -> Result<Server, Box<d
 
 // -----------------------------------------------------------------------
 // **`STOE-manifest`** / **`STOE-http-manifest`.** `GET
-// /.well-known/loom.json` returns the manifest with name, id and endpoint.
+// /.well-known/stoe.json` returns the manifest with name, id and endpoint.
 // -----------------------------------------------------------------------
 
 #[tokio::test]

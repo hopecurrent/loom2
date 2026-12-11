@@ -164,7 +164,7 @@ pub enum WayOut {
     Stays,
 }
 
-/// A loom's public declaration — served at `/.well-known/loom.json`.
+/// A loom's public declaration — served at `/.well-known/stoe.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoomManifest {
     /// Human-readable name, e.g. "dev-loom".

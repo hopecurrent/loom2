@@ -140,7 +140,7 @@ async fn health(State(state): State<AppState>) -> Response {
     response
 }
 
-/// `GET /.well-known/loom.json` — return this loom's manifest.
+/// `GET /.well-known/stoe.json` — return this loom's manifest.
 async fn serve_manifest(State(state): State<AppState>) -> Json<LoomManifest> {
     Json((*state.manifest).clone())
 }

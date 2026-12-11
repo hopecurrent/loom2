@@ -37,7 +37,7 @@ use crate::step::{Engine, Outcome, Reason, StepError};
 use crate::store::{MemoryStore, Store};
 
 /// Where a loom serves its manifest (`STOE-http-manifest`).
-pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
+pub const MANIFEST_PATH: &str = "/.well-known/stoe.json";
 
 /// Where a loom accepts records (`STOE-http-submit`).
 pub const RECORDS_PATH: &str = "/records";
@@ -373,7 +373,7 @@ pub struct Reply {
 }
 
 impl Reply {
-    /// `GET /.well-known/loom.json`: the manifest, 200.
+    /// `GET /.well-known/stoe.json`: the manifest, 200.
     #[must_use]
     pub fn manifest(manifest: &LoomManifest) -> Self {
         Self {

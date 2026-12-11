@@ -129,7 +129,7 @@ impl From<Reply> for Response {
 /// What a request asks of a loom.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Route {
-    /// `GET /.well-known/loom.json`.
+    /// `GET /.well-known/stoe.json`.
     Manifest,
     /// `POST /records`, with the record posted.
     Submit {

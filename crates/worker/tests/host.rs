@@ -90,7 +90,7 @@ fn candidate(id: &str) -> Post {
 fn stoe_http_manifest_names_the_loom_and_where_it_is() -> TestResult {
     let (mut host, _) = host("dev")?;
 
-    let (response, _) = host.fetch(&Request::get("/.well-known/loom.json"), 0);
+    let (response, _) = host.fetch(&Request::get("/.well-known/stoe.json"), 0);
 
     assert_eq!(response.status, 200);
     assert_eq!(response.content_type, Some("application/json"));
@@ -288,7 +288,7 @@ fn stoe_host_started_again_asks_for_the_alarm_its_records_need() -> TestResult {
     drop(before);
 
     let mut after = host_over("dev", &sql)?;
-    let (_, alarm) = after.fetch(&Request::get("/.well-known/loom.json"), 3_000);
+    let (_, alarm) = after.fetch(&Request::get("/.well-known/stoe.json"), 3_000);
 
     assert_eq!(alarm, Some(1_802_000));
     Ok(())
@@ -524,18 +524,18 @@ fn stoe_host_that_cannot_start_says_why() -> TestResult {
 /// set on the configuration stands over it.
 #[test]
 fn stoe_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
-    assert_eq!(name_of("https://loom-dev.example.workers.dev"), "loom-dev");
+    assert_eq!(name_of("https://stoe-dev.example.workers.dev"), "stoe-dev");
     assert_eq!(name_of(" https://ci.test/ "), "ci");
     assert_eq!(name_of("http://runner:8787/"), "runner");
     assert_eq!(name_of("desk.test"), "desk");
 
-    let config = Config::read(&dev(), "https://loom-dev.example.workers.dev");
-    assert_eq!(config.name, "loom-dev");
+    let config = Config::read(&dev(), "https://stoe-dev.example.workers.dev");
+    assert_eq!(config.name, "stoe-dev");
     let host = Host::start(&config, Sqlite::new()?)?;
-    assert_eq!(host.manifest().name, "loom-dev");
+    assert_eq!(host.manifest().name, "stoe-dev");
     assert_eq!(
         host.manifest().id,
-        "loom-dev::https://loom-dev.example.workers.dev"
+        "stoe-dev::https://stoe-dev.example.workers.dev"
     );
 
     let mut told = config;
@@ -832,4 +832,23 @@ fn stoe_gone_record_is_a_line_in_the_workers_log() -> TestResult {
     assert_eq!(body(&other)?, json!({ "id": "2" }));
     assert_eq!(held(&mut host)?.len(), 1);
     Ok(())
+}
+
+/// **`STOE-host`** (item 23.23e). A Worker reads its weave from the
+/// variable `WEAVE`. `DEFINITION`, its name before, set with no `WEAVE`,
+/// is refused in words that say what to set; with neither, `WEAVE` is
+/// said to be not set. Either way the Worker replies to nothing.
+#[test]
+fn stoe_host_worker_reads_its_weave_from_weave_not_definition() {
+    let weave = || Some(dev());
+    assert_eq!(Config::weave_of(weave(), None), Ok(dev()));
+    assert_eq!(Config::weave_of(weave(), weave()), Ok(dev()));
+    assert_eq!(
+        Config::weave_of(None, weave()),
+        Err("DEFINITION is not read: the weave is the variable WEAVE".to_string())
+    );
+    assert_eq!(
+        Config::weave_of(None, None),
+        Err("WEAVE: not set".to_string())
+    );
 }

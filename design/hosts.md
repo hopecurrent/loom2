@@ -11,7 +11,7 @@ which.
 | | the binary on a machine | loom inside a container | a Worker on Cloudflare |
 |---|---|---|---|
 | you write | a weave, your commands, a threading when needed | the same, and a Dockerfile | a weave, a threading, your commands, a Dockerfile, deployment config |
-| you start it with | `sto dev.json`, or `sto --host runner.json` | `docker run my-image dev.json` | `wrangler deploy --var DEFINITION:…`, once, handed the weave as data |
+| you start it with | `sto dev.json`, or `sto --host runner.json` | `docker run my-image dev.json` | `wrangler deploy --var WEAVE:…`, once, handed the weave as data |
 | the host is | the `sto` binary | the same binary, inside the container | a Durable Object |
 | records are kept in | a journal file (`--data`, or `data` in the threading); else memory | a journal file inside the container: lost when it stops unless a folder is mounted | the Durable Object's storage |
 | work arrives by | `POST /records`, or a poll of an upstream: now when it notifies, else the fallback poll | the same, while the container is up | the same; a notification wakes the object |
