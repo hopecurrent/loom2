@@ -52,7 +52,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> std::io::Result<Self> {
         let path =
-            std::env::temp_dir().join(format!("loom-dash-history-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("stoe-dash-history-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&path)?;
         Ok(Self(path))
     }

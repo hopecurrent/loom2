@@ -1,6 +1,6 @@
 //! The threading: what a host is told, as one JSON document.
 //!
-//! **`LOOM-host`.** Which weave, the port, the address to listen on, the data file,
+//! **`STOE-host`.** Which weave, the port, the address to listen on, the data file,
 //! and the leaf for each name a state's command line may be are all said in one place, as data. The document is read,
 //! laid over another, and settled; one test starts the binary, to see where
 //! `--weave` is read from.
@@ -31,12 +31,12 @@ const WHOLE: &str = r#"{
   }
 }"#;
 
-/// **`LOOM-host`.** A document that says everything
+/// **`STOE-host`.** A document that says everything
 /// settles into exactly that: the weave, the port, the data file,
 /// the image its commands run in (decision 0029), and each leaf with its command and its limit. A leaf
 /// that writes no limit has the default one, thirty minutes.
 #[test]
-fn looms_threading_says_everything_a_host_is_told() -> TestResult {
+fn stoe_threading_says_everything_a_host_is_told() -> TestResult {
     let host = host::settle(Threading::from_json(WHOLE)?)?;
 
     assert_eq!(host.weave, "../../examples/weaves/dev.json");
@@ -56,11 +56,11 @@ fn looms_threading_says_everything_a_host_is_told() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** What a document leaves out is filled in when it is
+/// **`STOE-host`.** What a document leaves out is filled in when it is
 /// settled: port 3000, records in memory, no leaf. A document that names
 /// no weave is refused, and the error says how to name one.
 #[test]
-fn looms_threading_fills_in_what_is_left_out() -> TestResult {
+fn stoe_threading_fills_in_what_is_left_out() -> TestResult {
     let host = host::settle(Threading::from_json(
         r#"{ "weave": "../../examples/weaves/dev.json" }"#,
     )?)?;
@@ -91,13 +91,13 @@ fn looms_threading_fills_in_what_is_left_out() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** One document laid over another stands where it says
+/// **`STOE-host`.** One document laid over another stands where it says
 /// something, and gives way where it does not. That is how a flag given
 /// beside a threading overrides it. The leaves are said name by name, and a leaf
 /// that names only a command keeps the limit that the document under it
 /// gave that name.
 #[test]
-fn looms_threading_laid_over_another_stands_where_it_speaks() -> TestResult {
+fn stoe_threading_laid_over_another_stands_where_it_speaks() -> TestResult {
     let file = Threading::from_json(WHOLE)?;
     let said = |command: &str, limit: Option<Duration>| WrittenLeaf {
         command: Some(command.to_string()),
@@ -166,13 +166,13 @@ fn looms_threading_laid_over_another_stands_where_it_speaks() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** A threading is read from a file, and what is wrong
+/// **`STOE-host`.** A threading is read from a file, and what is wrong
 /// with one names the file. A leaf that writes `results`, which are gone,
 /// is a key it does not know, and the error lists the keys a leaf has.
 #[test]
-fn looms_threading_is_read_from_a_file() -> TestResult {
+fn stoe_threading_is_read_from_a_file() -> TestResult {
     let path =
-        std::env::temp_dir().join(format!("loom-threading-file-{}.json", std::process::id()));
+        std::env::temp_dir().join(format!("stoe-threading-file-{}.json", std::process::id()));
     std::fs::write(&path, WHOLE)?;
     let read = host::read(&path);
     std::fs::write(&path, r#"{ "lom": "dev" }"#)?;
@@ -186,7 +186,7 @@ fn looms_threading_is_read_from_a_file() -> TestResult {
 
     let mut written = Threading::from_json(WHOLE)?;
     written.folder = Some(std::env::temp_dir());
-    // The relative `weave` is found beside the file (`LOOM-host`).
+    // The relative `weave` is found beside the file (`STOE-host`).
     written.weave = Some(
         std::env::temp_dir()
             .join("../../examples/weaves/dev.json")
@@ -207,7 +207,7 @@ fn looms_threading_is_read_from_a_file() -> TestResult {
             .map(|error| error.to_string())
             .unwrap_or_default();
         assert!(error.contains(says), "{error}");
-        assert!(error.contains("loom-threading-file-"), "{error}");
+        assert!(error.contains("stoe-threading-file-"), "{error}");
     }
     Ok(())
 }
@@ -220,18 +220,18 @@ fn example(name: &str) -> std::io::Result<Threading> {
     host::read(&path)
 }
 
-/// **`LOOM-host`.** The threading checked in under `examples/` is the
+/// **`STOE-host`.** The threading checked in under `examples/` is the
 /// one loom the README runs, `dev`, on port 3000, with its records kept in
 /// `dev.journal`. It binds the two commands its weave names to the
 /// scripts that do them, the work for ten minutes at most.
 ///
-/// **`LOOM-entry`.** A posted `work-item` is placed at the start. It names
+/// **`STOE-entry`.** A posted `work-item` is placed at the start. It names
 /// its weave by the path of its file from its own folder, and the
 /// weave is found there wherever the host starts. It starts its loom;
 /// here from this crate's directory, on a port the system picks, with its
 /// records kept in memory.
 #[tokio::test]
-async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
+async fn stoe_host_checked_in_document_starts_the_dev_loom() -> TestResult {
     let ten_minutes = Duration::from_secs(600);
     let host = host::settle(example("dev")?)?;
     let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
@@ -261,10 +261,10 @@ async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** A running loom says the address its listener is bound
+/// **`STOE-host`.** A running loom says the address its listener is bound
 /// to: a host started on `127.0.0.1` is bound to loopback.
 #[tokio::test]
-async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
+async fn stoe_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
     let host = host::settle(Threading::from_json(
         r#"{ "weave": "../../examples/weaves/dev.json", "port": 0,
              "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
@@ -276,11 +276,11 @@ async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** A host listens on loopback unless it is told: a
+/// **`STOE-host`.** A host listens on loopback unless it is told: a
 /// document with no `listen` settles to `127.0.0.1`, and one that says
 /// `"listen": "0.0.0.0"` starts a loom bound to every interface.
 #[tokio::test]
-async fn looms_host_listens_on_loopback_unless_told() -> TestResult {
+async fn stoe_host_listens_on_loopback_unless_told() -> TestResult {
     let untold = host::settle(Threading::from_json(
         r#"{ "weave": "../../examples/weaves/dev.json" }"#,
     )?)?;
@@ -298,11 +298,11 @@ async fn looms_host_listens_on_loopback_unless_told() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** No host knows a weave by name: `"weave": "dev"` is
+/// **`STOE-host`.** No host knows a weave by name: `"weave": "dev"` is
 /// the path of a file, and with no file there the host does not start. The
 /// error names the file it could not read.
 #[tokio::test]
-async fn looms_host_weave_is_always_a_file() -> TestResult {
+async fn stoe_host_weave_is_always_a_file() -> TestResult {
     let host = host::settle(Threading::from_json(r#"{ "weave": "dev", "port": 0 }"#)?)?;
     let error = host
         .start()
@@ -318,13 +318,13 @@ async fn looms_host_weave_is_always_a_file() -> TestResult {
 /// A key added to the threading is added here.
 const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`, `draft`";
 
-/// **`LOOM-host`** (decision 0025, item 23.9). The laptop host reads a
+/// **`STOE-host`** (decision 0025, item 23.9). The laptop host reads a
 /// threading with a word it does not have as an error, and starts
 /// nothing: the error names the file, the word, and every key that is
 /// read.
 #[test]
-fn looms_host_threading_with_an_unknown_word_is_refused() -> TestResult {
-    let path = std::env::temp_dir().join(format!("loom-threading-{}.json", std::process::id()));
+fn stoe_host_threading_with_an_unknown_word_is_refused() -> TestResult {
+    let path = std::env::temp_dir().join(format!("stoe-threading-{}.json", std::process::id()));
     let threading = r#"{ "weave": "../../examples/weaves/dev.json", "log_kept": "8kb" }"#;
     std::fs::write(&path, threading)?;
     let read = host::read(&path);
@@ -341,13 +341,13 @@ fn looms_host_threading_with_an_unknown_word_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`** (decision 0025, point 13; item 23.16). A threading
+/// **`STOE-host`** (decision 0025, point 13; item 23.16). A threading
 /// names its weave with `weave`. The key `loom`, which named it before, is
 /// a read error that says so, at its line and column, and the host starts
 /// nothing; `weave` with the same path is read.
 #[test]
-fn looms_host_threading_that_says_loom_is_told_to_say_weave() -> TestResult {
-    let path = std::env::temp_dir().join(format!("loom-old-key-{}.json", std::process::id()));
+fn stoe_host_threading_that_says_loom_is_told_to_say_weave() -> TestResult {
+    let path = std::env::temp_dir().join(format!("stoe-old-key-{}.json", std::process::id()));
     std::fs::write(&path, "{\n  \"loom\": \"beside.json\",\n  \"port\": 0\n}\n")?;
     let read = host::read(&path);
     std::fs::remove_file(&path)?;
@@ -373,12 +373,12 @@ fn looms_host_threading_that_says_loom_is_told_to_say_weave() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`** (decision 0030; item 23.23a). The key `draft`, which
+/// **`STOE-host`** (decision 0030; item 23.23a). The key `draft`, which
 /// named the weave from item 23.16 to 23.23, is a read error that says to
 /// write `weave`, at its line and column, and the host starts nothing.
 #[test]
-fn looms_host_threading_that_says_draft_is_told_to_say_weave() -> TestResult {
-    let path = std::env::temp_dir().join(format!("loom-old-weave-{}.json", std::process::id()));
+fn stoe_host_threading_that_says_draft_is_told_to_say_weave() -> TestResult {
+    let path = std::env::temp_dir().join(format!("stoe-old-weave-{}.json", std::process::id()));
     std::fs::write(
         &path,
         "{\n  \"draft\": \"beside.json\",\n  \"port\": 0\n}\n",
@@ -403,7 +403,7 @@ struct Folder(PathBuf);
 impl Folder {
     fn new(name: &str) -> std::io::Result<Self> {
         let path =
-            std::env::temp_dir().join(format!("loom-threading-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("stoe-threading-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
         Ok(Self(path))
@@ -430,12 +430,12 @@ const WEAVE: &str = r#"{
   "state": { "new": { "move": [{ "go": "seen" }] }, "seen": {} }
 }"#;
 
-/// **`LOOM-host`** (item 25.5a). A relative `weave` in a threading's file
+/// **`STOE-host`** (item 25.5a). A relative `weave` in a threading's file
 /// is read from the threading's folder: read and started from another
 /// folder, here this crate's, a threading that names its weave beside it
 /// starts that weave.
 #[tokio::test]
-async fn looms_host_threading_finds_its_weave_beside_it_from_another_folder() -> TestResult {
+async fn stoe_host_threading_finds_its_weave_beside_it_from_another_folder() -> TestResult {
     let folder = Folder::new("beside")?;
     let weave = folder.holding("beside.json", WEAVE)?;
     let threading = folder.holding("threading.json", r#"{ "weave": "beside.json", "port": 0 }"#)?;
@@ -453,10 +453,10 @@ async fn looms_host_threading_finds_its_weave_beside_it_from_another_folder() ->
     Ok(())
 }
 
-/// **`LOOM-host`** (item 25.5a). An absolute `weave` in a threading's file
+/// **`STOE-host`** (item 25.5a). An absolute `weave` in a threading's file
 /// is read as written, not from the threading's folder.
 #[tokio::test]
-async fn looms_host_threading_with_an_absolute_weave_reads_it_as_written() -> TestResult {
+async fn stoe_host_threading_with_an_absolute_weave_reads_it_as_written() -> TestResult {
     let threadings = Folder::new("absolute-threading")?;
     let weaves = Folder::new("absolute-weave")?;
     let weave = weaves.holding("elsewhere.json", WEAVE)?;
@@ -507,12 +507,12 @@ async fn said_before_listening(
     }
 }
 
-/// **`LOOM-host`** (item 25.5a). The binary started in another folder
+/// **`STOE-host`** (item 25.5a). The binary started in another folder
 /// finds the weave beside the threading `--host` names; and `--weave`
 /// given beside `--host` is read from the folder the host is started in,
 /// as any path typed on a command line is, and stands over the file's.
 #[tokio::test]
-async fn looms_host_loom_flag_is_read_from_where_the_host_starts() -> TestResult {
+async fn stoe_host_loom_flag_is_read_from_where_the_host_starts() -> TestResult {
     let threadings = Folder::new("flag-threading")?;
     let here = Folder::new("flag-here")?;
     let beside = threadings.holding("beside.json", WEAVE)?;

@@ -1,4 +1,4 @@
-//! **`LOOM-step-record`.** One record, stepped by the pure function alone.
+//! **`STOE-step-record`.** One record, stepped by the pure function alone.
 //!
 //! No test here has a store, a clock or an engine: each hands
 //! `step_record` a record, the time it entered its state and a time, and
@@ -74,11 +74,11 @@ fn placed(
     Ok(Held::new("p1", state, place(&arrival.record)?, now))
 }
 
-/// **`LOOM-step-record`** / **`LOOM-entry`**. An arriving record is a
+/// **`STOE-step-record`** / **`STOE-entry`**. An arriving record is a
 /// record of its own: placed in its entry state, and then moved by the one open way out. Nothing is performed.
 /// The next look is when the shelf's timeout opens.
 #[test]
-fn looms_step_record_arrival_is_placed_and_moved_once() -> TestResult {
+fn stoe_step_record_arrival_is_placed_and_moved_once() -> TestResult {
     let parts = parts()?;
     let arrival = Arrival::handed(json!({"state": "held", "grams": 7}));
 
@@ -98,13 +98,13 @@ fn looms_step_record_arrival_is_placed_and_moved_once() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-timeout`** / **`LOOM-ladder`.** A record with nothing arriving
+/// **`STOE-timeout`** / **`STOE-ladder`.** A record with nothing arriving
 /// stays while its timeout has not opened: the same record, the same time of
 /// entry, and the moment the timeout opens as its next
 /// look. At that moment it moves, and in a state with no way out it needs no
 /// further look.
 #[test]
-fn looms_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestResult {
+fn stoe_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestResult {
     let parts = parts()?;
     let shelved = Held::new("p1", "shelved", parcel(), 100);
 
@@ -121,11 +121,11 @@ fn looms_timeout_record_waits_for_its_timeout_and_says_when_it_opens() -> TestRe
     Ok(())
 }
 
-/// **`LOOM-ladder`.** At most one transition: a record placed in `returned`
+/// **`STOE-ladder`.** At most one transition: a record placed in `returned`
 /// goes to `sorting` and no further, though `sorting` has an open way out.
 /// Its next look is `now`, so whoever steps it steps it again.
 #[test]
-fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestResult {
+fn stoe_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestResult {
     let parts = parts()?;
     let back = Arrival::sent(json!({}), "returned");
 
@@ -139,12 +139,12 @@ fn looms_ladder_one_transition_and_a_wake_at_now_when_another_is_open() -> TestR
     Ok(())
 }
 
-/// **`LOOM-entry`.** An arrival is a record of its own: its fields are the
+/// **`STOE-entry`.** An arrival is a record of its own: its fields are the
 /// ones it carries and no other, and the state its sender wrote is not
 /// read: it is not a field of a parcel, and the state the parcel is in is
 /// kept beside it (decision 0025, point 8).
 #[test]
-fn looms_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResult {
+fn stoe_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResult {
     let parts = parts()?;
     let back = Arrival::sent(json!({"state": "held", "note": "torn"}), "returned");
 
@@ -162,10 +162,10 @@ fn looms_entry_arrival_that_names_a_record_is_a_record_of_its_own() -> TestResul
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-start`.** The state its sender named chooses
+/// **`STOE-entry`** / **`STOE-start`.** The state its sender named chooses
 /// an arrival's entry state, and one sent to none is placed at the start.
 #[test]
-fn looms_entry_the_state_sent_to_decides() -> TestResult {
+fn stoe_entry_the_state_sent_to_decides() -> TestResult {
     let parts = parts()?;
     let placed_in = |arrival: Arrival| placed(&parts, &arrival, 0).map(|held| held.state);
 
@@ -177,11 +177,11 @@ fn looms_entry_the_state_sent_to_decides() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-weave-reverify`.** A record the loom cannot
+/// **`STOE-entry`** / **`STOE-weave-reverify`.** A record the loom cannot
 /// read is not placed: one that is not an object, and one that is not a
 /// parcel. Each is an input failure.
 #[test]
-fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
+fn stoe_entry_unreadable_record_is_not_placed() -> TestResult {
     let not_an_object = json!(7);
     let not_a_parcel = json!({"grams": "heavy"});
 
@@ -200,10 +200,10 @@ fn looms_entry_unreadable_record_is_not_placed() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-step-record`.** The function is pure: the same record, time of
+/// **`STOE-step-record`.** The function is pure: the same record, time of
 /// entry and time give the same result, whatever was stepped between.
 #[test]
-fn looms_step_record_same_arguments_same_step() -> TestResult {
+fn stoe_step_record_same_arguments_same_step() -> TestResult {
     let parts = parts()?;
     let shelved = Held::new("p1", "shelved", parcel(), 0);
 
@@ -226,12 +226,12 @@ impl Serialize for Unprintable {
     }
 }
 
-/// **`LOOM-verb`** / **`LOOM-stdin`.** A record that moves into a state
+/// **`STOE-verb`** / **`STOE-stdin`.** A record that moves into a state
 /// with a command, and cannot be written as JSON, is an error naming the
 /// record: the command is not handed a `null` record, and nothing of the
 /// step is returned.
 #[test]
-fn looms_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
+fn stoe_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
     #[rustfmt::skip]
     let parts: LoomParts<Unprintable> = Weave::new()
         .start("sorting")
@@ -256,10 +256,10 @@ fn looms_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> T
     Ok(())
 }
 
-/// **`LOOM-http-held`.** A held record that cannot be written as JSON is
+/// **`STOE-http-held`.** A held record that cannot be written as JSON is
 /// not served as `null`: `serve::held` is an error naming it.
 #[test]
-fn looms_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
+fn stoe_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
     let mut parts: LoomParts<Unprintable> = post()
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
@@ -284,11 +284,11 @@ fn looms_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record()
     Ok(())
 }
 
-/// **`LOOM-timeout`.** The next look is only ever ahead: a timeout whose
+/// **`STOE-timeout`.** The next look is only ever ahead: a timeout whose
 /// moment has passed while no way out is open gives none, so a record is not
 /// looked at again and again for a way out that is not there.
 #[test]
-fn looms_timeout_one_that_has_passed_with_no_way_out_open_gives_no_wake() -> TestResult {
+fn stoe_timeout_one_that_has_passed_with_no_way_out_open_gives_no_wake() -> TestResult {
     let table: [Transition<Parcel>; 0] = [];
     let timeouts = [
         Timeout {

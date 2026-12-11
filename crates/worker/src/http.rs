@@ -28,7 +28,7 @@ pub struct Request {
     pub content_type: Option<String>,
     /// The `Authorization` header, when there is one.
     pub authorization: Option<String>,
-    /// The `Idempotency-Key` header, when there is one (`LOOM-arrival`).
+    /// The `Idempotency-Key` header, when there is one (`STOE-arrival`).
     pub idempotency_key: Option<String>,
     /// The body.
     pub body: Vec<u8>,
@@ -137,11 +137,11 @@ pub enum Route {
         body: Value,
         /// The post's `Idempotency-Key` header, as it was sent.
         key: Option<String>,
-        /// **`LOOM-side-channel`.** The state the sender sends it to, from
+        /// **`STOE-side-channel`.** The state the sender sends it to, from
         /// `?state=`, percent-decoded; `None` sends it to the start.
         state: Option<String>,
     },
-    /// `GET /held`: every record the loom holds (`LOOM-http-held`).
+    /// `GET /held`: every record the loom holds (`STOE-http-held`).
     Held,
     /// `GET /health`: that the loom is running, and what it is (decision
     /// 0025).
@@ -198,7 +198,7 @@ pub fn route(request: &Request) -> Result<Route, Response> {
         };
     }
     // One segment after `/records/`: a record's ID. Nothing produced is
-    // served, so a deeper path is not served at all (`LOOM-no-produce`).
+    // served, so a deeper path is not served at all (`STOE-no-produce`).
     if let Some(id) = path
         .strip_prefix(RECORDS_PATH)
         .and_then(|rest| rest.strip_prefix('/'))

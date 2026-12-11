@@ -162,7 +162,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> std::io::Result<Self> {
         let folder =
-            std::env::temp_dir().join(format!("loom-examples-check-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("stoe-examples-check-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
         Ok(Self(folder))
     }

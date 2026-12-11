@@ -1,10 +1,10 @@
 //! The fixtures the CUE schemas in `cue/` are checked against, read by the
 //! loom itself.
 //!
-//! **`LOOM-construct`.** `cue/testdata/weave/ok` holds weaves a loom is
+//! **`STOE-construct`.** `cue/testdata/weave/ok` holds weaves a loom is
 //! built from, and `cue/testdata/weave/bad` weaves it refuses, whether when
 //! read or when built. `cue/testdata/threading` holds threadings the
-//! same way (**`LOOM-host`**). `cue/check --test` holds the schemas to the
+//! same way (**`STOE-host`**). `cue/check --test` holds the schemas to the
 //! same files, so the schemas and the reader cannot drift apart unseen.
 
 use std::error::Error;
@@ -48,9 +48,9 @@ fn refused(json: &str) -> Option<String> {
     Loom::new(parts).err().map(|errors| format!("{errors:?}"))
 }
 
-/// **`LOOM-construct`.** Every weave the schema passes, the loom builds.
+/// **`STOE-construct`.** Every weave the schema passes, the loom builds.
 #[test]
-fn looms_construct_every_cue_ok_weave() -> TestResult {
+fn stoe_construct_every_cue_ok_weave() -> TestResult {
     for file in fixtures("weave", "ok")? {
         let refusal = refused(&fs::read_to_string(&file)?);
         assert!(refusal.is_none(), "{}: {refusal:?}", file.display());
@@ -58,9 +58,9 @@ fn looms_construct_every_cue_ok_weave() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** Every weave the schema refuses, the loom refuses.
+/// **`STOE-construct`.** Every weave the schema refuses, the loom refuses.
 #[test]
-fn looms_construct_refuses_every_cue_bad_weave() -> TestResult {
+fn stoe_construct_refuses_every_cue_bad_weave() -> TestResult {
     for file in fixtures("weave", "bad")? {
         let refusal = refused(&fs::read_to_string(&file)?);
         assert!(refusal.is_some(), "{}: built", file.display());
@@ -68,9 +68,9 @@ fn looms_construct_refuses_every_cue_bad_weave() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** Every threading the schema passes, the host reads.
+/// **`STOE-host`.** Every threading the schema passes, the host reads.
 #[test]
-fn looms_host_reads_every_cue_ok_threading() -> TestResult {
+fn stoe_host_reads_every_cue_ok_threading() -> TestResult {
     for file in fixtures("threading", "ok")? {
         let read = Threading::from_json(&fs::read_to_string(&file)?);
         assert!(read.is_ok(), "{}: {read:?}", file.display());
@@ -78,10 +78,10 @@ fn looms_host_reads_every_cue_ok_threading() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** Every threading the schema refuses, the host
+/// **`STOE-host`.** Every threading the schema refuses, the host
 /// refuses.
 #[test]
-fn looms_host_refuses_every_cue_bad_threading() -> TestResult {
+fn stoe_host_refuses_every_cue_bad_threading() -> TestResult {
     for file in fixtures("threading", "bad")? {
         let read = Threading::from_json(&fs::read_to_string(&file)?);
         assert!(read.is_err(), "{}: read", file.display());

@@ -346,7 +346,7 @@ impl LoomObject {
             Ok(host) => host.log(),
             Err(_) => Vec::new(),
         };
-        // R11 and `LOOM-gone`: the end of a command's standard error, and a
+        // R11 and `STOE-gone`: the end of a command's standard error, and a
         // line for each record that is gone. Nothing of either is kept.
         for line in log {
             console_log!("{line}");

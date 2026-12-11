@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::types::{Exited, Times, Transition, WayOut};
 
-/// **`LOOM-ladder`.** The way out a step takes for one record, in `state`,
+/// **`STOE-ladder`.** The way out a step takes for one record, in `state`,
 /// at the times `at`: the time now and the time the record entered its
 /// state, both in Unix milliseconds. A bare time is a record that has only
 /// just entered.
@@ -25,7 +25,7 @@ use crate::types::{Exited, Times, Transition, WayOut};
 /// - no row is open: [`WayOut::Stays`]. A guard that errors is not an error
 ///   here; the record waits where it is.
 ///
-/// **`LOOM-exit`.** A row after the state's command (`exited` is `Some`) is
+/// **`STOE-exit`.** A row after the state's command (`exited` is `Some`) is
 /// never open here: no command has ended in this try. [`way_out_after`] is
 /// the try that is told how one ended.
 ///
@@ -44,7 +44,7 @@ pub fn way_out<R, P>(
     ladder(table, state, record, None, None, params, at.into())
 }
 
-/// **`LOOM-exit`** / **`LOOM-ladder`.** The way out a step takes for one
+/// **`STOE-exit`** / **`STOE-ladder`.** The way out a step takes for one
 /// record in `state` when that state's command ended as `exited`, at the
 /// times `at`.
 ///
@@ -55,7 +55,7 @@ pub fn way_out<R, P>(
 /// as [`way_out`] tries it. Which rows a state with a command may have at
 /// all is not this function's to say.
 ///
-/// **`LOOM-query`.** `came_back` is what the state's `query` brought back,
+/// **`STOE-query`.** `came_back` is what the state's `query` brought back,
 /// when it did: each guard is handed it for this one try, and nothing of
 /// it is kept. [`way_out`] hands none.
 pub fn way_out_after<R, P>(

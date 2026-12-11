@@ -1,6 +1,6 @@
 //! A weave is data (decision 0003, plan item 14.7).
 //!
-//! **`LOOM-construct`.** A weave written as a JSON document is the
+//! **`STOE-construct`.** A weave written as a JSON document is the
 //! weave the builder writes: it round-trips, it yields the same table,
 //! and what is wrong with it is the `ConstructionError` a Rust one gets.
 
@@ -56,11 +56,11 @@ fn rows(parts: &LoomParts<Ticket>) -> Vec<(&str, &str, &str)> {
         .collect()
 }
 
-/// **`LOOM-construct`.** A weave written to JSON and read back is the
+/// **`STOE-construct`.** A weave written to JSON and read back is the
 /// same weave, and the two build equal tables: the same rows, and the
 /// same way out for a record whatever its state, its fields and the time.
 #[test]
-fn looms_construct_weave_round_trips_through_json() -> TestResult {
+fn stoe_construct_weave_round_trips_through_json() -> TestResult {
     let built = code();
 
     let read = Weave::from_json(&built.to_json())?;
@@ -92,12 +92,12 @@ fn looms_construct_weave_round_trips_through_json() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** The document is written by state, in the builder's
+/// **`STOE-construct`.** The document is written by state, in the builder's
 /// words: each state under `state` is one object, its ways out in order
 /// under `move`, and an unconditioned way out after another holds its state
 /// under `otherwise` (decisions 0020 and 0021). This is the whole of it.
 #[test]
-fn looms_construct_weave_is_written_by_state() -> TestResult {
+fn stoe_construct_weave_is_written_by_state() -> TestResult {
     let written: Value = serde_json::from_str(&code().to_json())?;
 
     assert_eq!(
@@ -129,11 +129,11 @@ fn looms_construct_weave_is_written_by_state() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** The document is laid out to be read: the states
+/// **`STOE-construct`.** The document is laid out to be read: the states
 /// stay in the order written, a way out that fits on a line is on one, and
 /// a list that does not fit has a member to a line.
 #[test]
-fn looms_construct_weave_document_is_laid_out_to_be_read() {
+fn stoe_construct_weave_document_is_laid_out_to_be_read() {
     let text = code().to_json();
 
     let line = |wanted: &str| text.lines().any(|line| line == wanted);
@@ -157,17 +157,17 @@ fn looms_construct_weave_document_is_laid_out_to_be_read() {
     assert_eq!(read.ok(), Some(awkward));
 }
 
-/// **`LOOM-construct`.** A weave read from JSON with a way out that can
+/// **`STOE-construct`.** A weave read from JSON with a way out that can
 /// never be taken gets the error a Rust one gets, and so does one whose
 /// start is not a state it has, and one that names no start: every fault,
-/// in the same order (**`LOOM-start`**).
+/// in the same order (**`STOE-start`**).
 ///
-/// **`LOOM-entry`.** A document names its start and no upstream: the keys
+/// **`STOE-entry`.** A document names its start and no upstream: the keys
 /// that named one, `enters_at` and `enters`, are keys the document does not
 /// know, and `entries`, which listed the states a record came in at, is
 /// refused in words that say `start` is written in its place.
 #[test]
-fn looms_construct_weave_read_from_json_gets_the_same_errors() -> TestResult {
+fn stoe_construct_weave_read_from_json_gets_the_same_errors() -> TestResult {
     #[rustfmt::skip]
     let built = Weave::new()
         .state("queued")
@@ -244,12 +244,12 @@ fn looms_construct_weave_read_from_json_gets_the_same_errors() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-manifest`.** A weave says nothing of
+/// **`STOE-entry`** / **`STOE-manifest`.** A weave says nothing of
 /// what it consumes: a record of any type is placed where it is sent. A
 /// document that writes `consumes` is not read, and the error lists the
 /// keys a weave has.
 #[test]
-fn looms_entry_a_weave_that_says_what_it_consumes_is_not_read() {
+fn stoe_entry_a_weave_that_says_what_it_consumes_is_not_read() {
     let consuming = r#"{ "weavecode": 1, "start": "queued", "state": { "queued": {} }, "consumes": ["work-item"] }"#;
     let error = Weave::from_json(consuming)
         .err()
@@ -267,12 +267,12 @@ fn looms_entry_a_weave_that_says_what_it_consumes_is_not_read() {
     );
 }
 
-/// **`LOOM-no-produce`** / **`LOOM-words`.** A weave says nothing of
+/// **`STOE-no-produce`** / **`STOE-words`.** A weave says nothing of
 /// producing: a document that writes `produces`, with what a produced
 /// record carries, is not read, and the error lists the keys a weave
 /// has, none of which is `produces`.
 #[test]
-fn looms_no_produce_a_weave_that_says_what_it_produces_is_not_read() {
+fn stoe_no_produce_a_weave_that_says_what_it_produces_is_not_read() {
     let producing = r#"{
         "weavecode": 1,
         "start": "queued",
@@ -356,13 +356,13 @@ fn a_weave_that_says_another_weavecode_is_not_read() {
     }
 }
 
-/// **`LOOM-start`** / **`LOOM-construct`.** A weave names its start
+/// **`STOE-start`** / **`STOE-construct`.** A weave names its start
 /// at the top, `"start": "<state>"`, and no other state a record may come
 /// in at (decision 0020, points 2 and 8): it builds, and the loom knows its
 /// start and its states. A second start cannot be written: the key said
 /// twice is a read error.
 #[test]
-fn looms_start_a_weave_with_a_start_and_no_side_channel_builds() -> TestResult {
+fn stoe_start_a_weave_with_a_start_and_no_side_channel_builds() -> TestResult {
     let read = Weave::from_json(
         r#"{
             "weavecode": 1,
@@ -403,11 +403,11 @@ fn looms_start_a_weave_with_a_start_and_no_side_channel_builds() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** What `Loom::new` checks, it checks of a weave
+/// **`STOE-construct`.** What `Loom::new` checks, it checks of a weave
 /// read from JSON as of any other: a loom with no address of its own is
 /// refused, and the same one with an address is built.
 #[test]
-fn looms_construct_weave_read_from_json_is_validated_by_loom_new() -> TestResult {
+fn stoe_construct_weave_read_from_json_is_validated_by_loom_new() -> TestResult {
     let read = Weave::from_json(
         r#"{
             "weavecode": 1,
@@ -437,13 +437,13 @@ fn looms_construct_weave_read_from_json_is_validated_by_loom_new() -> TestResult
     Ok(())
 }
 
-/// **`LOOM-construct`.** A document that is not one is refused when it is
+/// **`STOE-construct`.** A document that is not one is refused when it is
 /// read, with words that say what is wrong: a key it does not know, a way
 /// out with two conditions, `otherwise` written false, `go` beside
 /// `otherwise`, a way out that goes nowhere, a length of time that is not
 /// one, a condition that is not an expression, a state that is not one.
 #[test]
-fn looms_construct_weave_document_errors_say_what_is_wrong() {
+fn stoe_construct_weave_document_errors_say_what_is_wrong() {
     let way =
         |way: &str| format!(r#"{{ "weavecode": 1, "state": {{ "a": {{ "move": [{way}] }} }} }}"#);
     let cases = [
@@ -498,11 +498,11 @@ fn looms_construct_weave_document_errors_say_what_is_wrong() {
     }
 }
 
-/// **`LOOM-construct`.** A way out with no condition is the same written
+/// **`STOE-construct`.** A way out with no condition is the same written
 /// with `otherwise` or without, wherever it stands; and a state opened twice
 /// is written once, with the ways out of both.
 #[test]
-fn looms_construct_weave_document_has_one_spelling() -> TestResult {
+fn stoe_construct_weave_document_has_one_spelling() -> TestResult {
     let plain = Weave::from_json(
         r#"{ "weavecode": 1, "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "go": "c" }] } } }"#,
     )?;
@@ -540,10 +540,10 @@ fn looms_construct_weave_document_has_one_spelling() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A length of time is a whole number and a unit, and
+/// **`STOE-construct`.** A length of time is a whole number and a unit, and
 /// is written in the longest unit that gives a whole number.
 #[test]
-fn looms_construct_lengths_of_time_are_read_and_written() {
+fn stoe_construct_lengths_of_time_are_read_and_written() {
     for (text, duration) in [
         ("500ms", Duration::from_millis(500)),
         ("90s", Duration::from_secs(90)),
@@ -565,7 +565,7 @@ fn looms_construct_lengths_of_time_are_read_and_written() {
     }
 }
 
-/// **`LOOM-construct`.** The form written before decisions 0020 and 0021 is
+/// **`STOE-construct`.** The form written before decisions 0020 and 0021 is
 /// refused when it is read, and the error says what is written in its
 /// place: `"states"` is written `"state"`; a state written as a list is one
 /// object, its ways out under `move`; `"otherwise": true` beside `go` is
@@ -574,7 +574,7 @@ fn looms_construct_lengths_of_time_are_read_and_written() {
 /// out is not written, for a way out runs nothing and a state has a command
 /// (decision 0018).
 #[test]
-fn looms_construct_weave_old_form_is_refused_in_words() {
+fn stoe_construct_weave_old_form_is_refused_in_words() {
     let cases = [
         (
             r#"{ "loom": "x", "state": { "a": {} } }"#,
@@ -648,12 +648,12 @@ fn exits(parts: &LoomParts<Ticket>) -> Vec<(&str, &str, Option<Exited>, bool)> {
         .collect()
 }
 
-/// **`LOOM-verb`.** Each of `run`, `take` and `query` is a key of the
+/// **`STOE-verb`.** Each of `run`, `take` and `query` is a key of the
 /// state: a weave read from JSON, written and read again, is the same
 /// weave; the command is written first, before its ways out; and the
 /// parts have the command the JSON says.
 #[test]
-fn looms_verb_each_command_round_trips_through_json() -> TestResult {
+fn stoe_verb_each_command_round_trips_through_json() -> TestResult {
     for (word, verb) in [
         ("run", Verb::Run),
         ("take", Verb::Take),
@@ -687,11 +687,11 @@ fn looms_verb_each_command_round_trips_through_json() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-exit`.** `completed` and `failed` hold the state the way out goes
+/// **`STOE-exit`.** `completed` and `failed` hold the state the way out goes
 /// to, and are written back so; `when` beside `completed` is the row's guard,
 /// and opens it only when it holds (R1).
 #[test]
-fn looms_exit_completed_and_failed_are_read_and_written_as_written() -> TestResult {
+fn stoe_exit_completed_and_failed_are_read_and_written_as_written() -> TestResult {
     let read = Weave::from_json(&commanded("run", &json!("./check")))?;
     let written: Value = serde_json::from_str(&read.to_json())?;
     assert_eq!(
@@ -718,11 +718,11 @@ fn looms_exit_completed_and_failed_are_read_and_written_as_written() -> TestResu
     Ok(())
 }
 
-/// **`LOOM-exit`** / **`LOOM-construct`.** Which way out after a command is
+/// **`STOE-exit`** / **`STOE-construct`.** Which way out after a command is
 /// never reached is not a fault of the weave: its parts are built, and
 /// `Loom::new` says it.
 #[test]
-fn looms_exit_dead_way_out_after_a_command_is_for_loom_new() -> TestResult {
+fn stoe_exit_dead_way_out_after_a_command_is_for_loom_new() -> TestResult {
     let read = Weave::from_json(
         r#"{ "weavecode": 1, "start": "a", "state": { "a": { "run": "./check", "move": [{ "completed": "b" }, { "completed": "c" }] } } }"#,
     )?;
@@ -741,10 +741,10 @@ fn looms_exit_dead_way_out_after_a_command_is_for_loom_new() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-verb`.** A command written as a list, the program and each
+/// **`STOE-verb`.** A command written as a list, the program and each
 /// argument, is read as a list and written as one.
 #[test]
-fn looms_verb_command_written_as_a_list_reads_and_writes_as_a_list() -> TestResult {
+fn stoe_verb_command_written_as_a_list_reads_and_writes_as_a_list() -> TestResult {
     let read = Weave::from_json(&commanded("run", &json!(["./check", "--strict"])))?;
     let written: Value = serde_json::from_str(&read.to_json())?;
     assert_eq!(
@@ -760,14 +760,14 @@ fn looms_verb_command_written_as_a_list_reads_and_writes_as_a_list() -> TestResu
     Ok(())
 }
 
-/// **`LOOM-verb`** / **`LOOM-exit`.** A state with two commands, or a
+/// **`STOE-verb`** / **`STOE-exit`.** A state with two commands, or a
 /// command that is not a string or a list of strings, is refused when it is
 /// read, with words that name the state and say what was expected; and so
 /// is `"completed": true`, `go` beside `completed` or `failed`, and a way out
 /// after a command with a second condition other than `when`
 /// (decision 0021).
 #[test]
-fn looms_verb_command_that_is_not_one_is_a_read_error() {
+fn stoe_verb_command_that_is_not_one_is_a_read_error() {
     let two = r#"{ "weavecode": 1, "state": { "checking": { "run": "./a", "take": "./b" } } }"#
         .to_string();
     let way = |way: &str| {
@@ -831,12 +831,12 @@ fn looms_verb_command_that_is_not_one_is_a_read_error() {
     }
 }
 
-/// **`LOOM-exit`.** A way out after a command that ended with status 0 is
+/// **`STOE-exit`.** A way out after a command that ended with status 0 is
 /// written `completed`; `passed`, the word before decision 0023, is a read
 /// error that says so and names the state it goes to, with or without
 /// `when` beside it.
 #[test]
-fn looms_exit_passed_is_a_read_error_that_says_completed() {
+fn stoe_exit_passed_is_a_read_error_that_says_completed() {
     for way in [
         r#"{ "passed": "landing" }"#,
         r#"{ "passed": "landing", "when": { "field": "green" } }"#,
@@ -874,12 +874,12 @@ fn mirrors(built: &Weave, json: &str) -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-verb`.** `.run(line)`, `.take(line)` and `.query(line)` on an
+/// **`STOE-verb`.** `.run(line)`, `.take(line)` and `.query(line)` on an
 /// open state are the keys `run`, `take` and `query` of the state: the
 /// weave the calls write is the one its JSON reads as, and writes
 /// that JSON. A line is a string or a list, as in the document.
 #[test]
-fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
+fn stoe_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
     let document = |command: &str| {
         format!(
             "{{\n  \"weavecode\": 1,\n  \"start\": \"checking\",\n  \"state\": {{ \"checking\": {{ {command} }} }}\n}}"
@@ -906,13 +906,13 @@ fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
     mirrors(&built.into(), &json)
 }
 
-/// **`LOOM-exit`.** `.completed(state)` and `.failed(state)` are the ways out
+/// **`STOE-exit`.** `.completed(state)` and `.failed(state)` are the ways out
 /// after the command, each holding its state, and `.when(…)` after one is
 /// the `when` beside it (R1): the weave the calls write is the one
 /// its JSON reads as, and writes that JSON.
 #[test]
 #[rustfmt::skip]
-fn looms_exit_the_rust_calls_for_completed_and_failed_mirror_the_json() -> TestResult {
+fn stoe_exit_the_rust_calls_for_completed_and_failed_mirror_the_json() -> TestResult {
     let built = Weave::new()
         .start("checking")
         .state("checking")
@@ -979,13 +979,13 @@ fn looms_exit_the_rust_calls_for_completed_and_failed_mirror_the_json() -> TestR
     mirrors(&built.into(), json)
 }
 
-/// **`LOOM-start`** / **`LOOM-construct`.** `.start(state)` is `start` at
+/// **`STOE-start`** / **`STOE-construct`.** `.start(state)` is `start` at
 /// the top of the document, on the weave or after a state; said
 /// twice, the last one stands, as a weave has one start: the
 /// weave the calls write is the one its JSON reads as, and writes
 /// that JSON.
 #[test]
-fn looms_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
+fn stoe_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
     let json = "{\n  \"weavecode\": 1,\n  \"start\": \"checking\",\n  \"state\": { \"checking\": { \"move\": [{ \"go\": \"done\" }] } }\n}";
     let built = Weave::new().start("checking").state("checking").go("done");
     mirrors(&built.into(), json)?;
@@ -998,12 +998,12 @@ fn looms_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
     mirrors(&built, json)
 }
 
-/// **`LOOM-construct`.** `.otherwise(state)` holds the state, as
+/// **`STOE-construct`.** `.otherwise(state)` holds the state, as
 /// `otherwise` does in the document (decision 0021): the weave the
 /// calls write is the one its JSON reads as, and writes that JSON.
 #[test]
 #[rustfmt::skip]
-fn looms_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult {
+fn stoe_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult {
     let built = Weave::new()
         .start("ruling")
         .state("ruling")
@@ -1024,12 +1024,12 @@ fn looms_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult 
     mirrors(&built.into(), json)
 }
 
-/// **`LOOM-guard`.** A condition reads no other record (decision 0019):
+/// **`STOE-guard`.** A condition reads no other record (decision 0019):
 /// `arrived` and `input` are not keys of a condition. A weave that
 /// writes either in a condition is not read, and the error lists the keys a
 /// condition has.
 #[test]
-fn looms_guard_a_condition_with_arrived_or_input_is_a_read_error() {
+fn stoe_guard_a_condition_with_arrived_or_input_is_a_read_error() {
     for condition in [r#"{ "arrived": "letter" }"#, r#"{ "input": "green" }"#] {
         let json = format!(
             r#"{{ "weavecode": 1, "start": "waiting", "state": {{ "waiting": {{ "move": [{{ "when": {condition}, "go": "read" }}] }} }} }}"#

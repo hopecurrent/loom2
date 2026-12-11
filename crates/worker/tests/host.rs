@@ -1,7 +1,7 @@
 //! The Worker's host, driven as a Durable Object drives it: a request, the
 //! alarm, the time handed in, and SQLite under it.
 //!
-//! **`LOOM-host`.** The host is plain Rust over a database, so these tests
+//! **`STOE-host`.** The host is plain Rust over a database, so these tests
 //! are the object without the Worker: `fetch` is a request arriving,
 //! `alarm` is the alarm firing, and dropping the host and starting it again
 //! over the same database is the object being dropped from memory.
@@ -84,10 +84,10 @@ fn candidate(id: &str) -> Post {
 // 13.5: the HTTP surface
 // ---------------------------------------------------------------------------
 
-/// **`LOOM-http-manifest`.** The manifest is the weave's, with where
+/// **`STOE-http-manifest`.** The manifest is the weave's, with where
 /// the loom runs filled in as the native host fills it in.
 #[test]
-fn looms_http_manifest_names_the_loom_and_where_it_is() -> TestResult {
+fn stoe_http_manifest_names_the_loom_and_where_it_is() -> TestResult {
     let (mut host, _) = host("dev")?;
 
     let (response, _) = host.fetch(&Request::get("/.well-known/loom.json"), 0);
@@ -98,15 +98,15 @@ fn looms_http_manifest_names_the_loom_and_where_it_is() -> TestResult {
     assert_eq!(manifest["name"], "dev");
     assert_eq!(manifest["id"], "dev::https://loom.test");
     assert_eq!(manifest["endpoint"], ENDPOINT);
-    // **`LOOM-manifest`.** A loom says nothing of what it consumes.
+    // **`STOE-manifest`.** A loom says nothing of what it consumes.
     assert_eq!(manifest.get("consumes"), None);
     Ok(())
 }
 
-/// **`LOOM-http-submit`.** A post is a call to `step`: the record is
+/// **`STOE-http-submit`.** A post is a call to `step`: the record is
 /// placed and takes its first way out before the result is sent.
 #[test]
-fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
+fn stoe_http_submit_posted_record_is_stepped_and_served() -> TestResult {
     let (mut host, _) = host("dev")?;
 
     let (response, _) = host.fetch(&post(&work_item("w1"))?, 2_000);
@@ -123,14 +123,14 @@ fn looms_http_submit_posted_record_is_stepped_and_served() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-http-submit`.** What is wrong with a post is replied to as the
+/// **`STOE-http-submit`.** What is wrong with a post is replied to as the
 /// native host replies to it: 400, in words, for a body that is not a JSON
 /// object or an `Idempotency-Key` that is not a Structured Field String
 /// (decision 0025, the standing rule), and 422 for a state the loom does
 /// not have. A record needs no `type`: a `weather` record is placed at the
 /// start as a work item is (R13).
 #[test]
-fn looms_http_submit_shape_and_gate_errors() -> TestResult {
+fn stoe_http_submit_shape_and_gate_errors() -> TestResult {
     let (mut host, _) = host("dev")?;
     let mut results = Vec::new();
     let not_an_object = carrying(work_item("w"), json!(7));
@@ -184,13 +184,13 @@ fn looms_http_submit_shape_and_gate_errors() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-arrival`.** A post with no `Idempotency-Key` is always new: the
+/// **`STOE-arrival`.** A post with no `Idempotency-Key` is always new: the
 /// same record posted twice with none is two records, under two IDs. The
 /// old seven-field body is a record like any other: it is held as it was
 /// posted, its `id` and `record` fields as its own (decision 0025, the
 /// standing rule).
 #[test]
-fn looms_arrival_a_post_with_no_key_is_always_new() -> TestResult {
+fn stoe_arrival_a_post_with_no_key_is_always_new() -> TestResult {
     let (mut host, _) = host("dev")?;
     let mut keyless = post(&work_item("w"))?;
     keyless.idempotency_key = None;
@@ -212,12 +212,12 @@ fn looms_arrival_a_post_with_no_key_is_always_new() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-http-held`.** What a loom holds is read whole at `/held`, each
+/// **`STOE-http-held`.** What a loom holds is read whole at `/held`, each
 /// record with its ID, with no `since`; `/held/{type}` is not served.
-/// **`LOOM-no-produce`.** Nothing produced is served: `GET /records/x` is
+/// **`STOE-no-produce`.** Nothing produced is served: `GET /records/x` is
 /// 404.
 #[test]
-fn looms_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
+fn stoe_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
     let (mut host, _) = host("dev")?;
     host.fetch(&post(&work_item("w1"))?, 2_000);
     host.fetch(&post(&work_item("w2"))?, 4_000);
@@ -247,12 +247,12 @@ fn looms_http_held_is_read_whole_and_nothing_is_produced() -> TestResult {
 // 13.6: the store survives the object
 // ---------------------------------------------------------------------------
 
-/// **`LOOM-host`.** Three records posted are read back after everything
-/// the host held in memory is gone. **`LOOM-arrival`.** The same key
+/// **`STOE-host`.** Three records posted are read back after everything
+/// the host held in memory is gone. **`STOE-arrival`.** The same key
 /// posted again then is replied to with the ID its record was held under,
 /// and is not held again: the store kept its ID (R16).
 #[test]
-fn looms_host_three_posted_are_held_after_the_object_is_dropped() -> TestResult {
+fn stoe_host_three_posted_are_held_after_the_object_is_dropped() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before = host_over("dev", &sql)?;
     for id in ["w1", "w2", "w3"] {
@@ -277,10 +277,10 @@ fn looms_host_three_posted_are_held_after_the_object_is_dropped() -> TestResult 
     Ok(())
 }
 
-/// **`LOOM-host`.** A host started again knows when it next needs its
+/// **`STOE-host`.** A host started again knows when it next needs its
 /// alarm from the store alone.
 #[test]
-fn looms_host_started_again_asks_for_the_alarm_its_records_need() -> TestResult {
+fn stoe_host_started_again_asks_for_the_alarm_its_records_need() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before = host_over("dev", &sql)?;
     before.fetch(&post(&work_item("w1"))?, 2_000);
@@ -298,10 +298,10 @@ fn looms_host_started_again_asks_for_the_alarm_its_records_need() -> TestResult 
 // 13.7: `step` on the alarm
 // ---------------------------------------------------------------------------
 
-/// **`LOOM-step`.** A post that leaves a record with a wake time sets the
+/// **`STOE-step`.** A post that leaves a record with a wake time sets the
 /// alarm to it; the alarm firing is a step, and moves the record on.
 #[test]
-fn looms_step_post_sets_the_alarm_and_the_alarm_moves_the_record() -> TestResult {
+fn stoe_step_post_sets_the_alarm_and_the_alarm_moves_the_record() -> TestResult {
     let (mut host, _) = host("dev")?;
 
     let (_, alarm) = host.fetch(&post(&work_item("w1"))?, 2_000);
@@ -330,10 +330,10 @@ fn looms_step_post_sets_the_alarm_and_the_alarm_moves_the_record() -> TestResult
     Ok(())
 }
 
-/// **`LOOM-step`.** An idle loom has no alarm: none before anything
+/// **`STOE-step`.** An idle loom has no alarm: none before anything
 /// arrives, and none once nothing it holds can move.
 #[test]
-fn looms_step_idle_loom_leaves_no_alarm_set() -> TestResult {
+fn stoe_step_idle_loom_leaves_no_alarm_set() -> TestResult {
     let (mut host, _) = host("ci")?;
 
     let (_, untouched) = host.fetch(&Request::get("/records/candidate"), 1_000);
@@ -356,7 +356,7 @@ fn looms_step_idle_loom_leaves_no_alarm_set() -> TestResult {
 /// The alarm is set only when the host needs one sooner than the one it
 /// last set: a request does not push a waiting alarm back.
 #[test]
-fn looms_step_request_does_not_move_an_alarm_that_is_soon_enough() -> TestResult {
+fn stoe_step_request_does_not_move_an_alarm_that_is_soon_enough() -> TestResult {
     let (mut host, _) = host("dev")?;
     let (_, first) = host.fetch(&post(&work_item("w1"))?, 2_000);
     assert_eq!(first, Some(1_802_000));
@@ -379,12 +379,12 @@ fn looms_step_request_does_not_move_an_alarm_that_is_soon_enough() -> TestResult
 // a store that fails
 // ---------------------------------------------------------------------------
 
-/// **`LOOM-http-submit`** / **`LOOM-http-held`.** A post the store could
+/// **`STOE-http-submit`** / **`STOE-http-held`.** A post the store could
 /// not keep is a 500, as a read of `/held` it could not make is; both
 /// carry the store's own words, and the alarm is asked for a second
 /// on.
 #[test]
-fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
+fn stoe_host_store_that_fails_is_said_and_tried_again() -> TestResult {
     let (mut host, sql) = host("dev")?;
     sql.fail_after(0);
 
@@ -407,12 +407,12 @@ fn looms_host_store_that_fails_is_said_and_tried_again() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-arrival`** (R16; finding 72). A post whose `sent` row cannot be
+/// **`STOE-arrival`** (R16; finding 72). A post whose `sent` row cannot be
 /// written keeps nothing of its step: no record, no ID handed out, no
 /// `sent` row. The reply is a 500, and the same post sent again is held
 /// once, under the ID the first would have had.
 #[test]
-fn looms_host_post_whose_sent_row_fails_keeps_nothing_of_its_step() -> TestResult {
+fn stoe_host_post_whose_sent_row_fails_keeps_nothing_of_its_step() -> TestResult {
     let (mut host, sql) = host("dev")?;
     sql.refuse("INTO sent");
 
@@ -442,11 +442,11 @@ fn looms_host_post_whose_sent_row_fails_keeps_nothing_of_its_step() -> TestResul
 // what a host is told
 // ---------------------------------------------------------------------------
 
-/// **`LOOM-host`** / **`LOOM-entry`.** What a host is told is data: a
-/// weave, as its document, and an address. **`LOOM-start`.** A
+/// **`STOE-host`** / **`STOE-entry`.** What a host is told is data: a
+/// weave, as its document, and an address. **`STOE-start`.** A
 /// posted record is placed at the start.
 #[test]
-fn looms_host_config_reads_the_workers_variables() -> TestResult {
+fn stoe_host_config_reads_the_workers_variables() -> TestResult {
     let config = Config::read(&ci(), " https://ci.test/ ");
 
     assert!(config.weave.contains("\"admitted\""));
@@ -471,9 +471,9 @@ fn looms_host_config_reads_the_workers_variables() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A host that cannot start says every reason.
+/// **`STOE-construct`.** A host that cannot start says every reason.
 #[test]
-fn looms_host_that_cannot_start_says_why() -> TestResult {
+fn stoe_host_that_cannot_start_says_why() -> TestResult {
     let sql = Sqlite::new()?;
     let reason = |config: &Config| Host::start(config, sql.clone()).err().unwrap_or_default();
     let config = Config::read(&dev(), ENDPOINT);
@@ -517,13 +517,13 @@ fn looms_host_that_cannot_start_says_why() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-http-manifest`** / **`LOOM-host`.** A weave has no name
+/// **`STOE-http-manifest`** / **`STOE-host`.** A weave has no name
 /// (decision 0020). A Worker names the loom it serves after the endpoint
 /// its configuration gives: the first label of its host, which on
 /// workers.dev is the Worker's name. The manifest carries it, and a name
 /// set on the configuration stands over it.
 #[test]
-fn looms_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
+fn stoe_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
     assert_eq!(name_of("https://loom-dev.example.workers.dev"), "loom-dev");
     assert_eq!(name_of(" https://ci.test/ "), "ci");
     assert_eq!(name_of("http://runner:8787/"), "runner");
@@ -580,14 +580,14 @@ fn change(id: &str) -> Post {
     carrying(Post::new(id), json!({ "id": id, "size": 3 }))
 }
 
-/// **`LOOM-verb`** / **`LOOM-host`.** A weave whose start has a
+/// **`STOE-verb`** / **`STOE-host`.** A weave whose start has a
 /// command gives one container start for each record placed there: named
 /// by the command's number, with the line as written, the record as it
 /// stands in the state, and the default limit, the threading giving no
 /// leaf for the line. It is said once: asked again, there is nothing to
 /// start. The record waits in its state.
 #[test]
-fn looms_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestResult {
+fn stoe_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestResult {
     let sql = Sqlite::new()?;
     let mut host = checking_over(&json!("./check --strict"), &json!({}), &sql)?;
 
@@ -617,13 +617,13 @@ fn looms_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestRes
     Ok(())
 }
 
-/// **`LOOM-command`** / **`LOOM-host`.** The line is looked up as a name in
+/// **`STOE-command`** / **`STOE-host`.** The line is looked up as a name in
 /// the threading's leaves (R8): the leaf's command and its limit are
 /// what the container is told. A leaf that writes only a limit keeps the
 /// line, its limit, and the file `leaves/<line>` for the container to look
 /// for. A list is told as a list.
 #[test]
-fn looms_command_threadings_leaf_is_the_containers_command_on_a_worker() -> TestResult {
+fn stoe_command_threadings_leaf_is_the_containers_command_on_a_worker() -> TestResult {
     let leaves = json!({ "check": { "command": "scripts/check", "limit": "5m" } });
     let mut host = checking_over(&json!("check"), &leaves, &Sqlite::new()?)?;
     host.fetch(&post(&change("c1"))?, 2_000);
@@ -676,7 +676,7 @@ fn one_checking() -> Result<(Host<Sqlite>, Sqlite, u64), Box<dyn Error>> {
     Ok((host, sql, number))
 }
 
-/// **`LOOM-exit`** / **`LOOM-host`.** How command N ended, said at the
+/// **`STOE-exit`** / **`STOE-host`.** How command N ended, said at the
 /// results path with its number and no record (R10), moves the record by
 /// its way out: status 0 by `completed`, any other status by `failed`, and a
 /// limit that passed, a container that was lost, or one never started by
@@ -684,7 +684,7 @@ fn one_checking() -> Result<(Host<Sqlite>, Sqlite, u64), Box<dyn Error>> {
 /// error is a line for the Worker's log with its number, and so is why a
 /// command has no exit (R11); a command that wrote nothing there has none.
 #[test]
-fn looms_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResult {
+fn stoe_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResult {
     let (mut host, _, number) = one_checking()?;
     let (response, _) = host.finished(&ending(number, &ran(0, "", "")), 3_000);
     assert_eq!(response.status, 204, "{}", response.body);
@@ -722,12 +722,12 @@ fn looms_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResu
     Ok(())
 }
 
-/// **`LOOM-exit`** / **`LOOM-host`.** The same ending said twice moves the
+/// **`STOE-exit`** / **`STOE-host`.** The same ending said twice moves the
 /// record once: the second finds the number no longer the record's, and is
 /// shown to nothing. An ending for a number no record holds is shown to
 /// nothing: the reply is 204, and no record moves.
 #[test]
-fn looms_exit_ending_said_twice_or_for_no_record_moves_nothing_on_a_worker() -> TestResult {
+fn stoe_exit_ending_said_twice_or_for_no_record_moves_nothing_on_a_worker() -> TestResult {
     let (mut host, _, number) = one_checking()?;
     let passed = ending(number, &ran(0, "", ""));
     assert_eq!(host.finished(&passed, 3_000).0.status, 204);
@@ -746,12 +746,12 @@ fn looms_exit_ending_said_twice_or_for_no_record_moves_nothing_on_a_worker() -> 
     Ok(())
 }
 
-/// **`LOOM-host`.** An ending the store could not keep is 503, so the
+/// **`STOE-host`.** An ending the store could not keep is 503, so the
 /// container object says it again, and the record has not moved; said
 /// again, it moves. A body that is not one is 422: an ending that carries
 /// a record, and an effect envelope with its ending (R10).
 #[test]
-fn looms_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> TestResult {
+fn stoe_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> TestResult {
     let (mut host, sql, number) = one_checking()?;
     let passed = ending(number, &ran(0, "", ""));
     sql.fail_after(0);
@@ -778,10 +778,10 @@ fn looms_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> Tes
     Ok(())
 }
 
-/// **`LOOM-take`** / **`LOOM-exit`.** What the command printed reaches
+/// **`STOE-take`** / **`STOE-exit`.** What the command printed reaches
 /// `step`: a `take` that passed replaces the record with it.
 #[test]
-fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> TestResult {
+fn stoe_take_what_the_container_printed_replaces_the_record_on_a_worker() -> TestResult {
     let weave = checks(&json!("./size")).replace("\"run\"", "\"take\"");
     let document = json!({});
     let config = Config::document(&document.to_string(), &weave, ENDPOINT)?;
@@ -798,15 +798,15 @@ fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> Te
     Ok(())
 }
 
-/// **`LOOM-gone`** / **`LOOM-host`.** A command that ended the way its
+/// **`STOE-gone`** / **`STOE-host`.** A command that ended the way its
 /// state writes no way out for leaves its record gone, and the Worker's
 /// log has one line for it, with the state it left, as the native host
-/// writes it. **`LOOM-arrival`.** The host keeps the post's key all the
+/// writes it. **`STOE-arrival`.** The host keeps the post's key all the
 /// same: the same key sent again is replied to with the ID its record
 /// was held under, and is not held again (R16); another key is
 /// another record, under another ID.
 #[test]
-fn looms_gone_record_is_a_line_in_the_workers_log() -> TestResult {
+fn stoe_gone_record_is_a_line_in_the_workers_log() -> TestResult {
     let mut weave: Value = serde_json::from_str(&checks(&json!("./check")))?;
     weave["state"]["checking"]["move"] = json!([{ "completed": "landing" }]);
     let document = json!({});

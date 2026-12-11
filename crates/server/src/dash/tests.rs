@@ -24,7 +24,7 @@ fn a_loom_is_asked_where_it_listens() {
 /// set is said, not read as no token.
 #[test]
 fn a_threading_says_where_the_loom_is_and_its_token() -> Result<(), String> {
-    let file = std::env::temp_dir().join(format!("loom-dash-unit-{}.json", std::process::id()));
+    let file = std::env::temp_dir().join(format!("stoe-dash-unit-{}.json", std::process::id()));
     std::fs::write(
         &file,
         r#"{ "weave": "a/weave.json", "token": { "env": "DASH_UNIT_TOKEN" } }"#,
@@ -248,7 +248,7 @@ fn a_threading_says_where_its_events_are() -> Result<(), String> {
 /// end, the line cut there passed over; a file that is not there is said.
 #[test]
 fn the_newest_events_are_read_from_the_end_of_the_file() -> Result<(), String> {
-    let path = std::env::temp_dir().join(format!("loom-dash-unit-events-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("stoe-dash-unit-events-{}", std::process::id()));
     let event = |n: usize, source: &str| {
         serde_json::json!({ "id": n.to_string(), "source": source, "type": "t",
             "time": format!("{n}"), "subject": "s", "data": { "to": "x", "exit": null } })

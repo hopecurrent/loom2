@@ -1,7 +1,7 @@
 //! The issues weave, `examples/issues`, on the laptop host.
 //!
-//! **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-command`** /
-//! **`LOOM-stdin`** / **`LOOM-http-submit`** / **`LOOM-http-held`.**
+//! **`STOE-verb`** / **`STOE-exit`** / **`STOE-command`** /
+//! **`STOE-stdin`** / **`STOE-http-submit`** / **`STOE-http-held`.**
 //! Decision 0025, point 10: the first weave deployed holds issues. An issue
 //! is posted to `posted`, whose command `validate` is run on it: it is
 //! `accepted` when the issue follows the format and `rejected` when it does
@@ -71,7 +71,7 @@ fn image_is_here(test: &str) -> bool {
 /// localhost port.
 fn threading() -> Result<host::Host, Failure> {
     let mut settled = host::settle(host::read(&example().join("threading.json"))?)?;
-    // **`LOOM-host`.** The weave is found beside the threading.
+    // **`STOE-host`.** The weave is found beside the threading.
     assert_eq!(
         settled.weave,
         example().join("issues.json").display().to_string()
@@ -191,13 +191,13 @@ fn broken() -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-http-held`.** Decision
+/// **`STOE-verb`** / **`STOE-exit`** / **`STOE-http-held`.** Decision
 /// 0025, point 10. An issue that follows the format, labels and all, and
 /// one without labels with a title of exactly 120 characters, are held in
 /// `accepted`, each as it was posted: `validate` is a `run`, and a `run`
 /// leaves the record untouched.
 #[tokio::test]
-async fn looms_verb_issues_an_issue_that_follows_the_format_is_accepted_as_posted() -> TestResult {
+async fn stoe_verb_issues_an_issue_that_follows_the_format_is_accepted_as_posted() -> TestResult {
     if !image_is_here("an issue that follows the format is accepted") {
         return Ok(());
     }
@@ -228,11 +228,11 @@ async fn looms_verb_issues_an_issue_that_follows_the_format_is_accepted_as_poste
     Ok(())
 }
 
-/// **`LOOM-exit`** / **`LOOM-http-held`.** Decision 0025, point 10. An
+/// **`STOE-exit`** / **`STOE-http-held`.** Decision 0025, point 10. An
 /// issue that breaks any one rule of the format is held in `rejected`, as
 /// it was posted.
 #[tokio::test]
-async fn looms_exit_issues_an_issue_that_breaks_a_rule_is_rejected() -> TestResult {
+async fn stoe_exit_issues_an_issue_that_breaks_a_rule_is_rejected() -> TestResult {
     if !image_is_here("an issue that breaks a rule is rejected") {
         return Ok(());
     }
@@ -283,13 +283,13 @@ fn validate(stdin: &str) -> Result<(bool, String, String), Failure> {
     ))
 }
 
-/// **`LOOM-command`** / **`LOOM-stdin`.** Decision 0025, point 10. The
+/// **`STOE-command`** / **`STOE-stdin`.** Decision 0025, point 10. The
 /// command, handed an issue on its standard input, says on stderr every
 /// rule the issue breaks, one per line, and not only the first; it prints
 /// nothing on stdout, whether the issue passes or fails. Something that is
 /// not a JSON object fails, and says so.
 #[test]
-fn looms_command_issues_validate_says_every_rule_an_issue_breaks() -> TestResult {
+fn stoe_command_issues_validate_says_every_rule_an_issue_breaks() -> TestResult {
     if !image_is_here("validate says every rule an issue breaks") {
         return Ok(());
     }

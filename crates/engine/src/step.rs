@@ -1,11 +1,11 @@
 //! The one call into the engine: `step` (decision 0013).
 //!
-//! **`LOOM-step`.** [`Engine::step`] is given what arrived, how each command
+//! **`STOE-step`.** [`Engine::step`] is given what arrived, how each command
 //! it started ended, and the time now. It returns the commands to start, an
 //! outcome for each arrival, and the time at which it next needs to be
 //! called. It does no input or output and reads no clock: serving
 //! requests, keeping time and running commands belong to the host.
-//! **`LOOM-no-produce`.** Nothing is produced. It reads and writes records only
+//! **`STOE-no-produce`.** Nothing is produced. It reads and writes records only
 //! through the [`Store`] it was built with.
 //!
 //! Stepping a loom is [`step_record`] applied to each record that arrived,
@@ -20,16 +20,16 @@
 //! }
 //! ```
 //!
-//! **`LOOM-arrival`.** The engine reads nothing of the post a record
+//! **`STOE-arrival`.** The engine reads nothing of the post a record
 //! came in (decision 0019, point 3): every arrival it is given is a record
 //! of its own, held under an ID the store hands out. A record sent twice is
 //! dropped by the host before `step` (R16).
 //!
-//! **`LOOM-entry`.** An arrival is placed as a record of its own, and
+//! **`STOE-entry`.** An arrival is placed as a record of its own, and
 //! nothing else happens because it arrived: no held record is stepped
 //! because another names it (decision 0019).
 //!
-//! **`LOOM-ladder`.** A record takes at most one transition each time its
+//! **`STOE-ladder`.** A record takes at most one transition each time its
 //! ways out are tried. A record that could take another at once is saved
 //! with `now` as its wake time, so the step returns `now` and the host calls
 //! again: a step always ends, and a chain of open ways out is walked one
@@ -52,7 +52,7 @@ use crate::store::Store;
 
 pub use crate::record::Started;
 
-/// **`LOOM-exit`.** What the host says of a command it started: which one,
+/// **`STOE-exit`.** What the host says of a command it started: which one,
 /// by its number, and how it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ended {
@@ -110,7 +110,7 @@ pub enum Outcome {
     /// sender.
     Accepted(String),
     /// The gate's error: the arrival was sent to a state the loom does not
-    /// have (`LOOM-side-channel`). Nothing is held for it.
+    /// have (`STOE-side-channel`). Nothing is held for it.
     Refused {
         /// Why the gate refused it.
         reason: String,
@@ -185,7 +185,7 @@ pub struct Moved {
     pub reason: Reason,
 }
 
-/// **`LOOM-gone`.** A record a step let go (decision 0025).
+/// **`STOE-gone`.** A record a step let go (decision 0025).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gone {
     /// The ID the record was held under. It is not held any longer.
@@ -197,7 +197,7 @@ pub struct Gone {
 /// What one step came to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stepped {
-    /// **`LOOM-verb`** / **`LOOM-effects`.** The commands the host is to
+    /// **`STOE-verb`** / **`STOE-effects`.** The commands the host is to
     /// start, in the order the records entered their states: one for each
     /// record that moved into a state with a command, or was placed in one.
     /// None is a record, and none is kept. Each has a number the store has
@@ -209,7 +209,7 @@ pub struct Stepped {
     /// first move, then each move after a command ended, then each move of
     /// a record whose wake time had passed (decision 0025).
     pub moved: Vec<Moved>,
-    /// **`LOOM-gone`.** For each record that is gone in this step, its ID
+    /// **`STOE-gone`.** For each record that is gone in this step, its ID
     /// and the state it left, in the order the endings were given: its
     /// command ended a way with no way out written, or none open. Nothing
     /// else of it is said or kept.
@@ -279,24 +279,24 @@ where
         self.store
     }
 
-    /// **`LOOM-step`.** Take what arrived and the time now; place and move
+    /// **`STOE-step`.** Take what arrived and the time now; place and move
     /// the loom's records; return the commands to start and when to wake
     /// next.
     ///
     /// Each arrival gets an outcome, in order. One whose record cannot be
     /// read is [`Outcome::Unreadable`]. None costs the step the arrivals
-    /// beside it (`LOOM-weave-reverify`).
+    /// beside it (`STOE-weave-reverify`).
     ///
-    /// **`LOOM-side-channel`.** An arrival sent to a state the loom does
+    /// **`STOE-side-channel`.** An arrival sent to a state the loom does
     /// not have ([`Arrival::state`]) is [`Outcome::Refused`] with a reason
     /// that names the state, and nothing is held for it.
     ///
     /// Any other arrival is placed as a record of its own, under an ID the
     /// store hands out ([`Store::id`]): in the state its sender named, when
-    /// it named one; else at the start (`LOOM-entry`, `LOOM-start`). It
-    /// takes the first open way out of that state (`LOOM-ladder`), and
+    /// it named one; else at the start (`STOE-entry`, `STOE-start`). It
+    /// takes the first open way out of that state (`STOE-ladder`), and
     /// nothing else happens because it arrived. Nothing is read to know it
-    /// arrived before: that is the host's (`LOOM-arrival`).
+    /// arrived before: that is the host's (`STOE-arrival`).
     ///
     /// Then every record whose wake time has passed, and that has not
     /// arrived or moved in this step, takes its first open way out.
@@ -305,7 +305,7 @@ where
     /// stopped between the two finds the record where it was placed and
     /// steps it again.
     ///
-    /// **`LOOM-verb`.** A record that enters a state with a command, by a
+    /// **`STOE-verb`.** A record that enters a state with a command, by a
     /// move or by being placed, starts it: [`Stepped::started`] says which,
     /// for the host to run. Nothing is run here. The command is given a
     /// number by the store ([`Store::number`]), kept with the record as
@@ -315,14 +315,14 @@ where
     /// takes a new one.
     ///
     /// `ended` is what the host says of each command a step started that
-    /// has ended since (`LOOM-exit`). After the arrivals, each, in order, is
+    /// has ended since (`STOE-exit`). After the arrivals, each, in order, is
     /// shown to the record whose present command has its number
     /// ([`Store::commanded`]): the record takes its first open way out by
     /// [`way_out_after`](stoe_core::way_out_after), and moves and starts as
     /// any move does. With `run` and `query` the record is
     /// otherwise as it was.
     ///
-    /// **`LOOM-query`.** With `query`, a command that completed has printed
+    /// **`STOE-query`.** With `query`, a command that completed has printed
     /// one JSON object ([`Ended::printed`]): what came back. It is handed
     /// to the ways out of the record's state for this one try, so a
     /// condition may read it, and then it is gone: nothing of it is written
@@ -331,7 +331,7 @@ where
     /// printed nothing that reads as one JSON object counts as failed. Of a
     /// command that failed nothing printed is read.
     ///
-    /// **`LOOM-take`.** With `take`, a command that completed has printed the
+    /// **`STOE-take`.** With `take`, a command that completed has printed the
     /// whole record ([`Ended::printed`]): it is read as an arriving record
     /// is, and replaces the record, which keeps the ID it is held under,
     /// the state it is in and its command's number: what a command prints
@@ -345,7 +345,7 @@ where
     /// that started the command, even within the same millisecond, or is
     /// not held, is shown to nothing and changes nothing.
     ///
-    /// **`LOOM-gone`.** A record told its command ended, that takes no way
+    /// **`STOE-gone`.** A record told its command ended, that takes no way
     /// out, has nowhere to go: no way out is written for that ending, or
     /// none written is open (decision 0018 point 10). It is let go from
     /// the store ([`Store::forget`]): it is not held, nothing is started

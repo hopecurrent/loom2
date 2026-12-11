@@ -1,22 +1,22 @@
 //! One record, stepped: the strictly pure function under `step`.
 //!
-//! **`LOOM-step-record`.** [`step_record`] depends only on the record, the
+//! **`STOE-step-record`.** [`step_record`] depends only on the record, the
 //! time it entered its state, and the time now.
 //! It reads no store, no clock and no other record, so it can be called by
 //! hand with nothing else in reach.
 //!
-//! **`LOOM-entry`.** An arriving record is a record of its own (decision
+//! **`STOE-entry`.** An arriving record is a record of its own (decision
 //! 0014): [`place`] makes it one, in its entry state. The ID it is held
 //! under is the store's to hand out (decision 0019, point 3). The state it
 //! is in is kept beside it, in [`Held`] (decision 0025, point 8): a `state`
 //! its sender wrote in it is a field like any other.
 //! Nothing of an arriving record is ever written onto another.
 //!
-//! **`LOOM-ladder`.** A record takes the first way out of its state that is
+//! **`STOE-ladder`.** A record takes the first way out of its state that is
 //! open, and at most one.
 //!
 //! Nothing is performed here, and nothing is produced
-//! (**`LOOM-no-produce`**).
+//! (**`STOE-no-produce`**).
 
 use std::fmt;
 
@@ -36,9 +36,9 @@ use crate::step::Reason;
 pub struct Arrival {
     /// The record that arrived, as it was sent.
     pub record: Value,
-    /// **`LOOM-side-channel`.** The state its sender named, when it named
+    /// **`STOE-side-channel`.** The state its sender named, when it named
     /// one: the record is placed there, and is refused when the loom has no
-    /// such state. `None` places it at the start (**`LOOM-start`**).
+    /// such state. `None` places it at the start (**`STOE-start`**).
     pub state: Option<String>,
 }
 
@@ -53,7 +53,7 @@ impl Arrival {
     }
 
     /// A record posted to the loom, sent to `state`
-    /// (`LOOM-side-channel`).
+    /// (`STOE-side-channel`).
     #[must_use]
     pub fn sent(record: Value, state: impl Into<String>) -> Self {
         Self {
@@ -96,7 +96,7 @@ pub struct Held<R> {
     pub log: Vec<Entry>,
     /// The record as it stands now.
     pub record: R,
-    /// **`LOOM-exit`.** The number of the command started for the record's
+    /// **`STOE-exit`.** The number of the command started for the record's
     /// present stay, when one was. The store handed it out; how the command
     /// ended is reported by it, and finds this record only while it is
     /// here. A record that moves drops it.
@@ -189,9 +189,9 @@ impl Entry {
 pub struct Defined<'a, R, P = ()> {
     /// The transitions the loom allows.
     pub table: &'a [Transition<R, P>],
-    /// **`LOOM-verb`.** Each state's command, at most one for a state.
+    /// **`STOE-verb`.** Each state's command, at most one for a state.
     pub commands: &'a [Command],
-    /// **`LOOM-start`.** The start, where a record sent to no state is
+    /// **`STOE-start`.** The start, where a record sent to no state is
     /// placed, when the loom has one.
     pub start: Option<&'a str>,
     /// Each timeout of the table.
@@ -295,7 +295,7 @@ impl fmt::Display for Unwritable {
 
 impl std::error::Error for Unwritable {}
 
-/// **`LOOM-entry`.** The record that arrived, read as a record of its own.
+/// **`STOE-entry`.** The record that arrived, read as a record of its own.
 /// The step holds it under an ID the store hands out, in its entry state,
 /// entered at the time of the step: those are kept beside it, in [`Held`].
 ///
@@ -326,7 +326,7 @@ where
     serde_json::from_value(Value::Object(fields)).map_err(|error| error.to_string())
 }
 
-/// **`LOOM-take`.** The record a `take` command printed, in place of the
+/// **`STOE-take`.** The record a `take` command printed, in place of the
 /// held one: what it printed is the whole record, read as [`place`] reads
 /// an arriving one, one JSON object. The state the record is in is kept
 /// beside it, so what the command printed cannot move it. `None` when
@@ -339,7 +339,7 @@ where
     read_in(one_object(printed)?).ok()
 }
 
-/// **`LOOM-query`.** What a `query` that completed brought back: the one JSON
+/// **`STOE-query`.** What a `query` that completed brought back: the one JSON
 /// object it printed (R6). `None` when `printed` is empty or is not one
 /// JSON object. It is handed to the ways out for one try, and never read
 /// in as a record.
@@ -369,11 +369,11 @@ pub struct RecordStep<R> {
     pub moved: bool,
     /// Why the way out it took was open, when it took one (decision 0025).
     pub reason: Option<Opened>,
-    /// **`LOOM-gone`.** Whether the record is gone: its state's command
+    /// **`STOE-gone`.** Whether the record is gone: its state's command
     /// ended a way for which no way out is written, or none is open. It
     /// did not move and started nothing, and is not to be held any longer.
     pub gone: bool,
-    /// **`LOOM-verb`.** The command the record's move started: set when it
+    /// **`STOE-verb`.** The command the record's move started: set when it
     /// moved into a state that has one. Not a record: nothing of it is
     /// kept. A record's step has no store, so its
     /// [`number`](Started::number) is 0 here, and [`Held::command`] is
@@ -382,13 +382,13 @@ pub struct RecordStep<R> {
     pub started: Option<Started>,
 }
 
-/// **`LOOM-verb`** / **`LOOM-effects`.** A command for the host to start: a
+/// **`STOE-verb`** / **`STOE-effects`.** A command for the host to start: a
 /// record entered a state that has one. The engine performs nothing; this
 /// says what the host is to do. It is not a record: it is not kept, and
 /// not served.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Started {
-    /// **`LOOM-exit`.** The command's number. The loom hands it out and
+    /// **`STOE-exit`.** The command's number. The loom hands it out and
     /// reads it back: the host only passes it on, in the
     /// [`Ended`](crate::Ended) it reports. How the command ends counts for
     /// the stay that started it, and for no other.
@@ -446,7 +446,7 @@ impl Started {
     }
 }
 
-/// **`LOOM-timeout`.** When `held` next needs looking at, seen from `now`.
+/// **`STOE-timeout`.** When `held` next needs looking at, seen from `now`.
 ///
 /// `now` when a way out of its state is open already: the record moves on
 /// the next step. Otherwise the earliest moment after `now` at which a
@@ -469,15 +469,15 @@ pub(crate) fn wake_of<R>(loom: &Defined<'_, R>, held: &Held<R>, now: u64) -> Opt
         .min()
 }
 
-/// **`LOOM-step-record`.** Step one record at the time `now`: try the ways
+/// **`STOE-step-record`.** Step one record at the time `now`: try the ways
 /// out of the state `held` is in and take the first that is open; at most
-/// one (`LOOM-ladder`).
+/// one (`STOE-ladder`).
 ///
 /// A record that moves has entered its new state at `now`.
 /// A record with no way out open stays as it is, time of entry included,
 /// which is not an error.
 ///
-/// **`LOOM-verb`.** A record that moves into a state with a command starts
+/// **`STOE-verb`.** A record that moves into a state with a command starts
 /// it: the step says so as [`RecordStep::started`], for the stay begun at
 /// `now`. Nothing is run here.
 ///
@@ -505,19 +505,19 @@ where
     take(loom, held, way, now)
 }
 
-/// **`LOOM-exit`.** Step one record at the time `now` when its state's
+/// **`STOE-exit`.** Step one record at the time `now` when its state's
 /// command ended as `exited`: as [`step_record`], but the
 /// way out is the first open one by [`way_out_after`], so a way out written
 /// for how the command ended may be taken. A record that moves starts what
 /// any move does.
 ///
-/// **`LOOM-gone`.** A record that takes no way out has nowhere to go: no
+/// **`STOE-gone`.** A record that takes no way out has nowhere to go: no
 /// way out is written for how its command ended, or none written is open
 /// (decision 0018 point 10). The step says it is
 /// [`gone`](RecordStep::gone); it is as it was, and nothing is assumed in
 /// place of the way out not written.
 ///
-/// **`LOOM-query`.** `came_back` is what the state's `query` brought back,
+/// **`STOE-query`.** `came_back` is what the state's `query` brought back,
 /// when it did: [`way_out_after`] hands it to each guard for this one try.
 /// Nothing of it is written to the record or to what the step returns.
 ///

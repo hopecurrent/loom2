@@ -14,11 +14,11 @@ async fn ran(command: &str, limit: Duration) -> Ran {
     run_line(command, limit, Vec::new()).await
 }
 
-/// **`LOOM-host`.** `--run` reads `<name>=<command>`: the first `=`
+/// **`STOE-host`.** `--run` reads `<name>=<command>`: the first `=`
 /// divides them, so a command line may have its own, and neither side
 /// may be empty.
 #[test]
-fn looms_host_run_flag_reads_a_name_and_its_command() {
+fn stoe_host_run_flag_reads_a_name_and_its_command() {
     assert_eq!(
         parse("work=A=1 scripts/work --fast"),
         Ok(("work".to_string(), "A=1 scripts/work --fast".to_string()))
@@ -28,11 +28,11 @@ fn looms_host_run_flag_reads_a_name_and_its_command() {
     }
 }
 
-/// **`LOOM-command`.** The first leaf given for a name is the one used,
+/// **`STOE-command`.** The first leaf given for a name is the one used,
 /// and a name no leaf was given for has none. A leaf that writes no limit
 /// has [`DEFAULT_LIMIT`].
 #[test]
-fn looms_command_leaves_are_found_by_name() {
+fn stoe_command_leaves_are_found_by_name() {
     let quick = Leaf::command("true").limited(Duration::from_secs(5));
     let leaves = Leaves::none()
         .with("ask", "cat")
@@ -87,7 +87,7 @@ struct Scratch(std::path::PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let file = format!("loom-leaf-{}-{name}", std::process::id());
+        let file = format!("stoe-leaf-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(file);
         let _ = std::fs::remove_file(&path);
         Self(path)
@@ -100,13 +100,13 @@ impl Drop for Scratch {
     }
 }
 
-/// **`LOOM-exit`.** A command still running when its limit passes is
+/// **`STOE-exit`.** A command still running when its limit passes is
 /// killed, and has failed: what the host says of it is that it ran out of
 /// time, and what its limit was, and it says so in `timed_out` (finding
 /// 75). The host waited the limit, not the half minute the command would
 /// have slept.
 #[tokio::test]
-async fn looms_exit_command_past_its_limit_is_killed_and_has_failed() {
+async fn stoe_exit_command_past_its_limit_is_killed_and_has_failed() {
     let started = std::time::Instant::now();
 
     let killed = ran("sleep 30", Duration::from_millis(200)).await;
@@ -119,13 +119,13 @@ async fn looms_exit_command_past_its_limit_is_killed_and_has_failed() {
     assert!(reason.contains("200ms"), "{reason}");
 }
 
-/// **`LOOM-exit`** / **`LOOM-host`.** The limit kills the whole process
+/// **`STOE-exit`** / **`STOE-host`.** The limit kills the whole process
 /// group, not only the shell: a process the command started, and one that
 /// process started, are gone too. The command here ends at once and leaves
 /// a grandchild holding its stdout, so it is the grandchild the host is
 /// waiting for when the limit passes.
 #[tokio::test]
-async fn looms_exit_limit_kills_what_the_command_started() {
+async fn stoe_exit_limit_kills_what_the_command_started() {
     let ids = Scratch::new("ids");
     // The shell starts a second shell in the background, which starts a
     // sleep and waits for it. Each writes its process ID.
@@ -157,10 +157,10 @@ async fn looms_exit_limit_kills_what_the_command_started() {
     }
 }
 
-/// **`LOOM-host`.** A command dropped before it is done, as it is when
+/// **`STOE-host`.** A command dropped before it is done, as it is when
 /// its host stops, is killed with everything it started.
 #[tokio::test]
-async fn looms_host_command_dropped_is_killed_with_what_it_started() {
+async fn stoe_host_command_dropped_is_killed_with_what_it_started() {
     let ids = Scratch::new("dropped");
     let command = format!("sleep 30 & echo $! >>{ids}; wait", ids = ids.0.display());
 
@@ -172,10 +172,10 @@ async fn looms_host_command_dropped_is_killed_with_what_it_started() {
     assert!(gone(&started).await, "process {started} outlived its host");
 }
 
-/// **`LOOM-exit`.** A command that ends within its limit is not killed,
+/// **`STOE-exit`.** A command that ends within its limit is not killed,
 /// and neither is what it left running in the background.
 #[tokio::test]
-async fn looms_exit_command_done_in_time_leaves_its_background_alone() {
+async fn stoe_exit_command_done_in_time_leaves_its_background_alone() {
     let ids = Scratch::new("background");
     let command = format!(
         "sleep 30 >/dev/null 2>&1 & echo $! >>{ids}; echo done",
@@ -193,10 +193,10 @@ async fn looms_exit_command_done_in_time_leaves_its_background_alone() {
     }
 }
 
-/// **`LOOM-host`.** Of a long stderr, only the end is what the host says
+/// **`STOE-host`.** Of a long stderr, only the end is what the host says
 /// of a command.
 #[tokio::test]
-async fn looms_host_says_only_the_end_of_a_long_stderr() {
+async fn stoe_host_says_only_the_end_of_a_long_stderr() {
     use stoe_engine::serve::STDERR_TAIL;
 
     let long = "x".repeat(STDERR_TAIL * 2);

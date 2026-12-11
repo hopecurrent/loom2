@@ -32,7 +32,7 @@ const DESK: &str = "{ \"weavecode\": 1, \"start\": \"new\",\n  \"state\": { \"ne
 /// is served without the token when one is set, where `GET /held` is not.
 #[tokio::test]
 async fn health_says_the_loom_runs_and_what_it_is() -> TestResult {
-    let file = std::env::temp_dir().join(format!("loom-health-{}-desk.json", std::process::id()));
+    let file = std::env::temp_dir().join(format!("stoe-health-{}-desk.json", std::process::id()));
     std::fs::write(&file, DESK)?;
     let file = Scratch(file);
     let document = Threading::from_json(

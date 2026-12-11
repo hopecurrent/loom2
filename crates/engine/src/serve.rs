@@ -1,6 +1,6 @@
 //! What a host replies: a loom's HTTP surface, decided with no HTTP in it.
 //!
-//! **`LOOM-http-manifest`**, **`LOOM-http-held`**, **`LOOM-http-submit`.** A
+//! **`STOE-http-manifest`**, **`STOE-http-held`**, **`STOE-http-submit`.** A
 //! host has the socket; what goes back over it is decided here, once, so a
 //! loom replies to the same request the same way whatever hosts it: a process,
 //! a Durable Object, a test. Nothing here reads a request or writes a
@@ -10,7 +10,7 @@
 //! - One post is read: its body is the record ([`posted`]), and its
 //!   `Idempotency-Key` ([`idempotency_key`]) is the post's own ID. The
 //!   record is handed to `step` by the host, which drops a post whose key
-//!   it handed before (`LOOM-arrival`), and replied to ([`verdict`],
+//!   it handed before (`STOE-arrival`), and replied to ([`verdict`],
 //!   [`Reply::submitted`]).
 //! - [`held`] and [`Reply::held`]: every record the loom holds, each as it
 //!   stands now, at [`HELD_PATH`]. It reads the store through [`Served`].
@@ -21,7 +21,7 @@
 //! - [`Reply::health`]: that the loom is running, and what it is, at
 //!   [`HEALTH_PATH`].
 //!
-//! **`LOOM-no-produce`.** Nothing produced is served: a loom serves no
+//! **`STOE-no-produce`.** Nothing produced is served: a loom serves no
 //! `GET /records/{type}`.
 
 use std::fmt::{self, Display};
@@ -36,19 +36,19 @@ use crate::record::{Entry, Held, Unwritable};
 use crate::step::{Engine, Outcome, Reason, StepError};
 use crate::store::{MemoryStore, Store};
 
-/// Where a loom serves its manifest (`LOOM-http-manifest`).
+/// Where a loom serves its manifest (`STOE-http-manifest`).
 pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
 
-/// Where a loom accepts records (`LOOM-http-submit`).
+/// Where a loom accepts records (`STOE-http-submit`).
 pub const RECORDS_PATH: &str = "/records";
 
-/// The request header that is a post's own ID (`LOOM-arrival`): the IETF
+/// The request header that is a post's own ID (`STOE-arrival`): the IETF
 /// httpapi weave "The Idempotency-Key HTTP Header Field" (decision 0025,
 /// the standing rule).
 pub const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
 
 /// Where a loom serves every record it holds: `GET /held`
-/// (`LOOM-http-held`).
+/// (`STOE-http-held`).
 pub const HELD_PATH: &str = "/held";
 
 /// Where a loom says it is running and what it is: `GET /health`, served
@@ -127,7 +127,7 @@ pub enum Exit<'a> {
 /// How much of the end of a command's stderr a host says, in bytes.
 pub const STDERR_TAIL: usize = 2_000;
 
-/// **`LOOM-exit`.** How a state's command ended, as a way out reads it: the
+/// **`STOE-exit`.** How a state's command ended, as a way out reads it: the
 /// one reading of an exit, for both hosts. `exit` is how it came to its end,
 /// or `None` for a command that could not be started or was still running
 /// at its time limit.
@@ -160,7 +160,7 @@ pub fn command_not_started(reason: &str) -> String {
     format!("the command could not be started: {reason}")
 }
 
-/// The reason a submit was refused (`LOOM-http-submit`).
+/// The reason a submit was refused (`STOE-http-submit`).
 ///
 /// `Gate` is the loom's reply about the record's substance; `Shape` is its
 /// reply about the post's form; `Local` is the loom's own failure, not
@@ -346,7 +346,7 @@ where
     with_log(&held).map(Some).map_err(StepError::Unwritable)
 }
 
-/// **`LOOM-http-held`.** A held record as `GET /held` shows it:
+/// **`STOE-http-held`.** A held record as `GET /held` shows it:
 /// `{"id", "state", "since", "record"}`. The loom's own facts of the
 /// record sit beside it, and the record is as it stands now (decision 0025,
 /// point 8): it has a `state` field only when its sender wrote one.
@@ -479,7 +479,7 @@ pub fn posted(body: Value) -> Result<Value, SubmitError> {
 }
 
 /// The post's own ID, read from its `Idempotency-Key` header, when it has
-/// one (`LOOM-arrival`). With no header, every post is new.
+/// one (`STOE-arrival`). With no header, every post is new.
 ///
 /// The weave makes the header an Item Structured Field whose value is a
 /// String (RFC 9651, section 3.3.3): in double quotes, printable ASCII,
@@ -550,7 +550,7 @@ pub fn verdict<E: Display>(stepped: Result<Option<Outcome>, E>) -> Result<String
 }
 
 /// A held record as it stands now, under the ID the store handed out for
-/// it, with since when it has been in its state (`LOOM-http-held`:
+/// it, with since when it has been in its state (`STOE-http-held`:
 /// computed from the domain record).
 ///
 /// `since` is the store's to know, not a field of the record: it is
@@ -606,7 +606,7 @@ fn rfc3339(millis: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{milli:03}Z")
 }
 
-/// **`LOOM-http-held`.** `GET /held`: every record the loom holds, as it
+/// **`STOE-http-held`.** `GET /held`: every record the loom holds, as it
 /// stands now ([`as_it_stands`]): with the ID the store handed out and
 /// since when it has been in its state, in the order each was first saved.
 ///
