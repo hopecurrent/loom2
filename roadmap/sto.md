@@ -1040,16 +1040,17 @@ source, and 28.2 and 28.3 share only `crates/host/src/lib.rs` and a few
 lines of each host. 28.4 and 28.5 run one after the other, alone. 28.6
 runs after 28.5 if both are ready, as both change `sto.rs`.
 
-## 29. Stoe's ClickHouse adapter (one item)
+## 30. Stoe's ClickHouse adapter (one item)
 
-Decision 0036. The owner, 2026-12-11: "so that's making the statement,
-stoe speaks to clickhouse. fine by me. clickhouse-loom too, sure." What
-Stoe needs of a ClickHouse is written once, here; `hopecurrent/infra`
-keeps ClickHouse Cloud's API, Fly.io and Cloudflare, and calls it.
+Decision 0037. The owner, 2026-12-11: "so that's making the statement,
+stoe speaks to clickhouse. fine by me. clickhouse-loom too, sure." Then:
+follow common practice as far as it can. What Stoe needs of a ClickHouse
+is written once, here; `hopecurrent/infra` keeps ClickHouse Cloud's API,
+Fly.io and Cloudflare, and calls it.
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
-| [29.1](../design/work/29.1-the-clickhouse-adapter-sets-itself-up.md) | `adapters/clickhouse/setup` makes a ClickHouse ready for Stoe's events: `table`, `writer`, `key`, `address`, `prove`, `intended`, told the ClickHouse in the environment (issue #269) | S | — | #263 | someone other than its builder reads it |
+| [30.1](../design/work/30.1-the-clickhouse-adapter-sets-itself-up.md) | `adapters/clickhouse/setup` makes a ClickHouse ready for Stoe's events: `table`, `users` (two writers and two readers, one grant each), `credentials writer\|reader` (the one of the pair not in use), `address`, `intended`; a test proves it against a ClickHouse in Docker (issue #269) | S | — | #263 | someone other than its builder reads it |
 
 ## Dependency graph
 

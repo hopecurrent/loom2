@@ -1,66 +1,86 @@
 #!/usr/bin/env bash
 # adapters/clickhouse/setup — make a ClickHouse ready for Stoe's events
-# (decision 0036). adapters/README.md, "Setting a ClickHouse up", says how
+# (decision 0037). adapters/README.md, "Setting a ClickHouse up", says how
 # to run it.
 #
 #   setup table                    refuse a ClickHouse older than 25.3; apply
 #                                  the migrations dbmate has not, in order;
 #                                  stop when the database is not what
 #                                  schema.sql says
-#   setup writer                   the user stoe_writer exists, and may insert
-#                                  into stoe_events and nothing else
-#   setup key                      give stoe_writer a new password; write it,
-#                                  and nothing else, to stdout
+#   setup users                    the writers stoe_writer_a and _b may
+#                                  insert into stoe_events, the readers
+#                                  stoe_reader_a and _b may select from it,
+#                                  and none may do more
+#   setup credentials writer|reader
+#                                  a new password for the user of the pair
+#                                  not in use, which then is the one in use.
+#                                  stdout: two lines and nothing else, the
+#                                  user's name, then its password
 #   setup address                  write the address events are posted to,
 #                                  and nothing else, to stdout
-#   setup prove                    post the first event of examples.jsonl as
-#                                  stoe_writer, read it back as default, and
-#                                  show stoe_writer may not read. It gives
-#                                  stoe_writer a new password, which no one
-#                                  is told: run `key` after it
 #   setup intended <weave> <source>
 #                                  a sketch: each move the weave intends,
 #                                  held, never seen or broken, by the events
 #                                  of <source>
 #
 # The ClickHouse is named in the environment: CLICKHOUSE_ENDPOINT
-# (https://host:8443 or http://host:port) and CLICKHOUSE_ADMIN_KEY (the
-# password of `default`). Needs Docker and curl, and nothing else: jq and
-# dbmate run from their images. No secret is printed but by `key`, and
-# none is written to a file or passed as an argument of a program. What
-# it is doing goes to stderr; stdout holds only what was asked for. It
-# never says the endpoint but in `address` (decision 0031).
+# (https://host:port; http:// only for localhost, 127.0.0.1 and [::1]) and
+# CLICKHOUSE_ADMIN_KEY (the password of `default`). Needs Docker and curl,
+# and nothing else: jq and dbmate run from their images. No password is
+# printed but by `credentials`, and none is written to a file or passed as
+# an argument of a program. What it is doing goes to stderr; stdout holds
+# only what was asked for. It never says the endpoint but in `address`
+# (decision 0031).
 
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-ADAPTERS=$(dirname "$HERE")
 JQ_IMAGE=ghcr.io/jqlang/jq:1.8.1
 DBMATE_IMAGE=ghcr.io/amacneil/dbmate:2.39.0
 # The oldest ClickHouse whose JSON type is production ready.
 OLDEST_MAJOR=25 OLDEST_MINOR=3
-WRITER=stoe_writer
 TABLE=stoe_events
+IN_USE=stoe_users_in_use
+ROLES="writer reader"
 INSERT_QUERY='query=INSERT%20INTO%20stoe_events%20FORMAT%20JSONEachRow&async_insert=1&wait_for_async_insert=1&date_time_input_format=best_effort&input_format_skip_unknown_fields=1'
 
 die() { printf 'setup: %s\n' "$*" >&2; exit 1; }
 say() { printf '\n== %s\n' "$*" >&2; }
 
-command -v docker >/dev/null 2>&1 || die "Docker is not installed"
 command -v curl >/dev/null 2>&1 || die "curl is not installed"
+docker_here() { command -v docker >/dev/null 2>&1 || die "Docker is not installed"; }
 
-jq() { docker run --rm -i "$JQ_IMAGE" "$@"; }
+jq() { docker_here; docker run --rm -i "$JQ_IMAGE" "$@"; }
 # 40 letters and digits. Read from /dev/urandom; never an argument.
 random() { LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 40 || true; }
 
-# endpoint: ENDPOINT, from CLICKHOUSE_ENDPOINT, without a trailing slash
+# The one grant each role has, as SHOW GRANTS says it of user $1.
+grant_of() {
+  case "$1" in
+    writer) echo "INSERT ON default.$TABLE" ;;
+    reader) echo "SELECT ON default.$TABLE" ;;
+  esac
+}
+pair_of() { echo "stoe_$1_a stoe_$1_b"; }
+
+# endpoint: ENDPOINT, from CLICKHOUSE_ENDPOINT, without a trailing slash. A
+# password never goes over a plain connection but to this machine.
 endpoint() {
+  local rest
   ENDPOINT=${CLICKHOUSE_ENDPOINT-}
   ENDPOINT=${ENDPOINT%/}
   case "$ENDPOINT" in
-    https://?*|http://?*) ;;
-    '') die "CLICKHOUSE_ENDPOINT is not set (https://host:8443 or http://host:port)" ;;
-    *) die "CLICKHOUSE_ENDPOINT is not https://host:port or http://host:port" ;;
+    https://?*) ;;
+    http://?*)
+      rest=${ENDPOINT#http://}; rest=${rest%%/*}
+      case "$rest" in
+        # `user@host`: curl's host is after the `@`, so name none.
+        *@*) die "CLICKHOUSE_ENDPOINT names a user: give only https://host:port" ;;
+        localhost|localhost:*|127.0.0.1|127.0.0.1:*|'[::1]'|'[::1]:'*) ;;
+        *) die "CLICKHOUSE_ENDPOINT is http:// to another machine: a password is sent only over https://" ;;
+      esac ;;
+    '') die "CLICKHOUSE_ENDPOINT is not set (https://host:port)" ;;
+    *) die "CLICKHOUSE_ENDPOINT is not https://host:port" ;;
   esac
 }
 
@@ -76,10 +96,11 @@ ch() {
     --data-binary @-
 }
 
-# admin <sql>: as `default`; the answer without its status. Dies unless 200.
+# admin <sql> [url query]: as `default`; the answer without its status.
+# Dies unless 200.
 admin() {
   local out
-  out=$(printf '%s' "$1" | ch default "$ADMIN_KEY" "wait_end_of_query=1")
+  out=$(printf '%s' "$1" | ch default "$ADMIN_KEY" "wait_end_of_query=1${2:+&$2}")
   [ "$(tail -n 1 <<<"$out")" = "HTTP 200" ] || { printf '%s\n' "$out" >&2; die "that statement was refused"; }
   sed '$d' <<<"$out"
 }
@@ -155,70 +176,56 @@ cmd_table() {
   fi
 }
 
-# The grants stoe_writer has when it may insert into stoe_events and
-# nothing else, as SHOW GRANTS says them.
-WRITER_GRANTS="GRANT INSERT ON default.$TABLE TO $WRITER"
-
-cmd_writer() {
-  local grants
+cmd_users() {
+  local role user grants
   connect
-  say "The user $WRITER: may insert into $TABLE, and nothing else"
-  # Made with a password no one is told: `key` gives it one to hand out.
-  admin_secret "CREATE USER IF NOT EXISTS $WRITER IDENTIFIED WITH sha256_password BY '$(random)'"
-  admin "REVOKE ALL ON *.* FROM $WRITER" >/dev/null
-  admin "GRANT INSERT ON default.$TABLE TO $WRITER" >/dev/null
-  grants=$(admin "SHOW GRANTS FOR $WRITER")
-  [ "$grants" = "$WRITER_GRANTS" ] \
-    || { printf '%s\n' "$grants" >&2; die "$WRITER may do more than insert into $TABLE: a role granted to it?"; }
-  printf '%s\n' "$grants"
+  for role in $ROLES; do
+    case "$role" in
+      writer) say "The writers: may insert into $TABLE, and nothing else" ;;
+      reader) say "The readers: may select from $TABLE, and nothing else" ;;
+    esac
+    for user in $(pair_of "$role"); do
+      # Made with a password no one is told: `credentials` gives it one.
+      admin_secret "CREATE USER IF NOT EXISTS $user IDENTIFIED WITH sha256_password BY '$(random)'"
+      admin "REVOKE ALL ON *.* FROM $user" >/dev/null
+      admin "GRANT $(grant_of "$role") TO $user" >/dev/null
+      grants=$(admin "SHOW GRANTS FOR $user")
+      [ "$grants" = "GRANT $(grant_of "$role") TO $user" ] \
+        || { printf '%s\n' "$grants" >&2; die "$user may do more than its one grant: a role granted to it?"; }
+      printf '%s\n' "$grants"
+    done
+  done
 }
 
-# new_key: stoe_writer's one password is KEY, which only this run knows.
-# The password it had before stops working.
-new_key() {
-  KEY=$(random)
-  [ "${#KEY}" = 40 ] || die "no password was made"
-  admin_secret "ALTER USER $WRITER IDENTIFIED WITH sha256_password BY '$KEY'"
+# in_use <role>: the user of the pair that is in use, or nothing
+in_use() {
+  admin "SELECT argMax(user, since) FROM $IN_USE WHERE role = {role:String} HAVING count() > 0" \
+    "param_role=$1"
 }
 
-cmd_key() {
+cmd_credentials() {
+  local role=${1-} now next key user
+  case "$role" in writer|reader) ;; *) die "credentials writer|reader" ;; esac
   connect
-  admin "SELECT name FROM system.users WHERE name = '$WRITER'" | grep -qx "$WRITER" \
-    || die "no user $WRITER: run 'setup writer' first"
-  new_key
-  printf '%s\n' "$KEY"
+  for user in $(pair_of "$role"); do
+    admin "SELECT name FROM system.users WHERE name = '$user'" | grep -qx "$user" \
+      || die "no user $user: run 'setup users' first"
+  done
+  now=$(in_use "$role")
+  set -- $(pair_of "$role")
+  if [ "$now" = "$1" ]; then next=$2; else next=$1; fi
+  if [ -n "$now" ]; then say "A new password for $next; $now, in use until now, keeps the one it has"
+  else say "A new password for $next; neither was in use"; fi
+  key=$(random)
+  [ "${#key}" = 40 ] || die "no password was made"
+  admin_secret "ALTER USER $next IDENTIFIED WITH sha256_password BY '$key'"
+  admin "INSERT INTO $IN_USE (role, user) VALUES ('$role', '$next')" >/dev/null
+  printf '%s\n%s\n' "$next" "$key"
 }
 
 cmd_address() {
   endpoint
   printf '%s/?%s\n' "$ENDPOINT" "$INSERT_QUERY"
-}
-
-cmd_prove() {
-  local event id out
-  connect
-  admin "SELECT name FROM system.users WHERE name = '$WRITER'" | grep -qx "$WRITER" \
-    || die "no user $WRITER: run 'setup writer' first"
-  say "A new password for $WRITER, which no one is told: run 'setup key' after this"
-  new_key
-
-  say "One event of adapters/examples.jsonl, posted as an address adapter posts it"
-  event=$(head -n 1 "$ADAPTERS/examples.jsonl")
-  id=$(jq -r '.id' <<<"$event")
-  printf '%s\n' "$event"
-  echo "\$ curl -X POST \"\$CLICKHOUSE_URL\" -H 'X-ClickHouse-User: $WRITER' -H \"X-ClickHouse-Key: \$CLICKHOUSE_KEY\" --data-binary @-"
-  out=$(printf '%s' "$event" | ch "$WRITER" "$KEY" "$INSERT_QUERY")
-  printf '%s\n' "$out"
-  [ "$(tail -n 1 <<<"$out")" = "HTTP 200" ] || die "the event was not taken"
-
-  say "Read back, as default"
-  admin "SELECT * EXCEPT received, received FROM $TABLE WHERE id = '$id' ORDER BY received DESC LIMIT 1 FORMAT JSONEachRow"
-  echo "rows with that id: $(admin "SELECT count() FROM $TABLE WHERE id = '$id'")"
-
-  say "$WRITER may not read"
-  out=$(printf '%s' "SELECT count() FROM $TABLE" | ch "$WRITER" "$KEY" "")
-  sed -E 's/^(Code: [0-9]+\. [A-Za-z:.]+ [^.]*\.).*/\1/' <<<"$out" | tail -n 3
-  [ "$(tail -n 1 <<<"$out")" != "HTTP 200" ] || die "$WRITER read the table"
 }
 
 # --- a sketch: a weave's intentions, checked against what was seen ---------
@@ -229,12 +236,14 @@ cmd_prove() {
 # every command's exit as an event. So the events are a witness the command
 # did not write, and one query says of each statement whether it held, was
 # never seen, or was broken: a move the weave has no statement for, or one
-# whose command ended the other way.
+# whose command ended the other way. The source is a query parameter,
+# never written into the SQL.
 cmd_intended() {
   [ -f "${1-}" ] && [ -n "${2-}" ] || die "intended <weave> <source>"
-  local weave=$1 source=$2 rows
+  local weave=$1 source rows
   connect
-  rows=$(jq -c --arg s "$source" '
+  source="param_source=$(printf '%s' "$2" | jq -sRr '@uri')"
+  rows=$(jq -c '
     .state | to_entries[] | .key as $from
     | ((.value.run // .value.take // .value.query) | if type == "array" then join(" ") else . end) as $cmd
     | (.value.move // [])[]
@@ -242,44 +251,43 @@ cmd_intended() {
       elif has("failed") then {to: .failed, outcome: "failed", how: "fails"}
       elif has("go") then {to: .go, outcome: "none", after: .after}
       else empty end
-    | . + {source: $s, from: $from}
+    | . + {from: $from}
     | . + {statement: (
         if .after then "When a record has been in `\($from)` for \(.after), it shall move to `\(.to)`."
         else "When `\($cmd)` \(.how) on a record in `\($from)`, the record shall move to `\(.to)`." end)}
-    | {source, from, to, outcome, statement}' < "$weave" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")
-  local intended="format(JSONEachRow, 'source String, from String, to String, outcome String, statement String', '$rows')"
+    | {from, to, outcome, statement}' < "$weave" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")
+  local intended="format(JSONEachRow, 'from String, to String, outcome String, statement String', '$rows')"
   # Each move, with how the command before it ended: the event just before
   # a move, for the same record, is that command's ending, or there was none.
   local moves="
-    SELECT source, subject, time, from, to, outcome FROM (
-      SELECT source, subject, time, type, ifNull(data.from, '') AS from, ifNull(data.to, '') AS to,
+    SELECT subject, time, from, to, outcome FROM (
+      SELECT subject, time, type, ifNull(data.from, '') AS from, ifNull(data.to, '') AS to,
         lagInFrame(type) OVER w AS before, lagInFrame(data.exit) OVER w AS exit,
         multiIf(before != 'stoelzl.command.ended', 'none', exit = 0, 'passed', 'failed') AS outcome
       FROM $TABLE
-      WHERE source = '$source' AND type IN ('stoelzl.command.ended', 'stoelzl.record.moved')
+      WHERE source = {source:String} AND type IN ('stoelzl.command.ended', 'stoelzl.record.moved')
       WINDOW w AS (PARTITION BY source, subject ORDER BY time ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
     ) WHERE type = 'stoelzl.record.moved'"
 
-  say "Each statement of $(basename "$weave"), against the events of '$source'"
+  say "Each statement of $(basename "$weave"), against the events of '$2'"
   admin "SELECT if(count(m.subject) > 0, 'held', 'never seen') AS verdict, count(m.subject) AS seen, i.statement
     FROM $intended AS i LEFT JOIN ($moves) AS m
-      ON m.source = i.source AND m.from = i.from AND m.to = i.to AND m.outcome = i.outcome
+      ON m.from = i.from AND m.to = i.to AND m.outcome = i.outcome
     GROUP BY i.statement, i.from ORDER BY verdict, i.from
-    SETTINGS join_use_nulls = 1 FORMAT PrettyCompactMonoBlock"
+    SETTINGS join_use_nulls = 1 FORMAT PrettyCompactMonoBlock" "$source"
 
   say "Moves no statement allows"
   admin "SELECT 'broken' AS verdict, m.subject, m.time, m.from, m.to, m.outcome AS command_ended
     FROM ($moves) AS m LEFT ANTI JOIN $intended AS i
-      ON m.source = i.source AND m.from = i.from AND m.to = i.to AND m.outcome = i.outcome
-    ORDER BY m.time FORMAT PrettyCompactMonoBlock"
+      ON m.from = i.from AND m.to = i.to AND m.outcome = i.outcome
+    ORDER BY m.time FORMAT PrettyCompactMonoBlock" "$source"
 }
 
 case "${1-}" in
-  table)    cmd_table ;;
-  writer)   cmd_writer ;;
-  key)      cmd_key ;;
-  address)  cmd_address ;;
-  prove)    cmd_prove ;;
-  intended) shift; cmd_intended "$@" ;;
-  *) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  table)       cmd_table ;;
+  users)       cmd_users ;;
+  credentials) shift; cmd_credentials "$@" ;;
+  address)     cmd_address ;;
+  intended)    shift; cmd_intended "$@" ;;
+  *) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
