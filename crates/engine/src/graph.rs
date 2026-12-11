@@ -71,36 +71,36 @@ const WORDS: [&str; 16] = [
 /// in the drawing's order and its edges, one for each way out. Mermaid
 /// and DOT are both written from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Drawing {
+pub struct Drawing {
     /// Each state, in the order it is drawn.
-    pub(crate) states: Vec<State>,
+    pub states: Vec<State>,
     /// The start's place in `states`.
-    pub(crate) start: usize,
+    pub start: usize,
     /// Each way out, its state's in the order written, the states in the
     /// order they are drawn. A state no edge leaves is an end.
-    pub(crate) edges: Vec<Edge>,
+    pub edges: Vec<Edge>,
 }
 
 /// One state of a [`Drawing`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct State {
+pub struct State {
     /// The state's name, as the draft writes it.
-    pub(crate) name: String,
+    pub name: String,
     /// Its verb and its command, `take work`, or `None` for a state with
     /// no command (decision 0028).
-    pub(crate) command: Option<String>,
+    pub command: Option<String>,
 }
 
 /// One way out of a [`Drawing`], between two of its states' places.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Edge {
+pub struct Edge {
     /// The place of the state it leaves.
-    pub(crate) from: usize,
+    pub from: usize,
     /// The place of the state it goes to.
-    pub(crate) to: usize,
+    pub to: usize,
     /// What it is labelled, as the draft writes it, or `None` for the
     /// first way out of a state with no condition.
-    pub(crate) label: Option<String>,
+    pub label: Option<String>,
 }
 
 impl Drawing {
@@ -110,7 +110,7 @@ impl Drawing {
     ///
     /// Every fault building the loom finds, as the host refuses the draft
     /// for at its start: a draft with faults is not drawn.
-    pub(crate) fn of(definition: &Definition) -> Result<Self, Vec<ConstructionError>> {
+    pub fn of(definition: &Definition) -> Result<Self, Vec<ConstructionError>> {
         let mut parts = definition.clone().parts::<Value, ()>(NAME)?;
         parts.manifest.endpoint = ENDPOINT.to_string();
         let loom = Loom::new(parts)?;
@@ -188,6 +188,46 @@ impl Drawing {
         })
     }
 
+    /// The drawing written as Graphviz DOT, as [`dot`] writes a draft: a
+    /// dashboard draws a drawing it has added to (item 24.12).
+    #[must_use]
+    pub fn dot(&self) -> String {
+        let mut text = String::from(concat!(
+            "digraph {\n",
+            "    node [shape=box, style=\"rounded,filled\", fillcolor=\"white\"];\n",
+            "    start [shape=point, label=\"\", fillcolor=\"black\"];\n",
+            "    end [shape=doublecircle, label=\"\"];\n",
+        ));
+        for (place, state) in self.states.iter().enumerate() {
+            let mut label = quoted(&state.name);
+            if let Some(command) = &state.command {
+                label.push_str("\\n");
+                label.push_str(&quoted(command));
+            }
+            let _ = writeln!(text, "    s{place} [label=\"{label}\"];");
+        }
+        let _ = writeln!(text, "    start -> s{};", self.start);
+        for place in 0..self.states.len() {
+            for edge in self.edges.iter().filter(|edge| edge.from == place) {
+                let to = edge.to;
+                match &edge.label {
+                    Some(label) => {
+                        let label = quoted(label);
+                        let _ = writeln!(text, "    s{place} -> s{to} [label=\"{label}\"];");
+                    }
+                    None => {
+                        let _ = writeln!(text, "    s{place} -> s{to};");
+                    }
+                }
+            }
+            if self.ends(place) {
+                let _ = writeln!(text, "    s{place} -> end;");
+            }
+        }
+        text.push_str("}\n");
+        text
+    }
+
     /// Whether no edge leaves the state at `place`.
     fn ends(&self, place: usize) -> bool {
         !self.edges.iter().any(|edge| edge.from == place)
@@ -258,41 +298,7 @@ pub fn mermaid(definition: &Definition) -> Result<String, Vec<ConstructionError>
 /// Every fault building the loom finds, as for [`mermaid`]: a draft with
 /// faults is not drawn.
 pub fn dot(definition: &Definition) -> Result<String, Vec<ConstructionError>> {
-    let drawing = Drawing::of(definition)?;
-    let mut text = String::from(concat!(
-        "digraph {\n",
-        "    node [shape=box, style=\"rounded,filled\", fillcolor=\"white\"];\n",
-        "    start [shape=point, label=\"\", fillcolor=\"black\"];\n",
-        "    end [shape=doublecircle, label=\"\"];\n",
-    ));
-    for (place, state) in drawing.states.iter().enumerate() {
-        let mut label = quoted(&state.name);
-        if let Some(command) = &state.command {
-            label.push_str("\\n");
-            label.push_str(&quoted(command));
-        }
-        let _ = writeln!(text, "    s{place} [label=\"{label}\"];");
-    }
-    let _ = writeln!(text, "    start -> s{};", drawing.start);
-    for place in 0..drawing.states.len() {
-        for edge in drawing.edges.iter().filter(|edge| edge.from == place) {
-            let to = edge.to;
-            match &edge.label {
-                Some(label) => {
-                    let label = quoted(label);
-                    let _ = writeln!(text, "    s{place} -> s{to} [label=\"{label}\"];");
-                }
-                None => {
-                    let _ = writeln!(text, "    s{place} -> s{to};");
-                }
-            }
-        }
-        if drawing.ends(place) {
-            let _ = writeln!(text, "    s{place} -> end;");
-        }
-    }
-    text.push_str("}\n");
-    Ok(text)
+    Ok(Drawing::of(definition)?.dot())
 }
 
 /// `label` as it is written inside DOT's quotes: `"` and `\` after a
