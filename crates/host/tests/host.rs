@@ -443,6 +443,28 @@ fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> TestResult {
     Ok(())
 }
 
+/// **Decision 0025, point 7.** A record ID that is not UTF-8 once its
+/// escapes are read is 400, in words, and was 404 on the Worker before the
+/// owner chose (2026-12-11): "400 - it's an \"i don't get you\", right?"
+#[test]
+fn stoe_http_a_record_id_not_utf8_is_400() -> TestResult {
+    let mut host = host_told("dev", DEV, told("dev", DEV, Vec::new()))?;
+    let (response, _) = host.fetch(&Request::get("/records/%E2%82"), 2_000);
+    assert_eq!(
+        (
+            response.status,
+            response.content_type,
+            response.body.as_str()
+        ),
+        (
+            400,
+            Some("text/plain; charset=utf-8"),
+            "Failed to read the record ID in the path: %E2%82 is not UTF-8 once its escapes are read"
+        )
+    );
+    Ok(())
+}
+
 /// Decision 0025, point 9. With a token, every request but `GET /health`
 /// that does not carry `Authorization: Bearer <token>` is answered 401
 /// with `WWW-Authenticate: Bearer`, no body and no time to wake, and

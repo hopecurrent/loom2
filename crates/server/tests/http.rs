@@ -414,3 +414,127 @@ async fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> TestRe
     sto.shutdown().await;
     Ok(())
 }
+
+// -----------------------------------------------------------------------
+// **Decision 0035, point 4.** The laptop reads a request as every host
+// does: `stoe-host`'s `route` decides 404, 405, 415 and 400, and axum only
+// carries the bytes. A post of JSON over the body limit is still 413.
+// -----------------------------------------------------------------------
+
+/// Send `method` to `target` with `content_type` and `body`, and say the
+/// status, the `Allow`, the `Content-Type` and the body that come back.
+async fn asked(
+    base: &str,
+    method: &str,
+    target: &str,
+    content_type: Option<&str>,
+    body: String,
+) -> Result<(u16, Option<String>, Option<String>, String), Box<dyn Error>> {
+    let mut request = reqwest::Client::new().request(
+        reqwest::Method::from_bytes(method.as_bytes())?,
+        format!("{base}{target}"),
+    );
+    if let Some(content_type) = content_type {
+        request = request.header(reqwest::header::CONTENT_TYPE, content_type);
+    }
+    let response = request.body(body).send().await?;
+    let header = |name: &str| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+    };
+    let (allow, content_type) = (header("allow"), header("content-type"));
+    Ok((
+        response.status().as_u16(),
+        allow,
+        content_type,
+        response.text().await?,
+    ))
+}
+
+#[tokio::test]
+async fn stoe_http_the_laptop_refuses_a_request_as_route_does() -> TestResult {
+    let server = start(sample_manifest(), StandIn::new()).await?;
+    let base = server.base.as_str();
+    let text = Some("text/plain; charset=utf-8".to_string());
+    let json = Some("application/json");
+
+    assert_eq!(
+        asked(base, "PUT", "/nowhere", None, String::new()).await?,
+        (404, None, None, String::new())
+    );
+    assert_eq!(
+        asked(base, "GET", RECORDS_PATH, None, String::new()).await?,
+        (405, Some("POST".to_string()), None, String::new())
+    );
+    assert_eq!(
+        asked(base, "POST", HELD_PATH, json, "{}".to_string()).await?,
+        (405, Some("GET,HEAD".to_string()), None, String::new())
+    );
+    assert_eq!(
+        asked(
+            base,
+            "POST",
+            RECORDS_PATH,
+            Some("text/plain"),
+            "{}".to_string()
+        )
+        .await?,
+        (
+            415,
+            None,
+            text.clone(),
+            "Expected request with `Content-Type: application/json`".to_string()
+        )
+    );
+    assert_eq!(
+        asked(base, "POST", RECORDS_PATH, json, "{\"id\": }".to_string()).await?,
+        (
+            400,
+            None,
+            text.clone(),
+            "Failed to parse the request body as JSON: expected value at line 1 column 8"
+                .to_string()
+        )
+    );
+    assert_eq!(
+        asked(base, "GET", "/records/%E2%82", None, String::new()).await?,
+        (
+            400,
+            None,
+            text.clone(),
+            "Failed to read the record ID in the path: %E2%82 is not UTF-8 once its escapes are read"
+                .to_string()
+        )
+    );
+    // Over the limit: a post of JSON is 413; one that is not JSON is 415
+    // before its body is read; a body nothing reads is not looked at.
+    let large = format!("{{\"id\":\"{}\"}}", "x".repeat(3 * 1024 * 1024));
+    assert_eq!(
+        asked(base, "POST", RECORDS_PATH, json, large.clone()).await?,
+        (
+            413,
+            None,
+            text,
+            "Failed to buffer the request body: length limit exceeded".to_string()
+        )
+    );
+    assert_eq!(
+        asked(
+            base,
+            "POST",
+            RECORDS_PATH,
+            Some("text/plain"),
+            large.clone()
+        )
+        .await?
+        .0,
+        415
+    );
+    assert_eq!(asked(base, "GET", HELD_PATH, None, large).await?.0, 200);
+    let head = asked(base, "HEAD", MANIFEST_PATH, None, String::new()).await?;
+    assert_eq!((head.0, head.3), (200, String::new()));
+    Ok(())
+}
