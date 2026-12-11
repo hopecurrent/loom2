@@ -8,8 +8,9 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use serde_json::Value;
-use stoe_engine::{Gone, Line, Moved, Reason};
-use stoe_host::event::{CUT, Event, Kind, LOG_KEEP, kept_end, rfc3339};
+use stoe_engine::step::Ending;
+use stoe_engine::{Gone, Line, Moved, Reason, Started, Stepped, Verb};
+use stoe_host::event::{CUT, Event, Kind, LOG_KEEP, gone_line, kept_end, label, rfc3339};
 use stoe_host::threading::{Adapter, AdapterTo, Threading};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -136,6 +137,116 @@ fn decision_0025_timed_out_is_the_hosts_word() {
     assert_eq!(moved(Reason::After), Some(Reason::After));
     let started = Event::started("1", "checking", &line).timed_out();
     assert_eq!(started.data.reason, None);
+}
+
+/// Decision 0034, point 6, with decision 0025, point 1. The events a step
+/// makes are said in one order on every host: each move, then each record
+/// gone, then each command started; what arrived is not among them.
+#[test]
+fn decision_0034_point_6_a_step_makes_its_events_in_one_order() {
+    let line = Line::from("work");
+    let stepped = Stepped {
+        started: vec![Started {
+            number: 7,
+            id: "b".to_string(),
+            state: "working".to_string(),
+            verb: Verb::Run,
+            line: line.clone(),
+            record: Value::Null,
+        }],
+        outcomes: Vec::new(),
+        moved: vec![Moved {
+            id: "b".to_string(),
+            from: "open".to_string(),
+            to: "working".to_string(),
+            reason: Reason::Failed,
+        }],
+        gone: vec![Gone {
+            id: "a".to_string(),
+            from: "done".to_string(),
+        }],
+        wake: None,
+    };
+    let said = Event::stepped(&stepped);
+    assert_eq!(
+        said,
+        vec![
+            Event::moved(&stepped.moved[0]),
+            Event::gone(&stepped.gone[0]),
+            Event::started("b", "working", &line),
+        ]
+    );
+    // A move keeps the reason the step says.
+    assert_eq!(said[0].data.reason, Some(Reason::Failed));
+    let none = Stepped {
+        started: Vec::new(),
+        outcomes: Vec::new(),
+        moved: Vec::new(),
+        gone: Vec::new(),
+        wake: Some(5),
+    };
+    assert!(Event::stepped(&none).is_empty());
+}
+
+/// Decision 0034, point 6, with decision 0025, points 1 and 5. A command's
+/// ending is said as the record's log is told it: its exit and the kept end
+/// of its stderr; with the host's words when it has no exit to tell; and
+/// `TimedOut` when it ran past its limit.
+#[test]
+fn decision_0034_point_6_an_ending_is_said_as_the_log_is_told() {
+    let line = Line::from("work");
+    let ran = Ending {
+        exit: Some(1),
+        ..Ending::default()
+    }
+    .stderr(b"first\nlast", 4);
+    let told = Event::ending("1", "working", &line, 250, &ran, None);
+    let mut expected = Event::ended("1", "working", &line, 250);
+    expected.data.exit = Some(1);
+    expected.data.stderr = Some(format!("{CUT}last"));
+    assert_eq!(told, expected);
+
+    let killed = Ending {
+        timed_out: true,
+        ..Ending::default()
+    };
+    let words = Some("ran past its limit".to_string());
+    let told = Event::ending("1", "working", &line, 600_000, &killed, words.clone());
+    assert_eq!(told.data.reason, Some(Reason::TimedOut));
+    assert_eq!(told.data.message, words);
+    assert_eq!((told.data.exit, told.data.stderr), (None, None));
+
+    let lost = Some("the container was lost".to_string());
+    let told = Event::ending("1", "working", &line, 9, &Ending::default(), lost.clone());
+    assert_eq!(told.data.reason, None);
+    assert_eq!(told.data.message, lost);
+    assert_eq!(told.data.duration_ms, Some(9));
+}
+
+/// `STOE-gone`. A record that is gone is one line, with the state it left,
+/// the same on every host (decision 0034, point 6).
+#[test]
+fn stoe_gone_is_one_line_with_the_state_it_left() {
+    let gone = Gone {
+        id: "a".to_string(),
+        from: "done".to_string(),
+    };
+    assert_eq!(
+        gone_line(&gone),
+        r#"sto: a record left "done" for nowhere and is gone"#
+    );
+}
+
+/// Decision 0031, point 2. An address is called up to its query, which may
+/// hold a key; one with none is called whole.
+#[test]
+fn decision_0031_point_2_an_address_is_called_up_to_its_query() {
+    assert_eq!(
+        label("https://example.com/in?key=q"),
+        "https://example.com/in"
+    );
+    assert_eq!(label("https://example.com/in"), "https://example.com/in");
+    assert_eq!(label("?only"), "");
 }
 
 /// Decision 0025, point 2. An event type is one of the six, by its name.
