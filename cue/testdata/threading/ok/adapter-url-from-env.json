@@ -1,0 +1,1 @@
+{"weave":"d.json","adapters":[{"url":{"env":"CLICKHOUSE_URL"},"headers":{"X-ClickHouse-User":"stoe_writer","X-ClickHouse-Key":{"env":"CLICKHOUSE_KEY"}}}]}
