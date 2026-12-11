@@ -1026,10 +1026,10 @@ duplication must be minimized as much as possible for q/a to pass."
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
-| [28.1](../design/work/28.1-check-counts-what-is-written-twice.md) | `./check` counts what is written twice across the crates, and fails when the count rises | S | — | — | — |
-| [28.2](../design/work/28.2-a-request-is-read-once.md) | A request is read once, in `stoe-host`; the laptop's HTTP library only carries bytes | S | — | — | — |
-| [28.3](../design/work/28.3-what-a-host-asks-of-a-store.md) | What a host asks of a store is one trait: a post's key, and a step with its key as one write | S | — | — | — |
-| [28.4](../design/work/28.4-the-host-is-written-once.md) | The host is written once, in `stoe-host`, and the Worker runs it | M | — | 28.2, 28.3 | — |
+| [28.1](../design/work/28.1-check-counts-what-is-written-twice.md) | `./check` counts what is written twice across the crates, and fails when the count rises | S | done, #264 | — | — |
+| [28.2](../design/work/28.2-a-request-is-read-once.md) | A request is read once, in `stoe-host`; the laptop's HTTP library only carries bytes | S | done, #265, #267 | — | — |
+| [28.3](../design/work/28.3-what-a-host-asks-of-a-store.md) | What a host asks of a store is one trait: a post's key, and a step with its key as one write | S | done, #266 | — | — |
+| [28.4](../design/work/28.4-the-host-is-written-once.md) | The host is written once, in `stoe-host`, and the Worker runs it | M | done, #268 | 28.2, 28.3 | — |
 | [28.5](../design/work/28.5-the-laptop-runs-the-host.md) | The laptop runs the same host: `sto.rs` only listens, runs, delivers and wakes | M | — | 28.4 | — |
 | [28.6](../design/work/28.6-an-ending-and-an-address-once.md) | An ending and an adapter's address are each read once (findings 120 to 122) | S | — | 28.4 | — |
 | [28.7](../design/work/28.7-every-place-passes-one-contract.md) | Every place passes one contract: one list of cases, run against the host and each adapter | S | — | 28.5 | — |
