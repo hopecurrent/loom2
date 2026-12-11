@@ -2,7 +2,7 @@
 //!
 //! **`STOE-verb`** / **`STOE-take`** / **`STOE-query`** / **`STOE-gone`** /
 //! **`STOE-side-channel`.** The loom is started from the example's
-//! `intake.json` and a threading that binds each command name to a
+//! `intake.sto.json` and a threading that binds each command name to a
 //! stub: a small script that reads the record on its standard input and
 //! prints what its verb needs, with no network and no model. Ideas and
 //! rulings are posted over HTTP, and the test reads where each is held.
@@ -87,7 +87,7 @@ impl Drop for Scratch {
 /// The example's weave, with `waiting` asking again after [`AGAIN`]
 /// where the file says an hour.
 fn weave() -> Result<Value, Failure> {
-    let json = std::fs::read_to_string(example().join("intake.json"))?;
+    let json = std::fs::read_to_string(example().join("intake.sto.json"))?;
     let mut document: Value = serde_json::from_str(&json)?;
     let again = &mut document["state"]["waiting"]["move"][0]["after"];
     assert_eq!(*again, json!("1h"), "waiting asks again after an hour");
@@ -156,7 +156,7 @@ esac",
 /// each command name to its stub.
 async fn start(scratch: &Scratch) -> Result<RunningLoom, Failure> {
     stubs(scratch)?;
-    let loom = scratch.at("intake.json");
+    let loom = scratch.at("intake.sto.json");
     std::fs::write(&loom, serde_json::to_string(&weave()?)?)?;
     let leaves: serde_json::Map<String, Value> = ["check", "review", "revise", "ruled", "remember"]
         .into_iter()
@@ -382,7 +382,7 @@ fn stoe_side_channel_intake_threading_declares_nothing() -> TestResult {
     let settled = host::settle(host::read(&example().join("host.json"))?)?;
     assert_eq!(
         settled.weave,
-        example().join("intake.json").display().to_string()
+        example().join("intake.sto.json").display().to_string()
     );
     assert_eq!(settled.leaves, Leaves::none());
     for name in ["check", "review", "revise", "ruled", "remember"] {

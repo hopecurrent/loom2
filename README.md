@@ -78,7 +78,7 @@ happened".
 scripts/setup                # once on a new machine: installs what is missing, says what is here
 cargo test --workspace       # every test
 cargo clippy --workspace --all-targets -- -D warnings
-cargo run --bin sto -- --weave examples/weaves/dev.json --port 3000   # /.well-known/stoe.json
+cargo run --bin sto -- --weave examples/weaves/dev.sto.json --port 3000   # /.well-known/stoe.json
 ```
 
 ## Run it yourself
@@ -102,7 +102,7 @@ runner's:
 
 ```json
 {
-  "weave": "examples/weaves/runner.json",
+  "weave": "examples/weaves/runner.sto.json",
   "port": 3002,
   "upstreams": {
     "http://127.0.0.1:3000": { "lease": "queued" }
@@ -245,7 +245,7 @@ again, and the runner starts that second lease as new work. A lease
 shorter than the work takes would start the work a second time beside
 itself, so keep the lease at least as long as the leaf's `limit`; it is
 the `after` on `leased`, and the `lease_expiry`, in
-[`examples/weaves/dev.json`](examples/weaves/dev.json). If your
+[`examples/weaves/dev.sto.json`](examples/weaves/dev.sto.json). If your
 agent hangs, the leaf's `limit` ends it: after ten minutes
 the host kills the command and everything it started, and the runner hears
 that the work failed because it ran out of time. A leaf that writes no
@@ -389,7 +389,7 @@ consumes, and what it produces. This is the ci loom, whole:
 ```
 
 A host serves any weave file the same way: put its path in the
-threading, `"weave": "examples/weaves/ci.json"`, or give it to
+threading, `"weave": "examples/weaves/ci.sto.json"`, or give it to
 `--weave`. Nothing is compiled for it, and no Rust type describes its
 record: the record is the JSON that arrived. A name that is not a file is
 not a weave: `sto --weave dev` stops with `sto: weave dev: No
@@ -406,7 +406,7 @@ otherwise it is the input to the record that ran the effect and is not
 kept. The command after a result is given that result's fields as
 `.input`, beside the record as `.record`.
 
-A loom of your own may be that file alone: `sto looms/check.json`. With no
+A loom of your own may be that file alone: `sto looms/check.sto.json`. With no
 threading, a record posted of a type the weave consumes enters its
 entry state, when it names one; when it names several, a threading says
 which. Each effect's command is then the `sh` its run carries, or the file

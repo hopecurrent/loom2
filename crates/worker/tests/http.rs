@@ -160,7 +160,7 @@ fn stoe_side_channel_a_post_names_its_state_in_the_query() -> Result<(), serde_j
 
 /// The dev example's weave: what a Worker is handed as its
 /// `WEAVE`.
-const DEV: &str = include_str!("../../../examples/weaves/dev.json");
+const DEV: &str = include_str!("../../../examples/weaves/dev.sto.json");
 
 /// **`STOE-side-channel`** / **`STOE-http-submit`.** On the Worker, a post
 /// with `?state=` lands in that state; a post with none lands at the

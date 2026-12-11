@@ -1,5 +1,5 @@
 {
-  "weave": "issues.json",
+  "weave": "issues.sto.json",
   "port": 8080,
   "listen": "0.0.0.0",
   "data": "/data/issues.journal",

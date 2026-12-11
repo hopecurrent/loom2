@@ -11,12 +11,12 @@ type Failure = Box<dyn Error + Send + Sync>;
 
 /// The example weaves, by the paths of their files from this crate's
 /// directory, where a test runs. No host knows them by name.
-const DEV: &str = "../../examples/weaves/dev.json";
-const INTAKE: &str = "../../examples/intake/intake.json";
+const DEV: &str = "../../examples/weaves/dev.sto.json";
+const INTAKE: &str = "../../examples/intake/intake.sto.json";
 /// The dev weave by an absolute path, for a document written elsewhere.
 const DEV_ABSOLUTE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../examples/weaves/dev.json"
+    "/../../examples/weaves/dev.sto.json"
 );
 
 /// A queued work item, as a sender hands one to the dev example.
@@ -144,7 +144,7 @@ fn flags_build_the_threading_they_spell() -> Result<(), Failure> {
     ])?;
     let mut written = Threading::from_json(
         r#"{
-            "weave": "../../examples/weaves/dev.json",
+            "weave": "../../examples/weaves/dev.sto.json",
             "port": 3000,
             "listen": "0.0.0.0",
             "data": "dev.journal",
@@ -166,7 +166,7 @@ fn flags_build_the_threading_they_spell() -> Result<(), Failure> {
 #[test]
 fn listen_flag_stands_over_the_documents_listen() -> Result<(), Failure> {
     let document = Threading::from_json(
-        r#"{ "weave": "../../examples/weaves/dev.json", "listen": "127.0.0.1" }"#,
+        r#"{ "weave": "../../examples/weaves/dev.sto.json", "listen": "127.0.0.1" }"#,
     )?;
     let flags = Cli::try_parse_from(["sto", "--listen", "0.0.0.0"])?.document();
     assert_eq!(host::settle(flags.over(document))?.listen, "0.0.0.0");
@@ -203,7 +203,8 @@ async fn manifest_at(url: String) -> Result<stoe_core::LoomManifest, Failure> {
 /// **`STOE-http-manifest`** / **`STOE-host`.** A weave has no name
 /// (decision 0020): the loom is named where it is started. Started with
 /// `--name`, its manifest carries that name; started without, its
-/// weave's file name without `.json`.
+/// weave's file name without `.sto.json` (decision 0026, point 8) or
+/// `.json`.
 #[test]
 fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Failure> {
     let cat = ["--run", "work=cat", "--run", "check=cat"];
@@ -220,8 +221,11 @@ fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Fail
     assert_eq!(unnamed.name, None);
     let served = run(unnamed, manifest_at)??;
     assert_eq!(served.name, "dev");
+    assert_eq!(host::name_of(Path::new("weaves/club.sto.json")), "club");
     assert_eq!(host::name_of(Path::new("weaves/club.json")), "club");
     assert_eq!(host::name_of(Path::new("weaves/club")), "club");
+    assert_eq!(host::name_of(Path::new("weaves/club.sto")), "club.sto");
+    assert_eq!(host::name_of(Path::new("club.weave")), "club.weave");
     Ok(())
 }
 
@@ -265,7 +269,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
 
     let misspelt = Written::new(
         "misspelt",
-        r#"{ "weave": "../../examples/weaves/dev.json", "prot": 3000 }"#,
+        r#"{ "weave": "../../examples/weaves/dev.sto.json", "prot": 3000 }"#,
     )?;
     let mut wrong = cli(None);
     wrong.host = Some(misspelt.0.clone());
