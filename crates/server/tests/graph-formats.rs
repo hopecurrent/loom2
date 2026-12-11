@@ -323,7 +323,10 @@ fn graph_0026_24_5_draws_no_draft_with_faults_in_any_format() -> TestResult {
         assert!(output.stdout.is_empty());
         assert_eq!(
             String::from_utf8(output.stderr)?,
-            format!("{path}: the start \"nowhere\" is not a state the loom has\n")
+            format!(
+                "{path}: the start \"nowhere\" is not a state the loom has\n\
+                 {path}: the table has no rows\n"
+            )
         );
     }
     Ok(())
