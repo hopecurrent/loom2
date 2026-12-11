@@ -17,10 +17,10 @@ fn setup(argument: &str) -> Result<Output, Box<dyn Error>> {
     Ok(Command::new("bash").arg(script).arg(argument).output()?)
 }
 
-/// Plan item 23.20. `scripts/setup --check` names every tool `./check`,
-/// `cue/check`, `scripts/build-command-image` and `wrangler dev` need, each
-/// with its version or `MISSING`, and exits 0 when none is missing and 1
-/// when one is.
+/// Plan items 23.20 and 23.25. `scripts/setup --check` names every tool
+/// `./check`, `cue/check`, `scripts/build-command-image`, `wrangler dev`
+/// and `scripts/deploy` need, each with its version or `MISSING`, and exits
+/// 0 when none is missing and 1 when one is.
 #[test]
 fn setup_check_names_each_tool_a_machine_needs() -> TestResult {
     let ran = setup("--check")?;
@@ -35,6 +35,8 @@ fn setup_check_names_each_tool_a_machine_needs() -> TestResult {
         "jq",
         "node",
         "wrangler",
+        "fly",
+        "curl",
         "docker",
         "docker-buildx",
     ] {
