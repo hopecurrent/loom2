@@ -3,10 +3,11 @@
 # scripts/work-inside in beside this file.
 #
 # What is in it: git, jq, curl, a C toolchain, Node, the pi coding agent,
-# and Rust (stable, with clippy and rustfmt). Nothing of yours: no key, no
+# and Rust (1.100.1, with clippy and rustfmt). Nothing of yours: no key, no
 # repository, no configuration.
 
-ARG NODE_VERSION=24
+# Pinned: Node 24.24.0, from Docker Hub's official `node` image.
+ARG NODE_VERSION=24.24.0
 FROM node:${NODE_VERSION}-bookworm-slim AS node
 
 FROM debian:bookworm-slim
@@ -29,7 +30,9 @@ RUN npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSIO
 
 # Rust, for everyone in the container: the toolchain is under /usr/local,
 # and what a build downloads goes under the home directory.
-ARG RUST_TOOLCHAIN=stable
+# Pinned: Rust 1.100.1, from rustup's own installer (sh.rustup.rs). The
+# Debian packages above are pinned by the release, bookworm.
+ARG RUST_TOOLCHAIN=1.100.1
 ENV RUSTUP_HOME=/usr/local/rustup \
     PATH=/usr/local/cargo/bin:$PATH
 RUN curl -fsSL https://sh.rustup.rs \

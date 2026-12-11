@@ -1,0 +1,11 @@
+# The Rust toolchain every build here uses, which rustup installs by
+# itself the first time `cargo` is run in this repository: the channel CI
+# uses (.github/workflows/check.yml, dtolnay/rust-toolchain@stable), the
+# components ./check runs (rustfmt, clippy, and llvm-tools-preview for
+# cargo-llvm-cov), and the target the core, the engine and the Worker are
+# built for.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy", "llvm-tools-preview"]
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

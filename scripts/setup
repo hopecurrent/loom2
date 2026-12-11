@@ -1,0 +1,311 @@
+#!/usr/bin/env bash
+# scripts/setup — set up a machine to build, check and run Stoe. Run it once
+# on a new machine, and again whenever you like: it installs only what is
+# missing, and says what it did.
+#
+#   scripts/setup           install what is missing, then say what is here
+#   scripts/setup --check   install nothing; only say what is here
+#
+# It ends by printing each tool with its version, and exits 1 naming any
+# tool still missing. It asks no question and edits no shell profile.
+#
+# What it sets up is what these run:
+#
+#   ./check                       rustup and cargo, with the toolchain in
+#                                 rust-toolchain.toml (rustfmt, clippy,
+#                                 llvm-tools-preview, wasm32-unknown-unknown),
+#                                 and cargo-llvm-cov
+#   cargo nextest run             cargo-nextest (AGENTS.md's inner loop)
+#   cue/check                     cue v0.18
+#   scripts/build-command-image   docker, with buildx
+#   wrangler dev                  wrangler 4.173.1, on Node
+#   scripts/work, scripts/check   jq (the dev loom's commands, on a laptop)
+#
+# Where each comes from:
+#
+#   macOS   Homebrew, from the Brewfile at the root (`brew bundle`); then the
+#           toolchain through rustup, and wrangler from npm. Homebrew's
+#           rustup is keg-only: cargo is in $(brew --prefix rustup)/bin, which
+#           is not on the PATH until you put it there.
+#   Linux   rustup's own installer (https://sh.rustup.rs); cargo-nextest and
+#           cargo-llvm-cov from crates.io (`cargo install --locked`); cue and
+#           jq from their own GitHub releases, checked by SHA-256 (cue's pinned
+#           here, jq's from its release), into ~/.local/bin; wrangler from npm
+#           into ~/.local.
+#           Node and docker are not installed here: install them with your
+#           distribution's package manager, and run this again.
+#
+# A Dockerfile installs what its own image needs; this is for the machine.
+set -u
+
+CUE_VERSION=v0.18.0
+JQ_VERSION=1.8.2
+WRANGLER_VERSION=4.173.1
+NEXTEST_VERSION=0.9.152
+LLVM_COV_VERSION=0.9.4
+NODE_LEAST=22.19.0 # what wrangler $WRANGLER_VERSION asks of Node (its `engines`)
+# cue's release publishes no checksum file: these are the SHA-256 digests
+# GitHub records for v0.18.0's two Linux archives.
+CUE_SHA256_amd64=6f763cc20c42174344fbead70737714d63a50c3fa7ec71179e67974c4f9c5f81
+CUE_SHA256_arm64=20b99a70821f358413318d80c956d36214aa98f61307af19130d31c3490b8451
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+# From the root, rustup reads rust-toolchain.toml.
+cd "$root" || exit 1
+
+check_only=
+case "${1:-}" in
+"") ;;
+--check) check_only=1 ;;
+*)
+	echo "usage: scripts/setup [--check]" >&2
+	exit 2
+	;;
+esac
+
+os=$(uname -s)
+case "$(uname -m)" in
+x86_64 | amd64) arch=amd64 ;;
+arm64 | aarch64) arch=arm64 ;;
+*) arch=$(uname -m) ;;
+esac
+
+say() { printf 'setup: %s\n' "$*"; }
+
+# Where what this installs is put, so the checks below find it whether or
+# not it is on your PATH yet.
+extra_path="$HOME/.cargo/bin:$HOME/.local/bin"
+if command -v brew >/dev/null 2>&1; then
+	brew_prefix=$(brew --prefix)
+	extra_path="$brew_prefix/opt/rustup/bin:$extra_path"
+fi
+PATH="$extra_path:$PATH"
+export PATH
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# ---- install -----------------------------------------------------------------
+
+install_macos() {
+	if ! have brew; then
+		say "Homebrew is not installed; install it from https://brew.sh and run this again"
+		return
+	fi
+	if brew bundle check --no-upgrade --file="$root/Brewfile" >/dev/null 2>&1; then
+		say "everything in the Brewfile is installed"
+	else
+		# Install what is missing; upgrade nothing already here.
+		say "brew bundle install, from $root/Brewfile (Homebrew)"
+		brew bundle install --no-upgrade --file="$root/Brewfile" ||
+			say "brew bundle failed; what it missed is named below"
+	fi
+	# rustup is keg-only; its proxies are here, now on this script's PATH.
+	PATH="$(brew --prefix rustup)/bin:$PATH"
+	# Homebrew's docker-buildx is a plugin docker finds only in a plugin
+	# folder: link it into ~/.docker/cli-plugins, docker's own.
+	plugin="$brew_prefix/lib/docker/cli-plugins/docker-buildx"
+	if [ -x "$plugin" ] && ! docker buildx version >/dev/null 2>&1; then
+		mkdir -p "$HOME/.docker/cli-plugins"
+		ln -sf "$plugin" "$HOME/.docker/cli-plugins/docker-buildx"
+		say "linked $plugin into ~/.docker/cli-plugins"
+	fi
+}
+
+# Fetch $1 to $2, from a tool's own GitHub release.
+fetch() {
+	say "fetching $1"
+	curl --fail --silent --show-error --location --retry 3 --output "$2" "$1"
+}
+
+install_linux() {
+	mkdir -p "$HOME/.local/bin"
+	if ! have rustup; then
+		say "installing rustup, from rustup's own installer (https://sh.rustup.rs)"
+		curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+			sh -s -- -y --no-modify-path --default-toolchain none ||
+			say "rustup's installer failed"
+	fi
+	install_toolchain
+	if have cargo && ! cargo nextest --version >/dev/null 2>&1; then
+		say "installing cargo-nextest $NEXTEST_VERSION, from crates.io"
+		cargo install --locked "cargo-nextest@$NEXTEST_VERSION" || say "cargo-nextest failed to install"
+	fi
+	if have cargo && ! cargo llvm-cov --version >/dev/null 2>&1; then
+		say "installing cargo-llvm-cov $LLVM_COV_VERSION, from crates.io"
+		cargo install --locked "cargo-llvm-cov@$LLVM_COV_VERSION" || say "cargo-llvm-cov failed to install"
+	fi
+	scratch=$(mktemp -d) || return
+	if ! cue_ok; then
+		base="https://github.com/cue-lang/cue/releases/download/$CUE_VERSION"
+		file="cue_${CUE_VERSION}_linux_${arch}.tar.gz"
+		eval "digest=\${CUE_SHA256_$arch:-}"
+		if fetch "$base/$file" "$scratch/$file" &&
+			(cd "$scratch" && echo "$digest  $file" | sha256sum -c -) >/dev/null &&
+			tar -xzf "$scratch/$file" -C "$scratch" cue; then
+			install -m 755 "$scratch/cue" "$HOME/.local/bin/cue"
+			say "installed cue $CUE_VERSION in ~/.local/bin, from github.com/cue-lang/cue"
+		else
+			say "cue did not install"
+		fi
+	fi
+	if ! have jq; then
+		base="https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION"
+		file="jq-linux-$arch"
+		if fetch "$base/$file" "$scratch/$file" && fetch "$base/sha256sum.txt" "$scratch/sha256sum.txt" &&
+			(cd "$scratch" && grep " $file\$" sha256sum.txt | sha256sum -c -) >/dev/null; then
+			install -m 755 "$scratch/$file" "$HOME/.local/bin/jq"
+			say "installed jq $JQ_VERSION in ~/.local/bin, from github.com/jqlang/jq"
+		else
+			say "jq did not install"
+		fi
+	fi
+	rm -rf "$scratch"
+	node_ok || say "Node $NODE_LEAST or later is not installed: install it with your distribution's package manager, or from nodejs.org"
+	have docker || say "docker is not installed: install Docker Engine and its buildx plugin with your distribution's package manager"
+}
+
+# The toolchain rust-toolchain.toml names, with its components and target.
+install_toolchain() {
+	have rustup || return
+	say "rustup toolchain install, as rust-toolchain.toml says"
+	rustup toolchain install || say "rustup could not install the toolchain"
+}
+
+install_wrangler() {
+	[ "$(wrangler_version)" = "$WRANGLER_VERSION" ] && return
+	have npm && node_ok || return
+	say "installing wrangler $WRANGLER_VERSION, from npm"
+	if [ "$os" = Darwin ]; then
+		npm install --global "wrangler@$WRANGLER_VERSION" || say "wrangler failed to install"
+	else
+		npm install --global --prefix "$HOME/.local" "wrangler@$WRANGLER_VERSION" || say "wrangler failed to install"
+	fi
+}
+
+# ---- what is here ------------------------------------------------------------
+
+# Whether Node is at least $NODE_LEAST.
+node_ok() {
+	have node || return 1
+	node -e 'const [a, b, c] = process.versions.node.split(".").map(Number);
+		const [x, y, z] = process.argv[1].split(".").map(Number);
+		process.exit(a > x || (a === x && (b > y || (b === y && c >= z))) ? 0 : 1)' "$NODE_LEAST"
+}
+
+cue_ok() { have cue && cue version 2>/dev/null | head -n 1 | grep -q "cue version v0\.18\."; }
+wrangler_version() { have wrangler && wrangler --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1; }
+
+missing=()
+
+# One line for a tool: its name, and its version or what is wrong.
+row() {
+	printf '  %-22s %s\n' "$1" "$2"
+}
+
+report_tool() {
+	name=$1
+	shift
+	if version=$("$@" 2>/dev/null | head -n 1) && [ -n "$version" ]; then
+		row "$name" "$version"
+	else
+		row "$name" "MISSING"
+		missing+=("$name")
+	fi
+}
+
+report() {
+	echo
+	echo "What is here:"
+	report_tool rustup rustup --version
+	report_tool cargo cargo --version
+	report_tool rustc rustc --version
+	if have rustup && rustc --version >/dev/null 2>&1; then
+		installed=$(rustup component list --installed 2>/dev/null)
+		targets=$(rustup target list --installed 2>/dev/null)
+		for part in rustfmt clippy llvm-tools; do
+			if printf '%s\n' "$installed" | grep -q "^$part"; then
+				row "  $part" "installed"
+			else
+				row "  $part" "MISSING"
+				missing+=("$part")
+			fi
+		done
+		if printf '%s\n' "$targets" | grep -q '^wasm32-unknown-unknown$'; then
+			row "  wasm32-unknown-unknown" "installed"
+		else
+			row "  wasm32-unknown-unknown" "MISSING"
+			missing+=(wasm32-unknown-unknown)
+		fi
+	fi
+	report_tool cargo-nextest cargo nextest --version
+	report_tool cargo-llvm-cov cargo llvm-cov --version
+	if cue_ok; then
+		row cue "$(cue version | head -n 1)"
+	elif have cue; then
+		row cue "$(cue version | head -n 1), not v0.18 as the handoff names"
+		missing+=("cue v0.18")
+	else
+		row cue "MISSING"
+		missing+=(cue)
+	fi
+	report_tool jq jq --version
+	if node_ok; then
+		row node "$(node --version)"
+	elif have node; then
+		row node "$(node --version), not $NODE_LEAST or later, which wrangler needs"
+		missing+=("node $NODE_LEAST")
+	else
+		row node "MISSING"
+		missing+=(node)
+	fi
+	wv=$(wrangler_version)
+	if [ "$wv" = "$WRANGLER_VERSION" ]; then
+		row wrangler "$wv"
+	elif [ -n "$wv" ]; then
+		row wrangler "$wv, not $WRANGLER_VERSION"
+		missing+=("wrangler $WRANGLER_VERSION")
+	else
+		row wrangler "MISSING"
+		missing+=(wrangler)
+	fi
+	report_tool docker docker --version
+	report_tool docker-buildx docker buildx version
+	if have docker && ! docker info >/dev/null 2>&1; then
+		echo "  (docker is installed but its daemon is not running: start it, as \`colima start\` on a Mac set up by this script)"
+	fi
+
+	# Say how to reach what is installed off the PATH; edit nothing.
+	echo
+	for dir in ${extra_path//:/ }; do
+		case ":$user_path:" in
+		*":$dir:"*) ;;
+		*)
+			[ -d "$dir" ] && [ -n "$(ls "$dir" 2>/dev/null)" ] &&
+				echo "Not on your PATH: $dir. Add it in your shell's profile, as export PATH=\"$dir:\$PATH\"."
+			;;
+		esac
+	done
+}
+
+user_path=${PATH#"$extra_path:"}
+
+if [ -z "$check_only" ]; then
+	case "$os" in
+	Darwin) install_macos ;;
+	Linux) install_linux ;;
+	*) say "$os is not a system this script knows: it only reports" ;;
+	esac
+	[ "$os" = Linux ] || install_toolchain
+	install_wrangler
+fi
+
+report
+
+if [ ${#missing[@]} -gt 0 ]; then
+	echo
+	printf 'Missing: %s\n' "${missing[*]}"
+	[ -n "$check_only" ] && echo "Run scripts/setup to install them."
+	exit 1
+fi
+echo
+echo "Everything Stoe needs is here."
