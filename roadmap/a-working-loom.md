@@ -1,6 +1,6 @@
 # A working loom
 
-Replaced by [`loom.md`](loom.md) on 2026-12-08: its boxes are there now. Kept
+Replaced by [`sto.md`](sto.md) on 2026-12-08: its boxes are there now. Kept
 because older briefs name it.
 
 Draft, 2026-12-07. The product path. Where it says S, one worker session; M, one

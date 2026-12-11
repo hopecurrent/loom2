@@ -2,10 +2,10 @@
 
 Repository: /Users/dawn/hopecurrent/loom2 (GitHub hopecurrent/loom2). You work in your own git worktree on your own branch `work/<item>-<slug>`.
 
-Read first: AGENTS.md, design/decisions/0025-before-the-first-deploy.md (and 0022 to 0024), design/glossary.md, and your brief in design/work/. The plan (roadmap/loom.md, section 23) wins over the brief.
+Read first: AGENTS.md, design/decisions/0025-before-the-first-deploy.md (and 0022 to 0024), design/glossary.md, and your brief in design/work/. The plan (roadmap/sto.md, section 23) wins over the brief.
 
 Rules:
-- Touch only the source files your brief's `touches` names, plus tests for them. You may append a finding to quality/findings.md. Do NOT edit roadmap/loom.md, design/handoff.md, other briefs, design/decisions/, .github/ (unless your brief names a file there), or ./check. In your own brief you may fill only "As built".
+- Touch only the source files your brief's `touches` names, plus tests for them. You may append a finding to quality/findings.md. Do NOT edit roadmap/sto.md, design/handoff.md, other briefs, design/decisions/, .github/ (unless your brief names a file there), or ./check. In your own brief you may fill only "As built".
 - Names stay as they are in the code today: crates `loom-*`, binary `loom`, `passed`, the threading key `loom`, "definition" in code. Do not rename anything; items 23.15 to 23.17 do that later.
 - Do not add `"weavecode": 1` to drafts unless your brief says so.
 - Tests cite a requirement id where the spec has one; where it has none, cite the decision ("decision 0025, point N") in the test's doc comment.

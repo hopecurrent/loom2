@@ -1,6 +1,6 @@
 # Stoe
 
-A loom checks one thing. Several looms together move work from start to
+A sto checks one thing. Several stos together move work from start to
 finish, with no central server and no step that can be skipped or weakened.
 
 ---
@@ -12,9 +12,9 @@ screen passed. The offer only goes out if the interview panel approved and
 the reference check came back.
 
 You could track this in a spreadsheet and hope nobody skips the rules. Or
-you could give it to a loom.
+you could give it to a sto.
 
-A loom is three declarations:
+A sto is three declarations:
 
 - **What comes in** — the kind of record it handles (an application)
 - **The rules** — what must be true to move from one stage to the next
@@ -23,50 +23,50 @@ A loom is three declarations:
   a rejection with reasons)
 
 Everything between entry and exit — who's holding it, whether it timed out,
-whether it got resubmitted — is the loom's own business. The rest of the
+whether it got resubmitted — is the sto's own business. The rest of the
 system only sees what enters and what leaves.
 
 ## Why you'd use it
 
-A checklist works once. A loom works every time, mechanically, without
+A checklist works once. A sto works every time, mechanically, without
 anyone having to remember the rules.
 
 A pipeline breaks when you add a step — you have to wire it in, test the
-wiring, make sure you didn't break the step before it. A loom doesn't
-touch existing looms when you add a new one. It declares what it reads and
+wiring, make sure you didn't break the step before it. A sto doesn't
+touch existing stos when you add a new one. It declares what it reads and
 what it writes, and plugs in.
 
-No loom trusts any other. If the interview loom says the candidate passed,
-the offer loom still checks that the references came back. Every step
+No sto trusts any other. If the interview sto says the candidate passed,
+the offer sto still checks that the references came back. Every step
 re-verifies.
 
 ## The weave
 
-One loom gates one thing. Connect several and you have a weave.
+One sto gates one thing. Connect several and you have a weave.
 
-A hiring weave: the application loom feeds the interview loom. The
-interview loom feeds the offer loom. The offer loom produces the final
+A hiring weave: the application sto feeds the interview sto. The
+interview sto feeds the offer sto. The offer sto produces the final
 decision. Each runs independently. Each checks its own rules. If you add a
-background check step, you deploy a new loom and point it between interview
+background check step, you deploy a new sto and point it between interview
 and offer — nothing else changes.
 
-The same pattern works for code (a dev loom feeds a CI loom feeds a
-retrospective loom), for design (a proposal loom feeds a spec loom feeds a
-dev loom), for experiments, for procurement, for anything with stages and
+The same pattern works for code (a dev sto feeds a CI sto feeds a
+retrospective sto), for design (a proposal sto feeds a spec sto feeds a
+dev sto), for experiments, for procurement, for anything with stages and
 rules.
 
-Looms find each other by declaring what they consume and what they produce.
+Stos find each other by declaring what they consume and what they produce.
 The graph emerges from those declarations. No orchestrator. No pipeline
 config.
 
-## When a loom fails
+## When a sto fails
 
 Four things can fail, and each is replied to differently. **Input** goes back
 to the caller: the record is not accepted, and the response carries the
 gate's own message. An **upstream** is retried: the cursor stays where it
 was, so nothing is skipped and nothing is invented. A **local** failure
 (the store) fails the step, and the transition is not
-committed. A **construction** failure stops the process: a loom either
+committed. A **construction** failure stops the process: a sto either
 starts valid, or does not start.
 
 Nothing fails quietly. There is no fifth result that means "nothing
@@ -83,7 +83,7 @@ cargo run --bin sto -- --weave examples/weaves/dev.sto.json --port 3000   # /.we
 
 ## Run it yourself
 
-Three looms on one machine do a piece of work from start to finish: `dev`
+Three stos on one machine do a piece of work from start to finish: `dev`
 hands the work out and gates what comes back, `runner` has the work done,
 and `ci` admits the result. They are examples, not part of the host: each
 is a weave file under [`examples/weaves/`](examples/weaves)
@@ -121,7 +121,7 @@ runner's:
 ```
 
 `weave` names the weave: the path of a weave written as JSON. No
-host knows a weave by name, so a loom is always started from its
+host knows a weave by name, so a sto is always started from its
 file. `data` is the file its records are kept in, and `leaves`
 binds each effect the weave names to the command that carries it out,
 with a time limit. A key the document does not know is an error.
@@ -136,8 +136,8 @@ A host with no command for an effect a way out runs does not start, and
 says where it looked. A leaf in the threading may name only a `limit`
 or `results`, and its command is then found the same way.
 
-A loom notifies its downstreams, and a notified host polls that upstream.
-`notify` lists the address of each loom that has this one as an upstream.
+A sto notifies its downstreams, and a notified host polls that upstream.
+`notify` lists the address of each sto that has this one as an upstream.
 When a step produces records, the host sends each of them `POST /notify`
 with `{"from": "<its own address>"}`: it says "I have something new" and
 carries no record. A host that is notified polls the upstream the
@@ -146,17 +146,17 @@ notification is from, at once, when that address is one of its
 is replied to with 204 either way. The records still travel by the poll. A
 notification may be lost, and is not sent again: `poll`, how often the
 upstreams are asked regardless, is what brings the record then. It is
-`"1s"` when it is left out, an hour here because the looms notify each
+`"1s"` when it is left out, an hour here because the stos notify each
 other, and `"off"` is no regular poll at all.
 
 A weave names its entry states, the states a record that arrives may
-be placed in, and names no other loom. The threading says where each
+be placed in, and names no other sto. The threading says where each
 record is placed: it binds each source and record type to one entry state.
-There are three sources. `upstreams` gives, for the address of each loom to
+There are three sources. `upstreams` gives, for the address of each sto to
 poll, each record type to ask it for and that type's entry state: this
-runner asks the dev loom for `lease` records and places them in `queued`.
+runner asks the dev sto for `lease` records and places them in `queued`.
 `posted` does the same for what is sent with `POST /records`; the dev
-loom's document says `"posted": { "work-item": "queued" }`. A leaf is a
+sto's document says `"posted": { "work-item": "queued" }`. A leaf is a
 source too: its command replies with one of the results its run declares,
 naming it with a top-level `"result": "<name>"` in what it prints, which
 it may leave out only when its run declares one result, or by its exit
@@ -168,7 +168,7 @@ reply with no entry state bound is the input to the record that ran
 the effect, and is not kept. Posted and polled records have no default: one from a source
 and of a type the document binds to nothing is refused, with the reason.
 A binding to a state the weave does not name as an entry state stops
-the host starting. So the same weave runs anywhere: move a loom and only the
+the host starting. So the same weave runs anywhere: move a sto and only the
 addresses in the threadings change.
 
 A host listens on `127.0.0.1` unless it is told another address, with
@@ -183,7 +183,7 @@ document: `--port 4002` moves this runner and changes nothing else. No
 flag binds a source to an entry state, or lists whom to notify: that is
 said in a threading.
 
-Then post a work item to the dev loom:
+Then post a work item to the dev sto:
 
 ```bash
 curl -X POST http://localhost:3000/records -H 'content-type: application/json' \
@@ -203,16 +203,16 @@ no second record is held. With no key, every post is a new record.
 
 `curl http://localhost:3000/held/work-item` shows where it stands, and
 `curl http://localhost:3000/records/candidate` shows the commit once the
-work has passed the gate. A loom serves what it holds at `/held/{type}`,
+work has passed the gate. A sto serves what it holds at `/held/{type}`,
 each record with its state, and what it produced at
 `/records/{type}?since=`, which is what a downstream polls. What the runner
-sends back is a record of its own on the dev loom, at `/held/work-result`,
-and so is the ci loom's result, at `/held/admission`: the work item hears
-of each, and nothing is copied onto it. Each loom keeps its records in a `.journal` file
+sends back is a record of its own on the dev sto, at `/held/work-result`,
+and so is the ci sto's result, at `/held/admission`: the work item hears
+of each, and nothing is copied onto it. Each sto keeps its records in a `.journal` file
 in this directory, so stopping one loses nothing; delete the three files
 to start again from nothing.
 
-A store saved before 2026-12-10 is not read. A loom now holds a record
+A store saved before 2026-12-10 is not read. A sto now holds a record
 under an ID of its own and keeps nothing else about it, so a journal file
 or a Worker's storage written earlier does not open. Remove the journal
 file named by `data` before upgrading, and on a Worker the object's
@@ -238,7 +238,7 @@ The agent is whatever command you set `STOE_AGENT` to. It is run with
 `sh -c` in the checkout, with the brief's text on stdin and its path in
 `$STOE_BRIEF`; what it leaves changed is the work. Nothing is bundled and
 nothing is assumed about it, so start with something free, a script of
-your own. The dev loom's lease is thirty minutes. Work that fails, or comes
+your own. The dev sto's lease is thirty minutes. Work that fails, or comes
 back with a red test still red or a file changed outside the allowed
 paths, does not reply to the work item: its lease runs out and it is leased
 again, and the runner starts that second lease as new work. A lease
@@ -340,23 +340,23 @@ what you can.
 
 ## The runner on Cloudflare
 
-The runner loom can be hosted on a Cloudflare Worker, and then each piece of
+The runner sto can be hosted on a Cloudflare Worker, and then each piece of
 work is done in a container that exists only while the work runs. The
 threading is the one the binary reads; a leaf is still a command. It has been
 built and run locally under `wrangler dev`, and has not been deployed.
 
 [The guide](guides/runner-on-cloudflare.md) has what you need, how to try it
 on your machine, how to deploy it, what a container can reach, and what it
-costs. [`design/hosts.md`](design/hosts.md) sets the places a loom runs side
+costs. [`design/hosts.md`](design/hosts.md) sets the places a sto runs side
 by side.
 
-## A loom is data
+## A sto is data
 
-The three looms above are each one JSON document under
+The three stos above are each one JSON document under
 [`examples/weaves/`](examples/weaves), and nothing of them is
 written in Rust: its
 states, each with its ways out in order, its entry states, what it
-consumes, and what it produces. This is the ci loom, whole:
+consumes, and what it produces. This is the ci sto, whole:
 
 ```json
 {
@@ -398,7 +398,7 @@ such file or directory (os error 2)`.
 A way out that has something done says so with `run`: the effect, and the
 results its command may give, `{ "effect": "check", "results": ["green",
 "red"] }`. The way out then waits for one of them, or for the effect's
-failure, `{ "failed": "check" }`; a loom that does not listen for each does
+failure, `{ "failed": "check" }`; a sto that does not listen for each does
 not start. A result arrives as a record of its own, naming the record
 that ran the effect. Where the threading binds it to an entry state it
 is held there and moves on its own way, as the runner's `worked` does;
@@ -406,7 +406,7 @@ otherwise it is the input to the record that ran the effect and is not
 kept. The command after a result is given that result's fields as
 `.input`, beside the record as `.record`.
 
-A loom of your own may be that file alone: `sto looms/check.sto.json`. With no
+A sto of your own may be that file alone: `sto weaves/check.sto.json`. With no
 threading, a record posted of a type the weave consumes enters its
 entry state, when it names one; when it names several, a threading says
 which. Each effect's command is then the `sh` its run carries, or the file
@@ -415,7 +415,7 @@ result when it prints nothing: 0 the first, 1 the second.
 
 A weave can run commands, whether it carries them or names an effect
 the host has a command for, and a host runs every weave the same way,
-wherever it came from. Do not run a loom you do not trust.
+wherever it came from. Do not run a sto you do not trust.
 
 ## How it is built
 
@@ -425,7 +425,7 @@ for storage and communication. Both are swappable. Each step the engine
 tries each record that is due against its table and takes the one
 transition whose rule passes; nothing else has to say what to try next.
 
-That is the whole specification: a loom's weave is a document, as
+That is the whole specification: a sto's weave is a document, as
 the examples in `examples/weaves/` are; `way_out()` in
 `crates/core/src/walk.rs` takes a record's first open way out;
 `crates/engine/src/step.rs` moves the records; and the host that serves
