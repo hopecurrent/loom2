@@ -17,12 +17,8 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// The dev example, as it is checked in.
 const DEV: &str = include_str!("../../../examples/definitions/dev.json");
 
-/// The two kinds of state drawn apart, the same in every drawing.
-const CLASSES: &str = concat!(
-    "stateDiagram-v2\n",
-    "    classDef waiting fill:#fdf2d0,stroke:#b7791f\n",
-    "    classDef running fill:#dbeafe,stroke:#2563eb\n",
-);
+/// The first line of every drawing.
+const HEAD: &str = "stateDiagram-v2\n";
 
 fn drawn(draft: &str) -> Result<String, Box<dyn Error>> {
     let definition = Definition::from_json(draft)?;
@@ -31,12 +27,14 @@ fn drawn(draft: &str) -> Result<String, Box<dyn Error>> {
 
 /// Decision 0026, item 24.4: the dev example is drawn exactly so. The start
 /// has an edge from `[*]`, each way out is an edge labelled as the draft
-/// writes it, each state with no way out has an edge to `[*]`, and the
-/// state that takes is drawn waiting and the one that runs running.
+/// writes it, each state with no way out has an edge to `[*]`, and each
+/// state with a command says its verb and its command (decision 0028).
 #[test]
 fn graph_0026_24_4_draws_the_dev_example_exactly() -> TestResult {
     let expected = format!(
-        "{CLASSES}    [*] --> queued
+        "{HEAD}    queued : take work
+    checking : run check
+    [*] --> queued
     queued --> checking: passed
     queued --> failed: failed
     queued --> abandoned: after 30m
@@ -46,8 +44,6 @@ fn graph_0026_24_4_draws_the_dev_example_exactly() -> TestResult {
     failed --> [*]
     abandoned --> [*]
     rejected --> [*]
-    class queued waiting
-    class checking running
 "
     );
     assert_eq!(drawn(DEV)?, expected);
@@ -57,8 +53,8 @@ fn graph_0026_24_4_draws_the_dev_example_exactly() -> TestResult {
 /// Decision 0026, item 24.4: every kind of way out is labelled as the draft
 /// writes it: `passed` and `failed`, each with its `when` if it has one,
 /// `when` with its condition as written, `otherwise`, `after` with its time,
-/// and a plain `go` with no label. `query` is drawn running, as `run` is,
-/// and `take` waiting.
+/// and a plain `go` with no label. Each state with a command says its verb,
+/// `query`, `take` or `run`, and its command (decision 0028).
 #[test]
 fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
     let draft = r#"{
@@ -87,7 +83,9 @@ fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
       }
     }"#;
     let expected = format!(
-        "{CLASSES}    [*] --> proposed
+        "{HEAD}    chosen : query count
+    reading : take read
+    [*] --> proposed
     proposed --> chosen: when {{#34;ge#34;#58;[#34;votes#34;,3]}}
     proposed --> dropped: after 1h
     chosen --> reading: passed when {{#34;ge#34;#58;[#34;announced_to#34;,1]}}
@@ -102,8 +100,6 @@ fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
     read --> shelved
     dropped --> [*]
     shelved --> [*]
-    class chosen running
-    class reading waiting
 "
     );
     assert_eq!(drawn(draft)?, expected);
@@ -133,7 +129,7 @@ fn graph_0026_24_4_draws_the_start_first_then_the_order_written() -> TestResult 
       }
     }"#;
     let expected = format!(
-        "{CLASSES}    [*] --> c
+        "{HEAD}    [*] --> c
     c --> z: when {{#34;field#34;#58;#34;x#34;}}
     c --> a: otherwise
     a --> b
@@ -170,7 +166,7 @@ fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
     let draft = r#"{
       "start": "in-review",
       "state": {
-        "in-review": { "run": "review", "move": [
+        "in-review": { "run": "review; echo #1", "move": [
           { "passed": "end" },
           { "failed": "say \"no\"; again" }
         ] },
@@ -183,10 +179,11 @@ fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
       }
     }"#;
     let expected = format!(
-        "{CLASSES}    state \"in-review\" as _0
+        "{HEAD}    state \"in-review\" as _0
     state \"end\" as _1
     state \"say #34;no#34;#59; again\" as _2
     state \"lifestyle\" as _3
+    _0 : run review#59; echo #35;1
     [*] --> _0
     _0 --> _1: passed
     _0 --> _2: failed
@@ -195,7 +192,25 @@ fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
     _2 --> _3: otherwise
     _3 --> Plain_1
     Plain_1 --> [*]
-    class _0 running
+"
+    );
+    assert_eq!(drawn(draft)?, expected);
+    Ok(())
+}
+
+/// Decision 0028: a command written as a list, the program and each
+/// argument, is drawn as the draft writes it, as JSON.
+#[test]
+fn graph_0028_draws_a_command_written_as_a_list_as_json() -> TestResult {
+    let draft = r#"{
+      "start": "checking",
+      "state": { "checking": { "run": ["./check", "--strict"], "move": [{ "passed": "done" }] } }
+    }"#;
+    let expected = format!(
+        "{HEAD}    checking : run [#34;./check#34;,#34;--strict#34;]
+    [*] --> checking
+    checking --> done: passed
+    done --> [*]
 "
     );
     assert_eq!(drawn(draft)?, expected);
