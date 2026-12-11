@@ -27,7 +27,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use loom_engine::define::{Definition, write_duration};
 use loom_engine::graph;
 use loom_server::command;
@@ -141,18 +141,32 @@ enum Tool {
         #[arg(long)]
         json: bool,
     },
-    /// Print a draft as Mermaid's stateDiagram-v2 and exit 0. A draft with
-    /// faults is not drawn: its faults are printed on stderr and it exits
-    /// 1; one that cannot be read exits 2.
+    /// Print a draft as Mermaid's stateDiagram-v2, or as `--format` says,
+    /// and exit 0. A draft with faults is not drawn: its faults are printed
+    /// on stderr and it exits 1; one that cannot be read exits 2.
     Graph {
         /// The draft's file, or `-` to read the draft from stdin.
         #[arg(value_name = "DRAFT")]
         draft: String,
+        /// What the drawing is written in.
+        #[arg(long, value_enum, default_value_t = Format::Mermaid)]
+        format: Format,
     },
     /// Serve the Language Server Protocol on stdin and stdout: each draft
     /// opened or changed in an editor gets every fault `check` finds, as
     /// diagnostics.
     Lsp,
+}
+
+/// What `loom graph` writes the drawing in (decision 0026).
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Format {
+    /// Mermaid's stateDiagram-v2.
+    Mermaid,
+    /// Graphviz DOT.
+    Dot,
+    /// SVG, laid out from the DOT inside the binary.
+    Svg,
 }
 
 /// Parse the CLI, then run the tool it names, or else the server. Nothing
@@ -166,7 +180,7 @@ fn main() -> ExitCode {
             let stdin = std::io::stdin();
             ExitCode::from(check(&draft, json, stdin, &mut out, &mut err))
         }
-        Some(Tool::Graph { draft }) => draw(&draft),
+        Some(Tool::Graph { draft, format }) => draw(&draft, format),
         Some(Tool::Lsp) => lsp::run(),
         None => match run(cli, |_| told_to_stop()) {
             Ok(()) => ExitCode::SUCCESS,
@@ -223,11 +237,11 @@ fn check(
     u8::from(!faults.is_empty())
 }
 
-/// `loom graph <draft>`: print the draft as Mermaid and exit 0. A draft
+/// `loom graph <draft>`: print the draft in `format` and exit 0. A draft
 /// with faults, or that is not one, prints each fault on stderr after the
 /// draft's name and exits 1; one that cannot be read exits 2, for "has
 /// faults" and "could not be read" are not the same answer.
-fn draw(draft: &str) -> ExitCode {
+fn draw(draft: &str, format: Format) -> ExitCode {
     let (name, text) = if draft == "-" {
         let mut text = String::new();
         let read = std::io::stdin().read_to_string(&mut text);
@@ -242,18 +256,63 @@ fn draw(draft: &str) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let faults = match Definition::from_json(&text).map(|definition| graph::mermaid(&definition)) {
-        Ok(Ok(drawing)) => {
+    let drawing = Definition::from_json(&text)
+        .map_err(|error| vec![error.to_string()])
+        .and_then(|definition| {
+            let drawn = match format {
+                Format::Mermaid => graph::mermaid(&definition),
+                Format::Dot | Format::Svg => graph::dot(&definition),
+            };
+            drawn.map_err(|faults| faults.iter().map(ToString::to_string).collect())
+        })
+        .and_then(|drawing| match format {
+            Format::Svg => svg(&drawing).map_err(|error| vec![error]),
+            Format::Mermaid | Format::Dot => Ok(drawing),
+        });
+    match drawing {
+        Ok(drawing) => {
             print!("{drawing}");
-            return ExitCode::SUCCESS;
+            ExitCode::SUCCESS
         }
-        Ok(Err(faults)) => faults.iter().map(ToString::to_string).collect(),
-        Err(error) => vec![error.to_string()],
-    };
-    for fault in faults {
-        eprintln!("{name}: {fault}");
+        Err(faults) => {
+            for fault in faults {
+                eprintln!("{name}: {fault}");
+            }
+            ExitCode::FAILURE
+        }
     }
-    ExitCode::FAILURE
+}
+
+/// The DOT `dot` laid out and drawn as SVG by `layout-rs`, inside the
+/// binary: no program outside it and nothing from the network.
+fn svg(dot: &str) -> Result<String, String> {
+    let parsed = layout::gv::DotParser::new(dot)
+        .process()
+        // Uncovered: the engine writes only DOT that parses.
+        .map_err(|error| format!("the drawing could not be laid out: {error}"))?;
+    let mut builder = layout::gv::GraphBuilder::new();
+    builder.visit_graph(&parsed);
+    let mut graph = builder.get();
+    let mut writer = layout::backends::svg::SVGWriter::new();
+    graph.do_it(false, false, false, &mut writer);
+    Ok(styles_sorted(&writer.finalize()))
+}
+
+/// `svg` with the lines of its `<style>` sorted. `layout-rs` writes its
+/// font styles in a hash map's order, which changes from run to run;
+/// sorted, a draft is drawn the same every time.
+fn styles_sorted(svg: &str) -> String {
+    let Some((head, rest)) = svg.split_once("<style>\n") else {
+        // Uncovered: `layout-rs` always writes a `<style>`.
+        return svg.to_string();
+    };
+    let Some((styles, tail)) = rest.split_once("</style>") else {
+        // Uncovered: and always closes it.
+        return svg.to_string();
+    };
+    let mut lines: Vec<&str> = styles.lines().collect();
+    lines.sort_unstable();
+    format!("{head}<style>\n{}\n</style>{tail}", lines.join("\n"))
 }
 
 /// Resolves when the process is told to stop: an interrupt, as Ctrl-C
