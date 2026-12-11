@@ -85,7 +85,9 @@ answer:
 | #247 | a proposed rule on security choices, a draft | not to be merged until the owner decides it. **Its number, 0033, is taken on `main`**; the next free one is 0038 |
 
 #270 (decision 0036, briefs 29.1 to 29.9) merged after the first
-writing.
+writing; #263 and #273 (the ClickHouse table as dbmate migrations, and
+its setup script), #278 (this file's last rewrite) and #281 (28.9) later
+the same evening.
 
 **Security, before anything public is called a release:**
 
@@ -113,24 +115,69 @@ draft notes. What it leaves:
   removed (57, 64, 65, 68, 73, 78, 109). The notes name those a deployer
   would meet.
 - Finding 118 is a test that fails on timing; `./check` is then run
-  again. Finding 128, the other, was fixed by 28.5 (#276).
-- `AGENTS.md`, "Build and check", gives
-  `cargo run --bin sto -- --weave examples/weaves/dev.sto.json`, which
-  refuses to start (finding 73). `design/hosts.md`, `guides/`,
-  `specs/sto.md` and `design/seams/core.md` still describe an older sto
-  (findings 57, 68, 76, 77; plan item 22.26).
-- The repository's description on GitHub still reads "A loom checks one
-  thing. Several looms together move work from start to finish." "Loom"
-  is retired (decision 0033), and the description is the first thing a
-  visitor to a public repository reads.
+  again. Finding 128 was fixed by 28.5 (#276) for two of its requests,
+  but the post of 3 MiB of JSON in the same test still fails now and then
+  with a reset (finding 139).
+- `AGENTS.md` gives `cargo run --bin sto -- --host examples/dev.json`
+  since 28.8, which starts (the `AGENTS.md` half of finding 73).
+  `design/hosts.md` says the host and the places as they are since 28.8;
+  `guides/`, `specs/sto.md` and `design/seams/core.md` still describe an
+  older sto (findings 57, 68, 76, 77; plan item 22.26).
+- The repository's description on GitHub said "loom"; read late on
+  2026-12-11 it says "A sto checks one thing. Several stos together move
+  work from start to finish."
+- `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps` fails on `stoe-server`
+  (links to private items in `command.rs` and `http.rs`, an unresolved
+  `events` in `sto.rs`) and on `stoe-worker` (`host.rs`); `./check` does
+  not run it (finding 137). If the notes point at the API documents, fix
+  it first.
 
-**The host is still being moved.** Section 28 writes the host once.
-28.1 to 28.5 are merged, so the Worker and the laptop both run the one
-host. 28.6 (an ending and an address read once), 28.7 (every place
-passes one contract) and 28.8 (the documents) are open. Until 28.7
-nothing holds the two places to the same behaviour but their own tests.
-The first writing said "cut after 28.7"; the owner's word above is read
-as not waiting for it.
+**The host is written once** (section 28, decision 0035). Read on `main`
+late on 2026-12-11: section 28 is done, 28.1 to 28.9 (#264 to #268,
+#276, #277, #279, #280, #281). The laptop and the Worker each run
+`stoe_host::host::Host`, and every place passes all 16 cases of one
+contract (`crates/host/tests/support/contract.rs`). The two places
+differed in two of them until 28.9 settled both: a post over 2 MiB, which
+the laptop alone answered 413 (finding 129), and a never-started
+command's ending the store could not keep, which a Worker did not say
+again (finding 130).
+
+What stands: the host remembers an ending it could not keep in memory, to
+say again at a wake a second on. A Durable Object evicted before that
+wake loses it, unless its container says it again (finding 136).
+
+`./check` also fails, since 28.1, when more code in `crates/*/src` is
+written twice than `quality/duplicates.md` allows. It does not see the
+same logic written in other shapes (finding 127), so the contract, not the
+count, shows the places agree.
+
+**What changed in section 28**, for the notes. A host now, on every
+place:
+
+- A record ID that is not UTF-8 once its escapes are read
+  (`GET /records/%E2%82`) is 400; a Worker said 404 (28.2).
+- A post refused (a state the sto has not, a record it cannot read) still
+  moves the records that were due, and says their `moved` after its
+  `refused`; a Worker moved them at its next alarm (finding 126, 28.4).
+- A step that fails keeps nothing it wrote; the laptop kept what it saved
+  before the error, a Worker what its statements wrote before the one that
+  failed (28.3).
+- An ending the store could not keep is said again by the host a second
+  later, until it is kept; the laptop lost it, and a Worker relied on its
+  container to say it again (28.5, 28.9, decision 0035).
+- A post with a body over 2 MiB is 413 on every place, in the host's
+  words; a Worker read it as any other post (28.9).
+- `refused` is said even when the write of the post's step fails; the
+  laptop said nothing (28.5).
+- An event's ID is `<ms>-<n>`, the time of the first event said and a
+  count; the laptop's was `<ms>-<pid>-<n>` (28.5). A command's
+  `duration_ms` is the host's time, not a clock around the process.
+- The laptop's words for some refusals are `stoe-host`'s: the ID that is
+  not UTF-8, JSON that does not parse (no JSON path after the colon), a
+  `?state=` that is not UTF-8 (read as sent, not with U+FFFD); the
+  manifest's keys come in another order (28.2). No status changed.
+- A Worker whose adapter's variable is not set says `HOST: adapter
+  <label>: …`, was `HOST: the adapter <label>: …` (28.6).
 
 **What the org's spec says of a release.** `spec/` is pinned at
 `e5c4b11`. These of its rules name a release or a repository that ships,
@@ -254,8 +301,8 @@ nothing. It is not written yet.
 never altered once made, so a second release cannot move the first's
 data); 57, 64, 65, 68, 73, 78 and 109 (the README said things no longer
 so; rewritten by the documents pull request of 2026-12-11); 105 (CI
-installs its own tools and does not call `scripts/setup`); 118 (a test
-that fails on timing). Finding 15 (the sto listened on `0.0.0.0`) was
+installs its own tools and does not call `scripts/setup`); 118 and 139
+(tests that fail on timing). Finding 15 (the sto listened on `0.0.0.0`) was
 fixed by #92: a sto listens on loopback unless told.
 
 **There are four weave repositories, not one**, each pinning Stoe by
@@ -284,4 +331,8 @@ reads, "Section 29 and the release", and the numbers of the findings
 that fail on timing. The documents session of the evening of 2026-12-11
 added the owner's word and "What the owner has decided", cut the five
 questions to what is open, read the pull requests and the plan again,
-and merged the two tables of the spec's rules into one.
+and merged the two tables of the spec's rules into one. The session that
+built 28.8 rewrote "The host is still being moved" as "The host is
+written once", with what section 28 changed and the two differences
+28.9 settled, and added the pull requests merged after, finding 139,
+`cargo doc`, and the repository's description as it now reads.
