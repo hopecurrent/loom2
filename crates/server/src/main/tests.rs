@@ -444,7 +444,7 @@ fn check_0026_the_dev_example_has_no_fault() {
 /// the faults are said of.
 #[test]
 fn check_0026_prints_each_fault_of_the_file_it_read() {
-    let draft = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }, { "go": "d" }] } } }"#;
+    let draft = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }, { "go": "d" }] }, "b": {}, "c": {}, "d": {} } }"#;
     let dead = |column: usize, to: &str| {
         format!(
             "-:1:{column}: state \"a\": the way out to \"{to}\" can never be taken, it is written after a way out with no condition\n"

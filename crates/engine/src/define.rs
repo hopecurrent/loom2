@@ -408,6 +408,21 @@ impl Definition {
         })
     }
 
+    /// Each way out whose state it goes to is not a key under `state`, as
+    /// `(row, from, to)`, in the order written: its row as
+    /// [`Definition::parts`] numbers them, the state it leaves and the state
+    /// it goes to. The start is no exception. Such a state is made a state
+    /// with no way out, which the host does not refuse: `check` warns of it.
+    /// A way out to no state, `""`, is not listed: that is a fault already.
+    pub(crate) fn unwritten(&self) -> Vec<(usize, &str, &str)> {
+        self.ways
+            .iter()
+            .enumerate()
+            .filter(|(_, way)| !way.to.is_empty() && !self.states.contains(&way.to))
+            .map(|(row, way)| (row, way.from.as_str(), way.to.as_str()))
+            .collect()
+    }
+
     /// Every fault but having no start, in the order
     /// [`Definition::parts`] documents.
     fn faults(&self) -> Vec<ConstructionError> {

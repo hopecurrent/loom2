@@ -13,6 +13,10 @@
 //! host's. The check builds the draft under a name and an address that
 //! pass, so a fault it says is the draft's.
 //!
+//! [`warnings`] says what the host starts a draft with but is likely a
+//! slip: a way out to a state the draft does not write under `state`. It
+//! is placed and said as a fault is, and `check` does not say it.
+//!
 //! [`namings`] reads the same draft with the same reader of positions,
 //! and says each place a state is named: its key under `state`, `start`'s
 //! value, and each way out's state. A language server goes to a state,
@@ -180,6 +184,43 @@ pub fn check(draft: &str) -> Vec<Fault> {
                 path: pointer(&path),
                 code: code(error),
                 message: error.to_string(),
+            }
+        })
+        .collect()
+}
+
+/// Every warning of `draft`: what the host does not refuse it for, but
+/// that is likely not what was meant; none when the draft does not parse.
+/// Each is a [`Fault`], so it is placed and said as one is.
+///
+/// One for each way out to a state the draft does not write under `state`,
+/// code `unwritten-state`, placed at its entry under `move` as [`check`]
+/// places a way out's fault: the loom makes such a state, with no way out,
+/// so a record that takes the way out stays there. [`check`] does not say
+/// it, for the host starts such a draft.
+#[must_use]
+pub fn warnings(draft: &str) -> Vec<Fault> {
+    let Ok(definition) = Definition::from_json(draft) else {
+        return Vec::new();
+    };
+    let tree = Reader::new(draft).value();
+    definition
+        .unwritten()
+        .into_iter()
+        .map(|(row, from, to)| {
+            let (at, path) = tree
+                .as_ref()
+                .and_then(|tree| way_out(tree, row))
+                .unwrap_or_default();
+            let (line, column) = line_and_column(draft, at);
+            Fault {
+                line,
+                column,
+                path: pointer(&path),
+                code: "unwritten-state",
+                message: format!(
+                    "state \"{from}\": the way out to \"{to}\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out"
+                ),
             }
         })
         .collect()
