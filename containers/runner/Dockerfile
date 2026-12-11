@@ -18,7 +18,8 @@
 # No secret belongs in here. The container is started with the internet
 # off, and the Worker adds the model key and the repository token to what
 # it lets through.
-ARG NODE_VERSION=24
+# Pinned: Node 24.24.0, from Docker Hub's official `node` image.
+ARG NODE_VERSION=24.24.0
 FROM node:${NODE_VERSION}-bookworm-slim AS node
 
 FROM loom-command:local
@@ -45,7 +46,9 @@ RUN npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSIO
 
 # Rust, for repositories whose tests are `cargo`. Leave it out if yours are
 # not: it is most of the image.
-ARG RUST_TOOLCHAIN=stable
+# Pinned: Rust 1.100.1, from rustup's own installer (sh.rustup.rs). The
+# Debian packages above are pinned by the release, bookworm.
+ARG RUST_TOOLCHAIN=1.100.1
 ENV RUSTUP_HOME=/usr/local/rustup \
     PATH=/usr/local/cargo/bin:$PATH
 RUN curl -fsSL https://sh.rustup.rs \
