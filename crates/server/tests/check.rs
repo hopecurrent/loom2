@@ -16,7 +16,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// The dev example, by its path from this crate's directory.
 const DEV: &str = "../../examples/definitions/dev.json";
 
-/// A draft with two faults: a passed way out after one with no condition,
+/// A draft with two faults: a completed way out after one with no condition,
 /// and a way out beside a command.
 const TWO_FAULTS: &str = r#"{
   "start": "queued",
@@ -24,8 +24,8 @@ const TWO_FAULTS: &str = r#"{
     "queued": {
       "take": "work",
       "move": [
-        { "passed": "checking" },
-        { "passed": "done" },
+        { "completed": "checking" },
+        { "completed": "done" },
         { "go": "abandoned" }
       ]
     },
@@ -101,8 +101,8 @@ fn check_0026_prints_every_fault_one_a_line_and_exits_1() -> TestResult {
     assert_eq!(
         text(&output.stdout),
         format!(
-            "{file}:8:9: state \"queued\": the passed way out to \"done\" can never be taken: it is written after one with no condition\n\
-             {file}:9:9: state \"queued\" has a command, and its way out to \"abandoned\" is not after it: only passed, failed and after may leave a state with a command\n"
+            "{file}:8:9: state \"queued\": the completed way out to \"done\" can never be taken: it is written after one with no condition\n\
+             {file}:9:9: state \"queued\" has a command, and its way out to \"abandoned\" is not after it: only completed, failed and after may leave a state with a command\n"
         )
     );
     assert_eq!(text(&output.stderr), "");

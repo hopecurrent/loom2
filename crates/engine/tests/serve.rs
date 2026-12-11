@@ -72,7 +72,7 @@ fn looms_http_submit_no_outcome_is_a_local_failure() {
 /// started or did not end in time are failed.
 #[test]
 fn looms_exit_status_zero_passes_and_every_other_end_fails() {
-    assert_eq!(exited(Some(Exit::Status(0))), Exited::Passed);
+    assert_eq!(exited(Some(Exit::Status(0))), Exited::Completed);
     for status in [1, 2, -1] {
         assert_eq!(exited(Some(Exit::Status(status))), Exited::Failed);
     }

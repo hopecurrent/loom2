@@ -375,7 +375,7 @@ fn check_commands<R, P>(
         }
     }
 
-    // **`LOOM-exit`.** The passed ways out of a state are a ladder, and so
+    // **`LOOM-exit`.** The completed ways out of a state are a ladder, and so
     // are the failed ones (decision 0008): one written after a way out of
     // the same ending with no condition is never reached.
     for (index, row) in table.iter().enumerate() {
@@ -399,7 +399,7 @@ fn check_commands<R, P>(
 
 /// **`LOOM-exit`.** Add to `errors`, in row order, each way out of a state
 /// with a command that is not after the command and is not its timeout:
-/// only `passed`, `failed` and `after` may leave such a state (decision
+/// only `completed`, `failed` and `after` may leave such a state (decision
 /// 0021), for any other could take the record away before its command ends.
 ///
 /// The parts say a timeout by its state alone, and its way out is a row with
@@ -535,7 +535,7 @@ pub enum ConstructionError {
     },
     /// **`LOOM-exit`.** A way out after a command is written after one of
     /// the same ending, out of the same state, that has no condition. The
-    /// passed ways out are a ladder, as are the failed ones, and the
+    /// completed ways out are a ladder, as are the failed ones, and the
     /// unconditioned one is always open, so this one can never be taken
     /// (decision 0008).
     DeadAfterCommand {
@@ -549,7 +549,7 @@ pub enum ConstructionError {
         to: String,
     },
     /// **`LOOM-exit`.** A way out of a state with a command is not after
-    /// the command, and is not the state's timeout. Only `passed`, `failed`
+    /// the command, and is not the state's timeout. Only `completed`, `failed`
     /// and `after` may leave a state with a command: any other could take
     /// the record away before its command ends.
     BesideCommand {
@@ -606,7 +606,7 @@ impl fmt::Display for ConstructionError {
                 state, exited, to, ..
             } => {
                 let ending = match exited {
-                    Exited::Passed => "passed",
+                    Exited::Completed => "completed",
                     Exited::Failed => "failed",
                 };
                 write!(
@@ -616,7 +616,7 @@ impl fmt::Display for ConstructionError {
             }
             Self::BesideCommand { state, to, .. } => write!(
                 f,
-                "state {state:?} has a command, and its way out to {to:?} is not after it: only passed, failed and after may leave a state with a command"
+                "state {state:?} has a command, and its way out to {to:?} is not after it: only completed, failed and after may leave a state with a command"
             ),
         }
     }

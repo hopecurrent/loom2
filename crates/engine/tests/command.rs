@@ -68,7 +68,7 @@ fn looms_verb_a_state_given_one_command_builds() -> Result<(), String> {
         .push(command("checking", Verb::Run, "./check"));
     parts
         .table
-        .push(after(Exited::Passed, "checking", "landing"));
+        .push(after(Exited::Completed, "checking", "landing"));
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
 
     assert_eq!(
@@ -83,7 +83,7 @@ fn looms_verb_a_state_given_one_command_builds() -> Result<(), String> {
 
 /// **`LOOM-construct`** / **`LOOM-exit`.** A definition read from JSON
 /// whose `checking` runs `./check` builds a loom with that one command, a
-/// passed row to `landing`, a failed row to `queued`, and a timeout.
+/// completed row to `landing`, a failed row to `queued`, and a timeout.
 #[test]
 fn looms_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(), String> {
     let definition = Definition::from_json(
@@ -93,7 +93,7 @@ fn looms_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(
             "checking": {
               "run": "./check",
               "move": [
-                { "passed": "landing" },
+                { "completed": "landing" },
                 { "failed": "queued" },
                 { "after": "30m", "go": "queued" }
               ]
@@ -118,7 +118,7 @@ fn looms_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(
     assert_eq!(
         rows,
         [
-            ("landing", Some(Exited::Passed), false),
+            ("landing", Some(Exited::Completed), false),
             ("queued", Some(Exited::Failed), false),
             ("queued", None, true),
         ]
@@ -175,7 +175,7 @@ fn looms_verb_a_way_out_after_no_command_is_refused() -> Result<(), String> {
     let row = parts.table.len();
     parts
         .table
-        .push(after(Exited::Passed, "checking", "landing"));
+        .push(after(Exited::Completed, "checking", "landing"));
 
     let faults = faults(parts);
 
@@ -205,7 +205,7 @@ fn looms_construct_command_faults_follow_the_table_faults() -> Result<(), String
     parts.table.push(after(Exited::Failed, "queued", "landing"));
     parts.table.push(Transition {
         event: String::new(),
-        ..after(Exited::Passed, "landing", "queued")
+        ..after(Exited::Completed, "landing", "queued")
     });
     let unnamed = parts.table.len() - 1;
     parts.commands.push(command("landing", Verb::Run, "./land"));
@@ -249,7 +249,7 @@ fn commanded() -> Result<Loom<Value>, String> {
         .push(command("checking", Verb::Run, "./check"));
     parts
         .table
-        .push(after(Exited::Passed, "checking", "landing"));
+        .push(after(Exited::Completed, "checking", "landing"));
     parts
         .table
         .push(after(Exited::Failed, "checking", "queued"));
@@ -426,7 +426,7 @@ fn looms_verb_step_starts_nothing_for_a_state_with_no_command() -> Result<(), St
 fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Result<(), String> {
     let mut parts = parts()?;
     for row in &mut parts.table {
-        row.exited = Some(Exited::Passed);
+        row.exited = Some(Exited::Completed);
     }
     parts.commands.push(command("queued", Verb::Query, "./ask"));
     parts
@@ -438,7 +438,7 @@ fn looms_verb_a_record_placed_in_an_entry_state_with_a_command_starts_it() -> Re
         .step(&[change()], &[], 10)
         .map_err(|error| error.to_string())?;
     let moved = engine
-        .step(&[], &[printing(1, Exited::Passed, "{}")], 20)
+        .step(&[], &[printing(1, Exited::Completed, "{}")], 20)
         .map_err(|error| error.to_string())?;
 
     assert_eq!(
@@ -502,7 +502,7 @@ fn checking() -> Result<Engine<Value, MemoryStore<Value>>, String> {
         .push(command("checking", Verb::Run, "./check"));
     parts
         .table
-        .push(after(Exited::Passed, "checking", "landing"));
+        .push(after(Exited::Completed, "checking", "landing"));
     parts
         .table
         .push(after(Exited::Failed, "checking", "queued"));
@@ -545,7 +545,7 @@ fn looms_exit_a_run_command_moves_its_record_by_how_it_ended() -> Result<(), Str
     let mut failed = checking()?;
 
     passed
-        .step(&[], &[ended(1, Exited::Passed)], 20)
+        .step(&[], &[ended(1, Exited::Completed)], 20)
         .map_err(|error| error.to_string())?;
     failed
         .step(&[], &[ended(1, Exited::Failed)], 20)
@@ -575,7 +575,7 @@ fn looms_exit_an_exit_for_an_earlier_stay_changes_nothing() -> Result<(), String
     assert_eq!(numbers(&again.started), [2]);
 
     let late = engine
-        .step(&[], &[ended(1, Exited::Passed)], 40)
+        .step(&[], &[ended(1, Exited::Completed)], 40)
         .map_err(|error| error.to_string())?;
 
     assert!(late.started.is_empty());
@@ -593,7 +593,7 @@ fn looms_exit_an_exit_for_a_record_not_held_changes_nothing() -> Result<(), Stri
     let mut engine = checking()?;
 
     let stepped = engine
-        .step(&[], &[ended(99, Exited::Passed)], 20)
+        .step(&[], &[ended(99, Exited::Completed)], 20)
         .map_err(|error| error.to_string())?;
 
     assert!(stepped.started.is_empty());
@@ -610,7 +610,7 @@ fn looms_exit_an_exit_for_a_record_not_held_changes_nothing() -> Result<(), Stri
 #[test]
 fn looms_exit_the_same_exit_twice_moves_the_record_once() -> Result<(), String> {
     let mut engine = checking()?;
-    let passed = ended(1, Exited::Passed);
+    let passed = ended(1, Exited::Completed);
 
     let twice = engine
         .step(&[], &[passed.clone(), passed.clone()], 20)
@@ -659,12 +659,12 @@ fn is_gone(engine: &Engine<Value, MemoryStore<Value>>) -> Result<(), String> {
     Ok(())
 }
 
-/// **`LOOM-gone`.** A `run` command with only a passed way out written: on
+/// **`LOOM-gone`.** A `run` command with only a completed way out written: on
 /// a failure the record has nowhere to go. It is not held, nothing goes out
 /// for it, and the step names it and the state it left (decision 0025).
 #[test]
 fn looms_gone_a_failure_with_only_a_passed_way_out_lets_the_record_go() -> Result<(), String> {
-    let mut engine = checking_by(vec![after(Exited::Passed, "checking", "landing")])?;
+    let mut engine = checking_by(vec![after(Exited::Completed, "checking", "landing")])?;
 
     let stepped = engine
         .step(&[], &[ended(1, Exited::Failed)], 20)
@@ -683,7 +683,7 @@ fn looms_gone_a_pass_with_only_a_failed_way_out_lets_the_record_go() -> Result<(
     let mut engine = checking_by(vec![after(Exited::Failed, "checking", "queued")])?;
 
     let stepped = engine
-        .step(&[], &[ended(1, Exited::Passed)], 20)
+        .step(&[], &[ended(1, Exited::Completed)], 20)
         .map_err(|error| error.to_string())?;
 
     assert!(stepped.started.is_empty());
@@ -696,7 +696,7 @@ fn looms_gone_a_pass_with_only_a_failed_way_out_lets_the_record_go() -> Result<(
 /// of the ways out not written.
 #[test]
 fn looms_gone_a_command_with_no_way_out_lets_the_record_go_either_way() -> Result<(), String> {
-    for exited in [Exited::Passed, Exited::Failed] {
+    for exited in [Exited::Completed, Exited::Failed] {
         let mut engine = checking_by(Vec::new())?;
 
         let stepped = engine
@@ -710,18 +710,18 @@ fn looms_gone_a_command_with_no_way_out_lets_the_record_go_either_way() -> Resul
     Ok(())
 }
 
-/// **`LOOM-gone`.** A passed way out is written, and its condition does not
+/// **`LOOM-gone`.** A completed way out is written, and its condition does not
 /// hold: on a pass no way out is open, and the record is gone as when none
 /// is written (R2).
 #[test]
 fn looms_gone_a_pass_whose_way_out_is_not_open_lets_the_record_go() -> Result<(), String> {
     let mut engine = checking_by(vec![
-        when_green(after(Exited::Passed, "checking", "landing")),
+        when_green(after(Exited::Completed, "checking", "landing")),
         after(Exited::Failed, "checking", "queued"),
     ])?;
 
     let stepped = engine
-        .step(&[], &[ended(1, Exited::Passed)], 20)
+        .step(&[], &[ended(1, Exited::Completed)], 20)
         .map_err(|error| error.to_string())?;
 
     assert_eq!(stepped.gone, [gone_from_checking()]);
@@ -734,7 +734,7 @@ fn looms_gone_a_pass_whose_way_out_is_not_open_lets_the_record_go() -> Result<()
 /// nothing.
 #[test]
 fn looms_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String> {
-    let rows = vec![after(Exited::Passed, "checking", "landing")];
+    let rows = vec![after(Exited::Completed, "checking", "landing")];
     let mut engine = engine(built(checked_by(rows)?)?);
     engine
         .step(&[change(), change()], &[], 10)
@@ -746,7 +746,7 @@ fn looms_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String>
     let again = engine
         .step(
             &[],
-            &[ended(1, Exited::Failed), ended(2, Exited::Passed)],
+            &[ended(1, Exited::Failed), ended(2, Exited::Completed)],
             30,
         )
         .map_err(|error| error.to_string())?;
@@ -794,7 +794,7 @@ fn looms_exit_two_records_starting_commands_in_one_step_get_two_numbers() -> Res
         .push(command("checking", Verb::Run, "./check"));
     parts
         .table
-        .push(after(Exited::Passed, "checking", "landing"));
+        .push(after(Exited::Completed, "checking", "landing"));
     let mut engine = engine(built(parts)?);
 
     let stepped = engine
@@ -806,7 +806,7 @@ fn looms_exit_two_records_starting_commands_in_one_step_get_two_numbers() -> Res
     assert_eq!((command("1"), command("2")), (Some(1), Some(2)));
 
     engine
-        .step(&[], &[ended(2, Exited::Passed)], 20)
+        .step(&[], &[ended(2, Exited::Completed)], 20)
         .map_err(|error| error.to_string())?;
 
     let state = |id: &str| {
@@ -836,14 +836,14 @@ fn looms_exit_a_record_back_in_the_same_millisecond_has_a_new_number() -> Result
     assert_eq!(where_is(&engine), checking);
 
     let late = engine
-        .step(&[], &[ended(1, Exited::Passed)], 10)
+        .step(&[], &[ended(1, Exited::Completed)], 10)
         .map_err(|error| error.to_string())?;
 
     assert!(late.started.is_empty());
     assert_eq!(where_is(&engine), checking);
 
     engine
-        .step(&[], &[ended(2, Exited::Passed)], 10)
+        .step(&[], &[ended(2, Exited::Completed)], 10)
         .map_err(|error| error.to_string())?;
     assert_eq!(
         where_is(&engine),
@@ -873,7 +873,7 @@ fn checked_by(rows: Vec<Transition<Value>>) -> Result<LoomParts<Value>, String> 
 }
 
 /// **`LOOM-exit`** / **`LOOM-construct`.** A condition may stand beside
-/// `passed` or `failed`: a guarded passed way out, then an unguarded one,
+/// `completed` or `failed`: a guarded completed way out, then an unguarded one,
 /// builds, as does the same for failed. A passed and a failed way out to the
 /// same state, neither guarded, build too: they are after different
 /// endings, and neither hides the other.
@@ -881,13 +881,13 @@ fn checked_by(rows: Vec<Transition<Value>>) -> Result<LoomParts<Value>, String> 
 fn looms_exit_a_guarded_way_out_after_a_command_then_an_unguarded_one_builds() -> Result<(), String>
 {
     let parts = checked_by(vec![
-        when_green(after(Exited::Passed, "checking", "landing")),
-        after(Exited::Passed, "checking", "queued"),
+        when_green(after(Exited::Completed, "checking", "landing")),
+        after(Exited::Completed, "checking", "queued"),
         when_green(after(Exited::Failed, "checking", "landing")),
         after(Exited::Failed, "checking", "queued"),
     ])?;
     let same = checked_by(vec![
-        after(Exited::Passed, "checking", "landing"),
+        after(Exited::Completed, "checking", "landing"),
         after(Exited::Failed, "checking", "landing"),
     ])?;
 
@@ -896,7 +896,7 @@ fn looms_exit_a_guarded_way_out_after_a_command_then_an_unguarded_one_builds() -
     Ok(())
 }
 
-/// **`LOOM-exit`** / **`LOOM-construct`.** A passed way out written after a
+/// **`LOOM-exit`** / **`LOOM-construct`.** A completed way out written after a
 /// passed one with no condition can never be taken, and is refused, and the
 /// same for failed; the refusal names the state, the ending and the way out.
 /// A guarded way out after the unguarded one is as dead as an unguarded one.
@@ -905,9 +905,9 @@ fn looms_exit_a_way_out_after_an_unguarded_one_of_the_same_ending_is_refused() -
 {
     let base = parts()?.table.len();
     let parts = checked_by(vec![
-        after(Exited::Passed, "checking", "landing"),
+        after(Exited::Completed, "checking", "landing"),
         after(Exited::Failed, "checking", "queued"),
-        after(Exited::Passed, "checking", "queued"),
+        after(Exited::Completed, "checking", "queued"),
         when_green(after(Exited::Failed, "checking", "landing")),
     ])?;
 
@@ -919,7 +919,7 @@ fn looms_exit_a_way_out_after_an_unguarded_one_of_the_same_ending_is_refused() -
             ConstructionError::DeadAfterCommand {
                 row: base + 2,
                 state: "checking".to_string(),
-                exited: Exited::Passed,
+                exited: Exited::Completed,
                 to: "queued".to_string(),
             },
             ConstructionError::DeadAfterCommand {
@@ -932,7 +932,7 @@ fn looms_exit_a_way_out_after_an_unguarded_one_of_the_same_ending_is_refused() -
     );
     assert_eq!(
         faults[0].to_string(),
-        "state \"checking\": the passed way out to \"queued\" can never be taken: it is written after one with no condition"
+        "state \"checking\": the completed way out to \"queued\" can never be taken: it is written after one with no condition"
     );
     assert!(
         faults[1]
@@ -955,14 +955,14 @@ fn looms_exit_a_way_out_after_an_unguarded_one_of_the_same_ending_is_refused() -
 fn looms_exit_a_way_out_beside_a_command_is_refused() -> Result<(), String> {
     let base = parts()?.table.len();
     let parts = checked_by(vec![
-        after(Exited::Passed, "checking", "landing"),
+        after(Exited::Completed, "checking", "landing"),
         Transition {
             exited: None,
-            ..after(Exited::Passed, "checking", "queued")
+            ..after(Exited::Completed, "checking", "queued")
         },
         Transition {
             exited: None,
-            ..when_green(after(Exited::Passed, "checking", "landing"))
+            ..when_green(after(Exited::Completed, "checking", "landing"))
         },
     ])?;
 
@@ -985,7 +985,7 @@ fn looms_exit_a_way_out_beside_a_command_is_refused() -> Result<(), String> {
     );
     assert_eq!(
         faults[0].to_string(),
-        "state \"checking\" has a command, and its way out to \"queued\" is not after it: only passed, failed and after may leave a state with a command"
+        "state \"checking\" has a command, and its way out to \"queued\" is not after it: only completed, failed and after may leave a state with a command"
     );
     assert!(
         faults
@@ -1008,11 +1008,14 @@ fn looms_exit_a_state_with_a_command_and_a_timeout_builds() -> Result<(), String
     };
     let beside = || Transition {
         exited: None,
-        ..when_green(after(Exited::Passed, "checking", "queued"))
+        ..when_green(after(Exited::Completed, "checking", "queued"))
     };
-    let mut written = checked_by(vec![after(Exited::Passed, "checking", "landing"), beside()])?;
+    let mut written = checked_by(vec![
+        after(Exited::Completed, "checking", "landing"),
+        beside(),
+    ])?;
     written.timeouts.push(timeout.clone());
-    let mut alone = checked_by(vec![after(Exited::Passed, "checking", "landing")])?;
+    let mut alone = checked_by(vec![after(Exited::Completed, "checking", "landing")])?;
     alone.timeouts.push(timeout.clone());
     let mut twice = checked_by(vec![beside(), beside()])?;
     let first = parts()?.table.len();
@@ -1037,7 +1040,7 @@ fn looms_exit_a_state_with_a_command_and_a_timeout_builds() -> Result<(), String
 /// `checking`, with `./fix` started as command 1.
 fn taking() -> Result<Engine<Value, MemoryStore<Value>>, String> {
     let mut parts = checked_by(vec![
-        when_green(after(Exited::Passed, "checking", "landing")),
+        when_green(after(Exited::Completed, "checking", "landing")),
         after(Exited::Failed, "checking", "queued"),
     ])?;
     parts.commands = vec![command("checking", Verb::Take, "./fix")];
@@ -1061,7 +1064,7 @@ fn printing(number: u64, exited: Exited, printed: &str) -> Ended {
 /// record is in the state it was in, which is kept beside it: a command
 /// cannot move a record by rewriting it (decision 0025, point 8). The
 /// printed `state` is kept as a field like any other. The ways out are
-/// tried with the new record, so a passed way out whose condition reads a
+/// tried with the new record, so a completed way out whose condition reads a
 /// printed field opens.
 #[test]
 fn looms_take_a_take_that_passed_replaces_its_record() -> Result<(), String> {
@@ -1069,7 +1072,7 @@ fn looms_take_a_take_that_passed_replaces_its_record() -> Result<(), String> {
     let printed = r#"{ "state": "queued", "sha": "def", "green": true }"#;
 
     let stepped = engine
-        .step(&[], &[printing(1, Exited::Passed, printed)], 20)
+        .step(&[], &[printing(1, Exited::Completed, printed)], 20)
         .map_err(|error| error.to_string())?;
 
     assert!(stepped.started.is_empty());
@@ -1094,7 +1097,7 @@ fn looms_take_a_replaced_record_no_way_out_takes_is_gone() -> Result<(), String>
     let stepped = engine
         .step(
             &[],
-            &[printing(1, Exited::Passed, r#"{ "sha": "def" }"#)],
+            &[printing(1, Exited::Completed, r#"{ "sha": "def" }"#)],
             20,
         )
         .map_err(|error| error.to_string())?;
@@ -1128,7 +1131,7 @@ fn looms_take_a_take_that_passed_printing_no_record_counts_as_failed() -> Result
         let mut engine = taking()?;
 
         engine
-            .step(&[], &[printing(1, Exited::Passed, printed)], 20)
+            .step(&[], &[printing(1, Exited::Completed, printed)], 20)
             .map_err(|error| error.to_string())?;
 
         assert_eq!(
@@ -1160,14 +1163,14 @@ fn querying() -> Result<Engine<Value, MemoryStore<Value>>, String> {
     let beside = Transition {
         guard: Some(all(vec![late, came_back_open(2).into_guard()])),
         exited: None,
-        ..after(Exited::Passed, "checking", "queued")
+        ..after(Exited::Completed, "checking", "queued")
     };
     let mut parts = checked_by(vec![
         Transition {
             guard: Some(came_back_open(0).into_guard()),
-            ..after(Exited::Passed, "checking", "landing")
+            ..after(Exited::Completed, "checking", "landing")
         },
-        after(Exited::Passed, "checking", "checking"),
+        after(Exited::Completed, "checking", "checking"),
         after(Exited::Failed, "checking", "queued"),
         beside,
     ])?;
@@ -1183,10 +1186,10 @@ fn querying() -> Result<Engine<Value, MemoryStore<Value>>, String> {
     Ok(engine)
 }
 
-/// **`LOOM-query`** / **`LOOM-exit`.** A passed way out whose condition
+/// **`LOOM-query`** / **`LOOM-exit`.** A completed way out whose condition
 /// reads a field that came back opens when the field holds, and not
 /// otherwise: with none open the record goes to `landing`, and with two
-/// open the next passed way out is taken, round to `checking` again.
+/// open the next completed way out is taken, round to `checking` again.
 /// Either way the record is untouched by what came back.
 #[test]
 fn looms_query_a_way_out_reading_what_came_back_opens_when_it_holds() -> Result<(), String> {
@@ -1194,10 +1197,18 @@ fn looms_query_a_way_out_reading_what_came_back_opens_when_it_holds() -> Result<
     let mut two_open = querying()?;
 
     none_open
-        .step(&[], &[printing(1, Exited::Passed, r#"{ "open": 0 }"#)], 20)
+        .step(
+            &[],
+            &[printing(1, Exited::Completed, r#"{ "open": 0 }"#)],
+            20,
+        )
         .map_err(|error| error.to_string())?;
     two_open
-        .step(&[], &[printing(1, Exited::Passed, r#"{ "open": 2 }"#)], 20)
+        .step(
+            &[],
+            &[printing(1, Exited::Completed, r#"{ "open": 2 }"#)],
+            20,
+        )
         .map_err(|error| error.to_string())?;
 
     assert_eq!(
@@ -1226,7 +1237,7 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
             &[],
             &[printing(
                 1,
-                Exited::Passed,
+                Exited::Completed,
                 r#"{ "open": 2, "sha": "def" }"#,
             )],
             20,
@@ -1275,10 +1286,10 @@ fn looms_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> 
 #[test]
 fn looms_query_exit_0_with_nothing_readable_takes_the_failed_way_out() -> Result<(), String> {
     let failed = [
-        (Exited::Passed, ""),
-        (Exited::Passed, "0"),
-        (Exited::Passed, r#"[{ "open": 0 }]"#),
-        (Exited::Passed, r#"{ "open": 0 } { "open": 0 }"#),
+        (Exited::Completed, ""),
+        (Exited::Completed, "0"),
+        (Exited::Completed, r#"[{ "open": 0 }]"#),
+        (Exited::Completed, r#"{ "open": 0 } { "open": 0 }"#),
         (Exited::Failed, r#"{ "open": 0 }"#),
     ];
     for (exited, printed) in failed {

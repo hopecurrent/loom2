@@ -22,15 +22,15 @@ const DRAFT: &str = r#"{
   "state": {
     "queued": {
       "take": "work",
-      "move": [{ "passed": "checking" }, { "failed": "done" }]
+      "move": [{ "completed": "checking" }, { "failed": "done" }]
     },
     "checking": {
       "run": "check",
-      "move": [{ "passed": "asking" }, { "failed": "done" }]
+      "move": [{ "completed": "asking" }, { "failed": "done" }]
     },
     "asking": {
       "query": ["./bin/ask", "--now"],
-      "move": [{ "passed": "done" }, { "failed": "done" }]
+      "move": [{ "completed": "done" }, { "failed": "done" }]
     },
     "done": {}
   }

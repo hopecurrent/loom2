@@ -132,14 +132,14 @@ pub const STDERR_TAIL: usize = 2_000;
 /// or `None` for a command that could not be started or was still running
 /// at its time limit.
 ///
-/// Status 0 is [`Exited::Passed`]. Any other status, a kill, no start and no
+/// Status 0 is [`Exited::Completed`]. Any other status, a kill, no start and no
 /// end in time are [`Exited::Failed`]: a crash or a timeout is a non-zero
 /// exit like any other, and there is no other idea of a broken command
 /// (decision 0018, point 8).
 #[must_use]
 pub fn exited(exit: Option<Exit<'_>>) -> Exited {
     match exit {
-        Some(Exit::Status(0)) => Exited::Passed,
+        Some(Exit::Status(0)) => Exited::Completed,
         Some(Exit::Status(_) | Exit::Otherwise(_)) | None => Exited::Failed,
     }
 }

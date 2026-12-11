@@ -147,7 +147,7 @@ fn check_0026_json_names_each_kind_of_fault() -> TestResult {
             "dead-way-out",
         ),
         (
-            "{ \"start\": \"a\", \"state\": { \"a\": { \"run\": \"./x\", \"move\": [{ \"passed\": \"b\" }] }, \"a\": { \"run\": \"./y\" } } }",
+            "{ \"start\": \"a\", \"state\": { \"a\": { \"run\": \"./x\", \"move\": [{ \"completed\": \"b\" }] }, \"a\": { \"run\": \"./y\" } } }",
             "two-commands",
         ),
         (
@@ -155,11 +155,11 @@ fn check_0026_json_names_each_kind_of_fault() -> TestResult {
             "no-command",
         ),
         (
-            "{ \"start\": \"a\", \"state\": { \"a\": { \"run\": \"./x\", \"move\": [{ \"passed\": \"b\" }, { \"passed\": \"c\" }] } } }",
+            "{ \"start\": \"a\", \"state\": { \"a\": { \"run\": \"./x\", \"move\": [{ \"completed\": \"b\" }, { \"completed\": \"c\" }] } } }",
             "dead-after-command",
         ),
         (
-            "{ \"start\": \"a\", \"state\": { \"a\": { \"run\": \"./x\", \"move\": [{ \"passed\": \"b\" }, { \"go\": \"c\" }] } } }",
+            "{ \"start\": \"a\", \"state\": { \"a\": { \"run\": \"./x\", \"move\": [{ \"completed\": \"b\" }, { \"go\": \"c\" }] } } }",
             "beside-command",
         ),
     ];

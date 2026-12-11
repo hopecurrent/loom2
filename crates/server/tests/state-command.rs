@@ -51,7 +51,7 @@ fn parts(line: Line) -> Result<LoomParts<Value>, Failure> {
         verb: Verb::Run,
         line,
     });
-    parts.table.push(after(Exited::Passed, "landing"));
+    parts.table.push(after(Exited::Completed, "landing"));
     parts.table.push(after(Exited::Failed, "queued"));
     Ok(parts)
 }
@@ -202,7 +202,7 @@ async fn moved(
 
 /// **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-host`.** A record placed in
 /// a start whose command is `run` moves by how the command ended: `exit 0`
-/// takes its passed way out, `exit 3` its failed one, whatever it wrote to
+/// takes its completed way out, `exit 3` its failed one, whatever it wrote to
 /// its standard error.
 #[tokio::test]
 async fn looms_exit_start_command_moves_the_record_by_how_it_ended() -> TestResult {
@@ -214,7 +214,7 @@ async fn looms_exit_start_command_moves_the_record_by_how_it_ended() -> TestResu
 }
 
 /// **`LOOM-gone`** / **`LOOM-host`.** A command that failed, in a start
-/// with only a passed way out, leaves its record nowhere to go: the host
+/// with only a completed way out, leaves its record nowhere to go: the host
 /// holds it no longer, and serves it no longer. **`LOOM-arrival`.** The
 /// host keeps the post's `Idempotency-Key` all the same: the same key sent
 /// again is replied to with the ID its record was held under, and is not
@@ -223,7 +223,9 @@ async fn looms_exit_start_command_moves_the_record_by_how_it_ended() -> TestResu
 async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> TestResult {
     let scratch = Scratch::new("gone")?;
     let mut parts = parts("exit 3".into())?;
-    parts.table.retain(|row| row.exited == Some(Exited::Passed));
+    parts
+        .table
+        .retain(|row| row.exited == Some(Exited::Completed));
     let config = HostConfig {
         folder: Some(scratch.0.clone()),
         ..HostConfig::default()
@@ -460,7 +462,7 @@ async fn looms_exit_a_line_ends_with_its_status() {
     assert_eq!(passed.exit.as_ref().ok().and_then(|s| s.code()), Some(0));
     assert_eq!(passed.stdout, b"out\n");
     assert_eq!(passed.stderr, b"err\n");
-    assert_eq!(passed.exited(), Exited::Passed);
+    assert_eq!(passed.exited(), Exited::Completed);
 
     let failed = run_line("exit 3", AMPLE, Vec::new()).await;
     assert_eq!(failed.exit.as_ref().ok().and_then(|s| s.code()), Some(3));
@@ -476,7 +478,7 @@ async fn looms_exit_a_list_ends_with_its_status() {
     let words = ["printf", "%s|", "a b", "$HOME"].map(str::to_string);
     let passed = run_list(&words, AMPLE, Vec::new()).await;
     assert_eq!(passed.stdout, b"a b|$HOME|");
-    assert_eq!(passed.exited(), Exited::Passed);
+    assert_eq!(passed.exited(), Exited::Completed);
 
     let none = run_list(&[], AMPLE, Vec::new()).await;
     assert!(
@@ -523,5 +525,5 @@ async fn looms_exit_a_line_past_its_limit_has_no_exit() {
 async fn looms_host_a_line_is_handed_its_standard_input() {
     let ran = run_line("cat", AMPLE, b"{\"size\": 3}".to_vec()).await;
     assert_eq!(ran.stdout, b"{\"size\": 3}");
-    assert_eq!(ran.exited(), Exited::Passed);
+    assert_eq!(ran.exited(), Exited::Completed);
 }

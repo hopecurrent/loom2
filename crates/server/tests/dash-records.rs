@@ -26,7 +26,7 @@ type TestResult = Result<(), Failure>;
 const DESK: &str = r#"{
   "start": "posted",
   "state": {
-    "posted": { "run": "check", "move": [{ "passed": "accepted" }, { "failed": "rejected" }] },
+    "posted": { "run": "check", "move": [{ "completed": "accepted" }, { "failed": "rejected" }] },
     "accepted": { "move": [{ "after": "1h", "go": "done" }] },
     "rejected": {},
     "done": {}

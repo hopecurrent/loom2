@@ -39,8 +39,8 @@
 //!     .start("checking")
 //!     .state("checking")
 //!         .run("./check")
-//!         .passed("landing").when(Expr::field("green"))
-//!         .passed("queued")
+//!         .completed("landing").when(Expr::field("green"))
+//!         .completed("queued")
 //!         .failed("queued")
 //!         .after(minutes(30)).go("queued");
 //! # let _ = definition;
@@ -104,11 +104,12 @@
 //! - A state may have one command, a key of the state beside `move`:
 //!   `run`, `take` or `query` (decision 0020, points 4 and 7). It holds a
 //!   string, the line to run, or a list, the program and each argument:
-//!   `"run": ["./check", "--strict"]`. The ways out after it are `passed`
+//!   `"run": ["./check", "--strict"]`. The ways out after it are `completed`
 //!   and `failed`, each holding the state it goes to in place of `go`
 //!   (decision 0021), and each may have `when` beside it; beside them only
-//!   `after` may stand. `"passed": true`, and `go` beside `passed` or
-//!   `failed`, are errors that say what is written in their place. A state
+//!   `after` may stand. `"completed": true`, and `go` beside `completed` or
+//!   `failed`, are errors that say what is written in their place. So is
+//!   `passed`, the word for `completed` before decision 0023. A state
 //!   with two commands, or a command that is not a string or a list of
 //!   strings, is an error that names the state. The command is written
 //!   first:
@@ -117,8 +118,8 @@
 //!   "checking": {
 //!     "run": "./check",
 //!     "move": [
-//!       { "passed": "landing", "when": { "eq": ["size", 3] } },
-//!       { "passed": "queued" },
+//!       { "completed": "landing", "when": { "eq": ["size", 3] } },
+//!       { "completed": "queued" },
 //!       { "failed": "queued" },
 //!       { "after": "30m", "go": "queued" }
 //!     ]
@@ -173,7 +174,7 @@ enum Condition {
     When(Expr),
     /// `after(d)`: open once the record has been in the state for `d`.
     After(Duration),
-    /// **`LOOM-exit`.** `passed` or `failed`: open once the state's command
+    /// **`LOOM-exit`.** `completed` or `failed`: open once the state's command
     /// ended so, and, with a guard, when the guard holds too (R1).
     Exit(Exited, Option<Expr>),
 }
@@ -311,7 +312,7 @@ impl Definition {
     /// `when` is its expression (**`LOOM-guard`**), `after` the time in the
     /// state compared to the duration in milliseconds, and a way out with no
     /// condition, `otherwise` included, a row with no guard. A way out after
-    /// a command, `passed` or `failed`, is a row with `exited` set, and its
+    /// a command, `completed` or `failed`, is a row with `exited` set, and its
     /// `when`, if it has one, is its guard (**`LOOM-exit`**). Each row is
     /// named `from->to`.
     ///
@@ -521,12 +522,12 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.conditioned(Condition::Always).go(target)
     }
 
-    /// **`LOOM-exit`.** `{ "passed": target }`: a way out after the state's
+    /// **`LOOM-exit`.** `{ "completed": target }`: a way out after the state's
     /// command, to `target`, taken when the command's exit status was 0. A
     /// [`when`](Exit::when) may follow it (R1).
     #[must_use]
-    pub fn passed(self, target: impl Into<String>) -> Exit {
-        self.exit(Exited::Passed, target)
+    pub fn completed(self, target: impl Into<String>) -> Exit {
+        self.exit(Exited::Completed, target)
     }
 
     /// **`LOOM-exit`.** `{ "failed": target }`: a way out after the state's
@@ -595,7 +596,7 @@ impl State<false> {
     }
 
     /// **`LOOM-verb`.** `"take": line`: the state's command, whose output
-    /// replaces the record when it passed (**`LOOM-take`**). `line` is as
+    /// replaces the record when it completed (**`LOOM-take`**). `line` is as
     /// for [`run`](State::run).
     #[must_use]
     pub fn take(self, line: impl Into<Line>) -> Self {
@@ -636,7 +637,7 @@ impl<const WRITTEN: bool> From<State<WRITTEN>> for Definition {
 }
 
 /// **`LOOM-exit`.** A way out after the state's command, just written:
-/// `passed` or `failed`, holding the state it goes to. A
+/// `completed` or `failed`, holding the state it goes to. A
 /// [`when`](Exit::when) may follow it, as `when` stands beside it in the
 /// document; anything else written closes it.
 #[derive(Debug, Clone, PartialEq)]
@@ -645,7 +646,7 @@ pub struct Exit {
 }
 
 impl Exit {
-    /// `"when": condition` beside `passed` or `failed`: the way out just
+    /// `"when": condition` beside `completed` or `failed`: the way out just
     /// written is open only when `condition` holds too (R1).
     #[must_use]
     pub fn when(mut self, condition: Expr) -> State<true> {
@@ -661,10 +662,10 @@ impl Exit {
         self.state
     }
 
-    /// The next way out after the command; see [`State::passed`].
+    /// The next way out after the command; see [`State::completed`].
     #[must_use]
-    pub fn passed(self, target: impl Into<String>) -> Self {
-        self.state.passed(target)
+    pub fn completed(self, target: impl Into<String>) -> Self {
+        self.state.completed(target)
     }
 
     /// The next way out after the command; see [`State::failed`].

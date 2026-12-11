@@ -22,10 +22,10 @@ stateDiagram-v2
     queued : take work
     checking : run check
     [*] --> queued
-    queued --> checking: passed
+    queued --> checking: completed
     queued --> failed: failed
     queued --> abandoned: after 30m
-    checking --> done: passed
+    checking --> done: completed
     checking --> rejected: failed
     done --> [*]
     failed --> [*]

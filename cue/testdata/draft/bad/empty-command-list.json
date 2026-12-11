@@ -1,1 +1,1 @@
-{"start":"a","state":{"a":{"run":[],"move":[{"passed":"b"}]}}}
+{"start":"a","state":{"a":{"run":[],"move":[{"completed":"b"}]}}}

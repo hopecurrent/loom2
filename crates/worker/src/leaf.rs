@@ -204,7 +204,7 @@ pub enum Ended {
 
 impl Ended {
     /// **`LOOM-exit`.** How a state's command ended, as a way out reads it
-    /// ([`serve::exited`]): passed on status 0, failed on any other status,
+    /// ([`serve::exited`]): completed on status 0, failed on any other status,
     /// and failed when it has none, as when its limit passed, its container
     /// was lost, or it was never started.
     #[must_use]

@@ -30,7 +30,7 @@ fn checker() -> Value {
         "state": {
             "checking": {
                 "run": "check",
-                "move": [{ "passed": "green" }, { "failed": "red" }]
+                "move": [{ "completed": "green" }, { "failed": "red" }]
             },
             "green": {},
             "red": {}

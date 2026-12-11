@@ -37,8 +37,8 @@ const KINDS: &str = r#"{
     "chosen": {
       "query": "count",
       "move": [
-        { "passed": "reading", "when": { "ge": ["announced_to", 1] } },
-        { "passed": "unread" },
+        { "completed": "reading", "when": { "ge": ["announced_to", 1] } },
+        { "completed": "unread" },
         { "failed": "dropped", "when": { "field": "gone" } },
         { "failed": "unread" },
         { "after": "5m", "go": "dropped" }
@@ -48,7 +48,7 @@ const KINDS: &str = r#"{
       { "when": { "field": "again" }, "go": "proposed" },
       { "otherwise": "dropped" }
     ] },
-    "reading": { "take": "read", "move": [{ "passed": "read" }, { "failed": "unread" }] },
+    "reading": { "take": "read", "move": [{ "completed": "read" }, { "failed": "unread" }] },
     "read": { "move": [{ "go": "shelved" }] }
   }
 }"#;
@@ -60,7 +60,7 @@ const ODD: &str = r#"{
   "start": "in-review",
   "state": {
     "in-review": { "run": ["review", "--fast"], "move": [
-      { "passed": "end" },
+      { "completed": "end" },
       { "failed": "say \"no\"; a\\b <&>" }
     ] },
     "end": {},
@@ -153,10 +153,10 @@ fn graph_0026_24_5_prints_the_dev_example_as_dot() -> TestResult {
     s4 [label=\"abandoned\"];
     s5 [label=\"rejected\"];
     start -> s0;
-    s0 -> s1 [label=\"passed\"];
+    s0 -> s1 [label=\"completed\"];
     s0 -> s3 [label=\"failed\"];
     s0 -> s4 [label=\"after 30m\"];
-    s1 -> s2 [label=\"passed\"];
+    s1 -> s2 [label=\"completed\"];
     s1 -> s5 [label=\"failed\"];
     s2 -> end;
     s3 -> end;
@@ -170,7 +170,7 @@ fn graph_0026_24_5_prints_the_dev_example_as_dot() -> TestResult {
 }
 
 /// Decision 0026, item 24.5: in DOT each kind of way out is labelled as
-/// Mermaid labels it (`passed` and `failed`, each with its condition;
+/// Mermaid labels it (`completed` and `failed`, each with its condition;
 /// `when`; `otherwise`; `after`; none for a plain `go`), the states in
 /// Mermaid's order, each command under its state's name, `query count`
 /// as `take read` is. Read from stdin with `-`.
@@ -188,14 +188,14 @@ fn graph_0026_24_5_labels_each_kind_of_way_out_in_dot() -> TestResult {
     start -> s0;
     s0 -> s1 [label=\"when {{\\\"ge\\\":[\\\"votes\\\",3]}}\"];
     s0 -> s5 [label=\"after 1h\"];
-    s1 -> s3 [label=\"passed when {{\\\"ge\\\":[\\\"announced_to\\\",1]}}\"];
-    s1 -> s2 [label=\"passed\"];
+    s1 -> s3 [label=\"completed when {{\\\"ge\\\":[\\\"announced_to\\\",1]}}\"];
+    s1 -> s2 [label=\"completed\"];
     s1 -> s5 [label=\"failed when {{\\\"field\\\":\\\"gone\\\"}}\"];
     s1 -> s2 [label=\"failed\"];
     s1 -> s5 [label=\"after 5m\"];
     s2 -> s0 [label=\"when {{\\\"field\\\":\\\"again\\\"}}\"];
     s2 -> s5 [label=\"otherwise\"];
-    s3 -> s4 [label=\"passed\"];
+    s3 -> s4 [label=\"completed\"];
     s3 -> s2 [label=\"failed\"];
     s4 -> s6;
     s5 -> end;
@@ -220,7 +220,7 @@ fn graph_0026_24_5_quotes_what_dot_would_misread() -> TestResult {
     s2 [label=\"say \\\"no\\\"; a\\\\b <&>\"];
     s3 [label=\"two\\nlines and nul\"];
     start -> s0;
-    s0 -> s1 [label=\"passed\"];
+    s0 -> s1 [label=\"completed\"];
     s0 -> s2 [label=\"failed\"];
     s1 -> end;
     s2 -> s1 [label=\"when {{\\\"eq\\\":[\\\"note\\\",\\\"50% <b>#1</b> & `x`:\\\\nok\\\"]}}\"];
@@ -250,7 +250,7 @@ fn graph_0026_24_5_prints_the_dev_example_as_svg() -> TestResult {
         "failed",
         "abandoned",
         "rejected",
-        "passed",
+        "completed",
         "after 30m",
     ] {
         assert!(texts.contains(name), "{name} is not drawn: {texts:?}");

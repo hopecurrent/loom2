@@ -27,7 +27,7 @@ const WORDS: [(&str, &[&str]); 4] = [
         "movement",
         &["state", "move", "go", "when", "otherwise", "after"],
     ),
-    ("commands", &["run", "take", "query", "passed", "failed"]),
+    ("commands", &["run", "take", "query", "completed", "failed"]),
     (
         "fields",
         &[
@@ -52,7 +52,7 @@ const CALLS: [(&str, &[&str]); 22] = [
     ("run", &["State::run"]),
     ("take", &["State::take"]),
     ("query", &["State::query", "Expr::query"]),
-    ("passed", &["State::passed", "Exit::passed"]),
+    ("completed", &["State::completed", "Exit::completed"]),
     ("failed", &["State::failed", "Exit::failed"]),
     ("field", &["Expr::field"]),
     ("eq", &["Op::Eq"]),
@@ -107,15 +107,15 @@ fn every_word() -> Definition {
         .start("received")
         .state("received")
             .run("./validate --strict")
-            .passed("checking").when(compare(Op::Ge, "size", 3))
-            .passed("building")
+            .completed("checking").when(compare(Op::Ge, "size", 3))
+            .completed("building")
             .failed("refused")
             .after(minutes(30)).go("stale")
         .state("checking")
             .query(["./count-open", "--mine"])
-            .passed("building")
+            .completed("building")
                 .when(Expr::compare(Op::Eq, Expr::query("open"), Expr::literal(0)))
-            .passed("ruling")
+            .completed("ruling")
         .state("ruling")
             .when(Expr::All(vec![
                 ruled,
@@ -136,8 +136,8 @@ const EVERY_WORD: &str = r#"{
         "received": {
             "run": "./validate --strict",
             "move": [
-                { "passed": "checking", "when": { "ge": ["size", 3] } },
-                { "passed": "building" },
+                { "completed": "checking", "when": { "ge": ["size", 3] } },
+                { "completed": "building" },
                 { "failed": "refused" },
                 { "after": "30m", "go": "stale" }
             ]
@@ -145,8 +145,8 @@ const EVERY_WORD: &str = r#"{
         "checking": {
             "query": ["./count-open", "--mine"],
             "move": [
-                { "passed": "building", "when": { "eq": [{ "query": "open" }, 0] } },
-                { "passed": "ruling" }
+                { "completed": "building", "when": { "eq": [{ "query": "open" }, 0] } },
+                { "completed": "ruling" }
             ]
         },
         "ruling": {
@@ -269,7 +269,7 @@ fn looms_words_the_json_form_writes_exactly_the_words() -> TestResult {
 /// **`LOOM-words`** / **`LOOM-guard`.** The keys the reader reads, at each
 /// place a key is written, are exactly the words, and `weavecode` at the
 /// top, which says the version and is no word. A key it knows only to
-/// refuse, as written before decision 0018 or 0020, is not read.
+/// refuse, as written before decision 0018, 0020 or 0023, is not read.
 #[test]
 fn looms_words_the_reader_reads_exactly_the_words() -> TestResult {
     let places = [
@@ -287,10 +287,16 @@ fn looms_words_the_reader_reads_exactly_the_words() -> TestResult {
             ("states", r#"{ "states": [] }"#),
         ],
         &[],
-        &[(
-            "run",
-            r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b", "run": "x" }] } } }"#,
-        )],
+        &[
+            (
+                "run",
+                r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b", "run": "x" }] } } }"#,
+            ),
+            (
+                "passed",
+                r#"{ "start": "a", "state": { "a": { "run": "x", "move": [{ "passed": "b" }] } } }"#,
+            ),
+        ],
         &[],
     ];
 

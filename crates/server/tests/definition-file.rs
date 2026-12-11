@@ -40,8 +40,8 @@ const CLUB: &str = r#"{
     "chosen": {
       "take": "announce",
       "move": [
-        { "passed": "reading", "when": { "ge": ["announced_to", 1] } },
-        { "passed": "unread" },
+        { "completed": "reading", "when": { "ge": ["announced_to", 1] } },
+        { "completed": "unread" },
         { "failed": "dropped" }
       ]
     },

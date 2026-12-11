@@ -22,14 +22,14 @@ const DRAFT: &str = r#"{
     "queued": {
       "take": "work",
       "move": [
-        { "passed": "checking", "when": { "field": "green" } },
+        { "completed": "checking", "when": { "field": "green" } },
         { "failed": "queued" },
         { "after": "30m", "go": "lost" }
       ]
     },
     "checking": {
       "run": ["./check", "--strict"],
-      "move": [{ "passed": "done" }, { "failed": "queued" }]
+      "move": [{ "completed": "done" }, { "failed": "queued" }]
     },
     "done": {}
   }
@@ -326,7 +326,7 @@ fn lsp_0026_hover_says_the_start_its_command_and_ways_out() -> TestResult {
     assert_eq!(
         hover["contents"]["value"],
         "`queued`, the start: runs `take work`.\n\nWays out:\n\
-         \n- passed when `{\"field\":\"green\"}` → `checking`\
+         \n- completed when `{\"field\":\"green\"}` → `checking`\
          \n- failed → `queued`\
          \n- after 30m → `lost`"
     );
@@ -335,7 +335,7 @@ fn lsp_0026_hover_says_the_start_its_command_and_ways_out() -> TestResult {
     assert_eq!(
         checking["result"]["contents"]["value"],
         "`checking`: runs `run [\"./check\",\"--strict\"]`.\n\nWays out:\n\
-         \n- passed → `done`\
+         \n- completed → `done`\
          \n- failed → `queued`"
     );
     assert_eq!(server.stop()?, Some(0));

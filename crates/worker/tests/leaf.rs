@@ -367,7 +367,7 @@ fn looms_command_is_found_on_a_worker_as_on_the_native_host() {
 const CHECKS: &str = r#"{
     "start": "checking",
     "state": {
-        "checking": { "run": "./check", "move": [{ "passed": "landing" }, { "failed": "queued" }] },
+        "checking": { "run": "./check", "move": [{ "completed": "landing" }, { "failed": "queued" }] },
         "landing": {}, "queued": {}
     }
 }"#;

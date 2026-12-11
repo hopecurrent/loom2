@@ -64,7 +64,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
             "start": "new",
             "state": {
                 "new": { "move": [{ "go": "asked" }] },
-                "asked": { "run": "ask", "move": [{ "passed": "answered" }] }
+                "asked": { "run": "ask", "move": [{ "completed": "answered" }] }
             }
         }"#,
     )?;
@@ -196,7 +196,7 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
             "state": {
                 "checking": {
                     "run": "check",
-                    "move": [{ "passed": "green" }, { "failed": "red" }]
+                    "move": [{ "completed": "green" }, { "failed": "red" }]
                 },
                 "green": {}, "red": {}
             }

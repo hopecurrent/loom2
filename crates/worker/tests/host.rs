@@ -543,7 +543,7 @@ fn checks(command: &Value) -> String {
         "state": {
             "checking": {
                 "run": command,
-                "move": [{ "passed": "landing" }, { "failed": "queued" }]
+                "move": [{ "completed": "landing" }, { "failed": "queued" }]
             },
             "landing": {},
             "queued": {}
@@ -663,7 +663,7 @@ fn one_checking() -> Result<(Host<Sqlite>, Sqlite, u64), Box<dyn Error>> {
 
 /// **`LOOM-exit`** / **`LOOM-host`.** How command N ended, said at the
 /// results path with its number and no record (R10), moves the record by
-/// its way out: status 0 by `passed`, any other status by `failed`, and a
+/// its way out: status 0 by `completed`, any other status by `failed`, and a
 /// limit that passed, a container that was lost, or one never started by
 /// `failed` too. The reply is 204. The end of the command's standard
 /// error is a line for the Worker's log with its number, and so is why a
@@ -793,7 +793,7 @@ fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> Te
 #[test]
 fn looms_gone_record_is_a_line_in_the_workers_log() -> TestResult {
     let mut definition: Value = serde_json::from_str(&checks(&json!("./check")))?;
-    definition["state"]["checking"]["move"] = json!([{ "passed": "landing" }]);
+    definition["state"]["checking"]["move"] = json!([{ "completed": "landing" }]);
     let document = json!({});
     let config = Config::document(&document.to_string(), &definition.to_string(), ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;

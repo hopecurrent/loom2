@@ -355,7 +355,7 @@ async fn looms_query_intake_asks_until_a_ruling_sent_to_ruling_allows_it() -> Te
     Ok(())
 }
 
-/// **`LOOM-gone`** / **`LOOM-side-channel`.** `ruling` has a passed way
+/// **`LOOM-gone`** / **`LOOM-side-channel`.** `ruling` has a completed way
 /// out and no failed one: a ruling `remember` cannot keep is held no
 /// longer, and a ruling it kept is remembered.
 #[tokio::test]

@@ -53,8 +53,8 @@ import (
 	_rows: {
 		for s, body in state {
 			(s): [for w in (*body.move | []) {
-				exited:  *[for k in ["passed", "failed"] if w[k] != _|_ {k}][0] | ""
-				to:      *[for k in ["go", "otherwise", "passed", "failed"] if w[k] != _|_ {w[k]}][0] | ""
+				exited:  *[for k in ["completed", "failed"] if w[k] != _|_ {k}][0] | ""
+				to:      *[for k in ["go", "otherwise", "completed", "failed"] if w[k] != _|_ {w[k]}][0] | ""
 				guarded: w.when != _|_
 				after:   w.after != _|_
 				always:  exited == "" && !guarded && !after
@@ -91,10 +91,10 @@ import (
 		if len([for e in list.Slice(rows, 0, i) if e.exited == w.exited && !e.guarded {e}]) > 0 {
 			"state \"\(s)\": the \(w.exited) way out to \"\(w.to)\" can never be taken: it is written after one with no condition"
 		},
-		// BesideCommand: only passed, failed and after leave a state with a
+		// BesideCommand: only completed, failed and after leave a state with a
 		// command.
 		for s, rows in _rows for w in rows if w.exited == "" && len(_cmds[s]) > 0 && !w.after {
-			"state \"\(s)\" has a command, and its way out to \"\(w.to)\" is not after it: only passed, failed and after may leave a state with a command"
+			"state \"\(s)\" has a command, and its way out to \"\(w.to)\" is not after it: only completed, failed and after may leave a state with a command"
 		},
 	]
 	// `start != ""` holds only once a draft is read: the definition on its
@@ -137,9 +137,9 @@ _verbs: ["run", "take", "query"]
 })
 
 // #Way is one way out (decision 0021). Exactly one of `go`, `otherwise`,
-// `passed` and `failed` says where it goes; `go` may have `when` or
-// `after` beside it, `passed` and `failed` may have `when`.
-#Way: #Go | #Otherwise | #Passed | #Failed
+// `completed` and `failed` says where it goes; `go` may have `when` or
+// `after` beside it, `completed` and `failed` may have `when`.
+#Way: #Go | #Otherwise | #Completed | #Failed
 
 #Go: close({
 	go:     #Name
@@ -153,7 +153,7 @@ _verbs: ["run", "take", "query"]
 
 #Otherwise: close({otherwise: #Name})
 
-#Passed: close({passed: #Name, when?: #Expr})
+#Completed: close({completed: #Name, when?: #Expr})
 
 #Failed: close({failed: #Name, when?: #Expr})
 

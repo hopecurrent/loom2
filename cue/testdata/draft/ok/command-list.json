@@ -1,1 +1,1 @@
-{"weavecode":1,"start":"a","state":{"a":{"run":["./check","--strict"],"move":[{"passed":"b","when":{"ge":["n",{"field":"limit"}]}},{"passed":"c"},{"failed":"d"},{"after":"10m","go":"e"}]},"b":{},"c":{},"d":{},"e":{}}}
+{"weavecode":1,"start":"a","state":{"a":{"run":["./check","--strict"],"move":[{"completed":"b","when":{"ge":["n",{"field":"limit"}]}},{"completed":"c"},{"failed":"d"},{"after":"10m","go":"e"}]},"b":{},"c":{},"d":{},"e":{}}}

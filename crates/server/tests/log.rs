@@ -35,13 +35,13 @@ impl Drop for Scratch {
     }
 }
 
-/// A record posted goes from `new` to `work`; passed is `done`, failed
+/// A record posted goes from `new` to `work`; completed is `done`, failed
 /// `failed`.
 const DRAFT: &str = r#"{
   "start": "new",
   "state": {
     "new": { "move": [{ "go": "work" }] },
-    "work": { "run": "work", "move": [{ "passed": "done" }, { "failed": "failed" }] },
+    "work": { "run": "work", "move": [{ "completed": "done" }, { "failed": "failed" }] },
     "done": {},
     "failed": {}
   }

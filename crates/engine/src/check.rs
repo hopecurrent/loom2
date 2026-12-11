@@ -86,13 +86,13 @@ pub enum Place {
     Key,
     /// The value of `start`.
     Start,
-    /// The state a way out goes to: its `go`, `otherwise`, `passed` or
+    /// The state a way out goes to: its `go`, `otherwise`, `completed` or
     /// `failed`.
     WayOut,
 }
 
 /// The keys of a way out that hold the state it goes to (decision 0021).
-const GOES: [&str; 4] = ["go", "otherwise", "passed", "failed"];
+const GOES: [&str; 4] = ["go", "otherwise", "completed", "failed"];
 
 /// Each place `draft` names a state, in the order written: `start`'s
 /// value, each key under `state`, and each way out's state under `move`.

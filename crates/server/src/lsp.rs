@@ -297,7 +297,7 @@ fn what(text: &str, name: &str, all: &[Naming]) -> String {
 fn way_out(way: &Value) -> String {
     let mut opens = Vec::new();
     let mut to = None;
-    for key in ["passed", "failed", "otherwise", "go"] {
+    for key in ["completed", "failed", "otherwise", "go"] {
         if let Some(state) = way.get(key).and_then(Value::as_str) {
             to = Some(state);
             if key != "go" {

@@ -29,7 +29,7 @@ fn changes() -> Definition {
             .after(Duration::from_secs(60)).go("posted")
         .state("checking")
             .run("./check")
-            .passed("landed").when(Expr::field("big"))
+            .completed("landed").when(Expr::field("big"))
             .failed("parked")
         .state("landed")
         .into()
@@ -100,7 +100,7 @@ fn decision_0025_reasons_are_written_as_named() -> TestResult {
 /// Decision 0025, point 6 and "A reason is one of": a step says every move
 /// it made, in order, each with the record's ID, the state it left, the
 /// state it entered and why: an arrival's move by `when` and by
-/// `otherwise`, then a move after a command that passed (`passed` in
+/// `otherwise`, then a move after a command that passed (`completed` in
 /// weavecode, `Completed`) and one that failed, then a timeout's (`After`).
 /// Being placed is not a move.
 #[test]
@@ -133,7 +133,7 @@ fn decision_0025_step_says_each_move_in_order_with_its_reason() -> TestResult {
     assert_eq!(numbers, [(1, "1"), (2, "3")]);
     let later = engine.step(
         &[],
-        &[ended(2, Exited::Failed), ended(1, Exited::Passed)],
+        &[ended(2, Exited::Failed), ended(1, Exited::Completed)],
         60_000,
     )?;
     assert_eq!(
@@ -188,7 +188,7 @@ fn decision_0025_a_started_command_names_its_record() -> TestResult {
             record: json!({ "green": true, "big": true }),
         }]
     );
-    let landed = engine.step(&[], &[ended(1, Exited::Passed)], 10)?;
+    let landed = engine.step(&[], &[ended(1, Exited::Completed)], 10)?;
     assert_eq!(
         landed.moved,
         [moved("2", "checking", "landed", Reason::Completed)]
@@ -203,7 +203,7 @@ fn decision_0025_a_record_let_go_says_its_id_and_the_state_it_left() -> TestResu
     let mut engine = engine()?;
     engine.step(&[Arrival::handed(json!({ "green": true }))], &[], 0)?;
 
-    let stepped = engine.step(&[], &[ended(1, Exited::Passed)], 10)?;
+    let stepped = engine.step(&[], &[ended(1, Exited::Completed)], 10)?;
 
     assert_eq!(
         stepped.gone,

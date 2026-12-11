@@ -4,14 +4,14 @@
     "queued": {
       "take": "work",
       "move": [
-        { "passed": "checking" },
+        { "completed": "checking" },
         { "failed": "failed" },
         { "after": "30m", "go": "abandoned" }
       ]
     },
     "checking": {
       "run": "check",
-      "move": [{ "passed": "done" }, { "failed": "rejected" }]
+      "move": [{ "completed": "done" }, { "failed": "rejected" }]
     },
     "done": {},
     "failed": {},

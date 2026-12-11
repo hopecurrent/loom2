@@ -430,13 +430,14 @@ impl<'de> DeserializeSeed<'de> for WaySeed<'_> {
 
 /// The keys of a way out.
 const WAY_KEYS: &[&str] = &[
-    "passed",
+    "completed",
     "failed",
     "when",
     "after",
     "otherwise",
     "go",
     "run",
+    "passed",
 ];
 
 impl<'de> Deserialize<'de> for States {
@@ -474,7 +475,7 @@ impl<'de> Deserialize<'de> for States {
 #[serde(deny_unknown_fields)]
 struct Way {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    passed: Option<GoesTo>,
+    completed: Option<GoesTo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     failed: Option<GoesTo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -489,6 +490,10 @@ struct Way {
     /// known, so that it is refused in words.
     #[serde(default, skip_serializing)]
     run: Option<IgnoredAny>,
+    /// The key a way out after a command that completed was written under
+    /// before decision 0023: known, so that it is refused in words.
+    #[serde(default, skip_serializing)]
+    passed: Option<GoesTo>,
 }
 
 impl Way {
@@ -496,13 +501,14 @@ impl Way {
     /// unconditioned way out that follows another is written `otherwise`.
     fn of(way: &WayOut, first: bool) -> Self {
         let mut written = Self {
-            passed: None,
+            completed: None,
             failed: None,
             when: None,
             after: None,
             otherwise: None,
             go: Some(way.to.clone()),
             run: None,
+            passed: None,
         };
         match &way.condition {
             Condition::Always if first => {}
@@ -515,7 +521,7 @@ impl Way {
             Condition::Exit(exited, guard) => {
                 let to = Some(GoesTo::State(way.to.clone()));
                 match exited {
-                    Exited::Passed => written.passed = to,
+                    Exited::Completed => written.completed = to,
                     Exited::Failed => written.failed = to,
                 }
                 written.when.clone_from(guard);
@@ -538,9 +544,18 @@ impl Way {
                     .to_string(),
             );
         }
+        if let Some(passed) = self.passed {
+            let to = match passed {
+                GoesTo::State(to) => to,
+                GoesTo::Flag(_) => self.go.unwrap_or_else(|| "<state>".to_string()),
+            };
+            return Err(format!(
+                "`passed` is not read: a way out after a command that ended with status 0 is written `completed`, as in {{ \"completed\": {to:?} }}"
+            ));
+        }
         let held: Vec<(&str, GoesTo)> = [
             ("otherwise", self.otherwise),
-            ("passed", self.passed),
+            ("completed", self.completed),
             ("failed", self.failed),
         ]
         .into_iter()
@@ -571,7 +586,7 @@ impl Way {
         }
         let condition = match (key, self.when, self.after) {
             (None | Some("otherwise"), None, None) => Condition::Always,
-            (Some("passed"), when, None) => Condition::Exit(Exited::Passed, when),
+            (Some("completed"), when, None) => Condition::Exit(Exited::Completed, when),
             (Some("failed"), when, None) => Condition::Exit(Exited::Failed, when),
             (None, Some(expr), None) => Condition::When(expr),
             (None, None, Some(span)) => Condition::After(span.0),
@@ -585,7 +600,7 @@ impl Way {
     }
 }
 
-/// What `otherwise`, `passed` and `failed` hold: the state the way out
+/// What `otherwise`, `completed` and `failed` hold: the state the way out
 /// goes to (decision 0021). `true` or `false`, as it was written before, is
 /// read only to be refused in words, and is never written.
 #[derive(Debug, Serialize)]

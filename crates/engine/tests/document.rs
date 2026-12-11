@@ -592,7 +592,7 @@ fn looms_construct_definition_old_form_is_refused_in_words() {
 }
 
 /// A definition whose start, `checking`, has the command `line` under the
-/// verb `verb`, and after it a guarded passed way out and an unguarded one
+/// verb `verb`, and after it a guarded completed way out and an unguarded one
 /// to `landing`, a failed one to `queued` and a timeout to `queued`.
 fn commanded(verb: &str, line: &Value) -> String {
     json!({
@@ -601,8 +601,8 @@ fn commanded(verb: &str, line: &Value) -> String {
             "checking": {
                 verb: line,
                 "move": [
-                    { "passed": "landing", "when": { "eq": ["green", true] } },
-                    { "passed": "landing" },
+                    { "completed": "landing", "when": { "eq": ["green", true] } },
+                    { "completed": "landing" },
                     { "failed": "queued" },
                     { "after": "30m", "go": "queued" }
                 ]
@@ -656,8 +656,8 @@ fn looms_verb_each_command_round_trips_through_json() -> TestResult {
         assert_eq!(
             exits(&parts),
             [
-                ("checking", "landing", Some(Exited::Passed), true),
-                ("checking", "landing", Some(Exited::Passed), false),
+                ("checking", "landing", Some(Exited::Completed), true),
+                ("checking", "landing", Some(Exited::Completed), false),
                 ("checking", "queued", Some(Exited::Failed), false),
                 ("checking", "queued", None, true),
             ]
@@ -666,8 +666,8 @@ fn looms_verb_each_command_round_trips_through_json() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-exit`.** `passed` and `failed` hold the state the way out goes
-/// to, and are written back so; `when` beside `passed` is the row's guard,
+/// **`LOOM-exit`.** `completed` and `failed` hold the state the way out goes
+/// to, and are written back so; `when` beside `completed` is the row's guard,
 /// and opens it only when it holds (R1).
 #[test]
 fn looms_exit_passed_and_failed_are_read_and_written_as_written() -> TestResult {
@@ -678,8 +678,8 @@ fn looms_exit_passed_and_failed_are_read_and_written_as_written() -> TestResult 
         json!({
             "run": "./check",
             "move": [
-                { "passed": "landing", "when": { "eq": ["green", true] } },
-                { "passed": "landing" },
+                { "completed": "landing", "when": { "eq": ["green", true] } },
+                { "completed": "landing" },
                 { "failed": "queued" },
                 { "after": "30m", "go": "queued" }
             ]
@@ -703,7 +703,7 @@ fn looms_exit_passed_and_failed_are_read_and_written_as_written() -> TestResult 
 #[test]
 fn looms_exit_dead_way_out_after_a_command_is_for_loom_new() -> TestResult {
     let read = Definition::from_json(
-        r#"{ "start": "a", "state": { "a": { "run": "./check", "move": [{ "passed": "b" }, { "passed": "c" }] } } }"#,
+        r#"{ "start": "a", "state": { "a": { "run": "./check", "move": [{ "completed": "b" }, { "completed": "c" }] } } }"#,
     )?;
     let mut parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://code.test".to_string();
@@ -713,7 +713,7 @@ fn looms_exit_dead_way_out_after_a_command_is_for_loom_new() -> TestResult {
         [ConstructionError::DeadAfterCommand {
             row: 1,
             state: "a".to_string(),
-            exited: Exited::Passed,
+            exited: Exited::Completed,
             to: "c".to_string(),
         }]
     );
@@ -742,7 +742,7 @@ fn looms_verb_command_written_as_a_list_reads_and_writes_as_a_list() -> TestResu
 /// **`LOOM-verb`** / **`LOOM-exit`.** A state with two commands, or a
 /// command that is not a string or a list of strings, is refused when it is
 /// read, with words that name the state and say what was expected; and so
-/// is `"passed": true`, `go` beside `passed` or `failed`, and a way out
+/// is `"completed": true`, `go` beside `completed` or `failed`, and a way out
 /// after a command with a second condition other than `when`
 /// (decision 0021).
 #[test]
@@ -753,15 +753,15 @@ fn looms_verb_command_that_is_not_one_is_a_read_error() {
     };
     let cases = [
         (
-            way(r#"{ "passed": true, "go": "landing" }"#),
-            "state \"checking\": `passed` is true; it holds the state it goes to: write { \"passed\": \"landing\" } in place of `passed` and `go`",
+            way(r#"{ "completed": true, "go": "landing" }"#),
+            "state \"checking\": `completed` is true; it holds the state it goes to: write { \"completed\": \"landing\" } in place of `completed` and `go`",
         ),
         (
             way(r#"{ "failed": "queued", "go": "queued" }"#),
             "state \"checking\": `go` \"queued\" beside `failed` \"queued\"; `failed` holds the state it goes to: write { \"failed\": \"queued\" }",
         ),
         (
-            way(r#"{ "passed": "landing", "after": "1m" }"#),
+            way(r#"{ "completed": "landing", "after": "1m" }"#),
             "state \"checking\": the way out to \"landing\" has more than one condition",
         ),
         (
@@ -769,11 +769,11 @@ fn looms_verb_command_that_is_not_one_is_a_read_error() {
             "unknown field `unless`",
         ),
         (
-            way(r#"{ "passed": "landing", "failed": "queued" }"#),
+            way(r#"{ "completed": "landing", "failed": "queued" }"#),
             "the way out to \"landing\" has more than one condition",
         ),
         (
-            way(r#"{ "otherwise": "landing", "passed": "landing" }"#),
+            way(r#"{ "otherwise": "landing", "completed": "landing" }"#),
             "the way out to \"landing\" has more than one condition",
         ),
         (
@@ -805,6 +805,41 @@ fn looms_verb_command_that_is_not_one_is_a_read_error() {
             .unwrap_or_default();
         assert!(error.contains(says), "{document}: {error:?}");
     }
+}
+
+/// **`LOOM-exit`.** A way out after a command that ended with status 0 is
+/// written `completed`; `passed`, the word before decision 0023, is a read
+/// error that says so and names the state it goes to, with or without
+/// `when` beside it.
+#[test]
+fn looms_exit_passed_is_a_read_error_that_says_completed() {
+    for way in [
+        r#"{ "passed": "landing" }"#,
+        r#"{ "passed": "landing", "when": { "field": "green" } }"#,
+    ] {
+        let document = format!(
+            r#"{{ "weavecode": 1, "start": "checking", "state": {{ "checking": {{ "run": "./a", "move": [{way}, {{ "failed": "queued" }}] }} }} }}"#
+        );
+        let error = Definition::from_json(&document)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(
+            error.starts_with(
+                "state \"checking\": `passed` is not read: a way out after a command that ended with status 0 is written `completed`, as in { \"completed\": \"landing\" }"
+            ),
+            "{document}: {error:?}"
+        );
+    }
+    let flag = r#"{ "weavecode": 1, "start": "checking", "state": { "checking": { "run": "./a", "move": [{ "passed": true, "go": "landing" }] } } }"#;
+    let error = Definition::from_json(flag)
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(
+        error.contains("written `completed`, as in { \"completed\": \"landing\" }"),
+        "{error:?}"
+    );
 }
 
 /// `built`, read back from `json`, is the same definition, and `built`
@@ -845,7 +880,7 @@ fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
     mirrors(&built.into(), &json)
 }
 
-/// **`LOOM-exit`.** `.passed(state)` and `.failed(state)` are the ways out
+/// **`LOOM-exit`.** `.completed(state)` and `.failed(state)` are the ways out
 /// after the command, each holding its state, and `.when(…)` after one is
 /// the `when` beside it (R1): the definition the calls write is the one
 /// its JSON reads as, and writes that JSON.
@@ -856,8 +891,8 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
         .start("checking")
         .state("checking")
             .run("./check")
-            .passed("landing").when(Expr::compare(Op::Eq, Expr::field("green"), Expr::literal(true)))
-            .passed("landing")
+            .completed("landing").when(Expr::compare(Op::Eq, Expr::field("green"), Expr::literal(true)))
+            .completed("landing")
             .failed("queued")
             .after(minutes(30)).go("queued")
         .state("landing")
@@ -868,8 +903,8 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
     "checking": {
       "run": "./check",
       "move": [
-        { "passed": "landing", "when": { "eq": ["green", true] } },
-        { "passed": "landing" },
+        { "completed": "landing", "when": { "eq": ["green", true] } },
+        { "completed": "landing" },
         { "failed": "queued" },
         { "after": "30m", "go": "queued" }
       ]
@@ -886,7 +921,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
             .take("./check")
             .failed("queued").when(Expr::field("green"))
             .failed("parked")
-            .passed("landing");
+            .completed("landing");
     let json = r#"{
   "start": "checking",
   "state": {
@@ -895,7 +930,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
       "move": [
         { "failed": "queued", "when": { "field": "green" } },
         { "failed": "parked" },
-        { "passed": "landing" }
+        { "completed": "landing" }
       ]
     }
   }
@@ -906,11 +941,11 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
         .start("a")
         .state("a")
             .run("./a")
-            .passed("b")
+            .completed("b")
         .state("b");
     let json = r#"{
   "start": "a",
-  "state": { "a": { "run": "./a", "move": [{ "passed": "b" }] }, "b": {} }
+  "state": { "a": { "run": "./a", "move": [{ "completed": "b" }] }, "b": {} }
 }"#;
     mirrors(&built.into(), json)
 }

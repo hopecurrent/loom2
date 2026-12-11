@@ -4,36 +4,36 @@
     "posted": {
       "run": "check",
       "move": [
-        { "passed": "reviewing" },
+        { "completed": "reviewing" },
         { "failed": "returned" }
       ]
     },
     "reviewing": {
       "take": "review",
       "move": [
-        { "passed": "accepted", "when": { "eq": ["verdict", "clean"] } },
-        { "passed": "declined", "when": { "eq": ["verdict", "settled"] } },
-        { "passed": "asking", "when": { "eq": ["verdict", "conflict"] } },
+        { "completed": "accepted", "when": { "eq": ["verdict", "clean"] } },
+        { "completed": "declined", "when": { "eq": ["verdict", "settled"] } },
+        { "completed": "asking", "when": { "eq": ["verdict", "conflict"] } },
         {
-          "passed": "spent",
+          "completed": "spent",
           "when": { "all": [{ "eq": ["verdict", "comments"] }, { "ge": ["round", 3] }] }
         },
-        { "passed": "revising" },
+        { "completed": "revising" },
         { "failed": "broken" }
       ]
     },
     "revising": {
       "take": "revise",
       "move": [
-        { "passed": "posted" },
+        { "completed": "posted" },
         { "failed": "spent" }
       ]
     },
     "asking": {
       "query": "ruled",
       "move": [
-        { "passed": "accepted", "when": { "eq": [{ "query": "allow" }, true] } },
-        { "passed": "declined" },
+        { "completed": "accepted", "when": { "eq": [{ "query": "allow" }, true] } },
+        { "completed": "declined" },
         { "failed": "waiting" }
       ]
     },
@@ -45,7 +45,7 @@
     "ruling": {
       "run": "remember",
       "move": [
-        { "passed": "remembered" }
+        { "completed": "remembered" }
       ]
     },
     "accepted": {},

@@ -1,1 +1,1 @@
-{"start":"a","state":{"a":{"query":"q","move":[{"passed":"b","when":{"eq":["x",{"k":1}]}},{"failed":"a"}]},"b":{}}}
+{"start":"a","state":{"a":{"query":"q","move":[{"completed":"b","when":{"eq":["x",{"k":1}]}},{"failed":"a"}]},"b":{}}}

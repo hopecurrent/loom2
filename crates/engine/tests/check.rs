@@ -78,8 +78,8 @@ fn check_0026_says_every_fault_building_returns() -> TestResult {
     "a": {
       "run": "./x",
       "move": [
-        { "passed": "b" },
-        { "passed": "c" },
+        { "completed": "b" },
+        { "completed": "c" },
         { "go": "d" }
       ]
     },
@@ -113,8 +113,8 @@ fn check_0026_places_a_way_outs_fault_at_its_entry() {
     "a": {
       "run": "./x",
       "move": [
-        { "passed": "b" },
-        { "passed": "c" },
+        { "completed": "b" },
+        { "completed": "c" },
         { "go": "d" }
       ]
     },
@@ -171,7 +171,7 @@ fn check_0026_places_a_states_fault_at_its_key() {
     let draft = r#"{
   "start": "a",
   "state": {
-    "a": { "run": "./x", "move": [{ "passed": "b" }] },
+    "a": { "run": "./x", "move": [{ "completed": "b" }] },
     "a": { "run": "./y" }
   }
 }"#;
@@ -302,7 +302,7 @@ fn check_0026_warns_of_each_way_out_beside_the_faults() {
 const POSTED: &str = r#"{
   "start": "waiting",
   "state": {
-    "waiting": { "run": "ok", "move": [{ "passed": "done" }, { "failed": "done" }] },
+    "waiting": { "run": "ok", "move": [{ "completed": "done" }, { "failed": "done" }] },
     "done": {},
     "ci-result": {}
   }
