@@ -203,9 +203,7 @@ impl<R, P> Loom<R, P> {
             commands,
         } = parts;
 
-        let mut errors = check_table(&table);
-        check_commands(&commands, &table, &mut errors);
-        check_beside_commands(&commands, &table, &timeouts, &mut errors);
+        let mut errors = check_table_and_commands(&table, &commands, &timeouts);
         check_manifest(&manifest, &mut errors);
         if !errors.is_empty() {
             return Err(errors);
@@ -273,6 +271,22 @@ impl<R, P> Loom<R, P> {
             .starting(&self.start)
             .timing(&self.timeouts)
     }
+}
+
+/// **`LOOM-construct`.** Every fault of the table and the commands, in the
+/// order [`Loom::new`] documents: the table's, then the commands', then each
+/// way out beside a command. Everything but the manifest, whose address is
+/// the caller's: [`Definition::parts`](crate::define::Definition::parts)
+/// runs this too, so a draft with faults of its own says these as well.
+pub(crate) fn check_table_and_commands<R, P>(
+    table: &[Transition<R, P>],
+    commands: &[Command],
+    timeouts: &[Timeout],
+) -> Vec<ConstructionError> {
+    let mut errors = check_table(table);
+    check_commands(commands, table, &mut errors);
+    check_beside_commands(commands, table, timeouts, &mut errors);
+    errors
 }
 
 /// Every fault in `table`, in row order; within a row: empty fields, then

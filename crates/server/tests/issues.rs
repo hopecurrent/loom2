@@ -311,7 +311,7 @@ fn looms_command_issues_validate_says_every_rule_an_issue_breaks() -> TestResult
     );
 
     // Nothing at all is left out: with the image's jq 1.6 it passes (finding
-    // 90). The host always hands a record, so it never sends nothing.
+    // 98). The host always hands a record, so it never sends nothing.
     for not_an_object in ["[]", "\"an issue\"", "not json"] {
         let (passed, _, stderr) = validate(not_an_object)?;
         assert!(!passed, "{not_an_object}");

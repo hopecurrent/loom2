@@ -13,6 +13,11 @@
 //! host's. The check builds the draft under a name and an address that
 //! pass, so a fault it says is the draft's.
 //!
+//! [`namings`] reads the same draft with the same reader of positions,
+//! and says each place a state is named: its key under `state`, `start`'s
+//! value, and each way out's state. A language server goes to a state,
+//! renames it and says what it does from them.
+//!
 //! No IO, so a language server calls it in its own process.
 
 use std::fmt;
@@ -52,6 +57,90 @@ impl fmt::Display for Fault {
     /// `<line>:<column>: <message>`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}:{}: {}", self.line, self.column, self.message)
+    }
+}
+
+/// Where a draft names a state: which name, and the bytes of the name
+/// inside its quotes, as written, escapes and all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Naming {
+    /// The state's name, its escapes read.
+    pub state: String,
+    /// The byte offset of the name's first byte, after its opening quote.
+    pub start: usize,
+    /// The byte offset of its closing quote.
+    pub end: usize,
+    /// What names it there.
+    pub place: Place,
+}
+
+/// What names a state at a [`Naming`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// A key under `state`: where the state is written.
+    Key,
+    /// The value of `start`.
+    Start,
+    /// The state a way out goes to: its `go`, `otherwise`, `passed` or
+    /// `failed`.
+    WayOut,
+}
+
+/// The keys of a way out that hold the state it goes to (decision 0021).
+const GOES: [&str; 4] = ["go", "otherwise", "passed", "failed"];
+
+/// Each place `draft` names a state, in the order written: `start`'s
+/// value, each key under `state`, and each way out's state under `move`.
+/// None when the draft is not JSON. Only names written as strings are
+/// places: anything else is a fault [`check`] says.
+#[must_use]
+pub fn namings(draft: &str) -> Vec<Naming> {
+    if serde_json::from_str::<serde_json::Value>(draft).is_err() {
+        return Vec::new();
+    }
+    let Some(tree) = Reader::new(draft).value() else {
+        // Not covered: the reader reads all JSON that serde has read.
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for member in tree.members() {
+        match member.key.as_str() {
+            "start" => found.extend(named(&member.value, Place::Start)),
+            "state" => {
+                for state in member.value.members() {
+                    found.push(Naming {
+                        state: state.key.clone(),
+                        start: state.at + 1,
+                        end: state.key_end - 1,
+                        place: Place::Key,
+                    });
+                    let ways = state
+                        .value
+                        .member("move")
+                        .map_or(&[][..], |ways| ways.value.items());
+                    for way in ways.iter().flat_map(Node::members) {
+                        if GOES.contains(&way.key.as_str()) {
+                            found.extend(named(&way.value, Place::WayOut));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// `node` as a [`Naming`] at `place`, when it is a string.
+fn named(node: &Node, place: Place) -> Option<Naming> {
+    match &node.kind {
+        Kind::Text(state) => Some(Naming {
+            state: state.clone(),
+            start: node.at + 1,
+            end: node.end - 1,
+            place,
+        }),
+        Kind::Object(_) | Kind::List(_) | Kind::Leaf => None,
     }
 }
 
@@ -96,9 +185,34 @@ pub fn check(draft: &str) -> Vec<Fault> {
         .collect()
 }
 
-/// The fault of a draft that does not parse: serde's message, at serde's
+/// A fault of kind `code` saying `message` of the key at `path` in
+/// `draft`, each step a key of an object: placed at the last key's opening quote, or at 1:1
+/// when the draft has no such key. What the host refuses a draft for that
+/// it learns elsewhere, as a command it cannot find, is said here.
+#[must_use]
+pub fn at(draft: &str, path: &[&str], code: &'static str, message: String) -> Fault {
+    let found = Reader::new(draft).value().and_then(|tree| {
+        let (first, rest) = path.split_first()?;
+        let mut member = tree.member(first)?;
+        for key in rest {
+            member = member.value.member(key)?;
+        }
+        Some(member.at)
+    });
+    let (line, column) = line_and_column(draft, found.unwrap_or_default());
+    Fault {
+        line,
+        column,
+        path: pointer(&path.iter().map(ToString::to_string).collect::<Vec<_>>()),
+        code,
+        message,
+    }
+}
+
+/// The fault of a text that does not parse: serde's message, at serde's
 /// place, which its message no longer says.
-fn unread(error: &serde_json::Error) -> Fault {
+#[must_use]
+pub fn unread(error: &serde_json::Error) -> Fault {
     let (line, column) = (error.line(), error.column());
     let message = error.to_string();
     let place = format!(" at line {line} column {column}");
@@ -204,13 +318,18 @@ fn pointer(path: &[String]) -> String {
 struct Node {
     /// The offset of its first byte.
     at: usize,
+    /// The offset just past its last byte.
+    end: usize,
     kind: Kind,
 }
 
-/// What a [`Node`] is: only objects and lists are looked into.
+/// What a [`Node`] is: objects and lists are looked into, and a string
+/// is read.
 enum Kind {
     Object(Vec<Member>),
     List(Vec<Node>),
+    /// A string, its escapes read.
+    Text(String),
     Leaf,
 }
 
@@ -220,6 +339,8 @@ struct Member {
     key: String,
     /// The offset of the key's opening quote.
     at: usize,
+    /// The offset just past the key's closing quote.
+    key_end: usize,
     value: Node,
 }
 
@@ -228,9 +349,8 @@ impl Node {
     fn members(&self) -> &[Member] {
         match &self.kind {
             Kind::Object(members) => members,
-            // Not covered: only the root and `state` are asked, and serde
-            // has read each as an object before a fault is placed.
-            Kind::List(_) | Kind::Leaf => &[],
+            // [`namings`] reads JSON that may be no draft.
+            Kind::List(_) | Kind::Text(_) | Kind::Leaf => &[],
         }
     }
 
@@ -238,9 +358,8 @@ impl Node {
     fn items(&self) -> &[Node] {
         match &self.kind {
             Kind::List(items) => items,
-            // Not covered: only `move` is asked, and serde has read each
-            // `move` as a list before a fault is placed.
-            Kind::Object(_) | Kind::Leaf => &[],
+            // [`namings`] reads JSON that may be no draft.
+            Kind::Object(_) | Kind::Text(_) | Kind::Leaf => &[],
         }
     }
 
@@ -279,7 +398,7 @@ impl<'a> Reader<'a> {
         let kind = match self.byte()? {
             b'{' => Kind::Object(self.members()?),
             b'[' => Kind::List(self.items()?),
-            b'"' => self.string().map(|_| Kind::Leaf)?,
+            b'"' => Kind::Text(serde_json::from_str(self.string()?).ok()?),
             _ => {
                 while !matches!(
                     self.byte(),
@@ -291,7 +410,11 @@ impl<'a> Reader<'a> {
             }
         };
         // A value is never empty: one that is would be read again forever.
-        (self.at > at).then_some(Node { at, kind })
+        (self.at > at).then_some(Node {
+            at,
+            end: self.at,
+            kind,
+        })
     }
 
     fn members(&mut self) -> Option<Vec<Member>> {
@@ -305,11 +428,17 @@ impl<'a> Reader<'a> {
                 _ => {
                     let at = self.at;
                     let key = serde_json::from_str(self.string()?).ok()?;
+                    let key_end = self.at;
                     self.blank();
                     // The colon.
                     self.at += 1;
                     let value = self.value()?;
-                    members.push(Member { key, at, value });
+                    members.push(Member {
+                        key,
+                        at,
+                        key_end,
+                        value,
+                    });
                 }
             }
         }

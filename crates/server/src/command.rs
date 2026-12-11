@@ -39,6 +39,7 @@
 //! found, or an image that cannot be run, is a command that failed.
 
 use std::cell::Cell;
+use std::fmt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
@@ -46,7 +47,7 @@ use std::time::Duration;
 
 use loom_core::Exited;
 use loom_engine::Line;
-use loom_engine::construct::Command as EngineCommand;
+use loom_engine::construct::{Command as EngineCommand, Verb};
 use loom_engine::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
@@ -114,17 +115,56 @@ pub(crate) fn for_list(
 }
 
 /// **`LOOM-command`.** Why each of `commands` cannot be run, one line for
-/// each, found as [`for_line`] and [`for_list`] find it, before any is
-/// started.
+/// each, as [`unfound`] finds them: what a host's start refuses with.
+pub(crate) fn missing(leaves: &Leaves, commands: &[EngineCommand], folder: &Path) -> Vec<String> {
+    unfound(leaves, commands, folder)
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// One command that cannot be run: its state, how the state runs it, the
+/// name it is looked up by, the path looked at, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Missing {
+    /// The state whose command it is.
+    pub state: String,
+    /// The key the state's command is written under.
+    pub verb: Verb,
+    /// The command's name: the line, or a list's first item.
+    pub name: String,
+    /// The file looked at.
+    pub path: PathBuf,
+    /// Why that file cannot be run.
+    pub why: &'static str,
+}
+
+impl fmt::Display for Missing {
+    /// `state "<state>": command "<name>": <path>: <why>`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "state {:?}: command {:?}: {}: {}",
+            self.state,
+            self.name,
+            self.path.display(),
+            self.why
+        )
+    }
+}
+
+/// **`LOOM-command`.** Each of `commands` that cannot be run, found as
+/// [`for_line`] and [`for_list`] find it, before any is started: what a
+/// host's start and `loom check --host` both ask.
 ///
 /// A command that is a name, a line or a list's first item, and that the
 /// host names no command for, is the file `leaves/<name>` in `folder`:
 /// only that folder is looked in (decision 0017). A list whose first item
 /// is a path is that file. Either file that is not there, is not a file,
-/// or cannot be run is one line here, naming the state, the command and
-/// the path looked at. A command line the host runs with `sh -c`, its own
-/// or the state's, is not checked.
-pub(crate) fn missing(leaves: &Leaves, commands: &[EngineCommand], folder: &Path) -> Vec<String> {
+/// or cannot be run is one [`Missing`] here. A command line the host runs
+/// with `sh -c`, its own or the state's, is not checked.
+#[must_use]
+pub fn unfound(leaves: &Leaves, commands: &[EngineCommand], folder: &Path) -> Vec<Missing> {
     commands
         .iter()
         .filter_map(|command| {
@@ -132,13 +172,15 @@ pub(crate) fn missing(leaves: &Leaves, commands: &[EngineCommand], folder: &Path
                 Line::String(line) => (line.as_str(), false),
                 Line::List(list) => (list.first()?.as_str(), true),
             };
-            let file = file_of(leaves, name, list, folder)?;
-            let why = unrunnable(&file)?;
-            Some(format!(
-                "state {:?}: command {name:?}: {}: {why}",
-                command.state,
-                file.display()
-            ))
+            let path = file_of(leaves, name, list, folder)?;
+            let why = unrunnable(&path)?;
+            Some(Missing {
+                state: command.state.clone(),
+                verb: command.verb,
+                name: name.to_string(),
+                path,
+                why,
+            })
         })
         .collect()
 }
