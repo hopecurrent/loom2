@@ -1,8 +1,10 @@
-//! What a request asks, read with no Worker type in reach.
+//! What the Worker's host replies to a request it has read.
 //!
-//! **`STOE-http-manifest`**, **`STOE-http-held`**, **`STOE-http-submit`.**
-//! The replies to these requests are compared with the native host's in
-//! `native.rs`; here are the corners of reading one.
+//! **`STOE-http-held`**, **`STOE-http-submit`.** What a request asks, and
+//! how one is refused, is read in `stoe-host` (`crates/host/tests/request.rs`);
+//! the replies to these requests are compared with the native host's in
+//! `native.rs`. Here is what the Worker does with a post that names a
+//! state, and with what it holds.
 
 mod support;
 
@@ -11,152 +13,9 @@ use std::error::Error;
 use serde_json::{Value, json};
 use stoe_host::AsItStands;
 use stoe_worker::host::{Config, Host};
-use stoe_worker::http::{Request, Response, Route, route};
+use stoe_worker::http::Request;
 
 use support::{Post, Sqlite, carrying};
-
-fn get(target: &str) -> Result<Route, Response> {
-    route(&Request::get(target))
-}
-
-fn status(routed: Result<Route, Response>) -> Option<u16> {
-    routed.err().map(|response| response.status)
-}
-
-/// **`STOE-no-produce`.** Nothing produced is served: a path under
-/// `/records/` deeper than one segment is a path the sto does not serve,
-/// whatever the method or the query. **Decision 0025, point 7.** One
-/// segment is a record's ID, percent-decoded, read with `GET` or `HEAD`
-/// only: whether a record is held under it is the host's to say.
-#[test]
-fn stoe_no_produce_records_by_type_is_not_served() {
-    for target in [
-        "/records/lease/w1",
-        "/records/lease/w1?since=42",
-        "/records/",
-    ] {
-        assert_eq!(status(get(target)), Some(404), "{target}");
-    }
-    let record = |id: &str| Ok(Route::Record { id: id.to_string() });
-    assert_eq!(get("/records/lease"), record("lease"));
-    assert_eq!(get("/records/a%2Db?since=42"), record("a-b"));
-    let mut put = Request::get("/records/lease");
-    put.method = "PUT".to_string();
-    assert_eq!(status(route(&put)), Some(405));
-}
-
-/// **`STOE-http-held`.** What a sto holds is read whole, at `/held`, and
-/// with no `since`: a query string is not read. `/held/{anything}` is a
-/// path the sto does not serve: there is no record type to ask by.
-#[test]
-fn stoe_http_held_is_every_record_and_not_by_type() {
-    assert_eq!(get("/held"), Ok(Route::Held));
-    assert_eq!(get("/held?since=42"), Ok(Route::Held));
-    assert_eq!(status(get("/held/")), Some(404));
-    assert_eq!(status(get("/held/lease")), Some(404));
-    assert_eq!(status(get("/held/work%2Ditem")), Some(404));
-    assert_eq!(status(get("/held/lease/w1")), Some(404));
-}
-
-#[test]
-fn stoe_http_manifest_and_held_take_head_as_get() {
-    let head = |path: &str| {
-        let mut request = Request::get(path);
-        request.method = "HEAD".to_string();
-        route(&request)
-    };
-
-    assert_eq!(head("/.well-known/stoe.json"), Ok(Route::Manifest));
-    assert_eq!(head("/held"), Ok(Route::Held));
-    assert_eq!(
-        head("/records/7"),
-        Ok(Route::Record {
-            id: "7".to_string()
-        })
-    );
-}
-
-#[test]
-fn stoe_http_submit_reads_json_of_any_json_kind() -> Result<(), serde_json::Error> {
-    let posted = Post::new("w1");
-    let typed = |content_type: Option<&str>| {
-        let mut request = posted.request();
-        request.content_type = content_type.map(str::to_string);
-        Ok::<_, serde_json::Error>(route(&request))
-    };
-
-    let taken = Ok(Route::Submit {
-        body: posted.record.clone(),
-        key: Some(posted.key()),
-        state: None,
-    });
-    assert_eq!(typed(Some("application/json"))?, taken);
-    assert_eq!(typed(Some("Application/JSON; charset=utf-8"))?, taken);
-    assert_eq!(typed(Some("application/cloudevents+json"))?, taken);
-    assert_eq!(status(typed(Some("text/json"))?), Some(415));
-    assert_eq!(status(typed(Some("application/jsonl"))?), Some(415));
-    assert_eq!(status(typed(None)?), Some(415));
-    Ok(())
-}
-
-#[test]
-fn stoe_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
-    let allowed = |method: &str, path: &str| {
-        let mut request = Request::get(path);
-        request.method = method.to_string();
-        route(&request).err().map(|response| {
-            (
-                response.status,
-                response.allow,
-                response.content_type,
-                response.body,
-            )
-        })
-    };
-    let refused = |allow| Some((405, Some(allow), None, String::new()));
-
-    assert_eq!(
-        allowed("POST", "/.well-known/stoe.json"),
-        refused("GET,HEAD")
-    );
-    assert_eq!(allowed("GET", "/records"), refused("POST"));
-    assert_eq!(allowed("POST", "/held"), refused("GET,HEAD"));
-    assert_eq!(
-        allowed("PUT", "/nowhere"),
-        Some((404, None, None, String::new()))
-    );
-}
-
-/// **`STOE-side-channel`** / **`STOE-http-submit`.** The state a post
-/// names is read from its query string, as the native host reads one:
-/// percent-decoded, `+` a space, the last of two, and none when it names
-/// none.
-#[test]
-fn stoe_side_channel_a_post_names_its_state_in_the_query() -> Result<(), serde_json::Error> {
-    let posted = Post::new("w1");
-    let sent = |query: Option<&str>| {
-        let mut request = posted.request();
-        request.query = query.map(str::to_string);
-        Ok::<_, serde_json::Error>(route(&request))
-    };
-    let to = |state: Option<&str>| {
-        Ok(Route::Submit {
-            body: posted.record.clone(),
-            key: Some(posted.key()),
-            state: state.map(str::to_string),
-        })
-    };
-
-    assert_eq!(sent(None)?, to(None));
-    assert_eq!(sent(Some(""))?, to(None));
-    assert_eq!(sent(Some("since=4&other"))?, to(None));
-    assert_eq!(sent(Some("state=admitted"))?, to(Some("admitted")));
-    assert_eq!(sent(Some("x=1&%73tate=%63hecking"))?, to(Some("checking")));
-    assert_eq!(sent(Some("state=a+b"))?, to(Some("a b")));
-    assert_eq!(sent(Some("state=a&state=b"))?, to(Some("b")));
-    assert_eq!(sent(Some("state"))?, to(Some("")));
-    Ok(())
-}
 
 /// The dev example's weave: what a Worker is handed as its
 /// `WEAVE`.
