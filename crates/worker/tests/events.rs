@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stoe_core::Expr;
 use stoe_engine::define::Weave;
-use stoe_engine::event::{CONTENT_TYPE, Kind};
+use stoe_host::event::{CONTENT_TYPE, Kind};
 use stoe_worker::host::{Config, Host, POST_LIMIT, Post};
 use stoe_worker::http::{Request, Response};
 use stoe_worker::leaf::{Ended, Finished};

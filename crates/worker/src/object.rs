@@ -55,8 +55,8 @@ use worker::{
     durable_object, event,
 };
 
-use stoe_engine::host::Token;
-use stoe_engine::serve;
+use stoe_host::serve;
+use stoe_host::threading::Token;
 
 use crate::git;
 use crate::host::{Alarm, Config, Host, POST_LIMIT, Post};

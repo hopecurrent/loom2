@@ -197,7 +197,7 @@ async fn stoe_exit_command_done_in_time_leaves_its_background_alone() {
 /// of a command.
 #[tokio::test]
 async fn stoe_host_says_only_the_end_of_a_long_stderr() {
-    use stoe_engine::serve::STDERR_TAIL;
+    use stoe_host::serve::STDERR_TAIL;
 
     let long = "x".repeat(STDERR_TAIL * 2);
     let command = format!("echo {long} >&2; echo the reason >&2; exit 1");

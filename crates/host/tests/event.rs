@@ -8,9 +8,9 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use serde_json::Value;
-use stoe_engine::event::{CUT, Event, Kind, LOG_KEEP, kept_end, rfc3339};
-use stoe_engine::host::{Adapter, AdapterTo, Threading};
 use stoe_engine::{Gone, Line, Moved, Reason};
+use stoe_host::event::{CUT, Event, Kind, LOG_KEEP, kept_end, rfc3339};
+use stoe_host::threading::{Adapter, AdapterTo, Threading};
 
 type TestResult = Result<(), Box<dyn Error>>;
 

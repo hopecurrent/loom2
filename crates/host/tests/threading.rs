@@ -7,8 +7,8 @@
 
 use std::time::Duration;
 
-use stoe_engine::event::LOG_KEEP;
-use stoe_engine::host::{DEFAULT_LIMIT, Leaf, Leaves, Threading, WrittenLeaf};
+use stoe_host::event::LOG_KEEP;
+use stoe_host::threading::{DEFAULT_LIMIT, Leaf, Leaves, Threading, WrittenLeaf};
 
 /// **`STOE-leaf`.** The first leaf given for an effect is the one kept,
 /// however it is given, and an effect no leaf was given for has none.

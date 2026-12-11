@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use stoe_engine::host::Threading;
+use stoe_host::threading::Threading;
 use stoe_server::host;
 use stoe_server::http::RECORDS_PATH;
 

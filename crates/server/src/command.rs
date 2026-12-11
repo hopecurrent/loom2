@@ -58,11 +58,11 @@ use nix::unistd::Pid;
 use stoe_core::Exited;
 use stoe_engine::Line;
 use stoe_engine::construct::{Command as EngineCommand, Verb};
-use stoe_engine::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
+use stoe_host::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-pub use stoe_engine::host::{DEFAULT_LIMIT, Leaf, Leaves};
+pub use stoe_host::threading::{DEFAULT_LIMIT, Leaf, Leaves};
 
 /// The path the file `leaves/<name>` in `folder` is run by, when it is
 /// there: its path on this machine, or, run `inside` an image,

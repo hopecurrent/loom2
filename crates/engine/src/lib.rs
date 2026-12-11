@@ -5,30 +5,28 @@
 //! test. A host keeps the store, has the clock and the network, and calls
 //! [`Engine::step`] (decisions 0012 and 0013).
 //!
+//! The engine is the sto and nothing else (decision 0034, point 1): what a
+//! host is told, replies and says is `stoe-host`'s. What `step` itself
+//! reads of it, the end of a stderr that is kept ([`step::kept_end`]), is
+//! here.
+//!
 //! - [`define`] and [`construct`]: a sto's weave, and the checks that
 //!   make it a [`Sto`](construct::Sto).
 //! - [`record`]: the strictly pure function that steps one record.
 //! - [`store`]: what the engine asks of the place records are kept, and the
 //!   store kept in memory.
 //! - [`step`]: the engine, a validated weave and a store.
-//! - [`serve`]: what a host replies over HTTP, decided with no HTTP in it.
 //! - [`failure`]: the kinds of failure a sto can meet.
-//! - [`host`]: what every host is told, whichever host it is.
-//! - [`event`]: the six events a host says, as CloudEvents.
 
 pub mod construct;
 pub mod define;
-pub mod event;
 pub mod failure;
-pub mod host;
 pub mod record;
-pub mod serve;
 pub mod step;
 pub mod store;
 
 pub use construct::{Command, Line, Verb};
 pub use record::{Arrival, Defined, Held, RecordStep, Started, Unreadable, Unwritable};
 pub use record::{place, step_after, step_record};
-pub use serve::{AsItStands, Reply, Served, SubmitError};
 pub use step::{Ended, Engine, Gone, Moved, Outcome, Reason, StepError, Stepped};
 pub use store::{MemoryStore, Store};

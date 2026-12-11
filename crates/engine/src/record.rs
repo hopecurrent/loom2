@@ -159,7 +159,7 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit: Option<i32>,
     /// The kept end of the command's stderr, as the host cut it
-    /// ([`kept_end`](crate::event::kept_end)), when the host said it.
+    /// ([`kept_end`](crate::step::kept_end)), when the host said it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stderr: Option<String>,
     /// Whether the command wrote more on its stderr than was kept.

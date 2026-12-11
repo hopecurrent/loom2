@@ -197,7 +197,7 @@ fn clickhouse_is_known_by_the_table_it_inserts_into() {
 /// listed; ClickHouse, its headers read, a variable not set said.
 #[test]
 fn a_threading_says_where_its_events_are() -> Result<(), String> {
-    let document = stoe_engine::host::Threading::from_json(
+    let document = stoe_host::threading::Threading::from_json(
         r#"{ "adapters": [
             { "command": "adapters/append-to-file" },
             { "command": "STOE_EVENTS_FILE=events.jsonl adapters/append-to-file" },
@@ -248,7 +248,7 @@ fn a_threading_says_where_its_events_are() -> Result<(), String> {
 #[tokio::test]
 async fn decision_0031_point_2_the_dashboard_reads_an_address_from_its_variable()
 -> Result<(), String> {
-    let document = stoe_engine::host::Threading::from_json(
+    let document = stoe_host::threading::Threading::from_json(
         r#"{ "adapters": [
             { "url": { "env": "CH_URL" }, "headers": { "X-ClickHouse-Key": { "env": "KEY" } } },
             { "url": { "env": "HOOK_URL" } }

@@ -57,8 +57,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use stoe_core::Exited;
-use stoe_engine::serve::{self, Exit, STDERR_TAIL, command_not_started};
 use stoe_engine::{Line, Started};
+use stoe_host::serve::{self, Exit, STDERR_TAIL, command_not_started};
 
 /// Where a container object says how its command ended: a path of the
 /// host's own Durable Object. The Worker's fetch handler replies to it with 404
@@ -69,7 +69,7 @@ pub const RESULTS_PATH: &str = "/results";
 /// Which image those containers are is the deployment's to say.
 pub const CONTAINERS: &str = "COMMAND_OBJECT";
 
-pub use stoe_engine::host::{DEFAULT_LIMIT, Leaf, Leaves};
+pub use stoe_host::threading::{DEFAULT_LIMIT, Leaf, Leaves};
 
 /// **`STOE-verb`.** A state's command to run in a container: one for each
 /// [`Started`] a step returns.

@@ -12,7 +12,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
-use stoe_engine::{Held, MemoryStore, Served};
+use stoe_engine::{Held, MemoryStore};
+use stoe_host::Served;
 use stoe_server::journal::Journal;
 use stoe_worker::store::SqlStore;
 

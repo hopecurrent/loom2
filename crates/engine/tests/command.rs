@@ -10,8 +10,7 @@ use stoe_engine::construct::{ConstructionError, Sto, StoParts, Timeout};
 use stoe_engine::define::Weave;
 use stoe_engine::failure::FailureKind;
 use stoe_engine::{
-    Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Started, Store, Verb, serve,
-    step_record,
+    Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Started, Verb, step_record,
 };
 
 /// A record is queued, and goes at once to `checking`, which has no way out
@@ -627,106 +626,12 @@ fn stoe_exit_the_same_exit_twice_moves_the_record_once() -> Result<(), String> {
     Ok(())
 }
 
-/// An engine for [`checks`] with `./check` run in `checking` and `rows`
-/// after it, and a change `1` posted at 10: it is in `checking`, with
-/// `./check` started as command 1.
-fn checking_by(rows: Vec<Transition<Value>>) -> Result<Engine<Value, MemoryStore<Value>>, String> {
-    let mut engine = engine(built(checked_by(rows)?)?);
-    engine
-        .step(&[change()], &[], 10)
-        .map_err(|error| error.to_string())?;
-    Ok(engine)
-}
-
 /// The change `1`, gone from `checking`.
 fn gone_from_checking() -> Gone {
     Gone {
         id: "1".to_string(),
         from: "checking".to_string(),
     }
-}
-
-/// `1` is gone from `engine`: it is not held, by its ID or its command's
-/// number, `held` does not serve it, and nothing is due for it.
-fn is_gone(engine: &Engine<Value, MemoryStore<Value>>) -> Result<(), String> {
-    let store = engine.store();
-    let (Ok(commanded), Ok(due)) = (store.commanded(1), store.due(u64::MAX));
-    assert!(store.get("1").is_none());
-    assert!(commanded.is_none());
-    assert!(due.is_empty());
-    assert!(store.is_empty());
-    let shown = serve::held(engine).map_err(|error| error.to_string())?;
-    assert!(shown.is_empty(), "{shown:?}");
-    Ok(())
-}
-
-/// **`STOE-gone`.** A `run` command with only a completed way out written: on
-/// a failure the record has nowhere to go. It is not held, nothing goes out
-/// for it, and the step names it and the state it left (decision 0025).
-#[test]
-fn stoe_gone_a_failure_with_only_a_completed_way_out_lets_the_record_go() -> Result<(), String> {
-    let mut engine = checking_by(vec![after(Exited::Completed, "checking", "landing")])?;
-
-    let stepped = engine
-        .step(&[], &[ended(1, Exited::Failed)], 20)
-        .map_err(|error| error.to_string())?;
-
-    assert!(stepped.started.is_empty());
-    assert_eq!(stepped.gone, [gone_from_checking()]);
-    assert_eq!(stepped.wake, None);
-    is_gone(&engine)
-}
-
-/// **`STOE-gone`.** A `run` command with only a failed way out written: on
-/// a pass the record is gone.
-#[test]
-fn stoe_gone_a_pass_with_only_a_failed_way_out_lets_the_record_go() -> Result<(), String> {
-    let mut engine = checking_by(vec![after(Exited::Failed, "checking", "queued")])?;
-
-    let stepped = engine
-        .step(&[], &[ended(1, Exited::Completed)], 20)
-        .map_err(|error| error.to_string())?;
-
-    assert!(stepped.started.is_empty());
-    assert_eq!(stepped.gone, [gone_from_checking()]);
-    is_gone(&engine)
-}
-
-/// **`STOE-gone`.** A `run` command with neither way out written: the
-/// record is gone however the command ended. Nothing is assumed in place
-/// of the ways out not written.
-#[test]
-fn stoe_gone_a_command_with_no_way_out_lets_the_record_go_either_way() -> Result<(), String> {
-    for exited in [Exited::Completed, Exited::Failed] {
-        let mut engine = checking_by(Vec::new())?;
-
-        let stepped = engine
-            .step(&[], &[ended(1, exited)], 20)
-            .map_err(|error| error.to_string())?;
-
-        assert!(stepped.started.is_empty());
-        assert_eq!(stepped.gone, [gone_from_checking()], "{exited:?}");
-        is_gone(&engine)?;
-    }
-    Ok(())
-}
-
-/// **`STOE-gone`.** A completed way out is written, and its condition does not
-/// hold: on a pass no way out is open, and the record is gone as when none
-/// is written (R2).
-#[test]
-fn stoe_gone_a_pass_whose_way_out_is_not_open_lets_the_record_go() -> Result<(), String> {
-    let mut engine = checking_by(vec![
-        when_green(after(Exited::Completed, "checking", "landing")),
-        after(Exited::Failed, "checking", "queued"),
-    ])?;
-
-    let stepped = engine
-        .step(&[], &[ended(1, Exited::Completed)], 20)
-        .map_err(|error| error.to_string())?;
-
-    assert_eq!(stepped.gone, [gone_from_checking()]);
-    is_gone(&engine)
 }
 
 /// **`STOE-gone`.** Only the record with nowhere to go is let go: the
@@ -757,30 +662,6 @@ fn stoe_gone_only_the_record_with_nowhere_to_go_is_gone() -> Result<(), String> 
     assert!(engine.store().get("1").is_none());
     let c2 = engine.store().get("2").ok_or("2 is not held")?;
     assert_eq!(c2.state, "landing");
-    Ok(())
-}
-
-/// **`STOE-gone`.** A record in a state with no command and no way out is
-/// held there: it has nowhere to go, but no command ended, so it is not
-/// gone.
-#[test]
-fn stoe_gone_a_record_in_a_state_with_no_command_and_no_way_out_is_held() -> Result<(), String> {
-    let mut engine = engine(built(parts()?)?);
-
-    let placed = engine
-        .step(&[change()], &[], 10)
-        .map_err(|error| error.to_string())?;
-    let later = engine
-        .step(&[], &[], 1_000_000)
-        .map_err(|error| error.to_string())?;
-
-    assert!(placed.gone.is_empty() && later.gone.is_empty());
-    assert_eq!(
-        where_is(&engine),
-        at("checking", json!({ "sha": "abc" }), 10)
-    );
-    let shown = serve::held(&engine).map_err(|error| error.to_string())?;
-    assert_eq!(shown.len(), 1);
     Ok(())
 }
 
@@ -1088,25 +969,6 @@ fn stoe_take_a_take_that_completed_replaces_its_record() -> Result<(), String> {
     Ok(())
 }
 
-/// **`STOE-take`** / **`STOE-gone`.** A record a `take` replaced, and that
-/// no way out takes, has nowhere to go: it is gone, and nothing of it is
-/// kept, the record printed included.
-#[test]
-fn stoe_take_a_replaced_record_no_way_out_takes_is_gone() -> Result<(), String> {
-    let mut engine = taking()?;
-
-    let stepped = engine
-        .step(
-            &[],
-            &[printing(1, Exited::Completed, r#"{ "sha": "def" }"#)],
-            20,
-        )
-        .map_err(|error| error.to_string())?;
-
-    assert_eq!(stepped.gone, [gone_from_checking()]);
-    is_gone(&engine)
-}
-
 /// **`STOE-take`** / **`STOE-exit`.** A `take` that failed leaves the record
 /// as it was, whatever it printed, and the failed way out is taken.
 #[test]
@@ -1220,62 +1082,6 @@ fn stoe_query_a_way_out_reading_what_came_back_opens_when_it_holds() -> Result<(
         where_is(&two_open),
         at("checking", json!({ "sha": "abc" }), 20)
     );
-    Ok(())
-}
-
-/// **`STOE-query`.** What came back lasts for one decision: after the step
-/// it was handed to, the record, the store, what is served and the command
-/// started again hold no field of it. The
-/// next step, by the timer, does not see it: the timeout's way out, which
-/// opens a minute in when two came back open, stays shut, and the record
-/// waits.
-#[test]
-fn stoe_query_what_came_back_is_gone_after_its_one_try() -> Result<(), String> {
-    let mut engine = querying()?;
-
-    let stepped = engine
-        .step(
-            &[],
-            &[printing(
-                1,
-                Exited::Completed,
-                r#"{ "open": 2, "sha": "def" }"#,
-            )],
-            20,
-        )
-        .map_err(|error| error.to_string())?;
-
-    assert_eq!(
-        stepped.started,
-        [Started {
-            number: 2,
-            id: "1".to_string(),
-            state: "checking".to_string(),
-            verb: Verb::Query,
-            line: "./count-open".into(),
-            record: json!({ "sha": "abc" }),
-        }]
-    );
-    assert_eq!(
-        where_is(&engine),
-        at("checking", json!({ "sha": "abc" }), 20)
-    );
-    let shown = serve::held(&engine).map_err(|error| error.to_string())?;
-    assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].state, "checking");
-    assert_eq!(shown[0].record, json!({ "sha": "abc" }));
-
-    let timed = engine
-        .step(&[], &[], 60_020)
-        .map_err(|error| error.to_string())?;
-
-    assert!(timed.started.is_empty());
-    assert_eq!(
-        where_is(&engine),
-        at("checking", json!({ "sha": "abc" }), 20)
-    );
-    let held = engine.store().get("1").ok_or("1 is not held")?;
-    assert_eq!(held.command, Some(2));
     Ok(())
 }
 

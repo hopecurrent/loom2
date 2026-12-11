@@ -9,8 +9,8 @@ use std::error::Error;
 
 use axum::http::StatusCode;
 use stoe_core::StoManifest;
-use stoe_engine::AsItStands;
-use stoe_engine::serve::WeaveId;
+use stoe_host::AsItStands;
+use stoe_host::serve::WeaveId;
 use stoe_server::command::Leaves;
 use stoe_server::host;
 use stoe_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
