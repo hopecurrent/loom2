@@ -222,15 +222,49 @@ fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// One way out of a state.
+/// One way out of a state, as the weave writes it. [`Weave::ways_out`]
+/// reads them.
 #[derive(Debug, Clone, PartialEq)]
-struct WayOut {
+pub struct WayOut {
     from: String,
     condition: Condition,
     to: String,
 }
 
 impl WayOut {
+    /// The state it goes to.
+    #[must_use]
+    pub fn to(&self) -> &str {
+        &self.to
+    }
+
+    /// **`STOE-exit`.** How the state's command ended, for `completed` or
+    /// `failed`; `None` for every other way out.
+    #[must_use]
+    pub const fn exited(&self) -> Option<Exited> {
+        self.condition.exited()
+    }
+
+    /// **`STOE-timeout`.** How long a record is in the state before it
+    /// opens, for `after`; `None` for every other way out.
+    #[must_use]
+    pub const fn after(&self) -> Option<Duration> {
+        match self.condition {
+            Condition::After(duration) => Some(duration),
+            _ => None,
+        }
+    }
+
+    /// **`STOE-guard`.** The condition it tests: its `when`, alone or
+    /// beside `completed` or `failed`; `None` for one with no `when`.
+    #[must_use]
+    pub const fn when(&self) -> Option<&Expr> {
+        match &self.condition {
+            Condition::When(expr) | Condition::Exit(_, Some(expr)) => Some(expr),
+            Condition::Always | Condition::After(_) | Condition::Exit(_, None) => None,
+        }
+    }
+
     /// The row's name, which the build gives: `from->to`.
     fn event(&self) -> String {
         format!("{}->{}", self.from, self.to)
@@ -366,13 +400,7 @@ impl Weave {
             })
             .collect();
 
-        let mut states: Vec<String> = Vec::new();
-        let named = std::iter::once(&self.start).chain(&self.states);
-        for state in named.chain(self.ways.iter().map(|way| &way.to)) {
-            if !states.contains(state) {
-                states.push(state.clone());
-            }
-        }
+        let states: Vec<String> = self.states().into_iter().map(str::to_string).collect();
 
         // **`STOE-construct`.** A weave with faults of its own still has its
         // table and its commands checked, by the code `Sto::new` runs, so
@@ -445,18 +473,36 @@ impl Weave {
             .collect()
     }
 
-    /// The condition each way out of `state` tests, in the order written:
-    /// its `when`, alone or beside `completed` or `failed`, or `None`. The
-    /// drawing labels a way out with it (item 24.17).
-    pub fn conditions(&self, state: &str) -> Vec<Option<&Expr>> {
-        self.ways
-            .iter()
-            .filter(|way| way.from == state)
-            .map(|way| match &way.condition {
-                Condition::When(expr) | Condition::Exit(_, Some(expr)) => Some(expr),
-                Condition::Always | Condition::After(_) | Condition::Exit(_, None) => None,
-            })
-            .collect()
+    /// Every state the sto built from this weave has, each once: the start
+    /// first, then each state written under `state` in the order written,
+    /// then each state only a way out goes to, in the order written. These
+    /// are the states [`Weave::parts`] gives, in its order; the drawing
+    /// reads them (decision 0034, point 4).
+    #[must_use]
+    pub fn states(&self) -> Vec<&str> {
+        let mut states: Vec<&str> = Vec::new();
+        let named = std::iter::once(&self.start).chain(&self.states);
+        for state in named.chain(self.ways.iter().map(|way| &way.to)) {
+            if !states.contains(&state.as_str()) {
+                states.push(state);
+            }
+        }
+        states
+    }
+
+    /// Each way out of `state`, in the order written: the ladder, top rung
+    /// first (decision 0008). `otherwise` and a way out with no condition
+    /// are one thing, read with no `when`, no `after` and no `exited`. The
+    /// drawing reads them (item 24.17).
+    pub fn ways_out<'a>(&'a self, state: &'a str) -> impl Iterator<Item = &'a WayOut> {
+        self.ways.iter().filter(move |way| way.from == state)
+    }
+
+    /// **`STOE-verb`.** The command of `state`, when the weave writes one:
+    /// the first, when it writes two, which [`Weave::parts`] refuses.
+    #[must_use]
+    pub fn command(&self, state: &str) -> Option<&Command> {
+        self.commands.iter().find(|command| command.state == state)
     }
 
     /// Every fault but having no start, in the order

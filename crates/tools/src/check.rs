@@ -3,15 +3,15 @@
 //!
 //! [`check`] is a function of the text: it reads the weave as the host
 //! does, with [`Weave::from_json`], builds it as the host does, with
-//! [`Weave::parts`] and [`Sto::new`], and says what they return. It
+//! [`refused`], and says what building it returns. It
 //! adds no rule of its own. A weave that does not parse is one fault, at
 //! serde's own line and column; a weave that parses has every
 //! [`ConstructionError`] building it returns, each placed at the key it is
 //! about.
 //!
 //! A weave names no sto and no address (decision 0020): those are the
-//! host's. The check builds the weave under a name and an address that
-//! pass, so a fault it says is the weave's.
+//! host's. [`refused`] builds the weave under a name and an address that
+//! pass, so a fault it says is the weave's; the drawing asks it too.
 //!
 //! [`warnings`] says what the host starts a weave with but is likely a
 //! slip: a way out to a state the weave does not write under `state`, and
@@ -163,13 +163,7 @@ pub fn check(text: &str) -> Vec<Fault> {
         Ok(weave) => weave,
         Err(error) => return vec![unread(&error)],
     };
-    let errors = match weave.parts::<serde_json::Value, ()>(NAME) {
-        Ok(mut parts) => {
-            parts.manifest.endpoint = ADDRESS.to_string();
-            Sto::new(parts).err().unwrap_or_default()
-        }
-        Err(errors) => errors,
-    };
+    let errors = refused(&weave);
     let tree = Reader::new(text).value();
     errors
         .iter()
@@ -188,6 +182,26 @@ pub fn check(text: &str) -> Vec<Fault> {
             }
         })
         .collect()
+}
+
+/// Every fault building `weave` finds, in the order the host finds them:
+/// what [`Weave::parts`] and [`Sto::new`] refuse it for. None when the
+/// host would start it.
+///
+/// A weave names no sto and no address (decision 0020), so it is built
+/// under a name and an address that pass, made up here and nowhere else,
+/// and every fault said is the weave's (decision 0034, point 4). [`check`]
+/// places each in the weave's text, and the drawing draws no weave that
+/// has one.
+#[must_use]
+pub fn refused(weave: &Weave) -> Vec<ConstructionError> {
+    match weave.clone().parts::<serde_json::Value, ()>(NAME) {
+        Ok(mut parts) => {
+            parts.manifest.endpoint = ADDRESS.to_string();
+            Sto::new(parts).err().unwrap_or_default()
+        }
+        Err(errors) => errors,
+    }
 }
 
 /// Every warning of the weave `text`: what the host does not refuse it for, but
