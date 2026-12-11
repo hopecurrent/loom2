@@ -31,15 +31,16 @@ Three sweeps have run, each alone:
 - **23.17 (#224).** The documents, comments, messages and help say
   weave, threading and Stoe.
 
-What still says the old names is item **23.23**, the last sweep, in five
-parts (`design/work/23.23-the-last-sweep.md` holds the whole table): the
-threading's key `draft` becomes `weave`, the flag `--draft` `--weave`, the
-`--json` codes `not-a-draft` and `no-draft`, CUE's `#Draft`, the Rust's
-`Definition` and `HostDocument`, the requirement ids `LOOM-*`, the images
-`loom-*:local`, the `LOOM_*` variables, the Worker's names and its
-`DEFINITION`, and `/.well-known/loom.json`. Its "As built" says what
-landed. A weave repository that pins Stoe by commit moves with the list
-in that brief.
+- **23.23 (#226, #227, #231, #232, #234, and 23.23e).** The last sweep,
+  in five parts (`design/work/23.23-the-last-sweep.md` holds the whole
+  table): the threading's key is `weave` (`draft` is refused), the flag
+  `--weave`, the `--json` codes `not-a-weave` and `no-weave`, CUE's
+  `#Weave`; the Rust says `Weave` and `Threading`; the requirement ids are
+  `STOE-*`; the images `stoe-*:local` and the variables `STOE_*`, built
+  for the machine's own platform; the Worker's variable `WEAVE`
+  (`DEFINITION` is refused) and the manifest `/.well-known/stoe.json`.
+  The names that keep "loom", and why, are in that brief. A weave
+  repository that pins Stoe by commit moves with the list in that brief.
 
 ## Where Stoe stands
 

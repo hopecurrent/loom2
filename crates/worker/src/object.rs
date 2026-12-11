@@ -11,9 +11,10 @@
 //!
 //! | variable | what it says | when it is left out |
 //! |---|---|---|
-//! | `DEFINITION` | the loom's weave, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
+//! | `WEAVE` | the loom's weave, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
+//! | `DEFINITION` | the name `WEAVE` had before item 23.23e: set with no `WEAVE`, it is refused, "DEFINITION is not read: the weave is the variable WEAVE" | nothing |
 //! | `ENDPOINT` | the address the Worker is reached at | no request is replied to |
-//! | `HOST` | a threading, as JSON: the one a native host is started with. It is the only way to say `leaves` and `adapters`. Its `weave` is not read: the weave is `DEFINITION` | no leaf is given, and no event is posted |
+//! | `HOST` | a threading, as JSON: the one a native host is started with. It is the only way to say `leaves` and `adapters`. Its `weave` is not read: the weave is `WEAVE` | no leaf is given, and no event is posted |
 //!
 //! **An event** (decision 0025, points 1 and 2). An adapter of `HOST` is an
 //! address: one that names a command stops the start, as a Worker has no
@@ -224,7 +225,7 @@ fn read_config(env: &Env) -> std::result::Result<Config, String> {
             .map(|document| document.to_string())
             .or_else(|_| said(name))
     };
-    let weave = json("DEFINITION").map_err(|_| "DEFINITION: not set".to_string())?;
+    let weave = Config::weave_of(json("WEAVE").ok(), json("DEFINITION").ok())?;
     // A header's or an adapter's address's `{ "env": "NAME" }` (decision
     // 0031, point 2): the Worker's secret, or its variable.
     let lookup = |name: &str| {

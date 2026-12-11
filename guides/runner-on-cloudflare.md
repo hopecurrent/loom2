@@ -119,11 +119,11 @@ Worker and its containers on your machine, with docker and no
 Cloudflare account. The Worker knows no weave by name: it is handed
 the runner's, the file
 `examples/weaves/runner.json`,
-as the variable `DEFINITION`.
+as the variable `WEAVE`.
 
 ```bash
 npx wrangler dev --config wrangler.runner.jsonc \
-  --var "DEFINITION:$(cat ../../examples/weaves/runner.json)"
+  --var "WEAVE:$(cat ../../examples/weaves/runner.json)"
 ```
 
 The first start builds the runner's image, which takes a few minutes.
@@ -159,10 +159,10 @@ GIT_TOKEN=your repository token
 
    ```bash
    npx wrangler deploy --config wrangler.runner.jsonc \
-     --var "DEFINITION:$(cat ../../examples/weaves/runner.json)"
+     --var "WEAVE:$(cat ../../examples/weaves/runner.json)"
    ```
 
-   Hand it each time you deploy: a deploy without `DEFINITION` leaves a
+   Hand it each time you deploy: a deploy without `WEAVE` leaves a
    Worker that replies to no request.
 
    If `secret put` says there is no Worker yet, deploy first and put the
@@ -176,7 +176,7 @@ The work item's `repository` must be an HTTPS address on `GIT_ORIGIN`, as
 1. Ask the Worker for its manifest. It should name `runner`:
 
    ```bash
-   curl https://your-runner-address/.well-known/loom.json
+   curl https://your-runner-address/.well-known/stoe.json
    ```
 
 2. Post a work item to the dev loom, as in the README's "Run it yourself",
