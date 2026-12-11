@@ -908,10 +908,10 @@ section 23 serves.
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
-| [24.1](../design/work/24.1-check-says-every-fault.md) | `sto check` prints every fault in a draft, each with its line and column, and exits 1 when there is one | S | — | — | — |
+| [24.1](../design/work/24.1-check-says-every-fault.md) | `sto check` prints every fault in a draft, each with its line and column, and exits 1 when there is one | S | done, #189 | — | — |
 | [24.2](../design/work/24.2-check-as-data.md) | `sto check --json` prints the faults as data | XS | — | 24.1 | — |
 | [24.3](../design/work/24.3-check-finds-commands.md) | `sto check`, given a threading, says each command it cannot find and where it looked | XS | — | 24.1, 23.8 | — |
-| [24.4](../design/work/24.4-graph-as-mermaid.md) | `sto graph` prints a draft as Mermaid: waiting and running states apart, the start and the ends marked | S | — | — | — |
+| [24.4](../design/work/24.4-graph-as-mermaid.md) | `sto graph` prints a draft as Mermaid: each state's verb and command under its name (decision 0028), the start and the ends marked | S | done, #190 | — | — |
 | [24.5](../design/work/24.5-graph-as-dot-and-svg.md) | `sto graph --format dot` and `--format svg` | S | — | 24.4 | — |
 | [24.6](../design/work/24.6-check-runs-check-and-graph.md) | `./check` runs `sto check` and `sto graph` on every draft under `examples/` | XS | — | 24.2, 24.4 | — |
 | [24.7](../design/work/24.7-a-schema-for-weavecode.md) | A JSON Schema for weavecode, matched to `*.sto.json` | S | — | 23.15 | — |

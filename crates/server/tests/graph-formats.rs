@@ -1,5 +1,6 @@
 //! Decision 0026, item 24.5: `loom graph --format dot` prints the draft as
-//! Graphviz DOT and `--format svg` as SVG, each drawing what Mermaid draws;
+//! Graphviz DOT and `--format svg` as SVG, each drawing what Mermaid draws
+//! (decision 0028: each state's command under its name, no colours);
 //! `--format mermaid` is the default. Run as a user runs it, as a process.
 //!
 //! No spec id names the drawing yet; each test names the decision and the
@@ -25,7 +26,7 @@ digraph {
     end [shape=doublecircle, label=\"\"];
 ";
 
-/// A draft with each kind of way out, and each kind of state.
+/// A draft with each kind of way out, and a state for each verb.
 const KINDS: &str = r#"{
   "start": "proposed",
   "state": {
@@ -54,11 +55,11 @@ const KINDS: &str = r#"{
 
 /// A draft whose names and labels hold what DOT, SVG or XML would
 /// misread: quotes, a backslash, `<`, `&`, a new line, a tab, a NUL; and a
-/// state with a way out to itself.
+/// state with a way out to itself; a command written as a list.
 const ODD: &str = r#"{
   "start": "in-review",
   "state": {
-    "in-review": { "run": "review", "move": [
+    "in-review": { "run": ["review", "--fast"], "move": [
       { "passed": "end" },
       { "failed": "say \"no\"; a\\b <&>" }
     ] },
@@ -133,14 +134,14 @@ fn graph_0026_24_5_draws_mermaid_unless_asked_otherwise() -> TestResult {
 
 /// Decision 0026, item 24.5: `--format dot` prints the dev example as DOT,
 /// exactly: the same states, edges and labels as Mermaid, the start from
-/// a point and each end to a double circle, a waiting state and a running
-/// one filled as Mermaid fills them.
+/// a point and each end to a double circle, and each state's verb and
+/// command on the line under its name (decision 0028).
 #[test]
 fn graph_0026_24_5_prints_the_dev_example_as_dot() -> TestResult {
     let expected = format!(
         "{HEAD}    \
-    s0 [label=\"queued\", fillcolor=\"#fdf2d0\", color=\"#b7791f\"];
-    s1 [label=\"checking\", fillcolor=\"#dbeafe\", color=\"#2563eb\"];
+    s0 [label=\"queued\\ntake work\"];
+    s1 [label=\"checking\\nrun check\"];
     s2 [label=\"done\"];
     s3 [label=\"failed\"];
     s4 [label=\"abandoned\"];
@@ -165,16 +166,16 @@ fn graph_0026_24_5_prints_the_dev_example_as_dot() -> TestResult {
 /// Decision 0026, item 24.5: in DOT each kind of way out is labelled as
 /// Mermaid labels it (`passed` and `failed`, each with its condition;
 /// `when`; `otherwise`; `after`; none for a plain `go`), the states in
-/// Mermaid's order, `query` drawn running and `take` waiting. Read from
-/// stdin with `-`.
+/// Mermaid's order, each command under its state's name, `query count`
+/// as `take read` is. Read from stdin with `-`.
 #[test]
 fn graph_0026_24_5_labels_each_kind_of_way_out_in_dot() -> TestResult {
     let expected = format!(
         "{HEAD}    \
     s0 [label=\"proposed\"];
-    s1 [label=\"chosen\", fillcolor=\"#dbeafe\", color=\"#2563eb\"];
+    s1 [label=\"chosen\\nquery count\"];
     s2 [label=\"unread\"];
-    s3 [label=\"reading\", fillcolor=\"#fdf2d0\", color=\"#b7791f\"];
+    s3 [label=\"reading\\ntake read\"];
     s4 [label=\"read\"];
     s5 [label=\"dropped\"];
     s6 [label=\"shelved\"];
@@ -203,12 +204,12 @@ fn graph_0026_24_5_labels_each_kind_of_way_out_in_dot() -> TestResult {
 /// Decision 0026, item 24.5: in DOT a name or a label is written inside
 /// quotes, `"` and `\` after a `\`, a new line as `\n`, and any other
 /// control character as a space; every state has an id of its own, so no
-/// name can be read as DOT.
+/// name can be read as DOT. A command written as a list is drawn as JSON.
 #[test]
 fn graph_0026_24_5_quotes_what_dot_would_misread() -> TestResult {
     let expected = format!(
         "{HEAD}    \
-    s0 [label=\"in-review\", fillcolor=\"#dbeafe\", color=\"#2563eb\"];
+    s0 [label=\"in-review\\nrun [\\\"review\\\",\\\"--fast\\\"]\"];
     s1 [label=\"end\"];
     s2 [label=\"say \\\"no\\\"; a\\\\b <&>\"];
     s3 [label=\"two\\nlines and nul\"];
@@ -236,7 +237,9 @@ fn graph_0026_24_5_prints_the_dev_example_as_svg() -> TestResult {
     let texts = well_formed(&svg)?;
     for name in [
         "queued",
+        "take work",
         "checking",
+        "run check",
         "done",
         "failed",
         "abandoned",
@@ -258,6 +261,7 @@ fn graph_0026_24_5_prints_well_formed_svg_for_any_name() -> TestResult {
     let texts = well_formed(&svg)?;
     for name in [
         "in-review",
+        "run [\"review\",\"--fast\"]",
         "end",
         "say \"no\"; a\\b <&>",
         "two",

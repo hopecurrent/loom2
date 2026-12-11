@@ -12,8 +12,11 @@
 //!   condition, as JSON; `otherwise`; `after` and its time. A way out with
 //!   no condition that is its state's first has no label; one after
 //!   another is `otherwise`, as the definition writes it back.
-//! - A state that takes is drawn `waiting`, one that runs or queries
-//!   `running`: waiting is a place.
+//! - A state with a command says its verb and its command under its name,
+//!   `take work`, so a `passed` or `failed` out of it reads as how that
+//!   command ended. A string is written as it is, a list as JSON. No state
+//!   is drawn as waiting: a `take` is a command the loom runs (decision
+//!   0028).
 //! - The order is the same every time: the start, then the states in the
 //!   order the draft writes them, then each state only a way out goes to;
 //!   within a state, its ways out in the order written.
@@ -24,7 +27,8 @@
 //! which Mermaid draws as the character.
 //!
 //! In DOT each state is a node `s` and its place, labelled with its name;
-//! the start is drawn from a point and each end to a double circle. Both
+//! the start is drawn from a point and each end to a double circle, and a
+//! command is the second line of its state's label. Both
 //! drawings are written from one [`Drawing`].
 
 use std::fmt::Write as _;
@@ -33,7 +37,7 @@ use std::time::Duration;
 use loom_core::Exited;
 use serde_json::Value;
 
-use crate::construct::{ConstructionError, Loom, Verb};
+use crate::construct::{ConstructionError, Line, Loom, Verb};
 use crate::define::{Definition, write_duration};
 
 /// The name and endpoint a loom is built with to be drawn. They are the
@@ -63,12 +67,6 @@ const WORDS: [&str; 16] = [
     "statediagram",
 ];
 
-/// The two kinds of state drawn apart, and how each is filled.
-const CLASSES: &str = concat!(
-    "    classDef waiting fill:#fdf2d0,stroke:#b7791f\n",
-    "    classDef running fill:#dbeafe,stroke:#2563eb\n",
-);
-
 /// A draft as it is drawn, whatever the drawing is written in: its states
 /// in the drawing's order and its edges, one for each way out. Mermaid
 /// and DOT are both written from it.
@@ -88,17 +86,9 @@ pub(crate) struct Drawing {
 pub(crate) struct State {
     /// The state's name, as the draft writes it.
     pub(crate) name: String,
-    /// What its command does, or `None` for a state with no command.
-    pub(crate) kind: Option<Kind>,
-}
-
-/// The two kinds of state drawn apart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
-    /// A state that takes: a record waits there.
-    Waiting,
-    /// A state that runs or queries.
-    Running,
+    /// Its verb and its command, `take work`, or `None` for a state with
+    /// no command (decision 0028).
+    pub(crate) command: Option<String>,
 }
 
 /// One way out of a [`Drawing`], between two of its states' places.
@@ -136,11 +126,18 @@ impl Drawing {
             .iter()
             .map(|name| State {
                 name: name.clone(),
-                kind: match loom.command(name).map(|command| command.verb) {
-                    Some(Verb::Take) => Some(Kind::Waiting),
-                    Some(Verb::Run | Verb::Query) => Some(Kind::Running),
-                    None => None,
-                },
+                command: loom.command(name).map(|command| {
+                    let verb = match command.verb {
+                        Verb::Run => "run",
+                        Verb::Take => "take",
+                        Verb::Query => "query",
+                    };
+                    let line = match &command.line {
+                        Line::String(line) => line.clone(),
+                        Line::List(_) => serde_json::to_string(&command.line).unwrap_or_default(),
+                    };
+                    format!("{verb} {line}")
+                }),
             })
             .collect();
         let mut edges = Vec::new();
@@ -221,10 +218,15 @@ pub fn mermaid(definition: &Definition) -> Result<String, Vec<ConstructionError>
         .collect();
     let id = |place: usize| ids.get(place).map_or("", String::as_str);
 
-    let mut text = format!("stateDiagram-v2\n{CLASSES}");
+    let mut text = String::from("stateDiagram-v2\n");
     for (state, id) in drawing.states.iter().zip(&ids) {
         if *id != state.name {
             let _ = writeln!(text, "    state \"{}\" as {id}", escaped(&state.name));
+        }
+    }
+    for (state, id) in drawing.states.iter().zip(&ids) {
+        if let Some(command) = &state.command {
+            let _ = writeln!(text, "    {id} : {}", escaped(command));
         }
     }
     let _ = writeln!(text, "    [*] --> {}", id(drawing.start));
@@ -244,27 +246,11 @@ pub fn mermaid(definition: &Definition) -> Result<String, Vec<ConstructionError>
             let _ = writeln!(text, "    {from} --> [*]");
         }
     }
-    for (state, id) in drawing.states.iter().zip(&ids) {
-        let kind = match state.kind {
-            Some(Kind::Waiting) => "waiting",
-            Some(Kind::Running) => "running",
-            None => continue,
-        };
-        let _ = writeln!(text, "    class {id} {kind}");
-    }
     Ok(text)
 }
 
-/// How DOT fills and outlines a state of each kind: as Mermaid does.
-const fn look(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Waiting => ", fillcolor=\"#fdf2d0\", color=\"#b7791f\"",
-        Kind::Running => ", fillcolor=\"#dbeafe\", color=\"#2563eb\"",
-    }
-}
-
 /// Decision 0026, item 24.5. The draft `definition` drawn as Graphviz DOT:
-/// the same states, edges, labels and kinds as [`mermaid`], one statement
+/// the same states, commands, edges and labels as [`mermaid`], one statement
 /// a line, each ending in a new line.
 ///
 /// # Errors
@@ -280,9 +266,12 @@ pub fn dot(definition: &Definition) -> Result<String, Vec<ConstructionError>> {
         "    end [shape=doublecircle, label=\"\"];\n",
     ));
     for (place, state) in drawing.states.iter().enumerate() {
-        let look = state.kind.map_or("", look);
-        let name = quoted(&state.name);
-        let _ = writeln!(text, "    s{place} [label=\"{name}\"{look}];");
+        let mut label = quoted(&state.name);
+        if let Some(command) = &state.command {
+            label.push_str("\\n");
+            label.push_str(&quoted(command));
+        }
+        let _ = writeln!(text, "    s{place} [label=\"{label}\"];");
     }
     let _ = writeln!(text, "    start -> s{};", drawing.start);
     for place in 0..drawing.states.len() {

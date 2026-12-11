@@ -407,12 +407,12 @@ fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(),
 fn check_0026_is_a_subcommand_beside_serving() -> Result<(), Failure> {
     let checked = Cli::try_parse_from(["loom", "check", "draft.json"])?;
     assert!(
-        matches!(&checked.tool, Some(Tool::Check { draft }) if draft == "draft.json"),
+        matches!(&checked.tool, Some(Tool::Check { draft, json: false }) if draft == "draft.json"),
         "{checked:?}"
     );
     assert!(matches!(
         Cli::try_parse_from(["loom", "check", "-"])?.tool,
-        Some(Tool::Check { draft }) if draft == "-"
+        Some(Tool::Check { draft, .. }) if draft == "-"
     ));
 
     let served = Cli::try_parse_from(["loom", "looms/club.json"])?;
@@ -427,7 +427,7 @@ fn check_0026_is_a_subcommand_beside_serving() -> Result<(), Failure> {
 /// What `check` printed to stdout and stderr, and the status it returned.
 fn checked(draft: &str, stdin: &str) -> (u8, String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let status = check(draft, stdin.as_bytes(), &mut out, &mut err);
+    let status = check(draft, false, stdin.as_bytes(), &mut out, &mut err);
     let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
     (status, text(out), text(err))
 }
