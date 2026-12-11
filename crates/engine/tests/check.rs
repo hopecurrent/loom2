@@ -8,7 +8,7 @@
 use std::error::Error;
 
 use stoe_engine::check::{Fault, Place, check, namings, warnings};
-use stoe_engine::construct::Loom;
+use stoe_engine::construct::Sto;
 use stoe_engine::define::Weave;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -91,7 +91,7 @@ fn check_0026_says_every_fault_building_returns() -> TestResult {
         .parts::<(), ()>("weave")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://127.0.0.1".to_string();
-    let host: Vec<String> = Loom::new(parts)
+    let host: Vec<String> = Sto::new(parts)
         .err()
         .unwrap_or_default()
         .iter()
@@ -196,7 +196,7 @@ fn check_0026_places_the_starts_fault_at_start() {
 
     assert_eq!(
         said(unknown),
-        ["4:3: the start \"z\" is not a state the loom has"]
+        ["4:3: the start \"z\" is not a state the sto has"]
     );
     assert_eq!(placed(unknown)[0].2, "/start");
     assert_eq!(said(empty), ["1:19: the weave names no start"]);
@@ -266,7 +266,7 @@ fn check_0026_warns_of_a_way_out_to_a_state_not_written_at_the_way_out() {
             column: 60,
             path: "/state/new/move/1".to_string(),
             code: "unwritten-state",
-            message: "state \"new\": the way out to \"acepted\" goes to a state the weave does not write under \"state\"; the loom makes it a state with no way out".to_string(),
+            message: "state \"new\": the way out to \"acepted\" goes to a state the weave does not write under \"state\"; the sto makes it a state with no way out".to_string(),
         }]
     );
 }
@@ -376,7 +376,7 @@ fn check_0026_side_channel_says_a_state_whose_only_way_in_is_its_own() {
 }
 
 /// Decision 0026, item 25.7, `STOE-side-channel`: the intake example, whose
-/// loom posts to `ruling`, warns of `ruling` alone, and has no fault.
+/// sto posts to `ruling`, warns of `ruling` alone, and has no fault.
 #[test]
 fn check_0026_side_channel_warns_of_ruling_alone_in_the_intake_example() {
     let intake = include_str!("../../../examples/intake/intake.sto.json");

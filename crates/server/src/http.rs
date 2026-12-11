@@ -1,8 +1,8 @@
-//! The HTTP adapter: a loom's manifest and its records, served over HTTP.
+//! The HTTP adapter: a sto's manifest and its records, served over HTTP.
 //!
 //! Implements the wire requirements in `STOE-http-manifest`,
 //! `STOE-http-held`, and `STOE-http-submit`, and says at `GET /health` that
-//! the loom is running and what it is (decision 0025). `GET /records/{id}`
+//! the sto is running and what it is (decision 0025). `GET /records/{id}`
 //! serves the record held under that ID with its log (decision 0025, point
 //! 7). Nothing produced is served: a path under `/records` that is not a
 //! record's ID is 404 (`STOE-no-produce`). The records are read and written
@@ -26,7 +26,7 @@ use axum::{
     routing::{get, post},
 };
 use serde_json::Value;
-use stoe_core::LoomManifest;
+use stoe_core::StoManifest;
 use stoe_engine::host::{CHALLENGE, Token, allows};
 use stoe_engine::serve::{self, AsItStands, HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, WithLog};
 
@@ -48,10 +48,10 @@ pub use stoe_engine::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError
 
 /// The record surface the HTTP adapter reads and writes.
 ///
-/// The host implements it over its loom's engine, so what is held and
-/// submitted here is the loom's own state.
+/// The host implements it over its sto's engine, so what is held and
+/// submitted here is the sto's own state.
 pub trait Records: Send + Sync {
-    /// Every record the loom holds, each as it stands now. What holds no
+    /// Every record the sto holds, each as it stands now. What holds no
     /// record in a state returns none, which is the default.
     fn held(&self) -> Result<Vec<AsItStands>, StoreError> {
         Ok(Vec::new())
@@ -76,9 +76,9 @@ pub trait Records: Send + Sync {
     ) -> Result<String, SubmitError>;
 }
 
-/// Build the router for a loom with `manifest`, backed by any [`Records`],
+/// Build the router for a sto with `manifest`, backed by any [`Records`],
 /// that says at `GET /health` it runs `weave`.
-pub fn router<S: Records + 'static>(manifest: LoomManifest, records: S, weave: WeaveId) -> Router {
+pub fn router<S: Records + 'static>(manifest: StoManifest, records: S, weave: WeaveId) -> Router {
     let state = AppState {
         manifest: Arc::new(manifest),
         records: Arc::new(records),
@@ -123,12 +123,12 @@ pub fn guarded(router: Router, token: Option<Token>) -> Router {
 
 #[derive(Clone)]
 struct AppState {
-    manifest: Arc<LoomManifest>,
+    manifest: Arc<StoManifest>,
     records: Arc<dyn Records>,
     weave: Arc<WeaveId>,
 }
 
-/// `GET /health` — 200, as `application/health+json`: the loom is running,
+/// `GET /health` — 200, as `application/health+json`: the sto is running,
 /// its build, the weavecode version, and the weave it runs (decision 0025).
 /// It is served with or without the token ([`guarded`]).
 async fn health(State(state): State<AppState>) -> Response {
@@ -140,12 +140,12 @@ async fn health(State(state): State<AppState>) -> Response {
     response
 }
 
-/// `GET /.well-known/stoe.json` — return this loom's manifest.
-async fn serve_manifest(State(state): State<AppState>) -> Json<LoomManifest> {
+/// `GET /.well-known/stoe.json` — return this sto's manifest.
+async fn serve_manifest(State(state): State<AppState>) -> Json<StoManifest> {
     Json((*state.manifest).clone())
 }
 
-/// **`STOE-http-held`.** `GET /held` — return every record this loom
+/// **`STOE-http-held`.** `GET /held` — return every record this sto
 /// holds, each with its ID, its state and the time it entered that state.
 async fn held(State(state): State<AppState>) -> Response {
     to_response(Reply::held(state.records.held()))
@@ -175,7 +175,7 @@ fn to_response(reply: Reply) -> Response {
 ///
 /// **`STOE-side-channel`.** `POST /records?state=<state>` sends the record
 /// to that state, percent-decoded; with no `state` it goes to the start. A
-/// state the loom does not have is a gate error. Of a `state` given twice,
+/// state the sto does not have is a gate error. Of a `state` given twice,
 /// the last is read, as the Worker reads it.
 async fn submit(
     State(state): State<AppState>,

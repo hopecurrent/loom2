@@ -132,9 +132,9 @@ fn decision_0032_graph_draws_a_weave_that_says_its_schema() -> TestResult {
 async fn decision_0032_the_laptop_host_starts_and_hashes_the_bytes() -> TestResult {
     let folder = Folder::new("host", &weave())?;
     let document = host::read(&folder.file("threading.json"))?;
-    let loom = host::settle(document)?.start().await?;
+    let sto = host::settle(document)?.start().await?;
 
-    let health: Value = reqwest::get(format!("{}/health", loom.base_url()))
+    let health: Value = reqwest::get(format!("{}/health", sto.base_url()))
         .await?
         .json()
         .await?;
@@ -145,6 +145,6 @@ async fn decision_0032_the_laptop_host_starts_and_hashes_the_bytes() -> TestResu
         sha256(weave().replace(SCHEMA_LINE, "").as_bytes())
     );
 
-    loom.shutdown().await;
+    sto.shutdown().await;
     Ok(())
 }

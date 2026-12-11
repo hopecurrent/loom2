@@ -25,7 +25,7 @@
 #                                 dev-dependency, pinned in Cargo.lock)
 #   scripts/build-command-image   docker, with buildx
 #   wrangler dev                  wrangler 4.173.1, on Node
-#   scripts/work, scripts/check   jq (the dev loom's commands, on a laptop)
+#   scripts/work, scripts/check   jq (the dev sto's commands, on a laptop)
 #   scripts/deploy                flyctl 0.5.31 (as `fly`), wrangler, curl, jq
 #
 # Where each comes from:

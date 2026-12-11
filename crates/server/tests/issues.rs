@@ -5,7 +5,7 @@
 //! Decision 0025, point 10: the first weave deployed holds issues. An issue
 //! is posted to `posted`, whose command `validate` is run on it: it is
 //! `accepted` when the issue follows the format and `rejected` when it does
-//! not. The loom is started from the example's own `threading.json` and
+//! not. The sto is started from the example's own `threading.json` and
 //! `issues.sto.json`, but on a random port; `validate` is the file in the
 //! example's `leaves/` folder, and it checks the issue with `jq`. The
 //! threading names the image `stoe-issues:local`, so `validate` runs in a
@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use stoe_engine::AsItStands;
 use stoe_server::host;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::loom::RunningLoom;
+use stoe_server::sto::RunningSto;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -34,12 +34,12 @@ type TestResult = Result<(), Failure>;
 const TRIES: usize = 24_000;
 const PAUSE: Duration = Duration::from_millis(5);
 
-/// Held while a test runs a loom. A container is named for the host's
-/// process and the command's number, and every loom here is in this one
+/// Held while a test runs a sto. A container is named for the host's
+/// process and the command's number, and every sto here is in this one
 /// process when the tests share it, so two at once would both name their
 /// first container `stoe-<pid>-1`, and the second `docker run` would be
-/// refused. A host is one loom in its own process, and never meets this.
-static ONE_LOOM: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// refused. A host is one sto in its own process, and never meets this.
+static ONE_STO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The example's folder.
 fn example() -> PathBuf {
@@ -85,8 +85,8 @@ fn threading() -> Result<host::Host, Failure> {
     Ok(settled)
 }
 
-/// Post `record` to the loom at `base`, with `key` as its
-/// `Idempotency-Key`: the ID the loom gave it.
+/// Post `record` to the sto at `base`, with `key` as its
+/// `Idempotency-Key`: the ID the sto gave it.
 async fn post(
     client: &reqwest::Client,
     base: &str,
@@ -107,7 +107,7 @@ async fn post(
         .to_string())
 }
 
-/// The records the loom at `base` holds, with their IDs.
+/// The records the sto at `base` holds, with their IDs.
 async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, Failure> {
     Ok(client
         .get(format!("{base}{HELD_PATH}"))
@@ -140,7 +140,7 @@ fn find<'a>(held: &'a [AsItStands], id: &str) -> Option<&'a AsItStands> {
     held.iter().find(|one| one.id == id)
 }
 
-/// Wait until the loom at `base` holds each of `ids` in a state other than
+/// Wait until the sto at `base` holds each of `ids` in a state other than
 /// `posted`: what it holds then.
 async fn wait_until_checked(
     client: &reqwest::Client,
@@ -201,10 +201,10 @@ async fn stoe_verb_issues_an_issue_that_follows_the_format_is_accepted_as_posted
     if !image_is_here("an issue that follows the format is accepted") {
         return Ok(());
     }
-    let _one = ONE_LOOM.lock().await;
-    let loom: RunningLoom = threading()?.start().await?;
+    let _one = ONE_STO.lock().await;
+    let sto: RunningSto = threading()?.start().await?;
     let client = reqwest::Client::new();
-    let base = loom.base_url().to_string();
+    let base = sto.base_url().to_string();
 
     let slow = json!({
         "title": "The login page is slow",
@@ -217,7 +217,7 @@ async fn stoe_verb_issues_an_issue_that_follows_the_format_is_accepted_as_posted
         post(&client, &base, "issue-2", &longest).await?,
     ];
     let checked = wait_until_checked(&client, &base, &ids).await;
-    loom.shutdown().await;
+    sto.shutdown().await;
     let checked = checked?;
 
     for (id, posted) in ids.iter().zip([slow, longest]) {
@@ -236,10 +236,10 @@ async fn stoe_exit_issues_an_issue_that_breaks_a_rule_is_rejected() -> TestResul
     if !image_is_here("an issue that breaks a rule is rejected") {
         return Ok(());
     }
-    let _one = ONE_LOOM.lock().await;
-    let loom: RunningLoom = threading()?.start().await?;
+    let _one = ONE_STO.lock().await;
+    let sto: RunningSto = threading()?.start().await?;
     let client = reqwest::Client::new();
-    let base = loom.base_url().to_string();
+    let base = sto.base_url().to_string();
 
     let issues = broken();
     let mut ids = Vec::new();
@@ -247,7 +247,7 @@ async fn stoe_exit_issues_an_issue_that_breaks_a_rule_is_rejected() -> TestResul
         ids.push(post(&client, &base, &format!("broken-{n}"), issue).await?);
     }
     let checked = wait_until_checked(&client, &base, &ids).await;
-    loom.shutdown().await;
+    sto.shutdown().await;
     let checked = checked?;
 
     for (id, (rule, posted)) in ids.iter().zip(issues) {

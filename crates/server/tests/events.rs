@@ -1,4 +1,4 @@
-//! The laptop host says each event to its adapters: a loom started from a
+//! The laptop host says each event to its adapters: a sto started from a
 //! threading that lists them, talked to over HTTP, with
 //! `adapters/append-to-file` as a real command adapter and a listener on
 //! this machine as an address adapter.
@@ -113,7 +113,7 @@ async fn listener() -> Result<(String, Heard), Failure> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     tokio::spawn(async move { axum::serve(listener, app).await });
-    Ok((format!("http://{address}/events?from=loom"), heard))
+    Ok((format!("http://{address}/events?from=sto"), heard))
 }
 
 /// The lines of `file`, each read as JSON; none when it is not there yet.
@@ -201,8 +201,8 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
     let host = host::settle_with(document, |name| {
         (name == "EVENTS_KEY").then(|| "k3y".to_string())
     })?;
-    let loom = host.start().await?;
-    let base = loom.base_url().to_string();
+    let sto = host.start().await?;
+    let base = sto.base_url().to_string();
     let client = reqwest::Client::new();
 
     let mut ids = Vec::new();
@@ -361,8 +361,8 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
             .collect()
     );
 
-    // A hanging adapter does not hold the loom up when it stops.
-    tokio::time::timeout(Duration::from_secs(5), loom.shutdown()).await?;
+    // A hanging adapter does not hold the sto up when it stops.
+    tokio::time::timeout(Duration::from_secs(5), sto.shutdown()).await?;
     Ok(())
 }
 
@@ -376,7 +376,7 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
         r#"{ "weavecode": 1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
     )?;
     let (url, _) = listener().await?;
-    let refusing = url.replace("/events?from=loom", "/refuse");
+    let refusing = url.replace("/events?from=sto", "/refuse");
     let threading = json!({
         "weave": weave,
         "port": 0,
@@ -473,7 +473,7 @@ async fn decision_0031_point_2_an_adapters_address_is_read_from_a_variable() -> 
         r#"{ "weavecode": 1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
     )?;
     let (url, heard) = listener().await?;
-    let refusing = url.replace("/events?from=loom", "/refuse");
+    let refusing = url.replace("/events?from=sto", "/refuse");
     let posted = ["stoelzl.record.posted"];
     let threading = json!({
         "weave": draft,
@@ -645,7 +645,7 @@ async fn listening(process: &mut tokio::process::Child) -> Result<String, Failur
     let stdout = process.stdout.take().ok_or("the process has no stdout")?;
     let mut lines = BufReader::new(stdout).lines();
     loop {
-        let line = lines.next_line().await?.ok_or("the loom never listened")?;
+        let line = lines.next_line().await?.ok_or("the sto never listened")?;
         if let Some((_, url)) = line.split_once(" listening on ") {
             return Ok(url.to_string());
         }

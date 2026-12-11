@@ -1,7 +1,7 @@
 //! A record with no Rust type: a JSON object, held in a state kept beside
 //! it (decision 0025, point 8).
 //!
-//! **`STOE-ladder`.** This is the record a loom served from a weave
+//! **`STOE-ladder`.** This is the record a sto served from a weave
 //! file holds (decision 0003): a table walks it as it walks any other.
 
 use serde_json::{Value, json};

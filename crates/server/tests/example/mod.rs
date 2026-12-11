@@ -1,5 +1,5 @@
 //! The example weave in `examples/weaves/`, `dev`, read as a test
-//! reads it. No host knows it by name: a test that wants the dev loom loads
+//! reads it. No host knows it by name: a test that wants the dev sto loads
 //! its file, as anyone would.
 //!
 //! Every error is an [`io::Error`], so that a test's `?` takes it whatever
@@ -60,7 +60,7 @@ pub fn work_item(id: &str, kind: &str, red_tests: &[&str], allowed_paths: &[&str
 }
 
 /// The example weave called `name`, with each of its thirty-minute
-/// times written as `time` instead: how long the dev loom waits for its
+/// times written as `time` instead: how long the dev sto waits for its
 /// work.
 ///
 /// # Errors

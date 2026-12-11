@@ -143,11 +143,11 @@ pub(super) struct Document {
     _schema: Option<IgnoredAny>,
 }
 
-/// The weavecode versions this loom reads.
+/// The weavecode versions this sto reads.
 const WEAVECODE: [u64; 1] = [1];
 
 /// The value under `weavecode`, read even when it is `null`, which an
-/// `Option` alone would read as no key at all. A version this loom does not
+/// `Option` alone would read as no key at all. A version this sto does not
 /// read is refused there.
 fn written<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
     deserializer
@@ -164,7 +164,7 @@ fn schema_url<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Ignor
 const NO_WEAVECODE: &str =
     "a weave says the weavecode it is written in, at the top: write \"weavecode\": 1";
 
-/// `version`, when this loom reads it.
+/// `version`, when this sto reads it.
 fn weavecode(version: &serde_json::Value) -> Result<(), String> {
     if version
         .as_u64()
@@ -174,7 +174,7 @@ fn weavecode(version: &serde_json::Value) -> Result<(), String> {
     }
     let read: Vec<String> = WEAVECODE.iter().map(u64::to_string).collect();
     Err(format!(
-        "`weavecode` {version} is not read: this loom reads weavecode {}, written as \"weavecode\": 1",
+        "`weavecode` {version} is not read: this sto reads weavecode {}, written as \"weavecode\": 1",
         read.join(", ")
     ))
 }
@@ -183,7 +183,7 @@ fn weavecode(version: &serde_json::Value) -> Result<(), String> {
 fn no_loom<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<IgnoredAny>, D::Error> {
     refused(
         deserializer,
-        "`loom` is not read: a weave has no name; the host names the loom, with --name or else the weave's file name",
+        "`loom` is not read: a weave has no name; the host names the sto, with --name or else the weave's file name",
     )
 }
 

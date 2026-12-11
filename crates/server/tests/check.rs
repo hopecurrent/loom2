@@ -199,7 +199,7 @@ const UNWRITTEN: &str = r#"{
 /// The warning [`UNWRITTEN`] has, said of `file`.
 fn unwritten(file: &str) -> String {
     format!(
-        "{file}:5:60: warning: state \"new\": the way out to \"acepted\" goes to a state the weave does not write under \"state\"; the loom makes it a state with no way out\n"
+        "{file}:5:60: warning: state \"new\": the way out to \"acepted\" goes to a state the weave does not write under \"state\"; the sto makes it a state with no way out\n"
     )
 }
 
@@ -227,7 +227,7 @@ fn check_0026_a_weave_with_a_fault_and_a_warning_prints_both_and_exits_1() -> Te
     assert_eq!(
         text(&output.stdout),
         "-:1:75: state \"a\": the way out to \"b\" can never be taken, it is written after a way out with no condition\n\
-         -:1:75: warning: state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the loom makes it a state with no way out\n"
+         -:1:75: warning: state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the sto makes it a state with no way out\n"
     );
     Ok(())
 }

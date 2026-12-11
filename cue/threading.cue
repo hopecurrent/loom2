@@ -1,5 +1,5 @@
 // The shape of a threading: the file that deploys one weave
-// (decision 0022), as the loom reads it today. A mirror of the reader,
+// (decision 0022), as the sto reads it today. A mirror of the reader,
 // crates/engine/src/host.rs (`Threading`), not a second authority.
 //
 //   cue vet -d '#Threading' cue/ examples/dev.json
@@ -18,9 +18,9 @@ import (
 	"$schema"?: string
 	// The weave, as a path.
 	weave?: string
-	// The port the loom serves on.
+	// The port the sto serves on.
 	port?: int & >=0 & <=65535
-	// The address the loom listens on; left out, loopback.
+	// The address the sto listens on; left out, loopback.
 	listen?: string
 	// Where the records are kept across a restart.
 	data?: string
@@ -85,8 +85,8 @@ import (
 // #WeaveAndThreading is a weave and the threading that deploys it, read
 // together: cue/check puts them under `weave` and `threading`. Beside what
 // each says of itself, it says no to a leaf that no state's command names,
-// which the loom accepts and never runs: most likely a typo. Not a rule of
-// the loom; ask for it.
+// which the sto accepts and never runs: most likely a typo. Not a rule of
+// the sto; ask for it.
 #WeaveAndThreading: {
 	weave:     #Weave
 	threading: #Threading

@@ -1,7 +1,7 @@
 //! The Worker's host beside the native one: the same requests, the same
 //! results.
 //!
-//! **`STOE-host`.** A loom is the same loom whatever hosts it. The native
+//! **`STOE-host`.** A sto is the same sto whatever hosts it. The native
 //! host here is `stoe-server`, serving a weave's JSON document over
 //! real HTTP; the Worker's host is handed the same document and the same
 //! requests.
@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use stoe_server::host;
-use stoe_server::loom::{HostConfig, RunningLoom};
+use stoe_server::sto::{HostConfig, RunningSto};
 use stoe_worker::host::{Config, Host};
 use stoe_worker::http::{Request, Response};
 
@@ -21,10 +21,10 @@ use support::{Sqlite, dev};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The native host serving the dev loom the Worker is handed ([`dev`]) on
+/// The native host serving the dev sto the Worker is handed ([`dev`]) on
 /// a free local port, from a file `dev.json` in a folder of its own, so the
-/// loom is called `dev`.
-async fn native() -> std::io::Result<RunningLoom> {
+/// sto is called `dev`.
+async fn native() -> std::io::Result<RunningSto> {
     let folder = std::env::temp_dir().join(format!("stoe-native-{}", std::process::id()));
     std::fs::create_dir_all(&folder)?;
     let path = folder.join("dev.json");
@@ -124,11 +124,11 @@ fn read(body: &str) -> Body {
 
 async fn ask_native(
     client: &reqwest::Client,
-    loom: &RunningLoom,
+    sto: &RunningSto,
     asked: &Asked,
 ) -> Result<Finished, reqwest::Error> {
     let method = reqwest::Method::from_bytes(asked.method.as_bytes()).unwrap_or_default();
-    let mut request = client.request(method, format!("{}{}", loom.base_url(), asked.target));
+    let mut request = client.request(method, format!("{}{}", sto.base_url(), asked.target));
     if let Some(content_type) = asked.content_type {
         request = request.header(reqwest::header::CONTENT_TYPE, content_type);
     }
@@ -202,20 +202,20 @@ const ASKED: [Asked; 39] = [
         key: None,
         body: WORK_ITEM,
     },
-    // A poll, which no loom serves: nothing produced is kept or served.
+    // A poll, which no sto serves: nothing produced is kept or served.
     get("/records/work-item"),
     get("/records/work-item?since=999"),
     get("/records/work-item?since=1000"),
     get("/records/lease"),
     get("/records/weather"),
     get("/records/work-item?since=soon"),
-    // What the loom holds: all of it, and never by type.
+    // What the sto holds: all of it, and never by type.
     get("/held"),
     get("/held?since=5000"),
     get("/held/work-item"),
     get("/held/weather"),
     get("/held/work%2Ditem"),
-    // What no loom serves, `/notify` among it.
+    // What no sto serves, `/notify` among it.
     Asked {
         method: "POST",
         target: "/notify",
@@ -253,7 +253,7 @@ async fn stoe_host_worker_replies_as_the_native_host_does() -> TestResult {
     let native = native().await?;
     let client = reqwest::Client::new();
     let mut config = Config::read(&dev(), native.base_url());
-    // Both hosts serve the loom `dev`: the native one names it after its
+    // Both hosts serve the sto `dev`: the native one names it after its
     // weave's file, and the Worker is told the name.
     config.name = "dev".to_string();
     let mut worker = Host::start(&config, Sqlite::new()?)?;

@@ -275,7 +275,7 @@ pub struct Threading {
     /// The address to listen on; left out, loopback.
     #[serde(default)]
     pub listen: Option<String>,
-    /// The file the loom's records are kept in.
+    /// The file the sto's records are kept in.
     #[serde(default)]
     pub data: Option<PathBuf>,
     /// The leaf for each name a state's command line may be.

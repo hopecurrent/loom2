@@ -1,7 +1,7 @@
 //! What a sender is told of the step that took its record.
 //!
 //! **`STOE-http-submit`.** A store that could not keep the record is the
-//! loom's own failure, replied with 500; a record the gate refused is still
+//! sto's own failure, replied with 500; a record the gate refused is still
 //! the sender's, replied with 422.
 
 use std::fmt;
@@ -58,7 +58,7 @@ fn stoe_http_submit_a_refusal_is_still_a_gate_error() {
 }
 
 /// **`STOE-http-submit`.** A sender is never told a record is held when
-/// the step gave no outcome for it: that is the loom's own failure, 500.
+/// the step gave no outcome for it: that is the sto's own failure, 500.
 #[test]
 fn stoe_http_submit_no_outcome_is_a_local_failure() {
     let error = verdict::<Full>(Ok(None));
@@ -142,7 +142,7 @@ fn stoe_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
 /// SHA-256 of its bytes, in lower-case hex. A weave handed as parts alone
 /// has no `sha256`.
 #[test]
-fn health_says_the_loom_runs_and_what_it_is() {
+fn health_says_the_sto_runs_and_what_it_is() {
     use stoe_engine::serve::{HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, release_id, sha256};
 
     // The FIPS 180-2 example: "abc".

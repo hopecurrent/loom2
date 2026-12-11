@@ -1,10 +1,10 @@
-//! `Journal`: what a loom held before a restart, it holds after it.
+//! `Journal`: what a sto held before a restart, it holds after it.
 //!
-//! **`STOE-host`** / **`STOE-step`.** The first tests step a dev loom, written
+//! **`STOE-host`** / **`STOE-step`.** The first tests step a dev sto, written
 //! here, by hand over a journal, drop it, which is all a restart is to a store with
 //! no shutdown step, and open the same file again. The file is written to
 //! directly where a test needs the state a killed process leaves behind.
-//! The last test is a whole loom over real HTTP, stopped and started again.
+//! The last test is a whole sto over real HTTP, stopped and started again.
 
 use std::{
     error::Error,
@@ -15,7 +15,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use stoe_engine::construct::{Loom, LoomParts};
+use stoe_engine::construct::{Sto, StoParts};
 use stoe_engine::define::Weave;
 use stoe_engine::record::Entry;
 use stoe_engine::{Arrival, AsItStands, Engine, Outcome, Store};
@@ -23,7 +23,7 @@ use stoe_server::{
     host,
     http::{HELD_PATH, RECORDS_PATH},
     journal::Journal,
-    loom::{HostConfig, Sent},
+    sto::{HostConfig, Sent},
 };
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -67,7 +67,7 @@ impl Drop for JournalFile {
 
 type Dev = Engine<Value, Journal<Value>>;
 
-/// A dev loom: a work item is placed at the start, `queued`, and leased
+/// A dev sto: a work item is placed at the start, `queued`, and leased
 /// from there; a lease that runs out, after thirty minutes, puts it back in
 /// the queue.
 fn leasing() -> Weave {
@@ -81,15 +81,15 @@ fn leasing() -> Weave {
         .into()
 }
 
-/// The dev loom over the journal at `path`, as it is when a process starts.
+/// The dev sto over the journal at `path`, as it is when a process starts.
 fn dev(path: &Path) -> Result<Dev, Failure> {
-    let mut parts: LoomParts<Value> = leasing()
+    let mut parts: StoParts<Value> = leasing()
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::journal-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
-    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    Ok(Engine::new(loom, Journal::open(path)?))
+    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    Ok(Engine::new(sto, Journal::open(path)?))
 }
 
 /// A work item as its author sends it.
@@ -107,7 +107,7 @@ fn stands(dev: &Dev, id: &str) -> Option<(String, u64)> {
     Some((held.state.clone(), held.since))
 }
 
-/// **`STOE-host`.** A loom stepped over a journal and opened again holds
+/// **`STOE-host`.** A sto stepped over a journal and opened again holds
 /// what it held: each record in its state with the time it entered it, and
 /// the next wake time. The steps after the restart carry on from there, and
 /// an ID handed out before it is not handed out again (`STOE-arrival`).
@@ -123,7 +123,7 @@ fn stoe_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult {
     assert!(arrived.wake.is_some());
     drop(before);
 
-    // Stopped with the item leased: it is leased when the loom is back.
+    // Stopped with the item leased: it is leased when the sto is back.
     let mut after = dev(file.path())?;
     assert_eq!(stands(&after, "1"), Some(("leased".to_string(), T)));
     assert_eq!(after.store().next_wake()?, arrived.wake);
@@ -351,7 +351,7 @@ fn stoe_host_journal_saved_before_log_is_not_read() -> TestResult {
     Ok(())
 }
 
-/// The records the loom at the address holds, as they stand: what
+/// The records the sto at the address holds, as they stand: what
 /// `GET /held` serves.
 async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, reqwest::Error> {
     client
@@ -362,7 +362,7 @@ async fn holds(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, 
         .await
 }
 
-/// Poll until the one work item the loom at `base` holds is `leased`.
+/// Poll until the one work item the sto at `base` holds is `leased`.
 async fn leased(client: &reqwest::Client, base: &str) -> Result<AsItStands, Failure> {
     for _ in 0..1_000 {
         let held = holds(client, base).await?;
@@ -376,17 +376,17 @@ async fn leased(client: &reqwest::Client, base: &str) -> Result<AsItStands, Fail
     Err("the work item was never leased".into())
 }
 
-/// **`STOE-host`** / **`STOE-http-submit`.** A loom started with a journal,
+/// **`STOE-host`** / **`STOE-http-submit`.** A sto started with a journal,
 /// stopped and started again from the same file loses nothing it replied
 /// 201 for: the work item is served as it stood, under the ID the reply
 /// gave, and the same post again changes nothing (**`STOE-arrival`**: the
-/// journal keeps the post's key). A loom that starts with a record
+/// journal keeps the post's key). A sto that starts with a record
 /// already due steps it without being asked.
 #[tokio::test]
-async fn stoe_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestResult {
+async fn stoe_host_restarted_sto_loses_nothing_it_replied_201_for() -> TestResult {
     let file = JournalFile::new("restart");
     let client = reqwest::Client::new();
-    // The loom is named after its weave's file.
+    // The sto is named after its weave's file.
     let weave = JournalFile::called(&format!("stoe-journal-{}-dev.json", std::process::id()));
     fs::write(weave.path(), leasing().to_json())?;
     let dev = weave.path().to_path_buf();

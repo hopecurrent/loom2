@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use stoe_core::{Times, WayOut, way_out};
-use stoe_engine::construct::{ConstructionError, LoomParts};
+use stoe_engine::construct::{ConstructionError, StoParts};
 use stoe_engine::define::{Weave, minutes};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -31,7 +31,7 @@ fn stoe_construct_weaves_are_written_as_the_json_form_writes_them() -> TestResul
 }
 
 /// What a table says of each row, guards aside.
-fn rows(parts: &LoomParts<Value>) -> Vec<(&str, &str, &str)> {
+fn rows(parts: &StoParts<Value>) -> Vec<(&str, &str, &str)> {
     parts
         .table
         .iter()
@@ -44,7 +44,7 @@ fn rows(parts: &LoomParts<Value>) -> Vec<(&str, &str, &str)> {
 /// record in each state, before and after the time it waits for its work.
 #[test]
 fn stoe_construct_dev_weave_read_from_json_builds_an_equal_table() -> TestResult {
-    let parts = |weave: Weave| -> Result<LoomParts<Value>, String> {
+    let parts = |weave: Weave| -> Result<StoParts<Value>, String> {
         weave.parts("dev").map_err(|errors| format!("{errors:?}"))
     };
     let built = parts(example::weave("dev")?)?;
@@ -80,7 +80,7 @@ fn stoe_construct_dev_weave_read_from_json_builds_an_equal_table() -> TestResult
 }
 
 /// **`STOE-construct`.** A dev weave edited by hand into one that
-/// cannot be a loom is refused with the `ConstructionError` a Rust one
+/// cannot be a sto is refused with the `ConstructionError` a Rust one
 /// gets: here a way out written after the unconditioned one.
 #[test]
 fn stoe_construct_dev_document_with_a_dead_way_out_is_refused() -> TestResult {

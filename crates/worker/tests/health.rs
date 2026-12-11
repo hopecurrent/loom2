@@ -1,4 +1,4 @@
-//! `GET /health` on the Worker: a loom says it is running and what it is,
+//! `GET /health` on the Worker: a sto says it is running and what it is,
 //! to anyone, token or none.
 //!
 //! The spec has no requirement id for it yet: these tests cite decision
@@ -22,7 +22,7 @@ use support::{Sqlite, dev};
 /// Worker was handed it. It is served without the token, where `GET /held`
 /// is not.
 #[test]
-fn health_says_the_loom_runs_and_what_it_is_on_the_worker() -> Result<(), Box<dyn Error>> {
+fn health_says_the_sto_runs_and_what_it_is_on_the_worker() -> Result<(), Box<dyn Error>> {
     let config = Config {
         token: Token::new("s3cret"),
         ..Config::read(&dev(), "https://issues.example.workers.dev")
