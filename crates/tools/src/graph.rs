@@ -4,7 +4,10 @@
 //!
 //! The drawing is read from the weave and never written back. It is a
 //! function of the [`Weave`] with no IO, so the binary, a language
-//! server and a dashboard all draw the same thing.
+//! server and a dashboard all draw the same thing. A weave with a fault
+//! is not drawn, and its faults are the ones [`refused`] finds, as
+//! `check`'s are; one without is read from the [`Weave`] alone, and no
+//! sto is built to draw it (decision 0034, point 4).
 //!
 //! - The start has an edge from `[*]`, and each state with no way out an
 //!   edge to `[*]`.
@@ -37,19 +40,14 @@
 //! written from one [`Drawing`].
 
 use std::fmt::Write as _;
-use std::time::Duration;
 
 use serde_json::Value;
 use stoe_core::{Exited, Expr, Op};
 
-use stoe_engine::construct::{ConstructionError, Line, Sto, Verb};
+use stoe_engine::construct::{ConstructionError, Line, Verb};
 use stoe_engine::define::{Weave, write_duration};
 
-/// The name and endpoint a sto is built with to be drawn. They are the
-/// host's, not the weave's, so these are any that pass, and only the
-/// weave's own faults are found.
-const NAME: &str = "drawn";
-const ENDPOINT: &str = "http://drawn";
+use crate::check::refused;
 
 /// The most characters a label or a command's line is drawn with; one
 /// longer is cut to this many, the last of them `…`.
@@ -130,45 +128,30 @@ impl Drawing {
     ///
     /// # Errors
     ///
-    /// Every fault building the sto finds, as the host refuses the weave
-    /// for at its start: a weave with faults is not drawn.
+    /// Every fault [`refused`] finds, as the host refuses the weave for at
+    /// its start: a weave with faults is not drawn.
     pub fn of(weave: &Weave) -> Result<Self, Vec<ConstructionError>> {
-        let mut parts = weave.clone().parts::<Value, ()>(NAME)?;
-        parts.manifest.endpoint = ENDPOINT.to_string();
-        let sto = Sto::new(parts)?;
-        let names = sto.states();
-        let place = |name: &str| names.iter().position(|state| state == name).unwrap_or(0);
+        let faults = refused(weave);
+        if !faults.is_empty() {
+            return Err(faults);
+        }
+        let names = weave.states();
+        let place = |name: &str| names.iter().position(|state| *state == name).unwrap_or(0);
 
         let mut read = Vec::new();
         for (from, name) in names.iter().enumerate() {
-            let conditions = weave.conditions(name);
-            let mut timeouts = sto
-                .timeouts()
-                .iter()
-                .filter(|timeout| timeout.state == *name);
-            let rows = sto.table().iter().filter(|row| row.from == *name);
-            for (index, row) in rows.enumerate() {
-                let condition = conditions.get(index).copied().flatten();
-                let label = match row.exited {
-                    Some(Exited::Failed) => Some(condition.map_or_else(
+            for way in weave.ways_out(name) {
+                let label = match (way.exited(), way.after()) {
+                    (Some(Exited::Failed), _) => Some(way.when().map_or_else(
                         || "failed".to_string(),
                         |condition| format!("failed, {}", said(condition)),
                     )),
-                    None if row.timeout => {
-                        let after = timeouts
-                            .next()
-                            .map(|timeout| timeout.after)
-                            .unwrap_or_default();
-                        Some(format!(
-                            "after {}",
-                            write_duration(Duration::from_millis(after))
-                        ))
-                    }
-                    Some(Exited::Completed) | None => condition.map(said),
+                    (None, Some(after)) => Some(format!("after {}", write_duration(after))),
+                    (Some(Exited::Completed) | None, _) => way.when().map(said),
                 };
                 read.push(Read {
                     from,
-                    to: place(&row.to),
+                    to: place(way.to()),
                     plain: label.is_none(),
                     label: label.map(|label| cut(&label)),
                 });
@@ -176,9 +159,8 @@ impl Drawing {
         }
 
         // The main path: from the start, each state's last plain way out,
-        // until a state is met again.
-        let start = place(sto.start());
-        let mut path = vec![start];
+        // until a state is met again. The start is the first state.
+        let mut path = vec![0];
         let mut steps = Vec::new();
         while let Some((index, way)) = path.last().and_then(|at| {
             read.iter()
@@ -200,8 +182,8 @@ impl Drawing {
             .iter()
             .filter_map(|old| names.get(*old))
             .map(|name| State {
-                name: name.clone(),
-                command: sto.command(name).map(|command| {
+                name: (*name).to_string(),
+                command: weave.command(name).map(|command| {
                     let line = match &command.line {
                         Line::String(line) => line.clone(),
                         Line::List(words) => words.join(" "),
@@ -362,8 +344,8 @@ impl Drawing {
 ///
 /// # Errors
 ///
-/// Every fault building the sto finds, as the host refuses the weave for
-/// at its start: a weave with faults is not drawn.
+/// Every fault [`refused`] finds, as the host refuses the weave for at its
+/// start: a weave with faults is not drawn.
 pub fn mermaid(weave: &Weave) -> Result<String, Vec<ConstructionError>> {
     Ok(Drawing::of(weave)?.mermaid())
 }
