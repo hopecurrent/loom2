@@ -74,8 +74,8 @@ struct Watched {
     /// The token: `None` for a loom with none, the reason when the variable
     /// the threading names is not set.
     token: Result<Option<String>, String>,
-    /// The draft's file on this machine, read from where `dash` runs, as a
-    /// host reads it.
+    /// The draft's file on this machine, found beside the threading as a
+    /// host finds it ([`host::beside`]).
     draft: PathBuf,
 }
 

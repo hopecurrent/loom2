@@ -268,7 +268,8 @@ fn check(
 }
 
 /// `loom check --host <threading>`: check the draft the threading names,
-/// as [`check`] does, then each command the host's start would refuse it
+/// found beside the threading as a host finds it ([`host::beside`]), as
+/// [`check`] does, then each command the host's start would refuse it
 /// for ([`command::unfound`]), each said at its state's command key, code
 /// `missing-command`. A threading that does not parse, or names no draft,
 /// is a fault of the threading's own file. A threading or a draft that
@@ -322,7 +323,9 @@ fn faults_of_threading(threading: &Path) -> Said {
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
     };
     let text = read(threading).map_err(|error| (None, error))?;
-    let (draft, leaves) = match HostDocument::from_json(&text) {
+    // The draft is found beside the threading, as the host finds it.
+    let document = HostDocument::from_json(&text).map(|document| host::beside(document, threading));
+    let (draft, leaves) = match document {
         Ok(HostDocument {
             loom: Some(loom),
             leaves,

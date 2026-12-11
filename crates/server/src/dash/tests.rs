@@ -20,7 +20,7 @@ fn a_loom_is_asked_where_it_listens() {
 
 /// Decision 0026, point 5. From a threading the dashboard learns the
 /// loom's address, as a host settles it when the threading says none, the
-/// variable its token is read from, and its draft. A variable that is not
+/// variable its token is read from, and its draft, beside the threading. A variable that is not
 /// set is said, not read as no token.
 #[test]
 fn a_threading_says_where_the_loom_is_and_its_token() -> Result<(), String> {
@@ -37,7 +37,8 @@ fn a_threading_says_where_the_loom_is_and_its_token() -> Result<(), String> {
     assert_eq!(set.base, "http://127.0.0.1:3000");
     assert_eq!(set.named.as_deref(), Some("DASH_UNIT_TOKEN"));
     assert_eq!(set.token, Ok(Some("s3cret".to_string())));
-    assert_eq!(set.draft, PathBuf::from("a/draft.json"));
+    // Found beside the threading, as a host finds it (item 25.5a).
+    assert_eq!(set.draft, std::env::temp_dir().join("a/draft.json"));
     let unset = unset?;
     assert!(
         unset
