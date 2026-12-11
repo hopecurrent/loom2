@@ -105,6 +105,13 @@ fn deserialize_size<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option
     read_size(&text).map(Some).map_err(serde::de::Error::custom)
 }
 
+/// Read the value under `$schema` as a string, and set it aside.
+fn deserialize_schema<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Infallible>, D::Error> {
+    String::deserialize(deserializer).map(|_| None)
+}
+
 /// Whether `name` is a variable's name: a letter or `_`, then letters,
 /// digits and `_`.
 fn is_variable(name: &str) -> bool {
@@ -317,6 +324,12 @@ pub struct Threading {
     /// A document that is read never holds it.
     #[serde(default, rename = "draft", deserialize_with = "no_draft")]
     pub old_draft: Option<Infallible>,
+    /// Where an editor finds the threading's JSON Schema, by the key JSON
+    /// Schema names for it (decision 0032): a string, read and set aside,
+    /// so a document that is read never holds it. Any other value, `null`
+    /// too, is a read error at its place.
+    #[serde(default, rename = "$schema", deserialize_with = "deserialize_schema")]
+    pub schema: Option<Infallible>,
     /// The directory the document is read from: the directory of its
     /// file, or, for a document not read from a file, the working
     /// directory, an empty path. None when there is no document, only the
@@ -377,6 +390,7 @@ impl Threading {
             },
             old_loom: None,
             old_draft: None,
+            schema: None,
             folder: self.folder.or(under.folder),
         }
     }

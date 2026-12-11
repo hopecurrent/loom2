@@ -135,6 +135,7 @@ impl Cli {
             variables: Vec::new(),
             old_loom: None,
             old_draft: None,
+            schema: None,
             folder: None,
         }
     }

@@ -14,6 +14,8 @@ import (
 )
 
 #Threading: close({
+	// Where an editor finds this file's JSON Schema, set aside (decision 0032).
+	"$schema"?: string
 	// The weave, as a path.
 	weave?: string
 	// The port the loom serves on.
