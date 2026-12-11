@@ -14,8 +14,9 @@
 //! pass, so a fault it says is the draft's.
 //!
 //! [`warnings`] says what the host starts a draft with but is likely a
-//! slip: a way out to a state the draft does not write under `state`. It
-//! is placed and said as a fault is, and `check` does not say it.
+//! slip: a way out to a state the draft does not write under `state`, and
+//! a state only a post can reach. Each is placed and said as a fault is,
+//! and `check` does not say it.
 //!
 //! [`namings`] reads the same draft with the same reader of positions,
 //! and says each place a state is named: its key under `state`, `start`'s
@@ -196,14 +197,37 @@ pub fn check(draft: &str) -> Vec<Fault> {
 /// One for each way out to a state the draft does not write under `state`,
 /// code `unwritten-state`, placed at its entry under `move` as [`check`]
 /// places a way out's fault: the loom makes such a state, with no way out,
-/// so a record that takes the way out stays there. [`check`] does not say
-/// it, for the host starts such a draft.
+/// so a record that takes the way out stays there.
+///
+/// Then one for each state written under `state` that is not the start and
+/// that no way out of another state goes to, code `reached-only-by-a-post`,
+/// placed at its key under `state` as a state's fault is: only a post that
+/// names it places a record there (`LOOM-side-channel`), which may be
+/// meant, or may be a way out written to the wrong state.
+///
+/// [`check`] says neither, for the host starts such a draft.
 #[must_use]
 pub fn warnings(draft: &str) -> Vec<Fault> {
     let Ok(definition) = Definition::from_json(draft) else {
         return Vec::new();
     };
     let tree = Reader::new(draft).value();
+    let posted = definition.reached_only_by_a_post().into_iter().map(|state| {
+        let (at, path) = tree
+            .as_ref()
+            .and_then(|tree| state_key(tree, state))
+            .unwrap_or_default();
+        let (line, column) = line_and_column(draft, at);
+        Fault {
+            line,
+            column,
+            path: pointer(&path),
+            code: "reached-only-by-a-post",
+            message: format!(
+                "state \"{state}\": it is not the start and no way out goes to it; only a post that names it, POST /records?state={state}, places a record here"
+            ),
+        }
+    });
     definition
         .unwritten()
         .into_iter()
@@ -223,6 +247,7 @@ pub fn warnings(draft: &str) -> Vec<Fault> {
                 ),
             }
         })
+        .chain(posted)
         .collect()
 }
 
@@ -300,11 +325,7 @@ fn about(tree: &Node, error: &ConstructionError) -> Option<(usize, Vec<String>)>
         ConstructionError::NoStart | ConstructionError::UnknownStart { .. } => tree
             .member("start")
             .map(|start| (start.at, vec!["start".to_string()])),
-        ConstructionError::TwoCommands { state } => tree
-            .member("state")?
-            .value
-            .member(state)
-            .map(|named| (named.at, vec!["state".to_string(), state.clone()])),
+        ConstructionError::TwoCommands { state } => state_key(tree, state),
         ConstructionError::EmptyField { row, .. }
         | ConstructionError::DeadRow { row, .. }
         | ConstructionError::DeadWayOut { row, .. }
@@ -315,6 +336,14 @@ fn about(tree: &Node, error: &ConstructionError) -> Option<(usize, Vec<String>)>
         | ConstructionError::InvalidName { .. }
         | ConstructionError::InvalidEndpoint { .. } => None,
     }
+}
+
+/// The key under `state` that writes `state`.
+fn state_key(tree: &Node, state: &str) -> Option<(usize, Vec<String>)> {
+    tree.member("state")?
+        .value
+        .member(state)
+        .map(|named| (named.at, vec!["state".to_string(), state.to_string()]))
 }
 
 /// The entry under `move` that is the table's row `row`: the rows are the
