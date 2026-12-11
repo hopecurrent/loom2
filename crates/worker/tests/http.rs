@@ -129,3 +129,27 @@ fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> Result<(), B
     }
     Ok(())
 }
+
+/// **Decision 0025, point 7.** On the Worker, a record ID that is not
+/// UTF-8 once its escapes are read is 400, in words, and was 404 before
+/// the owner chose (2026-12-11): "400 - it's an \"i don't get you\",
+/// right?"
+#[test]
+fn stoe_http_a_record_id_not_utf8_is_400_on_the_worker() -> Result<(), Box<dyn Error>> {
+    let config = Config::read(DEV, "https://sto.test");
+    let mut host = Host::start(&config, Sqlite::new()?)?;
+    let (response, _) = host.fetch(&Request::get("/records/%E2%82"), 2_000);
+    assert_eq!(
+        (
+            response.status,
+            response.content_type,
+            response.body.as_str()
+        ),
+        (
+            400,
+            Some("text/plain; charset=utf-8"),
+            "Failed to read the record ID in the path: %E2%82 is not UTF-8 once its escapes are read"
+        )
+    );
+    Ok(())
+}
