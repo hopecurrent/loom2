@@ -6,7 +6,7 @@
 //!
 //! ```json
 //! {
-//!   "loom": "examples/definitions/dev.json",
+//!   "loom": "definitions/dev.json",
 //!   "port": 3000,
 //!   "listen": "127.0.0.1",
 //!   "data": "dev.journal",
@@ -19,7 +19,7 @@
 //!
 //! | key | what it says | when it is left out |
 //! |---|---|---|
-//! | `loom` | the definition: the path of a definition's JSON document | the host does not start |
+//! | `loom` | the definition: the path of a definition's JSON document, read from the document's own folder when it is relative ([`beside`]) | the host does not start |
 //! | `port` | the port to serve on; 0 lets the system pick one | [`DEFAULT_PORT`] |
 //! | `listen` | the address of the interface to listen on; `0.0.0.0` is every interface | [`DEFAULT_LISTEN`], loopback |
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
@@ -46,9 +46,14 @@
 //! a leaf has.
 //!
 //! A length of time is a whole number and a unit, `ms`, `s`, `m`, `h` or
-//! `d`. A path is read from the directory the host is started in, as a
-//! command is run there. No host knows a definition by name: `loom` is
-//! always a file.
+//! `d`. A relative `loom` in a document's file is read from that file's
+//! folder, wherever the host is started, as the definition's `leaves/`
+//! folder is found beside the definition; an absolute one is as written.
+//! `--loom`, or a definition given as the one argument, is read from the
+//! directory the host is started in, as any path typed on a command line
+//! is. Every other path, `data` among them, is read from the directory the
+//! host is started in, and a command is run there. No host knows a
+//! definition by name: `loom` is always a file.
 //!
 //! **The loom's name.** A definition has no name (decision 0020). The loom
 //! is named where it is started: `--name`, or else the definition's file
@@ -100,9 +105,24 @@ pub fn read(path: &Path) -> io::Result<HostDocument> {
         io::Error::other(format!("host document {}: {error}", path.display()))
     };
     let json = std::fs::read_to_string(path).map_err(|error| named(&error))?;
-    let mut document = HostDocument::from_json(&json).map_err(|error| named(&error))?;
-    document.folder = Some(path.parent().map(Path::to_path_buf).unwrap_or_default());
-    Ok(document)
+    let document = HostDocument::from_json(&json).map_err(|error| named(&error))?;
+    Ok(beside(document, path))
+}
+
+/// `document`, as read from the file at `path`: its folder is the file's,
+/// and a relative `loom` is that folder joined to it, so the definition is
+/// found beside the document wherever the host is started. An absolute
+/// `loom` is kept as written.
+///
+/// [`read`] reads a document through this, and so do `loom check --host`
+/// and `loom dash`, so the three find the same definition.
+pub fn beside(mut document: HostDocument, path: &Path) -> HostDocument {
+    let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    document.loom = document
+        .loom
+        .map(|loom| folder.join(loom).to_string_lossy().into_owned());
+    document.folder = Some(folder);
+    document
 }
 
 /// What the host is told, with what the document leaves out filled in.

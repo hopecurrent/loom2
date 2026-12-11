@@ -337,6 +337,32 @@ async fn dash_says_when_the_draft_here_is_not_what_runs() -> TestResult {
     Ok(())
 }
 
+/// Decision 0026, point 5, item 25.5a (`LOOM-host`): run from another
+/// folder, `dash` finds the draft a threading names beside the threading,
+/// as the host does, and says the loom runs what is here.
+#[tokio::test]
+async fn dash_finds_the_draft_beside_the_threading() -> TestResult {
+    let desk = loom("beside", false).await?;
+    let name = desk
+        .draft
+        .0
+        .file_name()
+        .ok_or("the draft has no name")?
+        .to_string_lossy();
+    let document = json!({ "loom": name, "port": desk.running.bound().port() });
+    let threading = Scratch::holding("beside-relative.json", &document.to_string())?;
+    assert_ne!(std::env::current_dir()?, std::env::temp_dir());
+
+    let dash = Dash::start(&[&threading.0], false).await?;
+    let seen = &dash.looms().await?[0];
+    assert_eq!(seen["draft"]["path"], json!(desk.draft.0), "{seen}");
+    assert_eq!(seen["draft"]["same"], json!(true), "{seen}");
+
+    dash.stop().await?;
+    desk.running.shutdown().await;
+    Ok(())
+}
+
 /// Decision 0026, point 5. A loom that does not answer is shown as down,
 /// with why, and its draft is still drawn, with no counts; the page does
 /// not fail, and the loom that answers beside it is shown as ever.

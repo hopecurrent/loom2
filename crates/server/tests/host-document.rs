@@ -1,15 +1,20 @@
 //! The host document: what a host is told, as one JSON document.
 //!
 //! **`LOOM-host`.** Which definition, the port, the address to listen on, the data file,
-//! and the leaf for each name a state's command line may be are all said in one place, as data. Nothing here starts a process: the document is read,
-//! laid over another, and settled.
+//! and the leaf for each name a state's command line may be are all said in one place, as data. The document is read,
+//! laid over another, and settled; one test starts the binary, to see where
+//! `--loom` is read from.
 
 use std::error::Error;
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 
 use loom_server::command::{DEFAULT_LIMIT, Leaf};
 use loom_server::host::{self, DEFAULT_LISTEN, DEFAULT_PORT, Host, HostDocument, WrittenLeaf};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::Command;
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
@@ -178,6 +183,13 @@ fn looms_host_document_is_read_from_a_file() -> TestResult {
 
     let mut written = HostDocument::from_json(WHOLE)?;
     written.folder = Some(std::env::temp_dir());
+    // The relative `loom` is found beside the file (`LOOM-host`).
+    written.loom = Some(
+        std::env::temp_dir()
+            .join("../../examples/definitions/dev.json")
+            .display()
+            .to_string(),
+    );
     assert_eq!(read?, written);
     for (error, says) in [
         (misspelt, "unknown field `lom`"),
@@ -211,15 +223,19 @@ fn example(name: &str) -> std::io::Result<HostDocument> {
 /// scripts that do them, the work for ten minutes at most.
 ///
 /// **`LOOM-entry`.** A posted `work-item` is placed at the start. It names
-/// its definition by the path of its file, from the root of the
-/// repository, where the README starts the loom. It starts its loom; here
-/// on a port the system picks, with its records kept in memory, and its
-/// definition's path read from this crate's directory.
+/// its definition by the path of its file from its own folder, and the
+/// definition is found there wherever the host starts. It starts its loom;
+/// here from this crate's directory, on a port the system picks, with its
+/// records kept in memory.
 #[tokio::test]
 async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
     let ten_minutes = Duration::from_secs(600);
     let host = host::settle(example("dev")?)?;
-    assert_eq!(host.loom, "examples/definitions/dev.json");
+    let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    assert_eq!(
+        host.loom,
+        examples.join("definitions/dev.json").display().to_string()
+    );
     assert_eq!(host.port, 3000);
     assert_eq!(host.data, Some(PathBuf::from("dev.journal")));
     assert_eq!(
@@ -232,7 +248,6 @@ async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
     );
 
     let here = Host {
-        loom: format!("../../{}", host.loom),
         port: 0,
         data: None,
         ..host
@@ -321,5 +336,147 @@ fn looms_host_threading_with_an_unknown_word_is_refused() -> TestResult {
     let says = format!("unknown field `log_kept`, expected one of {KEYS} at line 1");
     assert!(error.starts_with(&named), "{error}");
     assert!(error.contains(&says), "{error}");
+    Ok(())
+}
+
+/// A folder of its own in the temporary directory, removed when dropped.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> std::io::Result<Self> {
+        let path =
+            std::env::temp_dir().join(format!("loom-host-document-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path)?;
+        Ok(Self(path))
+    }
+
+    /// The file `name` in this folder, holding `text`.
+    fn holding(&self, name: &str, text: &str) -> std::io::Result<PathBuf> {
+        let path = self.0.join(name);
+        std::fs::write(&path, text)?;
+        Ok(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A draft that runs no command, so it starts with no leaf.
+const DRAFT: &str = r#"{
+  "start": "new",
+  "state": { "new": { "move": [{ "go": "seen" }] }, "seen": {} }
+}"#;
+
+/// **`LOOM-host`** (item 25.5a). A relative `loom` in a threading's file
+/// is read from the threading's folder: read and started from another
+/// folder, here this crate's, a threading that names its draft beside it
+/// starts that draft.
+#[tokio::test]
+async fn looms_host_threading_finds_its_draft_beside_it_from_another_folder() -> TestResult {
+    let folder = Folder::new("beside")?;
+    let draft = folder.holding("beside.json", DRAFT)?;
+    let threading = folder.holding("threading.json", r#"{ "loom": "beside.json", "port": 0 }"#)?;
+    assert_ne!(std::env::current_dir()?, folder.0);
+
+    let host = host::settle(host::read(&threading)?)?;
+    assert_eq!(host.loom, draft.display().to_string());
+    let loom = host.start().await?;
+    assert_eq!(loom.manifest().name, "beside");
+    loom.shutdown().await;
+
+    // A threading not read from a file keeps its `loom` as written.
+    let written = HostDocument::from_json(r#"{ "loom": "beside.json" }"#)?;
+    assert_eq!(written.loom.as_deref(), Some("beside.json"));
+    Ok(())
+}
+
+/// **`LOOM-host`** (item 25.5a). An absolute `loom` in a threading's file
+/// is read as written, not from the threading's folder.
+#[tokio::test]
+async fn looms_host_threading_with_an_absolute_draft_reads_it_as_written() -> TestResult {
+    let threadings = Folder::new("absolute-threading")?;
+    let drafts = Folder::new("absolute-draft")?;
+    let draft = drafts.holding("elsewhere.json", DRAFT)?;
+    let threading = threadings.holding(
+        "threading.json",
+        &serde_json::json!({ "loom": draft, "port": 0 }).to_string(),
+    )?;
+
+    let host = host::settle(host::read(&threading)?)?;
+    assert_eq!(host.loom, draft.display().to_string());
+    let loom = host.start().await?;
+    assert_eq!(loom.manifest().name, "elsewhere");
+    loom.shutdown().await;
+    Ok(())
+}
+
+/// What the binary run in `folder` with `args` says on stdout before it
+/// listens; it is stopped then.
+async fn said_before_listening(
+    folder: &Path,
+    args: &[&OsStr],
+) -> Result<Vec<String>, Box<dyn Error + Send + Sync>> {
+    let mut process = Command::new(env!("CARGO_BIN_EXE_loom"))
+        .current_dir(folder)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let stdout = process.stdout.take().ok_or("the process has no stdout")?;
+    let mut lines = BufReader::new(stdout).lines();
+    let mut said = Vec::new();
+    let listening = tokio::time::timeout(Duration::from_secs(20), async {
+        while let Some(line) = lines.next_line().await? {
+            if line.contains(" listening on ") {
+                return Ok::<bool, std::io::Error>(true);
+            }
+            said.push(line);
+        }
+        Ok(false)
+    })
+    .await??;
+    process.kill().await?;
+    if listening {
+        Ok(said)
+    } else {
+        Err(format!("the loom never listened: {said:?}").into())
+    }
+}
+
+/// **`LOOM-host`** (item 25.5a). The binary started in another folder
+/// finds the draft beside the threading `--host` names; and `--loom`
+/// given beside `--host` is read from the folder the host is started in,
+/// as any path typed on a command line is, and stands over the file's.
+#[tokio::test]
+async fn looms_host_loom_flag_is_read_from_where_the_host_starts() -> TestResult {
+    let threadings = Folder::new("flag-threading")?;
+    let here = Folder::new("flag-here")?;
+    let beside = threadings.holding("beside.json", DRAFT)?;
+    let threading =
+        threadings.holding("threading.json", r#"{ "loom": "beside.json", "port": 0 }"#)?;
+    here.holding("typed.json", DRAFT)?;
+
+    let found = said_before_listening(&here.0, &["--host".as_ref(), threading.as_os_str()]).await?;
+    assert!(
+        found.contains(&format!("loom: {}", beside.display())),
+        "{found:?}"
+    );
+
+    let typed = said_before_listening(
+        &here.0,
+        &[
+            "--host".as_ref(),
+            threading.as_os_str(),
+            "--loom".as_ref(),
+            "typed.json".as_ref(),
+        ],
+    )
+    .await?;
+    assert!(typed.contains(&"loom: typed.json".to_string()), "{typed:?}");
     Ok(())
 }
