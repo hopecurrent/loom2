@@ -45,7 +45,7 @@
 //! **The events** (decision 0025, points 1 and 2). A threading's
 //! `adapters` are read when the host starts. A Worker has no shell, so it
 //! takes only an address: an adapter that names a `command` stops the
-//! start, in words. Each of the six events ([`stoe_engine::event`]) is
+//! start, in words. Each of the six events ([`stoe_host::event`]) is
 //! written as a CloudEvent, as on the laptop, and for every address that
 //! takes its type the host says one [`Post`] ([`Host::posts`]). The Worker
 //! posts each off to one side: a post that fails or is slow stops nothing,
@@ -60,10 +60,10 @@ use serde_json::Value;
 use stoe_core::StoManifest;
 use stoe_engine::construct::Sto;
 use stoe_engine::define::Weave;
-use stoe_engine::event::{CONTENT_TYPE, Event, LOG_KEEP};
-use stoe_engine::serve::{self, Reply, SubmitError, WeaveId};
 use stoe_engine::step::Ending;
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, StepError, Stepped, Store};
+use stoe_host::event::{CONTENT_TYPE, Event, LOG_KEEP};
+use stoe_host::serve::{self, Reply, SubmitError, WeaveId};
 use stoe_host::threading::{
     Adapter, AdapterTo, CHALLENGE, RETRY_MS, Threading, Token, UrlValue, allows,
 };

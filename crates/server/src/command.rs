@@ -58,7 +58,7 @@ use nix::unistd::Pid;
 use stoe_core::Exited;
 use stoe_engine::Line;
 use stoe_engine::construct::{Command as EngineCommand, Verb};
-use stoe_engine::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
+use stoe_host::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 

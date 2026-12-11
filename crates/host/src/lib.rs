@@ -7,5 +7,11 @@
 //!
 //! - [`threading`]: the threading as it is read, the leaves, the token and
 //!   the adapters.
+//! - [`serve`]: what a host replies over HTTP, decided with no HTTP in it.
+//! - [`event`]: the six events a host says, as CloudEvents.
 
+pub mod event;
+pub mod serve;
 pub mod threading;
+
+pub use serve::{AsItStands, Reply, Served, SubmitError};

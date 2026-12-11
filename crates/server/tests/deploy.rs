@@ -18,7 +18,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use stoe_engine::serve::WeaveId;
+use stoe_host::serve::WeaveId;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

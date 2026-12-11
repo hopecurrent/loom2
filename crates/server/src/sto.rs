@@ -76,8 +76,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use stoe_core::StoManifest;
-use stoe_engine::serve::{self, WeaveId, WithLog};
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError};
+use stoe_host::serve::{self, WeaveId, WithLog};
 use stoe_host::threading::Token;
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
@@ -91,12 +91,12 @@ use crate::{
     events::{self, Events},
     http::{self, Records, SubmitError, unix_ms},
 };
-use stoe_engine::event::{Event, LOG_KEEP};
 use stoe_engine::step::Ending;
 use stoe_engine::{
     construct::{ConstructionError, Sto, StoParts},
     failure::StoreError,
 };
+use stoe_host::event::{Event, LOG_KEEP};
 
 /// What a host is told when it starts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -130,7 +130,7 @@ pub struct HostConfig {
     pub variables: Vec<String>,
 }
 
-pub use stoe_engine::serve::{AsItStands, Served};
+pub use stoe_host::serve::{AsItStands, Served};
 
 /// **`STOE-arrival`.** What a host's store keeps of the posts the host
 /// handed to `step` (R16): each one's `Idempotency-Key`, with the ID the store handed out

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::Value;
-use stoe_engine::serve::sha256;
+use stoe_host::serve::sha256;
 use stoe_server::host;
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;

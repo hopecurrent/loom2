@@ -9,7 +9,8 @@ use std::error::Error;
 
 use serde_json::{Value, json};
 use stoe_engine::record::Entry;
-use stoe_engine::{Held, Served, Store};
+use stoe_engine::{Held, Store};
+use stoe_host::Served;
 use stoe_worker::sql::{MAX_INTEGER, Sql, SqlValue};
 use stoe_worker::store::{SCHEMA, SqlStore, SqlStoreError};
 

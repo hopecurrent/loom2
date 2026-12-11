@@ -17,10 +17,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use stoe_core::{Exited, Transition};
-use stoe_engine::AsItStands;
 use stoe_engine::construct::StoParts;
 use stoe_engine::define::Weave;
-use stoe_engine::{Command, Held, Line, MemoryStore, Served, Store, Verb};
+use stoe_engine::{Command, Held, Line, MemoryStore, Store, Verb};
+use stoe_host::AsItStands;
+use stoe_host::Served;
 use stoe_server::command::{Leaf, Leaves, run_line, run_list};
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
 use stoe_server::sto::{self, HostConfig, RunningSto, Sent};

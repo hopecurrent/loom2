@@ -2,7 +2,7 @@
 //!
 //! [`route`] reads what a request asks of a sto: its manifest, a record
 //! posted, or the records it holds. What the sto replies is the engine's to decide
-//! ([`stoe_engine::serve`]); what is decided here is only what the native
+//! ([`stoe_host::serve`]); what is decided here is only what the native
 //! host leaves to its HTTP library, so that the same request gets the same
 //! status from both: a path the sto does not serve is 404, a method a path
 //! does not take is 405, a post that is not JSON is 415, JSON that does not
@@ -12,8 +12,8 @@
 //! where, which are not always the native host's.
 
 use serde_json::Value;
-use stoe_engine::Reply;
-use stoe_engine::serve::{HEALTH_PATH, HEALTH_TYPE, HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
+use stoe_host::Reply;
+use stoe_host::serve::{HEALTH_PATH, HEALTH_TYPE, HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 
 /// A request, as much of it as a sto reads.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

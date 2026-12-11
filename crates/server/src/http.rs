@@ -27,7 +27,7 @@ use axum::{
 };
 use serde_json::Value;
 use stoe_core::StoManifest;
-use stoe_engine::serve::{self, AsItStands, HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, WithLog};
+use stoe_host::serve::{self, AsItStands, HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, WithLog};
 use stoe_host::threading::{CHALLENGE, Token, allows};
 
 use stoe_engine::failure::StoreError;
@@ -44,7 +44,7 @@ pub(crate) fn unix_ms() -> u64 {
         })
 }
 
-pub use stoe_engine::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
+pub use stoe_host::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
 
 /// The record surface the HTTP adapter reads and writes.
 ///

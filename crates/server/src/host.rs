@@ -26,7 +26,7 @@
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
 //! | `token` | `{ "env": "NAME" }`: the variable holding the token every request but `GET /health` carries | the host is open, and says so on stderr |
 //! | `adapters` | who is told each event: `{ "command": … }` or `{ "url": …, "headers": … }`, each with an optional `events` list ([`crate::events`]) | no event is said |
-//! | `log_keep` | how much of the end of one command's stderr is kept, in the record's log and in the events: a whole number and `b`, `kb` or `mb`, as in `"8kb"` | 8 KB ([`stoe_engine::event::LOG_KEEP`]) |
+//! | `log_keep` | how much of the end of one command's stderr is kept, in the record's log and in the events: a whole number and `b`, `kb` or `mb`, as in `"8kb"` | 8 KB ([`stoe_host::event::LOG_KEEP`]) |
 //! | `image` | the image every command of the weave is run in, as `docker run` takes it: each command runs in a new container of it ([`crate::command`]) | each command runs on the machine itself |
 //! | `variables` | the names of the variables a command's container is handed, with `image`: each one set here is passed as `docker run -e NAME`, its value never on a command line ([`crate::command`]) | a container is handed no variable |
 //!
@@ -80,7 +80,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use stoe_engine::MemoryStore;
 use stoe_engine::define::Weave;
-use stoe_engine::serve::sha256;
+use stoe_host::serve::sha256;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
 use crate::command::{self, Leaves};

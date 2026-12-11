@@ -15,7 +15,8 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer};
 
 use stoe_engine::define::read_duration;
-use stoe_engine::event::{Kind, LOG_KEEP};
+
+use crate::event::{Kind, LOG_KEEP};
 
 /// How long a command may run when its leaf writes no limit: thirty minutes.
 ///
@@ -725,7 +726,7 @@ impl std::fmt::Debug for Token {
 
 /// The path served to anyone, token or none: `GET /health`, the path the
 /// engine says a sto answers its health at.
-pub const OPEN_PATH: &str = stoe_engine::serve::HEALTH_PATH;
+pub const OPEN_PATH: &str = crate::serve::HEALTH_PATH;
 
 /// The header a request refused for want of the token is answered with,
 /// and its value: `WWW-Authenticate: Bearer`.

@@ -7,8 +7,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::Value;
-use stoe_engine::AsItStands;
 use stoe_engine::failure::StoreError;
+use stoe_host::AsItStands;
 use stoe_server::http::{Records, SubmitError};
 
 /// The records a stand-in sto keeps, each under its ID, in the order
