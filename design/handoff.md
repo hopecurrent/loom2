@@ -1,19 +1,45 @@
 # Handoff, 2026-12-10, evening
 
 Written because the owner is moving to another machine. Read
-`AGENTS.md`, then this, then decisions 0022 to 0027, then the plan's
-sections 23 and 24.
+`AGENTS.md`, then this, then decisions 0022 to 0030, then the plan's
+sections 23 to 25.
 
-## The names changed today
+Brought up to date on 2026-12-11, after the sweeps 23.15 to 23.17 and
+sections 24 and 25 landed: "The names", "Where Stoe stands" and "The
+plan" say what is true now. "Choices workers made", "In flight when this
+was written" and "Outside this repository" are as written on 2026-12-10.
+
+## The names
 
 The project is **Stoelzl**, **Stoe** for short (decisions 0022, 0023).
-The loom is the binary, to be typed `sto`. What is written is a weave, a
-file of it a draft, the language weavecode. The deployment is the
-threading. **The code and most documents still say the old words**:
-crates `loom-*`, the binary `loom`, `passed`, the threading key `loom`,
-"definition". Three sweeps change them (23.15 to 23.17) and none has
-run. The repository is `hopecurrent/stoe`, renamed from `loom2` (the
-owner chose `stoe`, 2026-12-10).
+The repository is `hopecurrent/stoe`, renamed from `loom2` (the owner
+chose `stoe`, 2026-12-10); the clone is still the folder `loom2`. A
+**loom** is the program that runs. What it follows is a **weave**: one
+file of weavecode, and what it says (decision 0030, 2026-12-11: "draft" is
+retired, as "definition" was). The deployment of one weave, and its
+file, is the **threading**.
+
+Three sweeps have run, each alone:
+
+- **23.15 (#222).** A way out after a command is `completed`, not
+  `passed` (a read error that says so). A weave must say `"weavecode": 1`
+  at the top, or it is refused.
+- **23.16 (#223).** The binary is `sto`, the crates `stoe-core`,
+  `stoe-engine`, `stoe-server`, `stoe-worker`. The laptop host's stderr
+  begins `sto: `. A threading names its weave with the key `draft`; `loom`
+  there is a read error.
+- **23.17 (#224).** The documents, comments, messages and help say
+  weave, threading and Stoe.
+
+What still says the old names is item **23.23**, the last sweep, in five
+parts (`design/work/23.23-the-last-sweep.md` holds the whole table): the
+threading's key `draft` becomes `weave`, the flag `--draft` `--weave`, the
+`--json` codes `not-a-draft` and `no-draft`, CUE's `#Draft`, the Rust's
+`Definition` and `HostDocument`, the requirement ids `LOOM-*`, the images
+`loom-*:local`, the `LOOM_*` variables, the Worker's names and its
+`DEFINITION`, and `/.well-known/loom.json`. Its "As built" says what
+landed. A weave repository that pins Stoe by commit moves with the list
+in that brief.
 
 ## Where Stoe stands
 
@@ -24,7 +50,7 @@ and on a Worker alike unless said:
   The post's own ID is the `Idempotency-Key` header, a quoted string; the
   same key again gets the same reply and places nothing (23.19).
 - `POST /records?state=<state>` places the record in that state, not at
-  the start; a state the draft does not have is refused (22.18).
+  the start; a state the weave does not have is refused (22.18).
 - `GET /held` serves `{"id","state","since","record"}`. State and since
   sit beside the record, not in it, and a command is handed the record
   without its state (23.5, 23.6).
@@ -37,19 +63,47 @@ and on a Worker alike unless said:
   `Authorization: Bearer`. A threading names the variable that holds it;
   the Worker reads the secret `STOE_TOKEN` (23.2).
 - `GET /health` says running, the build, the weavecode version, and the
-  draft's name and SHA-256 (23.3).
+  weave's name and SHA-256 (23.3).
 - Six events, as CloudEvents, go to the adapters a threading lists: a
   command or an address on a laptop, an address on a Worker. An adapter
   that fails stops nothing, and no event is kept (23.1a, 23.1b, 23.14).
 - `adapters/` holds a file adapter and the ClickHouse table and
   threading lines (23.11).
-- A laptop loom refuses to start when a command its draft names cannot
+- A laptop loom refuses to start when a command its weave names cannot
   be found (23.8). An unknown word in a threading is refused (23.9).
 - A step is one journal line on the laptop and one transaction on the
   Worker, so a post is never placed twice (23.10, finding 72).
-- A draft may say `"weavecode": 1`. It is not required yet (23.4).
+- A weave must say `"weavecode": 1` (23.15); a way out after a command
+  is `completed` or `failed` (23.15).
 - `examples/issues/` is the easy example: a posted issue is checked with
   `jq` and is held in `accepted` or `rejected` (23.12b).
+- `scripts/setup` installs what `./check`, `cue/check`, the images and
+  `wrangler dev` need on a new machine; `--check` only says what is there
+  (23.20). Each container installs what runs in it, at pinned versions.
+- A threading's key `image` names the weave's image: on a laptop, each
+  command then runs in a new container of it (23.21). The Worker reads it
+  and uses its `wrangler.jsonc`'s image.
+- Stoe runs on Fly.io as one image, the laptop host inside the weave's
+  image: `containers/host/Dockerfile`, `examples/issues/fly.toml`,
+  `threading.fly.json`, a volume for the journal, `STOE_TOKEN` as a
+  secret, `GET /health` as the check (23.22). `scripts/test-fly-image`
+  runs it locally the way Fly.io would. No real `fly deploy` has run.
+- The binary says what a weave does (section 24): `sto check` prints every
+  fault, `file:line:column`, and warnings (a way out to a state not
+  written, 25.1; a state only a post reaches, 25.7), with `--json` and
+  `--host <threading>` (it says each command not found); `sto graph`
+  draws a weave as Mermaid, DOT or SVG, each state with its verb and
+  command (decision 0028); `sto lsp` says the faults as a weave is typed,
+  goes to a state, renames it and hovers; `sto dash <threading>…` shows
+  each loom's health, what it holds as the drawing with counts, the
+  records waiting longest, a record's log, and what happened from the
+  file adapter or ClickHouse. `./check` checks and draws every example
+  weave (24.6).
+- A weave with faults of two kinds says both (25.2); a fault in a
+  weave's document is placed at its line and column (25.3); a
+  threading's weave is found beside the threading, by the host and by the
+  checks (25.5a, 25.5b); `cue/check` runs from any folder (25.6); the
+  spec submodule is pinned after its change of 2026-12-10 (25.8).
 
 ## The plan
 
@@ -57,15 +111,10 @@ Section 23, before the first deploy:
 
 | item | state |
 |---|---|
-| 23.1 to 23.6, 23.8 to 23.12, 23.14, 23.19, finding 72 | done |
-| 23.7b, the log on the hosts | done, #184 |
-| 23.13b, the Worker run on a laptop with the issues example and a small container | done, #183. Nothing in the Worker needed fixing |
+| 23.1 to 23.17, 23.19 to 23.22, finding 72 | done |
 | 23.18, the deploy script | not started. It is `scripts/deploy <directory>` only: the button is not in this repository (decision 0027). With decision 0029 it deploys to Fly.io too |
-| 23.15, `completed` and `"weavecode": 1` required | not started. Alone, when no other worker runs |
-| 23.16, the binary `sto`, the crates `stoe-*`, the threading key `draft` | not started. Alone. The owner allowed the edit to `./check` |
-| 23.17, the documents say the new words | not started. Alone, last |
-| 23.21, a laptop runs a command in the weave's image (the threading key `image`) | ready, brief written. Not alone: may run beside the others, before 23.16 |
-| 23.22, Stoe runs on Fly.io: one image with the host and the weave's tools, `fly.toml`, a volume, the token, `/health` | ready, brief written. Proven locally; a real `fly deploy` is the owner's |
+| 23.23, the last sweep of names, in five parts | being built, alone, one part after another |
+| 23.24, a weave's file ends in `.sto.json` | brief written; after 23.23 |
 
 Decision 0029 (2026-12-10): a weave's tools live in its container image,
 built and published by the weave repository's own pipeline; every place
@@ -81,16 +130,16 @@ files: run the sweeps when no section 24 worker runs.
 
 | item | state |
 |---|---|
-| 24.1 `loom check`: every fault, `file:line:column` | done, #189 |
-| 24.4 `loom graph`: Mermaid | done, #190 |
-| 24.2, 24.3, 24.5 | being built |
-| 24.12 | starts when 24.5 lands |
-| 24.13 (a record's log in the dashboard) | ready once 24.12 is; 23.7b, which it waited on, is merged |
-| 24.6, 24.8, 24.14, then 24.9 | after those |
-| 24.7, 24.10, 24.11 (schema, VS Code) | wait on 23.15 |
+| 24.1 to 24.6, 24.8, 24.9, 24.12 to 24.14 | done (see the plan for each pull request) |
+| 24.7, 24.10, 24.11 (schema, VS Code) | not started; 23.15, which they waited on, is done. 24.7 is matched to `*.sto.json` (23.24) |
+
+Section 25, "What the first runs found": every item is done, 25.1 to
+25.8 (25.2 after the owner said "it should report as many as it can").
 
 24.1 landed first, then 24.4, whose `Graph` became one more variant of
-24.1's `Tool`. Their two findings are numbered 81 and 82.
+24.1's `Tool`. Their two findings are numbered 81 and 82; 25.2 and 25.3
+fixed them. What follows, to the end of this section, is as written on
+2026-12-10.
 
 To settle when they land:
 
@@ -143,7 +192,9 @@ does (25.4); a threading's draft found beside it (25.5a, 25.5b);
 
 Another session, asked by the owner, wrote schemas in CUE
 (cuelang.org) for a draft and a threading. Not a plan item; it touches
-24.1 and 24.7. `cue/README.md` says it all; in short:
+24.1 and 24.7. `cue/README.md` says it all; in short (as written on
+2026-12-10: 23.15 and 23.16 carried `cue/` with them, and 23.23a renames
+`#Draft` to `#Weave` and `testdata/draft` to `testdata/weave`):
 
 - `cue/weavecode.cue`: `#Draft`, what the reader reads and the checks
   `Definition::parts` and `Loom::new` make, worded as the loom words
@@ -192,7 +243,7 @@ What it means for the plan:
   Cloud address and key.
 - The first real weave is the design loop, in its own repository
   `hopecurrent/weave-design-loop` (private), with its briefs in `work/`
-  there. Its draft passes `cue/check --strict`; its commands are being
+  there. Its weave passes `cue/check --strict`; its commands are being
   written.
 - How the engine is split (22.35).
 - From decision 0020, still open: where a command comes from (the owner
@@ -203,14 +254,15 @@ What it means for the plan:
   1. Is 24.7's JSON Schema generated from `cue/weavecode.cue`, or written
      by hand beside it? And do `cue/check --strict`'s two checks become
      the loom's own, so `check` has them?
-  2. Finding 81: should the host report every fault of a draft at
-     once? Until it does, `check` reports only the first group.
+  2. Finding 81: should the host report every fault of a weave at
+     once? Answered 2026-12-10, "it should report as many as it can";
+     built in 25.2.
   3. Do `check` and `graph` print faults to stdout or to stderr? Asked
      on 2026-12-10: it stands as built, `check` to stdout and `graph` to
      stderr, so `graph x > x.mmd` writes no fault into the drawing.
 - Proposed in the section 24 talk and not decided: a pipeline step
   that posts the drawing before and after on a pull request that
-  changes a draft; `sto held`, `sto show` and `sto post`, so no one
+  changes a weave; `sto held`, `sto show` and `sto post`, so no one
   writes `curl` with a token; and an MCP server over the same three.
   None is in the plan.
 
