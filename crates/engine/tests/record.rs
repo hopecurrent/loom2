@@ -11,13 +11,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use stoe_core::Transition;
-use stoe_engine::construct::{Sto, StoParts, Timeout};
+use stoe_engine::construct::{StoParts, Timeout};
 use stoe_engine::define::Weave;
 use stoe_engine::failure::FailureKind;
-use stoe_engine::serve;
-use stoe_engine::{
-    Arrival, Defined, Engine, Held, MemoryStore, StepError, Store, place, step_record,
-};
+use stoe_engine::{Arrival, Defined, Held, place, step_record};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -249,34 +246,6 @@ fn stoe_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> Te
 
     assert_eq!(error.record, "p1");
     assert_eq!(error.kind(), FailureKind::Local);
-    assert_eq!(
-        error.to_string(),
-        "record \"p1\" cannot be written as JSON: unwritable"
-    );
-    Ok(())
-}
-
-/// **`STOE-http-held`.** A held record that cannot be written as JSON is
-/// not served as `null`: `serve::held` is an error naming it.
-#[test]
-fn stoe_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
-    let mut parts: StoParts<Unprintable> = post()
-        .parts("post")
-        .map_err(|errors| format!("{errors:?}"))?;
-    parts.manifest.endpoint = "http://post.test".to_string();
-    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    let held = Held::new("p1", "shelved", Unprintable {}, 100);
-    let mut store = MemoryStore::new();
-    let Ok(()) = store.save(held, None);
-    let engine = Engine::new(sto, store);
-
-    let Err(error) = serve::held(&engine) else {
-        return Err("a record that cannot be written was served".into());
-    };
-    let StepError::Unwritable(unwritable) = &error else {
-        return Err(format!("not an unwritable record: {error}").into());
-    };
-    assert_eq!(unwritable.record, "p1");
     assert_eq!(
         error.to_string(),
         "record \"p1\" cannot be written as JSON: unwritable"

@@ -4,12 +4,19 @@
 //! sto's own failure, replied with 500; a record the gate refused is still
 //! the sender's, replied with 422.
 
+use std::error::Error;
 use std::fmt;
+use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use stoe_core::Exited;
-use stoe_engine::serve::{Exit, as_it_stands, exited, verdict};
-use stoe_engine::{Held, Outcome, Reply, StepError, SubmitError};
+use stoe_engine::construct::{Sto, StoParts};
+use stoe_engine::define::Weave;
+use stoe_engine::{Engine, Held, MemoryStore, Outcome, StepError, Store};
+use stoe_host::serve;
+use stoe_host::serve::{Exit, as_it_stands, exited, verdict};
+use stoe_host::{Reply, SubmitError};
 
 /// A store's error, as a step returns it.
 #[derive(Debug)]
@@ -143,7 +150,7 @@ fn stoe_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
 /// has no `sha256`.
 #[test]
 fn health_says_the_sto_runs_and_what_it_is() {
-    use stoe_engine::serve::{HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, release_id, sha256};
+    use stoe_host::serve::{HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, release_id, sha256};
 
     // The FIPS 180-2 example: "abc".
     assert_eq!(
@@ -179,7 +186,7 @@ fn health_says_the_sto_runs_and_what_it_is() {
 /// has one, the first twelve characters of the commit it was built from.
 #[test]
 fn health_release_is_the_version_and_the_commit() {
-    use stoe_engine::serve::{release_id, release_of};
+    use stoe_host::serve::{release_id, release_of};
 
     assert!(release_id().starts_with(env!("CARGO_PKG_VERSION")));
     assert_eq!(release_of("0.1.0", None), "0.1.0");
@@ -189,4 +196,59 @@ fn health_release_is_the_version_and_the_commit() {
         release_of("0.1.0", Some("1a2b3c4d5e6f7a8b9c0d")),
         "0.1.0+1a2b3c4d5e6f"
     );
+}
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// A parcel is sorted at once, and waits on the shelf: it is held after 50 milliseconds. `sorting` is the
+/// start; a parcel placed in `returned` goes straight through `sorting`.
+#[rustfmt::skip]
+fn post() -> Weave {
+    Weave::new()
+        .start("sorting")
+        .state("sorting")
+            .go("shelved")
+        .state("shelved")
+            .after(Duration::from_millis(50)).go("held")
+        .state("returned")
+            .go("sorting")
+        .into()
+}
+
+/// A parcel that cannot be written as JSON: its `Serialize` always fails.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Unprintable {}
+
+impl Serialize for Unprintable {
+    fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("unwritable"))
+    }
+}
+
+/// **`STOE-http-held`.** A held record that cannot be written as JSON is
+/// not served as `null`: `serve::held` is an error naming it.
+#[test]
+fn stoe_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
+    let mut parts: StoParts<Unprintable> = post()
+        .parts("post")
+        .map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://post.test".to_string();
+    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let held = Held::new("p1", "shelved", Unprintable {}, 100);
+    let mut store = MemoryStore::new();
+    let Ok(()) = store.save(held, None);
+    let engine = Engine::new(sto, store);
+
+    let Err(error) = serve::held(&engine) else {
+        return Err("a record that cannot be written was served".into());
+    };
+    let StepError::Unwritable(unwritable) = &error else {
+        return Err(format!("not an unwritable record: {error}").into());
+    };
+    assert_eq!(unwritable.record, "p1");
+    assert_eq!(
+        error.to_string(),
+        "record \"p1\" cannot be written as JSON: unwritable"
+    );
+    Ok(())
 }

@@ -1,16 +1,13 @@
 //! A record keeps its log (decisions 0024 and 0025, points 5 to 8): one
 //! entry for every move, in order, being placed the first, kept beside the
-//! record and served with it at `GET /records/{id}`, and not at
-//! `GET /held`.
+//! record. How a host serves it is `stoe-host`'s (its `tests/log.rs`).
 
 use serde_json::{Value, json};
 use stoe_core::{Exited, Transition};
 use stoe_engine::construct::{Sto, StoParts};
 use stoe_engine::define::Weave;
-use stoe_engine::event::{CUT, kept_end};
 use stoe_engine::record::Entry;
-use stoe_engine::serve::{self, Reply, WithLog};
-use stoe_engine::step::Ending;
+use stoe_engine::step::{CUT, Ending, kept_end};
 use stoe_engine::{Arrival, Command, Ended, Engine, Line, MemoryStore, Reason, Verb};
 
 type MemoryEngine = Engine<Value, MemoryStore<Value>>;
@@ -233,77 +230,5 @@ fn a_host_that_says_nothing_leaves_the_command_alone() -> Result<(), String> {
             "command": "./check --strict",
         })
     );
-    Ok(())
-}
-
-/// Decision 0025, points 7 and 8. `GET /records/{id}` serves one record
-/// with its log, `{"id", "state", "since", "log", "record"}`, each entry's
-/// time written as `since` is, and no `state` written into the record.
-/// `GET /held` serves no log. A record not held is a 404.
-#[test]
-fn one_record_is_served_with_its_log_and_held_serves_none() -> Result<(), String> {
-    let engine = posted()?;
-
-    let one = serve::record(&engine, "1").map_err(|error| error.to_string())?;
-    let reply = Reply::record("1", Ok::<_, String>(one));
-    assert_eq!(reply.status, 200);
-    assert_eq!(
-        reply.body,
-        json!({
-            "id": "1",
-            "state": "checking",
-            "since": "1970-01-01T00:00:00.010Z",
-            "log": [
-                { "at": "1970-01-01T00:00:00.010Z", "to": "queued", "reason": "Posted" },
-                {
-                    "at": "1970-01-01T00:00:00.010Z",
-                    "from": "queued",
-                    "to": "checking",
-                    "reason": "Otherwise",
-                },
-            ],
-            "record": { "sha": "abc" },
-        })
-    );
-    let read: WithLog = serde_json::from_value(reply.body).map_err(|error| error.to_string())?;
-    assert_eq!(read.log.len(), 2);
-
-    let held = serve::held(&engine).map_err(|error| error.to_string())?;
-    let held = serde_json::to_value(held).map_err(|error| error.to_string())?;
-    assert_eq!(held.pointer("/0/log"), None);
-
-    let none = serve::record(&engine, "2").map_err(|error| error.to_string())?;
-    assert_eq!(none, None);
-    let reply = Reply::record("2", Ok::<_, String>(none));
-    assert_eq!(reply.status, 404);
-    assert_eq!(
-        reply.body,
-        json!({ "error": "no record is held under \"2\"" })
-    );
-    let failed = Reply::record("1", Err::<Option<WithLog>, _>("record store: down"));
-    assert_eq!(failed.status, 500);
-    assert_eq!(failed.body, json!({ "error": "record store: down" }));
-    Ok(())
-}
-
-/// Decision 0024, "the log goes when the record goes": a record whose
-/// command ended with no way out open is let go, and nothing of it, its
-/// log included, is served.
-#[test]
-fn a_record_let_go_takes_its_log_with_it() -> Result<(), String> {
-    let mut engine = checking_by("./check".into(), &[(Exited::Completed, "landing")])?;
-    engine
-        .step(&[Arrival::handed(json!({}))], &[], 10)
-        .map_err(|error| error.to_string())?;
-    assert_eq!(log(&engine).len(), 2);
-
-    let stepped = engine
-        .step(&[], &[ended(Exited::Failed, Ending::default())], 20)
-        .map_err(|error| error.to_string())?;
-
-    assert_eq!(stepped.gone.len(), 1);
-    assert!(log(&engine).is_empty());
-    let served = serve::record(&engine, "1").map_err(|error| error.to_string())?;
-    assert_eq!(served, None);
     Ok(())
 }

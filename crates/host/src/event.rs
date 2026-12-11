@@ -21,9 +21,13 @@
 //! | `stoelzl.command.ended` | `from`, `command`, `exit`, `stderr`, `duration_ms`; `reason` (`TimedOut`) and `message` when they apply |
 
 use serde::Serialize;
+use stoe_engine::construct::Line;
+use stoe_engine::step::{Gone, Moved, Reason};
 
-use crate::construct::Line;
-use crate::step::{Gone, Moved, Reason};
+/// What a stderr that was cut starts with, and the end of a stderr that is
+/// kept: the engine's, because `step` keeps the log's end as the events
+/// keep theirs (decision 0034, point 3).
+pub use stoe_engine::step::{CUT, kept_end};
 
 /// The CloudEvents version every event says.
 pub const SPECVERSION: &str = "1.0";
@@ -35,10 +39,6 @@ pub const CONTENT_TYPE: &str = "application/cloudevents+json";
 /// How much of the end of one command's stderr is kept when the threading
 /// says nothing: 8 KB (decision 0025, point 5).
 pub const LOG_KEEP: usize = 8 * 1024;
-
-/// What a stderr that was cut starts with (decision 0025, point 5: "an
-/// entry that was cut says so").
-pub const CUT: &str = "[cut]\n";
 
 /// Which of the six an event is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -283,26 +283,6 @@ fn written(line: &Line) -> String {
         Line::String(line) => line.clone(),
         Line::List(list) => list.join(" "),
     }
-}
-
-/// The end of `stderr` that is kept, `keep` bytes at most, as text, its
-/// trailing white space trimmed. When more was written, the kept end starts
-/// with [`CUT`], and a character cut in two is dropped (decision 0025,
-/// point 5).
-#[must_use]
-pub fn kept_end(stderr: &[u8], keep: usize) -> String {
-    let from = stderr.len().saturating_sub(keep);
-    let mut tail = stderr.get(from..).unwrap_or_default();
-    if from == 0 {
-        return String::from_utf8_lossy(tail).trim_end().to_string();
-    }
-    // A byte that continues a character begins `10`.
-    while let Some((first, rest)) = tail.split_first()
-        && first & 0b1100_0000 == 0b1000_0000
-    {
-        tail = rest;
-    }
-    format!("{CUT}{}", String::from_utf8_lossy(tail).trim_end())
 }
 
 /// `ms`, Unix milliseconds, as an RFC 3339 time in UTC with milliseconds:

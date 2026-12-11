@@ -43,7 +43,6 @@ use serde::{Deserialize, Serialize};
 use stoe_core::{Exited, Opened};
 
 use crate::construct::{Line, Sto, Verb};
-use crate::event::kept_end;
 use crate::record::{
     Arrival, Entry, Held, RecordStep, Unreadable, Unwritable, came_back, place, step_after,
     step_record, taken, wake_of,
@@ -61,7 +60,7 @@ pub struct Ended {
     /// ending counts for the stay that started the command, and for no
     /// other.
     pub number: u64,
-    /// How the command ended, as [`serve::exited`](crate::serve::exited)
+    /// How the command ended, as the host's `serve::exited`
     /// reads its exit: completed on status 0, failed on any other end.
     pub exited: Exited,
     /// What the command printed on its standard output. Read by `take` and
@@ -100,6 +99,30 @@ impl Ending {
         self.cut = stderr.len() > keep;
         self
     }
+}
+
+/// What a stderr that was cut starts with (decision 0025, point 5: "an
+/// entry that was cut says so").
+pub const CUT: &str = "[cut]\n";
+
+/// The end of `stderr` that is kept, `keep` bytes at most, as text, its
+/// trailing white space trimmed. When more was written, the kept end starts
+/// with [`CUT`], and a character cut in two is dropped (decision 0025,
+/// point 5).
+#[must_use]
+pub fn kept_end(stderr: &[u8], keep: usize) -> String {
+    let from = stderr.len().saturating_sub(keep);
+    let mut tail = stderr.get(from..).unwrap_or_default();
+    if from == 0 {
+        return String::from_utf8_lossy(tail).trim_end().to_string();
+    }
+    // A byte that continues a character begins `10`.
+    while let Some((first, rest)) = tail.split_first()
+        && first & 0b1100_0000 == 0b1000_0000
+    {
+        tail = rest;
+    }
+    format!("{CUT}{}", String::from_utf8_lossy(tail).trim_end())
 }
 
 /// What the engine made of one arrival.
