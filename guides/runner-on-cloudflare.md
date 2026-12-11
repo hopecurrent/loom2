@@ -90,16 +90,21 @@ There are two images:
 
 - **The base image**, [`containers/command/Dockerfile`](../containers/command/Dockerfile),
   is Stoe's. It is Debian with curl and one script,
-  [`loom-command`](../containers/command/loom-command), as its entry. The
+  [`stoe-command`](../containers/command/stoe-command), as its entry. The
   entry asks the Worker for the command line and the envelope, runs
   `sh -c <command>` in the image's working directory, and sends back the
-  status, stdout and the end of stderr. Build it once:
+  status, stdout and the end of stderr. Build it once, for linux/amd64,
+  which wrangler builds your image for:
 
   ```bash
-  scripts/build-command-image
+  STOE_PLATFORM=linux/amd64 scripts/build-command-image
   ```
 
-- **Your image** starts `FROM loom-command:local` and adds what your
+  Without `STOE_PLATFORM` it is built for the machine's own platform. On
+  a machine that is not amd64, an amd64 build is emulated: build it where
+  amd64 is native, in a pipeline.
+
+- **Your image** starts `FROM stoe-command:local` and adds what your
   commands need. It holds nothing else of Stoe's.
   [`containers/runner/Dockerfile`](../containers/runner/Dockerfile) is the
   runner's, as a worked example: git, jq, a C toolchain, Node, pi and Rust,
@@ -132,7 +137,8 @@ GIT_TOKEN=your repository token
 
 ## Deploy
 
-1. Build the base image, if you have not: `scripts/build-command-image`.
+1. Build the base image for linux/amd64, if you have not:
+   `STOE_PLATFORM=linux/amd64 scripts/build-command-image`.
 2. In `crates/worker/wrangler.runner.jsonc`
    set `ENDPOINT` to the address the Worker will have, and in `HOST` the
    dev loom's address, twice. Give the dev loom this Worker's address as an

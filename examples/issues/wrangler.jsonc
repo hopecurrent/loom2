@@ -51,8 +51,9 @@
     {
       // The class in crates/worker/runner/index.js that owns a container.
       "class_name": "CommandObject",
-      // Starts FROM loom-command:local: build that first
-      // (scripts/build-command-image).
+      // Starts FROM stoe-command:local: build that first, for
+      // linux/amd64, which wrangler builds for (STOE_PLATFORM=linux/amd64
+      // scripts/build-command-image).
       "image": "./Dockerfile",
       // A quarter vCPU and 1 GiB: jq needs no more.
       "instance_type": "basic",

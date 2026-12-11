@@ -22,7 +22,7 @@
 ARG NODE_VERSION=24.24.0
 FROM node:${NODE_VERSION}-bookworm-slim AS node
 
-FROM loom-command:local
+FROM stoe-command:local
 
 # What scripts/work and scripts/work-inside need: git and jq. What the tests
 # of a typical repository need: a C toolchain. ripgrep is for the agent.
@@ -68,10 +68,10 @@ COPY --chown=agent:agent containers/agent/models.json /home/agent/.pi/agent/mode
 COPY scripts/work scripts/work-inside scripts/check /work/scripts/
 
 # With no docker in here, scripts/work does the whole of the work itself.
-# The agent it runs, unless the deployment sets LOOM_AGENT, is pi with a
+# The agent it runs, unless the deployment sets STOE_AGENT, is pi with a
 # small model, given the brief as its prompt.
-ENV LOOM_WORK_IN=host \
-    LOOM_AGENT='pi -p --no-session --no-approve --model openrouter/deepseek/deepseek-v4.1-flash-1017 "$(cat)"'
+ENV STOE_WORK_IN=host \
+    STOE_AGENT='pi -p --no-session --no-approve --model openrouter/deepseek/deepseek-v4.1-flash-1017 "$(cat)"'
 
 USER agent
 WORKDIR /work
