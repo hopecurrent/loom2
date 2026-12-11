@@ -11,7 +11,7 @@
 //! | `records` | a record held: the ID the store handed out for it, its wake time, the number of the command started for its present stay, and the record as the engine holds it, as JSON, with `state` and `since` beside it | `commanded`, `due`, `next_wake`, `GET /held`; `forget` deletes it |
 //! | `numbers` | one row: the last number handed out for a command | `number` |
 //! | `ids` | one row: the last ID handed out for a record, as a number | `id` |
-//! | `sent` | a post the host handed to `step`: its `Idempotency-Key`, and the ID its record was held under, a record that is gone included (**`STOE-arrival`**, R16) | [`SqlStore::sent`]; [`SqlStore::keep_sent`] writes it |
+//! | `sent` | a post the host handed to `step`: its `Idempotency-Key`, and the ID its record was held under, a record that is gone included (**`STOE-arrival`**, R16) | [`Keep::sent`]; [`Keep::one_write`] writes it |
 //!
 //! A store saved before the engine read no envelope has a `records` table
 //! with a `produced_at` column, and no `ids`: it is not read (R12). Nor is
@@ -27,9 +27,10 @@
 //! A Durable Object applies what one event writes together when nothing is
 //! awaited between the writes, and a step awaits nothing. So a step's
 //! saves are kept together or not at all when the object stops. A
-//! statement that fails does not stop the event, so a post's step and its
-//! `sent` row are one transaction ([`Sql::transaction`]): when one of its
-//! statements fails, those before it are undone.
+//! statement that fails does not stop the event, so every step, and a
+//! post's `sent` row with it, is one transaction ([`Keep::one_write`],
+//! [`Sql::transaction`]): when one of its statements fails, or the step
+//! does, those before it are undone.
 //!
 //! A number SQLite gives back has passed through JavaScript, so a time past
 //! [`MAX_INTEGER`](crate::sql::MAX_INTEGER) milliseconds is kept, in a
@@ -40,8 +41,9 @@ use std::marker::PhantomData;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use stoe_engine::{Held, Store};
+use stoe_engine::{Engine, Held, Stepped, Store};
 use stoe_host::Served;
+use stoe_host::keep::{self, Keep};
 
 use crate::sql::{Sql, SqlValue};
 
@@ -145,26 +147,10 @@ impl<Q: Sql, R> SqlStore<Q, R> {
         })
     }
 
-    /// **`STOE-arrival`.** The ID the record of the post whose
-    /// `Idempotency-Key` is `key` was held under, when the host handed that
-    /// post to `step` before.
-    ///
-    /// # Errors
-    ///
-    /// When the table cannot be read.
-    pub fn sent(&self, key: &str) -> Stored<Option<String>, Q> {
-        let held = self.first_value("SELECT held FROM sent WHERE id = ?", vec![key.into()])?;
-        Ok(held.and_then(SqlValue::into_text))
-    }
-
     /// **`STOE-arrival`.** Keep that the host handed the post whose
     /// `Idempotency-Key` is `key` to `step`, and its record is held under
     /// `held`.
-    ///
-    /// # Errors
-    ///
-    /// When the row could not be written.
-    pub fn keep_sent(&mut self, key: &str, held: &str) -> Stored<(), Q> {
+    fn keep_sent(&self, key: &str, held: &str) -> Stored<(), Q> {
         self.run(
             "INSERT INTO sent (id, held) VALUES (?, ?)",
             vec![key.into(), held.into()],
@@ -281,5 +267,48 @@ where
         let held =
             self.read_json_column("SELECT held FROM records WHERE id = ?", vec![id.into()])?;
         Ok(held.into_iter().next())
+    }
+}
+
+/// Why a step run as one transaction was not kept: the step's own error,
+/// or the store's.
+enum Undone<E, S> {
+    Step(E),
+    Store(S),
+}
+
+impl<Q, R> Keep<R> for SqlStore<Q, R>
+where
+    Q: Sql,
+    R: Serialize + DeserializeOwned,
+{
+    fn sent(&self, key: &str) -> Stored<Option<String>, Q> {
+        let held = self.first_value("SELECT held FROM sent WHERE id = ?", vec![key.into()])?;
+        Ok(held.and_then(SqlValue::into_text))
+    }
+
+    /// `work`, and the key's row in `sent`, in one transaction
+    /// ([`Sql::transaction`]): when either fails, what was written is
+    /// undone.
+    fn one_write<E>(
+        engine: &mut Engine<R, Self>,
+        key: Option<&str>,
+        work: impl FnOnce(&mut Engine<R, Self>) -> Result<Stepped, E>,
+    ) -> Stored<Result<Stepped, E>, Q> {
+        let sql = engine.store().sql.clone();
+        let done = sql
+            .transaction(|| {
+                let stepped = work(engine).map_err(Undone::Step)?;
+                if let Some((key, held)) = keep::kept(key, &stepped) {
+                    engine.store().keep_sent(key, held).map_err(Undone::Store)?;
+                }
+                Ok(stepped)
+            })
+            .map_err(SqlStoreError::Sql)?;
+        match done {
+            Ok(stepped) => Ok(Ok(stepped)),
+            Err(Undone::Step(error)) => Ok(Err(error)),
+            Err(Undone::Store(error)) => Err(error),
+        }
     }
 }

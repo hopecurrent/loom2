@@ -18,10 +18,11 @@ use serde_json::{Value, json};
 use stoe_core::StoManifest;
 use stoe_engine::construct::StoParts;
 use stoe_engine::define::Weave;
-use stoe_engine::{Held, MemoryStore, Store};
+use stoe_engine::{Engine, Held, MemoryStore, Stepped, Store};
 use stoe_host::AsItStands;
+use stoe_host::keep::{self, Keep};
 use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use stoe_server::sto::{self, HostConfig, RunningSto, Sent, Served};
+use stoe_server::sto::{self, HostConfig, RunningSto, Served};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -64,7 +65,7 @@ fn post_parts() -> Result<StoParts<Parcel>, Failure> {
 /// The post sto, served on a random localhost port over `store`.
 async fn serve<S>(store: S) -> Result<RunningSto, Failure>
 where
-    S: Sent<Parcel> + Send + 'static,
+    S: Keep<Parcel> + Send + 'static,
 {
     let config = HostConfig::default();
     Ok(sto::start_at(("127.0.0.1", 0), post_parts()?, store, config).await?)
@@ -238,11 +239,29 @@ impl Store<Parcel> for NoRoom {
     }
 }
 
-impl Sent<Parcel> for NoRoom {
-    fn write_held(&mut self, sent: Option<(&str, &str)>) -> Result<(), Full> {
-        match sent {
-            Some(_) => Err(Full),
-            None => Ok(()),
+/// No post's key is ever kept: a step that would keep one keeps nothing.
+impl Keep<Parcel> for NoRoom {
+    fn sent(&self, _: &str) -> Result<Option<String>, Full> {
+        Ok(None)
+    }
+
+    fn one_write<E>(
+        engine: &mut Engine<Parcel, Self>,
+        key: Option<&str>,
+        work: impl FnOnce(&mut Engine<Parcel, Self>) -> Result<Stepped, E>,
+    ) -> Result<Result<Stepped, E>, Full> {
+        let before = engine.store().0.clone();
+        let stepped = work(engine);
+        let undone = match &stepped {
+            Ok(done) => keep::kept(key, done).is_some(),
+            Err(_) => true,
+        };
+        if undone {
+            engine.store_mut().0 = before;
+        }
+        match (&stepped, undone) {
+            (Ok(_), true) => Err(Full),
+            _ => Ok(stepped),
         }
     }
 }

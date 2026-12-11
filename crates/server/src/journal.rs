@@ -16,11 +16,11 @@
 //! write that never finished, in a step that was never replied to.
 //! [`Journal::open`] cuts that tail off and carries on.
 //!
-//! A host may hold a step's writes ([`Sent::hold`]) and write them, with
-//! the `Idempotency-Key` of the post the step was handed, as one line
-//! ([`Sent::write_held`]): a file cut anywhere in that line holds all of
+//! A step is one write ([`Keep::one_write`]): its lines are held while it
+//! runs and written, with the `Idempotency-Key` of the post the step was
+//! handed, as one line: a file cut anywhere in that line holds all of
 //! them or none, so a record is never held without its key
-//! (`STOE-arrival`).
+//! (`STOE-arrival`). A step that fails writes nothing.
 //!
 //! Nothing produced is kept (**`STOE-no-produce`**): a file with a line of
 //! what a step produced is not one this store writes.
@@ -32,9 +32,9 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use stoe_engine::{Held, MemoryStore, Store};
-
-use crate::sto::{Sent, Served};
+use stoe_engine::{Engine, Held, MemoryStore, Stepped, Store};
+use stoe_host::keep::{self, Keep};
+use stoe_host::serve::Served;
 
 /// One line of the file: what one call to the store was handed.
 #[derive(Deserialize)]
@@ -99,17 +99,15 @@ pub struct Journal<R> {
     /// The length of the file's whole lines, in bytes: where a failed write
     /// is cut back to.
     len: u64,
-    /// The replay of the file.
+    /// The replay of the file, each post's key the host handed to `step`
+    /// among it.
     kept: MemoryStore<R>,
-    /// Each post's key the host handed to `step`, with the ID its record was
-    /// held under, in the order the file says.
-    sent: Vec<(String, String)>,
     /// A step's writes, while the host holds them.
     holding: Option<Holding<R>>,
 }
 
-/// Replay `line` onto `kept` and `sent`, as [`Journal::open`] reads it.
-fn replay<R: Clone>(line: Line<R>, kept: &mut MemoryStore<R>, sent: &mut Vec<(String, String)>) {
+/// Replay `line` onto `kept`, as [`Journal::open`] reads it.
+fn replay<R: Clone>(line: Line<R>, kept: &mut MemoryStore<R>) {
     // The store in memory cannot fail.
     match line {
         Line::Saved(held, wake) => {
@@ -124,10 +122,10 @@ fn replay<R: Clone>(line: Line<R>, kept: &mut MemoryStore<R>, sent: &mut Vec<(St
         Line::Forgotten(id) => {
             let Ok(()) = kept.forget(&id);
         }
-        Line::Sent(key, held) => sent.push((key, held)),
+        Line::Sent(key, held) => kept.keep_sent(key, held),
         Line::Step(lines) => {
             for line in lines {
-                replay(line, kept, sent);
+                replay(line, kept);
             }
         }
     }
@@ -171,7 +169,6 @@ where
         }
 
         let mut kept = MemoryStore::new();
-        let mut sent = Vec::new();
         for (number, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
             if line.is_empty() {
                 continue;
@@ -182,14 +179,13 @@ where
                     format!("line {}: {error}", number + 1),
                 )
             })?;
-            replay(line, &mut kept, &mut sent);
+            replay(line, &mut kept);
         }
 
         Ok(Self {
             file,
             len: whole as u64,
             kept,
-            sent,
             holding: None,
         })
     }
@@ -284,14 +280,10 @@ where
     }
 }
 
-impl<R> Sent<R> for Journal<R>
+impl<R> Journal<R>
 where
     R: Clone + Serialize + DeserializeOwned,
 {
-    fn sent(&self) -> Vec<(String, String)> {
-        self.sent.clone()
-    }
-
     /// Hold every line from here on, keeping what the store holds now to
     /// put back. Holding already, this changes nothing.
     fn hold(&mut self) {
@@ -303,13 +295,21 @@ where
         }
     }
 
+    /// Put back what the store held before [`Journal::hold`], and hold no
+    /// more: nothing held is written.
+    fn put_back(&mut self) {
+        if let Some(Holding { before, .. }) = self.holding.take() {
+            self.kept = before;
+        }
+    }
+
     /// Write the lines held, with the line that the post whose key is in
     /// `sent` was handed to `step` and held under `held` when there is one,
     /// as one [`Line::Step`], and flush it; then keep the key. Nothing held
     /// writes nothing.
     ///
     /// A line that cannot be written leaves the file as it was, and the
-    /// store holds what it held before [`Sent::hold`].
+    /// store holds what it held before [`Journal::hold`].
     fn write_held(&mut self, sent: Option<(&str, &str)>) -> io::Result<()> {
         let (mut lines, before) = match self.holding.take() {
             Some(Holding { lines, before }) => (lines, Some(before)),
@@ -328,9 +328,35 @@ where
             return Err(error);
         }
         if let Some((key, held)) = sent {
-            self.sent.push((key.to_string(), held.to_string()));
+            self.kept.keep_sent(key, held);
         }
         Ok(())
+    }
+}
+
+impl<R> Keep<R> for Journal<R>
+where
+    R: Clone + Serialize + DeserializeOwned,
+{
+    fn sent(&self, key: &str) -> io::Result<Option<String>> {
+        Ok(self.kept.sent(key).map(str::to_string))
+    }
+
+    /// Hold every line `work` writes, and write them, with the key, as one
+    /// line ([`Line::Step`]). When `work` fails, or the line cannot be
+    /// written, nothing is written and the store holds what it held before.
+    fn one_write<E>(
+        engine: &mut Engine<R, Self>,
+        key: Option<&str>,
+        work: impl FnOnce(&mut Engine<R, Self>) -> Result<Stepped, E>,
+    ) -> io::Result<Result<Stepped, E>> {
+        engine.store_mut().hold();
+        let stepped = work(engine);
+        match &stepped {
+            Ok(done) => engine.store_mut().write_held(keep::kept(key, done))?,
+            Err(_) => engine.store_mut().put_back(),
+        }
+        Ok(stepped)
     }
 }
 

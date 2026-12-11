@@ -62,6 +62,7 @@ use stoe_engine::construct::Sto;
 use stoe_engine::define::Weave;
 use stoe_engine::step::Ending;
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, StepError, Stepped, Store};
+use stoe_host::Keep;
 use stoe_host::event::{self, CONTENT_TYPE, Event, LOG_KEEP};
 use stoe_host::serve::{self, Reply, SubmitError, WeaveId};
 use stoe_host::threading::{
@@ -229,9 +230,6 @@ pub enum Alarm {
 /// A sto, hosted: its engine over a store in SQLite.
 pub struct Host<Q: Sql> {
     engine: Engine<Value, SqlStore<Q, Value>>,
-    /// The database the store is kept in: a post's step and its `sent` row
-    /// are one transaction of it.
-    sql: Q,
     /// The time the alarm was last set to, as far as this host knows.
     armed: Option<u64>,
     /// The leaves the threading gives, as it gives them: where a
@@ -293,11 +291,9 @@ impl<Q: Sql> Host<Q> {
         parts.manifest.id = format!("{}::{}", parts.manifest.name, config.endpoint);
         parts.manifest.endpoint.clone_from(&config.endpoint);
         let sto = Sto::new(parts).map_err(join_reasons)?;
-        let store =
-            SqlStore::open(sql.clone()).map_err(|error| format!("record store: {error}"))?;
+        let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
         Ok(Self {
             engine: Engine::new(sto, store),
-            sql,
             armed: None,
             lines: config.leaves.clone(),
             token: config.token.clone(),
@@ -407,41 +403,37 @@ impl<Q: Sql> Host<Q> {
         };
         let start = self.engine.sto().start().to_string();
         let placed = state.unwrap_or(&start).to_string();
-        let engine = &mut self.engine;
         let mut refused = None;
-        let kept = self.sql.transaction(|| {
-            let (outcome, stepped) = match engine.step(&[arrival], &[], now) {
-                Ok(mut stepped) => (Ok(stepped.outcomes.pop()), Some(stepped)),
-                Err(error) => (Err(error), None),
+        // A post refused is not kept either: what its step wrote is undone.
+        let kept = SqlStore::one_write(&mut self.engine, key.as_deref(), |engine| {
+            let stepped = engine.step(&[arrival], &[], now);
+            let outcome = match &stepped {
+                Ok(stepped) => Ok(stepped.outcomes.first().cloned()),
+                Err(error) => Err(error.to_string()),
             };
             refused = match &outcome {
                 Ok(Some(Outcome::Refused { reason })) => Some(reason.clone()),
                 Ok(Some(Outcome::Unreadable(unreadable))) => Some(unreadable.to_string()),
                 _ => None,
             };
-            let held = serve::verdict(outcome)?;
-            if let Some(key) = &key {
-                engine.store_mut().keep_sent(key, &held).map_err(local)?;
-            }
-            Ok((held, stepped))
-        });
-        let kept = kept
-            .map_err(|error| SubmitError::Local {
-                message: format!("record store: {error}"),
+            serve::verdict(outcome)?;
+            stepped.map_err(|error| SubmitError::Local {
+                message: error.to_string(),
             })
-            .flatten();
+        });
+        let kept = kept.map_err(local).flatten();
         if let Some(reason) = refused {
             // A record refused has no ID: it is called by the post's
             // `Idempotency-Key`, or by nothing, as on the laptop.
             let subject = key.as_deref().unwrap_or_default();
             self.say(&Event::refused(subject, &reason), now);
         }
-        let (held, stepped) = kept?;
+        let stepped = kept?;
+        // The step held the record: it was not refused.
+        let held = serve::verdict(Ok::<_, String>(stepped.outcomes.first().cloned()))?;
         self.say(&Event::posted(&held, &placed), now);
         // Nothing the step started is started until what it wrote is kept.
-        if let Some(stepped) = stepped {
-            self.stepped(stepped, now);
-        }
+        self.stepped(stepped, now);
         Ok(held)
     }
 
@@ -478,9 +470,11 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// **`STOE-exit`.** Call `step` with no arrival and how command
-    /// `number` ended (R10), and write the end of its standard error, or
-    /// why it has no exit, to the log with its number (R11). The error is
-    /// the status to reply with, and why: the store could not keep it.
+    /// `number` ended (R10), as one write ([`Keep::one_write`]), and write
+    /// the end of its standard error, or why it has no exit, to the log
+    /// with its number (R11). The error is the status to reply with, and
+    /// why: the store could not keep it, and nothing the step wrote is
+    /// kept.
     fn command_ended(
         &mut self,
         number: u64,
@@ -530,10 +524,13 @@ impl<Q: Sql> Host<Q> {
             printed: ended.printed(),
             ending: kept,
         };
-        let stepped = self
-            .engine
-            .step(&[], &[ended], now)
-            .map_err(|error| (503, error.to_string()))?;
+        let stepped = match SqlStore::one_write(&mut self.engine, None, |engine| {
+            engine.step(&[], &[ended], now)
+        }) {
+            Ok(Ok(stepped)) => stepped,
+            Ok(Err(error)) => return Err((503, error.to_string())),
+            Err(error) => return Err((503, format!("record store: {error}"))),
+        };
         // Said once `step` has taken it: an ending the store could not keep
         // is said again by its container object, and told then.
         self.running.remove(&number);
@@ -559,16 +556,19 @@ impl<Q: Sql> Host<Q> {
         wanted
     }
 
-    /// The alarm fired: call `step` at the time `now` with nothing, and
-    /// return what the alarm is set to next. When the store failed, the
+    /// The alarm fired: call `step` at the time `now` with nothing, as one
+    /// write ([`Keep::one_write`]), and return what the alarm is set to
+    /// next. When the store failed, nothing the step wrote is kept, and the
     /// alarm is set a second on.
     pub fn alarm(&mut self, now: u64) -> Alarm {
-        let wanted = match self.engine.step(&[], &[], now) {
-            Ok(stepped) => {
+        let stepped =
+            SqlStore::one_write(&mut self.engine, None, |engine| engine.step(&[], &[], now));
+        let wanted = match stepped {
+            Ok(Ok(stepped)) => {
                 self.stepped(stepped, now);
                 self.wanted(now)
             }
-            Err(_) => Some(now.saturating_add(RETRY_MS)),
+            Ok(Err(_)) | Err(_) => Some(now.saturating_add(RETRY_MS)),
         };
         self.armed = wanted;
         wanted.map_or(Alarm::None, Alarm::At)

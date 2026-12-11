@@ -19,12 +19,13 @@ use serde_json::{Value, json};
 use stoe_core::{Exited, Transition};
 use stoe_engine::construct::StoParts;
 use stoe_engine::define::Weave;
-use stoe_engine::{Command, Held, Line, MemoryStore, Store, Verb};
+use stoe_engine::{Command, Engine, Held, Line, MemoryStore, Stepped, Store, Verb};
 use stoe_host::AsItStands;
 use stoe_host::Served;
+use stoe_host::keep::{self, Keep};
 use stoe_server::command::{Leaf, Leaves, run_line, run_list};
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::sto::{self, HostConfig, RunningSto, Sent};
+use stoe_server::sto::{self, HostConfig, RunningSto};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -79,7 +80,7 @@ async fn serve<S>(
     folder: &Path,
 ) -> Result<RunningSto, Failure>
 where
-    S: Sent<Value> + Send + 'static,
+    S: Keep<Value> + Send + 'static,
 {
     let config = HostConfig {
         leaves,
@@ -386,7 +387,29 @@ impl Store<Value> for OneNumber {
     }
 }
 
-impl Sent<Value> for OneNumber {}
+impl Keep<Value> for OneNumber {
+    fn sent(&self, key: &str) -> Result<Option<String>, Infallible> {
+        Ok(self.0.sent(key).map(str::to_string))
+    }
+
+    fn one_write<E>(
+        engine: &mut Engine<Value, Self>,
+        key: Option<&str>,
+        work: impl FnOnce(&mut Engine<Value, Self>) -> Result<Stepped, E>,
+    ) -> Result<Result<Stepped, E>, Infallible> {
+        let before = engine.store().0.clone();
+        let stepped = work(engine);
+        match &stepped {
+            Ok(done) => {
+                if let Some((key, held)) = keep::kept(key, done) {
+                    engine.store_mut().0.keep_sent(key, held);
+                }
+            }
+            Err(_) => engine.store_mut().0 = before,
+        }
+        Ok(stepped)
+    }
+}
 
 impl Served<Value> for OneNumber {
     fn every_held(&self) -> Result<Vec<Held<Value>>, Infallible> {

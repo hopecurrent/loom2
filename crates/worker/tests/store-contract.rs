@@ -1,8 +1,10 @@
 //! What the engine asks of a store, asked of every store there is.
 //!
 //! **`STOE-step-record`** / **`STOE-host`.** The engine's `Store` says what
-//! each call returns, and `Served` what `GET /held` reads. The store in memory,
-//! the journal in a file and the store in SQLite are held to the same words
+//! each call returns, `Served` what `GET /held` reads, and `Keep` what a
+//! host asks beside: the ID a post's key was held under, and a step with
+//! its key as one write (decision 0035, point 2). The store in memory, the
+//! journal in a file and the store in SQLite are held to the same words
 //! here, call by call, so a sto is the same sto whichever keeps it.
 
 mod support;
@@ -12,8 +14,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
-use stoe_engine::{Held, MemoryStore};
-use stoe_host::Served;
+use stoe_engine::construct::Sto;
+use stoe_engine::define::Weave;
+use stoe_engine::{Arrival, Engine, Held, MemoryStore, Outcome};
+use stoe_host::{Keep, Served};
 use stoe_server::journal::Journal;
 use stoe_worker::store::SqlStore;
 
@@ -227,10 +231,91 @@ where
     Ok(())
 }
 
+/// The dev sto, written here, its records kept in `store`.
+fn dev<S: Keep<Value>>(store: S) -> Result<Engine<Value, S>, Box<dyn Error>> {
+    let mut parts = Weave::from_json(&support::dev())?
+        .parts::<Value, ()>("dev")
+        .map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://dev.test".to_string();
+    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    Ok(Engine::new(sto, store))
+}
+
+/// A work item, posted.
+fn posted(id: &str) -> Arrival {
+    Arrival::handed(json!({ "id": id }))
+}
+
+/// **`STOE-arrival`** (R16). A post's key is kept with the ID its step
+/// held the record under, in the step's own write, and the same key asked
+/// again gives that first ID. A step with no key keeps none, and a post
+/// refused keeps no key: it may be sent again.
+fn a_key_is_kept_with_its_record<S>(store: S) -> TestResult
+where
+    S: Keep<Value>,
+    S::Error: 'static,
+{
+    let mut engine = dev(store)?;
+    assert_eq!(engine.store().sent("k-1")?, None);
+
+    let first = S::one_write(&mut engine, Some("k-1"), |engine| {
+        engine.step(&[posted("a")], &[], 10)
+    })??;
+    assert_eq!(first.outcomes, [Outcome::Accepted("1".to_string())]);
+    assert_eq!(engine.store().sent("k-1")?.as_deref(), Some("1"));
+    assert!(holds(engine.store(), "1")?);
+
+    let unkeyed = S::one_write(&mut engine, None, |engine| {
+        engine.step(&[posted("b")], &[], 20)
+    })??;
+    assert_eq!(unkeyed.outcomes, [Outcome::Accepted("2".to_string())]);
+
+    let refused = S::one_write(&mut engine, Some("k-2"), |engine| {
+        engine.step(&[Arrival::sent(json!({ "id": "c" }), "nowhere")], &[], 30)
+    })??;
+    assert!(matches!(
+        refused.outcomes.as_slice(),
+        [Outcome::Refused { .. }]
+    ));
+    assert_eq!(engine.store().sent("k-2")?, None);
+
+    // The first key still gives the first ID, and no other key was kept.
+    assert_eq!(engine.store().sent("k-1")?.as_deref(), Some("1"));
+    assert_eq!(engine.store().sent("2")?, None);
+    Ok(())
+}
+
+/// **`STOE-arrival`** / decision 0035, point 2. A step that fails keeps
+/// nothing it wrote, nor its post's key: the store holds what it held
+/// before it, and the same post may be sent again.
+fn a_step_that_fails_keeps_neither_record_nor_key<S>(store: S) -> TestResult
+where
+    S: Keep<Value>,
+    S::Error: 'static,
+{
+    let mut engine = dev(store)?;
+    let kept = S::one_write(&mut engine, Some("k-0"), |engine| {
+        engine.step(&[posted("a")], &[], 10)
+    })??;
+    assert_eq!(kept.outcomes, [Outcome::Accepted("1".to_string())]);
+
+    let failed = S::one_write(&mut engine, Some("k-1"), |engine| {
+        let stepped = engine.step(&[posted("b")], &[], 20);
+        assert!(stepped.is_ok(), "{stepped:?}");
+        Err("the step failed")
+    })?;
+
+    assert_eq!(failed.err(), Some("the step failed"));
+    assert_eq!(engine.store().sent("k-1")?, None);
+    assert_eq!(ids(&engine.store().every_held()?), ["1"]);
+    assert_eq!(engine.store().sent("k-0")?.as_deref(), Some("1"));
+    Ok(())
+}
+
 /// Every part of the contract, each on a store of its own from `open`.
 fn contract<S>(mut open: impl FnMut() -> Result<S, Box<dyn Error>>) -> TestResult
 where
-    S: Served<Value>,
+    S: Keep<Value>,
     S::Error: 'static,
 {
     empty_store_holds_nothing(&open()?)?;
@@ -239,6 +324,8 @@ where
     every_record_held_is_served(&mut open()?)?;
     a_command_is_found_by_its_number(&mut open()?)?;
     forgotten_record_is_gone(&mut open()?)?;
+    a_key_is_kept_with_its_record(open()?)?;
+    a_step_that_fails_keeps_neither_record_nor_key(open()?)?;
     Ok(())
 }
 
@@ -337,4 +424,47 @@ fn stoe_gone_store_in_sqlite_keeps_it_gone_across_a_reopen() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before = SqlStore::<Sqlite, Value>::open(sql.clone())?;
     gone_is_kept_across_a_reopen(&mut before, |_| Ok(SqlStore::open(sql)?))
+}
+
+/// **`STOE-arrival`.** A post's key is kept across a reopen: the journal
+/// opened again over the same file gives the first ID.
+#[test]
+fn stoe_arrival_journal_keeps_a_key_across_a_reopen() -> TestResult {
+    let mut files = Files(Vec::new());
+    let path = files.next();
+    let mut before = dev(Journal::<Value>::open(&path)?)?;
+    Journal::one_write(&mut before, Some("k-1"), |engine| {
+        engine.step(&[posted("a")], &[], 10)
+    })??;
+    drop(before);
+
+    let after = Journal::<Value>::open(&path)?;
+    assert_eq!(after.sent("k-1")?.as_deref(), Some("1"));
+    Ok(())
+}
+
+/// **`STOE-arrival`.** The SQLite store opened again over the same
+/// database gives the first ID. A key whose row cannot be written is not
+/// kept, and neither is the step it came with.
+#[test]
+fn stoe_arrival_store_in_sqlite_keeps_a_key_with_its_step_or_neither() -> TestResult {
+    let sql = Sqlite::new()?;
+    let mut before = dev(SqlStore::<Sqlite, Value>::open(sql.clone())?)?;
+    SqlStore::one_write(&mut before, Some("k-1"), |engine| {
+        engine.step(&[posted("a")], &[], 10)
+    })??;
+
+    sql.refuse("INSERT INTO sent");
+    let refused = SqlStore::one_write(&mut before, Some("k-2"), |engine| {
+        engine.step(&[posted("b")], &[], 20)
+    });
+    assert!(refused.is_err());
+    sql.mend();
+    drop(before);
+
+    let after = SqlStore::<Sqlite, Value>::open(sql)?;
+    assert_eq!(after.sent("k-1")?.as_deref(), Some("1"));
+    assert_eq!(after.sent("k-2")?, None);
+    assert_eq!(ids(&after.every_held()?), ["1"]);
+    Ok(())
 }
