@@ -97,7 +97,10 @@ To settle when they land:
 - `check` prints faults to stdout and `graph` to stderr. The owner was
   asked on 2026-12-10 and it stands as built, so `graph x > x.mmd` writes
   no fault into the drawing.
-- The Mermaid `graph` prints has not been read by a real renderer.
+- The Mermaid `graph` prints was read by Mermaid 11 on 2026-12-11 and
+  the owner read the drawing. It then made no sense to them, and decision
+  0028 has each state say its command; the waiting and running colours
+  are gone.
 
 Before the next wave:
 

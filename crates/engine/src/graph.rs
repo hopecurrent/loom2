@@ -12,8 +12,11 @@
 //!   condition, as JSON; `otherwise`; `after` and its time. A way out with
 //!   no condition that is its state's first has no label; one after
 //!   another is `otherwise`, as the definition writes it back.
-//! - A state that takes is drawn `waiting`, one that runs or queries
-//!   `running`: waiting is a place.
+//! - A state with a command says its verb and its command under its name,
+//!   `take work`, so a `passed` or `failed` out of it reads as how that
+//!   command ended. A string is written as it is, a list as JSON. No state
+//!   is drawn as waiting: a `take` is a command the loom runs (decision
+//!   0028).
 //! - The order is the same every time: the start, then the states in the
 //!   order the draft writes them, then each state only a way out goes to;
 //!   within a state, its ways out in the order written.
@@ -29,7 +32,7 @@ use std::time::Duration;
 use loom_core::Exited;
 use serde_json::Value;
 
-use crate::construct::{ConstructionError, Loom, Verb};
+use crate::construct::{ConstructionError, Line, Loom, Verb};
 use crate::define::{Definition, write_duration};
 
 /// The name and endpoint a loom is built with to be drawn. They are the
@@ -58,12 +61,6 @@ const WORDS: [&str; 16] = [
     "default",
     "statediagram",
 ];
-
-/// The two kinds of state drawn apart, and how each is filled.
-const CLASSES: &str = concat!(
-    "    classDef waiting fill:#fdf2d0,stroke:#b7791f\n",
-    "    classDef running fill:#dbeafe,stroke:#2563eb\n",
-);
 
 /// Decision 0026, item 24.4. The draft `definition` drawn as Mermaid's
 /// `stateDiagram-v2`, one line for each statement, each ending in a new
@@ -102,10 +99,24 @@ pub fn mermaid(definition: &Definition) -> Result<String, Vec<ConstructionError>
             .map_or("", String::as_str)
     };
 
-    let mut text = format!("stateDiagram-v2\n{CLASSES}");
+    let mut text = String::from("stateDiagram-v2\n");
     for (name, id) in states.iter().zip(&ids) {
         if id != name {
             let _ = writeln!(text, "    state \"{}\" as {id}", escaped(name));
+        }
+    }
+    for (name, id) in states.iter().zip(&ids) {
+        if let Some(command) = loom.command(name) {
+            let verb = match command.verb {
+                Verb::Run => "run",
+                Verb::Take => "take",
+                Verb::Query => "query",
+            };
+            let line = match &command.line {
+                Line::String(line) => line.clone(),
+                Line::List(_) => serde_json::to_string(&command.line).unwrap_or_default(),
+            };
+            let _ = writeln!(text, "    {id} : {}", escaped(&format!("{verb} {line}")));
         }
     }
     let _ = writeln!(text, "    [*] --> {}", id(loom.start()));
@@ -157,14 +168,6 @@ pub fn mermaid(definition: &Definition) -> Result<String, Vec<ConstructionError>
         if !any {
             let _ = writeln!(text, "    {from} --> [*]");
         }
-    }
-    for (name, id) in states.iter().zip(&ids) {
-        let kind = match loom.command(name).map(|command| command.verb) {
-            Some(Verb::Take) => "waiting",
-            Some(Verb::Run | Verb::Query) => "running",
-            None => continue,
-        };
-        let _ = writeln!(text, "    class {id} {kind}");
     }
     Ok(text)
 }
