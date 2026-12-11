@@ -64,12 +64,12 @@ use stoe_engine::step::Ending;
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, StepError, Stepped, Store};
 use stoe_host::Keep;
 use stoe_host::event::{self, CONTENT_TYPE, Event, LOG_KEEP};
+use stoe_host::request::{Request, Response, Route, route};
 use stoe_host::serve::{self, Reply, SubmitError, WeaveId};
 use stoe_host::threading::{
     Adapter, AdapterTo, CHALLENGE, RETRY_MS, Threading, Token, UrlValue, allows,
 };
 
-use crate::http::{Request, Response, Route, route};
 use crate::leaf::{self, CommandStart, Finished, Leaves};
 use crate::sql::Sql;
 use crate::store::SqlStore;

@@ -8,6 +8,9 @@
 #   scripts/setup cue       install only cue, as below, and say its version:
 #                           what CI runs, for schema/make --check and
 #                           cue/check --test in ./check
+#   scripts/setup jscpd     install only jscpd, as below, and say its
+#                           version: what ./check runs before
+#                           scripts/duplicates, on a laptop and in CI
 #
 # It ends by printing each tool with its version, and exits 1 naming any
 # tool still missing. It asks no question and edits no shell profile.
@@ -26,6 +29,7 @@
 #   scripts/build-command-image   docker, with buildx
 #   wrangler dev                  wrangler 4.173.1, on Node
 #   scripts/work, scripts/check   jq (the dev sto's commands, on a laptop)
+#   scripts/duplicates            jscpd 5.4.3, and jq (./check runs it)
 #   scripts/deploy                flyctl 0.5.31 (as `fly`), wrangler, curl, jq
 #
 # Where each comes from:
@@ -43,7 +47,9 @@
 #           Node, docker and curl are not installed here: install them with
 #           your distribution's package manager, and run this again.
 #   Both    flyctl from its own GitHub release, checked by the SHA-256 pinned
-#           here, into ~/.local/bin as flyctl, with fly beside it.
+#           here, into ~/.local/bin as flyctl, with fly beside it. jscpd
+#           the same way, into ~/.local/bin: its own release's native
+#           binary (Linux's is the static musl one), no Node.
 #
 # A Dockerfile installs what its own image needs; this is for the machine.
 set -u
@@ -65,6 +71,12 @@ FLYCTL_SHA256_Linux_amd64=12df9f489c830da10c9f762de65a65b2a5738635b836acae5d63bd
 FLYCTL_SHA256_Linux_arm64=0b973f62dee9fbc15e5396f9299cbb70c3a4a844f62de258cea2de5d78c93b62
 FLYCTL_SHA256_Darwin_amd64=2e7fc462f412a1e63c8e31d2cf981d1abf387fbd538df376baca1df5048da0ce
 FLYCTL_SHA256_Darwin_arm64=31a0b6ee8ce7c7a8726cb52ce4c7cdff5b65a2b001d13069b12b7b8fd2a75ea9
+# jscpd's v5.4.3 archives, as its release's checksums.txt records them.
+JSCPD_VERSION=5.4.3
+JSCPD_SHA256_Linux_amd64=291452d6005e3fa17b531552bf76f87ff85bc4ae31533e0c17a7997f84079868
+JSCPD_SHA256_Linux_arm64=f363875348817f8e999ca090266b1265ba29322d6b5d1f6280aa0d136ab1ca9e
+JSCPD_SHA256_Darwin_amd64=7e5b81a0b30f1d261bf9cd8d8e72be43f0ce55a54a9374f1111123bb29362362
+JSCPD_SHA256_Darwin_arm64=e119c4c5388118ad348a799c478589f7ad0fa707c0b7c819d6febc94f6f98522
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 # From the root, rustup reads rust-toolchain.toml.
@@ -72,12 +84,14 @@ cd "$root" || exit 1
 
 check_only=
 only_cue=
+only_jscpd=
 case "${1:-}" in
 "") ;;
 --check) check_only=1 ;;
 cue) only_cue=1 ;;
+jscpd) only_jscpd=1 ;;
 *)
-	echo "usage: scripts/setup [--check], or scripts/setup cue" >&2
+	echo "usage: scripts/setup [--check], or scripts/setup cue, or scripts/setup jscpd" >&2
 	exit 2
 	;;
 esac
@@ -216,6 +230,36 @@ install_flyctl() {
 	rm -rf "$scratch"
 }
 
+# jscpd, which scripts/duplicates runs, from its own release.
+install_jscpd() {
+	[ "$(jscpd_version)" = "$JSCPD_VERSION" ] && return
+	case "$os-$arch" in
+	Darwin-amd64) target=darwin-x64 ;;
+	Darwin-arm64) target=darwin-arm64 ;;
+	Linux-amd64) target=linux-x64-musl ;;
+	Linux-arm64) target=linux-arm64-musl ;;
+	*)
+		say "jscpd has no release for $os on $arch"
+		return
+		;;
+	esac
+	eval "digest=\${JSCPD_SHA256_${os}_$arch:-}"
+	file="jscpd-$target.tar.gz"
+	base="https://github.com/kucherenko/jscpd/releases/download/v$JSCPD_VERSION"
+	local scratch
+	scratch=$(mktemp -d) || return
+	mkdir -p "$HOME/.local/bin"
+	if fetch "$base/$file" "$scratch/$file" &&
+		sha256_is "$scratch/$file" "$digest" &&
+		tar -xzf "$scratch/$file" -C "$scratch" jscpd; then
+		install -m 755 "$scratch/jscpd" "$HOME/.local/bin/jscpd"
+		say "installed jscpd $JSCPD_VERSION in ~/.local/bin, from github.com/kucherenko/jscpd (SHA-256 $digest)"
+	else
+		say "jscpd did not install"
+	fi
+	rm -rf "$scratch"
+}
+
 # cue $CUE_VERSION, from its GitHub release, checked by SHA-256.
 install_cue_linux() {
 	cue_ok && return
@@ -265,6 +309,7 @@ node_ok() {
 }
 
 cue_ok() { have cue && cue version 2>/dev/null | head -n 1 | grep -q "cue version v0\.18\."; }
+jscpd_version() { have jscpd && jscpd --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1; }
 fly_version() { have fly && fly version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1; }
 wrangler_version() { have wrangler && wrangler --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1; }
 
@@ -351,6 +396,16 @@ report() {
 		row fly "MISSING"
 		missing+=(fly)
 	fi
+	jv=$(jscpd_version)
+	if [ "$jv" = "$JSCPD_VERSION" ]; then
+		row jscpd "$jv"
+	elif [ -n "$jv" ]; then
+		row jscpd "$jv, not $JSCPD_VERSION"
+		missing+=("jscpd $JSCPD_VERSION")
+	else
+		row jscpd "MISSING"
+		missing+=(jscpd)
+	fi
 	report_tool curl curl --version
 	report_tool docker docker --version
 	report_tool docker-buildx docker buildx version
@@ -386,6 +441,16 @@ if [ -n "$only_cue" ]; then
 	exit 1
 fi
 
+if [ -n "$only_jscpd" ]; then
+	install_jscpd
+	if [ "$(jscpd_version)" = "$JSCPD_VERSION" ]; then
+		row jscpd "$JSCPD_VERSION"
+		exit 0
+	fi
+	row jscpd "MISSING, or not $JSCPD_VERSION"
+	exit 1
+fi
+
 if [ -z "$check_only" ]; then
 	case "$os" in
 	Darwin) install_macos ;;
@@ -395,6 +460,7 @@ if [ -z "$check_only" ]; then
 	[ "$os" = Linux ] || install_toolchain
 	install_wrangler
 	install_flyctl
+	install_jscpd
 fi
 
 report

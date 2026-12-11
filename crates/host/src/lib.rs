@@ -7,6 +7,8 @@
 //!
 //! - [`threading`]: the threading as it is read, the leaves, the token and
 //!   the adapters.
+//! - [`request`]: what a request asks, and the status of each request
+//!   refused, read once for every host (decision 0035, point 4).
 //! - [`serve`]: what a host replies over HTTP, decided with no HTTP in it.
 //! - [`keep`]: what a host asks of its store beyond `step`: the ID a
 //!   post's key was held under, and a step with its key as one write.
@@ -19,6 +21,7 @@
 
 pub mod event;
 pub mod keep;
+pub mod request;
 pub mod serve;
 pub mod threading;
 
