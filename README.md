@@ -75,6 +75,7 @@ happened".
 ## Quick start
 
 ```bash
+scripts/setup                # once on a new machine: installs what is missing, says what is here
 cargo test --workspace       # every test
 cargo clippy --workspace --all-targets -- -D warnings
 cargo run --bin loom -- --loom examples/definitions/dev.json --port 3000   # /.well-known/loom.json
