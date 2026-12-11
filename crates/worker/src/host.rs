@@ -1,76 +1,42 @@
-//! The host: a sto's store, what it is told, and calls to `step`.
+//! The Worker's side of the host: what its variables say, and the shared
+//! host's results turned into a Worker's.
 //!
-//! [`Host`] is everything the Worker does for a sto that is not a Worker
-//! type. It is handed a weave, as data, and a database; it names no
-//! table, no state and no record type (`STOE-host`). It chooses no
-//! transition and evaluates no guard: every one of those is the engine's
-//! `step`. A record is the JSON that arrived.
+//! The host itself is `stoe-host`'s ([`stoe_host::host`]), written once
+//! for every place (decision 0035). [`Host`] here runs it over a store in
+//! SQLite and carries nothing out itself: it says what a Durable Object
+//! does with what the host says.
 //!
-//! The host calls `step` on three occasions and no other:
-//!
-//! - **A record arrives.** [`Host::fetch`] given a `POST /records` calls
-//!   `step` with the record that is its body, at the time now, and replies
-//!   with the step's result, as the native host does. A post whose
-//!   `Idempotency-Key` was handed to `step` before is not handed again: it
-//!   is replied to with the
-//!   ID its record was held under, also when that record is gone
-//!   (**`STOE-arrival`**, R16). The store keeps those IDs in a table of
-//!   their own.
-//! - **The alarm fires.** [`Host::alarm`] calls `step` with nothing: that
-//!   is a timer.
-//! - **A state's command ends.** [`Host::finished`]: see below.
-//!
-//! **`STOE-entry`.** The weave names its start, and what the host is
-//! told says nothing of where a record is placed. **`STOE-start`.** A
-//! record sent to no state is placed at the start, as on the native host
-//! (decision 0020, point 8). No upstream is polled (decision 0019).
-//!
-//! **The alarm.** A Durable Object has one alarm. After every request and
-//! every alarm the host says when it next needs one: the wake time the step
-//! replied. A sto with no record due needs none, and is idle until
-//! something arrives. Nothing but the store
-//! decides the wake time, so a host that was stopped at any moment sets the
-//! right alarm on the next request.
-//!
-//! **A state's command** (`STOE-verb`, `STOE-exit`). A step also returns
-//! the commands it started, each with its number. The host says which to
-//! start ([`Host::commands`]), each found in the threading's leaves
-//! (R8), and the Worker tells a container object for each, named by the
-//! number. How command N ended comes back to [`Host::finished`] with the
-//! number and no record (R10), which calls `step` with no arrival and that
-//! ending. The host never learns which record a command was for. What the
-//! Worker writes to its log, the end of a command's standard error and a
-//! line for each record that is gone, the host says ([`Host::log`]).
-//!
-//! **The events** (decision 0025, points 1 and 2). A threading's
-//! `adapters` are read when the host starts. A Worker has no shell, so it
-//! takes only an address: an adapter that names a `command` stops the
-//! start, in words. Each of the six events ([`stoe_host::event`]) is
-//! written as a CloudEvent, as on the laptop, and for every address that
-//! takes its type the host says one [`Post`] ([`Host::posts`]). The Worker
-//! posts each off to one side: a post that fails or is slow stops nothing,
-//! fails no request and moves no record, and is one line in its log. No
-//! event is kept.
+//! - **A state's command** (`STOE-verb`, `STOE-exit`). Each command the
+//!   host says to start is found in the threading's leaves (R8) and said as
+//!   a container object is told it ([`CommandStart`], [`Host::commands`]).
+//!   How command N ended comes back from its container object as a
+//!   [`Finished`] ([`Host::finished`]), and is handed to the host as plain
+//!   things ([`leaf::Ended::ran`]).
+//! - **The events** (decision 0025, points 1 and 2). A threading's
+//!   `adapters` are read when the host starts. A Worker has no shell, so it
+//!   takes only an address: an adapter that names a `command` stops the
+//!   start, in words ([`Address::settle`]): the refusal is the Worker's,
+//!   not the host's (decision 0035, point 3). For each event the host says
+//!   and each address that takes it there is one [`Post`]
+//!   ([`Host::posts`]). The Worker posts each off to one side: a post that
+//!   fails or is slow stops nothing, fails no request and moves no record,
+//!   and is one line in its log. No event is kept.
+//! - **The alarm.** A Durable Object has one alarm: the time the host says
+//!   to wake it at is the time it is set to ([`Alarm`]).
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
 use serde_json::Value;
 use stoe_core::StoManifest;
-use stoe_engine::construct::Sto;
 use stoe_engine::define::Weave;
-use stoe_engine::step::Ending;
-use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, StepError, Stepped, Store};
-use stoe_host::Keep;
-use stoe_host::event::{self, CONTENT_TYPE, Event, LOG_KEEP};
-use stoe_host::request::{Request, Response, Route, route};
-use stoe_host::serve::{self, Reply, SubmitError, WeaveId};
-use stoe_host::threading::{
-    Adapter, AdapterTo, CHALLENGE, RETRY_MS, Threading, Token, UrlValue, allows,
-};
+use stoe_host::event::{self, CONTENT_TYPE, LOG_KEEP};
+use stoe_host::host::{self as shared, Told};
+use stoe_host::request::{Request, Response};
+use stoe_host::serve::WeaveId;
+use stoe_host::threading::{Adapter, AdapterTo, Threading, Token, UrlValue};
 
-use crate::leaf::{self, CommandStart, Finished, Leaves};
+use crate::leaf::{CommandStart, Finished, Leaves};
 use crate::sql::Sql;
 use crate::store::SqlStore;
 
@@ -227,47 +193,16 @@ pub enum Alarm {
     None,
 }
 
-/// A sto, hosted: its engine over a store in SQLite.
+/// A sto, hosted on a Worker: the shared host over a store in SQLite, and
+/// what the Worker makes of what it says.
 pub struct Host<Q: Sql> {
-    engine: Engine<Value, SqlStore<Q, Value>>,
-    /// The time the alarm was last set to, as far as this host knows.
-    armed: Option<u64>,
+    host: shared::Host<Value, SqlStore<Q, Value>>,
     /// The leaves the threading gives, as it gives them: where a
     /// state's command is looked for (R8).
     lines: Leaves,
-    /// The token every request but `GET /health` must carry, when there is
-    /// one.
-    token: Option<Token>,
-    /// The weave `GET /health` says the sto runs: its name, and the
-    /// SHA-256 of the weave as the host was handed it.
-    weave: WeaveId,
-    /// The state's commands to start that have not been asked for yet: one
-    /// for each a step started.
-    commands: Vec<CommandStart>,
-    /// The lines for the Worker's log that have not been asked for yet.
-    log: Vec<String>,
-    /// Where each event is posted.
+    /// Where each event is posted, in the order the threading lists its
+    /// adapters: the host names them by that place.
     addresses: Vec<Address>,
-    /// The events to post that have not been asked for yet.
-    posts: Vec<Post>,
-    /// The time the host first said an event, in Unix milliseconds, and
-    /// how many it has said since: each event's ID.
-    said: Option<(u64, u64)>,
-    /// Each command started and not yet ended, by its number: what its
-    /// ending is said with.
-    running: BTreeMap<u64, Running>,
-    /// How much of the end of one command's stderr is kept, in bytes.
-    log_keep: usize,
-}
-
-/// A command started, as its ending is said: the record's ID, its state,
-/// the command line, and when it started.
-#[derive(Debug, Clone)]
-struct Running {
-    id: String,
-    from: String,
-    line: Line,
-    began: u64,
 }
 
 impl<Q: Sql> Host<Q> {
@@ -285,163 +220,51 @@ impl<Q: Sql> Host<Q> {
     /// does not make a sto, or the store's tables could not be made.
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
         let weave = Weave::from_json(&config.weave).map_err(|error| format!("weave: {error}"))?;
-        let mut parts = weave
+        let parts = weave
             .parts::<Value, ()>(&config.name)
-            .map_err(join_reasons)?;
-        parts.manifest.id = format!("{}::{}", parts.manifest.name, config.endpoint);
-        parts.manifest.endpoint.clone_from(&config.endpoint);
-        let sto = Sto::new(parts).map_err(join_reasons)?;
+            .map_err(shared::reasons)?;
+        let sto = shared::placed(parts, &config.endpoint)?;
         let store = SqlStore::open(sql).map_err(|error| format!("record store: {error}"))?;
-        Ok(Self {
-            engine: Engine::new(sto, store),
-            armed: None,
-            lines: config.leaves.clone(),
-            token: config.token.clone(),
+        let told = Told {
             weave: WeaveId::of(&config.name, config.weave.as_bytes()),
-            commands: Vec::new(),
-            log: Vec::new(),
-            addresses: config.adapters.clone(),
+            token: config.token.clone(),
+            adapters: config
+                .adapters
+                .iter()
+                .map(|address| address.written.clone())
+                .collect(),
             log_keep: config.log_keep,
-            posts: Vec::new(),
-            said: None,
-            running: BTreeMap::new(),
+        };
+        Ok(Self {
+            host: shared::Host::new(sto, store, told),
+            lines: config.leaves.clone(),
+            addresses: config.adapters.clone(),
         })
     }
 
     /// The manifest the sto serves.
     pub fn manifest(&self) -> &StoManifest {
-        self.engine.sto().manifest()
+        self.host.manifest()
     }
 
     /// The store the sto's records are kept in.
     pub fn store(&self) -> &SqlStore<Q, Value> {
-        self.engine.store()
+        self.host.store()
     }
 
-    /// Reply to `request` at the time `now`, in Unix milliseconds.
-    ///
-    /// The second result is the time to set the object's alarm to, when it
-    /// needs setting: the host needs one sooner than the one it last set.
-    /// Otherwise the alarm is left as it is.
-    ///
-    /// **Decision 0025, point 9.** With a token, a request but `GET /health`
-    /// that does not carry `Authorization: Bearer <token>` is answered 401
-    /// with `WWW-Authenticate: Bearer`, and nothing else is done.
+    /// Reply to `request` at the time `now`, in Unix milliseconds
+    /// ([`shared::Host::fetch`]). The second result is the time to set the
+    /// object's alarm to, when it needs setting; otherwise the alarm is
+    /// left as it is.
     pub fn fetch(&mut self, request: &Request, now: u64) -> (Response, Option<u64>) {
-        let authorization = request.authorization.as_deref();
-        if !allows(
-            self.token.as_ref(),
-            &request.method,
-            &request.path,
-            authorization,
-        ) {
-            let mut refused = Response::empty(401, None);
-            refused.challenge = Some(CHALLENGE.1);
-            return (refused, None);
-        }
-        let response = match route(request) {
-            Err(response) => response,
-            Ok(Route::Manifest) => Reply::manifest(self.manifest()).into(),
-            Ok(Route::Health) => Response::health(Reply::health(&self.weave)),
-            Ok(Route::Held) => {
-                // In the store's own words.
-                let held = serve::held(&self.engine).map_err(|error| match error {
-                    StepError::Store(error) => error.to_string(),
-                    StepError::Unwritable(unwritable) => unwritable.to_string(),
-                });
-                Reply::held(held).into()
-            }
-            Ok(Route::Record { id }) => {
-                // In the store's own words, as for `GET /held`.
-                let record = serve::record(&self.engine, &id).map_err(|error| match error {
-                    StepError::Store(error) => error.to_string(),
-                    StepError::Unwritable(unwritable) => unwritable.to_string(),
-                });
-                Reply::record(&id, record).into()
-            }
-            Ok(Route::Submit { body, key, state }) => {
-                Reply::submitted(&self.submit(body, key.as_deref(), state.as_deref(), now)).into()
-            }
-        };
-
-        (response, self.sooner(now))
-    }
-
-    /// `POST /records`: read the body as the record and the
-    /// `Idempotency-Key` as the post's own ID, call `step` with the record
-    /// at `now`, sent to `state` when the sender named one, and say
-    /// the ID the store handed out for it, or why it was refused.
-    ///
-    /// **`STOE-arrival`.** A post whose `Idempotency-Key` was handed to
-    /// `step` before is not handed again: the reply is the ID its record was
-    /// held under, whether or not that record is held still. The key is kept
-    /// with the step's saves, once the record is held; a post that was
-    /// refused may be sent again. A post with no key is always new. The
-    /// step's saves and the key are one transaction: when either cannot be
-    /// written, neither is kept, and the same post sent again is stepped
-    /// again, as the first time.
-    fn submit(
-        &mut self,
-        body: Value,
-        key: Option<&str>,
-        state: Option<&str>,
-        now: u64,
-    ) -> Result<String, SubmitError> {
-        let record = serve::posted(body)?;
-        let key = serve::idempotency_key(key)?;
-        let local = |error: crate::store::SqlStoreError<Q::Error>| SubmitError::Local {
-            message: format!("record store: {error}"),
-        };
-        if let Some(key) = &key
-            && let Some(held) = self.engine.store().sent(key).map_err(local)?
-        {
-            return Ok(held);
-        }
-        let arrival = match state {
-            Some(state) => Arrival::sent(record, state),
-            None => Arrival::handed(record),
-        };
-        let start = self.engine.sto().start().to_string();
-        let placed = state.unwrap_or(&start).to_string();
-        let mut refused = None;
-        // A post refused is not kept either: what its step wrote is undone.
-        let kept = SqlStore::one_write(&mut self.engine, key.as_deref(), |engine| {
-            let stepped = engine.step(&[arrival], &[], now);
-            let outcome = match &stepped {
-                Ok(stepped) => Ok(stepped.outcomes.first().cloned()),
-                Err(error) => Err(error.to_string()),
-            };
-            refused = match &outcome {
-                Ok(Some(Outcome::Refused { reason })) => Some(reason.clone()),
-                Ok(Some(Outcome::Unreadable(unreadable))) => Some(unreadable.to_string()),
-                _ => None,
-            };
-            serve::verdict(outcome)?;
-            stepped.map_err(|error| SubmitError::Local {
-                message: error.to_string(),
-            })
-        });
-        let kept = kept.map_err(local).flatten();
-        if let Some(reason) = refused {
-            // A record refused has no ID: it is called by the post's
-            // `Idempotency-Key`, or by nothing, as on the laptop.
-            let subject = key.as_deref().unwrap_or_default();
-            self.say(&Event::refused(subject, &reason), now);
-        }
-        let stepped = kept?;
-        // The step held the record: it was not refused.
-        let held = serve::verdict(Ok::<_, String>(stepped.outcomes.first().cloned()))?;
-        self.say(&Event::posted(&held, &placed), now);
-        // Nothing the step started is started until what it wrote is kept.
-        self.stepped(stepped, now);
-        Ok(held)
+        self.host.fetch(request, now)
     }
 
     /// A container object says how its command ended: `body` is a
-    /// [`Finished`], as JSON. Call `step` at the time `now` with no arrival
-    /// and how command N ended; and reply as [`fetch`](Self::fetch) does: a
-    /// response for the container object, and the time to set the alarm to
-    /// when it needs setting.
+    /// [`Finished`], as JSON. Hand the host how command N ended at the time
+    /// `now`, and reply as [`fetch`](Self::fetch) does: a response for the
+    /// container object, and the time to set the alarm to when it needs
+    /// setting.
     ///
     /// The response is 204 when `step` was told: an ending for a number no
     /// record holds, one said a second time among them, is shown to nothing
@@ -453,7 +276,7 @@ impl<Q: Sql> Host<Q> {
             Ok(finished) => self.ended(finished, now),
             Err(error) => {
                 let reason = format!("not how a command ended: {error}");
-                (Response::text(422, reason), self.sooner(now))
+                (Response::text(422, reason), self.host.sooner(now))
             }
         }
     }
@@ -461,208 +284,57 @@ impl<Q: Sql> Host<Q> {
     /// [`finished`](Self::finished), with the ending already read: the
     /// Worker says it itself for a command it could not have started.
     pub fn ended(&mut self, finished: Finished, now: u64) -> (Response, Option<u64>) {
-        let taken = self.command_ended(finished.number, finished.ended, now);
-        let response = match taken {
+        let ran = finished.ended.ran();
+        let (kept, alarm) = self.host.command_ended(finished.number, &ran, now);
+        let response = match kept {
             Ok(()) => Response::empty(204, None),
-            Err((status, reason)) => Response::text(status, reason),
+            Err(reason) => Response::text(503, reason),
         };
-        (response, self.sooner(now))
+        (response, alarm)
     }
 
-    /// **`STOE-exit`.** Call `step` with no arrival and how command
-    /// `number` ended (R10), as one write ([`Keep::one_write`]), and write
-    /// the end of its standard error, or why it has no exit, to the log
-    /// with its number (R11). The error is the status to reply with, and
-    /// why: the store could not keep it, and nothing the step wrote is
-    /// kept.
-    fn command_ended(
-        &mut self,
-        number: u64,
-        ended: leaf::Ended,
-        now: u64,
-    ) -> Result<(), (u16, String)> {
-        let said = ended.said();
-        if !said.is_empty() {
-            self.log.push(format!("sto: command {number}: {said}"));
-        }
-        // What the record's log is told of this ending, and the event says
-        // the same: its exit, the kept end of its stderr, and whether it
-        // ran past its limit. One with no exit has no stderr either.
-        let none = Ending {
-            timed_out: matches!(ended, leaf::Ended::Limit),
-            ..Ending::default()
-        };
-        let kept = match &ended {
-            leaf::Ended::Ran { status, stderr, .. } => Ending {
-                exit: Some(*status),
-                ..none
-            }
-            .stderr(stderr.as_bytes(), self.log_keep),
-            leaf::Ended::Limit | leaf::Ended::Lost(_) | leaf::Ended::NotStarted(_) => none,
-        };
-        // What is said of an ending with no exit is the Worker's own words.
-        let message = match &ended {
-            leaf::Ended::Ran { .. } => None,
-            leaf::Ended::Limit | leaf::Ended::Lost(_) | leaf::Ended::NotStarted(_) => {
-                Some(ended.said())
-            }
-        };
-        let told = self.running.get(&number).map(|running| {
-            let took = now.saturating_sub(running.began);
-            Event::ending(
-                &running.id,
-                &running.from,
-                &running.line,
-                took,
-                &kept,
-                message,
-            )
-        });
-        let ended = Ended {
-            number,
-            exited: ended.exited(),
-            printed: ended.printed(),
-            ending: kept,
-        };
-        let stepped = match SqlStore::one_write(&mut self.engine, None, |engine| {
-            engine.step(&[], &[ended], now)
-        }) {
-            Ok(Ok(stepped)) => stepped,
-            Ok(Err(error)) => return Err((503, error.to_string())),
-            Err(error) => return Err((503, format!("record store: {error}"))),
-        };
-        // Said once `step` has taken it: an ending the store could not keep
-        // is said again by its container object, and told then.
-        self.running.remove(&number);
-        if let Some(told) = told {
-            self.say(&told, now);
-        }
-        self.stepped(stepped, now);
-        Ok(())
-    }
-
-    /// The time to set the object's alarm to, when it needs setting: the
-    /// host needs one sooner than the one it last set.
-    fn sooner(&mut self, now: u64) -> Option<u64> {
-        // An alarm whose time has come is firing or has fired: it is not
-        // one to wait for.
-        let armed = self.armed.filter(|at| *at > now);
-        let wanted = self
-            .wanted(now)
-            .filter(|at| armed.is_none_or(|armed| *at < armed));
-        if wanted.is_some() {
-            self.armed = wanted;
-        }
-        wanted
-    }
-
-    /// The alarm fired: call `step` at the time `now` with nothing, as one
-    /// write ([`Keep::one_write`]), and return what the alarm is set to
-    /// next. When the store failed, nothing the step wrote is kept, and the
-    /// alarm is set a second on.
+    /// The alarm fired: the host steps at the time `now`
+    /// ([`shared::Host::alarm`]), and this is what the alarm is set to
+    /// next.
     pub fn alarm(&mut self, now: u64) -> Alarm {
-        let stepped =
-            SqlStore::one_write(&mut self.engine, None, |engine| engine.step(&[], &[], now));
-        let wanted = match stepped {
-            Ok(Ok(stepped)) => {
-                self.stepped(stepped, now);
-                self.wanted(now)
-            }
-            Ok(Err(_)) | Err(_) => Some(now.saturating_add(RETRY_MS)),
-        };
-        self.armed = wanted;
-        wanted.map_or(Alarm::None, Alarm::At)
+        self.host.alarm(now).map_or(Alarm::None, Alarm::At)
     }
 
-    /// **`STOE-verb`.** The state's commands to start now: one for each a
-    /// step has started since this was last asked. The Worker tells a
-    /// container object for each, named by its number.
+    /// **`STOE-verb`.** The state's commands to start now, each found in the
+    /// threading's leaves (R8): one for each a step has started since this
+    /// was last asked. The Worker tells a container object for each, named
+    /// by its number.
     pub fn commands(&mut self) -> Vec<CommandStart> {
-        std::mem::take(&mut self.commands)
+        self.host
+            .commands()
+            .into_iter()
+            .map(|started| CommandStart::of(started, &self.lines))
+            .collect()
     }
 
-    /// The lines for the Worker's log since this was last asked: the end of
-    /// a state's command's standard error, with its number (R11), and one
-    /// for each record that is gone, with the state it left (`STOE-gone`).
-    /// Nothing of either is kept.
+    /// The lines for the Worker's log since this was last asked
+    /// ([`shared::Host::log`]).
     pub fn log(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.log)
+        self.host.log()
     }
 
     /// The events to post since this was last asked: one [`Post`] for each
     /// event and each address that takes its type, in the order the events
     /// were said. The Worker posts each, and waits for none.
     pub fn posts(&mut self) -> Vec<Post> {
-        std::mem::take(&mut self.posts)
+        let mut posts = Vec::new();
+        for delivery in self.host.deliveries() {
+            for address in delivery.to.iter().filter_map(|at| self.addresses.get(*at)) {
+                posts.push(Post {
+                    url: address.url.clone(),
+                    read_from: address.read_from(),
+                    headers: address.headers.clone(),
+                    body: delivery.body.clone(),
+                });
+            }
+        }
+        posts
     }
-
-    /// Say `event`, at the time `now`, to each address that takes its type.
-    ///
-    /// Its ID is the time this host first said an event and how many it
-    /// has said since, `<ms>-<n>`: unique to the sto, as a host started
-    /// again first says one later. Its `source` is the sto's name.
-    fn say(&mut self, event: &Event, now: u64) {
-        let mut takers = self
-            .addresses
-            .iter()
-            .filter(|address| address.written.takes(event.kind))
-            .peekable();
-        if takers.peek().is_none() {
-            return;
-        }
-        let (first, count) = self.said.get_or_insert((now, 0));
-        let id = format!("{first}-{count}");
-        *count += 1;
-        let body = event.to_json(&self.weave.name, &id, now);
-        self.posts.extend(takers.map(|address| Post {
-            url: address.url.clone(),
-            read_from: address.read_from(),
-            headers: address.headers.clone(),
-            body: body.clone(),
-        }));
-    }
-
-    /// What a step did: a [`CommandStart`] for each command it started, found in the threading's leaves (R8), and a
-    /// line for the log for each record that is gone (`STOE-gone`), as the
-    /// native host writes it.
-    ///
-    /// The events the step makes ([`Event::stepped`]) are said at the time
-    /// `now`, in their order, as on the laptop.
-    fn stepped(&mut self, stepped: Stepped, now: u64) {
-        for event in Event::stepped(&stepped) {
-            self.say(&event, now);
-        }
-        for started in stepped.started {
-            // The record is in the state whose command this is.
-            let running = Running {
-                id: started.id.clone(),
-                from: started.state.clone(),
-                line: started.line.clone(),
-                began: now,
-            };
-            self.running.insert(started.number, running);
-            self.commands.push(CommandStart::of(started, &self.lines));
-        }
-        for gone in &stepped.gone {
-            self.log.push(event::gone_line(gone));
-        }
-    }
-
-    /// When the host next needs its alarm, as the store stands: the
-    /// earliest wake time among the records. A store that cannot be read is
-    /// asked again in a second.
-    fn wanted(&self, now: u64) -> Option<u64> {
-        match self.engine.store().next_wake() {
-            Ok(wake) => wake,
-            Err(_) => Some(now.saturating_add(RETRY_MS)),
-        }
-    }
-}
-
-/// Each reason a weave is not a sto, on one line.
-fn join_reasons<E: ToString>(errors: Vec<E>) -> String {
-    let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
-    reasons.join("; ")
 }
 
 /// How long one post may take, as on the laptop: one not answered by then

@@ -58,6 +58,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use stoe_core::Exited;
 use stoe_engine::{Line, Started};
+use stoe_host::host::{End, Ran};
 use stoe_host::serve::{self, Exit, STDERR_TAIL, command_not_started};
 
 /// Where a container object says how its command ended: a path of the
@@ -231,6 +232,32 @@ impl Ended {
                             and its container was destroyed"
                 .to_string(),
             Self::Lost(_) | Self::NotStarted(_) => lost_or_not_started(self).unwrap_or_default(),
+        }
+    }
+
+    /// How the command ended, as the host is handed it: its exit status
+    /// and what it printed when it ran to its end; else why it has no exit,
+    /// in the words [`Ended::said`] gives, and whether its limit passed.
+    #[must_use]
+    pub fn ran(self) -> Ran {
+        let unwaited = |ended: &Self| Ran {
+            end: End::Unwaited(ended.said()),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            timed_out: matches!(ended, Self::Limit),
+        };
+        match self {
+            Self::Ran {
+                status,
+                stdout,
+                stderr,
+            } => Ran {
+                end: End::Status(status),
+                stdout: stdout.into_bytes(),
+                stderr: stderr.into_bytes(),
+                timed_out: false,
+            },
+            Self::Limit | Self::Lost(_) | Self::NotStarted(_) => unwaited(&self),
         }
     }
 
