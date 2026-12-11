@@ -65,6 +65,134 @@ const CLASSES: &str = concat!(
     "    classDef running fill:#dbeafe,stroke:#2563eb\n",
 );
 
+/// A draft as it is drawn, whatever the drawing is written in: its states
+/// in the drawing's order and its edges, one for each way out. Mermaid
+/// and DOT are both written from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Drawing {
+    /// Each state, in the order it is drawn.
+    pub(crate) states: Vec<State>,
+    /// The start's place in `states`.
+    pub(crate) start: usize,
+    /// Each way out, its state's in the order written, the states in the
+    /// order they are drawn. A state no edge leaves is an end.
+    pub(crate) edges: Vec<Edge>,
+}
+
+/// One state of a [`Drawing`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct State {
+    /// The state's name, as the draft writes it.
+    pub(crate) name: String,
+    /// What its command does, or `None` for a state with no command.
+    pub(crate) kind: Option<Kind>,
+}
+
+/// The two kinds of state drawn apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// A state that takes: a record waits there.
+    Waiting,
+    /// A state that runs or queries.
+    Running,
+}
+
+/// One way out of a [`Drawing`], between two of its states' places.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Edge {
+    /// The place of the state it leaves.
+    pub(crate) from: usize,
+    /// The place of the state it goes to.
+    pub(crate) to: usize,
+    /// What it is labelled, as the draft writes it, or `None` for the
+    /// first way out of a state with no condition.
+    pub(crate) label: Option<String>,
+}
+
+impl Drawing {
+    /// The draft `definition` as it is drawn.
+    ///
+    /// # Errors
+    ///
+    /// Every fault building the loom finds, as the host refuses the draft
+    /// for at its start: a draft with faults is not drawn.
+    pub(crate) fn of(definition: &Definition) -> Result<Self, Vec<ConstructionError>> {
+        let mut parts = definition.clone().parts::<Value, ()>(NAME)?;
+        parts.manifest.endpoint = ENDPOINT.to_string();
+        let loom = Loom::new(parts)?;
+        // The draft as written, for the conditions a guard no longer shows. A
+        // definition read from a draft is always written back; one built in
+        // Rust with a value where none is written is not, and its `when`
+        // edges are then labelled `when` alone.
+        let written = serde_json::to_value(definition).unwrap_or_default();
+
+        let names = loom.states();
+        let place = |name: &str| names.iter().position(|state| state == name).unwrap_or(0);
+        let states = names
+            .iter()
+            .map(|name| State {
+                name: name.clone(),
+                kind: match loom.command(name).map(|command| command.verb) {
+                    Some(Verb::Take) => Some(Kind::Waiting),
+                    Some(Verb::Run | Verb::Query) => Some(Kind::Running),
+                    None => None,
+                },
+            })
+            .collect();
+        let mut edges = Vec::new();
+        for (from, name) in names.iter().enumerate() {
+            let ways = written
+                .get("state")
+                .and_then(|states| states.get(name))
+                .and_then(|state| state.get("move"))
+                .and_then(Value::as_array);
+            let mut timeouts = loom
+                .timeouts()
+                .iter()
+                .filter(|timeout| timeout.state == *name);
+            let rows = loom.table().iter().filter(|row| row.from == *name);
+            for (index, row) in rows.enumerate() {
+                let when = ways
+                    .and_then(|ways| ways.get(index))
+                    .and_then(|way| way.get("when"))
+                    .map(|condition| format!("when {condition}"));
+                let label = match row.exited {
+                    Some(Exited::Passed) => Some(beside("passed", when)),
+                    Some(Exited::Failed) => Some(beside("failed", when)),
+                    None if row.timeout => {
+                        let after = timeouts
+                            .next()
+                            .map(|timeout| timeout.after)
+                            .unwrap_or_default();
+                        Some(format!(
+                            "after {}",
+                            write_duration(Duration::from_millis(after))
+                        ))
+                    }
+                    None if row.guard.is_some() => Some(when.unwrap_or_else(|| "when".to_string())),
+                    None if index == 0 => None,
+                    None => Some("otherwise".to_string()),
+                };
+                edges.push(Edge {
+                    from,
+                    to: place(&row.to),
+                    label,
+                });
+            }
+        }
+        Ok(Self {
+            states,
+            start: place(loom.start()),
+            edges,
+        })
+    }
+
+    /// Whether no edge leaves the state at `place`.
+    fn ends(&self, place: usize) -> bool {
+        !self.edges.iter().any(|edge| edge.from == place)
+    }
+}
+
 /// Decision 0026, item 24.4. The draft `definition` drawn as Mermaid's
 /// `stateDiagram-v2`, one line for each statement, each ending in a new
 /// line.
@@ -74,94 +202,48 @@ const CLASSES: &str = concat!(
 /// Every fault building the loom finds, as the host refuses the draft for
 /// at its start: a draft with faults is not drawn.
 pub fn mermaid(definition: &Definition) -> Result<String, Vec<ConstructionError>> {
-    let mut parts = definition.clone().parts::<Value, ()>(NAME)?;
-    parts.manifest.endpoint = ENDPOINT.to_string();
-    let loom = Loom::new(parts)?;
-    // The draft as written, for the conditions a guard no longer shows. A
-    // definition read from a draft is always written back; one built in
-    // Rust with a value where none is written is not, and its `when`
-    // edges are then labelled `when` alone.
-    let written = serde_json::to_value(definition).unwrap_or_default();
-
-    let states = loom.states();
-    let ids: Vec<String> = states
+    let drawing = Drawing::of(definition)?;
+    let ids: Vec<String> = drawing
+        .states
         .iter()
         .enumerate()
-        .map(|(place, name)| {
-            if plain(name) {
-                name.clone()
+        .map(|(place, state)| {
+            if plain(&state.name) {
+                state.name.clone()
             } else {
                 format!("_{place}")
             }
         })
         .collect();
-    let id = |name: &str| {
-        let place = states.iter().position(|state| state == name);
-        place
-            .and_then(|place| ids.get(place))
-            .map_or("", String::as_str)
-    };
+    let id = |place: usize| ids.get(place).map_or("", String::as_str);
 
     let mut text = format!("stateDiagram-v2\n{CLASSES}");
-    for (name, id) in states.iter().zip(&ids) {
-        if id != name {
-            let _ = writeln!(text, "    state \"{}\" as {id}", escaped(name));
+    for (state, id) in drawing.states.iter().zip(&ids) {
+        if *id != state.name {
+            let _ = writeln!(text, "    state \"{}\" as {id}", escaped(&state.name));
         }
     }
-    let _ = writeln!(text, "    [*] --> {}", id(loom.start()));
-    for (name, from) in states.iter().zip(&ids) {
-        let ways = written
-            .get("state")
-            .and_then(|states| states.get(name))
-            .and_then(|state| state.get("move"))
-            .and_then(Value::as_array);
-        let mut timeouts = loom
-            .timeouts()
-            .iter()
-            .filter(|timeout| timeout.state == *name);
-        let rows = loom.table().iter().filter(|row| row.from == *name);
-        let mut any = false;
-        for (index, row) in rows.enumerate() {
-            any = true;
-            let when = ways
-                .and_then(|ways| ways.get(index))
-                .and_then(|way| way.get("when"))
-                .map(|condition| format!("when {condition}"));
-            let label = match row.exited {
-                Some(Exited::Passed) => Some(beside("passed", when)),
-                Some(Exited::Failed) => Some(beside("failed", when)),
-                None if row.timeout => {
-                    let after = timeouts
-                        .next()
-                        .map(|timeout| timeout.after)
-                        .unwrap_or_default();
-                    Some(format!(
-                        "after {}",
-                        write_duration(Duration::from_millis(after))
-                    ))
-                }
-                None if row.guard.is_some() => Some(when.unwrap_or_else(|| "when".to_string())),
-                None if index == 0 => None,
-                None => Some("otherwise".to_string()),
-            };
-            let to = id(&row.to);
-            match label {
+    let _ = writeln!(text, "    [*] --> {}", id(drawing.start));
+    for (place, from) in ids.iter().enumerate() {
+        for edge in drawing.edges.iter().filter(|edge| edge.from == place) {
+            let to = id(edge.to);
+            match &edge.label {
                 Some(label) => {
-                    let _ = writeln!(text, "    {from} --> {to}: {}", escaped(&label));
+                    let _ = writeln!(text, "    {from} --> {to}: {}", escaped(label));
                 }
                 None => {
                     let _ = writeln!(text, "    {from} --> {to}");
                 }
             }
         }
-        if !any {
+        if drawing.ends(place) {
             let _ = writeln!(text, "    {from} --> [*]");
         }
     }
-    for (name, id) in states.iter().zip(&ids) {
-        let kind = match loom.command(name).map(|command| command.verb) {
-            Some(Verb::Take) => "waiting",
-            Some(Verb::Run | Verb::Query) => "running",
+    for (state, id) in drawing.states.iter().zip(&ids) {
+        let kind = match state.kind {
+            Some(Kind::Waiting) => "waiting",
+            Some(Kind::Running) => "running",
             None => continue,
         };
         let _ = writeln!(text, "    class {id} {kind}");
