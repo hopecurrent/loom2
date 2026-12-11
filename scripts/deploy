@@ -1,0 +1,283 @@
+#!/bin/sh
+# scripts/deploy — deploy the weave in a directory to Fly.io or to a
+# Cloudflare Worker, then ask its GET /health and fail unless the weave it
+# serves is the one in the directory (plan item 23.18; decisions 0025,
+# 0027, 0029 and 0031).
+#
+# usage   scripts/deploy [--dry-run] <directory> [fly|cloudflare]
+#
+# The place is told by the file the directory holds: fly.toml for Fly.io,
+# wrangler.jsonc for Cloudflare. A directory that holds both is told which
+# by the second argument, and is refused without one.
+#
+# Nothing here names an account, an app, an address or a secret: each is
+# read from a variable, and a variable that is not set stops the script,
+# naming it, before anything is run. A secret's value is never an
+# argument of a command this script runs or prints.
+#
+# Fly.io (the directory holds fly.toml and threading.fly.json, the
+# threading the host image reads, and the weave it names):
+#   FLY_API_TOKEN  the token fly uses
+#   FLY_APP        the app's name; fly.toml names none (decision 0031)
+#   STOE_IMAGE     the image to run, already built and published where
+#                  Fly.io can pull it: the host in the weave's image
+#                  (containers/host/Dockerfile), built for linux/amd64
+#                  where that is native. Nothing is built here.
+#   Each variable the threading names (its token, an adapter's address
+#   and headers, `variables`) must be a secret of the app; the script asks
+#   `fly secrets list` for their names and stops naming any missing.
+#   The health asked is https://$FLY_APP.fly.dev/health.
+#
+# Cloudflare (the directory holds wrangler.jsonc and threading.json, whose
+# `weave` names the weave):
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID  what wrangler uses
+#   STOE_ENDPOINT  the address the Worker is reached at, handed to it as
+#                  ENDPOINT; its /health is asked
+#   STOE_TOKEN must be a secret of the Worker, or the loom is open to
+#   anyone: `wrangler secret list` is asked for its name.
+#   Wrangler builds a Worker's container images for linux/amd64, so with
+#   containers it runs only where amd64 is native (finding 111): on
+#   another machine a real run stops, and a dry run says so.
+#
+# env     STOE_DEPLOY_WAIT  Seconds to keep asking /health (default 300),
+#                           every 5 seconds.
+#
+# --dry-run checks the directory and the variables as a real run does,
+# then prints each command it would run, and runs none.
+#
+# exit    0 when the place serves the directory's weave; 1 when a check
+#         fails or the place does not; 2 for a usage error.
+#
+# needs   jq and curl; fly for Fly.io, wrangler for Cloudflare.
+set -eu
+
+usage() {
+    echo "usage: scripts/deploy [--dry-run] <directory> [fly|cloudflare]" >&2
+    exit 2
+}
+stop() {
+    echo "deploy: $*" >&2
+    exit 1
+}
+
+dry=""
+if [ "${1:-}" = "--dry-run" ]; then
+    dry=1
+    shift
+fi
+[ $# -ge 1 ] && [ $# -le 2 ] || usage
+case "$1" in -*) usage ;; esac
+dir=${1%/}
+place=${2:-}
+case "$place" in "" | fly | cloudflare) ;; *) usage ;; esac
+[ -d "$dir" ] || stop "$dir is not a directory"
+
+# ---- the place -------------------------------------------------------------
+if [ -z "$place" ]; then
+    if [ -f "$dir/fly.toml" ] && [ -f "$dir/wrangler.jsonc" ]; then
+        stop "$dir holds fly.toml and wrangler.jsonc: say which, scripts/deploy $dir fly or scripts/deploy $dir cloudflare"
+    elif [ -f "$dir/fly.toml" ]; then
+        place=fly
+    elif [ -f "$dir/wrangler.jsonc" ]; then
+        place=cloudflare
+    else
+        stop "$dir holds neither fly.toml (Fly.io) nor wrangler.jsonc (Cloudflare)"
+    fi
+fi
+
+# ---- what each run needs -----------------------------------------------------
+# A command, printed shell-quoted, then run unless this is a dry run.
+quote() {
+    for word in "$@"; do
+        case "$word" in
+            "" | *[!A-Za-z0-9_./:=@%+,-]*)
+                # Each ' as '\'', in the shell alone: a command
+                # substitution would drop a last newline.
+                printf "'"
+                rest=$word
+                while :; do
+                    case "$rest" in
+                        *"'"*)
+                            printf "%s'\\''" "${rest%%"'"*}"
+                            rest=${rest#*"'"}
+                            ;;
+                        *) break ;;
+                    esac
+                done
+                printf "%s' " "$rest"
+                ;;
+            *) printf '%s ' "$word" ;;
+        esac
+    done
+}
+quoted() {
+    line=$(quote "$@")
+    printf '%s' "${line% }"
+}
+run() {
+    if [ -n "$dry" ]; then
+        printf 'would run: %s\n' "$(quoted "$@")"
+    else
+        printf '+ %s\n' "$(quoted "$@")"
+        "$@"
+    fi
+}
+
+need_variables() {
+    missing=""
+    for name in "$@"; do
+        eval "value=\${$name:-}"
+        # shellcheck disable=SC2154 # set by the eval
+        [ -n "$value" ] || missing="$missing $name"
+    done
+    [ -z "$missing" ] || stop "not set:$missing. Set each in the environment (in a pipeline, from its secrets) and run again; nothing was run"
+}
+
+need_tool() {
+    tool=$1 how=$2
+    command -v "$tool" >/dev/null 2>&1 && return 0
+    if [ -n "$dry" ]; then
+        echo "deploy: note: $tool is not on this machine, and a real run stops here. $how" >&2
+    else
+        stop "$tool is not on this machine. $how"
+    fi
+}
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | cut -d' ' -f1
+    else
+        shasum -a 256 "$1" | cut -d' ' -f1
+    fi
+}
+
+# The weave a threading names, read from the threading's directory.
+weave_of() {
+    threading=$1
+    [ -f "$threading" ] || stop "$threading is not here: it names the weave that is deployed"
+    name=$(jq -r '.weave // empty | strings' "$threading") ||
+        stop "$threading is not JSON"
+    [ -n "$name" ] || stop "$threading names no weave: say which with \"weave\""
+    [ -f "$dir/$name" ] || stop "$dir/$name, the weave $threading names, is not here"
+    printf '%s\n' "$dir/$name"
+}
+
+# Every variable a threading names: its token, an adapter's address and
+# headers, and `variables`.
+names_in() {
+    jq -r '[.token.env?, (.adapters[]? | .url.env?, (.headers[]? | .env?)), .variables[]?]
+        | map(strings) | unique[]' "$1"
+}
+
+# Asks GET <url> until its weave's sha256 is the one given, for up to
+# STOE_DEPLOY_WAIT seconds.
+ask_health() {
+    url=$1 want=$2
+    wait=${STOE_DEPLOY_WAIT:-300}
+    if [ -n "$dry" ]; then
+        printf 'would ask: %s until its weave.sha256 is %s, for up to %s seconds\n' "$url" "$want" "$wait"
+        return 0
+    fi
+    printf '+ asking %s for weave.sha256 %s\n' "$url" "$want"
+    waited=0 seen="no answer"
+    while :; do
+        if body=$(curl -fsS --max-time 10 "$url" 2>/dev/null); then
+            seen=$(printf '%s' "$body" | jq -r '.weave.sha256 // "none" | strings' 2>/dev/null) ||
+                seen="an answer that is not health JSON"
+            if [ "$seen" = "$want" ]; then
+                echo "deployed: $url serves the weave $want"
+                return 0
+            fi
+        fi
+        [ "$waited" -lt "$wait" ] || break
+        sleep 5
+        waited=$((waited + 5))
+    done
+    stop "$url does not serve this weave after $wait seconds: want sha256 $want, saw $seen"
+}
+
+need_tool jq "scripts/setup installs it."
+need_tool curl "Install it with the system's packages."
+
+# ---- Fly.io ------------------------------------------------------------------
+deploy_fly() {
+    toml=$dir/fly.toml
+    threading=$dir/threading.fly.json
+    [ -f "$toml" ] || stop "$toml is not here"
+    weave=$(weave_of "$threading")
+    # Decision 0031: an app's name is an address, <app>.fly.dev.
+    if grep -Eq '^[[:space:]]*app[[:space:]]*=' "$toml"; then
+        stop "$toml names an app: remove its app line; the app is read from FLY_APP (decision 0031)"
+    fi
+    need_variables FLY_API_TOKEN FLY_APP STOE_IMAGE
+    need_tool fly "scripts/setup does not install flyctl yet; in a pipeline, install it at a written version (superfly/flyctl-actions/setup-flyctl)."
+    want=$(sha256_of "$weave")
+    needed=$(names_in "$threading")
+
+    if [ -n "$needed" ]; then
+        if [ -n "$dry" ]; then
+            run fly secrets list --app "$FLY_APP" --json
+            printf 'would check: each of %s is a secret of the app\n' "$(echo $needed)"
+        else
+            printf '+ %s\n' "$(quoted fly secrets list --app "$FLY_APP" --json)"
+            held=$(fly secrets list --app "$FLY_APP" --json) ||
+                stop "fly secrets list failed: the app $FLY_APP must exist (fly apps create) with its secrets set (fly secrets set) first"
+            names=$(printf '%s' "$held" | jq -r '.[] | (.Name // .name) | strings') ||
+                stop "fly secrets list did not answer a JSON list"
+            absent=""
+            for name in $needed; do
+                printf '%s\n' "$names" | grep -qx "$name" || absent="$absent $name"
+            done
+            [ -z "$absent" ] || stop "not secrets of the app $FLY_APP:$absent. $threading reads each; set them once with fly secrets set --app $FLY_APP. Nothing was deployed"
+        fi
+    fi
+
+    # --ha=false: one machine, as the journal is one file on one volume.
+    run fly deploy --config "$toml" --app "$FLY_APP" --image "$STOE_IMAGE" --ha=false
+    ask_health "https://$FLY_APP.fly.dev/health" "$want"
+}
+
+# ---- Cloudflare --------------------------------------------------------------
+deploy_cloudflare() {
+    config=$dir/wrangler.jsonc
+    [ -f "$config" ] || stop "$config is not here"
+    weave=$(weave_of "$dir/threading.json")
+    need_variables CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID STOE_ENDPOINT
+    need_tool wrangler "scripts/setup installs it."
+    if grep -q '"containers"' "$config"; then
+        machine=$(uname -m)
+        case "$machine" in
+            x86_64 | amd64) ;;
+            *)
+                why="wrangler builds the Worker's container images for linux/amd64, and this machine is $machine: nothing is built emulated (finding 111). Run it where amd64 is native, as a pipeline on an amd64 runner"
+                [ -n "$dry" ] || stop "$why"
+                echo "deploy: note: a real run stops here: $why" >&2
+                ;;
+        esac
+    fi
+    want=$(sha256_of "$weave")
+    # The weave's text as it is, its last newline kept, so the Worker's
+    # sha256 of what it is handed is the file's.
+    text=$(cat "$weave"; printf x)
+    text=${text%x}
+    endpoint=${STOE_ENDPOINT%/}
+
+    if [ -n "$dry" ]; then
+        run wrangler secret list --config "$config" --format json
+        echo "would check: STOE_TOKEN is a secret of the Worker"
+    else
+        printf '+ %s\n' "$(quoted wrangler secret list --config "$config" --format json)"
+        held=$(wrangler secret list --config "$config" --format json) ||
+            stop "wrangler secret list failed: put STOE_TOKEN first (wrangler secret put STOE_TOKEN --config $config)"
+        printf '%s' "$held" | jq -r '.[] | .name | strings' | grep -qx STOE_TOKEN ||
+            stop "STOE_TOKEN is not a secret of the Worker, so its loom would be open to anyone: wrangler secret put STOE_TOKEN --config $config. Nothing was deployed"
+    fi
+
+    run wrangler deploy --config "$config" --var "WEAVE:$text" --var "ENDPOINT:$endpoint"
+    ask_health "$endpoint/health" "$want"
+}
+
+case "$place" in
+    fly) deploy_fly ;;
+    cloudflare) deploy_cloudflare ;;
+esac

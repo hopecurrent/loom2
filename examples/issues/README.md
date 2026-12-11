@@ -100,6 +100,27 @@ held under is answered 404, `{"error":"no record is held under \"7\""}`.
 `scripts/test-fly-image` builds the image for the machine's own platform
 (`STOE_PLATFORM` names another) and runs it as
 Fly.io would, with a volume at `/data` and `STOE_TOKEN` set: it needs
-Docker and no Fly.io account. A real deploy follows the comments in
-`fly.toml`: the app's name, a volume, `fly secrets set STOE_TOKEN=…`, the
-image pushed to Fly.io's registry, and `fly deploy --ha=false`.
+Docker and no Fly.io account.
+
+## Deploying
+
+`scripts/deploy` deploys this directory, and asks the place's
+`GET /health` until it serves this `issues.json`. The directory holds both
+`fly.toml` and `wrangler.jsonc`, so it is told which:
+
+```sh
+scripts/deploy examples/issues fly
+scripts/deploy examples/issues cloudflare
+```
+
+Nothing names an app, an address or a secret: each is a variable, and one
+not set stops the script, naming it, before anything runs. Fly.io reads
+`FLY_API_TOKEN`, `FLY_APP` (the app; `fly.toml` names none) and
+`STOE_IMAGE` (the host image, `containers/host/Dockerfile` on this
+weave's image, built for linux/amd64 where that is native and pushed where
+Fly.io pulls it); the app is created once, with its volume `stoe_data`
+and the secret `STOE_TOKEN`. Cloudflare reads `CLOUDFLARE_API_TOKEN`,
+`CLOUDFLARE_ACCOUNT_ID` and `STOE_ENDPOINT` (the Worker's address), wants
+`STOE_TOKEN` as the Worker's secret, and runs only on an amd64 machine,
+since wrangler builds the container image for it. `--dry-run` checks the
+same and prints each command without running it.
