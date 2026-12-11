@@ -23,8 +23,23 @@
 //!   them is still running.
 //! - A command still running when its host stops is killed the same way.
 //!   One that ends in time leaves what it started in the background alone.
+//!
+//! **In the weave's image** (decision 0029, points 1 and 2). When the
+//! threading names an `image`, every command of the draft is run in a new
+//! container of it ([`Container`]): the program is `docker`, found on the
+//! `PATH`, and the command is
+//! `docker run --rm -i --name stoe-<the host's pid>-<the command's number>
+//! --entrypoint "" <image>` followed by what is run without one, `sh -c
+//! <line>` or the list. A name found in the `leaves/` folder is named
+//! `leaves/<name>`, relative to the image's working directory, as on a
+//! Worker: the image holds the file. [`missing`] still looks in the folder
+//! beside the draft, which the image is built from. At the limit, or when
+//! the host stops, `docker kill <name>` is run before the process group is
+//! killed, so no container is left running. A `docker` that cannot be
+//! found, or an image that cannot be run, is a command that failed.
 
 use std::cell::Cell;
+use std::fmt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
@@ -32,7 +47,7 @@ use std::time::Duration;
 
 use loom_core::Exited;
 use loom_engine::Line;
-use loom_engine::construct::Command as EngineCommand;
+use loom_engine::construct::{Command as EngineCommand, Verb};
 use loom_engine::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
@@ -41,14 +56,28 @@ use tokio::process::Command;
 
 pub use loom_engine::host::{DEFAULT_LIMIT, Leaf, Leaves};
 
+/// The path the file `leaves/<name>` in `folder` is run by, when it is
+/// there: its path on this machine, or, run `inside` an image,
+/// `leaves/<name>`, relative to the image's working directory.
+fn leaf_file(folder: &Path, name: &str, inside: bool) -> Option<String> {
+    let file = folder.join("leaves").join(name);
+    file.is_file().then(|| {
+        if inside {
+            format!("leaves/{name}")
+        } else {
+            file.to_string_lossy().into_owned()
+        }
+    })
+}
+
 /// **`LOOM-command`.** The leaf that runs the state's command `line`, as
 /// [`Leaves::for_line`] finds it: the host's leaf named `line`, else the
-/// file `leaves/<line>` in `folder`, as a quoted path, else `line` itself.
-pub(crate) fn for_line(leaves: &Leaves, line: &str, folder: &Path) -> Leaf {
+/// file `leaves/<line>` in `folder`, as a quoted path, `leaves/<line>`
+/// when it is run `inside` an image, else `line` itself.
+pub(crate) fn for_line(leaves: &Leaves, line: &str, folder: &Path, inside: bool) -> Leaf {
     leaves.for_line(line, |name| {
-        let file = folder.join("leaves").join(name);
-        let path = file.to_string_lossy().replace('\'', "'\\''");
-        file.is_file().then(|| format!("'{path}'"))
+        let path = leaf_file(folder, name, inside)?;
+        Some(format!("'{}'", path.replace('\'', "'\\''")))
     })
 }
 
@@ -56,17 +85,20 @@ pub(crate) fn for_line(leaves: &Leaves, line: &str, folder: &Path) -> Leaf {
 /// argument, as it is run, and its limit. Its first item is looked up as a
 /// line is ([`for_line`]): when the host names a command for it, that
 /// command is run with `sh -c`, the rest of the list its arguments; else
-/// the file `leaves/<name>` in `folder` is the program, run by its path;
-/// else the first item is. The rest of the list is never handed to a
-/// shell: nothing in it is split or quoted.
-pub(crate) fn for_list(leaves: &Leaves, list: &[String], folder: &Path) -> (Vec<String>, Duration) {
+/// the file `leaves/<name>` in `folder` is the program, run by its path,
+/// `leaves/<name>` when it is run `inside` an image; else the first item
+/// is. The rest of the list is never handed to a shell: nothing in it is
+/// split or quoted.
+pub(crate) fn for_list(
+    leaves: &Leaves,
+    list: &[String],
+    folder: &Path,
+    inside: bool,
+) -> (Vec<String>, Duration) {
     let Some((first, arguments)) = list.split_first() else {
         return (Vec::new(), DEFAULT_LIMIT);
     };
-    let leaf = leaves.for_line(first, |name| {
-        let file = folder.join("leaves").join(name);
-        file.is_file().then(|| file.to_string_lossy().into_owned())
-    });
+    let leaf = leaves.for_line(first, |name| leaf_file(folder, name, inside));
     // `for_line` always gives a leaf with a command.
     let program = leaf.command.unwrap_or_else(|| first.clone());
     let hosts = leaves
@@ -83,17 +115,56 @@ pub(crate) fn for_list(leaves: &Leaves, list: &[String], folder: &Path) -> (Vec<
 }
 
 /// **`LOOM-command`.** Why each of `commands` cannot be run, one line for
-/// each, found as [`for_line`] and [`for_list`] find it, before any is
-/// started.
+/// each, as [`unfound`] finds them: what a host's start refuses with.
+pub(crate) fn missing(leaves: &Leaves, commands: &[EngineCommand], folder: &Path) -> Vec<String> {
+    unfound(leaves, commands, folder)
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// One command that cannot be run: its state, how the state runs it, the
+/// name it is looked up by, the path looked at, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Missing {
+    /// The state whose command it is.
+    pub state: String,
+    /// The key the state's command is written under.
+    pub verb: Verb,
+    /// The command's name: the line, or a list's first item.
+    pub name: String,
+    /// The file looked at.
+    pub path: PathBuf,
+    /// Why that file cannot be run.
+    pub why: &'static str,
+}
+
+impl fmt::Display for Missing {
+    /// `state "<state>": command "<name>": <path>: <why>`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "state {:?}: command {:?}: {}: {}",
+            self.state,
+            self.name,
+            self.path.display(),
+            self.why
+        )
+    }
+}
+
+/// **`LOOM-command`.** Each of `commands` that cannot be run, found as
+/// [`for_line`] and [`for_list`] find it, before any is started: what a
+/// host's start and `loom check --host` both ask.
 ///
 /// A command that is a name, a line or a list's first item, and that the
 /// host names no command for, is the file `leaves/<name>` in `folder`:
 /// only that folder is looked in (decision 0017). A list whose first item
 /// is a path is that file. Either file that is not there, is not a file,
-/// or cannot be run is one line here, naming the state, the command and
-/// the path looked at. A command line the host runs with `sh -c`, its own
-/// or the state's, is not checked.
-pub(crate) fn missing(leaves: &Leaves, commands: &[EngineCommand], folder: &Path) -> Vec<String> {
+/// or cannot be run is one [`Missing`] here. A command line the host runs
+/// with `sh -c`, its own or the state's, is not checked.
+#[must_use]
+pub fn unfound(leaves: &Leaves, commands: &[EngineCommand], folder: &Path) -> Vec<Missing> {
     commands
         .iter()
         .filter_map(|command| {
@@ -101,13 +172,15 @@ pub(crate) fn missing(leaves: &Leaves, commands: &[EngineCommand], folder: &Path
                 Line::String(line) => (line.as_str(), false),
                 Line::List(list) => (list.first()?.as_str(), true),
             };
-            let file = file_of(leaves, name, list, folder)?;
-            let why = unrunnable(&file)?;
-            Some(format!(
-                "state {:?}: command {name:?}: {}: {why}",
-                command.state,
-                file.display()
-            ))
+            let path = file_of(leaves, name, list, folder)?;
+            let why = unrunnable(&path)?;
+            Some(Missing {
+                state: command.state.clone(),
+                verb: command.verb,
+                name: name.to_string(),
+                path,
+                why,
+            })
         })
         .collect()
 }
@@ -161,25 +234,42 @@ pub fn parse(pair: &str) -> Result<(String, String), String> {
 ///
 /// A command run by `sh -c` starts processes of its own, and killing the
 /// shell alone leaves them running. They are all in the shell's group, so
-/// the group is what is killed.
-struct Group(Option<Pid>);
+/// the group is what is killed. A command run in a container is killed
+/// first with `docker kill`, by the container's name: killing the `docker`
+/// client leaves the container running.
+struct Group(Option<Pid>, Option<String>);
 
 impl Group {
-    /// The group led by the process `id`. A process that has been waited
-    /// for has no ID, and then there is no group to kill.
-    fn led_by(id: Option<u32>) -> Self {
+    /// The group led by the process `id`, running in the container named
+    /// `container`, when there is one. A process that has been waited for
+    /// has no ID, and then there is no group to kill.
+    fn led_by(id: Option<u32>, container: Option<&str>) -> Self {
         // A process ID past `i32::MAX` is none this system hands out.
-        Self(id.and_then(|id| i32::try_from(id).ok()).map(Pid::from_raw))
+        let group = id.and_then(|id| i32::try_from(id).ok()).map(Pid::from_raw);
+        Self(group, container.map(str::to_string))
     }
 
-    /// The command ended by itself: its group is left alone.
+    /// The command ended by itself: its group and its container are left
+    /// alone.
     fn done(mut self) {
         self.0 = None;
+        self.1 = None;
     }
 }
 
 impl Drop for Group {
     fn drop(&mut self) {
+        if let Some(name) = &self.1 {
+            // Waited for, so the container is gone before its client is
+            // killed. A container already gone, or no `docker`, is no
+            // matter: there is nothing left to kill.
+            let _ = std::process::Command::new("docker")
+                .args(["kill", name])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
         if let Some(group) = self.0 {
             // A group with nothing left in it is already gone.
             let _ = killpg(group, Signal::SIGKILL);
@@ -259,7 +349,7 @@ fn exit_of(status: ExitStatus, words: &str) -> Exit<'_> {
 pub async fn run_line(line: &str, limit: Duration, stdin: Vec<u8>) -> Ran {
     let mut command = Command::new("sh");
     command.arg("-c").arg(line);
-    run_command(command, limit, stdin).await
+    run_command(command, limit, stdin, None).await
 }
 
 /// Run the program `list` names first, each item after it one argument,
@@ -273,12 +363,63 @@ pub async fn run_list(list: &[String], limit: Duration, stdin: Vec<u8>) -> Ran {
     };
     let mut command = Command::new(program);
     command.args(arguments);
-    run_command(command, limit, stdin).await
+    run_command(command, limit, stdin, None).await
+}
+
+/// **Decision 0029, points 1 and 2.** A new container of the weave's
+/// image, which one command is run in: named for this host's process and
+/// the command's number, so the host can kill it by its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Container {
+    /// The image, as `docker run` takes it.
+    image: String,
+    /// The container's name: `stoe-<the host's pid>-<the command's number>`.
+    name: String,
+}
+
+impl Container {
+    /// The container of `image` the command numbered `number` runs in.
+    pub(crate) fn of(image: &str, number: u64) -> Self {
+        Self {
+            image: image.to_string(),
+            name: format!("stoe-{}-{number}", std::process::id()),
+        }
+    }
+
+    /// Run `line` in this container, `stdin` on its standard input, for no
+    /// longer than `limit`, and say how it ended, as [`run_line`] and
+    /// [`run_list`] do: `docker run --rm -i --name <name> --entrypoint ""
+    /// <image>`, then `sh -c <line>`, or the list. At the limit, or when
+    /// this future is dropped, the container is killed by its name before
+    /// the `docker` client's group is.
+    pub(crate) async fn run(&self, line: &Line, limit: Duration, stdin: Vec<u8>) -> Ran {
+        let mut command = Command::new("docker");
+        command.args(["run", "--rm", "-i", "--name", &self.name]);
+        command.args(["--entrypoint", "", &self.image]);
+        match line {
+            Line::String(line) => {
+                command.args(["sh", "-c", line]);
+            }
+            Line::List(list) if list.is_empty() => {
+                return Ran::none(command_not_started("the list names no program"));
+            }
+            Line::List(list) => {
+                command.args(list);
+            }
+        }
+        run_command(command, limit, stdin, Some(&self.name)).await
+    }
 }
 
 /// Run `command`, `input` on its standard input, for no longer than
-/// `limit`: the body of [`run_line`] and [`run_list`].
-async fn run_command(mut command: Command, limit: Duration, input: Vec<u8>) -> Ran {
+/// `limit`: the body of [`run_line`], [`run_list`] and [`Container::run`].
+/// A command run in the container named `container` has it killed first.
+async fn run_command(
+    mut command: Command,
+    limit: Duration,
+    input: Vec<u8>,
+    container: Option<&str>,
+) -> Ran {
     let spawned = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -305,7 +446,7 @@ async fn run_command(mut command: Command, limit: Duration, input: Vec<u8>) -> R
     tokio::pin!(ended);
     // Declared after the command, so dropped before it: the group is killed
     // while its leader's ID is still the leader's.
-    let group = Group::led_by(id);
+    let group = Group::led_by(id, container);
 
     let Ok(output) = tokio::time::timeout(limit, &mut ended).await else {
         drop(group);

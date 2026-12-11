@@ -57,7 +57,7 @@ fn check_0026_json_a_draft_with_no_fault_is_an_empty_list() -> TestResult {
     let (status, out, err) = checked(DEV, "")?;
 
     assert_eq!(status, Some(0));
-    assert_eq!(out, json!({ "draft": DEV, "faults": [] }));
+    assert_eq!(out, json!({ "draft": DEV, "faults": [], "warnings": [] }));
     assert_eq!(err, "");
     Ok(())
 }
@@ -66,7 +66,7 @@ fn check_0026_json_a_draft_with_no_fault_is_an_empty_list() -> TestResult {
 /// code and message, the draft named once, and the status is 1.
 #[test]
 fn check_0026_json_says_each_fault_as_data() -> TestResult {
-    let draft = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#;
+    let draft = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
     let (status, out, err) = checked("-", draft)?;
 
     assert_eq!(status, Some(1));
@@ -81,6 +81,7 @@ fn check_0026_json_says_each_fault_as_data() -> TestResult {
                 "code": "dead-way-out",
                 "message": "state \"a\": the way out to \"c\" can never be taken, it is written after a way out with no condition",
             }],
+            "warnings": [],
         })
     );
     assert_eq!(err, "");
@@ -165,5 +166,32 @@ fn check_0026_json_names_each_kind_of_fault() -> TestResult {
     for (draft, code) in cases {
         assert_eq!(codes(draft)?, [code], "{draft}");
     }
+    Ok(())
+}
+
+/// Decision 0026, item 25.1: `warnings` carries each warning as a fault is
+/// carried; `faults` stays what the host refuses, so a draft with warnings
+/// alone has none and exits 0.
+#[test]
+fn check_0026_json_carries_the_warnings() -> TestResult {
+    let draft = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }] } } }"#;
+    let (status, out, err) = checked("-", draft)?;
+
+    assert_eq!(status, Some(0));
+    assert_eq!(
+        out,
+        json!({
+            "draft": "-",
+            "faults": [],
+            "warnings": [{
+                "line": 1,
+                "column": 44,
+                "path": "/state/a/move/0",
+                "code": "unwritten-state",
+                "message": "state \"a\": the way out to \"b\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out",
+            }],
+        })
+    );
+    assert_eq!(err, "");
     Ok(())
 }

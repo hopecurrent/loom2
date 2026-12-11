@@ -1,0 +1,588 @@
+//! Decision 0026, point 5, item 24.12: `loom dash <threading>… [--port N]`
+//! serves one page on `127.0.0.1` that shows each loom's health and what
+//! it holds. Run as a user runs it, as a process, beside looms started
+//! here; no spec id names the dashboard yet, so each test names the
+//! decision.
+
+use std::error::Error;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::routing::get;
+use loom_engine::serve::sha256;
+use loom_server::host::{self, HostDocument};
+use loom_server::weave::RunningLoom;
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::{Child, Command};
+
+type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
+
+/// A draft whose records wait an hour at the start: what a test posts is
+/// still where it was put when the dashboard asks.
+const DESK: &str = r#"{
+  "start": "new",
+  "state": {
+    "new": { "move": [{ "after": "1h", "go": "done" }] },
+    "done": {}
+  }
+}
+"#;
+
+/// The token the guarded looms here are started with, and its variable.
+const SECRET: &str = "dash-s3cret-token";
+const VARIABLE: &str = "DASH_TEST_TOKEN";
+
+/// A file in the temporary directory, removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn holding(name: &str, text: &str) -> std::io::Result<Self> {
+        let path = std::env::temp_dir().join(format!("loom-dash-{}-{name}", std::process::id()));
+        std::fs::write(&path, text)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// A loom started here from the draft `name`, with the token when
+/// `guarded`, and the threading that says where it is.
+struct Loom {
+    running: RunningLoom,
+    draft: Scratch,
+    threading: Scratch,
+}
+
+async fn loom(name: &str, guarded: bool) -> Result<Loom, Box<dyn Error + Send + Sync>> {
+    let draft = Scratch::holding(&format!("{name}.json"), DESK)?;
+    let mut document = json!({ "loom": draft.0, "port": 0 });
+    if guarded {
+        document["token"] = json!({ "env": VARIABLE });
+    }
+    let host = host::settle_with(HostDocument::from_json(&document.to_string())?, |_| {
+        Some(SECRET.to_string())
+    })?;
+    let running = host.start().await?;
+    document["port"] = json!(running.bound().port());
+    let threading = Scratch::holding(&format!("{name}-threading.json"), &document.to_string())?;
+    Ok(Loom {
+        running,
+        draft,
+        threading,
+    })
+}
+
+/// `loom dash`, running, and the address it serves on.
+struct Dash {
+    process: Child,
+    url: String,
+    said: Vec<String>,
+}
+
+impl Dash {
+    /// `loom dash` started with `threadings` on a port the system picks,
+    /// with the token's variable set when `token` is.
+    async fn start(
+        threadings: &[&PathBuf],
+        token: bool,
+    ) -> Result<Self, Box<dyn Error + Send + Sync>> {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_loom"));
+        command
+            .arg("dash")
+            .args(threadings)
+            .args(["--port", "0"])
+            .env_remove(VARIABLE)
+            .stdout(Stdio::piped())
+            .kill_on_drop(true);
+        if token {
+            command.env(VARIABLE, SECRET);
+        }
+        let mut process = command.spawn()?;
+        let stdout = process.stdout.take().ok_or("dash has no stdout")?;
+        let mut lines = BufReader::new(stdout).lines();
+        let mut said = Vec::new();
+        let url = loop {
+            let line = lines.next_line().await?.ok_or("dash never listened")?;
+            if let Some(url) = line.strip_prefix("dash listening on ") {
+                break url.to_string();
+            }
+            said.push(line);
+        };
+        Ok(Self { process, url, said })
+    }
+
+    /// `GET <path>` of the dashboard: its status and its body.
+    async fn get(&self, path: &str) -> Result<(u16, String), Box<dyn Error + Send + Sync>> {
+        let reply = reqwest::get(format!("{}{path}", self.url)).await?;
+        Ok((reply.status().as_u16(), reply.text().await?))
+    }
+
+    /// What `GET /looms` says.
+    async fn looms(&self) -> Result<Vec<Value>, Box<dyn Error + Send + Sync>> {
+        let (status, body) = self.get("/looms").await?;
+        assert_eq!(status, 200, "{body}");
+        Ok(serde_json::from_str(&body)?)
+    }
+
+    /// Stop the dashboard as a process is stopped, and say that it exited
+    /// with success.
+    async fn stop(mut self) -> TestResult {
+        let id = self.process.id().ok_or("dash has no ID")?;
+        kill(Pid::from_raw(i32::try_from(id)?), Signal::SIGTERM)?;
+        let status = self.process.wait().await?;
+        assert!(status.success(), "{status}");
+        Ok(())
+    }
+}
+
+/// Post `record` to `loom`, at its start or in `state`, with the token.
+async fn post(loom: &RunningLoom, state: Option<&str>, record: &Value) -> TestResult {
+    let query = state
+        .map(|state| format!("?state={state}"))
+        .unwrap_or_default();
+    let reply = reqwest::Client::new()
+        .post(format!("{}/records{query}", loom.base_url()))
+        .bearer_auth(SECRET)
+        .json(record)
+        .send()
+        .await?;
+    assert_eq!(reply.status().as_u16(), 201);
+    Ok(())
+}
+
+/// A port nothing listens on: one the system handed out and took back.
+async fn closed_port() -> std::io::Result<u16> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    listener.local_addr().map(|address| address.port())
+}
+
+/// Decision 0026, point 5. `loom dash` serves one page, on `127.0.0.1`
+/// and nowhere else, built into the binary: it loads nothing from the
+/// network, asks the dashboard's own `looms` and asks again every three
+/// seconds. It says where it serves and where each loom is.
+#[tokio::test]
+async fn dash_serves_one_page_on_loopback_that_asks_again() -> TestResult {
+    let desk = loom("page", false).await?;
+    let dash = Dash::start(&[&desk.threading.0], false).await?;
+    assert!(dash.url.starts_with("http://127.0.0.1:"), "{}", dash.url);
+    assert!(
+        dash.said.contains(&format!(
+            "dash: {} is at {}",
+            desk.threading.0.display(),
+            desk.running.base_url()
+        )),
+        "{:?}",
+        dash.said
+    );
+
+    let reply = reqwest::get(format!("{}/", dash.url)).await?;
+    assert_eq!(reply.status().as_u16(), 200);
+    let kind = reply.headers().get("content-type").cloned();
+    assert!(kind.is_some_and(|kind| {
+        kind.to_str()
+            .is_ok_and(|kind| kind.starts_with("text/html"))
+    }));
+    let page = reply.text().await?;
+    assert!(page.starts_with("<!DOCTYPE html>"));
+    assert!(
+        page.contains("fetch(\"looms\""),
+        "the page asks the dashboard"
+    );
+    assert!(page.contains("const EVERY = 3000;"), "every three seconds");
+    assert!(page.contains("setInterval(ask, EVERY)"));
+    for network in [
+        "http://",
+        "https://",
+        "src=\"//",
+        "<link",
+        "@import",
+        "<script src",
+    ] {
+        assert!(!page.contains(network), "the page loads {network}");
+    }
+
+    let (status, _) = dash.get("/nothing").await?;
+    assert_eq!(status, 404);
+    dash.stop().await?;
+    desk.running.shutdown().await;
+    Ok(())
+}
+
+/// Decision 0026, point 5. For each loom, in the order the threadings
+/// were given, the page is told its health from `GET /health` (up, the
+/// release, the draft's name and SHA-256), whether that SHA-256 is the
+/// draft file's here, and the number of records `GET /held` says are in
+/// each state, drawn in the draft as SVG.
+#[tokio::test]
+async fn dash_shows_health_and_what_each_loom_holds() -> TestResult {
+    let first = loom("held-first", true).await?;
+    let second = loom("held-second", true).await?;
+    post(&first.running, None, &json!({ "n": 1 })).await?;
+    post(&first.running, None, &json!({ "n": 2 })).await?;
+    post(&first.running, Some("done"), &json!({ "n": 3 })).await?;
+    let dash = Dash::start(&[&first.threading.0, &second.threading.0], true).await?;
+
+    let looms = dash.looms().await?;
+    assert_eq!(looms.len(), 2);
+    let seen = &looms[0];
+    assert_eq!(
+        seen["threading"],
+        json!(first.threading.0.display().to_string())
+    );
+    assert_eq!(seen["address"], json!(first.running.base_url()));
+    assert_eq!(seen["token"], json!(VARIABLE));
+    let here = sha256(DESK.as_bytes());
+    assert_eq!(
+        seen["health"],
+        json!({
+            "up": true,
+            "release": loom_engine::serve::release_id(),
+            "version": seen["health"]["version"],
+            "name": host::name_of(&first.draft.0),
+            "sha256": here,
+        })
+    );
+    assert_eq!(
+        seen["draft"],
+        json!({ "path": first.draft.0.display().to_string(), "sha256": here, "same": true })
+    );
+    assert_eq!(
+        seen["held"],
+        json!({ "states": { "new": 2, "done": 1 }, "total": 3 })
+    );
+    let svg = seen["drawing"]["svg"].as_str().ok_or("no drawing")?;
+    assert!(svg.contains("<svg"));
+    for line in ["new", "done", "2 held", "1 held", "after 1h"] {
+        assert!(svg.contains(line), "{line} is not drawn");
+    }
+
+    assert_eq!(
+        looms[1]["threading"],
+        json!(second.threading.0.display().to_string())
+    );
+    assert_eq!(looms[1]["held"], json!({ "states": {}, "total": 0 }));
+    let svg = looms[1]["drawing"]["svg"].as_str().ok_or("no drawing")?;
+    assert!(svg.contains("0 held"));
+
+    dash.stop().await?;
+    first.running.shutdown().await;
+    second.running.shutdown().await;
+    Ok(())
+}
+
+/// Decision 0026, point 5. The page asks again, and what it is told is
+/// what the loom holds now: a record posted between two asks is counted
+/// in the second.
+#[tokio::test]
+async fn dash_says_what_a_loom_holds_now() -> TestResult {
+    let desk = loom("again", false).await?;
+    let dash = Dash::start(&[&desk.threading.0], false).await?;
+    assert_eq!(dash.looms().await?[0]["held"]["total"], json!(0));
+    post(&desk.running, None, &json!({})).await?;
+    let looms = dash.looms().await?;
+    assert_eq!(
+        looms[0]["held"],
+        json!({ "states": { "new": 1 }, "total": 1 })
+    );
+    dash.stop().await?;
+    desk.running.shutdown().await;
+    Ok(())
+}
+
+/// Decision 0026, point 5: "did I deploy what I thought". A draft file
+/// here that is not what the loom runs is said: its SHA-256 is not the
+/// one the loom says, and `same` is false. One that cannot be read is
+/// said too, and not drawn.
+#[tokio::test]
+async fn dash_says_when_the_draft_here_is_not_what_runs() -> TestResult {
+    let desk = loom("changed", false).await?;
+    let dash = Dash::start(&[&desk.threading.0], false).await?;
+    let changed = DESK.replace("\"1h\"", "\"2h\"");
+    std::fs::write(&desk.draft.0, &changed)?;
+    let seen = &dash.looms().await?[0];
+    assert_eq!(seen["health"]["sha256"], json!(sha256(DESK.as_bytes())));
+    assert_eq!(seen["draft"]["sha256"], json!(sha256(changed.as_bytes())));
+    assert_eq!(seen["draft"]["same"], json!(false));
+    let svg = seen["drawing"]["svg"].as_str().ok_or("no drawing")?;
+    assert!(svg.contains("after 2h"), "the draft here is drawn");
+
+    std::fs::write(&desk.draft.0, "{ \"start\": \"nowhere\", \"state\": {} }")?;
+    let seen = &dash.looms().await?[0];
+    assert!(seen["drawing"].get("svg").is_none());
+    assert!(
+        !seen["drawing"]["faults"]
+            .as_array()
+            .ok_or("no faults")?
+            .is_empty()
+    );
+
+    std::fs::remove_file(&desk.draft.0)?;
+    let seen = &dash.looms().await?[0];
+    assert!(seen["draft"]["error"].is_string(), "{seen}");
+    assert!(seen["drawing"]["faults"].is_array());
+    assert_eq!(seen["health"]["up"], json!(true));
+
+    dash.stop().await?;
+    desk.running.shutdown().await;
+    Ok(())
+}
+
+/// Decision 0026, point 5, item 25.5a (`LOOM-host`): run from another
+/// folder, `dash` finds the draft a threading names beside the threading,
+/// as the host does, and says the loom runs what is here.
+#[tokio::test]
+async fn dash_finds_the_draft_beside_the_threading() -> TestResult {
+    let desk = loom("beside", false).await?;
+    let name = desk
+        .draft
+        .0
+        .file_name()
+        .ok_or("the draft has no name")?
+        .to_string_lossy();
+    let document = json!({ "loom": name, "port": desk.running.bound().port() });
+    let threading = Scratch::holding("beside-relative.json", &document.to_string())?;
+    assert_ne!(std::env::current_dir()?, std::env::temp_dir());
+
+    let dash = Dash::start(&[&threading.0], false).await?;
+    let seen = &dash.looms().await?[0];
+    assert_eq!(seen["draft"]["path"], json!(desk.draft.0), "{seen}");
+    assert_eq!(seen["draft"]["same"], json!(true), "{seen}");
+
+    dash.stop().await?;
+    desk.running.shutdown().await;
+    Ok(())
+}
+
+/// Decision 0026, point 5. A loom that does not answer is shown as down,
+/// with why, and its draft is still drawn, with no counts; the page does
+/// not fail, and the loom that answers beside it is shown as ever.
+#[tokio::test]
+async fn a_loom_that_does_not_answer_is_shown_down() -> TestResult {
+    let up = loom("up", false).await?;
+    let draft = Scratch::holding("gone.json", DESK)?;
+    let gone = json!({ "loom": draft.0, "port": closed_port().await? });
+    let gone = Scratch::holding("gone-threading.json", &gone.to_string())?;
+    let dash = Dash::start(&[&gone.0, &up.threading.0], false).await?;
+
+    let looms = dash.looms().await?;
+    assert_eq!(looms[0]["health"]["up"], json!(false));
+    assert!(looms[0]["health"]["reason"].is_string());
+    assert!(looms[0]["held"]["error"].is_string());
+    assert_eq!(looms[0]["draft"]["same"], Value::Null);
+    let svg = looms[0]["drawing"]["svg"].as_str().ok_or("no drawing")?;
+    assert!(!svg.contains(" held"));
+    assert_eq!(looms[1]["health"]["up"], json!(true));
+
+    dash.stop().await?;
+    up.running.shutdown().await;
+    Ok(())
+}
+
+/// What a loom made up here was asked: each request's method, path and
+/// `Authorization`.
+type Asked = Arc<Mutex<Vec<(String, String, Option<String>)>>>;
+
+/// A loom made up here that answers `/health` with `health` and `/held`
+/// with `held`, and writes down what it is asked. Its address.
+async fn made_up(health: (u16, String), held: (u16, String), asked: Asked) -> std::io::Result<u16> {
+    let answer = |reply: (u16, String)| {
+        move |State(asked): State<Asked>, request: Request| async move {
+            let authorization = request
+                .headers()
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_string);
+            if let Ok(mut asked) = asked.lock() {
+                asked.push((
+                    request.method().to_string(),
+                    request.uri().path().to_string(),
+                    authorization,
+                ));
+            }
+            (
+                axum::http::StatusCode::from_u16(reply.0).unwrap_or_default(),
+                reply.1,
+            )
+        }
+    };
+    let app = Router::new()
+        .route("/health", get(answer(health)))
+        .route("/held", get(answer(held)))
+        .with_state(asked);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    Ok(port)
+}
+
+/// Decision 0026, point 5. The dashboard asks each loom `GET /health`
+/// without the token and `GET /held` with it, and nothing else: it changes
+/// nothing on any loom. The token reaches neither the page nor what the
+/// page is told; only its variable's name does.
+#[tokio::test]
+async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
+    let asked = Asked::default();
+    let health =
+        json!({ "status": "pass", "releaseId": "r1", "version": "1", "draft": { "name": "desk" } });
+    let held = json!([{ "id": "a", "state": "new", "since": 0, "record": {} }]);
+    let port = made_up(
+        (200, health.to_string()),
+        (200, held.to_string()),
+        asked.clone(),
+    )
+    .await?;
+    let draft = Scratch::holding("asked.json", DESK)?;
+    let threading =
+        json!({ "loom": draft.0, "port": port, "listen": "0.0.0.0", "token": { "env": VARIABLE } });
+    let threading = Scratch::holding("asked-threading.json", &threading.to_string())?;
+    let dash = Dash::start(&[&threading.0], true).await?;
+
+    let (_, page) = dash.get("/").await?;
+    let (_, told) = dash.get("/looms").await?;
+    assert!(!page.contains(SECRET) && !told.contains(SECRET));
+    let looms: Vec<Value> = serde_json::from_str(&told)?;
+    assert_eq!(looms[0]["token"], json!(VARIABLE));
+    assert_eq!(
+        looms[0]["address"],
+        json!(format!("http://127.0.0.1:{port}"))
+    );
+    assert_eq!(looms[0]["health"]["name"], json!("desk"));
+    assert_eq!(
+        looms[0]["draft"]["same"],
+        Value::Null,
+        "the loom said no SHA-256"
+    );
+    assert_eq!(looms[0]["held"]["states"], json!({ "new": 1 }));
+
+    let asked = asked.lock().map_err(|_| "poisoned")?.clone();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    for (method, path, authorization) in &asked {
+        assert_eq!(method, "GET");
+        let expected = (path == "/held").then(|| format!("Bearer {SECRET}"));
+        assert_eq!(authorization, &expected, "{path}");
+    }
+    dash.stop().await?;
+    Ok(())
+}
+
+/// Decision 0026, point 5. A loom whose answers are not a loom's is
+/// shown as down, or its holdings as not read, with why: a health that is
+/// not 200, not JSON, or not `pass`; a held that is refused or not a
+/// list. A token whose variable is not set is said, and `/held` is not
+/// asked without it.
+#[tokio::test]
+async fn answers_that_are_not_a_looms_are_said() -> TestResult {
+    let draft = Scratch::holding("odd.json", DESK)?;
+    let answers = [
+        ((503, String::new()), (401, String::new()), "503", "401"),
+        (
+            (200, "not json".to_string()),
+            (200, "{}".to_string()),
+            "not JSON",
+            "not a list",
+        ),
+        (
+            (200, json!({ "status": "fail" }).to_string()),
+            (200, "[]".to_string()),
+            "fail",
+            "",
+        ),
+    ];
+    let mut threadings = Vec::new();
+    let mut expected = Vec::new();
+    for (at, (health, held, down, unread)) in answers.into_iter().enumerate() {
+        let port = made_up(health, held, Asked::default()).await?;
+        let threading = json!({ "loom": draft.0, "port": port });
+        threadings.push(Scratch::holding(
+            &format!("odd-{at}.json"),
+            &threading.to_string(),
+        )?);
+        expected.push((down, unread));
+    }
+    let port = made_up(
+        (200, "{}".to_string()),
+        (200, "[]".to_string()),
+        Asked::default(),
+    )
+    .await?;
+    let guarded = json!({ "loom": draft.0, "port": port, "token": { "env": VARIABLE } });
+    threadings.push(Scratch::holding("odd-guarded.json", &guarded.to_string())?);
+    let paths: Vec<&PathBuf> = threadings.iter().map(|scratch| &scratch.0).collect();
+    let dash = Dash::start(&paths, false).await?;
+
+    let looms = dash.looms().await?;
+    for (seen, (down, unread)) in looms.iter().zip(&expected) {
+        assert_eq!(seen["health"]["up"], json!(false), "{seen}");
+        let reason = seen["health"]["reason"].as_str().ok_or("no reason")?;
+        assert!(reason.contains(down), "{reason}");
+        if unread.is_empty() {
+            assert_eq!(seen["held"]["total"], json!(0));
+        } else {
+            let error = seen["held"]["error"].as_str().ok_or("no error")?;
+            assert!(error.contains(unread), "{error}");
+        }
+    }
+    let error = looms[3]["held"]["error"].as_str().ok_or("no error")?;
+    assert!(error.contains(VARIABLE), "{error}");
+    dash.stop().await?;
+    Ok(())
+}
+
+/// Decision 0026, point 5. A threading that cannot be read, or that
+/// names no draft, refuses the start: `loom dash` exits 1 and says why.
+/// One with no threading is refused by the command line.
+#[tokio::test]
+async fn a_threading_that_cannot_be_read_refuses_the_start() -> TestResult {
+    let missing =
+        std::env::temp_dir().join(format!("loom-dash-{}-missing.json", std::process::id()));
+    let nameless = Scratch::holding("nameless.json", "{ \"port\": 3000 }")?;
+    for threading in [&missing, &nameless.0] {
+        let output = Command::new(env!("CARGO_BIN_EXE_loom"))
+            .arg("dash")
+            .arg(threading)
+            .output()
+            .await?;
+        assert_eq!(output.status.code(), Some(1));
+        let said = String::from_utf8(output.stderr)?;
+        assert!(said.contains(&threading.display().to_string()), "{said}");
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_loom"))
+        .arg("dash")
+        .output()
+        .await?;
+    assert_eq!(output.status.code(), Some(2));
+    Ok(())
+}
+
+/// Decision 0026, point 5. A port the dashboard cannot listen on refuses
+/// the start, and says so.
+#[tokio::test]
+async fn a_port_in_use_refuses_the_start() -> TestResult {
+    let taken = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = taken.local_addr()?.port();
+    let draft = Scratch::holding("taken.json", DESK)?;
+    let threading = Scratch::holding(
+        "taken-threading.json",
+        &json!({ "loom": draft.0 }).to_string(),
+    )?;
+    let output = Command::new(env!("CARGO_BIN_EXE_loom"))
+        .arg("dash")
+        .arg(&threading.0)
+        .args(["--port", &port.to_string()])
+        .output()
+        .await?;
+    assert_eq!(output.status.code(), Some(1));
+    let said = String::from_utf8(output.stderr)?;
+    assert!(said.contains("cannot listen on 127.0.0.1"), "{said}");
+    Ok(())
+}

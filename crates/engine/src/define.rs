@@ -144,7 +144,9 @@ use std::time::Duration;
 use loom_core::{Exited, Expr, Guard, LoomManifest, Times, Transition};
 use serde::{Deserialize, Serialize};
 
-use crate::construct::{Command, ConstructionError, Line, LoomParts, Timeout, Verb};
+use crate::construct::{
+    Command, ConstructionError, Line, LoomParts, Timeout, Verb, check_table_and_commands,
+};
 
 mod document;
 
@@ -324,20 +326,16 @@ impl Definition {
     /// Every fault in the definition, not only the first: no start;
     /// then each way out written after an unconditioned one of its state,
     /// in the order written, ways out after a command aside; then a start
-    /// that is not a state the definition opens or a way out goes to.
+    /// that is not a state the definition opens or a way out goes to. When
+    /// there is any of these, the faults of the table and the commands
+    /// follow them, as [`Loom::new`](crate::construct::Loom::new) says them,
+    /// a dead way out not said again as a dead row. When there is none,
+    /// those are [`Loom::new`](crate::construct::Loom::new)'s to say.
     pub fn parts<R, P>(self, name: &str) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
         P: 'static,
     {
-        let mut errors = self.faults();
-        if self.start.is_empty() {
-            errors.insert(0, ConstructionError::NoStart);
-        }
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-
         let table: Vec<Transition<R, P>> = self
             .ways
             .iter()
@@ -353,7 +351,7 @@ impl Definition {
 
         // **`LOOM-timeout`.** Each `after` is also said as data, so a step
         // can result when the way out opens without evaluating its guard.
-        let timeouts = self
+        let timeouts: Vec<Timeout> = self
             .ways
             .iter()
             .filter_map(|way| match way.condition {
@@ -373,6 +371,29 @@ impl Definition {
             }
         }
 
+        // **`LOOM-construct`.** A draft with faults of its own still has its
+        // table and its commands checked, by the code `Loom::new` runs, so
+        // every fault is said at once: its own first. A dead way out is not
+        // said again as a dead row: one fault, one place.
+        let mut errors = self.faults();
+        if self.start.is_empty() {
+            errors.insert(0, ConstructionError::NoStart);
+        }
+        if !errors.is_empty() {
+            let dead: Vec<usize> = errors
+                .iter()
+                .filter_map(|error| match error {
+                    ConstructionError::DeadWayOut { row, .. } => Some(*row),
+                    _ => None,
+                })
+                .collect();
+            let rows = check_table_and_commands(&table, &self.commands, &timeouts);
+            errors.extend(rows.into_iter().filter(|error| {
+                !matches!(error, ConstructionError::DeadRow { row, .. } if dead.contains(row))
+            }));
+            return Err(errors);
+        }
+
         Ok(LoomParts {
             manifest: LoomManifest {
                 name: name.to_string(),
@@ -385,6 +406,40 @@ impl Definition {
             timeouts,
             commands: self.commands,
         })
+    }
+
+    /// Each way out whose state it goes to is not a key under `state`, as
+    /// `(row, from, to)`, in the order written: its row as
+    /// [`Definition::parts`] numbers them, the state it leaves and the state
+    /// it goes to. The start is no exception. Such a state is made a state
+    /// with no way out, which the host does not refuse: `check` warns of it.
+    /// A way out to no state, `""`, is not listed: that is a fault already.
+    pub(crate) fn unwritten(&self) -> Vec<(usize, &str, &str)> {
+        self.ways
+            .iter()
+            .enumerate()
+            .filter(|(_, way)| !way.to.is_empty() && !self.states.contains(&way.to))
+            .map(|(row, way)| (row, way.from.as_str(), way.to.as_str()))
+            .collect()
+    }
+
+    /// Each state written under `state` that is not the start and that no
+    /// way out of another state goes to, in the order written. A way out of
+    /// a state to itself does not bring a record in, so it does not count.
+    /// Only a post that names such a state places a record there
+    /// (`LOOM-side-channel`): `check` warns of it, for it may be meant.
+    pub(crate) fn reached_only_by_a_post(&self) -> Vec<&str> {
+        self.states
+            .iter()
+            .filter(|state| **state != self.start)
+            .filter(|state| {
+                !self
+                    .ways
+                    .iter()
+                    .any(|way| way.to == **state && way.from != **state)
+            })
+            .map(String::as_str)
+            .collect()
     }
 
     /// Every fault but having no start, in the order

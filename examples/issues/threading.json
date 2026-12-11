@@ -1,4 +1,5 @@
 {
-  "loom": "examples/issues/issues.json",
-  "port": 3000
+  "loom": "issues.json",
+  "port": 3000,
+  "image": "stoe-issues:local"
 }
