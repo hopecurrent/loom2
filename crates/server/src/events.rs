@@ -1,10 +1,9 @@
-//! The host says each event to its adapters (decision 0025, points 1 and
-//! 2).
+//! The laptop delivers each event the host says to its adapters (decision
+//! 0025, points 1 and 2; decision 0035, point 2, "deliver").
 //!
-//! A threading lists adapters ([`stoe_host::threading::Adapter`]). Each event
-//! a step makes, and each command started and ended, is written as a
-//! CloudEvent ([`stoe_host::event`]) and handed to every adapter that
-//! takes its type:
+//! A threading lists adapters ([`stoe_host::threading::Adapter`]). The host
+//! writes each event as a CloudEvent and says which adapters take it
+//! ([`Delivery`]); here each is handed to those adapters:
 //!
 //! - **a command** is run with `sh -c` in the directory the host runs in,
 //!   the event, one line of JSON, on its stdin;
@@ -13,27 +12,25 @@
 //!   headers. An address read from a variable (decision 0031, point 2) is
 //!   never said: a line on stderr names the variable in its place.
 //!
-//! Saying an event never blocks, delays or fails a step or a request: each
-//! adapter has a queue of its own, [`QUEUE`] events long, drained in order
-//! by a task of its own, and each send has a time limit, [`SEND_LIMIT`]. An
-//! adapter that fails, is slow, hangs or is not there stops nothing and
-//! moves no record: each failure, and each event dropped because its queue
-//! is full, is one line on stderr. No event is kept: what is in a queue
-//! when the sto stops is lost.
+//! Delivering an event never blocks, delays or fails a step or a request:
+//! each adapter has a queue of its own, [`QUEUE`] events long, drained in
+//! order by a task of its own, and each send has a time limit,
+//! [`SEND_LIMIT`]. An adapter that fails, is slow, hangs or is not there
+//! stops nothing and moves no record: each failure, and each event dropped
+//! because its queue is full, is one line on stderr. No event is kept: what
+//! is in a queue when the sto stops is lost.
 
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use stoe_engine::{Arrival, Outcome, Stepped};
-use stoe_host::event::{CONTENT_TYPE, Event};
+use stoe_host::event::CONTENT_TYPE;
+use stoe_host::host::Delivery;
 use stoe_host::threading::{Adapter as Written, AdapterTo};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::command;
-use crate::http::unix_ms;
 
 /// How long one send may take: a command still running then is killed,
 /// and a post not answered by then is given up.
@@ -74,6 +71,11 @@ impl Adapter {
             headers,
         })
     }
+
+    /// The adapter as the threading wrote it: what the host is told.
+    pub(crate) const fn written(&self) -> &Written {
+        &self.written
+    }
 }
 
 impl fmt::Debug for Adapter {
@@ -88,29 +90,23 @@ impl fmt::Debug for Adapter {
     }
 }
 
-/// One adapter's queue: the kinds it takes, and where its events wait.
+/// One adapter's queue: its name, and where its events wait.
 struct Queue {
-    written: Written,
+    label: String,
     sender: mpsc::Sender<Arc<str>>,
 }
 
-/// Where a host says its events: one queue for each adapter.
+/// Where the host's events are delivered: one queue for each adapter, in
+/// the threading's order.
 pub struct Events {
-    /// The weave's name: each event's `source`.
-    source: String,
-    /// When the host started, in Unix milliseconds, and its process: with
-    /// [`Self::count`], each event's ID, unique within its source.
-    began: String,
-    count: AtomicU64,
     queues: Vec<Queue>,
 }
 
 impl Events {
-    /// Say events of the weave called `source` to each of `adapters`, each
-    /// drained by a task of its own until `stopped` says stop. Replies with
-    /// the tasks, for the sto to wait for when it stops.
+    /// Deliver events to each of `adapters`, each drained by a task of its
+    /// own until `stopped` says stop. Replies with the tasks, for the sto to
+    /// wait for when it stops.
     pub fn start(
-        source: &str,
         adapters: Vec<Adapter>,
         stopped: &watch::Receiver<()>,
     ) -> (Self, Vec<JoinHandle<()>>) {
@@ -119,70 +115,29 @@ impl Events {
         for adapter in adapters {
             let (sender, receiver) = mpsc::channel(QUEUE);
             queues.push(Queue {
-                written: adapter.written.clone(),
+                label: adapter.written.label(),
                 sender,
             });
             tasks.push(tokio::spawn(drain(adapter, receiver, stopped.clone())));
         }
-        let events = Self {
-            source: source.to_string(),
-            began: format!("{}-{}", unix_ms(), std::process::id()),
-            count: AtomicU64::new(0),
-            queues,
-        };
-        (events, tasks)
+        (Self { queues }, tasks)
     }
 
-    /// Hand `event` to each adapter that takes its type, at the time now.
-    /// This never waits: an adapter whose queue is full is not handed it,
-    /// and that is one line on stderr.
-    pub fn say(&self, event: &Event) {
-        let mut takers = self
-            .queues
-            .iter()
-            .filter(|queue| queue.written.takes(event.kind))
-            .peekable();
-        if takers.peek().is_none() {
-            return;
-        }
-        let number = self.count.fetch_add(1, Ordering::Relaxed);
-        let id = format!("{}-{number}", self.began);
-        let json: Arc<str> = event.to_json(&self.source, &id, unix_ms()).into();
-        for queue in takers {
+    /// Hand `delivery` to each adapter it names. This never waits: an
+    /// adapter whose queue is full is not handed it, and that is one line
+    /// on stderr.
+    pub fn deliver(&self, delivery: &Delivery) {
+        let body: Arc<str> = delivery.body.as_str().into();
+        for queue in delivery.to.iter().filter_map(|at| self.queues.get(*at)) {
             if let Err(mpsc::error::TrySendError::Full(_)) =
-                queue.sender.try_send(Arc::clone(&json))
+                queue.sender.try_send(Arc::clone(&body))
             {
                 eprintln!(
                     "sto: adapter {}: its queue is full, and an event {} is dropped",
-                    queue.written.label(),
-                    event.kind.type_name()
+                    queue.label,
+                    delivery.event.kind.type_name()
                 );
             }
-        }
-    }
-
-    /// Say what one step did: an event `posted` or `refused` for each of
-    /// `arrivals`, by its outcome, then the events the step makes, in their
-    /// order ([`Event::stepped`]): each move, each record gone and each
-    /// command started.
-    ///
-    /// An arrival placed with no state named was placed in `start`; one
-    /// refused is called by `key`, the post's `Idempotency-Key`, or by
-    /// nothing when it had none.
-    pub fn stepped(&self, arrivals: &[Arrival], stepped: &Stepped, start: &str, key: Option<&str>) {
-        let sender = key.unwrap_or_default();
-        for (arrival, outcome) in arrivals.iter().zip(&stepped.outcomes) {
-            let event = match outcome {
-                Outcome::Accepted(id) => {
-                    Event::posted(id, arrival.state.as_deref().unwrap_or(start))
-                }
-                Outcome::Refused { reason } => Event::refused(sender, reason),
-                Outcome::Unreadable(unreadable) => Event::refused(sender, &unreadable.to_string()),
-            };
-            self.say(&event);
-        }
-        for event in Event::stepped(stepped) {
-            self.say(&event);
         }
     }
 }
