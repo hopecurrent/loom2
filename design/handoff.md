@@ -12,6 +12,40 @@ was written" and "Outside this repository" are as written on 2026-12-10.
 For the first release, what must be settled and the steps: `design/release.md`
 (2026-12-11).
 
+## Section 28, 2026-12-11, late: the host is one
+
+Decision 0035, plan section 28 (#264 to #268, #276, #277, #279, and
+28.8's own). Before it, the laptop (`crates/server/src/sto.rs`) and the
+Worker (`crates/worker/src/host.rs`) were each a host of about 700 lines:
+one host written twice. Now:
+
+- **The host is written once**: `stoe_host::host::Host`, in
+  `crates/host/src/host.rs`, no IO, no clock. It is handed a request
+  (`fetch`), a timer (`alarm`) or a command's ending (`command_ended`),
+  with the time, and says the reply, the commands to start, the
+  deliveries, the log lines and when to wake. Any change to what a host
+  does is made there, and nowhere else.
+- **A place is an adapter** that listens, keeps, runs, delivers and
+  wakes, and decides nothing: the laptop and Fly.io are `sto.rs` with
+  `http.rs`, `events.rs`, `command.rs`, `journal.rs`; Cloudflare is the
+  Worker's `host.rs` with `object.rs`, `store.rs`, `leaf.rs`.
+  `design/hosts.md` has the table, and the steps to add a third place.
+- **Read once**: a request (`crates/host/src/request.rs`), what a host
+  asks of a store (`stoe_host::keep::Keep`), an adapter of the threading
+  (`threading::Settled`), a state's command (`Leaves::found`).
+- **One contract**: 16 cases in `crates/host/tests/support/contract.rs`,
+  run against the host, the laptop and the Worker. Two differences it
+  found run ignored, findings 129 (a post over 2 MiB is 413 on the laptop
+  only) and 130 (a Worker does not say again a never-started ending the
+  store could not keep); item 28.9 is fixing both.
+- **`./check` counts what is written twice** (`scripts/duplicates`,
+  jscpd pinned by `scripts/setup`) and fails above `quality/duplicates.md`.
+  It does not see the same logic in another shape (finding 127): the
+  contract is the proof.
+
+What a host does that changed is in `design/release.md`, "What changed
+in section 28".
+
 ## The names
 
 The project is **Stoelzl**, **Stoe** for short (decisions 0022, 0023).

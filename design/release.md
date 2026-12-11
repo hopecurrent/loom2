@@ -34,21 +34,26 @@ and `design/handoff.md` first.
 3. **What the release promises.** Whether weavecode 1, the threading's
    keys, the six events and the `stoe_events` table are held steady from
    here, or may still change without a new number.
-4. **What is in and what waits.** Sections 27 and 28 of the plan, and the
-   proposed section 29 (#270), are open. Say which the release waits for.
+4. **What is in and what waits.** Section 27 is done (27.1 to 27.8,
+   #252 to #258, #260). Section 28 is done but for 28.9, which is fixing
+   the two places' last differences (findings 129 and 130). Section 29 is
+   decided (decision 0036, #270) and none of it built. Say which the
+   release waits for; the writer's view is 28.9, below.
 5. **Whether a release needs a real deploy first** (13.8), or a laptop
    proof is enough for `0.1.0`.
 
 ## What must be settled before the tag
 
-**Open pull requests** (as of writing):
+**Open pull requests** (read again late on 2026-12-11, after #279):
 
 | | what | note |
 |---|---|---|
 | #263 | the ClickHouse table as dbmate migrations | waits for the owner's yes |
-| for #269 | the ClickHouse adapter's own setup script | being built; stacks on #263; not to be merged by its builder |
-| #270 | decision 0036, briefs 29.1 to 29.9 | another session's; the decision is marked decided since this was written, its points 8 to 15 chosen by the writer on the owner's word |
+| #273 | the ClickHouse adapter's own setup script | stacks on #263; not to be merged by its builder |
+| #278 | the documents for the first release | another session's; touches this file, the handoff, the plan and the findings |
 | #247 | a proposed rule on security choices, a draft | **its number, 0033, is taken on main**: give it the next free one before it merges |
+
+#270 (decision 0036, briefs 29.1 to 29.9) merged.
 
 **Security, before anything public is called a release:**
 
@@ -73,19 +78,64 @@ and `design/handoff.md` first.
   released Stoe.
 - `quality/findings.md`: 69 rows are `open`. Go through them: each is
   fixed, waits with a plan item named, or is listed in the notes as known.
-  Findings 118 and 128 are each a test that fails on timing, 128 about
-  one run in three; a release's check should not be a coin toss.
-- The repository's description on GitHub still reads "A loom checks one
-  thing. Several looms together move work from start to finish." "Loom"
-  is retired (decision 0033), and the description is the first thing a
-  visitor to a public repository reads.
+  Finding 118 is a test that fails on timing
+  (`crates/server/tests/image.rs`, a container killed past its limit, on
+  a busy machine); a release's check should not be a coin toss. Finding
+  128, the other, was fixed in 28.5.
+- The repository's description on GitHub said "loom"; it now reads "A sto
+  checks one thing. Several stos together move work from start to
+  finish." (read 2026-12-11).
+- `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps` fails on `stoe-server`
+  (links to private items in `command.rs` and `http.rs`, an unresolved
+  `events` in `sto.rs`) and on `stoe-worker` (`host.rs`); `./check` does
+  not run it (finding 132). If the notes point at the API documents, fix
+  it first.
 
-**The host is still being moved.** Section 28 writes the host once.
-On main, read 2026-12-11 after #276: 28.1 to 28.5 are merged, so the
-Worker and the laptop both run the one host. 28.6 (an ending and an
-address read once) and 28.7 (every place passes one contract) are open.
-Until 28.7 nothing holds the two places to the same behaviour but their
-own tests. Cut after 28.7.
+**The host is written once** (section 28, decision 0035). On main, read
+2026-12-11 after #279: 28.1 to 28.7 are merged, and 28.8 says it in the
+documents. The laptop and the Worker each run `stoe_host::host::Host`,
+and every place passes one contract of 16 cases
+(`crates/host/tests/support/contract.rs`), but for two it runs ignored:
+
+- **Finding 129.** The laptop answers a post over 2 MiB 413 before the
+  host is asked; the host and the Worker read it as any other post.
+- **Finding 130.** A Worker hands the host a never-started command's
+  ending once: when the store could not keep it, it is not said again, and
+  the record waits for its `after`.
+
+Item 28.9 is fixing both, being built as this is written. Cut after 28.9,
+so that the notes need not say the two places differ.
+
+`./check` also fails, since 28.1, when more code in `crates/*/src` is
+written twice than `quality/duplicates.md` allows (1013 tokens after
+28.6). It does not see the same logic written in other shapes (finding
+127), so the contract, not the count, shows the places agree.
+
+**What changed in section 28**, for the notes. A host now, on every
+place:
+
+- A record ID that is not UTF-8 once its escapes are read
+  (`GET /records/%E2%82`) is 400; a Worker said 404 (28.2).
+- A post refused (a state the sto has not, a record it cannot read) still
+  moves the records that were due, and says their `moved` after its
+  `refused`; a Worker moved them at its next alarm (finding 126, 28.4).
+- A step that fails keeps nothing it wrote; the laptop kept what it saved
+  before the error, a Worker what its statements wrote before the one that
+  failed (28.3).
+- An ending the store could not keep is said again a second later, until
+  it is kept; the laptop lost it (28.5, decision 0035). Not yet so for a
+  never-started command on a Worker (finding 130).
+- `refused` is said even when the write of the post's step fails; the
+  laptop said nothing (28.5).
+- An event's ID is `<ms>-<n>`, the time of the first event said and a
+  count; the laptop's was `<ms>-<pid>-<n>` (28.5). A command's
+  `duration_ms` is the host's time, not a clock around the process.
+- The laptop's words for some refusals are `stoe-host`'s: the ID that is
+  not UTF-8, JSON that does not parse (no JSON path after the colon), a
+  `?state=` that is not UTF-8 (read as sent, not with U+FFFD); the
+  manifest's keys come in another order (28.2). No status changed.
+- A Worker whose adapter's variable is not set says `HOST: adapter
+  <label>: …`, was `HOST: the adapter <label>: …` (28.6).
 
 **What the org's spec says of a release.** `spec/` is pinned at
 `e5c4b11`. These of its rules name a release or a repository that ships,
@@ -220,7 +270,8 @@ none is met yet. Decide with the first decision which hold for `0.1.0`:
 46 and 69 (a Worker's tables are never altered once made, so a second
 release cannot move the first's data); 57, 64, 65, 68, 73, 78 and 109
 (the README says things no longer so); 105 (CI installs its own tools and
-does not call `scripts/setup`); 118 and 128 (tests that fail on timing).
+does not call `scripts/setup`); 118 (a test that fails on timing; 128,
+the other, is fixed).
 
 **There are four weave repositories, not one**, each pinning Stoe by
 commit in `versions` and in a `$schema` URL, and each building Stoe from
@@ -244,4 +295,8 @@ place of writing another. The session that built the weaves wrote the
 part above this one. The session that wrote decision 0036 added: "The host is still being moved", "What the org's spec says of
 a release", the line on the repository's description, what `release_id`
 reads, "Section 29 and the release", and the numbers of the two findings that fail on timing (118 and
-128; 125 is a stale sentence in `AGENTS.md`).
+128; 125 is a stale sentence in `AGENTS.md`). The session that built 28.8
+rewrote "The host is still being moved" as "The host is written once",
+with what section 28 changed and its two open differences, and brought up
+to date the open pull requests, the tests that fail on timing, `cargo
+doc`, and the corrections on #271.

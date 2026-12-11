@@ -19,26 +19,30 @@ Each crate holds one thing (decision 0034).
 
 - `crates/core` (`stoe-core`) — types, `way_out()` (the table's reader), guards, expressions. No IO, no clock.
 - `crates/engine` (`stoe-engine`) — the sto and nothing else: a weave read (`define`), a sto built from it (`construct`), one record stepped (`record`), `step`, the store as the engine sees it (`store`), the kinds of failure (`failure`). No IO, no clock.
-- `crates/host` (`stoe-host`) — what every host is told and says: the threading as it is read, the leaves, the token and the adapters (`threading`), what a host replies (`serve`), the six events and what both hosts do alike in saying them (`event`). No IO. It is not a host; both hosts depend on it.
+- `crates/host` (`stoe-host`) — the host, written once (decision 0035): `Host` (`host`) is handed a request, a timer that fired or how a command ended, with the time, and says the reply, the commands to start, the events to deliver, the lines to log and when to wake it. Beside it: a request read once (`request`), what a host asks of a store (`keep`, the trait `Keep`), the threading as it is read, the leaves, the token and the adapters (`threading`), what a host replies (`serve`), the six events (`event`). No IO, no clock. Both places run it.
 - `crates/tools` (`stoe-tools`) — the tools over a weave: `check` finds its faults, `graph` draws it. No IO. Only `stoe-server` depends on it.
-- `crates/server` (`stoe-server`) — the laptop's host and the `sto` binary. The host is `sto.rs`; beside it are its HTTP surface (`http.rs`), its journal (`journal.rs`), the commands that carry out effects (`command.rs`) and the events said to adapters (`events.rs`). `threading.rs` reads a threading and starts a sto. `check.rs` and `graph.rs` are `sto check` and `sto graph`; `lsp.rs` and `dash.rs` are modules of the binary; `main.rs` reads the command line. It knows no weave by name: a sto is started from a weave file.
-- `crates/worker` (`stoe-worker`) — the host on Cloudflare: one Durable Object, its SQLite the store, its alarm the timer. The host is `host.rs`.
-- `examples/` — the dev, ci and runner stos, each a weave file under `examples/weaves/` with a threading beside. They are examples, not part of a host.
+- `crates/server` (`stoe-server`) — the laptop's place, also run on Fly.io, and the `sto` binary. `sto.rs` is the adapter: it carries out what the host says, with axum (`http.rs`), processes or `docker run` (`command.rs`), a queue for each adapter of the threading (`events.rs`), the journal (`journal.rs`) and a tokio task that wakes the host. `threading.rs` reads a threading and starts a sto. `check.rs` and `graph.rs` are `sto check` and `sto graph`; `lsp.rs` and `dash.rs` are modules of the binary; `main.rs` reads the command line. It knows no weave by name: a sto is started from a weave file.
+- `crates/worker` (`stoe-worker`) — the place on Cloudflare: one Durable Object (`object.rs`), its SQLite the store (`store.rs`), its alarm the timer, a container for each command (`leaf.rs`). `host.rs` is the adapter: it runs the host of `stoe-host` and turns what it says into a Worker's.
+- `examples/` — example weaves, each with a threading: `dev.json` (its weave in `weaves/`), `intake/` and `issues/`. They are examples, not part of a host.
 
 ## Build and check
 
 - **`scripts/setup`** — run once on a new machine: it installs what `./check`,
   `cue/check`, the images and `wrangler dev` need (`--check` only says what is here).
 - **`./check`** — fmt, clippy with the workspace's denied lints, every test, and
-  the coverage floor. This is what a commit passes before it is pushed. Nothing
-  else is a gate.
+  the coverage floor; and it fails when more code in `crates/*/src` is written
+  twice than `quality/duplicates.md` allows (`scripts/duplicates`, with jscpd at
+  the version `scripts/setup` pins). This is what a commit passes before it is
+  pushed. Nothing else is a gate.
 - Inner loop, seconds: `cargo check -p <crate>`, `cargo nextest run -p <crate>`.
   Never `--workspace` for a one-crate edit.
 - `cargo llvm-cov --workspace --summary-only` — the per-file table.
-- `cargo run --bin sto -- --weave examples/weaves/dev.sto.json --port 3000` — one sto, on the wire.
-  `--host <file>` names a threading, which binds each source and record
-  type to an entry state; `--poll-ms` says how often upstreams are polled, and
-  `--data <file>` keeps the records across a restart.
+- `cargo run --bin sto -- --host examples/dev.json` — one sto, on the wire, on
+  port 3000. `--host <file>` names a threading: its port, where its records
+  are kept, what each command is; `--data <file>` keeps the records
+  across a restart. A weave alone, `sto <weave.json>`, starts only when each
+  of its commands is found: `examples/weaves/dev.sto.json` alone does not, as
+  its commands are named in `examples/dev.json`.
 
 ## Rules of this repo
 
@@ -75,6 +79,12 @@ Each crate holds one thing (decision 0034).
   decision that changes gets a new file that supersedes the old one.
   `design/decisions/README.md` lists every decision, and a new one takes the
   next number.
+- **What a host decides is written in `stoe-host` and nowhere else.** A place
+  (the laptop, a Worker, the next one) is an adapter: it listens, keeps, runs,
+  delivers and wakes, and decides nothing (`design/hosts.md`). Every place
+  passes the one contract in `crates/host/tests/support/contract.rs`.
+  `./check` counts what is written twice; it does not see the same logic
+  written in other shapes (finding 127), so the contract is the proof.
 - **The words are the glossary's.** A new name for an old thing is a defect, not
   a nuance (`W-standard-term`, `doc-controlled-vocabulary`).
 

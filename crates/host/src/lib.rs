@@ -1,11 +1,15 @@
 //! stoe-host — the host, written once, and what every host is told and
 //! says, whichever place it runs in.
 //!
-//! A place to run keeps the store, has the clock and the network, and
-//! carries out what the host says; the host decides (decision 0035). This
-//! is what every place, the process and the Worker, runs alike, written
-//! once (decision 0034, point 3). Like the engine it has no input or output
-//! inside, so it builds for WebAssembly.
+//! The host decides; a place carries out (decision 0035). The host has no
+//! input or output and no clock, so it builds for WebAssembly: it is handed
+//! a request, a timer that fired or how a command ended, with the time, and
+//! says the reply, the commands to start, the events to deliver, the lines
+//! to log and when to wake it. A place is an adapter: it listens, keeps,
+//! runs, delivers and wakes. The laptop's is `stoe-server`'s `sto`, the
+//! Cloudflare one `stoe-worker`'s `host`; `design/hosts.md` says how a third
+//! is added. What a host decides is written here and nowhere else, and every
+//! place passes the one contract in `tests/support/contract.rs`.
 //!
 //! - [`host`]: the host: handed a request, a time to wake or how a command
 //!   ended, with the time, it calls `step` and says what to carry out.
