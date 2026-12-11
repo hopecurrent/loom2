@@ -80,18 +80,20 @@ and `design/handoff.md` first.
   is retired (decision 0033), and the description is the first thing a
   visitor to a public repository reads.
 
-**The host is half moved.** Section 28 writes the host once. On main
-today 28.1 to 28.4 are merged: the Worker runs the one host, and the
-laptop still runs its own (28.5 is open). A tag cut now names a commit
-where the two places are two programs again in a new way. Cut before
-28.4, which is past, or after 28.5 to 28.7, when every place passes the
-one contract.
+**The host is still being moved.** Section 28 writes the host once.
+On main, read 2026-12-11 after #276: 28.1 to 28.5 are merged, so the
+Worker and the laptop both run the one host. 28.6 (an ending and an
+address read once) and 28.7 (every place passes one contract) are open.
+Until 28.7 nothing holds the two places to the same behaviour but their
+own tests. Cut after 28.7.
 
 **What the org's spec says of a release.** `spec/` is pinned at
 `e5c4b11`. These of its rules name a release or a repository that ships,
 read from `spec/WORKING.md` and `spec/README.md` on 2026-12-11 and held
 against main. Whether each binds Stoe, which is installed on no device,
-is the owner's to say; none is made up here.
+is the owner's to say; none is made up here. The part added below by
+the weaves' session lists five of these; this table adds three more and
+what main holds for each.
 
 | rule | what it asks | main today |
 |---|---|---|
@@ -174,11 +176,72 @@ pipeline, with `cue/check --test` in it.
 - How far Fly.io and Cloudflare deploys work for real: no deploy has been
   made.
 
+## Added the same day, from the session that built the weaves
+
+A second session was asked for the same report and found this one already
+merged. What it knew that is not said above:
+
+**The steps are scripts, not commands typed by the owner.** The owner,
+2026-12-11: "please NEVER tell me a bunch of commands to run. put it in a
+script in the place it makes sense." So steps 6 and 7 above are one
+script, `scripts/release`, written first as its own plan item: it refuses
+unless the checkout is `main` with nothing changed, the check is green,
+the version has no tag yet and the notes have that version's entry; it
+asks before it pushes the tag and makes the release; `--dry-run` changes
+nothing.
+
+**The org spec has rules for a release** (`hopecurrent/spec`, README), and
+none is met yet. Decide with the first decision which hold for `0.1.0`:
+
+| rule | what it asks |
+|---|---|
+| `git-protected-branches` | the server protects `main` and `release` |
+| `test-end-to-end-marked-release-only` | the slow, whole-program tests carry a mark and run at release |
+| `git-install-from-build-artifact` | an install is a build's output, never a checkout |
+| `git-code-signed-release` | the build machine signs each release |
+| `git-sbom` | a build writes its list of dependencies, SPDX or CycloneDX |
+
+**Never proven, by the reports of the workers that built them:**
+
+- The Durable Object rename: `wrangler.jsonc` renames `LoomObject` to
+  `StoObject` in a migration `v2` (#250). Wrangler and Cloudflare have
+  never read it; the Worker-only code was compiled, not run.
+- Wrangler builds for amd64 only (finding 111), which the owner's Mac
+  does not run: no emulated containers.
+- `scripts/deploy` has made dry runs only. `scripts/test-fly-image`
+  passed on arm64; the host image has not been run on amd64.
+- Mermaid and DOT from `sto graph` have never been rendered by their own
+  tools. The SVG of the design loop's weave is 2,797 px wide with its
+  main path in the middle (finding 116).
+- Nothing in `./check` fails on a retired word in prose, so "loom" or
+  "draft" can come back unseen.
+
+**Findings a first reader would hit:** 15 (the sto listens on `0.0.0.0`);
+46 and 69 (a Worker's tables are never altered once made, so a second
+release cannot move the first's data); 57, 64, 65, 68, 73, 78 and 109
+(the README says things no longer so); 105 (CI installs its own tools and
+does not call `scripts/setup`); 118 and 128 (tests that fail on timing).
+
+**There are four weave repositories, not one**, each pinning Stoe by
+commit in `versions` and in a `$schema` URL, and each building Stoe from
+source in its pipeline: `weave-template`, `weave-design-loop`,
+`weave-code` and `weave-breakdown` (the last two made on 2026-12-11).
+Step 9 above is four pull requests. All four are private on GitHub's free
+plan, which refuses branch protection there, so nothing but the builder's
+care holds their `main`.
+
+**No weave has met a real model, a real GitHub issue or a real memory
+server.** The design loop's `scripts/first-run` and
+`scripts/compare --free` are the first contact and have not been run. If
+a release should mean "one weave ran for real on it", a release candidate
+(`v0.1.0-rc.1`) and one `scripts/first-run` against it is the proof.
+
 ## Who wrote what
 
-The report is one session's, written 2026-12-11. A second session, asked
-the same thing the same day, found it here and added to it in place of
-writing another: "The host is half moved", "What the org's spec says of
+The report is one session's, written 2026-12-11. Two more sessions were
+asked the same thing the same day, found it here and added to it in
+place of writing another. The session that built the weaves wrote the
+part above this one. The session that wrote decision 0036 added: "The host is still being moved", "What the org's spec says of
 a release", the line on the repository's description, what `release_id`
 reads, "Section 29 and the release", and the numbers of the two findings that fail on timing (118 and
 128; 125 is a stale sentence in `AGENTS.md`).

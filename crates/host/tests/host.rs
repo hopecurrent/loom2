@@ -782,3 +782,68 @@ fn stoe_exit_an_ending_for_no_record_moves_nothing() -> TestResult {
     assert_eq!(host.store().next_wake().ok(), Some(None));
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// what a place asks of the host
+// ---------------------------------------------------------------------------
+
+/// **`STOE-host`.** The host counts its calls to `step`: a post, a time to
+/// wake and an ending each make one. A post whose key was handed to `step`
+/// before, a request that only reads, and a post refused before the gate
+/// make none.
+#[test]
+fn stoe_host_counts_its_calls_to_step() -> TestResult {
+    let mut host = host("dev")?;
+    assert_eq!(host.steps(), 0);
+
+    host.fetch(&work_item("w1"), 2_000);
+    assert_eq!(host.steps(), 1);
+    host.fetch(&work_item("w1"), 2_001);
+    host.fetch(&Request::get("/held"), 2_002);
+    host.fetch(&Request::post("/records", "7"), 2_003);
+    assert_eq!(host.steps(), 1);
+
+    host.alarm(2_004);
+    assert_eq!(host.steps(), 2);
+    let ran = Ran {
+        end: End::Status(0),
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+        timed_out: false,
+    };
+    let (kept, _) = host.command_ended(9, &ran, 2_005);
+    assert_eq!(kept, Ok(()));
+    assert_eq!(host.steps(), 3);
+    Ok(())
+}
+
+/// Decision 0035, point 4. A place reads a request's body only when the
+/// host reads one: a post of JSON to `/records` that carries the token. Any
+/// other request, a post that does not carry the token among them, is
+/// answered without its body.
+#[test]
+fn decision_0035_the_host_says_which_body_it_reads() -> TestResult {
+    let weave = dev();
+    let guarded = Told {
+        token: Token::new("s3cret"),
+        ..told("dev", &weave, Vec::new())
+    };
+    let open = host("dev")?;
+    let host = host_told("dev", &weave, guarded)?;
+    let carrying = |mut request: Request| {
+        request.authorization = Some("Bearer s3cret".to_string());
+        request
+    };
+    let mut text = Request::post("/records", Vec::new());
+    text.content_type = Some("text/plain".to_string());
+    let mut held = Request::get("/held");
+    held.content_type = Some("application/json".to_string());
+
+    assert!(open.reads_body(&Request::post("/records", Vec::new())));
+    assert!(host.reads_body(&carrying(Request::post("/records", Vec::new()))));
+    assert!(!host.reads_body(&Request::post("/records", Vec::new())));
+    assert!(!open.reads_body(&text));
+    assert!(!open.reads_body(&held));
+    assert!(!open.reads_body(&Request::post("/held", Vec::new())));
+    Ok(())
+}
