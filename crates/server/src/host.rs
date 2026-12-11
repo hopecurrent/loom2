@@ -6,7 +6,7 @@
 //!
 //! ```json
 //! {
-//!   "weave": "weaves/dev.json",
+//!   "weave": "weaves/dev.sto.json",
 //!   "port": 3000,
 //!   "listen": "127.0.0.1",
 //!   "data": "dev.journal",

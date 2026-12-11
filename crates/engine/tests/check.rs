@@ -14,7 +14,7 @@ use stoe_engine::define::Weave;
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, as the host reads it.
-const DEV: &str = include_str!("../../../examples/weaves/dev.json");
+const DEV: &str = include_str!("../../../examples/weaves/dev.sto.json");
 
 /// Each fault as `check` says it: `<line>:<column>: <message>`.
 fn said(weave: &str) -> Vec<String> {
@@ -379,7 +379,7 @@ fn check_0026_side_channel_says_a_state_whose_only_way_in_is_its_own() {
 /// loom posts to `ruling`, warns of `ruling` alone, and has no fault.
 #[test]
 fn check_0026_side_channel_warns_of_ruling_alone_in_the_intake_example() {
-    let intake = include_str!("../../../examples/intake/intake.json");
+    let intake = include_str!("../../../examples/intake/intake.sto.json");
 
     assert_eq!(check(intake), Vec::<Fault>::new());
     assert_eq!(

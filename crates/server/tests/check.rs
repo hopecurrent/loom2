@@ -14,7 +14,7 @@ use std::process::{Command, Output, Stdio};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, by its path from this crate's directory.
-const DEV: &str = "../../examples/weaves/dev.json";
+const DEV: &str = "../../examples/weaves/dev.sto.json";
 
 /// A weave with two faults: a completed way out after one with no condition,
 /// and a way out beside a command.

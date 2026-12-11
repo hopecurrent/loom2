@@ -76,7 +76,7 @@ struct Cli {
     name: Option<String>,
 
     /// The weave to serve: the path of a weave's JSON document, as
-    /// `examples/weaves/dev.json`.
+    /// `examples/weaves/dev.sto.json`.
     #[arg(long = "weave", value_name = "WEAVE")]
     weave: Option<String>,
 

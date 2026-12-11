@@ -6,7 +6,7 @@
 //! is posted to `posted`, whose command `validate` is run on it: it is
 //! `accepted` when the issue follows the format and `rejected` when it does
 //! not. The loom is started from the example's own `threading.json` and
-//! `issues.json`, but on a random port; `validate` is the file in the
+//! `issues.sto.json`, but on a random port; `validate` is the file in the
 //! example's `leaves/` folder, and it checks the issue with `jq`. The
 //! threading names the image `stoe-issues:local`, so `validate` runs in a
 //! container of it, with the image's `jq` (decision 0029). Each test here
@@ -74,7 +74,7 @@ fn threading() -> Result<host::Host, Failure> {
     // **`STOE-host`.** The weave is found beside the threading.
     assert_eq!(
         settled.weave,
-        example().join("issues.json").display().to_string()
+        example().join("issues.sto.json").display().to_string()
     );
     assert_eq!(settled.image.as_deref(), Some(IMAGE));
     assert!(
