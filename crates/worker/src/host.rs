@@ -62,7 +62,7 @@ use stoe_engine::construct::Sto;
 use stoe_engine::define::Weave;
 use stoe_engine::step::Ending;
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, StepError, Stepped, Store};
-use stoe_host::event::{CONTENT_TYPE, Event, LOG_KEEP};
+use stoe_host::event::{self, CONTENT_TYPE, Event, LOG_KEEP};
 use stoe_host::serve::{self, Reply, SubmitError, WeaveId};
 use stoe_host::threading::{
     Adapter, AdapterTo, CHALLENGE, RETRY_MS, Threading, Token, UrlValue, allows,
@@ -506,10 +506,24 @@ impl<Q: Sql> Host<Q> {
             .stderr(stderr.as_bytes(), self.log_keep),
             leaf::Ended::Limit | leaf::Ended::Lost(_) | leaf::Ended::NotStarted(_) => none,
         };
-        let told = self
-            .running
-            .get(&number)
-            .map(|running| ending(running, &ended, &kept, now));
+        // What is said of an ending with no exit is the Worker's own words.
+        let message = match &ended {
+            leaf::Ended::Ran { .. } => None,
+            leaf::Ended::Limit | leaf::Ended::Lost(_) | leaf::Ended::NotStarted(_) => {
+                Some(ended.said())
+            }
+        };
+        let told = self.running.get(&number).map(|running| {
+            let took = now.saturating_sub(running.began);
+            Event::ending(
+                &running.id,
+                &running.from,
+                &running.line,
+                took,
+                &kept,
+                message,
+            )
+        });
         let ended = Ended {
             number,
             exited: ended.exited(),
@@ -612,16 +626,11 @@ impl<Q: Sql> Host<Q> {
     /// line for the log for each record that is gone (`STOE-gone`), as the
     /// native host writes it.
     ///
-    /// Each move, each record gone and each command started is said as an
-    /// event at the time `now`, in that order, as on the laptop. A move
-    /// says the reason the step says: `TimedOut` for a command that ran
-    /// past its limit.
+    /// The events the step makes ([`Event::stepped`]) are said at the time
+    /// `now`, in their order, as on the laptop.
     fn stepped(&mut self, stepped: Stepped, now: u64) {
-        for moved in &stepped.moved {
-            self.say(&Event::moved(moved), now);
-        }
-        for gone in &stepped.gone {
-            self.say(&Event::gone(gone), now);
+        for event in Event::stepped(&stepped) {
+            self.say(&event, now);
         }
         for started in stepped.started {
             // The record is in the state whose command this is.
@@ -631,16 +640,11 @@ impl<Q: Sql> Host<Q> {
                 line: started.line.clone(),
                 began: now,
             };
-            let event = Event::started(&running.id, &running.from, &running.line);
-            self.say(&event, now);
             self.running.insert(started.number, running);
             self.commands.push(CommandStart::of(started, &self.lines));
         }
-        for gone in stepped.gone {
-            self.log.push(format!(
-                "sto: a record left {:?} for nowhere and is gone",
-                gone.from
-            ));
+        for gone in &stepped.gone {
+            self.log.push(event::gone_line(gone));
         }
     }
 
@@ -659,29 +663,6 @@ impl<Q: Sql> Host<Q> {
 fn join_reasons<E: ToString>(errors: Vec<E>) -> String {
     let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
     reasons.join("; ")
-}
-
-/// The event a command `running` ended with, `ended`, at the time `now`:
-/// its exit and the kept end of its stderr as `kept`, the ending the
-/// record's log is told, keeps it, or why it has none. One that ran past
-/// its limit says `TimedOut`.
-fn ending(running: &Running, ended: &leaf::Ended, kept: &Ending, now: u64) -> Event {
-    let took = now.saturating_sub(running.began);
-    let mut told = Event::ended(&running.id, &running.from, &running.line, took);
-    match ended {
-        leaf::Ended::Ran { status, .. } => {
-            told.data.exit = Some(*status);
-            told.data.stderr.clone_from(&kept.stderr);
-        }
-        leaf::Ended::Limit => {
-            told.data.message = Some(ended.said());
-            told = told.timed_out();
-        }
-        leaf::Ended::Lost(_) | leaf::Ended::NotStarted(_) => {
-            told.data.message = Some(ended.said());
-        }
-    }
-    told
 }
 
 /// How long one post may take, as on the laptop: one not answered by then
@@ -798,7 +779,7 @@ impl Post {
     fn label(&self) -> String {
         self.read_from
             .as_ref()
-            .map_or_else(|| label(&self.url), |name| format!("${name}"))
+            .map_or_else(|| event::label(&self.url), |name| format!("${name}"))
     }
 }
 
@@ -812,9 +793,4 @@ impl fmt::Debug for Post {
             .field("body", &self.body)
             .finish()
     }
-}
-
-/// An address up to its query.
-fn label(url: &str) -> String {
-    url.split('?').next().unwrap_or(url).to_string()
 }
