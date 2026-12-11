@@ -1,7 +1,9 @@
-//! Decision 0026, item 24.5: `sto graph --format dot` prints the weave as
-//! Graphviz DOT and `--format svg` as SVG, each drawing what Mermaid draws
-//! (decision 0028: each state's command under its name, no colours);
-//! `--format mermaid` is the default. Run as a user runs it, as a process.
+//! Decision 0026, items 24.5 and 24.15: `sto graph --format dot` prints the
+//! weave as Graphviz DOT and `--format svg` as SVG, each drawing what
+//! Mermaid draws (decision 0028: each state's command under its name, no
+//! colours; item 24.15: short labels, the dead ends reached only by
+//! `failed` folded into one box, top to bottom); `--format mermaid` is the
+//! default. Run as a user runs it, as a process.
 //!
 //! No spec id names the drawing yet; each test names the decision and the
 //! item.
@@ -21,6 +23,7 @@ const DEV: &str = "../../examples/weaves/dev.json";
 /// are drawn.
 const HEAD: &str = "\
 digraph {
+    rankdir=TB;
     node [shape=box, style=\"rounded,filled\", fillcolor=\"white\"];
     start [shape=point, label=\"\", fillcolor=\"black\"];
     end [shape=doublecircle, label=\"\"];
@@ -140,30 +143,27 @@ fn graph_0026_24_5_draws_mermaid_unless_asked_otherwise() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.5: `--format dot` prints the dev example as DOT,
-/// exactly: the same states, edges and labels as Mermaid, the start from
-/// a point and each end to a double circle, and each state's verb and
-/// command on the line under its name (decision 0028).
+/// Decision 0026, items 24.5 and 24.15: `--format dot` prints the dev
+/// example as DOT, exactly: top to bottom, the same states, edges and
+/// labels as Mermaid, the start from a point and each end to a double
+/// circle, what each state runs on the line under its name (decision 0028),
+/// and the dead ends reached only by `failed` listed in one box, one a
+/// line, with no edge to them.
 #[test]
 fn graph_0026_24_5_prints_the_dev_example_as_dot() -> TestResult {
     let expected = format!(
         "{HEAD}    \
     s0 [label=\"queued\\ntake work\"];
-    s1 [label=\"checking\\nrun check\"];
+    s1 [label=\"checking\\ncheck\"];
     s2 [label=\"done\"];
-    s3 [label=\"failed\"];
     s4 [label=\"abandoned\"];
-    s5 [label=\"rejected\"];
+    folded [label=\"failed →\\nfailed\\nrejected\"];
     start -> s0;
-    s0 -> s1 [label=\"completed\"];
-    s0 -> s3 [label=\"failed\"];
+    s0 -> s1;
+    s1 -> s2;
     s0 -> s4 [label=\"after 30m\"];
-    s1 -> s2 [label=\"completed\"];
-    s1 -> s5 [label=\"failed\"];
     s2 -> end;
-    s3 -> end;
     s4 -> end;
-    s5 -> end;
 }}
 "
     );
@@ -171,11 +171,12 @@ fn graph_0026_24_5_prints_the_dev_example_as_dot() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.5: in DOT each kind of way out is labelled as
-/// Mermaid labels it (`completed` and `failed`, each with its condition;
-/// `when`; `otherwise`; `after`; none for a plain `go`), the states in
-/// Mermaid's order, each command under its state's name, `query count`
-/// as `take read` is. Read from stdin with `-`.
+/// Decision 0026, items 24.5 and 24.15: in DOT each kind of way out is
+/// labelled as Mermaid labels it (none for a `completed`, `otherwise` or
+/// `go` with no condition; `failed`, with its condition after a comma; the
+/// condition said; `after` and its time), the states in Mermaid's order,
+/// each command under its state's name, `query count` as `take read` is.
+/// Read from stdin with `-`.
 #[test]
 fn graph_0026_24_5_labels_each_kind_of_way_out_in_dot() -> TestResult {
     let expected = format!(
@@ -188,16 +189,16 @@ fn graph_0026_24_5_labels_each_kind_of_way_out_in_dot() -> TestResult {
     s5 [label=\"dropped\"];
     s6 [label=\"shelved\"];
     start -> s0;
-    s0 -> s1 [label=\"when {{\\\"ge\\\":[\\\"votes\\\",3]}}\"];
+    s0 -> s1 [label=\"votes at least 3\"];
     s0 -> s5 [label=\"after 1h\"];
-    s1 -> s3 [label=\"completed when {{\\\"ge\\\":[\\\"announced_to\\\",1]}}\"];
-    s1 -> s2 [label=\"completed\"];
-    s1 -> s5 [label=\"failed when {{\\\"field\\\":\\\"gone\\\"}}\"];
+    s1 -> s3 [label=\"announced_to at least 1\"];
+    s1 -> s2;
+    s1 -> s5 [label=\"failed, gone\"];
     s1 -> s2 [label=\"failed\"];
     s1 -> s5 [label=\"after 5m\"];
-    s2 -> s0 [label=\"when {{\\\"field\\\":\\\"again\\\"}}\"];
-    s2 -> s5 [label=\"otherwise\"];
-    s3 -> s4 [label=\"completed\"];
+    s2 -> s0 [label=\"again\"];
+    s2 -> s5;
+    s3 -> s4;
     s3 -> s2 [label=\"failed\"];
     s4 -> s6;
     s5 -> end;
@@ -212,23 +213,24 @@ fn graph_0026_24_5_labels_each_kind_of_way_out_in_dot() -> TestResult {
 /// Decision 0026, item 24.5: in DOT a name or a label is written inside
 /// quotes, `"` and `\` after a `\`, a new line as `\n`, and any other
 /// control character as a space; every state has an id of its own, so no
-/// name can be read as DOT. A command written as a list is drawn as JSON.
+/// name can be read as DOT. A command written as a list is drawn as its
+/// words.
 #[test]
 fn graph_0026_24_5_quotes_what_dot_would_misread() -> TestResult {
     let expected = format!(
         "{HEAD}    \
-    s0 [label=\"in-review\\nrun [\\\"review\\\",\\\"--fast\\\"]\"];
+    s0 [label=\"in-review\\nreview --fast\"];
     s1 [label=\"end\"];
     s2 [label=\"say \\\"no\\\"; a\\\\b <&>\"];
     s3 [label=\"two\\nlines and nul\"];
     start -> s0;
-    s0 -> s1 [label=\"completed\"];
+    s0 -> s1;
     s0 -> s2 [label=\"failed\"];
+    s2 -> s1 [label=\"50% <b>#1</b> & `x`:\\nok\"];
+    s2 -> s3;
+    s3 -> s3 [label=\"x\"];
+    s3 -> s1;
     s1 -> end;
-    s2 -> s1 [label=\"when {{\\\"eq\\\":[\\\"note\\\",\\\"50% <b>#1</b> & `x`:\\\\nok\\\"]}}\"];
-    s2 -> s3 [label=\"otherwise\"];
-    s3 -> s3 [label=\"when {{\\\"field\\\":\\\"x\\\"}}\"];
-    s3 -> s1 [label=\"otherwise\"];
 }}
 "
     );
@@ -236,9 +238,9 @@ fn graph_0026_24_5_quotes_what_dot_would_misread() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.5: `--format svg` prints well-formed XML, an
-/// `svg` element, that names every state of the dev example, and labels
-/// every edge.
+/// Decision 0026, items 24.5 and 24.15: `--format svg` prints well-formed
+/// XML, an `svg` element, that names every state of the dev example, the
+/// folded among them, and labels every edge that has a label.
 #[test]
 fn graph_0026_24_5_prints_the_dev_example_as_svg() -> TestResult {
     let svg = drawn(&["--format", "svg", DEV], "")?;
@@ -247,12 +249,12 @@ fn graph_0026_24_5_prints_the_dev_example_as_svg() -> TestResult {
         "queued",
         "take work",
         "checking",
-        "run check",
+        "check",
         "done",
+        "failed →",
         "failed",
         "abandoned",
         "rejected",
-        "completed",
         "after 30m",
     ] {
         assert!(texts.contains(name), "{name} is not drawn: {texts:?}");
@@ -269,12 +271,12 @@ fn graph_0026_24_5_prints_well_formed_svg_for_any_name() -> TestResult {
     let texts = well_formed(&svg)?;
     for name in [
         "in-review",
-        "run [\"review\",\"--fast\"]",
+        "review --fast",
         "end",
         "say \"no\"; a\\b <&>",
         "two",
         "lines and nul",
-        "when {\"field\":\"x\"}",
+        "x",
     ] {
         assert!(texts.contains(name), "{name} is not drawn: {texts:?}");
     }
@@ -332,6 +334,50 @@ fn graph_0026_24_5_draws_no_weave_with_faults_in_any_format() -> TestResult {
             )
         );
     }
+    Ok(())
+}
+
+/// The design loop's weave (see `crates/engine/tests/graph.rs`).
+const DESIGN_LOOP: &str = "../engine/tests/fixtures/design-loop.json";
+
+/// The width and height an SVG says it is.
+fn size_of(svg: &str) -> Result<(f64, f64), Box<dyn Error>> {
+    let number = |key: &str| -> Result<f64, Box<dyn Error>> {
+        let after = svg
+            .split_once(&format!(" {key}=\""))
+            .ok_or(format!("no {key}"))?
+            .1;
+        let value = after.split_once('"').ok_or(format!("{key} not closed"))?.0;
+        Ok(value.parse()?)
+    };
+    Ok((number("width")?, number("height")?))
+}
+
+/// Item 24.15: folded, the design loop's weave is drawn as SVG under 2,000
+/// pixels wide (5,767 before, every way out an arrow) and no taller than
+/// 1,400; drawn with nothing folded it is wider. The 1,400 pixels wide the
+/// owner was promised is not reached: the brief says why.
+#[test]
+fn graph_0026_24_15_draws_the_design_loop_as_svg_within_bounds() -> TestResult {
+    let (width, height) = size_of(&drawn(&["--format", "svg", DESIGN_LOOP], "")?)?;
+    assert!(width < 2000.0, "{width} wide");
+    assert!(height <= 1400.0, "{height} high");
+    let (all, _) = size_of(&drawn(&["--format", "svg", "--all", DESIGN_LOOP], "")?)?;
+    assert!(
+        all > width,
+        "{all} wide with nothing folded, {width} folded"
+    );
+    Ok(())
+}
+
+/// Item 24.15: `--all` draws every state with its arrows, in DOT as in
+/// Mermaid: no box of folded states.
+#[test]
+fn graph_0026_24_15_draws_everything_with_all() -> TestResult {
+    let dot = drawn(&["--format", "dot", "--all", DEV], "")?;
+    assert!(!dot.contains("folded"), "{dot}");
+    assert!(dot.contains("    s0 -> s3 [label=\"failed\"];\n"), "{dot}");
+    assert!(dot.contains("    s3 [label=\"failed\"];\n"), "{dot}");
     Ok(())
 }
 
