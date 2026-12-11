@@ -1,16 +1,19 @@
-# Handoff, 2026-12-10, evening
+# Handoff, 2026-12-11, evening: the first release
 
-Written because the owner is moving to another machine. Read
-`AGENTS.md`, then this, then decisions 0022 to 0030, then the plan's
-sections 23 to 25.
+Written on 2026-12-10, evening, because the owner was moving to another
+machine. Read `AGENTS.md`, then this, then `design/release.md`, then the
+decisions from 0022 on, then the plan's sections 23 to 29.
 
-Brought up to date on 2026-12-11, after the sweeps 23.15 to 23.17 and
-sections 24 and 25 landed: "The names", "Where Stoe stands" and "The
-plan" say what is true now. "Choices workers made", "In flight when this
-was written" and "Outside this repository" are as written on 2026-12-10.
+Brought up to date twice on 2026-12-11. In the morning, after the sweeps
+23.15 to 23.17 and sections 24 and 25 landed, "The names" and "The plan"
+were written; they stand as of then. In the evening, for the first
+release, the date line and "Where Stoe stands" were rewritten against
+`main` at `352a12d`: they say what is true now. Every other section is
+as written on 2026-12-10, with the notes of the morning of 2026-12-11
+inside it, and is history.
 
-For the first release, what must be settled and the steps: `design/release.md`
-(2026-12-11).
+For the first release, what is decided, what is open and the steps:
+`design/release.md`. The draft notes: `design/releases/v0.1.0.md`.
 
 ## The names
 
@@ -54,69 +57,88 @@ Five sweeps have run, each alone:
 
 ## Where Stoe stands
 
-`main` is green. Nothing is deployed. What a host does now, on a laptop
-and on a Worker alike unless said:
+Read on 2026-12-11 against `main` at `352a12d`.
 
-- `POST /records` takes the record itself as the body, any JSON object.
-  The post's own ID is the `Idempotency-Key` header, a quoted string; the
-  same key again gets the same reply and places nothing (23.19).
-- `POST /records?state=<state>` places the record in that state, not at
-  the start; a state the weave does not have is refused (22.18).
-- `GET /held` serves `{"id","state","since","record"}`. State and since
-  sit beside the record, not in it, and a command is handed the record
-  without its state (23.5, 23.6).
-- Every record keeps its log beside it in both stores: the post, then
-  every move with its time, from, to and reason, and a command's exit
-  status and the kept end of its stderr. `GET /records/{id}` serves one
-  record with its log. A threading's `log_keep` (8 KB when not said)
-  says how much stderr is kept (23.7a, 23.7b).
-- One shared token guards every request but `GET /health`, sent as
-  `Authorization: Bearer`. A threading names the variable that holds it;
-  the Worker reads the secret `STOE_TOKEN` (23.2).
-- `GET /health` says running, the build, the weavecode version, and the
-  weave's name and SHA-256 (23.3).
+**Nothing is deployed.** Every proof is on a laptop: `./check`, Docker,
+`wrangler dev`. No tag, no release, no published image or binary. The
+owner, 2026-12-11: "I think we're ready for a release cut now. the
+release will start doing deployments, etc off main and see what needs to
+be brought back in". What that leaves open is in `design/release.md`.
+
+The parts (decision 0034, section 27): `stoe-core`, `stoe-engine` (the
+sto and nothing else), `stoe-host` (what every host is told and says,
+and since 28.4 the host itself), `stoe-tools` (`check` and `graph`),
+`stoe-server` (the laptop and the `sto` binary) and `stoe-worker` (the
+Worker). `AGENTS.md`, "The parts", says each.
+
+What a host does, on a laptop and on a Worker alike unless said:
+
+- **One host, written once** (decision 0035). The Worker runs the host
+  in `stoe-host` (28.4, #268), and so does the laptop (28.5, #276). 28.6
+  (an ending and an address read once), 28.7 (one contract every place
+  passes) and 28.8 (the documents say how a place is added) are open.
+- `POST /records` takes the record itself, any JSON object. The post's
+  own ID is the `Idempotency-Key` header, a quoted string; the same key
+  again gets the same reply and places nothing (23.19).
+  `?state=<state>` places it in that state (22.18).
+- `GET /held` serves `{"id","state","since","record"}`; `GET
+  /records/{id}` serves one record with its log: the post, each move, and
+  each command's exit status and the kept end of its stderr, as much as
+  the threading's `log_keep` says, 8 KB when it says nothing (23.5 to
+  23.7).
+- One shared token guards every request but `GET /health` (23.2).
+  `GET /health` says running, the build, the weavecode version, and the
+  weave's name and SHA-256 (23.3). The manifest is at
+  `/.well-known/stoe.json` (23.23e).
 - Six events, as CloudEvents, go to the adapters a threading lists: a
-  command or an address on a laptop, an address on a Worker. An adapter
-  that fails stops nothing, and no event is kept (23.1a, 23.1b, 23.14).
-- `adapters/` holds a file adapter and the ClickHouse table and
-  threading lines (23.11).
-- A laptop sto refuses to start when a command its weave names cannot
-  be found (23.8). An unknown word in a threading is refused (23.9).
-- A step is one journal line on the laptop and one transaction on the
-  Worker, so a post is never placed twice (23.10, finding 72).
-- A weave must say `"weavecode": 1` (23.15); a way out after a command
-  is `completed` or `failed` (23.15).
-- `examples/issues/` is the easy example: a posted issue is checked with
-  `jq` and is held in `accepted` or `rejected` (23.12b).
-- `scripts/setup` installs what `./check`, `cue/check`, the images and
-  `wrangler dev` need on a new machine; `--check` only says what is there
-  (23.20). Each container installs what runs in it, at pinned versions.
-- A threading's key `image` names the weave's image: on a laptop, each
-  command then runs in a new container of it (23.21). The Worker reads it
-  and uses its `wrangler.jsonc`'s image.
-- Stoe runs on Fly.io as one image, the laptop host inside the weave's
-  image: `containers/host/Dockerfile`, `examples/issues/fly.toml`,
-  `threading.fly.json`, a volume for the journal, `STOE_TOKEN` as a
-  secret, `GET /health` as the check (23.22). `scripts/test-fly-image`
-  runs it locally the way Fly.io would. No real `fly deploy` has run.
-- The binary says what a weave does (section 24): `sto check` prints every
-  fault, `file:line:column`, and warnings (a way out to a state not
-  written, 25.1; a state only a post reaches, 25.7), with `--json` and
-  `--host <threading>` (it says each command not found); `sto graph`
-  draws a weave as Mermaid, DOT or SVG, each state with its verb and
-  command (decision 0028); `sto lsp` says the faults as a weave is typed,
-  goes to a state, renames it and hovers; `sto dash <threading>…` shows
-  each sto's health, what it holds as the drawing with counts, the
-  records waiting longest, a record's log, and what happened from the
-  file adapter or ClickHouse. `./check` checks and draws every example
-  weave (24.6).
-- A weave with faults of two kinds says both (25.2); a fault in a
-  weave's document is placed at its line and column (25.3); a
-  threading's weave is found beside the threading, by the host and by the
-  checks (25.5a, 25.5b); `cue/check` runs from any folder (25.6); the
-  spec submodule is pinned after its change of 2026-12-10 (25.8).
+  command or an address on a laptop, an address on a Worker. An
+  adapter's address may be a variable, `{ "env": "NAME" }`, and a host
+  never says it (26.1). `adapters/` holds a file adapter and the
+  ClickHouse adapter: the table as dbmate migrations (#263), and
+  `adapters/clickhouse/setup`, which makes a ClickHouse ready (#273,
+  decision 0037).
+- A weave says `"weavecode": 1`; a way out after a command is
+  `completed` or `failed` (23.15). A threading names its weave with
+  `weave`, found from the threading's folder (23.23a, 25.5a). A weave's
+  file ends in `.sto.json` (23.24). Either may say `"$schema"` (24.15);
+  `schema/` holds a JSON Schema for each, made from `cue/` (24.7).
+- A laptop sto refuses to start when a command its weave names cannot be
+  found (23.8); an unknown word in a threading is refused (23.9). A step
+  is one write on both hosts (23.10).
+- On a laptop, a threading's `image` runs each command in a new
+  container of the weave's image (23.21), handed the variables the
+  threading's `variables` names (26.2). On a Worker, a command's
+  container reaches what the deployment's `WAYS_OUT` names, through the
+  Worker, which adds the address and the key (26.3); four points of that
+  are open in issue #246.
+- Fly.io: one image, the laptop host inside the weave's image
+  (`containers/host/Dockerfile`, `examples/issues/fly.toml`,
+  `threading.fly.json`), run locally the way Fly.io would by
+  `scripts/test-fly-image` on arm64 (23.22). No `fly deploy` has run.
+- `scripts/deploy <directory> fly|cloudflare` deploys a weave's
+  directory and asks its `GET /health` (23.18); `scripts/setup`
+  installs what it runs (23.25). It has made dry runs only. Section 29
+  (decision 0036), a deploy that checks itself and a sto that watches,
+  is written and not built.
+- The binary says what a weave does (section 24): `sto check`
+  (`--json`, `--host`), `sto graph` (Mermaid, DOT, SVG; every state and
+  every way out, 24.18), `sto lsp`, `sto dash <threading>…`. `./check`
+  checks and draws every example weave, runs `cue/check --test` (24.16),
+  and fails when what is written twice across the crates rises (28.1).
+- `examples/issues/` is the easy example; `examples/weaves/dev.sto.json`
+  with `examples/dev.json` the other. `examples/intake/` is the older
+  example, written with `query`.
+
+Not yet: a VS Code extension (24.10, 24.11); who may send a record
+beyond the one token (18.2); 13.8, the first deployed sto. 68 rows of
+`quality/findings.md` are `open`. None of the 241 merged pull requests
+carries a review on GitHub.
 
 ## The plan
+
+As written on 2026-12-11, in the morning. The plan's own rows are
+current: since this was written 23.18, 23.23, 23.24, 23.26 and 24.7
+merged, and sections 26 to 29 were added.
 
 Section 23, before the first deploy:
 
