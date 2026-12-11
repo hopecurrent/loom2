@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use stoe_host::threading::Threading;
-use stoe_server::host;
 use stoe_server::http::RECORDS_PATH;
+use stoe_server::threading;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -89,7 +89,7 @@ async fn a_record_keeps_its_log_on_the_laptop() -> TestResult {
         }]
     });
     let document = Threading::from_json(&threading.to_string())?;
-    let host = host::settle_with(document, |name| {
+    let host = threading::settle_with(document, |name| {
         (name == "LOG_TOKEN").then(|| "t0ken".to_string())
     })?;
     let sto = host.start().await?;

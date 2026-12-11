@@ -2,7 +2,7 @@
 //! it.
 //!
 //! The binary holds no domain knowledge. What it is told is a threading
-//! ([`stoe_server::host`]): `--host <file>` reads one, and every other flag
+//! ([`stoe_server::threading`]): `--host <file>` reads one, and every other flag
 //! says one thing a document says, so the flags build a document too, and a
 //! flag given beside a file stands over the file. Nothing is polled, so
 //! `--upstream` and `--poll-ms` are gone.
@@ -12,7 +12,7 @@
 //! `leaves/<effect>` beside the weave, and a posted record is placed
 //! at the weave's start (`STOE-start`).
 //!
-//! From there [`stoe_server::host`] reads the weave from the file the
+//! From there [`stoe_server::threading`] reads the weave from the file the
 //! document names, and the host in [`stoe_server::sto`] owns the listener, the router, the
 //! manifest this process serves at `/.well-known/stoe.json`, and every call
 //! to the sto's `step`.
@@ -34,7 +34,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use stoe_engine::Verb;
 use stoe_engine::define::{Weave, write_duration};
 use stoe_server::command;
-use stoe_server::host::{self, Threading, WrittenLeaf};
+use stoe_server::threading::{self, Threading, WrittenLeaf};
 use stoe_tools::check::Fault;
 use stoe_tools::graph::Drawing;
 use tokio::signal::unix::{SignalKind, signal};
@@ -317,7 +317,7 @@ fn print_said(out: &mut impl Write, shown: &str, faults: &[Fault], warnings: &[F
 }
 
 /// `sto check --host <threading>`: check the weave the threading names,
-/// found beside the threading as a host finds it ([`host::beside`]), as
+/// found beside the threading as a host finds it ([`threading::beside`]), as
 /// [`check`] does, then each command the host's start would refuse it
 /// for ([`command::unfound`]), each said at its state's command key, code
 /// `missing-command`. A threading that does not parse, or names no weave,
@@ -374,7 +374,8 @@ fn faults_of_threading(threading: &Path) -> Said {
     };
     let text = read(threading).map_err(|error| (None, error))?;
     // The weave is found beside the threading, as the host finds it.
-    let document = Threading::from_json(&text).map(|document| host::beside(document, threading));
+    let document =
+        Threading::from_json(&text).map(|document| threading::beside(document, threading));
     let (weave, leaves) = match document {
         Ok(Threading {
             weave: Some(weave),
@@ -536,10 +537,10 @@ async fn run<F: Future>(
 ) -> Result<F::Output, Box<dyn Error + Send + Sync>> {
     let flags = cli.document();
     let document = match &cli.host {
-        Some(file) => flags.over(host::read(file)?),
+        Some(file) => flags.over(threading::read(file)?),
         None => flags,
     };
-    let mut host = host::settle(document)?;
+    let mut host = threading::settle(document)?;
     host.name.clone_from(&cli.name);
     println!("sto: {}", host.weave);
 

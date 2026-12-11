@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
-use stoe_server::host::{self, Threading};
 use stoe_server::sto::RunningSto;
+use stoe_server::threading::{self, Threading};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -77,7 +77,7 @@ async fn sto(name: &str) -> Result<Sto, Failure> {
         "token": { "env": VARIABLE },
         "leaves": { "check": { "command": CHECK } },
     });
-    let host = host::settle_with(Threading::from_json(&document.to_string())?, |_| {
+    let host = threading::settle_with(Threading::from_json(&document.to_string())?, |_| {
         Some(SECRET.to_string())
     })?;
     let running = host.start().await?;

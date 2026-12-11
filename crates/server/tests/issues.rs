@@ -22,9 +22,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use stoe_host::AsItStands;
-use stoe_server::host;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
 use stoe_server::sto::RunningSto;
+use stoe_server::threading;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -69,8 +69,8 @@ fn image_is_here(test: &str) -> bool {
 
 /// The example's threading, settled, serving the weave beside it on a random
 /// localhost port.
-fn threading() -> Result<host::Host, Failure> {
-    let mut settled = host::settle(host::read(&example().join("threading.json"))?)?;
+fn threading() -> Result<threading::Host, Failure> {
+    let mut settled = threading::settle(threading::read(&example().join("threading.json"))?)?;
     // **`STOE-host`.** The weave is found beside the threading.
     assert_eq!(
         settled.weave,

@@ -14,9 +14,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stoe_core::StoManifest;
 use stoe_host::AsItStands;
-use stoe_server::host::{self, Threading};
 use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use stoe_server::sto::RunningSto;
+use stoe_server::threading::{self, Threading};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -81,7 +81,7 @@ impl Drop for Scratch {
 
 /// Start what the threading `document` says, on localhost.
 async fn start(document: &Value) -> Result<RunningSto, Failure> {
-    let host = host::settle(Threading::from_json(&document.to_string())?)?;
+    let host = threading::settle(Threading::from_json(&document.to_string())?)?;
     Ok(host.start().await?)
 }
 

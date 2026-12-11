@@ -393,7 +393,7 @@ async fn stoe_construct_host_refuses_a_weave_naming_faults_of_both_kinds() -> Te
     ));
     std::fs::write(&path, weave)?;
 
-    let started = stoe_server::host::start_at(
+    let started = stoe_server::threading::start_at(
         &path,
         ("127.0.0.1", 0),
         None,

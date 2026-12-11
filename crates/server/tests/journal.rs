@@ -21,10 +21,10 @@ use stoe_engine::record::Entry;
 use stoe_engine::{Arrival, Engine, Outcome, Store};
 use stoe_host::AsItStands;
 use stoe_server::{
-    host,
     http::{HELD_PATH, RECORDS_PATH},
     journal::Journal,
     sto::{HostConfig, Sent},
+    threading,
 };
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -392,7 +392,7 @@ async fn stoe_host_restarted_sto_loses_nothing_it_replied_201_for() -> TestResul
     fs::write(weave.path(), leasing().to_json())?;
     let dev = weave.path().to_path_buf();
     let start = || {
-        host::start_at(
+        threading::start_at(
             &dev,
             ("127.0.0.1", 0),
             Some(file.path()),

@@ -20,9 +20,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stoe_host::AsItStands;
 use stoe_server::command::Leaves;
-use stoe_server::host;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
 use stoe_server::sto::RunningSto;
+use stoe_server::threading;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -172,7 +172,7 @@ async fn start(scratch: &Scratch) -> Result<RunningSto, Failure> {
     });
     let path = scratch.at("host.json");
     std::fs::write(&path, serde_json::to_string(&document)?)?;
-    let settled = host::settle(host::read(&path)?)?;
+    let settled = threading::settle(threading::read(&path)?)?;
     Ok(settled.start().await?)
 }
 
@@ -379,7 +379,7 @@ async fn stoe_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestResu
 /// and each command is the file of its name in `leaves/` beside that.
 #[test]
 fn stoe_side_channel_intake_threading_declares_nothing() -> TestResult {
-    let settled = host::settle(host::read(&example().join("host.json"))?)?;
+    let settled = threading::settle(threading::read(&example().join("host.json"))?)?;
     assert_eq!(
         settled.weave,
         example().join("intake.sto.json").display().to_string()
