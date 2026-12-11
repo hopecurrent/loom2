@@ -363,3 +363,13 @@ fn a_dead_end_shows_its_count_as_any_state_does() {
     }
     assert!(!svg.contains("failed →"), "{svg}");
 }
+
+/// Item 24.12. A weave's file that is not weavecode is not drawn: the
+/// dashboard says why it could not be read, where the drawing would be.
+#[test]
+fn a_file_that_is_no_weave_says_its_fault_and_is_not_drawn() {
+    let drawn = drawn(b"not a weave", None);
+    assert!(drawn.get("svg").is_none(), "{drawn}");
+    let faults = drawn["faults"].as_array().map_or(0, Vec::len);
+    assert_eq!(faults, 1, "{drawn}");
+}

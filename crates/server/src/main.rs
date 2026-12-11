@@ -450,28 +450,18 @@ fn draw(weave: &str, format: Format) -> ExitCode {
         .ok()
         .and_then(|weave| Drawing::of(&weave).ok())
         .map(|drawing| match format {
-            Format::Mermaid => drawing.mermaid(),
-            Format::Dot | Format::Svg => drawing.dot(),
+            Format::Mermaid => Ok(drawing.mermaid()),
+            Format::Dot => Ok(drawing.dot()),
+            Format::Svg => svg(&drawing.dot()),
         });
-    let drawing = match (drawn, format) {
-        (Some(dot), Format::Svg) => svg(&dot),
-        (Some(drawing), Format::Mermaid | Format::Dot) => Ok(drawing),
+    let Some(Ok(drawing)) = drawn else {
         // Uncovered: `check` read and built the weave as these do, and
-        // found no fault.
-        (None, _) => Err("the weave could not be drawn".to_string()),
+        // found no fault; and `svg`'s fault is not reached by a weave.
+        eprintln!("{weave}: the weave could not be drawn");
+        return ExitCode::FAILURE;
     };
-    match drawing {
-        Ok(drawing) => {
-            print!("{drawing}");
-            ExitCode::SUCCESS
-        }
-        // Uncovered: neither `svg`'s fault nor the one above is reached
-        // by a weave.
-        Err(fault) => {
-            eprintln!("{weave}: {fault}");
-            ExitCode::FAILURE
-        }
-    }
+    print!("{drawing}");
+    ExitCode::SUCCESS
 }
 
 /// The DOT `dot` laid out and drawn as SVG by `layout-rs`, inside the
