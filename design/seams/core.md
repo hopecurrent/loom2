@@ -2,13 +2,13 @@
 
 **Question.** What are the pure pieces, and what must always be true of them?
 
-**Reply.** Core is the pure part of loom with zero IO dependencies. It defines
+**Reply.** Core is the pure part of Stoe with zero IO dependencies. It defines
 types (`Transition`, `Guard`, `WayOut`, `Times`, `Envelope`,
 `LoomManifest`, `Stateful`), the table's reader, `way_out()`, the standard
 guard combinators (`all`, `any`, `not`), and the
-expressions a definition's conditions are written in (`expr`). Nothing in core
+expressions a weave's conditions are written in (`expr`). Nothing in core
 touches the network, the filesystem, or a clock: the times a guard reads are
-handed to it. `step`, the store and construction are `loom-engine`'s.
+handed to it. `step`, the store and construction are `stoe-engine`'s.
 
 This contract covers `way_out()` and the combinators. The rest of
 `way_out()`'s ladder (decision 0008) and `expr` are covered by the tests in
@@ -73,7 +73,7 @@ tests the invariants below name, beside the others.
    `crates/core/tests/way_out.rs` (the row's `["write"]` comes back).
 
    Core's part of `LOOM-effects` stops at ordering and returning the names.
-   `step` in `loom-engine` returns each as an envelope produced, and a host
+   `step` in `stoe-engine` returns each as an envelope produced, and a host
    carries it out (decision 0013); both are non-goals here.
 
 7. **`LOOM-envelope-fields` — all seven required fields are present; six
@@ -110,7 +110,7 @@ definitions. They are compile-time facts, not runtime checks.
 | An `Open` carrying a `&'static str` where a `String` is required (or vice versa) | The fields are concrete `String`/`Vec<String>`, not generic over `AsRef<str>` | `crates/core/src/types.rs` |
 | A `way_out` call that calls `Stateful::set_state` or takes `&mut R` | `way_out` takes `record: &R`; `Stateful::set_state` requires `&mut self`, so `way_out` cannot call it | `crates/core/src/walk.rs`, `crates/core/src/types.rs` |
 | A `Transition` row missing `guard`, `to`, or `effects` | `Transition` has no `Default` and no `Option<Option<..>>` trick; all five fields are required in a struct literal, and `guard` is the only optional field | `crates/core/src/types.rs` |
-| A transition name that borrows data it does not own | `from`, `event` and `to` are `String`, `effects` is `Vec<String>`: a row owns its names, so a table can be built at run time from a definition | `crates/core/src/types.rs` |
+| A transition name that borrows data it does not own | `from`, `event` and `to` are `String`, `effects` is `Vec<String>`: a row owns its names, so a table can be built at run time from a weave | `crates/core/src/types.rs` |
 | A guard, table, record, and params with mismatched types | `Guard<R, P>` is the field type in `Transition<R, P>`, and `way_out<R: Stateful, P>` takes `&[Transition<R, P>]` with `record: &R` and `params: &P`; one call admits only one `R` and one `P` | `crates/core/src/types.rs`, `crates/core/src/walk.rs` |
 | A guard that writes through `&mut` to the record, the input or params | The guard is `Fn(&R, Option<&Envelope>, &P, Times) -> Option<String> + Send + Sync`; safe code cannot obtain `&mut` from a shared reference, so direct writes do not compile (interior mutability is a failure class, not prevented) | `crates/core/src/types.rs` |
 | A guard closure that needs `FnMut` or `FnOnce` state | The bound is `Fn`, not `FnMut` or `FnOnce` | `crates/core/src/types.rs` |
@@ -143,10 +143,10 @@ classes for detection):
 |---|---|---|---|
 | Guard error | The row is closed: `way_out` tries the next row from the record's state, and returns `WayOut::Stays` when none is open. The guard's reason is not returned | The caller sees the record stay; `looms_ladder_way_out_stays_when_no_row_is_open` | `crates/core/src/walk.rs` |
 | No row from the state | `WayOut::Stays`, which is not an error | The caller sees the record stay | `crates/core/src/walk.rs` |
-| State typo / dead end | `way_out` may return `Open` to a state no row leaves, where the record then stays | Core has no graph validator; construction in `loom-engine` checks the table | `crates/core/src/types.rs`, `crates/core/src/walk.rs` |
+| State typo / dead end | `way_out` may return `Open` to a state no row leaves, where the record then stays | Core has no graph validator; construction in `stoe-engine` checks the table | `crates/core/src/types.rs`, `crates/core/src/walk.rs` |
 | Row shadowing | An earlier open row from the same state is taken and a later one is unreachable while it is open; the result looks like a valid transition | Detected only by asserting the intended target; the ladder tests prove first-open behaviour, not that the row order is correct | `crates/core/src/walk.rs` |
 | Forgotten state write | `Open` is returned but the caller never calls `set_state`; the same row can be taken again and effects can be requested again | Caller's responsibility; `way_out` never calls `set_state` (it only has `&R`) | `crates/core/src/walk.rs`, `crates/core/src/types.rs` |
-| Unknown effect | `Open::effects` contains a name no leaf carries out | Construction's and the host's responsibility (`loom-engine`, decisions 0015 and 0017); core only copies the names | `crates/core/src/walk.rs` |
+| Unknown effect | `Open::effects` contains a name no leaf carries out | Construction's and the host's responsibility (`stoe-engine`, decisions 0015 and 0017); core only copies the names | `crates/core/src/walk.rs` |
 | Guard panic | The panic unwinds out through `way_out` from the guard call; core has no `catch_unwind` | Caller/test harness sees the panic. The workspace `clippy::panic = "deny"` lint covers core's own source, not a caller-supplied `Box<dyn Fn>` | `crates/core/src/walk.rs`, `Cargo.toml` |
 | Guard non-termination | `way_out` never returns; there is no timeout, deadline, or cancellation | Caller observes a hang; core has no time APIs (no `std::time`) | `crates/core/src/walk.rs` |
 | Guard impurity | The same `(record, input, params, times)` can produce different outcomes across calls via `RefCell`, atomics, or globals | Not detected; the `Fn` signature only blocks direct `&mut` writes | `crates/core/src/types.rs` |
@@ -169,12 +169,12 @@ classes for detection):
   "std::net" crates/core/src` returns nothing); `LoomManifest::endpoint` is a
   string, not a listener. Serving `/.well-known/loom.json` and the HTTP
   endpoints is server work (`LOOM-http-*`). Evidence: `cargo tree -p
-  loom-core --edges normal --depth 1` lists exactly `serde` and `serde_json`.
+  stoe-core --edges normal --depth 1` lists exactly `serde` and `serde_json`.
 - **Effect application.** Core orders and returns effect names. `step` in
-  `loom-engine` returns each as an envelope produced, and a host carries it out
+  `stoe-engine` returns each as an envelope produced, and a host carries it out
   (decision 0013).
 - **`step`.** Core does not place arrivals, keep records, poll upstreams or
-  decide when to wake: that is `loom-engine`'s `step` and the hosts'.
+  decide when to wake: that is `stoe-engine`'s `step` and the hosts'.
 - **Envelope production, polling, and ingestion.** `LOOM-envelope-poll`'s
   timestamp filter, `LOOM-http-submit`, and duplicate-ID idempotence are server
   behavior; core only defines the envelope shape.
@@ -183,7 +183,7 @@ classes for detection):
   records (`LOOM-weave-*`).
 - **Transition-table validation.** Core does not check that `to`/`from` names
   exist, that rows are reachable, that states have exits, or that effects are
-  known. Construction in `loom-engine` does. See the "does not prevent" list
+  known. Construction in `stoe-engine` does. See the "does not prevent" list
   above.
 - **Guard purity and termination enforcement.** The guard's `Fn` signature
   blocks direct mutation of its arguments but does not block interior
@@ -202,15 +202,15 @@ combinators', `types` the envelope's and the manifest's.
 
 | # | Invariant | Exact command | Expected |
 |---|---|---|---|
-| C1 | `LOOM-guard` `None` opens, `Some` closes | `cargo test -p loom-core --test way_out -- looms_ladder_way_out_guards_choose looms_ladder_way_out_stays` | 2 passed |
-| C2 | `LOOM-guard` no guard is open, and `LOOM-effects` | `cargo test -p loom-core --test way_out looms_ladder_way_out_moves_by_the_one_open_row` | 1 passed |
-| C3 | `LOOM-guard-all` short-circuits | `cargo test -p loom-core --test guard looms_guard_all` | 4 passed |
-| C4 | `LOOM-guard-any` passes on first pass | `cargo test -p loom-core --test guard looms_guard_any` | 4 passed |
-| C5 | `LOOM-guard-not` inverts | `cargo test -p loom-core --test guard looms_guard_not` | 3 passed |
-| C6 | `LOOM-envelope-fields` round trip and wire names | `cargo test -p loom-core --test types looms_envelope` | 2 passed |
-| C7 | `LOOM-manifest` round trip | `cargo test -p loom-core --test types looms_manifest` | 1 passed |
+| C1 | `LOOM-guard` `None` opens, `Some` closes | `cargo test -p stoe-core --test way_out -- looms_ladder_way_out_guards_choose looms_ladder_way_out_stays` | 2 passed |
+| C2 | `LOOM-guard` no guard is open, and `LOOM-effects` | `cargo test -p stoe-core --test way_out looms_ladder_way_out_moves_by_the_one_open_row` | 1 passed |
+| C3 | `LOOM-guard-all` short-circuits | `cargo test -p stoe-core --test guard looms_guard_all` | 4 passed |
+| C4 | `LOOM-guard-any` passes on first pass | `cargo test -p stoe-core --test guard looms_guard_any` | 4 passed |
+| C5 | `LOOM-guard-not` inverts | `cargo test -p stoe-core --test guard looms_guard_not` | 3 passed |
+| C6 | `LOOM-envelope-fields` round trip and wire names | `cargo test -p stoe-core --test types looms_envelope` | 2 passed |
+| C7 | `LOOM-manifest` round trip | `cargo test -p stoe-core --test types looms_manifest` | 1 passed |
 
-Core has no tests inside its source files: `cargo test -p loom-core --tests`
+Core has no tests inside its source files: `cargo test -p stoe-core --tests`
 runs all of them (`types` 3, `guard` 11, `way_out` 8, `expr` 28,
 `json_record` 2). Every required section above is complete; no placeholder
 text remains.
