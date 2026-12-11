@@ -1,5 +1,6 @@
 //! Graph — a weave drawn as Mermaid's `stateDiagram-v2`, or as Graphviz
-//! DOT (decision 0026, point 3), to be read by a person (item 24.17).
+//! DOT (decision 0026, point 3), to be read by a person (item 24.17),
+//! every state and every way out of it (item 24.18).
 //!
 //! The drawing is read from the weave and never written back. It is a
 //! function of the [`Weave`] with no IO, so the binary, a language
@@ -15,15 +16,14 @@
 //! - A state says its name, and under it what it runs: its command, after
 //!   `take` or `query` when it has one of those verbs (`send refusal`,
 //!   `take mechanical`, `query ci`), a list written as its words.
-//! - The main path is drawn first, so the drawing lays it down the page:
-//!   from the start, each state's way out with no condition, taken when
-//!   its command completed or with no command, until a state is met again.
+//! - The main path is drawn first, so the drawing lays it down the page,
+//!   on the left where the layout puts what is written first there: from
+//!   the start, each state's way out with no condition, taken when its
+//!   command completed or with no command, until a state is met again.
 //!   Then the other states in the order the weave writes them, then each
 //!   state only a way out goes to; each state's other ways out in the
-//!   order written.
-//! - A dead end reached only by `failed` ways out is folded: it gets no
-//!   arrow, and one box lists every such state, `failed → broken, unsent`.
-//!   [`Drawing::unfolded`] draws them as any other state.
+//!   order written. In DOT each edge of the main path has `weight=10`,
+//!   which Graphviz reads as "keep this one short and straight".
 //!
 //! A name Mermaid would misread is drawn under an id of its own, its runs
 //! of letters and digits joined by `_` (`reading_issue`) or, when
@@ -54,10 +54,6 @@ const ENDPOINT: &str = "http://drawn";
 /// The most characters a label or a command's line is drawn with; one
 /// longer is cut to this many, the last of them `…`.
 const LONGEST: usize = 30;
-
-/// The Mermaid id of the box the folded states are listed in. No other id
-/// starts with `_` and a letter.
-const FOLDED: &str = "_folded";
 
 /// What Mermaid reads as one of its own words when it stands as a state's
 /// id, in lower case: its reader ignores case.
@@ -93,10 +89,8 @@ pub struct Drawing {
     /// state's others, in the order written, the states in the order they
     /// are drawn. A state no edge leaves is an end.
     pub edges: Vec<Edge>,
-    /// The places of the states folded into one box, in the order drawn:
-    /// each end reached only by `failed` ways out. No edge is drawn to
-    /// them. Empty when nothing is folded.
-    pub folded: Vec<usize>,
+    /// How many of `edges`, from the first, are the main path's.
+    pub main: usize,
 }
 
 /// One state of a [`Drawing`].
@@ -129,13 +123,10 @@ struct Read {
     /// Whether it has no condition and is taken when the command completed
     /// or with no command: the way the main path goes.
     plain: bool,
-    /// Whether it is taken when the command failed.
-    failed: bool,
 }
 
 impl Drawing {
-    /// The weave `weave` as it is drawn, its dead ends reached only by
-    /// `failed` folded.
+    /// The weave `weave` as it is drawn: every state, and every way out.
     ///
     /// # Errors
     ///
@@ -179,7 +170,6 @@ impl Drawing {
                     from,
                     to: place(&row.to),
                     plain: label.is_none(),
-                    failed: row.exited == Some(Exited::Failed),
                     label: label.map(|label| cut(&label)),
                 });
             }
@@ -242,33 +232,12 @@ impl Drawing {
                     .map(|(_, way)| edge(way)),
             );
         }
-        let folded = order
-            .iter()
-            .filter(|old| {
-                **old != start
-                    && !read.iter().any(|way| way.from == **old)
-                    && read
-                        .iter()
-                        .filter(|way| way.to == **old)
-                        .all(|way| way.failed)
-                    && read.iter().any(|way| way.to == **old)
-            })
-            .map(|old| drawn(*old))
-            .collect();
         Ok(Self {
             states,
             start: 0,
             edges,
-            folded,
+            main: steps.len(),
         })
-    }
-
-    /// The drawing with nothing folded: every state drawn with its arrows
-    /// (`sto graph --all`).
-    #[must_use]
-    pub fn unfolded(mut self) -> Self {
-        self.folded.clear();
-        self
     }
 
     /// The drawing written as Mermaid's `stateDiagram-v2`, top to bottom,
@@ -279,23 +248,18 @@ impl Drawing {
         let id = |place: usize| ids.get(place).map_or("", String::as_str);
 
         let mut text = String::from("stateDiagram-v2\n    direction TB\n");
-        for (place, (state, id)) in self.states.iter().zip(&ids).enumerate() {
-            if *id != state.name && !self.folded.contains(&place) {
+        for (state, id) in self.states.iter().zip(&ids) {
+            if *id != state.name {
                 let _ = writeln!(text, "    state \"{}\" as {id}", escaped(&state.name));
             }
         }
-        if let Some(label) = self.fold_label(", ") {
-            let _ = writeln!(text, "    state \"{}\" as {FOLDED}", escaped(&label));
-        }
-        for (place, (state, id)) in self.states.iter().zip(&ids).enumerate() {
-            if let Some(command) = &state.command
-                && !self.folded.contains(&place)
-            {
+        for (state, id) in self.states.iter().zip(&ids) {
+            if let Some(command) = &state.command {
                 let _ = writeln!(text, "    {id} : {}", escaped(command));
             }
         }
         let _ = writeln!(text, "    [*] --> {}", id(self.start));
-        for edge in self.drawn_edges() {
+        for edge in &self.edges {
             let (from, to) = (id(edge.from), id(edge.to));
             match &edge.label {
                 Some(label) => {
@@ -306,15 +270,16 @@ impl Drawing {
                 }
             }
         }
-        for place in self.drawn_ends() {
+        for place in self.ends() {
             let _ = writeln!(text, "    {} --> [*]", id(place));
         }
         text
     }
 
     /// The drawing written as Graphviz DOT, top to bottom, one statement a
-    /// line, each ending in a new line: a dashboard draws a drawing it has
-    /// added to (item 24.12).
+    /// line, each ending in a new line, each edge of the main path with
+    /// `weight=10`: a dashboard draws a drawing it has added to (item
+    /// 24.12).
     #[must_use]
     pub fn dot(&self) -> String {
         let mut text = String::from(concat!(
@@ -325,9 +290,6 @@ impl Drawing {
             "    end [shape=doublecircle, label=\"\"];\n",
         ));
         for (place, state) in self.states.iter().enumerate() {
-            if self.folded.contains(&place) {
-                continue;
-            }
             let mut label = quoted(&state.name);
             if let Some(command) = &state.command {
                 label.push_str("\\n");
@@ -335,59 +297,32 @@ impl Drawing {
             }
             let _ = writeln!(text, "    s{place} [label=\"{label}\"];");
         }
-        if let Some(label) = self.fold_label("\n") {
-            let _ = writeln!(text, "    folded [label=\"{}\"];", quoted(&label));
-        }
         let _ = writeln!(text, "    start -> s{};", self.start);
-        for edge in self.drawn_edges() {
+        for (index, edge) in self.edges.iter().enumerate() {
             let (from, to) = (edge.from, edge.to);
             match &edge.label {
                 Some(label) => {
                     let label = quoted(label);
                     let _ = writeln!(text, "    s{from} -> s{to} [label=\"{label}\"];");
                 }
+                None if index < self.main => {
+                    let _ = writeln!(text, "    s{from} -> s{to} [weight=10];");
+                }
                 None => {
                     let _ = writeln!(text, "    s{from} -> s{to};");
                 }
             }
         }
-        for place in self.drawn_ends() {
+        for place in self.ends() {
             let _ = writeln!(text, "    s{place} -> end;");
         }
         text.push_str("}\n");
         text
     }
 
-    /// The edges drawn: each but those to a folded state.
-    fn drawn_edges(&self) -> impl Iterator<Item = &Edge> {
-        self.edges
-            .iter()
-            .filter(|edge| !self.folded.contains(&edge.to))
-    }
-
-    /// The places of the ends drawn with an edge to the end: each state no
-    /// edge leaves, but the folded.
-    fn drawn_ends(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.states.len())
-            .filter(|place| !self.folded.contains(place))
-            .filter(|place| !self.edges.iter().any(|edge| edge.from == *place))
-    }
-
-    /// The label of the box the folded states are listed in, `failed →`
-    /// then each state's name, `between` them, each with its command, if
-    /// it has one, in brackets; `None` when nothing is folded.
-    fn fold_label(&self, between: &str) -> Option<String> {
-        let names: Vec<String> = self
-            .folded
-            .iter()
-            .filter_map(|place| self.states.get(*place))
-            .map(|state| match &state.command {
-                Some(command) => format!("{} ({})", state.name, command.replace('\n', ", ")),
-                None => state.name.clone(),
-            })
-            .collect();
-        let first = if between == "\n" { "\n" } else { " " };
-        (!names.is_empty()).then(|| format!("failed →{first}{}", names.join(between)))
+    /// The places of the ends: each state no edge leaves.
+    fn ends(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.states.len()).filter(|place| !self.edges.iter().any(|edge| edge.from == *place))
     }
 
     /// Each state's Mermaid id: its name when Mermaid reads it as written;
@@ -421,9 +356,9 @@ impl Drawing {
     }
 }
 
-/// Decision 0026, items 24.4 and 24.17. The weave `weave` drawn as
-/// Mermaid's `stateDiagram-v2`, its dead ends reached only by `failed`
-/// folded, as [`Drawing::mermaid`] writes it. DOT is [`Drawing::dot`].
+/// Decision 0026, items 24.4, 24.17 and 24.18. The weave `weave` drawn as
+/// Mermaid's `stateDiagram-v2`, every state and every way out, as
+/// [`Drawing::mermaid`] writes it. DOT is [`Drawing::dot`].
 ///
 /// # Errors
 ///

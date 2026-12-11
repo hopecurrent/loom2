@@ -1,11 +1,14 @@
 stateDiagram-v2
     direction TB
-    state "failed → failed, rejected" as _folded
     queued : take work
     checking : check
     [*] --> queued
     queued --> checking
     checking --> done
+    queued --> failed: failed
     queued --> abandoned: after 30m
+    checking --> rejected: failed
     done --> [*]
+    failed --> [*]
     abandoned --> [*]
+    rejected --> [*]

@@ -13,7 +13,6 @@ stateDiagram-v2
     state "held-up" as held_up
     state "keeping-agreed" as keeping_agreed
     state "sent-back" as sent_back
-    state "failed → broken, unsent, unkept" as _folded
     mechanical : take mechanical
     reading_issue : take read-issue
     reading_guidelines : take read-guidelines
@@ -36,21 +35,35 @@ stateDiagram-v2
     escaped --> keeping_escape
     keeping_escape --> reported
     mechanical --> refused: refused
+    mechanical --> broken: failed
     reading_issue --> refused: refused
     reading_issue --> waiting_reading_issue: waiting
+    reading_issue --> broken: failed
     reading_guidelines --> refused: refused
     reading_guidelines --> waiting_reading_guidelines: waiting
+    reading_guidelines --> broken: failed
     reading_code --> refused: refused
     reading_code --> waiting_reading_code: waiting
+    reading_code --> broken: failed
+    clean --> unsent: failed
     awaiting_ci --> held_up: passed
     awaiting_ci --> ci_waiting: failed
+    escaped --> unsent: failed
+    keeping_escape --> unkept: failed
     waiting_reading_issue --> reading_issue: after 1h
     waiting_reading_guidelines --> reading_guidelines: after 1h
     waiting_reading_code --> reading_code: after 1h
     refused --> sent_back
+    refused --> unsent: failed
     ci_waiting --> awaiting_ci: after 1m
+    ci_result --> unkept: failed
     held_up --> keeping_agreed
+    held_up --> unsent: failed
     keeping_agreed --> confirmed
+    keeping_agreed --> unkept: failed
     reported --> [*]
     sent_back --> [*]
     confirmed --> [*]
+    broken --> [*]
+    unsent --> [*]
+    unkept --> [*]

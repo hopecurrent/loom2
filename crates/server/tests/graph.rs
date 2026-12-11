@@ -1,5 +1,5 @@
-//! Decision 0026, items 24.4 and 24.17: `sto graph <weave>` prints the
-//! weave as Mermaid's `stateDiagram-v2`, run as a user runs it, as a
+//! Decision 0026, items 24.4, 24.17 and 24.18: `sto graph <weave>` prints
+//! the weave as Mermaid's `stateDiagram-v2`, every state and every way out, run as a user runs it, as a
 //! process.
 //!
 //! No spec id names the drawing yet; each test names the decision and the
@@ -64,27 +64,33 @@ fn graph_0026_24_4_prints_the_dev_example_and_exits_0() -> TestResult {
     Ok(())
 }
 
-/// Item 24.17: the design loop's weave is printed folded by default and
-/// whole with `--all`, as the engine draws it (`crates/engine/tests/fixtures`).
+/// Item 24.18: the design loop's weave is printed whole, every state and
+/// every way out, as the engine draws it (`crates/engine/tests/fixtures`).
 #[test]
-fn graph_0026_24_17_prints_the_design_loop_folded_and_with_all() -> TestResult {
-    let weave = "../engine/tests/fixtures/design-loop.sto.json";
-    for (args, expected) in [
-        (
-            vec!["graph", weave],
-            include_str!("../../engine/tests/fixtures/design-loop.mmd"),
-        ),
-        (
-            vec!["graph", "--all", weave],
-            include_str!("../../engine/tests/fixtures/design-loop.all.mmd"),
-        ),
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_sto"))
-            .args(&args)
-            .output()?;
-        assert_eq!(output.status.code(), Some(0));
-        assert_eq!(String::from_utf8(output.stdout)?, expected);
-    }
+fn graph_0026_24_18_prints_the_design_loop_whole() -> TestResult {
+    let output = graph(
+        Path::new("../engine/tests/fixtures/design-loop.sto.json"),
+        "",
+    )?;
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(output.stdout)?,
+        include_str!("../../engine/tests/fixtures/design-loop.mmd")
+    );
+    Ok(())
+}
+
+/// Item 24.18: there is no `--all`, for nothing is left out: given, it is
+/// refused as any flag `sto graph` does not have, before a weave is read.
+#[test]
+fn graph_0026_24_18_refuses_all_as_any_unknown_flag() -> TestResult {
+    let output = Command::new(env!("CARGO_BIN_EXE_sto"))
+        .args(["graph", "--all", DEV])
+        .output()?;
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(stderr.contains("unexpected argument '--all'"), "{stderr}");
     Ok(())
 }
 
