@@ -13,6 +13,7 @@ workspace = true
 stoe-core = { workspace = true }
 stoe-engine = { workspace = true }
 stoe-host = { workspace = true }
+stoe-tools = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

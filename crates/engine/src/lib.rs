@@ -12,20 +12,15 @@
 //!
 //! - [`define`] and [`construct`]: a sto's weave, and the checks that
 //!   make it a [`Sto`](construct::Sto).
-//! - [`graph`]: a weave drawn, as Mermaid (decision 0026).
 //! - [`record`]: the strictly pure function that steps one record.
 //! - [`store`]: what the engine asks of the place records are kept, and the
 //!   store kept in memory.
 //! - [`step`]: the engine, a validated weave and a store.
 //! - [`failure`]: the kinds of failure a sto can meet.
-//! - [`check`]: every fault the host would refuse a weave for, placed in
-//!   its text.
 
-pub mod check;
 pub mod construct;
 pub mod define;
 pub mod failure;
-pub mod graph;
 pub mod record;
 pub mod step;
 pub mod store;

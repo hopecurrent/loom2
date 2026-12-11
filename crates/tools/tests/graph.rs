@@ -3,18 +3,20 @@
 //! back, to be read by a person, every state and every way out.
 //!
 //! No spec id names the drawing yet; each test names the decision and the
-//! item. The drawing is made in the engine, as a function of the weave, with
-//! no IO, so every caller draws the same thing. The drawings of whole weaves
-//! are kept beside this file, in `fixtures/`: the design loop's weave, as
-//! the owner was shown it on 2026-12-11 and rewritten for weavecode 1, and
-//! each example weave.
+//! item. The drawing is made in `stoe-tools`, as a function of the weave,
+//! with no IO, so every caller draws the same thing. The drawings of whole
+//! weaves are kept as fixtures: the design loop's weave, as the owner was
+//! shown it on 2026-12-11 and rewritten for weavecode 1, and the dev
+//! example's drawing, in `crates/engine/tests/fixtures/`, where the
+//! server's tests read them too; the other examples' drawings beside this
+//! file, in `fixtures/`.
 
 use std::error::Error;
 
 use stoe_core::{Expr, Op};
 use stoe_engine::construct::ConstructionError;
 use stoe_engine::define::Weave;
-use stoe_engine::graph::{Drawing, mermaid};
+use stoe_tools::graph::{Drawing, mermaid};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -23,7 +25,7 @@ const DEV: &str = include_str!("../../../examples/weaves/dev.sto.json");
 
 /// The design loop's weave: 22 states, a ladder of reading states each with
 /// a state to wait in, and 13 ways out on failure to three dead ends.
-const DESIGN_LOOP: &str = include_str!("fixtures/design-loop.sto.json");
+const DESIGN_LOOP: &str = include_str!("../../engine/tests/fixtures/design-loop.sto.json");
 
 /// The first lines of every drawing.
 const HEAD: &str = "stateDiagram-v2\n    direction TB\n";
@@ -66,7 +68,7 @@ fn labels(drawing: &str) -> Vec<&str> {
 fn graph_0026_24_18_draws_the_design_loop_whole() -> TestResult {
     assert_eq!(
         drawn(DESIGN_LOOP)?,
-        include_str!("fixtures/design-loop.mmd")
+        include_str!("../../engine/tests/fixtures/design-loop.mmd")
     );
     Ok(())
 }
@@ -90,7 +92,10 @@ fn graph_0026_24_17_no_label_is_json() -> TestResult {
 /// Decision 0026, item 24.17: each example weave is drawn exactly so.
 #[test]
 fn graph_0026_24_17_draws_each_example() -> TestResult {
-    assert_eq!(drawn(DEV)?, include_str!("fixtures/dev.mmd"));
+    assert_eq!(
+        drawn(DEV)?,
+        include_str!("../../engine/tests/fixtures/dev.mmd")
+    );
     assert_eq!(
         drawn(include_str!("../../../examples/intake/intake.sto.json"))?,
         include_str!("fixtures/intake.mmd")
