@@ -4,8 +4,8 @@
 //! What a request asks, how one is refused, the token and what the sto
 //! replies are the host's, written once for every place ([`stoe_host`]):
 //! axum here reads a request's bytes into a [`request::Request`], hands it
-//! to the host ([`Fetch`]), and sends back the [`request::Response`] it
-//! gets. A body is read only when the host reads one ([`Fetch::reads_body`]),
+//! to the host (`Fetch`), and sends back the [`request::Response`] it
+//! gets. A body is read only when the host reads one (`Fetch::reads_body`),
 //! a post of JSON to `/records`, and no further than the host's limit
 //! ([`request::BODY_LIMIT`]): a body with more is not read past it, and is
 //! answered with the host's own reply to it ([`request::Response::too_large`]),

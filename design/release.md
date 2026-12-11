@@ -122,7 +122,12 @@ the same evening.
   `crates/worker/runner/index.js`, where a token or key is read
   (`crates/host`, `crates/server/src/command.rs`), `scripts/deploy`.
 - A search of the whole tree for an address of one of the owner's servers
-  or a secret (decision 0031). The repository is public. Not done.
+  or a secret (decision 0031). The repository is public. Done on
+  2026-12-11 against `main`, over the tree and the history, for IPv4
+  addresses, hostnames on `fly.dev`, `workers.dev`, `clickhouse.cloud`,
+  `pages.dev`, `ts.net` and `.internal`, and the usual shapes of a token
+  or private key. It found only test fixtures (`clickhouse.example`,
+  `abc.clickhouse.cloud`, `a.internal`).
 
 **The documents say what is true.** The documents pull request of
 2026-12-11 (`docs: the documents for the first release`) brings
@@ -136,10 +141,11 @@ draft notes. What it leaves:
   103) and may be settled; some name README sentences the rewrite
   removed (57, 64, 65, 68, 73, 78, 109). The notes name those a deployer
   would meet.
-- Finding 118 is a test that fails on timing; `./check` is then run
-  again. Finding 128 was fixed by 28.5 (#276) for two of its requests,
-  but the post of 3 MiB of JSON in the same test still fails now and then
-  with a reset (finding 139).
+- Finding 118, a test that failed on timing, is fixed by #285: the fake
+  `docker` it uses waits on the condition, not on a time. Finding 128 was
+  fixed by 28.5 (#276) for two of its requests, and #285 fixes the third,
+  the post of JSON over the limit (finding 139): it now sends one byte
+  past the limit and no more, so no reset follows.
 - `AGENTS.md` gives `cargo run --bin sto -- --host examples/dev.json`
   since 28.8, which starts (the `AGENTS.md` half of finding 73).
   `design/hosts.md` says the host and the places as they are since 28.8;
@@ -148,11 +154,8 @@ draft notes. What it leaves:
 - The repository's description on GitHub said "loom"; read late on
   2026-12-11 it says "A sto checks one thing. Several stos together move
   work from start to finish."
-- `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps` fails on `stoe-server`
-  (links to private items in `command.rs` and `http.rs`, an unresolved
-  `events` in `sto.rs`) and on `stoe-worker` (`host.rs`); `./check` does
-  not run it (finding 137). If the notes point at the API documents, fix
-  it first.
+- `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --workspace` passes,
+  and `./check` runs it after clippy (finding 137, fixed by #285).
 
 **The host is written once** (section 28, decision 0035). Read on `main`
 late on 2026-12-11: section 28 is done, 28.1 to 28.9 (#264 to #268,
@@ -324,7 +327,7 @@ never altered once made, so a second release cannot move the first's
 data); 57, 64, 65, 68, 73, 78 and 109 (the README said things no longer
 so; rewritten by the documents pull request of 2026-12-11); 105 (CI
 installs its own tools and does not call `scripts/setup`); 118 and 139
-(tests that fail on timing). Finding 15 (the sto listened on `0.0.0.0`) was
+(tests that failed on timing, fixed by #285). Finding 15 (the sto listened on `0.0.0.0`) was
 fixed by #92: a sto listens on loopback unless told.
 
 **There are four weave repositories, not one**, each pinning Stoe by

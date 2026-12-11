@@ -11,11 +11,11 @@
 //!   a container object is told it ([`CommandStart`], [`Host::commands`]).
 //!   How command N ended comes back from its container object as a
 //!   [`Finished`] ([`Host::finished`]), and is handed to the host as plain
-//!   things ([`leaf::Ended::ran`]).
+//!   things ([`leaf::Ended::ran`](crate::leaf::Ended::ran)).
 //! - **The events** (decision 0025, points 1 and 2). A threading's
 //!   `adapters` are read when the host starts. A Worker has no shell, so it
 //!   takes only an address: an adapter that names a `command` stops the
-//!   start, in words ([`address`]): the refusal is the Worker's,
+//!   start, in words (`address`): the refusal is the Worker's,
 //!   not the host's (decision 0035, point 3). For each event the host says
 //!   and each address that takes it there is one [`Post`]
 //!   ([`Host::posts`]). The Worker posts each off to one side: a post that
@@ -251,7 +251,7 @@ impl<Q: Sql> Host<Q> {
 
     /// A container object says how its command ended: `body` is a
     /// [`Finished`], as JSON. Hand the host how command N ended at the time
-    /// `now`, and reply as [`fetch`](Self::fetch) does: a response for the
+    /// `now`, and reply as [`fetch`](shared::Host::fetch) does: a response for the
     /// container object, and the time to set the alarm to when it needs
     /// setting.
     ///

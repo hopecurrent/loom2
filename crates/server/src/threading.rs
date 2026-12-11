@@ -313,7 +313,7 @@ fn read_weave(path: &Path) -> io::Result<(Weave, String)> {
 /// **`STOE-command`.** A command that would be run as a file, in that
 /// folder or at a path a list names, is looked for before the sto starts:
 /// one that is not there or cannot be run is refused, as
-/// [`command::missing`] says, and the sto does not start.
+/// `command::missing` says, and the sto does not start.
 ///
 /// # Errors
 ///

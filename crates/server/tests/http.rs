@@ -422,16 +422,21 @@ async fn asked(
 }
 
 /// Send the head of `method` to `target` with `content_type`, saying a
-/// body of 3 MiB follows, and none of the body: the status of the reply.
-/// A request whose body is not read is answered before its body is sent,
-/// and as none of it was sent, none of it is left unread when the sto
-/// closes the connection (finding 128).
-async fn unsent(
+/// body of 3 MiB follows, and of that body only `sent`: the reply's
+/// status, its `content-type` and its body.
+///
+/// A sto that answers before it has read the whole body closes the
+/// connection, and a byte it never read makes that close a reset, which
+/// can come before the reply is read (findings 128 and 139). So no more is
+/// sent than the sto reads before it answers: none of a body it does not
+/// read, and of one past the limit, one byte past it.
+async fn partly_sent(
     base: &str,
     method: &str,
     target: &str,
     content_type: &str,
-) -> Result<u16, Box<dyn Error>> {
+    sent: &[u8],
+) -> Result<(u16, Option<String>, String), Box<dyn Error>> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let address = base.trim_start_matches("http://");
@@ -441,20 +446,42 @@ async fn unsent(
         3 * 1024 * 1024
     );
     stream.write_all(head.as_bytes()).await?;
+    stream.write_all(sent).await?;
     let mut read = Vec::new();
     let mut chunk = [0_u8; 1024];
-    while !read.windows(4).any(|end| end == b"\r\n\r\n") {
+    let ends = |read: &[u8]| {
+        let end = read.windows(4).position(|end| end == b"\r\n\r\n")?;
+        let head = String::from_utf8_lossy(read.get(..end)?).to_lowercase();
+        let length = head
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length:"))
+            .and_then(|length| length.trim().parse::<usize>().ok())
+            .unwrap_or_default();
+        (read.len() >= end + 4 + length).then_some(end)
+    };
+    let end = loop {
+        if let Some(end) = ends(&read) {
+            break end;
+        }
         let count =
             tokio::time::timeout(std::time::Duration::from_secs(10), stream.read(&mut chunk))
                 .await??;
         if count == 0 {
-            break;
+            return Err(
+                format!("the reply ended early: {}", String::from_utf8_lossy(&read)).into(),
+            );
         }
         read.extend_from_slice(chunk.get(..count).unwrap_or_default());
-    }
-    let reply = String::from_utf8_lossy(&read);
-    let status = reply.split(' ').nth(1).unwrap_or_default();
-    Ok(status.parse()?)
+    };
+    let head = String::from_utf8_lossy(read.get(..end).unwrap_or_default()).into_owned();
+    let body = String::from_utf8_lossy(read.get(end + 4..).unwrap_or_default()).into_owned();
+    let status = head.split(' ').nth(1).unwrap_or_default().parse()?;
+    let content_type = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("content-type")
+            .then(|| value.trim().to_string())
+    });
+    Ok((status, content_type, body))
 }
 
 #[tokio::test]
@@ -512,22 +539,29 @@ async fn stoe_http_the_laptop_refuses_a_request_as_route_does() -> TestResult {
                 .to_string()
         )
     );
-    // Over the limit: a post of JSON is 413; one that is not JSON is 415
-    // before its body is read; a body nothing reads is not looked at: each
-    // is answered before any of it is sent.
-    let large = format!("{{\"id\":\"{}\"}}", "x".repeat(3 * 1024 * 1024));
+    // Over the limit: a post of JSON is 413 once one byte past the limit is
+    // read; one that is not JSON is 415 before its body is read; a body
+    // nothing reads is not looked at. Each is sent no more than is read.
+    let mut large = b"{\"id\":\"".to_vec();
+    large.resize(stoe_host::request::BODY_LIMIT + 1, b'x');
     assert_eq!(
-        asked(base, "POST", RECORDS_PATH, json, large).await?,
+        partly_sent(base, "POST", RECORDS_PATH, "application/json", &large).await?,
         (
             413,
-            None,
             text,
             "Failed to buffer the request body: length limit exceeded".to_string()
         )
     );
-    assert_eq!(unsent(base, "POST", RECORDS_PATH, "text/plain").await?, 415);
     assert_eq!(
-        unsent(base, "GET", HELD_PATH, "application/json").await?,
+        partly_sent(base, "POST", RECORDS_PATH, "text/plain", &[])
+            .await?
+            .0,
+        415
+    );
+    assert_eq!(
+        partly_sent(base, "GET", HELD_PATH, "application/json", &[])
+            .await?
+            .0,
         200
     );
     let head = asked(base, "HEAD", MANIFEST_PATH, None, String::new()).await?;
