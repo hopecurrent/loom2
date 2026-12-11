@@ -78,7 +78,7 @@ happened".
 scripts/setup                # once on a new machine: installs what is missing, says what is here
 cargo test --workspace       # every test
 cargo clippy --workspace --all-targets -- -D warnings
-cargo run --bin sto -- --weave examples/weaves/dev.json --port 3000   # /.well-known/loom.json
+cargo run --bin sto -- --weave examples/weaves/dev.json --port 3000   # /.well-known/stoe.json
 ```
 
 ## Run it yourself

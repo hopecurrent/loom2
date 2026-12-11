@@ -167,7 +167,7 @@ classes for detection):
   nothing.
 - **Network and HTTP.** Core has no socket, client, or server (`grep -rn
   "std::net" crates/core/src` returns nothing); `LoomManifest::endpoint` is a
-  string, not a listener. Serving `/.well-known/loom.json` and the HTTP
+  string, not a listener. Serving `/.well-known/stoe.json` and the HTTP
   endpoints is server work (`STOE-http-*`). Evidence: `cargo tree -p
   stoe-core --edges normal --depth 1` lists exactly `serde` and `serde_json`.
 - **Effect application.** Core orders and returns effect names. `step` in

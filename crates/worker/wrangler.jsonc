@@ -20,15 +20,15 @@
 //               added to what a container is allowed to ask of GIT_ORIGIN
 //
 // The Worker knows no weave by name. It is handed the one it serves as
-// data, in the variable DEFINITION, each time it is started or deployed,
+// data, in the variable WEAVE, each time it is started or deployed,
 // from this directory, here the dev example:
 //
-//   npx wrangler deploy --var "DEFINITION:$(cat ../../examples/weaves/dev.json)"
+//   npx wrangler deploy --var "WEAVE:$(cat ../../examples/weaves/dev.json)"
 //
 // `wrangler dev` takes the same `--var`.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "loom-dev",
+  "name": "stoe-dev",
   "main": "runner/index.js",
   "compatibility_date": "2026-12-01",
 
@@ -42,11 +42,11 @@
     // The address this Worker is reached at, with no trailing slash. It is
     // the manifest's `endpoint`. Set it to the Worker's own address before
     // deploying.
-    "ENDPOINT": "https://loom-dev.example.workers.dev",
+    "ENDPOINT": "https://stoe-dev.example.workers.dev",
 
     // The threading: the one a native host is started with, key for
     // key (examples/dev.json). Its `weave` is not read here: the weave
-    // is DEFINITION. A posted work item is placed at the start. Each
+    // is WEAVE. A posted work item is placed at the start. Each
     // command is found by its name, as anywhere: here it is run in a
     // container, in the image's working directory. Keep the limit of
     // `work` no longer than the 30 minutes `queued` waits for it.
@@ -60,7 +60,7 @@
     // nothing. For example:
     //
     //   "adapters": [
-    //     { "url": "https://events.example.com/loom",
+    //     { "url": "https://events.example.com/stoe",
     //       "headers": { "Authorization": { "env": "EVENTS_KEY" } },
     //       "events": ["stoelzl.record.moved", "stoelzl.record.gone"] }
     //   ]

@@ -166,7 +166,7 @@ const ENVELOPE: &str = r#"{"id":"w2","type":"work-item","schemaVersion":1,"produ
 
 /// The requests: each route, asked rightly and wrongly.
 const ASKED: [Asked; 39] = [
-    get("/.well-known/loom.json"),
+    get("/.well-known/stoe.json"),
     get("/records/work-item"),
     // The same key twice is one record (`STOE-arrival`); no key is always
     // new.

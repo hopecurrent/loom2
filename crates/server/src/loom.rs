@@ -191,7 +191,7 @@ impl RunningLoom {
         self.bound
     }
 
-    /// The manifest the loom serves at `/.well-known/loom.json`.
+    /// The manifest the loom serves at `/.well-known/stoe.json`.
     pub fn manifest(&self) -> &LoomManifest {
         &self.manifest
     }

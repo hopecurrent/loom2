@@ -66,7 +66,7 @@ fn stoe_http_manifest_and_held_take_head_as_get() {
         route(&request)
     };
 
-    assert_eq!(head("/.well-known/loom.json"), Ok(Route::Manifest));
+    assert_eq!(head("/.well-known/stoe.json"), Ok(Route::Manifest));
     assert_eq!(head("/held"), Ok(Route::Held));
     assert_eq!(
         head("/records/7"),
@@ -116,7 +116,7 @@ fn stoe_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
     let refused = |allow| Some((405, Some(allow), None, String::new()));
 
     assert_eq!(
-        allowed("POST", "/.well-known/loom.json"),
+        allowed("POST", "/.well-known/stoe.json"),
         refused("GET,HEAD")
     );
     assert_eq!(allowed("GET", "/records"), refused("POST"));
@@ -159,7 +159,7 @@ fn stoe_side_channel_a_post_names_its_state_in_the_query() -> Result<(), serde_j
 }
 
 /// The dev example's weave: what a Worker is handed as its
-/// `DEFINITION`.
+/// `WEAVE`.
 const DEV: &str = include_str!("../../../examples/weaves/dev.json");
 
 /// **`STOE-side-channel`** / **`STOE-http-submit`.** On the Worker, a post
