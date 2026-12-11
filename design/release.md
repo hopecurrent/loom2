@@ -47,7 +47,7 @@ and `design/handoff.md` first.
 |---|---|---|
 | #263 | the ClickHouse table as dbmate migrations | waits for the owner's yes |
 | for #269 | the ClickHouse adapter's own setup script | being built; stacks on #263; not to be merged by its builder |
-| #270 | decision 0036 proposed, briefs 29.1 to 29.9 | another session's |
+| #270 | decision 0036, briefs 29.1 to 29.9 | another session's; the decision is marked decided since this was written, its points 8 to 15 chosen by the writer on the owner's word |
 | #247 | a proposed rule on security choices, a draft | **its number, 0033, is taken on main**: give it the next free one before it merges |
 
 **Security, before anything public is called a release:**
@@ -73,8 +73,65 @@ and `design/handoff.md` first.
   released Stoe.
 - `quality/findings.md`: 69 rows are `open`. Go through them: each is
   fixed, waits with a plan item named, or is listed in the notes as known.
-  Finding 125 is a test that fails on timing; a release's check should not
-  be a coin toss.
+  Findings 118 and 128 are each a test that fails on timing, 128 about
+  one run in three; a release's check should not be a coin toss.
+- The repository's description on GitHub still reads "A loom checks one
+  thing. Several looms together move work from start to finish." "Loom"
+  is retired (decision 0033), and the description is the first thing a
+  visitor to a public repository reads.
+
+**The host is still being moved.** Section 28 writes the host once.
+On main, read 2026-12-11 after #276: 28.1 to 28.5 are merged, so the
+Worker and the laptop both run the one host. 28.6 (an ending and an
+address read once) and 28.7 (every place passes one contract) are open.
+Until 28.7 nothing holds the two places to the same behaviour but their
+own tests. Cut after 28.7.
+
+**What the org's spec says of a release.** `spec/` is pinned at
+`e5c4b11`. These of its rules name a release or a repository that ships,
+read from `spec/WORKING.md` and `spec/README.md` on 2026-12-11 and held
+against main. Whether each binds Stoe, which is installed on no device,
+is the owner's to say; none is made up here. The part added below by
+the weaves' session lists five of these; this table adds three more and
+what main holds for each.
+
+| rule | what it asks | main today |
+|---|---|---|
+| `git-license-and-conduct-files` | `LICENSE` and `CODE_OF_CONDUCT.md` at the root | `LICENSE` is there; `CODE_OF_CONDUCT.md` is not |
+| `git-security-policy-file` | a `SECURITY.md` at the root of a repository that ships a program | not there |
+| `git-spdx-license-identifier` | `SPDX-License-Identifier:` near the top of every code file | 0 of 131 `.rs`, `.js` and `.ts` files have it |
+| `git-protected-branches` | the server protects `main` and `release` | `main` is protected, with `check` required; there is no `release` branch |
+| `test-end-to-end-marked-release-only` | a test that runs the whole program as a person does is marked, and runs at release, not at merge | no mark and no release run: every test runs in `./check` |
+| `git-code-signed-release` | a build machine signs each release it builds | nothing builds or signs; the spec says "Not yet checked" |
+| `git-sbom` | a build writes what it contains, in SPDX or CycloneDX, beside the release | nothing writes one; "Not yet checked" |
+| `git-install-from-build-artifact` | an install is a copy of a build, never a checkout | a weave's pipeline checks Stoe out at a commit and builds it; "Not yet checked", and the spec says the owner has not confirmed the reading |
+
+The last three matter only if something is built for the release
+(decision 1 above). The first three are small and hold whatever is
+shipped.
+
+**Section 29 and the release** (decision 0036, #270; the design loop's
+brief 42). The owner, 2026-12-11: "immediately needs are deployment
+scripts and health checks". None of it is built. What bears on a
+release:
+
+- `scripts/deploy` has never been run against a real account (item
+  23.18, "Only a real account proves"). If the release waits for a real
+  deploy (decision 5 above), that deploy is its first use.
+- Items 29.5 to 29.7 make that deploy check itself: it refuses a weave
+  that strands a held record, posts records after and sees where each
+  ends, and puts back what ran before when a check fails. They wait on
+  nothing in section 28 and can be built now. With them, `scripts/deploy`
+  needs the sto's token in its environment; today it only checks the
+  place has one.
+- Items 29.1 to 29.4, a leaf that is a request and the health weave,
+  wait on 28.4 and 28.5. They are not needed to tag.
+- The design loop has no record that ends with no model called and
+  nothing sent, so its deploy can ask only whether the right weave is
+  served and answers, until its brief 42 is built.
+- Whether the release waits for any of section 29 is decision 4 above.
+  The writer's view: 29.5 to 29.7 before the first real deploy, the rest
+  after the tag.
 
 **The check is green on the commit that is tagged**, on main, in the
 pipeline, with `cue/check --test` in it.
@@ -108,7 +165,14 @@ pipeline, with `cue/check --test` in it.
 
 - Whether the owner wants crates published; `publish = false` says no.
 - What `releaseId` (decision 0025, the health reply) should say for a
-  tagged build.
+  tagged build. Read from `crates/host/src/serve.rs`, `release_id`: it
+  is the workspace's version, then `+` and twelve characters of
+  `GITHUB_SHA` or `WORKERS_CI_COMMIT_SHA` as the build saw it. A weave's
+  pipeline builds Stoe itself, so there `GITHUB_SHA` is the weave's
+  commit, not Stoe's: a deployed sto would say `0.1.0+` and a commit of
+  another repository. Read, not run. If so, every build between two
+  releases also says `0.1.0`, and only the wrong commit tells them
+  apart.
 - How far Fly.io and Cloudflare deploys work for real: no deploy has been
   made.
 
@@ -171,3 +235,13 @@ server.** The design loop's `scripts/first-run` and
 `scripts/compare --free` are the first contact and have not been run. If
 a release should mean "one weave ran for real on it", a release candidate
 (`v0.1.0-rc.1`) and one `scripts/first-run` against it is the proof.
+
+## Who wrote what
+
+The report is one session's, written 2026-12-11. Two more sessions were
+asked the same thing the same day, found it here and added to it in
+place of writing another. The session that built the weaves wrote the
+part above this one. The session that wrote decision 0036 added: "The host is still being moved", "What the org's spec says of
+a release", the line on the repository's description, what `release_id`
+reads, "Section 29 and the release", and the numbers of the two findings that fail on timing (118 and
+128; 125 is a stale sentence in `AGENTS.md`).
