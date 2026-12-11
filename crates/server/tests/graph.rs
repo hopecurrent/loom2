@@ -14,7 +14,7 @@ use std::process::{Command, Output, Stdio};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, from the crate's folder.
-const DEV: &str = "../../examples/weaves/dev.json";
+const DEV: &str = "../../examples/weaves/dev.sto.json";
 
 /// What the dev example is drawn as.
 const DEV_DRAWN: &str = "\
@@ -141,7 +141,7 @@ fn graph_0026_25_4_names_a_weave_from_stdin_as_check_does() -> TestResult {
 /// `ruling`, which only a post reaches.
 #[test]
 fn graph_0026_25_4_draws_a_weave_with_only_a_warning() -> TestResult {
-    let output = graph(Path::new("../../examples/intake/intake.json"), "")?;
+    let output = graph(Path::new("../../examples/intake/intake.sto.json"), "")?;
     assert_eq!(output.status.code(), Some(0));
     assert!(String::from_utf8(output.stdout)?.starts_with("stateDiagram-v2\n"));
     assert!(output.stderr.is_empty());

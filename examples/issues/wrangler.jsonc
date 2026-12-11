@@ -12,7 +12,7 @@
 // data, in the variable WEAVE, each time it is started, from this
 // directory:
 //
-//   npx wrangler dev --var "WEAVE:$(cat issues.json)"
+//   npx wrangler dev --var "WEAVE:$(cat issues.sto.json)"
 //
 // Nothing here names an account, and no secret is here. The token,
 // STOE_TOKEN, is a secret: for `wrangler dev` it is a line of `.dev.vars`

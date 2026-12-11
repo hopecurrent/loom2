@@ -12,10 +12,10 @@ loom disagree, the schema is the bug.
 ## Use
 
 ```sh
-cue/check examples/intake/intake.json      # a weave
-cue/check examples/dev.json                # a threading
-cue/check --strict examples/dev.json       # and the typos the loom accepts
-cue/check --test                           # the fixtures and the examples
+cue/check examples/intake/intake.sto.json   # a weave
+cue/check examples/dev.json                 # a threading
+cue/check --strict examples/dev.json        # and the typos the loom accepts
+cue/check --test                            # the fixtures and the examples
 ```
 
 `cue/check` needs `cue` on the PATH, or `CUE=<path to cue>`. It may be run
@@ -119,7 +119,8 @@ schema to the file's name in the editor instead. In VS Code, in
 in Stoe itself. A JetBrains editor maps a schema to a file pattern under
 Settings, Languages & Frameworks, Schemas and DTDs, JSON Schema Mappings;
 an editor that runs `vscode-json-languageserver`, as Neovim and Helix can,
-takes the same `json.schemas` setting. A weave's name ends in `.sto.json`
-(decision 0026, point 8) once item 23.24 renames them; until then, list
-the weaves' own names in `fileMatch`. A threading's name has no rule:
-list yours.
+takes the same `json.schemas` setting. A weave's file is named
+`<name>.sto.json` (decision 0026, point 8), as every weave under
+`examples/` is, and the loom started from it is called `<name>`. A weave
+named otherwise is still read everywhere: list its name in `fileMatch`.
+A threading's name has no rule: list yours.

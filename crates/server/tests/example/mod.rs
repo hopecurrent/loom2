@@ -20,7 +20,7 @@ use stoe_engine::define::{Weave, write_duration};
 pub fn path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/weaves")
-        .join(format!("{name}.json"))
+        .join(format!("{name}.sto.json"))
 }
 
 /// The document of the example weave called `name`, as its file holds

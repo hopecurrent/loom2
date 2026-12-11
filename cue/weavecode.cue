@@ -8,8 +8,8 @@
 // crates/engine/src/construct.rs (`Loom::new`). The fixtures in
 // cue/testdata are read by both, so the two cannot drift unseen.
 //
-//   cue vet -d '#Weave'       cue/ examples/intake/intake.json
-//   cue vet -d '#StrictWeave' cue/ examples/intake/intake.json
+//   cue vet -d '#Weave'       cue/ examples/intake/intake.sto.json
+//   cue vet -d '#StrictWeave' cue/ examples/intake/intake.sto.json
 //
 // Or cue/check, which picks the weave for each file.
 package stoe

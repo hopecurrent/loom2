@@ -70,12 +70,13 @@ struct Cli {
     listen: Option<String>,
 
     /// The loom's name, which its manifest carries, e.g. dev-loom. The
-    /// weave's file name without `.json` when it is not given.
+    /// weave's file name without `.sto.json` or `.json` when it is not
+    /// given.
     #[arg(long = "name", value_name = "NAME")]
     name: Option<String>,
 
     /// The weave to serve: the path of a weave's JSON document, as
-    /// `examples/weaves/dev.json`.
+    /// `examples/weaves/dev.sto.json`.
     #[arg(long = "weave", value_name = "WEAVE")]
     weave: Option<String>,
 

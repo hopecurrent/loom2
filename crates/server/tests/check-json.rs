@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, by its path from this crate's directory.
-const DEV: &str = "../../examples/weaves/dev.json";
+const DEV: &str = "../../examples/weaves/dev.sto.json";
 
 /// `sto check --json <weave>`, with `stdin` handed to it.
 fn check(weave: &str, stdin: &str) -> std::io::Result<Output> {

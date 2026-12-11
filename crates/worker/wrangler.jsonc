@@ -25,7 +25,7 @@
 // data, in the variable WEAVE, each time it is started or deployed,
 // from this directory, here the dev example:
 //
-//   npx wrangler deploy --var "WEAVE:$(cat ../../examples/weaves/dev.json)"
+//   npx wrangler deploy --var "WEAVE:$(cat ../../examples/weaves/dev.sto.json)"
 //
 // `wrangler dev` takes the same `--var`.
 {
