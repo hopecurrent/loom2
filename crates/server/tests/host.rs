@@ -34,6 +34,7 @@ const CONFIG: HostConfig = HostConfig {
     adapters: Vec::new(),
     log_keep: None,
     draft_sha256: None,
+    image: None,
 };
 
 /// What these tests read of a work item the dev loom holds: the state it

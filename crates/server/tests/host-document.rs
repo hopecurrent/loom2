@@ -19,6 +19,7 @@ const WHOLE: &str = r#"{
   "port": 3002,
   "listen": "127.0.0.1",
   "data": "runner.journal",
+  "image": "stoe-dev:local",
   "leaves": {
     "work": { "command": "scripts/work", "limit": "10m" },
     "tell": { "command": "mail -s done" }
@@ -27,7 +28,7 @@ const WHOLE: &str = r#"{
 
 /// **`LOOM-host`.** A document that says everything
 /// settles into exactly that: the definition, the port, the data file,
-/// and each leaf with its command and its limit. A leaf
+/// the image its commands run in (decision 0029), and each leaf with its command and its limit. A leaf
 /// that writes no limit has the default one, thirty minutes.
 #[test]
 fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
@@ -37,6 +38,7 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     assert_eq!(host.port, 3002);
     assert_eq!(host.listen, "127.0.0.1");
     assert_eq!(host.data, Some(PathBuf::from("runner.journal")));
+    assert_eq!(host.image.as_deref(), Some("stoe-dev:local"));
     let work = Leaf::command("scripts/work").limited(Duration::from_secs(600));
     assert_eq!(host.leaves.of("work"), Some(&work));
     assert_eq!(host.leaves.of("tell"), Some(&Leaf::command("mail -s done")));
@@ -71,6 +73,7 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
             token: None,
             adapters: Vec::new(),
             log_keep: 8 * 1024,
+            image: None,
         }
     );
     assert_eq!(DEFAULT_PORT, 3000);
@@ -115,6 +118,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         token: None,
         adapters: Vec::new(),
         log_keep: None,
+        image: Some("other:local".to_string()),
         folder: None,
     };
     let both = flags.over(file.clone());
@@ -126,6 +130,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     assert_eq!(both.port, Some(0));
     assert_eq!(both.listen.as_deref(), Some("0.0.0.0"));
     assert_eq!(both.data, Some(PathBuf::from("other.journal")));
+    assert_eq!(both.image.as_deref(), Some("other:local"));
     assert_eq!(
         both.leaves,
         [
@@ -149,6 +154,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     };
     let host = host::settle(port_only.over(file.clone()))?;
     assert_eq!(host.port, 4002);
+    assert_eq!(host.image.as_deref(), Some("stoe-dev:local"));
     assert_eq!(host.loom, "../../examples/definitions/dev.json");
     Ok(())
 }
@@ -292,7 +298,8 @@ async fn looms_host_definition_is_always_a_file() -> TestResult {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str = "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`";
+const KEYS: &str =
+    "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). The laptop host reads a
 /// threading with a word it does not have as an error, and starts

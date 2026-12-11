@@ -120,6 +120,10 @@ pub struct HostConfig {
     /// The SHA-256 of the draft's bytes as the host was handed them, which
     /// `GET /health` says; none when it was handed a loom's parts alone.
     pub draft_sha256: Option<String>,
+    /// The image every command is run in, a new container of it for each,
+    /// as the threading's `image` names it ([`command`]); none runs each
+    /// command on the machine itself.
+    pub image: Option<String>,
 }
 
 pub use loom_engine::serve::{AsItStands, Served};
@@ -265,6 +269,8 @@ struct Hosted<R, S> {
     start: String,
     /// How much of the end of one command's stderr is kept, in bytes.
     log_keep: usize,
+    /// The image every command is run in; none runs each on the machine.
+    image: Option<String>,
 }
 
 impl<R, S> Hosted<R, S>
@@ -367,17 +373,22 @@ where
         let from = started.state.clone();
         let written = started.line.clone();
         self.events.say(&Event::started(&id, &from, &written));
+        let inside = self.image.is_some();
         let (line, limit) = match started.line {
             Line::String(line) => {
-                let leaf = command::for_line(&self.leaves, &line, &self.folder);
+                let leaf = command::for_line(&self.leaves, &line, &self.folder, inside);
                 // `for_line` always gives a leaf with a command.
                 (Line::String(leaf.command.unwrap_or(line)), leaf.limit)
             }
             Line::List(list) => {
-                let (list, limit) = command::for_list(&self.leaves, &list, &self.folder);
+                let (list, limit) = command::for_list(&self.leaves, &list, &self.folder, inside);
                 (Line::List(list), limit)
             }
         };
+        let container = self
+            .image
+            .as_deref()
+            .map(|image| command::Container::of(image, number));
         // A record read from JSON is written as JSON.
         let input = serde_json::to_vec(&started.record).unwrap_or_default();
 
@@ -386,9 +397,10 @@ where
         tokio::spawn(async move {
             let began = std::time::Instant::now();
             let running = async {
-                match &line {
-                    Line::String(line) => command::run_line(line, limit, input).await,
-                    Line::List(list) => command::run_list(list, limit, input).await,
+                match (&container, &line) {
+                    (Some(container), line) => container.run(line, limit, input).await,
+                    (None, Line::String(line)) => command::run_line(line, limit, input).await,
+                    (None, Line::List(list)) => command::run_list(list, limit, input).await,
                 }
             };
             let ran = tokio::select! {
@@ -610,6 +622,7 @@ where
     let hosted = Arc::new(Hosted {
         start: loom.start().to_string(),
         log_keep: config.log_keep.unwrap_or(LOG_KEEP),
+        image: config.image,
         events,
         engine: Mutex::new(Engine::new(loom, store)),
         wake: watch::Sender::new(due),

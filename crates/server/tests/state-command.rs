@@ -87,6 +87,7 @@ where
         adapters: Vec::new(),
         log_keep: None,
         draft_sha256: None,
+        image: None,
     };
     Ok(weave::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
 }

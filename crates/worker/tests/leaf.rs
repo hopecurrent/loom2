@@ -152,7 +152,8 @@ fn looms_host_worker_configuration_holds_a_host_document() -> TestResult {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str = "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`";
+const KEYS: &str =
+    "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). A Worker reads a threading
 /// with a word it does not have as an error, as the laptop host does: the
@@ -183,7 +184,10 @@ fn looms_host_threading_with_an_unknown_word_is_refused_on_both_hosts() {
 #[test]
 fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     for (wrong, says_this) in [
-        (json!({ "loom": "dev", "image": "agent" }), "unknown field"),
+        (
+            json!({ "loom": "dev", "container": "agent" }),
+            "unknown field",
+        ),
         (
             json!({ "loom": "dev", "posted": { "work-item": "queued" } }),
             "unknown field `posted`, expected one of `loom`, `port`, `listen`, `data`, `leaves`",
@@ -205,6 +209,9 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
         assert!(error.starts_with("HOST: "), "{wrong}: {error}");
         assert!(error.contains(says_this), "{wrong}: {error}");
     }
+    // Decision 0029: `image` is read, and a Worker does nothing with it.
+    let image = json!({ "loom": "dev", "image": "stoe-issues:local" }).to_string();
+    assert!(Config::document(&image, DEV_DEFINITION, ENDPOINT).is_ok());
     // The document's `loom` is not read on a Worker: it is handed its
     // definition as data, and one that is not a definition has nothing to
     // serve.
