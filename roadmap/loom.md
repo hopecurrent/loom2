@@ -894,7 +894,7 @@ and alone, so that the items before them can be built side by side.
 | [23.17](../design/work/23.17-the-sweep-of-words.md) | The documents say the words of decision 0022 | S | — | 23.16 | — |
 | [23.18](../design/work/23.18-deploy.md) | One script deploys, to Cloudflare or Fly.io (decision 0029). The button is in a weave's own repository (decision 0027) | S | — | 23.13, 23.16 | — |
 | 23.19 | A post's body is the record; its ID is the `Idempotency-Key` header (decision 0027) | S | done, #174 | — | — |
-| [23.20](../design/work/23.20-one-script-sets-up-a-machine.md) | One script sets up a machine, and each container installs what runs in it | S | — | — | — |
+| [23.20](../design/work/23.20-one-script-sets-up-a-machine.md) | One script sets up a machine, and each container installs what runs in it | S | done, #218 | — | — |
 | [23.21](../design/work/23.21-a-laptop-runs-a-command-in-the-weaves-image.md) | On a laptop, the loom runs a state's command in the weave's image when the threading says so (decision 0029) | S | — | — | — |
 | [23.22](../design/work/23.22-stoe-runs-on-fly.md) | Stoe runs on Fly.io: one image, a `fly.toml`, a volume, the token, the health check; proven by running that image locally the way Fly.io would (decision 0029) | S | — | — | — |
 
