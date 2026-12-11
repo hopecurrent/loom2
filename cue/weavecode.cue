@@ -34,8 +34,8 @@ import (
 
 // #Draft is a draft as the loom reads it.
 #Draft: {
-	// The weavecode version. Not yet required; only 1 is read.
-	weavecode?: 1
+	// The weavecode version, required; only 1 is read (decision 0025, point 12).
+	weavecode!: 1
 	// LOOM-start. The state a record that comes in is placed in.
 	start!: #Name
 	// Each state, its command and its ways out. A state that a way out

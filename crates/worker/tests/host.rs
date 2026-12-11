@@ -498,6 +498,21 @@ fn looms_host_that_cannot_start_says_why() -> TestResult {
 
     assert!(reason(&not_json).starts_with("definition: "));
 
+    // A draft that does not say its weavecode is not started (decision
+    // 0025, point 12).
+    let unversioned = Config {
+        definition: r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }] } } }"#
+            .to_string(),
+        ..config.clone()
+    };
+    assert!(
+        reason(&unversioned).starts_with(
+            "definition: a draft says the weavecode it is written in, at the top: write \"weavecode\": 1"
+        ),
+        "{}",
+        reason(&unversioned)
+    );
+
     sql.fail_after(0);
     assert_eq!(reason(&config), "record store: sql: the disk is gone");
     Ok(())
@@ -539,6 +554,7 @@ fn looms_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
 /// and to `queued` when it failed.
 fn checks(command: &Value) -> String {
     json!({
+        "weavecode": 1,
         "start": "checking",
         "state": {
             "checking": {

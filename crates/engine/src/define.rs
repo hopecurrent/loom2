@@ -79,6 +79,7 @@
 //!
 //! ```json
 //! {
+//!   "weavecode": 1,
 //!   "start": "queued",
 //!   "state": {
 //!     "queued": { "move": [{ "go": "leased" }] },
@@ -94,6 +95,10 @@
 //! }
 //! ```
 //!
+//! - `weavecode` says the version of weavecode the draft is written in,
+//!   `1`, at the top (decision 0025, point 12). A draft without it is an
+//!   error that says to write it, and so is any version but `1`. A
+//!   definition is written with it.
 //! - `state` names each state (decision 0020). A state is one object, and
 //!   its ways out are one list under `move`, top rung first; a state with
 //!   none is written `{}`. A way out has `go`, the state it goes to, and at
@@ -266,9 +271,9 @@ impl Definition {
     /// # Errors
     ///
     /// What is wrong with the document and where: JSON that does not parse,
-    /// a key the document does not know, a way out with two conditions, a
-    /// state with two commands, a command that is not a string or a list of
-    /// strings, a length of time that is not one.
+    /// no `"weavecode": 1`, a key the document does not know, a way out with
+    /// two conditions, a state with two commands, a command that is not a
+    /// string or a list of strings, a length of time that is not one.
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(json)
     }

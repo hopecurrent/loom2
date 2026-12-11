@@ -56,6 +56,7 @@ impl Drop for Scratch {
 /// `failed`. A record sent to `limbo` runs the same command, and has no way
 /// out when it fails: it is gone.
 const DRAFT: &str = r#"{
+  "weavecode": 1,
   "start": "new",
   "state": {
     "new": { "move": [{ "go": "work" }] },
@@ -372,7 +373,7 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
     let scratch = Scratch::new("stderr")?;
     let draft = scratch.write(
         "plain.json",
-        r#"{ "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
+        r#"{ "weavecode": 1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
     )?;
     let (url, _) = listener().await?;
     let refusing = url.replace("/events?from=loom", "/refuse");

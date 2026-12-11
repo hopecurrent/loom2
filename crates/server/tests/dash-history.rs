@@ -27,6 +27,7 @@ type TestResult = Result<(), Failure>;
 /// An issue is checked: one with a title is `accepted`, any other
 /// `rejected`.
 const DESK: &str = r#"{
+  "weavecode": 1,
   "start": "posted",
   "state": {
     "posted": { "run": "check", "move": [{ "completed": "accepted" }, { "failed": "rejected" }] },

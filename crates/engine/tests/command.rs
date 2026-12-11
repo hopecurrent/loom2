@@ -88,6 +88,7 @@ fn looms_verb_a_state_given_one_command_builds() -> Result<(), String> {
 fn looms_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(), String> {
     let definition = Definition::from_json(
         r#"{
+          "weavecode": 1,
           "start": "checking",
           "state": {
             "checking": {
@@ -663,7 +664,7 @@ fn is_gone(engine: &Engine<Value, MemoryStore<Value>>) -> Result<(), String> {
 /// a failure the record has nowhere to go. It is not held, nothing goes out
 /// for it, and the step names it and the state it left (decision 0025).
 #[test]
-fn looms_gone_a_failure_with_only_a_passed_way_out_lets_the_record_go() -> Result<(), String> {
+fn looms_gone_a_failure_with_only_a_completed_way_out_lets_the_record_go() -> Result<(), String> {
     let mut engine = checking_by(vec![after(Exited::Completed, "checking", "landing")])?;
 
     let stepped = engine
@@ -1067,7 +1068,7 @@ fn printing(number: u64, exited: Exited, printed: &str) -> Ended {
 /// tried with the new record, so a completed way out whose condition reads a
 /// printed field opens.
 #[test]
-fn looms_take_a_take_that_passed_replaces_its_record() -> Result<(), String> {
+fn looms_take_a_take_that_completed_replaces_its_record() -> Result<(), String> {
     let mut engine = taking()?;
     let printed = r#"{ "state": "queued", "sha": "def", "green": true }"#;
 
@@ -1126,7 +1127,7 @@ fn looms_take_a_take_that_failed_leaves_its_record_as_it_was() -> Result<(), Str
 /// counts as failed, the failed way out is taken, and the record is as it
 /// was. Nothing, text, a list, and two objects are each not one.
 #[test]
-fn looms_take_a_take_that_passed_printing_no_record_counts_as_failed() -> Result<(), String> {
+fn looms_take_a_take_that_completed_printing_no_record_counts_as_failed() -> Result<(), String> {
     for printed in ["", "landed", "[1, 2]", r#"{ "sha": "x" } { "sha": "y" }"#] {
         let mut engine = taking()?;
 

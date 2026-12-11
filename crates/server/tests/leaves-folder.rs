@@ -26,6 +26,7 @@ type TestResult = Result<(), Failure>;
 /// it goes to `green` when the command passed and to `red` when it failed.
 fn checker() -> Value {
     json!({
+        "weavecode": 1,
         "start": "checking",
         "state": {
             "checking": {

@@ -33,7 +33,9 @@ fn no_command(row: usize, state: &str, to: &str) -> ConstructionError {
 /// way out of a state with no command, gives both faults, its own first.
 #[test]
 fn looms_construct_a_draft_with_faults_of_two_kinds_says_both() -> Result<(), serde_json::Error> {
-    let draft = Definition::from_json(r#"{ "state": { "a": { "move": [{ "failed": "b" }] } } }"#)?;
+    let draft = Definition::from_json(
+        r#"{ "weavecode": 1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#,
+    )?;
 
     assert_eq!(
         faults(draft),

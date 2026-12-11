@@ -131,6 +131,7 @@ fn every_word() -> Definition {
 
 /// The same definition, as JSON, in the order it is written.
 const EVERY_WORD: &str = r#"{
+    "weavecode": 1,
     "start": "received",
     "state": {
         "received": {
@@ -254,12 +255,15 @@ fn looms_words_every_word_written_in_rust_is_the_json_form() -> TestResult {
 }
 
 /// **`LOOM-words`** / **`LOOM-guard`.** The definition that uses every word
-/// writes exactly the words: no key of its JSON is anything else, and every
-/// word is one of its keys.
+/// writes exactly the words, and `weavecode` at the top: no key of its JSON
+/// is anything else, and every word is one of its keys.
 #[test]
 fn looms_words_the_json_form_writes_exactly_the_words() -> TestResult {
     let mut found = BTreeSet::new();
     keys(&every_word_json()?, &mut found);
+    // The version line at the top is written, and is not a word of the
+    // language (decision 0025, point 12).
+    assert!(found.remove("weavecode"), "weavecode is not written");
 
     let words: BTreeSet<String> = words().into_iter().map(str::to_string).collect();
     assert_eq!(found, words);
@@ -273,10 +277,10 @@ fn looms_words_the_json_form_writes_exactly_the_words() -> TestResult {
 #[test]
 fn looms_words_the_reader_reads_exactly_the_words() -> TestResult {
     let places = [
-        r#"{ "start": "a", "x": 1 }"#,
-        r#"{ "start": "a", "state": { "a": { "x": 1 } } }"#,
-        r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b", "x": 1 }] } } }"#,
-        r#"{ "start": "a", "state": { "a": { "move": [{ "when": { "x": 1 }, "go": "b" }] } } }"#,
+        r#"{ "weavecode": 1, "start": "a", "x": 1 }"#,
+        r#"{ "weavecode": 1, "start": "a", "state": { "a": { "x": 1 } } }"#,
+        r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b", "x": 1 }] } } }"#,
+        r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "when": { "x": 1 }, "go": "b" }] } } }"#,
     ];
     // At each place, the keys known only to be refused, each with a
     // definition that writes it there.
@@ -290,11 +294,11 @@ fn looms_words_the_reader_reads_exactly_the_words() -> TestResult {
         &[
             (
                 "run",
-                r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b", "run": "x" }] } } }"#,
+                r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b", "run": "x" }] } } }"#,
             ),
             (
                 "passed",
-                r#"{ "start": "a", "state": { "a": { "run": "x", "move": [{ "passed": "b" }] } } }"#,
+                r#"{ "weavecode": 1, "start": "a", "state": { "a": { "run": "x", "move": [{ "passed": "b" }] } } }"#,
             ),
         ],
         &[],
@@ -337,13 +341,15 @@ fn looms_words_the_rust_calls_are_the_words() {
 fn looms_words_a_word_set_aside_is_not_read() {
     for word in NOT_WORDS {
         let places = [
-            format!(r#"{{ "start": "a", "{word}": "x" }}"#),
-            format!(r#"{{ "start": "a", "state": {{ "a": {{ "{word}": "x" }} }} }}"#),
+            format!(r#"{{ "weavecode": 1, "start": "a", "{word}": "x" }}"#),
             format!(
-                r#"{{ "start": "a", "state": {{ "a": {{ "move": [{{ "go": "b", "{word}": "x" }}] }} }} }}"#
+                r#"{{ "weavecode": 1, "start": "a", "state": {{ "a": {{ "{word}": "x" }} }} }}"#
             ),
             format!(
-                r#"{{ "start": "a", "state": {{ "a": {{ "move": [{{ "when": {{ "{word}": true }}, "go": "b" }}] }} }} }}"#
+                r#"{{ "weavecode": 1, "start": "a", "state": {{ "a": {{ "move": [{{ "go": "b", "{word}": "x" }}] }} }} }}"#
+            ),
+            format!(
+                r#"{{ "weavecode": 1, "start": "a", "state": {{ "a": {{ "move": [{{ "when": {{ "{word}": true }}, "go": "b" }}] }} }} }}"#
             ),
         ];
         for json in places {

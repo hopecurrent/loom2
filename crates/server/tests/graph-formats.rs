@@ -28,6 +28,7 @@ digraph {
 
 /// A draft with each kind of way out, and a state for each verb.
 const KINDS: &str = r#"{
+  "weavecode": 1,
   "start": "proposed",
   "state": {
     "proposed": { "move": [
@@ -57,6 +58,7 @@ const KINDS: &str = r#"{
 /// misread: quotes, a backslash, `<`, `&`, a new line, a tab, a NUL; and a
 /// state with a way out to itself; a command written as a list.
 const ODD: &str = r#"{
+  "weavecode": 1,
   "start": "in-review",
   "state": {
     "in-review": { "run": ["review", "--fast"], "move": [
@@ -315,7 +317,7 @@ fn graph_0026_24_5_makes_svg_with_no_program_outside_it() -> TestResult {
 fn graph_0026_24_5_draws_no_draft_with_faults_in_any_format() -> TestResult {
     let draft = Scratch::holding(
         "faults.json",
-        r#"{ "start": "nowhere", "state": { "a": {} } }"#,
+        r#"{ "weavecode": 1, "start": "nowhere", "state": { "a": {} } }"#,
     )?;
     let path = draft.0.to_str().ok_or("a path that is not UTF-8")?;
     for format in ["dot", "svg"] {
@@ -325,7 +327,7 @@ fn graph_0026_24_5_draws_no_draft_with_faults_in_any_format() -> TestResult {
         assert_eq!(
             String::from_utf8(output.stderr)?,
             format!(
-                "{path}:1:3: the start \"nowhere\" is not a state the loom has\n\
+                "{path}:1:19: the start \"nowhere\" is not a state the loom has\n\
                  {path}:1:1: the table has no rows\n"
             )
         );

@@ -19,6 +19,7 @@ const DEV: &str = "../../examples/definitions/dev.json";
 /// A draft with two faults: a completed way out after one with no condition,
 /// and a way out beside a command.
 const TWO_FAULTS: &str = r#"{
+  "weavecode": 1,
   "start": "queued",
   "state": {
     "queued": {
@@ -101,8 +102,8 @@ fn check_0026_prints_every_fault_one_a_line_and_exits_1() -> TestResult {
     assert_eq!(
         text(&output.stdout),
         format!(
-            "{file}:8:9: state \"queued\": the completed way out to \"done\" can never be taken: it is written after one with no condition\n\
-             {file}:9:9: state \"queued\" has a command, and its way out to \"abandoned\" is not after it: only completed, failed and after may leave a state with a command\n"
+            "{file}:9:9: state \"queued\": the completed way out to \"done\" can never be taken: it is written after one with no condition\n\
+             {file}:10:9: state \"queued\" has a command, and its way out to \"abandoned\" is not after it: only completed, failed and after may leave a state with a command\n"
         )
     );
     assert_eq!(text(&output.stderr), "");
@@ -113,7 +114,10 @@ fn check_0026_prints_every_fault_one_a_line_and_exits_1() -> TestResult {
 /// at serde's line and column, and exits 1: it was checked.
 #[test]
 fn check_0026_a_draft_that_does_not_parse_is_a_fault() -> TestResult {
-    let draft = Draft::holding("broken.json", "{\n  \"start\": \"a\",\n}\n")?;
+    let draft = Draft::holding(
+        "broken.json",
+        "{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n}\n",
+    )?;
     let file = draft.path();
 
     let output = check(&file, "")?;
@@ -121,7 +125,7 @@ fn check_0026_a_draft_that_does_not_parse_is_a_fault() -> TestResult {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         text(&output.stdout),
-        format!("{file}:3:1: trailing comma\n")
+        format!("{file}:4:1: trailing comma\n")
     );
     Ok(())
 }
@@ -152,14 +156,15 @@ fn check_0026_dash_reads_the_draft_from_stdin() -> TestResult {
     assert_eq!(faulty.status.code(), Some(1));
     let lines: Vec<String> = text(&faulty.stdout).lines().map(str::to_string).collect();
     assert_eq!(lines.len(), 2);
-    assert!(lines[0].starts_with("-:8:9: "), "{lines:?}");
-    assert!(lines[1].starts_with("-:9:9: "), "{lines:?}");
+    assert!(lines[0].starts_with("-:9:9: "), "{lines:?}");
+    assert!(lines[1].starts_with("-:10:9: "), "{lines:?}");
     Ok(())
 }
 
 /// A draft whose way out goes to `acepted`, which it does not write under
 /// `state`: no fault, one warning.
 const UNWRITTEN: &str = r#"{
+  "weavecode": 1,
   "start": "new",
   "state": {
     "new": { "move": [{ "after": "1d", "go": "accepted" }, { "go": "acepted" }] },
@@ -171,7 +176,7 @@ const UNWRITTEN: &str = r#"{
 /// The warning [`UNWRITTEN`] has, said of `file`.
 fn unwritten(file: &str) -> String {
     format!(
-        "{file}:4:60: warning: state \"new\": the way out to \"acepted\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out\n"
+        "{file}:5:60: warning: state \"new\": the way out to \"acepted\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out\n"
     )
 }
 
@@ -192,14 +197,14 @@ fn check_0026_a_draft_with_warnings_alone_prints_them_and_exits_0() -> TestResul
 /// fault, then the warning, and exits 1.
 #[test]
 fn check_0026_a_draft_with_a_fault_and_a_warning_prints_both_and_exits_1() -> TestResult {
-    let draft = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "a" }, { "go": "b" }] } } }"#;
+    let draft = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "a" }, { "go": "b" }] } } }"#;
     let output = check("-", draft)?;
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         text(&output.stdout),
-        "-:1:59: state \"a\": the way out to \"b\" can never be taken, it is written after a way out with no condition\n\
-         -:1:59: warning: state \"a\": the way out to \"b\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out\n"
+        "-:1:75: state \"a\": the way out to \"b\" can never be taken, it is written after a way out with no condition\n\
+         -:1:75: warning: state \"a\": the way out to \"b\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out\n"
     );
     Ok(())
 }

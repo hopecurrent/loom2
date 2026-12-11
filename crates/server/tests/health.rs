@@ -24,7 +24,7 @@ impl Drop for Scratch {
 
 /// A draft, as its bytes are written: spaces and all, so that its SHA-256
 /// is of what was handed over and not of the draft read and written again.
-const DESK: &str = "{ \"start\": \"new\",\n  \"state\": { \"new\": { \"move\": [{ \"go\": \"done\" }] }, \"done\": {} } }\n";
+const DESK: &str = "{ \"weavecode\": 1, \"start\": \"new\",\n  \"state\": { \"new\": { \"move\": [{ \"go\": \"done\" }] }, \"done\": {} } }\n";
 
 /// Decision 0025. `GET /health` replies 200 as `application/health+json`:
 /// `status` `pass`, `releaseId` the build, `version` the weavecode

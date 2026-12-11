@@ -58,6 +58,7 @@ fn graph_0026_24_4_draws_the_dev_example_exactly() -> TestResult {
 #[test]
 fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
     let draft = r#"{
+      "weavecode": 1,
       "start": "proposed",
       "state": {
         "proposed": { "move": [
@@ -112,6 +113,7 @@ fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
 #[test]
 fn graph_0026_24_4_draws_the_start_first_then_the_order_written() -> TestResult {
     let draft = r#"{
+      "weavecode": 1,
       "start": "c",
       "state": {
         "a": { "move": [{ "go": "b" }] },
@@ -122,6 +124,7 @@ fn graph_0026_24_4_draws_the_start_first_then_the_order_written() -> TestResult 
     // order is shown with a draft that has none.
     assert!(drawn(draft).is_err());
     let draft = r#"{
+      "weavecode": 1,
       "start": "c",
       "state": {
         "a": { "move": [{ "go": "b" }] },
@@ -164,6 +167,7 @@ fn graph_0026_24_4_is_the_same_every_time() -> TestResult {
 #[test]
 fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
     let draft = r#"{
+      "weavecode": 1,
       "start": "in-review",
       "state": {
         "in-review": { "run": "review; echo #1", "move": [
@@ -203,6 +207,7 @@ fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
 #[test]
 fn graph_0028_draws_a_command_written_as_a_list_as_json() -> TestResult {
     let draft = r#"{
+      "weavecode": 1,
       "start": "checking",
       "state": { "checking": { "run": ["./check", "--strict"], "move": [{ "completed": "done" }] } }
     }"#;
@@ -222,8 +227,7 @@ fn graph_0028_draws_a_command_written_as_a_list_as_json() -> TestResult {
 /// line.
 #[test]
 fn graph_0026_24_4_keeps_a_name_on_its_line() -> TestResult {
-    let draft =
-        r#"{ "start": "two\nlines", "state": { "two\nlines": { "move": [{ "go": "b" }] } } }"#;
+    let draft = r#"{ "weavecode": 1, "start": "two\nlines", "state": { "two\nlines": { "move": [{ "go": "b" }] } } }"#;
     let drawing = drawn(draft)?;
     assert!(
         drawing.contains("    state \"two#10;lines\" as _0\n"),
@@ -237,6 +241,7 @@ fn graph_0026_24_4_keeps_a_name_on_its_line() -> TestResult {
 #[test]
 fn graph_0026_24_4_does_not_draw_a_draft_with_faults() -> TestResult {
     let draft = r#"{
+      "weavecode": 1,
       "start": "nowhere",
       "state": {
         "a": { "move": [{ "go": "b" }, { "otherwise": "c" }] },
@@ -263,7 +268,8 @@ fn graph_0026_24_4_does_not_draw_a_draft_with_faults() -> TestResult {
             },
         ]
     );
-    let draft = r#"{ "start": "b", "state": { "b": { "move": [{ "completed": "a" }] } } }"#;
+    let draft =
+        r#"{ "weavecode": 1, "start": "b", "state": { "b": { "move": [{ "completed": "a" }] } } }"#;
     let definition = Definition::from_json(draft)?;
     let faults = mermaid(&definition).err().ok_or("drawn")?;
     assert_eq!(

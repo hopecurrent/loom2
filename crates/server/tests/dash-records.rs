@@ -24,6 +24,7 @@ type TestResult = Result<(), Failure>;
 /// An issue is checked: one that passes is `accepted`, and is let go an
 /// hour later; one that fails is `rejected`, and stays.
 const DESK: &str = r#"{
+  "weavecode": 1,
   "start": "posted",
   "state": {
     "posted": { "run": "check", "move": [{ "completed": "accepted" }, { "failed": "rejected" }] },

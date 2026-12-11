@@ -103,6 +103,7 @@ fn looms_construct_definition_is_written_by_state() -> TestResult {
     assert_eq!(
         written,
         json!({
+            "weavecode": 1,
             "start": "queued",
             "state": {
                 "queued": { "move": [{ "go": "leased" }] },
@@ -175,6 +176,7 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
         .start("nowhere");
     let read = Definition::from_json(
         r#"{
+            "weavecode": 1,
             "start": "nowhere",
             "state": {
                 "queued": {
@@ -208,7 +210,8 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
         "the start \"nowhere\" is not a state the loom has"
     );
 
-    let nowhere_to_enter = r#"{ "state": { "queued": { "move": [{ "go": "leased" }] } } }"#;
+    let nowhere_to_enter =
+        r#"{ "weavecode": 1, "state": { "queued": { "move": [{ "go": "leased" }] } } }"#;
     let bare = Definition::from_json(nowhere_to_enter)?;
     assert_eq!(bare, Definition::new().state("queued").go("leased").into());
     let errors = parts(bare).err().unwrap_or_default();
@@ -249,8 +252,7 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
 /// keys a definition has.
 #[test]
 fn looms_entry_a_definition_that_says_what_it_consumes_is_not_read() {
-    let consuming =
-        r#"{ "start": "queued", "state": { "queued": {} }, "consumes": ["work-item"] }"#;
+    let consuming = r#"{ "weavecode": 1, "start": "queued", "state": { "queued": {} }, "consumes": ["work-item"] }"#;
     let error = Definition::from_json(consuming)
         .err()
         .map(|error| error.to_string())
@@ -274,6 +276,7 @@ fn looms_entry_a_definition_that_says_what_it_consumes_is_not_read() {
 #[test]
 fn looms_no_produce_a_definition_that_says_what_it_produces_is_not_read() {
     let producing = r#"{
+        "weavecode": 1,
         "start": "queued",
         "state": { "queued": {} },
         "produces": [{ "record": "lease", "on_entering": "queued", "carries": { "fields": ["id"] } }]
@@ -290,22 +293,39 @@ fn looms_no_produce_a_definition_that_says_what_it_produces_is_not_read() {
     );
 }
 
-/// A draft may say which weavecode it is written in, `"weavecode": 1` at the
-/// top (decision 0025, point 12). With it, the draft reads as the same draft
-/// without it, and a draft without it is still read (item 23.15 makes it
-/// required). It is not written back.
+/// A draft says which weavecode it is written in, `"weavecode": 1` at the
+/// top (decision 0025, point 12), and one without it is refused, with
+/// words that say what to write: an empty draft too. A definition is
+/// written back with `"weavecode": 1` first.
 #[test]
-fn a_draft_that_says_weavecode_1_is_read_as_without_it() -> TestResult {
-    let bare = r#"{ "start": "queued", "state": { "queued": { "move": [{ "go": "done" }] } } }"#;
+fn a_draft_without_weavecode_is_refused() -> TestResult {
+    for bare in [
+        r#"{ "start": "queued", "state": { "queued": { "move": [{ "go": "done" }] } } }"#,
+        "{}",
+    ] {
+        let error = Definition::from_json(bare)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(
+            error.starts_with(
+                "a draft says the weavecode it is written in, at the top: write \"weavecode\": 1"
+            ),
+            "{bare}: {error:?}"
+        );
+    }
     let said = r#"{
         "weavecode": 1,
         "start": "queued",
         "state": { "queued": { "move": [{ "go": "done" }] } }
     }"#;
-    let without = Definition::from_json(bare)?;
-    let with = Definition::from_json(said)?;
-    assert_eq!(with, without);
-    assert!(!with.to_json().contains("weavecode"), "{}", with.to_json());
+    let read = Definition::from_json(said)?;
+    assert!(
+        read.to_json()
+            .starts_with("{\n  \"weavecode\": 1,\n  \"start\": \"queued\""),
+        "{}",
+        read.to_json()
+    );
     Ok(())
 }
 
@@ -347,6 +367,7 @@ fn a_draft_that_says_another_weavecode_is_not_read() {
 fn looms_start_a_definition_with_a_start_and_no_side_channel_builds() -> TestResult {
     let read = Definition::from_json(
         r#"{
+            "weavecode": 1,
             "start": "received",
             "state": {
                 "received": { "move": [{ "when": { "field": "green" }, "go": "ruled" }] },
@@ -373,7 +394,7 @@ fn looms_start_a_definition_with_a_start_and_no_side_channel_builds() -> TestRes
     assert_eq!(loom.start(), "received");
     assert_eq!(loom.states(), ["received", "ruling", "ruled"]);
 
-    let twice = r#"{ "start": "received", "start": "ruling", "state": { "received": {} } }"#;
+    let twice = r#"{ "weavecode": 1, "start": "received", "start": "ruling", "state": { "received": {} } }"#;
     let error = Definition::from_json(twice)
         .err()
         .map(|error| error.to_string());
@@ -393,6 +414,7 @@ fn looms_start_a_definition_with_a_start_and_no_side_channel_builds() -> TestRes
 fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestResult {
     let read = Definition::from_json(
         r#"{
+            "weavecode": 1,
             "start": "sorting",
             "state": {
                 "sorting": {
@@ -426,7 +448,8 @@ fn looms_construct_definition_read_from_json_is_validated_by_loom_new() -> TestR
 /// one, a condition that is not an expression, a state that is not one.
 #[test]
 fn looms_construct_definition_document_errors_say_what_is_wrong() {
-    let way = |way: &str| format!(r#"{{ "state": {{ "a": {{ "move": [{way}] }} }} }}"#);
+    let way =
+        |way: &str| format!(r#"{{ "weavecode": 1, "state": {{ "a": {{ "move": [{way}] }} }} }}"#);
     let cases = [
         (r#"{ "tabel": [] }"#.to_string(), "tabel"),
         (way(r#"{ "go": "b", "name": "n" }"#), "name"),
@@ -460,11 +483,11 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
         (way(r#"{ "go": "b", "effects": ["tell"] }"#), "effects"),
         (r#"{ "state": [] }"#.to_string(), "each state"),
         (
-            r#"{ "state": { "a": { "moves": [] } } }"#.to_string(),
+            r#"{ "weavecode": 1, "state": { "a": { "moves": [] } } }"#.to_string(),
             "unknown field `moves`, expected one of `run`, `take`, `query`, `move`",
         ),
         (
-            r#"{ "state": { "a": "b" } }"#.to_string(),
+            r#"{ "weavecode": 1, "state": { "a": "b" } }"#.to_string(),
             "a state: one object, its command under `run`, `take` or `query`, its ways out a list under `move`",
         ),
         ("{ not json".to_string(), "key must be a string"),
@@ -485,14 +508,15 @@ fn looms_construct_definition_document_errors_say_what_is_wrong() {
 #[test]
 fn looms_construct_definition_document_has_one_spelling() -> TestResult {
     let plain = Definition::from_json(
-        r#"{ "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "go": "c" }] } } }"#,
+        r#"{ "weavecode": 1, "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "go": "c" }] } } }"#,
     )?;
     let otherwise = Definition::from_json(
-        r#"{ "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": "c" }] } } }"#,
+        r#"{ "weavecode": 1, "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": "c" }] } } }"#,
     )?;
     assert_eq!(plain, otherwise);
-    let first =
-        Definition::from_json(r#"{ "state": { "a": { "move": [{ "otherwise": "c" }] } } }"#)?;
+    let first = Definition::from_json(
+        r#"{ "weavecode": 1, "state": { "a": { "move": [{ "otherwise": "c" }] } } }"#,
+    )?;
     assert_eq!(first, Definition::new().state("a").go("c").into());
 
     #[rustfmt::skip]
@@ -565,19 +589,19 @@ fn looms_construct_definition_old_form_is_refused_in_words() {
             "`states` is not read: the states are written under `state`, each one object with its ways out under `move`",
         ),
         (
-            r#"{ "state": { "a": [{ "go": "b" }] } }"#,
+            r#"{ "weavecode": 1, "state": { "a": [{ "go": "b" }] } }"#,
             "state \"a\": a state is one object, not a list: write its ways out under `move`",
         ),
         (
-            r#"{ "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": true, "go": "c" }] } } }"#,
+            r#"{ "weavecode": 1, "state": { "a": { "move": [{ "after": "1s", "go": "b" }, { "otherwise": true, "go": "c" }] } } }"#,
             "state \"a\": `otherwise` is true; it holds the state it goes to: write { \"otherwise\": \"c\" } in place of `otherwise` and `go`",
         ),
         (
-            r#"{ "state": { "a": { "move": [{ "otherwise": "c", "go": "c" }] } } }"#,
+            r#"{ "weavecode": 1, "state": { "a": { "move": [{ "otherwise": "c", "go": "c" }] } } }"#,
             "state \"a\": `go` \"c\" beside `otherwise` \"c\"; `otherwise` holds the state it goes to: write { \"otherwise\": \"c\" }",
         ),
         (
-            r#"{ "state": { "a": { "move": [{ "go": "b", "run": [{ "effect": "tell", "results": [] }] }] } } }"#,
+            r#"{ "weavecode": 1, "state": { "a": { "move": [{ "go": "b", "run": [{ "effect": "tell", "results": [] }] }] } } }"#,
             "state \"a\": `run` on a way out is not read: a way out runs nothing, and a state has a command, as in { \"run\": \"./check\", \"move\": [...] }",
         ),
     ];
@@ -596,6 +620,7 @@ fn looms_construct_definition_old_form_is_refused_in_words() {
 /// to `landing`, a failed one to `queued` and a timeout to `queued`.
 fn commanded(verb: &str, line: &Value) -> String {
     json!({
+        "weavecode": 1,
         "start": "checking",
         "state": {
             "checking": {
@@ -670,7 +695,7 @@ fn looms_verb_each_command_round_trips_through_json() -> TestResult {
 /// to, and are written back so; `when` beside `completed` is the row's guard,
 /// and opens it only when it holds (R1).
 #[test]
-fn looms_exit_passed_and_failed_are_read_and_written_as_written() -> TestResult {
+fn looms_exit_completed_and_failed_are_read_and_written_as_written() -> TestResult {
     let read = Definition::from_json(&commanded("run", &json!("./check")))?;
     let written: Value = serde_json::from_str(&read.to_json())?;
     assert_eq!(
@@ -703,7 +728,7 @@ fn looms_exit_passed_and_failed_are_read_and_written_as_written() -> TestResult 
 #[test]
 fn looms_exit_dead_way_out_after_a_command_is_for_loom_new() -> TestResult {
     let read = Definition::from_json(
-        r#"{ "start": "a", "state": { "a": { "run": "./check", "move": [{ "completed": "b" }, { "completed": "c" }] } } }"#,
+        r#"{ "weavecode": 1, "start": "a", "state": { "a": { "run": "./check", "move": [{ "completed": "b" }, { "completed": "c" }] } } }"#,
     )?;
     let mut parts = parts(read).map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://code.test".to_string();
@@ -747,9 +772,12 @@ fn looms_verb_command_written_as_a_list_reads_and_writes_as_a_list() -> TestResu
 /// (decision 0021).
 #[test]
 fn looms_verb_command_that_is_not_one_is_a_read_error() {
-    let two = r#"{ "state": { "checking": { "run": "./a", "take": "./b" } } }"#.to_string();
+    let two = r#"{ "weavecode": 1, "state": { "checking": { "run": "./a", "take": "./b" } } }"#
+        .to_string();
     let way = |way: &str| {
-        format!(r#"{{ "state": {{ "checking": {{ "run": "./a", "move": [{way}] }} }} }}"#)
+        format!(
+            r#"{{ "weavecode": 1, "state": {{ "checking": {{ "run": "./a", "move": [{way}] }} }} }}"#
+        )
     };
     let cases = [
         (
@@ -857,7 +885,9 @@ fn mirrors(built: &Definition, json: &str) -> TestResult {
 #[test]
 fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
     let document = |command: &str| {
-        format!("{{ \"start\": \"checking\", \"state\": {{ \"checking\": {{ {command} }} }} }}")
+        format!(
+            "{{\n  \"weavecode\": 1,\n  \"start\": \"checking\",\n  \"state\": {{ \"checking\": {{ {command} }} }}\n}}"
+        )
     };
     for word in ["run", "take", "query"] {
         let state = Definition::new().start("checking").state("checking");
@@ -886,7 +916,7 @@ fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
 /// its JSON reads as, and writes that JSON.
 #[test]
 #[rustfmt::skip]
-fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResult {
+fn looms_exit_the_rust_calls_for_completed_and_failed_mirror_the_json() -> TestResult {
     let built = Definition::new()
         .start("checking")
         .state("checking")
@@ -898,6 +928,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
         .state("landing")
         .state("queued");
     let json = r#"{
+  "weavecode": 1,
   "start": "checking",
   "state": {
     "checking": {
@@ -923,6 +954,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
             .failed("parked")
             .completed("landing");
     let json = r#"{
+  "weavecode": 1,
   "start": "checking",
   "state": {
     "checking": {
@@ -944,6 +976,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
             .completed("b")
         .state("b");
     let json = r#"{
+  "weavecode": 1,
   "start": "a",
   "state": { "a": { "run": "./a", "move": [{ "completed": "b" }] }, "b": {} }
 }"#;
@@ -957,7 +990,7 @@ fn looms_exit_the_rust_calls_for_passed_and_failed_mirror_the_json() -> TestResu
 /// that JSON.
 #[test]
 fn looms_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
-    let json = "{\n  \"start\": \"checking\",\n  \"state\": { \"checking\": { \"move\": [{ \"go\": \"done\" }] } }\n}";
+    let json = "{\n  \"weavecode\": 1,\n  \"start\": \"checking\",\n  \"state\": { \"checking\": { \"move\": [{ \"go\": \"done\" }] } }\n}";
     let built = Definition::new()
         .start("checking")
         .state("checking")
@@ -984,6 +1017,7 @@ fn looms_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult 
             .when(Expr::field("green")).go("building")
             .otherwise("parked");
     let json = r#"{
+  "weavecode": 1,
   "start": "ruling",
   "state": {
     "ruling": {
@@ -1005,7 +1039,7 @@ fn looms_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult 
 fn looms_guard_a_condition_with_arrived_or_input_is_a_read_error() {
     for condition in [r#"{ "arrived": "letter" }"#, r#"{ "input": "green" }"#] {
         let json = format!(
-            r#"{{ "start": "waiting", "state": {{ "waiting": {{ "move": [{{ "when": {condition}, "go": "read" }}] }} }} }}"#
+            r#"{{ "weavecode": 1, "start": "waiting", "state": {{ "waiting": {{ "move": [{{ "when": {condition}, "go": "read" }}] }} }} }}"#
         );
         let error = Definition::from_json(&json)
             .err()
