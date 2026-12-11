@@ -326,8 +326,10 @@ impl StoObject {
     }
 
     /// Have each state's command the host says to start run in its
-    /// container, and hand the host an ending for each that could not be.
-    /// Then write what the host says to the log.
+    /// container, and hand the host an ending for each that could not be,
+    /// once: one the store could not keep the host says again itself, at the
+    /// alarm it asks for, which is set here. Then write what the host says
+    /// to the log.
     async fn start_commands(&self) -> Result<()> {
         loop {
             let commands = match &mut *self.host.borrow_mut() {

@@ -22,10 +22,10 @@
 //!   handed to `sh -c`: its first item is looked up as a line is. It runs
 //!   off to one side, the record as JSON and nothing else on its standard
 //!   input, and how it ended is handed back by its number
-//!   ([`Host::command_ended`](shared::Host::command_ended)). An ending the store could not keep is said
-//!   again a second later, until it is kept (decision 0035, "Where the two
-//!   hosts differ"). A command whose number is running is not started
-//!   again. A command still running when the sto stops is killed, and is
+//!   ([`Host::command_ended`](shared::Host::command_ended)), once: an ending the store could not keep
+//!   the host says again itself, at the wake it asks for a second later
+//!   (decision 0035, "Where the two hosts differ"). A command whose number
+//!   is running is not started again. A command still running when the sto stops is killed, and is
 //!   not run again when it starts: the state's `after` is the record's way
 //!   out.
 //! - **deliver** (decision 0025). Each event the host says
@@ -56,7 +56,7 @@ use stoe_host::event::LOG_KEEP;
 use stoe_host::host::{self as shared, Ran, Told};
 use stoe_host::request::{Request, Response};
 use stoe_host::serve::WeaveId;
-use stoe_host::threading::{RETRY_MS, Settled, Token};
+use stoe_host::threading::{Settled, Token};
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
     sync::watch,
@@ -277,14 +277,13 @@ where
         self.carry_out(&mut host);
     }
 
-    /// Hand the host how command `number` ended; its error says why the
-    /// store could not keep it.
-    fn ended(self: &Arc<Self>, number: u64, ran: &Ran) -> Result<(), String> {
+    /// Hand the host how command `number` ended. One the store could not
+    /// keep the host says again itself, at the wake it asks for.
+    fn ended(self: &Arc<Self>, number: u64, ran: &Ran) {
         let mut host = self.host();
-        let (kept, wake) = host.command_ended(number, ran, unix_ms());
+        let (_, wake) = host.command_ended(number, ran, unix_ms());
         self.wake_at(wake);
         self.carry_out(&mut host);
-        kept
     }
 
     /// **`STOE-verb`** / **`STOE-exit`.** Run the command the host said to
@@ -292,10 +291,8 @@ where
     /// input, and hand back how it ended, by its number.
     ///
     /// A command whose number is running already starts nothing: a store
-    /// that hands out a number twice runs its command once. An ending the
-    /// store could not keep is said again a second later, until it is kept
-    /// or the sto stops. A command still running when the sto stops is
-    /// killed, and the host is not told of it.
+    /// that hands out a number twice runs its command once. A command still
+    /// running when the sto stops is killed, and the host is not told of it.
     fn run(self: &Arc<Self>, started: Started) {
         let number = started.number;
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
@@ -334,16 +331,7 @@ where
             let Some(ran) = ran else {
                 return;
             };
-            let ran = ran.ran();
-            while let Err(why) = hosted.ended(number, &ran) {
-                eprintln!(
-                    "sto: command {number}: its ending was not kept, and is said again: {why}"
-                );
-                tokio::select! {
-                    () = tokio::time::sleep(Duration::from_millis(RETRY_MS)) => {}
-                    _ = stopped.changed() => break,
-                }
-            }
+            hosted.ended(number, &ran.ran());
         });
     }
 }

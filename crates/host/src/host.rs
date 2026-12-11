@@ -36,6 +36,16 @@
 //! next request. A store that fails is tried again a second on
 //! ([`RETRY_MS`]).
 //!
+//! **An ending the store could not keep** is not lost (decision 0035,
+//! "Where the two hosts differ"; finding 130). The host remembers it, asks
+//! to be woken a second on, and at that wake says it again, before its
+//! step, until it is kept. So no place says an ending again itself: it
+//! hands each ending in once. What the host remembers it remembers in
+//! memory, and a host started again remembers none: a place that may stop
+//! between the failure and the wake, as a Durable Object may be evicted,
+//! loses such an ending unless something outside the host says it again
+//! (finding 132).
+//!
 //! **A state's command** (`STOE-verb`, `STOE-exit`). A step also returns
 //! the commands it started, each with its number: the host says each to
 //! start, as the engine's [`Started`] ([`Host::commands`]), and the place
@@ -247,6 +257,12 @@ pub struct Host<R, S> {
     /// Each command started and not yet ended, by its number: what its
     /// ending is said with.
     running: BTreeMap<u64, Running>,
+    /// Each ending the store could not keep, by its command's number, to
+    /// say again at the next wake.
+    owed: BTreeMap<u64, Ran>,
+    /// The time to say the endings owed again at: a second after the last
+    /// was not kept.
+    again: Option<u64>,
     /// How many times the host has called `step`.
     steps: u64,
 }
@@ -271,6 +287,8 @@ where
             deliveries: Vec::new(),
             said: None,
             running: BTreeMap::new(),
+            owed: BTreeMap::new(),
+            again: None,
             steps: 0,
         }
     }
@@ -452,9 +470,10 @@ where
     /// The first result is whether `step` was told: an ending for a number
     /// no record holds, one said a second time among them, is shown to
     /// nothing (R4). Its error says why the store could not keep it:
-    /// nothing the step wrote is kept, and the place says the ending again.
-    /// The second is the time to wake the host at, as for
-    /// [`fetch`](Self::fetch).
+    /// nothing the step wrote is kept, and the host says the ending again
+    /// itself at its next wake, a second on, until it is kept; the place
+    /// need not. The second is the time to wake the host at, as for
+    /// [`fetch`](Self::fetch): a second on, when the ending is owed.
     pub fn command_ended(
         &mut self,
         number: u64,
@@ -462,7 +481,34 @@ where
         now: u64,
     ) -> (Result<(), String>, Option<u64>) {
         let kept = self.ended(number, ran, now);
+        if let Err(why) = &kept {
+            self.owe(number, ran, why, now);
+        }
         (kept, self.sooner(now))
+    }
+
+    /// Remember the ending of command `number`, which the store could not
+    /// keep for `why`, to say again a second after `now`.
+    fn owe(&mut self, number: u64, ran: &Ran, why: &str, now: u64) {
+        self.log.push(format!(
+            "sto: command {number}: its ending was not kept, and is said again: {why}"
+        ));
+        self.owed.insert(number, ran.clone());
+        self.again = Some(now.saturating_add(RETRY_MS));
+    }
+
+    /// Say again each ending owed whose time has come, at `now`: one the
+    /// store could not keep again is owed again.
+    fn say_again(&mut self, now: u64) {
+        if self.again.is_none_or(|at| at > now) {
+            return;
+        }
+        self.again = None;
+        for (number, ran) in std::mem::take(&mut self.owed) {
+            if let Err(why) = self.ended(number, &ran, now) {
+                self.owe(number, &ran, &why, now);
+            }
+        }
     }
 
     /// [`command_ended`](Self::command_ended), with no time to wake.
@@ -498,8 +544,10 @@ where
             Err(error) => return Err(format!("record store: {error}")),
         };
         // Said once `step` has taken it: an ending the store could not keep
-        // is said again by the place, and told then.
+        // is said again, and told then. One said again by the place as well
+        // is owed no longer.
         self.running.remove(&number);
+        self.owed.remove(&number);
         if let Some(told) = told {
             self.say(&told, now);
         }
@@ -522,11 +570,14 @@ where
         wanted
     }
 
-    /// The time to wake came: call `step` at the time `now` with nothing,
-    /// as one write ([`Keep::one_write`]), and return when to wake the host
-    /// next, or none: the sto is idle. When the store failed, nothing the
-    /// step wrote is kept, and the host is woken a second on.
+    /// The time to wake came: say again each ending owed whose time has
+    /// come ([`command_ended`](Self::command_ended)), then call `step` at
+    /// the time `now` with nothing, as one write ([`Keep::one_write`]), and
+    /// return when to wake the host next, or none: the sto is idle. When
+    /// the store failed, nothing the step wrote is kept, and the host is
+    /// woken a second on.
     pub fn alarm(&mut self, now: u64) -> Option<u64> {
+        self.say_again(now);
         self.steps += 1;
         let stepped = S::one_write(&mut self.engine, None, |engine| engine.step(&[], &[], now));
         let wanted = match stepped {
@@ -534,7 +585,10 @@ where
                 self.stepped(stepped, now);
                 self.wanted(now)
             }
-            Ok(Err(_)) | Err(_) => Some(now.saturating_add(RETRY_MS)),
+            Ok(Err(_)) | Err(_) => {
+                let retry = now.saturating_add(RETRY_MS);
+                Some(self.again.map_or(retry, |again| again.min(retry)))
+            }
         };
         self.armed = wanted;
         wanted
@@ -615,12 +669,17 @@ where
     }
 
     /// When the host next needs waking, as the store stands: the earliest
-    /// wake time among the records. A store that cannot be read is asked
+    /// wake time among the records, or the time to say the endings owed
+    /// again, whichever is sooner. A store that cannot be read is asked
     /// again in a second.
     fn wanted(&self, now: u64) -> Option<u64> {
-        match self.engine.store().next_wake() {
+        let due = match self.engine.store().next_wake() {
             Ok(wake) => wake,
             Err(_) => Some(now.saturating_add(RETRY_MS)),
+        };
+        match (due, self.again) {
+            (Some(due), Some(again)) => Some(due.min(again)),
+            (due, again) => due.or(again),
         }
     }
 }

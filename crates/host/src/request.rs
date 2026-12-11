@@ -7,14 +7,22 @@
 //! request asks, and how it is refused when it asks wrongly, so that the
 //! same request gets the same status from every host (decision 0035, point
 //! 4): a path the sto does not serve is 404, a method a path does not take
-//! is 405, a post that is not JSON is 415, JSON that does not parse is
-//! 400, and so is a record ID that is not UTF-8 once its escapes are read.
-//! Those replies carry a line of text, not JSON: the words for what is
+//! is 405, a post that is not JSON is 415, a post's body past
+//! [`BODY_LIMIT`] is 413 ([`Response::too_large`]), JSON that does not parse
+//! is 400, and so is a record ID that is not UTF-8 once its escapes are
+//! read. Those replies carry a line of text, not JSON: the words for what is
 //! wrong, and after the colon where.
 
 use crate::Reply;
 use crate::serve::{HEALTH_PATH, HEALTH_TYPE, HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use serde_json::Value;
+
+/// The most a post's body may be, in bytes: 2 MiB. A post of JSON whose
+/// body is more is answered 413 ([`Response::too_large`]) in every place
+/// (finding 129). A place that reads a body as it arrives reads no more
+/// than this, and answers [`Response::too_large`] itself when there is
+/// more: that is the one reply, not a choice of its own.
+pub const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
 /// A request, as much of it as a sto reads.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -107,6 +115,16 @@ impl Response {
 }
 
 impl Response {
+    /// The reply to a post whose body is more than [`BODY_LIMIT`]: 413, in
+    /// the words the laptop has always said it with.
+    #[must_use]
+    pub fn too_large() -> Self {
+        Self::text(
+            413,
+            "Failed to buffer the request body: length limit exceeded".to_string(),
+        )
+    }
+
     /// The health reply, sent as `application/health+json`.
     #[must_use]
     pub fn health(reply: Reply) -> Self {
@@ -216,13 +234,19 @@ pub fn route(request: &Request) -> Result<Route, Response> {
     Err(Response::empty(404, None))
 }
 
-/// The JSON a `POST /records` carries.
+/// The JSON a `POST /records` carries: 415 when it is not said to be
+/// JSON, 413 when its body is past [`BODY_LIMIT`], 400 when it does not
+/// parse.
 fn read_posted(request: &Request) -> Result<Value, Response> {
     if !is_json(request.content_type.as_deref()) {
         return Err(Response::text(
             415,
             "Expected request with `Content-Type: application/json`".to_string(),
         ));
+    }
+    // After its kind, so a post that is not JSON is 415 whatever its length.
+    if request.body.len() > BODY_LIMIT {
+        return Err(Response::too_large());
     }
     serde_json::from_slice(&request.body).map_err(|error| {
         Response::text(

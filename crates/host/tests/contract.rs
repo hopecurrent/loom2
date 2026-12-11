@@ -4,7 +4,8 @@
 //! **`STOE-host`.** The place here is the test: it hands the host each
 //! request with the time of a clock that moves only when a case lets time
 //! pass, wakes it when that time comes, and says how each command ended as
-//! a process would say it. The store is the engine's store in memory, one
+//! a process would say it, once: an ending the store could not keep the
+//! host says again itself, at the wake it asks for (finding 130). The store is the engine's store in memory, one
 //! of whose writes fails when a case says ([`contract::Flaky`]). The cases
 //! are in `support/contract.rs`, which the laptop's and the Worker's tests
 //! run too.
@@ -36,7 +37,9 @@ const NOT_THERE: &str = "No such file or directory (os error 2)";
 struct Alone {
     host: Host<Value, Flaky>,
     breaker: Breaker,
-    clock: Clock<(u64, Ran)>,
+    /// The time, and when the host asked to be woken. The test says no
+    /// ending again: that is the host's.
+    clock: Clock<()>,
     /// Each command started and not yet ended: its number and its line.
     running: Vec<(u64, String)>,
     /// Each event said, as the CloudEvent the host wrote.
@@ -105,14 +108,10 @@ impl Alone {
         }
     }
 
-    /// Say how command `number` ended; said again a second later when it
-    /// was not kept.
+    /// Say how command `number` ended, once, as a place does.
     fn ended(&mut self, number: u64, ran: Ran) {
-        let (kept, wake) = self.host.command_ended(number, &ran, self.clock.now);
+        let (_, wake) = self.host.command_ended(number, &ran, self.clock.now);
         self.clock.sooner(wake);
-        if kept.is_err() {
-            self.clock.again((number, ran));
-        }
         self.carry_out();
     }
 }
@@ -176,7 +175,8 @@ impl Place for Alone {
                     self.clock.alarmed(next);
                     self.carry_out();
                 }
-                Due::Again((number, ran)) => self.ended(number, ran),
+                // Nothing is said again by the test.
+                Due::Again(()) => {}
             }
         }
         Ok(())
