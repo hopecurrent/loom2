@@ -1009,7 +1009,7 @@ once.
 | [27.5](../design/work/27.5-one-name-one-file.md) | In `stoe-server`, what reads a threading is `threading.rs`, not `host.rs` | XS | done, #255 | 27.4 | — |
 | [27.6](../design/work/27.6-what-both-hosts-do-alike.md) | The events a step makes, and the event a command's ending is said as, are written once | S | done, #257 | 27.4 | — |
 | [27.7](../design/work/27.7-one-file-for-each-command.md) | `main.rs` reads the command line; `sto check` and `sto graph` are each a file of their own | S | done, #258 | 27.2 | — |
-| [27.8](../design/work/27.8-the-documents-say-the-parts.md) | `AGENTS.md` and the crates' first lines say the parts as they are | XS | — | 27.1 to 27.7 | — |
+| [27.8](../design/work/27.8-the-documents-say-the-parts.md) | `AGENTS.md` and the crates' first lines say the parts as they are | XS | done, #260 | 27.1 to 27.7 | — |
 
 **Parallel.** Two lanes: 27.1, 27.2, 27.7, and 27.3 to 27.6. They share
 the workspace's `Cargo.toml`, `crates/engine/src/lib.rs` and
