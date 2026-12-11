@@ -64,8 +64,9 @@ Section 23, before the first deploy:
 | 23.17, the documents say the new words | not started. Alone, last |
 
 Section 24, "Stoe says what it does" (decision 0026): `check`, `graph`,
-a dashboard, a language server, a VS Code extension. Another session
-wrote it. Its workers and the sweeps of 23.15 to 23.17 change the same
+a dashboard, a language server, a VS Code extension. The session "Stoe
+UX and dashboard" wrote it and ran its first two workers; this part is
+its. Its workers and the sweeps of 23.15 to 23.17 change the same
 files: run the sweeps when no section 24 worker runs.
 
 | item | state |
@@ -82,28 +83,49 @@ before it was squashed (#180); rebase each on `main` and that commit
 drops out. Land one, then rebase the other. They meet in three places,
 all small:
 
-- `crates/server/src/main.rs`: each adds a subcommand; each worker left
-  room for the other as one more enum variant and match arm.
+- `crates/server/src/main.rs`: **the two shapes differ; pick one.**
+  24.1 adds `enum Tool` as a subcommand of `Cli`, with
+  `args_conflicts_with_subcommands`. 24.4 wraps the old `Cli`, unchanged,
+  in a new `Invocation` with `enum Reading`. Land 24.1 first and move
+  24.4's `Graph` into `Tool` as one more variant; 24.4's `draw` function
+  stays.
 - `crates/engine/src/lib.rs`: one `pub mod` line each.
-- `quality/findings.md`: both wrote a **row 80** of the same gap, and
-  `main` has since taken row 80 for the CUE schemas' finding (#181). Keep
-  one of theirs as **row 81**; 24.1's row 81 becomes **82**. The two
-  bullets below still say 80 and 81, the numbers on their branches.
+- `quality/findings.md`: `main` already has a row 80 (the CUE schemas: a
+  way out to a state not written). Each branch also wrote a **row 80**,
+  both of the same gap (below). Keep one, as 81; 24.1's row 81 becomes
+  82.
+- Both branches' commits carry a `Co-Authored-By` line. Drop it in the
+  squash message: no attribution lines.
 
 To settle when they land:
 
-- **Finding 80.** `Definition::parts` returns its faults before
+- **Finding 81 (the branches' 80).** `Definition::parts` returns its faults before
   `Loom::new` looks, so a draft with both kinds shows only the first:
   "names no start" hides a way out of a state with no command. The host
   does the same at its start. Until it is fixed, `check` cannot claim
   "every fault".
-- **Finding 81.** Faults raised in `TryFrom<Document>` reach serde with
+- **Finding 82 (24.1's 81).** Faults raised in `TryFrom<Document>` reach serde with
   no place, and `check` puts them at 1:1.
 - 24.1 went outside its `touches`: four `ConstructionError` variants
   carry `row` (`construct.rs`, `define.rs`, five test files). The brief
   allowed the field.
 - `check` prints faults to stdout and `graph` to stderr. Pick one.
 - The Mermaid `graph` prints has not been read by a real renderer.
+
+Before the next wave:
+
+- **24.5 and 24.12 both reshape `graph.rs`.** All of the drawing is in
+  one function that returns a finished string. 24.5 needs DOT from the
+  same edges, and 24.12 a count in each state. Give one of them a first
+  step that splits out a shared model of states and edges, or run them
+  one after the other.
+- **The CUE schemas (#181) overlap 24.7 and `check`.** `cue/weavecode.cue`
+  says what is wrong with a draft, mirroring the loom's reader, and
+  `cue/check --strict` adds two checks the loom does not make. Decision
+  0026 says one checker. Ask the owner before 24.7 starts (see "What the
+  owner still has to do or say").
+- Tell each worker to read `design/work/rules-for-a-worker.md` first.
+  24.1's and 24.4's workers were briefed by hand and did not.
 
 Still waiting from before: 22.35 (the split of the engine; the count is
 dropped), 22.25 (the spec), 22.26 (the docs).
@@ -163,6 +185,19 @@ What it means for the plan:
   doubts decision 0017), and how a condition reads a bare true or false
   field.
 
+- For section 24, three questions, each before its item starts:
+  1. Is 24.7's JSON Schema generated from `cue/weavecode.cue`, or written
+     by hand beside it? And do `cue/check --strict`'s two checks become
+     the loom's own, so `check` has them?
+  2. Finding 81: should the host report every fault of a draft at
+     once? Until it does, `check` reports only the first group.
+  3. Do `check` and `graph` print faults to stdout or to stderr?
+- Proposed in the section 24 talk and not decided: a pipeline step
+  that posts the drawing before and after on a pull request that
+  changes a draft; `sto held`, `sto show` and `sto post`, so no one
+  writes `curl` with a token; and an MCP server over the same three.
+  None is in the plan.
+
 ## Choices workers made that the owner has not seen
 
 - A started command tells the host which record it is for, for events.
@@ -188,6 +223,22 @@ What it means for the plan:
   pull request, against the rule under "How the owner works". It was
   squashed onto `main` as `5a59b59` with `gh pr merge --squash`, not
   `--auto`. `main` was not rewritten.
+- 24.1, `check`: faults go to stdout, a file that cannot be read to
+  stderr with exit 2. Columns count bytes from 1, as serde does. A draft
+  read from stdin is named `-`. The draft is built under the name
+  `draft` and the address `http://127.0.0.1`, so a file name that is no
+  good as a loom's name is not a fault. Each fault carries a JSON
+  Pointer, which 24.2 can print as it is. `check.rs` has a second
+  hand-written JSON reader, to place faults, beside the one finding 30
+  names.
+- 24.4, `graph`: faults go to stderr, so `graph x > x.mmd` writes no
+  fault into the drawing. A state name Mermaid would misread is drawn as
+  `state "<name>" as _<n>`, and `: ; # " % < > &` become entity codes.
+  `Definition` does not keep whether a way out with no condition was
+  written `go` or `otherwise`: the first is drawn unlabelled and any
+  later one `otherwise`. A time is written back in its largest whole
+  unit (`60m` is drawn `after 1h`). With 24.4's CLI, a definition file
+  named `graph` or `help` cannot be started without `--loom`.
 
 ## Things that will bite
 
@@ -221,13 +272,22 @@ What it means for the plan:
 - **A worker runs out of room on a big item.** Keep each to S, and give
   a second item to a second worker.
 - `cargo` inside the sandbox needs `RUSTC_WRAPPER=` (sccache is denied).
+- Inside the sandbox, `./check` fails: the binary's tests cannot bind a
+  local port ("Operation not permitted"). Run it outside the sandbox.
+- Inside the sandbox, `gh` fails to verify GitHub's certificate (it
+  cannot read the keychain), and git cannot write `.git/config`. So
+  `git push -u`, `git switch -c … origin/main` and `git worktree add -b`
+  print an error about the upstream, yet do their work. Check with
+  `git branch --show-current`. Once, a `git switch -c` stopped after
+  changing the files and before moving HEAD: compare the index to the
+  branch before you commit.
 
 ## In flight when this was written
 
 Nothing of this session's. Both workers that were building finished and
 merged: 23.7b (the log on the hosts, #184) and 23.13b (the Worker run
-with the issues example, #183). Section 24's workers are another
-session's.
+with the issues example, #183). Section 24's two workers finished too:
+24.1 and 24.4 are pushed, with no pull request (see "The plan").
 
 Items split or added today with no brief file of their own (23.1a,
 23.6a, 23.6b, 23.7a, 23.7b, 23.12b, 23.13b, 23.19) are described in the
@@ -241,7 +301,11 @@ Local to the old machine and not on GitHub: the images
 `../loom2-cue-schemas` and the branch `cue-schemas` (local and on
 GitHub), both merged and safe to remove; and the `cue` binary, which was
 in a session's scratch folder. On a new machine: `brew install cue`, or
-the release from github.com/cue-lang/cue (v0.18.0 was used).
+the release from github.com/cue-lang/cue (v0.18.0 was used). Also there,
+all of it pushed, so safe to delete: the worktrees of 24.1's and 24.4's
+workers under `.claude/worktrees/agent-a7b3dd2a61c3ad241` and
+`agent-a8bbb337184717f54`. The main checkout was left on the merged
+branch `docs/24-briefs`.
 
 ## The weave repository
 
