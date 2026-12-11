@@ -1,6 +1,6 @@
 //! The threading: everything a host is told, as data.
 //!
-//! **`STOE-host`.** A loom is its weave, and a weave is data
+//! **`STOE-host`.** A sto is its weave, and a weave is data
 //! (decision 0003). What a host needs to run one is data too, and it is one
 //! JSON document:
 //!
@@ -22,7 +22,7 @@
 //! | `weave` | the weave: the path of a weave's JSON document, read from the document's own folder when it is relative ([`beside`]) | the host does not start |
 //! | `port` | the port to serve on; 0 lets the system pick one | [`DEFAULT_PORT`] |
 //! | `listen` | the address of the interface to listen on; `0.0.0.0` is every interface | [`DEFAULT_LISTEN`], loopback |
-//! | `data` | the file the loom's records are kept in | they are kept in memory |
+//! | `data` | the file the sto's records are kept in | they are kept in memory |
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
 //! | `token` | `{ "env": "NAME" }`: the variable holding the token every request but `GET /health` carries | the host is open, and says so on stderr |
 //! | `adapters` | who is told each event: `{ "command": … }` or `{ "url": …, "headers": … }`, each with an optional `events` list ([`crate::events`]) | no event is said |
@@ -56,7 +56,7 @@
 //! host is started in, and a command is run there. No host knows a
 //! weave by name: `weave` is always a file.
 //!
-//! **The loom's name.** A weave has no name (decision 0020). The loom
+//! **The sto's name.** A weave has no name (decision 0020). The sto
 //! is named where it is started: `--name`, or else the weave's file
 //! name without `.sto.json` or `.json` ([`name_of`]). The manifest
 //! carries it.
@@ -86,7 +86,7 @@ use tokio::net::{TcpListener, ToSocketAddrs};
 use crate::command::{self, Leaves};
 use crate::events;
 use crate::journal::Journal;
-use crate::loom::{self, HostConfig, RunningLoom};
+use crate::sto::{self, HostConfig, RunningSto};
 pub use stoe_engine::host::{FromEnv, Threading, Token, WrittenLeaf};
 
 /// The port a host serves on when it is told none.
@@ -192,7 +192,7 @@ pub fn settle_with(
 pub struct Host {
     /// The weave: the path of a weave's document.
     pub weave: String,
-    /// The loom's name, as `--name` gives it; none names it after its
+    /// The sto's name, as `--name` gives it; none names it after its
     /// weave's file ([`name_of`]).
     pub name: Option<String>,
     /// The port to serve on; 0 lets the system pick one.
@@ -200,7 +200,7 @@ pub struct Host {
     /// The address to listen on: [`DEFAULT_LISTEN`] unless the host was
     /// told another.
     pub listen: String,
-    /// The file the loom's records are kept in; none keeps them in memory.
+    /// The file the sto's records are kept in; none keeps them in memory.
     pub data: Option<PathBuf>,
     /// The leaf for each effect the threading gives one for.
     pub leaves: Leaves,
@@ -224,7 +224,7 @@ pub struct Host {
 }
 
 impl Host {
-    /// Start the loom on the address the host was told to listen on, at
+    /// Start the sto on the address the host was told to listen on, at
     /// its port: the manifest carries the address actually bound. A caller
     /// cannot name an interface the host was not told.
     ///
@@ -232,13 +232,13 @@ impl Host {
     ///
     /// An [`io::Error`] when the address cannot be bound, when the
     /// weave is not a document that can be read, and
-    /// as [`crate::loom::start`]: the weave is not a loom, an effect
+    /// as [`crate::sto::start`]: the weave is not a sto, an effect
     /// has no leaf, the data file cannot be
     /// opened.
-    pub async fn start(self) -> io::Result<RunningLoom> {
+    pub async fn start(self) -> io::Result<RunningSto> {
         if self.token.is_none() {
             eprintln!(
-                "sto: no token is set: this loom is open, and serves anyone who can reach {}:{}",
+                "sto: no token is set: this sto is open, and serves anyone who can reach {}:{}",
                 self.listen, self.port
             );
         }
@@ -259,11 +259,11 @@ impl Host {
     }
 }
 
-/// The name of a loom started from the weave at `path` with no name
+/// The name of a sto started from the weave at `path` with no name
 /// of its own: the file's name without `.sto.json` (decision 0026, point
 /// 8), or else without `.json`, so `examples/weaves/dev.sto.json` and
 /// `weaves/dev.json` are both `dev`. A file with any other name is the
-/// loom's name as it is.
+/// sto's name as it is.
 #[must_use]
 pub fn name_of(path: &Path) -> String {
     let file = path
@@ -293,16 +293,16 @@ fn read_weave(path: &Path) -> io::Result<(Weave, String)> {
     Ok((weave, sha256(json.as_bytes())))
 }
 
-/// Start the loom whose weave is the JSON document at `path` on
-/// `listener`, which is already bound. The loom is named after its
+/// Start the sto whose weave is the JSON document at `path` on
+/// `listener`, which is already bound. The sto is named after its
 /// weave's file ([`name_of`]).
 ///
-/// The loom's records are JSON: each is the JSON that arrived, a
+/// The sto's records are JSON: each is the JSON that arrived, a
 /// `serde_json::Value` whose `state` field is its state. Nothing checks a
 /// record's shape. A guard that reads a field the record does not have does
 /// not pass.
 ///
-/// With a `journal` the loom keeps its records in that file and carries on
+/// With a `journal` the sto keeps its records in that file and carries on
 /// from it when it starts again ([`Journal`]); with none it keeps them in
 /// memory.
 ///
@@ -311,36 +311,36 @@ fn read_weave(path: &Path) -> io::Result<(Weave, String)> {
 /// the run carries none (decision 0017).
 ///
 /// **`STOE-command`.** A command that would be run as a file, in that
-/// folder or at a path a list names, is looked for before the loom starts:
+/// folder or at a path a list names, is looked for before the sto starts:
 /// one that is not there or cannot be run is refused, as
-/// [`command::missing`] says, and the loom does not start.
+/// [`command::missing`] says, and the sto does not start.
 ///
 /// # Errors
 ///
 /// An [`io::Error`] when the weave's document cannot be read or is not
-/// a loom, when a command it names is missing, when the journal cannot be
-/// opened, and as [`loom::start`].
+/// a sto, when a command it names is missing, when the journal cannot be
+/// opened, and as [`sto::start`].
 pub fn start_on(
     path: &Path,
     listener: TcpListener,
     journal: Option<&Path>,
     config: HostConfig,
-) -> io::Result<RunningLoom> {
+) -> io::Result<RunningSto> {
     start_named(path, &name_of(path), listener, journal, config)
 }
 
-/// Start the loom called `name` as [`start_on`] does.
+/// Start the sto called `name` as [`start_on`] does.
 fn start_named(
     path: &Path,
     name: &str,
     listener: TcpListener,
     journal: Option<&Path>,
     mut config: HostConfig,
-) -> io::Result<RunningLoom> {
+) -> io::Result<RunningSto> {
     let (weave, sha256) = read_weave(path)?;
     let parts = weave
         .parts::<Value, _>(name)
-        .map_err(|errors| loom::refused(&errors))?;
+        .map_err(|errors| sto::refused(&errors))?;
     config.weave_sha256 = Some(sha256);
     config.folder = path.parent().map(Path::to_path_buf);
     let folder = config.folder.clone().unwrap_or_default();
@@ -353,12 +353,12 @@ fn start_named(
         )));
     }
     match journal {
-        Some(file) => loom::start(listener, parts, Journal::open(file)?, config),
-        None => loom::start(listener, parts, MemoryStore::new(), config),
+        Some(file) => sto::start(listener, parts, Journal::open(file)?, config),
+        None => sto::start(listener, parts, MemoryStore::new(), config),
     }
 }
 
-/// Bind `address` and start the loom whose weave is the document at
+/// Bind `address` and start the sto whose weave is the document at
 /// `path` on it, as [`start_on`] does; port 0 picks a free port.
 ///
 /// # Errors
@@ -369,6 +369,6 @@ pub async fn start_at(
     address: impl ToSocketAddrs,
     journal: Option<&Path>,
     config: HostConfig,
-) -> io::Result<RunningLoom> {
+) -> io::Result<RunningSto> {
     start_on(path, TcpListener::bind(address).await?, journal, config)
 }

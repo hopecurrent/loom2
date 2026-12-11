@@ -1,24 +1,24 @@
-//! `sto dash <threading>…`: one page, on `127.0.0.1`, that shows each loom
+//! `sto dash <threading>…`: one page, on `127.0.0.1`, that shows each sto
 //! its threadings name (decision 0026, point 5; item 24.12).
 //!
-//! From each threading the dashboard learns the loom's address (`listen`
+//! From each threading the dashboard learns the sto's address (`listen`
 //! and `port`, as a host settles them), the variable its token is read
 //! from, and its weave's file. It serves two things:
 //!
 //! - `GET /` — the page, built into the binary. It loads nothing from the
-//!   network: it asks `GET /looms` of the dashboard every
+//!   network: it asks `GET /stos` of the dashboard every
 //!   [`EVERY_SECONDS`] seconds and draws what comes back.
-//! - `GET /looms` — what each loom says now, one object a loom, in the
+//! - `GET /stos` — what each sto says now, one object a sto, in the
 //!   order the threadings were given ([`Seen`]), the records that have
 //!   waited longest in their state among it (item 24.13).
-//! - `GET /looms/{n}/records/{id}` — the record held under `id` by the
-//!   `n`th loom, counted from 0, with its log, as that loom's
+//! - `GET /stos/{n}/records/{id}` — the record held under `id` by the
+//!   `n`th sto, counted from 0, with its log, as that sto's
 //!   `GET /records/{id}` serves it (decision 0025, point 7; item 24.13).
 //!
-//! For each loom the dashboard asks `GET /health` and `GET /held`, with
-//! the loom's token, and, when a record's log is asked for,
-//! `GET /records/{id}`; nothing else: it changes nothing on any loom, and
-//! no token reaches the page. A loom that does not answer is shown as
+//! For each sto the dashboard asks `GET /health` and `GET /held`, with
+//! the sto's token, and, when a record's log is asked for,
+//! `GET /records/{id}`; nothing else: it changes nothing on any sto, and
+//! no token reaches the page. A sto that does not answer is shown as
 //! down, and the others are shown as ever. The drawing is the engine's
 //! ([`Drawing`]), of the weave's file on this machine, with the number of
 //! records held in each state as a line of its own under the state's
@@ -26,8 +26,8 @@
 //! (item 24.18), and laid out as SVG inside the binary, as
 //! `sto graph --format svg` lays it out.
 //!
-//! What happened is read from where the loom's adapters wrote it, never
-//! from the loom (decision 0023, point 3; decision 0026, point 6; item
+//! What happened is read from where the sto's adapters wrote it, never
+//! from the sto (decision 0023, point 3; decision 0026, point 6; item
 //! 24.14): the file `adapters/append-to-file` appends to, and ClickHouse's
 //! `stoe_events` (`adapters/clickhouse.sql`), asked with the adapter's own
 //! headers. Neither an adapter's address nor its headers reach the page.
@@ -55,16 +55,16 @@ use stoe_engine::serve::sha256;
 use stoe_server::host::{self, DEFAULT_LISTEN, DEFAULT_PORT};
 
 /// The port the dashboard serves on when it is told none: the one after a
-/// loom's own, so the two can run side by side as each is told nothing.
+/// sto's own, so the two can run side by side as each is told nothing.
 pub(crate) const DASH_PORT: u16 = 3001;
 
 /// How often the page asks again, in seconds.
 pub(crate) const EVERY_SECONDS: u64 = 3;
 
-/// How many of a loom's records, those waiting longest, are shown.
+/// How many of a sto's records, those waiting longest, are shown.
 pub(crate) const LONGEST: usize = 5;
 
-/// How many of a loom's events, the newest, are shown from each adapter.
+/// How many of a sto's events, the newest, are shown from each adapter.
 pub(crate) const RECENT: usize = 20;
 
 /// How much of the end of an events file is read, in bytes: more than
@@ -78,23 +78,23 @@ const TAIL: u64 = 1 << 20;
 const NEWEST: &str = "SELECT id, type, toUnixTimestamp64Milli(time) AS ms, subject, data \
 FROM stoe_events WHERE source = {source:String} ORDER BY time DESC LIMIT 20 FORMAT JSONEachRow";
 
-/// How long a loom is waited for before it is shown as down.
+/// How long a sto is waited for before it is shown as down.
 const PATIENCE: Duration = Duration::from_secs(2);
 
 /// The page, built into the binary. `{{EVERY}}` is how often it asks
 /// again, in milliseconds.
 const PAGE: &str = include_str!("dash/page.html");
 
-/// One loom the dashboard watches, as its threading says.
+/// One sto the dashboard watches, as its threading says.
 #[derive(Debug, Clone)]
 struct Watched {
     /// The threading's path, as it was given.
     threading: String,
-    /// The loom's address: `http://`, its host and its port.
+    /// The sto's address: `http://`, its host and its port.
     base: String,
     /// The token's variable, when the threading names one.
     named: Option<String>,
-    /// The token: `None` for a loom with none, the reason when the variable
+    /// The token: `None` for a sto with none, the reason when the variable
     /// the threading names is not set.
     token: Result<Option<String>, String>,
     /// The weave's file on this machine, found beside the threading as a
@@ -105,7 +105,7 @@ struct Watched {
     kept: Vec<Kept>,
 }
 
-/// Where an adapter keeps a loom's events, as the dashboard reads them.
+/// Where an adapter keeps a sto's events, as the dashboard reads them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Kept {
     /// The file `adapters/append-to-file` appends to.
@@ -123,16 +123,16 @@ enum Kept {
 /// What the dashboard and every request it serves share.
 #[derive(Debug)]
 struct Dash {
-    looms: Vec<Watched>,
+    stos: Vec<Watched>,
     client: reqwest::Client,
 }
 
-/// What `GET /looms` says of one loom.
+/// What `GET /stos` says of one sto.
 #[derive(Debug, Serialize)]
 struct Seen {
     /// The threading's path.
     threading: String,
-    /// The loom's address.
+    /// The sto's address.
     address: String,
     /// The variable its token is read from, if any. Never the token.
     token: Option<String>,
@@ -140,7 +140,7 @@ struct Seen {
     /// and why.
     health: Value,
     /// The weave's file on this machine: its `path`, its `sha256`, and
-    /// `same`, whether the loom says it runs those bytes; or `error`.
+    /// `same`, whether the sto says it runs those bytes; or `error`.
     weave: Value,
     /// What `GET /held` says, counted: `states`, each state's count,
     /// `total`; or `error`.
@@ -156,7 +156,7 @@ struct Seen {
     history: Vec<History>,
 }
 
-/// What one adapter says happened to a loom, as `GET /looms` says it.
+/// What one adapter says happened to a sto, as `GET /stos` says it.
 #[derive(Debug, Serialize, PartialEq)]
 struct History {
     /// `file` or `clickhouse`.
@@ -164,23 +164,23 @@ struct History {
     /// The file's path; `ClickHouse` for ClickHouse, whose address is not
     /// said.
     at: String,
-    /// The [`RECENT`] newest events of the loom, the newest first: each
+    /// The [`RECENT`] newest events of the sto, the newest first: each
     /// `id`, `type`, `time`, `subject`, `data`, and `held`, whether the
-    /// loom holds the record now.
+    /// sto holds the record now.
     events: Vec<Value>,
     /// Why the events could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
 
-/// One record of those waiting longest, as `GET /looms` says it.
+/// One record of those waiting longest, as `GET /stos` says it.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 struct Waiting {
     /// The ID the record is held under.
     id: String,
     /// The state it is in.
     state: String,
-    /// Since when, as the loom says it.
+    /// Since when, as the sto says it.
     since: String,
     /// How long it has been in the state, in milliseconds, by this
     /// machine's clock; none when `since` cannot be read.
@@ -193,19 +193,19 @@ struct Waiting {
     due: Option<String>,
 }
 
-/// `sto dash <threading>… [--port N] [--events FILE]`: learn each loom
+/// `sto dash <threading>… [--port N] [--events FILE]`: learn each sto
 /// from its threading, serve the page on `127.0.0.1:<port>`, and stop when
-/// the process is told to. `events`, when given, is the file each loom's
+/// the process is told to. `events`, when given, is the file each sto's
 /// events are read from, over what its threading says. A threading that
 /// cannot be read, or names no weave, refuses the start, with the reason
 /// on stderr, and exits 1.
 pub(crate) fn serve(threadings: &[PathBuf], port: u16, events: Option<&Path>) -> ExitCode {
     let lookup = |name: &str| std::env::var(name).ok();
-    let looms: Result<Vec<Watched>, String> = threadings
+    let stos: Result<Vec<Watched>, String> = threadings
         .iter()
         .map(|threading| watched(threading, lookup, events))
         .collect();
-    match looms.and_then(|looms| listen(looms, port)) {
+    match stos.and_then(|stos| listen(stos, port)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("sto: {error}");
@@ -214,23 +214,25 @@ pub(crate) fn serve(threadings: &[PathBuf], port: u16, events: Option<&Path>) ->
     }
 }
 
-/// Serve the dashboard for `looms` on `127.0.0.1:<port>` until the process
+/// Serve the dashboard for `stos` on `127.0.0.1:<port>` until the process
 /// is told to stop.
 #[tokio::main]
-async fn listen(looms: Vec<Watched>, port: u16) -> Result<(), String> {
+async fn listen(stos: Vec<Watched>, port: u16) -> Result<(), String> {
     let client = reqwest::Client::builder()
         .timeout(PATIENCE)
         .build()
         // Uncovered: a client with a time limit and rustls is always built.
         .map_err(|error| error.to_string())?;
-    for loom in &looms {
-        println!("dash: {} is at {}", loom.threading, loom.base);
+    for sto in &stos {
+        println!("dash: {} is at {}", sto.threading, sto.base);
     }
-    let dash = Arc::new(Dash { looms, client });
+    let dash = Arc::new(Dash { stos, client });
     let app = Router::new()
         .route("/", get(page))
-        .route("/looms", get(looms_now))
-        .route("/looms/{n}/records/{id}", get(record_log))
+        .route("/stos", get(stos_now))
+        .route("/stos/{n}/records/{id}", get(record_log))
+        .route("/looms", get(old_path))
+        .route("/looms/{*rest}", get(old_path))
         .with_state(dash);
     let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .await
@@ -247,7 +249,7 @@ async fn listen(looms: Vec<Watched>, port: u16) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// The loom the threading at `path` says, its token and its adapters'
+/// The sto the threading at `path` says, its token and its adapters'
 /// headers read by `lookup`; its events read from `events` when given.
 fn watched(
     path: &Path,
@@ -373,7 +375,7 @@ fn clickhouse_of(url: &str) -> Option<reqwest::Url> {
     Some(base)
 }
 
-/// The address a loom listening on `listen` and `port` is asked at: one
+/// The address a sto listening on `listen` and `port` is asked at: one
 /// that listens on every interface is asked on loopback.
 fn base_url(listen: &str, port: u16) -> String {
     let host = match listen {
@@ -390,15 +392,15 @@ async fn page() -> Html<String> {
     Html(PAGE.replace("{{EVERY}}", &(EVERY_SECONDS * 1000).to_string()))
 }
 
-/// `GET /looms`: each loom as it is now, all asked at once, in the order
+/// `GET /stos`: each sto as it is now, all asked at once, in the order
 /// the threadings were given.
-async fn looms_now(State(dash): State<Arc<Dash>>) -> Json<Vec<Seen>> {
+async fn stos_now(State(dash): State<Arc<Dash>>) -> Json<Vec<Seen>> {
     let asking: Vec<_> = dash
-        .looms
+        .stos
         .iter()
-        .map(|loom| {
-            let (client, loom) = (dash.client.clone(), loom.clone());
-            tokio::spawn(async move { see(&client, &loom).await })
+        .map(|sto| {
+            let (client, sto) = (dash.client.clone(), sto.clone());
+            tokio::spawn(async move { see(&client, &sto).await })
         })
         .collect();
     let mut seen = Vec::with_capacity(asking.len());
@@ -412,11 +414,11 @@ async fn looms_now(State(dash): State<Arc<Dash>>) -> Json<Vec<Seen>> {
     Json(seen)
 }
 
-/// One loom as it is now: its health, its weave here, what it holds, and
+/// One sto as it is now: its health, its weave here, what it holds, and
 /// the drawing with the counts in it.
-async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
-    let (health, records) = tokio::join!(health(client, loom), held(client, loom));
-    let text = std::fs::read(&loom.weave);
+async fn see(client: &reqwest::Client, sto: &Watched) -> Seen {
+    let (health, records) = tokio::join!(health(client, sto), held(client, sto));
+    let text = std::fs::read(&sto.weave);
     let held = match &records {
         Ok(records) => counted(records),
         Err(error) => serde_json::json!({ "error": error }),
@@ -434,13 +436,13 @@ async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
                 .and_then(Value::as_str)
                 .map(|there| there == here);
             serde_json::json!({
-                "path": loom.weave.display().to_string(),
+                "path": sto.weave.display().to_string(),
                 "sha256": here,
                 "same": same,
             })
         }
         Err(error) => serde_json::json!({
-            "path": loom.weave.display().to_string(),
+            "path": sto.weave.display().to_string(),
             "error": error.to_string(),
         }),
     };
@@ -451,20 +453,20 @@ async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
     let source = health
         .get("name")
         .and_then(Value::as_str)
-        .map_or_else(|| host::name_of(&loom.weave), str::to_string);
+        .map_or_else(|| host::name_of(&sto.weave), str::to_string);
     let holds: BTreeSet<&str> = records
         .iter()
         .flatten()
         .filter_map(|record| record.get("id").and_then(Value::as_str))
         .collect();
-    let mut history = Vec::with_capacity(loom.kept.len());
-    for kept in &loom.kept {
+    let mut history = Vec::with_capacity(sto.kept.len());
+    for kept in &sto.kept {
         history.push(happened(client, kept, &source, &holds).await);
     }
     Seen {
-        threading: loom.threading.clone(),
-        address: loom.base.clone(),
-        token: loom.named.clone(),
+        threading: sto.threading.clone(),
+        address: sto.base.clone(),
+        token: sto.named.clone(),
         health,
         weave,
         held,
@@ -474,7 +476,7 @@ async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
     }
 }
 
-/// What `kept` says happened to the loom whose events' `source` is
+/// What `kept` says happened to the sto whose events' `source` is
 /// `source`: its [`RECENT`] newest events, the newest first, each marked
 /// `held` when its record's ID is among `holds`.
 async fn happened(
@@ -611,11 +613,11 @@ fn shaped(event: &Value, time: Value) -> Value {
     })
 }
 
-/// What the loom's `GET /health` says: `up` and what it runs, or `up`
+/// What the sto's `GET /health` says: `up` and what it runs, or `up`
 /// false and why. Asked without the token, as a host serves it.
-async fn health(client: &reqwest::Client, loom: &Watched) -> Value {
+async fn health(client: &reqwest::Client, sto: &Watched) -> Value {
     let down = |reason: String| serde_json::json!({ "up": false, "reason": reason });
-    let reply = match client.get(format!("{}/health", loom.base)).send().await {
+    let reply = match client.get(format!("{}/health", sto.base)).send().await {
         Ok(reply) => reply,
         Err(error) => return down(said(&error)),
     };
@@ -639,11 +641,11 @@ async fn health(client: &reqwest::Client, loom: &Watched) -> Value {
     })
 }
 
-/// What the loom's `GET /held` says: each record held, or why not.
-/// Asked with the token, when the loom has one.
-async fn held(client: &reqwest::Client, loom: &Watched) -> Result<Vec<Value>, String> {
-    let token = loom.token.as_ref().map_err(Clone::clone)?;
-    let mut request = client.get(format!("{}/held", loom.base));
+/// What the sto's `GET /held` says: each record held, or why not.
+/// Asked with the token, when the sto has one.
+async fn held(client: &reqwest::Client, sto: &Watched) -> Result<Vec<Value>, String> {
+    let token = sto.token.as_ref().map_err(Clone::clone)?;
+    let mut request = client.get(format!("{}/held", sto.base));
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }
@@ -730,7 +732,7 @@ fn now_ms() -> u64 {
         })
 }
 
-/// The time `since` says, as a loom writes it (`2026-12-10T23:22:32.868Z`),
+/// The time `since` says, as a sto writes it (`2026-12-10T23:22:32.868Z`),
 /// in milliseconds since 1970 began; none for any other form.
 fn millis_of(since: &str) -> Option<u64> {
     let bytes = since.as_bytes();
@@ -767,10 +769,21 @@ fn millis_of(since: &str) -> Option<u64> {
     Some(days * 86_400_000 + of_day)
 }
 
-/// `GET /looms/{n}/records/{id}`: what the `n`th loom's
+/// `GET /looms` and what is under it, the paths `/stos` had before
+/// decision 0033: 404, in words that say the path to ask.
+async fn old_path() -> Response {
+    let error = "/looms is not served: ask /stos";
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({ "error": error })),
+    )
+        .into_response()
+}
+
+/// `GET /stos/{n}/records/{id}`: what the `n`th sto's
 /// `GET /records/{id}` answers, with its token, its status kept: the
-/// record with its log, or why not. 404 for a loom the dashboard does not
-/// watch; 502, with `error`, when the loom does not answer, or answers
+/// record with its log, or why not. 404 for a sto the dashboard does not
+/// watch; 502, with `error`, when the sto does not answer, or answers
 /// what is not JSON, or its token's variable is not set.
 async fn record_log(
     State(dash): State<Arc<Dash>>,
@@ -779,25 +792,25 @@ async fn record_log(
     let failed = |status: StatusCode, error: String| {
         (status, Json(serde_json::json!({ "error": error }))).into_response()
     };
-    let Some(loom) = dash.looms.get(n) else {
-        return failed(StatusCode::NOT_FOUND, format!("dash watches no loom {n}"));
+    let Some(sto) = dash.stos.get(n) else {
+        return failed(StatusCode::NOT_FOUND, format!("dash watches no sto {n}"));
     };
-    let token = match &loom.token {
+    let token = match &sto.token {
         Ok(token) => token,
         Err(reason) => return failed(StatusCode::BAD_GATEWAY, reason.clone()),
     };
-    // The ID is one segment of the loom's path, never a way out of it.
+    // The ID is one segment of the sto's path, never a way out of it.
     if id == "." || id == ".." {
         return failed(
             StatusCode::NOT_FOUND,
             format!("no record is held under {id}"),
         );
     }
-    let Ok(mut url) = reqwest::Url::parse(&loom.base) else {
+    let Ok(mut url) = reqwest::Url::parse(&sto.base) else {
         // Uncovered: `base_url` writes only addresses that parse.
         return failed(
             StatusCode::BAD_GATEWAY,
-            format!("{} is no address", loom.base),
+            format!("{} is no address", sto.base),
         );
     };
     if let Ok(mut path) = url.path_segments_mut() {

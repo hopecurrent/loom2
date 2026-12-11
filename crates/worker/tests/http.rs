@@ -24,7 +24,7 @@ fn status(routed: Result<Route, Response>) -> Option<u16> {
 }
 
 /// **`STOE-no-produce`.** Nothing produced is served: a path under
-/// `/records/` deeper than one segment is a path the loom does not serve,
+/// `/records/` deeper than one segment is a path the sto does not serve,
 /// whatever the method or the query. **Decision 0025, point 7.** One
 /// segment is a record's ID, percent-decoded, read with `GET` or `HEAD`
 /// only: whether a record is held under it is the host's to say.
@@ -45,9 +45,9 @@ fn stoe_no_produce_records_by_type_is_not_served() {
     assert_eq!(status(route(&put)), Some(405));
 }
 
-/// **`STOE-http-held`.** What a loom holds is read whole, at `/held`, and
+/// **`STOE-http-held`.** What a sto holds is read whole, at `/held`, and
 /// with no `since`: a query string is not read. `/held/{anything}` is a
-/// path the loom does not serve: there is no record type to ask by.
+/// path the sto does not serve: there is no record type to ask by.
 #[test]
 fn stoe_http_held_is_every_record_and_not_by_type() {
     assert_eq!(get("/held"), Ok(Route::Held));
@@ -164,12 +164,12 @@ const DEV: &str = include_str!("../../../examples/weaves/dev.sto.json");
 
 /// **`STOE-side-channel`** / **`STOE-http-submit`.** On the Worker, a post
 /// with `?state=` lands in that state; a post with none lands at the
-/// start; a post to a state the loom does not have is 422, names the
+/// start; a post to a state the sto does not have is 422, names the
 /// state, and nothing is held for it. A record placed where the dev
 /// example runs a command stays there until the command is said to end.
 #[test]
 fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn Error>> {
-    let config = Config::read(DEV, "https://loom.test");
+    let config = Config::read(DEV, "https://sto.test");
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let mut post = |query: &str, id: &str| {
         let work_item = carrying(
@@ -194,7 +194,7 @@ fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn 
     let refused = post("state=nowhere", "wi-nowhere")?;
     assert_eq!(refused.status, 422);
     let body: Value = serde_json::from_str(&refused.body)?;
-    assert_eq!(body["error"], "\"nowhere\" is not a state the loom has");
+    assert_eq!(body["error"], "\"nowhere\" is not a state the sto has");
 
     let (response, _) = host.fetch(&Request::get("/held"), 2_000);
     assert_eq!(response.status, 200);
@@ -219,13 +219,13 @@ fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn 
 
 /// **`STOE-entry`** / **`STOE-start`** / **`STOE-http-held`.** On the
 /// Worker a post needs no `type`, and its type is not read: a record
-/// posted with none, or with one the loom was never told of, is placed at
+/// posted with none, or with one the sto was never told of, is placed at
 /// the start as a work item is (R13). `GET /held` serves every record the
-/// loom holds, each as it stands, with its ID and its state;
+/// sto holds, each as it stands, with its ID and its state;
 /// `GET /held/{anything}` is 404.
 #[test]
 fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> Result<(), Box<dyn Error>> {
-    let config = Config::read(DEV, "https://loom.test");
+    let config = Config::read(DEV, "https://sto.test");
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let mut held_as = Vec::new();
     for (id, record_type) in [

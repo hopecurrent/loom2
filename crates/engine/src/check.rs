@@ -3,13 +3,13 @@
 //!
 //! [`check`] is a function of the text: it reads the weave as the host
 //! does, with [`Weave::from_json`], builds it as the host does, with
-//! [`Weave::parts`] and [`Loom::new`], and says what they return. It
+//! [`Weave::parts`] and [`Sto::new`], and says what they return. It
 //! adds no rule of its own. A weave that does not parse is one fault, at
 //! serde's own line and column; a weave that parses has every
 //! [`ConstructionError`] building it returns, each placed at the key it is
 //! about.
 //!
-//! A weave names no loom and no address (decision 0020): those are the
+//! A weave names no sto and no address (decision 0020): those are the
 //! host's. The check builds the weave under a name and an address that
 //! pass, so a fault it says is the weave's.
 //!
@@ -30,16 +30,16 @@ use std::fmt;
 use serde::Serialize;
 use serde_json::error::Category;
 
-use crate::construct::{ConstructionError, Loom};
+use crate::construct::{ConstructionError, Sto};
 use crate::define::Weave;
 
-/// The name a weave is built under: one [`Loom::new`] takes.
+/// The name a weave is built under: one [`Sto::new`] takes.
 const NAME: &str = "weave";
 
-/// The address a weave is built at: one [`Loom::new`] takes.
+/// The address a weave is built at: one [`Sto::new`] takes.
 const ADDRESS: &str = "http://127.0.0.1";
 
-/// One fault in a weave, and where in its text it is. As data (`loom
+/// One fault in a weave, and where in its text it is. As data (`sto
 /// check --json`) it is `{"line", "column", "path", "code", "message"}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Fault {
@@ -166,7 +166,7 @@ pub fn check(text: &str) -> Vec<Fault> {
     let errors = match weave.parts::<serde_json::Value, ()>(NAME) {
         Ok(mut parts) => {
             parts.manifest.endpoint = ADDRESS.to_string();
-            Loom::new(parts).err().unwrap_or_default()
+            Sto::new(parts).err().unwrap_or_default()
         }
         Err(errors) => errors,
     };
@@ -196,7 +196,7 @@ pub fn check(text: &str) -> Vec<Fault> {
 ///
 /// One for each way out to a state the weave does not write under `state`,
 /// code `unwritten-state`, placed at its entry under `move` as [`check`]
-/// places a way out's fault: the loom makes such a state, with no way out,
+/// places a way out's fault: the sto makes such a state, with no way out,
 /// so a record that takes the way out stays there.
 ///
 /// Then one for each state written under `state` that is not the start and
@@ -243,7 +243,7 @@ pub fn warnings(text: &str) -> Vec<Fault> {
                 path: pointer(&path),
                 code: "unwritten-state",
                 message: format!(
-                    "state \"{from}\": the way out to \"{to}\" goes to a state the weave does not write under \"state\"; the loom makes it a state with no way out"
+                    "state \"{from}\": the way out to \"{to}\" goes to a state the weave does not write under \"state\"; the sto makes it a state with no way out"
                 ),
             }
         })

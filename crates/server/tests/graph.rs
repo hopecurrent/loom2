@@ -126,7 +126,7 @@ fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> Tes
         String::from_utf8(output.stderr.clone())?,
         format!(
             "{name}:4:53: state \"a\": the way out to \"c\" can never be taken, it is written after a way out with no condition\n\
-             {name}:3:11: the start \"nowhere\" is not a state the loom has\n"
+             {name}:3:11: the start \"nowhere\" is not a state the sto has\n"
         )
     );
     let checked = Command::new(env!("CARGO_BIN_EXE_sto"))

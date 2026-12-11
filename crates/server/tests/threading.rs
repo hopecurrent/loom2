@@ -224,17 +224,17 @@ fn example(name: &str) -> std::io::Result<Threading> {
 }
 
 /// **`STOE-host`.** The threading checked in under `examples/` is the
-/// one loom the README runs, `dev`, on port 3000, with its records kept in
+/// one sto the README runs, `dev`, on port 3000, with its records kept in
 /// `dev.journal`. It binds the two commands its weave names to the
 /// scripts that do them, the work for ten minutes at most.
 ///
 /// **`STOE-entry`.** A posted `work-item` is placed at the start. It names
 /// its weave by the path of its file from its own folder, and the
-/// weave is found there wherever the host starts. It starts its loom;
+/// weave is found there wherever the host starts. It starts its sto;
 /// here from this crate's directory, on a port the system picks, with its
 /// records kept in memory.
 #[tokio::test]
-async fn stoe_host_checked_in_document_starts_the_dev_loom() -> TestResult {
+async fn stoe_host_checked_in_document_starts_the_dev_sto() -> TestResult {
     let ten_minutes = Duration::from_secs(600);
     let host = host::settle(example("dev")?)?;
     let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
@@ -258,13 +258,13 @@ async fn stoe_host_checked_in_document_starts_the_dev_loom() -> TestResult {
         data: None,
         ..host
     };
-    let loom = here.start().await?;
-    assert_eq!(loom.manifest().name, "dev");
-    loom.shutdown().await;
+    let sto = here.start().await?;
+    assert_eq!(sto.manifest().name, "dev");
+    sto.shutdown().await;
     Ok(())
 }
 
-/// **`STOE-host`.** A running loom says the address its listener is bound
+/// **`STOE-host`.** A running sto says the address its listener is bound
 /// to: a host started on `127.0.0.1` is bound to loopback.
 #[tokio::test]
 async fn stoe_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
@@ -272,16 +272,16 @@ async fn stoe_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
         r#"{ "weave": "../../examples/weaves/dev.sto.json", "port": 0,
              "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
     )?)?;
-    let loom = host.start().await?;
-    assert!(loom.bound().ip().is_loopback(), "{}", loom.bound());
-    assert_ne!(loom.bound().port(), 0);
-    loom.shutdown().await;
+    let sto = host.start().await?;
+    assert!(sto.bound().ip().is_loopback(), "{}", sto.bound());
+    assert_ne!(sto.bound().port(), 0);
+    sto.shutdown().await;
     Ok(())
 }
 
 /// **`STOE-host`.** A host listens on loopback unless it is told: a
 /// document with no `listen` settles to `127.0.0.1`, and one that says
-/// `"listen": "0.0.0.0"` starts a loom bound to every interface.
+/// `"listen": "0.0.0.0"` starts a sto bound to every interface.
 #[tokio::test]
 async fn stoe_host_listens_on_loopback_unless_told() -> TestResult {
     let untold = host::settle(Threading::from_json(
@@ -295,9 +295,9 @@ async fn stoe_host_listens_on_loopback_unless_told() -> TestResult {
              "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
     )?)?;
     assert_eq!(told.listen, "0.0.0.0");
-    let loom = told.start().await?;
-    assert!(loom.bound().ip().is_unspecified(), "{}", loom.bound());
-    loom.shutdown().await;
+    let sto = told.start().await?;
+    assert!(sto.bound().ip().is_unspecified(), "{}", sto.bound());
+    sto.shutdown().await;
     Ok(())
 }
 
@@ -446,9 +446,9 @@ async fn stoe_host_threading_finds_its_weave_beside_it_from_another_folder() -> 
 
     let host = host::settle(host::read(&threading)?)?;
     assert_eq!(host.weave, weave.display().to_string());
-    let loom = host.start().await?;
-    assert_eq!(loom.manifest().name, "beside");
-    loom.shutdown().await;
+    let sto = host.start().await?;
+    assert_eq!(sto.manifest().name, "beside");
+    sto.shutdown().await;
 
     // A threading not read from a file keeps its `weave` as written.
     let written = Threading::from_json(r#"{ "weave": "beside.json" }"#)?;
@@ -470,9 +470,9 @@ async fn stoe_host_threading_with_an_absolute_weave_reads_it_as_written() -> Tes
 
     let host = host::settle(host::read(&threading)?)?;
     assert_eq!(host.weave, weave.display().to_string());
-    let loom = host.start().await?;
-    assert_eq!(loom.manifest().name, "elsewhere");
-    loom.shutdown().await;
+    let sto = host.start().await?;
+    assert_eq!(sto.manifest().name, "elsewhere");
+    sto.shutdown().await;
     Ok(())
 }
 
@@ -506,7 +506,7 @@ async fn said_before_listening(
     if listening {
         Ok(said)
     } else {
-        Err(format!("the loom never listened: {said:?}").into())
+        Err(format!("the sto never listened: {said:?}").into())
     }
 }
 
@@ -515,7 +515,7 @@ async fn said_before_listening(
 /// given beside `--host` is read from the folder the host is started in,
 /// as any path typed on a command line is, and stands over the file's.
 #[tokio::test]
-async fn stoe_host_loom_flag_is_read_from_where_the_host_starts() -> TestResult {
+async fn stoe_host_weave_flag_is_read_from_where_the_host_starts() -> TestResult {
     let threadings = Folder::new("flag-threading")?;
     let here = Folder::new("flag-here")?;
     let beside = threadings.holding("beside.json", WEAVE)?;

@@ -76,7 +76,7 @@ const EVERY_KEY: &str = r#"{
 }"#;
 
 /// **`STOE-host`.** One threading is read by both hosts. A document
-/// with every key starts a Worker host unchanged: the same loom and the
+/// with every key starts a Worker host unchanged: the same sto and the
 /// same leaf, a command with its limit. `port`, `listen` and `data` are
 /// read and say nothing to a Worker. So does the dev example's, as it is
 /// checked in for the native host: the same command for each of `work` and
@@ -380,7 +380,7 @@ fn stoe_command_is_found_on_a_worker_as_on_the_native_host() {
     assert_eq!(as_is.file, None);
 }
 
-/// A loom whose start, `checking`, runs `./check`: `landing` when it
+/// A sto whose start, `checking`, runs `./check`: `landing` when it
 /// passed, `queued` when it failed.
 const CHECKS: &str = r#"{
     "weavecode": 1,
@@ -428,7 +428,7 @@ async fn stoe_verb_command_that_cannot_be_started_has_failed_on_a_worker() -> Te
     assert_eq!(
         host.log(),
         [format!(
-            "loom: command {number}: the command could not be started: status 500"
+            "sto: command {number}: the command could not be started: status 500"
         )]
     );
     Ok(())

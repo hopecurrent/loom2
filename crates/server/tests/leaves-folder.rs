@@ -1,11 +1,11 @@
-//! Where a state's command comes from (decision 0017), when the loom is
+//! Where a state's command comes from (decision 0017), when the sto is
 //! started as a user starts it: from a weave's file.
 //!
 //! **`STOE-command`** / **`STOE-host`.** The host finds the command for a
 //! state's line in three places, the first that has one: the
 //! threading's leaf of that name, the file `leaves/<line>` beside the
 //! weave's file, never beside the threading, and the line itself.
-//! A weave alone is enough to start a loom: a posted record is placed
+//! A weave alone is enough to start a sto: a posted record is placed
 //! at its start.
 
 use std::error::Error;
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use stoe_engine::AsItStands;
 use stoe_server::host::{self, Threading};
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::loom::RunningLoom;
+use stoe_server::sto::RunningSto;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -75,19 +75,19 @@ impl Drop for Folder {
 }
 
 /// Start what `document` says, on localhost, as a host told it from a
-/// file in `folder`; or, with no document, the weave `loom` alone.
-async fn start(document: Option<&Value>, loom: &Path) -> Result<RunningLoom, Failure> {
+/// file in `folder`; or, with no document, the weave `sto` alone.
+async fn start(document: Option<&Value>, sto: &Path) -> Result<RunningSto, Failure> {
     let document = match document {
         Some(document) => Threading::from_json(&document.to_string())?,
         None => Threading::default(),
     };
     let mut document = document;
-    document.weave = Some(loom.to_string_lossy().into_owned());
+    document.weave = Some(sto.to_string_lossy().into_owned());
     document.port = Some(0);
     Ok(host::settle(document)?.start().await?)
 }
 
-/// Post a question to the loom at `url`, and wait until it has left
+/// Post a question to the sto at `url`, and wait until it has left
 /// `checking`: the state it is in then.
 async fn asked(url: &str) -> Result<String, Failure> {
     let client = reqwest::Client::new();
@@ -118,19 +118,19 @@ async fn asked(url: &str) -> Result<String, Failure> {
     Err("the question never left checking".into())
 }
 
-/// **`STOE-host`** / **`STOE-command`.** A weave alone starts a loom,
+/// **`STOE-host`** / **`STOE-command`.** A weave alone starts a sto,
 /// with no threading: what is posted is placed at its start, and the
 /// command for its line is the file beside it, which exits with status 0:
-/// it passed, and the question is `green`. With no such file, the loom
+/// it passed, and the question is `green`. With no such file, the sto
 /// does not start: the command is missing.
 #[tokio::test]
 async fn stoe_host_a_weave_alone_runs_with_its_leaves_folder() -> TestResult {
     let folder = Folder::new("alone")?;
     folder.leaf("check", "cat > /dev/null; exit 0")?;
     let bare = folder.holding("bare.json", &checker().to_string())?;
-    let loom = start(None, &bare).await?;
-    assert_eq!(asked(loom.base_url()).await?, "green");
-    loom.shutdown().await;
+    let sto = start(None, &bare).await?;
+    assert_eq!(asked(sto.base_url()).await?, "green");
+    sto.shutdown().await;
 
     let empty = Folder::new("empty")?;
     let bare = empty.holding("bare.json", &checker().to_string())?;
@@ -139,10 +139,10 @@ async fn stoe_host_a_weave_alone_runs_with_its_leaves_folder() -> TestResult {
 }
 
 /// **`STOE-command`.** A leaf in the threading that writes only a
-/// `limit` for a line names no command: the loom starts, and the command is
+/// `limit` for a line names no command: the sto starts, and the command is
 /// found as if the leaf were not there, the file beside the weave;
 /// the leaf's limit stands. Here the file sleeps past the limit, and is
-/// killed: the question is `red`. With no file, the loom does not start:
+/// killed: the question is `red`. With no file, the sto does not start:
 /// the limit names no command.
 #[tokio::test]
 async fn stoe_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult {
@@ -152,10 +152,10 @@ async fn stoe_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult {
     folder.leaf("check", "sleep 30")?;
     let bare = folder.holding("bare.json", &checker().to_string())?;
     let started = std::time::Instant::now();
-    let loom = start(Some(&limited), &bare).await?;
-    assert_eq!(asked(loom.base_url()).await?, "red");
+    let sto = start(Some(&limited), &bare).await?;
+    assert_eq!(asked(sto.base_url()).await?, "red");
     assert!(started.elapsed() < Duration::from_secs(20));
-    loom.shutdown().await;
+    sto.shutdown().await;
 
     let empty = Folder::new("limited-alone")?;
     let bare = empty.holding("bare.json", &checker().to_string())?;
@@ -178,14 +178,14 @@ async fn stoe_command_weave_finds_its_folder_beside_its_file_not_the_threading()
     let document = hosting.holding("host.json", &said.to_string())?;
 
     let host = host::settle(host::read(&document)?)?;
-    let loom = host.start().await?;
+    let sto = host.start().await?;
 
-    assert_eq!(asked(loom.base_url()).await?, "green");
-    loom.shutdown().await;
+    assert_eq!(asked(sto.base_url()).await?, "green");
+    sto.shutdown().await;
     Ok(())
 }
 
-/// Why a loom whose weave `weave` writes, in `folder`, with
+/// Why a sto whose weave `weave` writes, in `folder`, with
 /// `document` as its threading, was not started; empty when it
 /// started.
 async fn refusal(folder: &Folder, document: Option<&Value>, weave: &Value) -> String {
@@ -193,8 +193,8 @@ async fn refusal(folder: &Folder, document: Option<&Value>, weave: &Value) -> St
         return "the weave could not be written".to_string();
     };
     match start(document, &file).await {
-        Ok(loom) => {
-            loom.shutdown().await;
+        Ok(sto) => {
+            sto.shutdown().await;
             String::new()
         }
         Err(error) => error.to_string(),
@@ -211,7 +211,7 @@ fn checking(command: &Value) -> Value {
 /// **`STOE-command`** (decision 0025, item 23.8). At start the host finds
 /// what each command the weave names would run: the threading's
 /// leaf, then the `leaves` folder. A name in neither is missing, and the
-/// loom does not start: the error names the state, the command and the
+/// sto does not start: the error names the state, the command and the
 /// path looked at.
 #[tokio::test]
 async fn stoe_command_a_missing_command_refuses_the_start() -> TestResult {
@@ -250,7 +250,7 @@ async fn stoe_command_a_file_that_cannot_be_run_refuses_the_start() -> TestResul
 /// **`STOE-command`** (decision 0025, item 23.8). A list whose first item
 /// is a path runs that file: when it is not there, the start is refused,
 /// and the error names the path. When it is there and can be run, the
-/// loom starts.
+/// sto starts.
 #[tokio::test]
 async fn stoe_command_a_list_naming_a_missing_path_refuses_the_start() -> TestResult {
     let folder = Folder::new("list-path")?;

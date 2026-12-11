@@ -1,6 +1,6 @@
-//! The host: a loom's store, what it is told, and calls to `step`.
+//! The host: a sto's store, what it is told, and calls to `step`.
 //!
-//! [`Host`] is everything the Worker does for a loom that is not a Worker
+//! [`Host`] is everything the Worker does for a sto that is not a Worker
 //! type. It is handed a weave, as data, and a database; it names no
 //! table, no state and no record type (`STOE-host`). It chooses no
 //! transition and evaluates no guard: every one of those is the engine's
@@ -27,7 +27,7 @@
 //!
 //! **The alarm.** A Durable Object has one alarm. After every request and
 //! every alarm the host says when it next needs one: the wake time the step
-//! replied. A loom with no record due needs none, and is idle until
+//! replied. A sto with no record due needs none, and is idle until
 //! something arrives. Nothing but the store
 //! decides the wake time, so a host that was stopped at any moment sets the
 //! right alarm on the next request.
@@ -57,8 +57,8 @@ use std::fmt;
 use std::time::Duration;
 
 use serde_json::Value;
-use stoe_core::LoomManifest;
-use stoe_engine::construct::Loom;
+use stoe_core::StoManifest;
+use stoe_engine::construct::Sto;
 use stoe_engine::define::Weave;
 use stoe_engine::event::{CONTENT_TYPE, Event, LOG_KEEP};
 use stoe_engine::host::{
@@ -76,13 +76,13 @@ use crate::store::SqlStore;
 /// What a host is told when it starts. All of it is data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
-    /// The loom's weave, as its JSON document.
+    /// The sto's weave, as its JSON document.
     pub weave: String,
-    /// The loom's name, which its manifest carries. A weave has no
-    /// name (decision 0020): [`Config::read`] names the loom after its
+    /// The sto's name, which its manifest carries. A weave has no
+    /// name (decision 0020): [`Config::read`] names the sto after its
     /// endpoint ([`name_of`]).
     pub name: String,
-    /// The address the loom is reached at, with no trailing slash.
+    /// The address the sto is reached at, with no trailing slash.
     pub endpoint: String,
     /// The leaf for each name a state's command line may be: the command
     /// it names, and its limit.
@@ -120,11 +120,11 @@ impl Config {
 
     /// What a Worker's variables say.
     ///
-    /// `weave` is the loom's weave, as its JSON document: the
+    /// `weave` is the sto's weave, as its JSON document: the
     /// Worker knows no weave by name, and is handed the one it serves
     /// as data. It is read when the host starts ([`Host::start`]).
     /// `endpoint` is the address the Worker is reached at. A posted record
-    /// is placed at the start, or in the state its sender names. The loom
+    /// is placed at the start, or in the state its sender names. The sto
     /// is named after `endpoint` ([`name_of`]).
     #[must_use]
     pub fn read(weave: &str, endpoint: &str) -> Self {
@@ -140,7 +140,7 @@ impl Config {
     }
 
     /// What a threading says, for a Worker reached at `endpoint` that
-    /// serves `weave`, the loom's weave as its JSON document: the
+    /// serves `weave`, the sto's weave as its JSON document: the
     /// same threading a native host is started with (`--host`), and
     /// every key of it.
     ///
@@ -200,11 +200,11 @@ impl Config {
     }
 }
 
-/// The name of the loom a Worker reached at `endpoint` serves: the first
+/// The name of the sto a Worker reached at `endpoint` serves: the first
 /// label of the endpoint's host. A Worker reached at workers.dev is reached
 /// at the name its configuration gives it, so the Worker configured as
 /// `stoe-dev` and reached at `https://stoe-dev.example.workers.dev` serves
-/// the loom `stoe-dev`.
+/// the sto `stoe-dev`.
 #[must_use]
 pub fn name_of(endpoint: &str) -> String {
     let endpoint = endpoint.trim();
@@ -222,11 +222,11 @@ pub fn name_of(endpoint: &str) -> String {
 pub enum Alarm {
     /// Set it to this time, in Unix milliseconds.
     At(u64),
-    /// Leave none set: the loom is idle.
+    /// Leave none set: the sto is idle.
     None,
 }
 
-/// A loom, hosted: its engine over a store in SQLite.
+/// A sto, hosted: its engine over a store in SQLite.
 pub struct Host<Q: Sql> {
     engine: Engine<Value, SqlStore<Q, Value>>,
     /// The database the store is kept in: a post's step and its `sent` row
@@ -240,7 +240,7 @@ pub struct Host<Q: Sql> {
     /// The token every request but `GET /health` must carry, when there is
     /// one.
     token: Option<Token>,
-    /// The weave `GET /health` says the loom runs: its name, and the
+    /// The weave `GET /health` says the sto runs: its name, and the
     /// SHA-256 of the weave as the host was handed it.
     weave: WeaveId,
     /// The state's commands to start that have not been asked for yet: one
@@ -273,10 +273,10 @@ struct Running {
 }
 
 impl<Q: Sql> Host<Q> {
-    /// The host for the loom `config` describes, keeping its records in
+    /// The host for the sto `config` describes, keeping its records in
     /// `sql`.
     ///
-    /// The manifest's `id` is the loom's name and the address, and its
+    /// The manifest's `id` is the sto's name and the address, and its
     /// `endpoint` the address.
     ///
     /// A database that already holds records is carried on with.
@@ -284,7 +284,7 @@ impl<Q: Sql> Host<Q> {
     /// # Errors
     ///
     /// Every reason the host cannot start: the weave is not one, it
-    /// does not make a loom, or the store's tables could not be made.
+    /// does not make a sto, or the store's tables could not be made.
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
         let weave = Weave::from_json(&config.weave).map_err(|error| format!("weave: {error}"))?;
         let mut parts = weave
@@ -292,11 +292,11 @@ impl<Q: Sql> Host<Q> {
             .map_err(join_reasons)?;
         parts.manifest.id = format!("{}::{}", parts.manifest.name, config.endpoint);
         parts.manifest.endpoint.clone_from(&config.endpoint);
-        let loom = Loom::new(parts).map_err(join_reasons)?;
+        let sto = Sto::new(parts).map_err(join_reasons)?;
         let store =
             SqlStore::open(sql.clone()).map_err(|error| format!("record store: {error}"))?;
         Ok(Self {
-            engine: Engine::new(loom, store),
+            engine: Engine::new(sto, store),
             sql,
             armed: None,
             lines: config.leaves.clone(),
@@ -312,12 +312,12 @@ impl<Q: Sql> Host<Q> {
         })
     }
 
-    /// The manifest the loom serves.
-    pub fn manifest(&self) -> &LoomManifest {
-        self.engine.loom().manifest()
+    /// The manifest the sto serves.
+    pub fn manifest(&self) -> &StoManifest {
+        self.engine.sto().manifest()
     }
 
-    /// The store the loom's records are kept in.
+    /// The store the sto's records are kept in.
     pub fn store(&self) -> &SqlStore<Q, Value> {
         self.engine.store()
     }
@@ -405,7 +405,7 @@ impl<Q: Sql> Host<Q> {
             Some(state) => Arrival::sent(record, state),
             None => Arrival::handed(record),
         };
-        let start = self.engine.loom().start().to_string();
+        let start = self.engine.sto().start().to_string();
         let placed = state.unwrap_or(&start).to_string();
         let engine = &mut self.engine;
         let mut refused = None;
@@ -489,7 +489,7 @@ impl<Q: Sql> Host<Q> {
     ) -> Result<(), (u16, String)> {
         let said = ended.said();
         if !said.is_empty() {
-            self.log.push(format!("loom: command {number}: {said}"));
+            self.log.push(format!("sto: command {number}: {said}"));
         }
         // What the record's log is told of this ending, and the event says
         // the same: its exit, the kept end of its stderr, and whether it
@@ -585,8 +585,8 @@ impl<Q: Sql> Host<Q> {
     /// Say `event`, at the time `now`, to each address that takes its type.
     ///
     /// Its ID is the time this host first said an event and how many it
-    /// has said since, `<ms>-<n>`: unique to the loom, as a host started
-    /// again first says one later. Its `source` is the loom's name.
+    /// has said since, `<ms>-<n>`: unique to the sto, as a host started
+    /// again first says one later. Its `source` is the sto's name.
     fn say(&mut self, event: &Event, now: u64) {
         let mut takers = self
             .addresses
@@ -638,7 +638,7 @@ impl<Q: Sql> Host<Q> {
         }
         for gone in stepped.gone {
             self.log.push(format!(
-                "loom: a record left {:?} for nowhere and is gone",
+                "sto: a record left {:?} for nowhere and is gone",
                 gone.from
             ));
         }
@@ -655,7 +655,7 @@ impl<Q: Sql> Host<Q> {
     }
 }
 
-/// Each reason a weave is not a loom, on one line.
+/// Each reason a weave is not a sto, on one line.
 fn join_reasons<E: ToString>(errors: Vec<E>) -> String {
     let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
     reasons.join("; ")
@@ -788,7 +788,7 @@ impl Post {
             None => why.to_string(),
         };
         format!(
-            "loom: adapter {}: an event was not posted: {why}",
+            "sto: adapter {}: an event was not posted: {why}",
             self.label()
         )
     }

@@ -1,8 +1,8 @@
-//! What a host replies: a loom's HTTP surface, decided with no HTTP in it.
+//! What a host replies: a sto's HTTP surface, decided with no HTTP in it.
 //!
 //! **`STOE-http-manifest`**, **`STOE-http-held`**, **`STOE-http-submit`.** A
 //! host has the socket; what goes back over it is decided here, once, so a
-//! loom replies to the same request the same way whatever hosts it: a process,
+//! sto replies to the same request the same way whatever hosts it: a process,
 //! a Durable Object, a test. Nothing here reads a request or writes a
 //! response. A [`Reply`] is a status and a JSON body, and the host sends it.
 //!
@@ -12,16 +12,16 @@
 //!   record is handed to `step` by the host, which drops a post whose key
 //!   it handed before (`STOE-arrival`), and replied to ([`verdict`],
 //!   [`Reply::submitted`]).
-//! - [`held`] and [`Reply::held`]: every record the loom holds, each as it
+//! - [`held`] and [`Reply::held`]: every record the sto holds, each as it
 //!   stands now, at [`HELD_PATH`]. It reads the store through [`Served`].
 //!
 //! - [`record`] and [`Reply::record`]: one record with its log, at
 //!   `GET /records/{id}` ([`WithLog`]). It reads the store through
 //!   [`Served::held_under`].
-//! - [`Reply::health`]: that the loom is running, and what it is, at
+//! - [`Reply::health`]: that the sto is running, and what it is, at
 //!   [`HEALTH_PATH`].
 //!
-//! **`STOE-no-produce`.** Nothing produced is served: a loom serves no
+//! **`STOE-no-produce`.** Nothing produced is served: a sto serves no
 //! `GET /records/{type}`.
 
 use std::fmt::{self, Display};
@@ -30,16 +30,16 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use stoe_core::{Exited, LoomManifest};
+use stoe_core::{Exited, StoManifest};
 
 use crate::record::{Entry, Held, Unwritable};
 use crate::step::{Engine, Outcome, Reason, StepError};
 use crate::store::{MemoryStore, Store};
 
-/// Where a loom serves its manifest (`STOE-http-manifest`).
+/// Where a sto serves its manifest (`STOE-http-manifest`).
 pub const MANIFEST_PATH: &str = "/.well-known/stoe.json";
 
-/// Where a loom accepts records (`STOE-http-submit`).
+/// Where a sto accepts records (`STOE-http-submit`).
 pub const RECORDS_PATH: &str = "/records";
 
 /// The request header that is a post's own ID (`STOE-arrival`): the IETF
@@ -47,11 +47,11 @@ pub const RECORDS_PATH: &str = "/records";
 /// the standing rule).
 pub const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
 
-/// Where a loom serves every record it holds: `GET /held`
+/// Where a sto serves every record it holds: `GET /held`
 /// (`STOE-http-held`).
 pub const HELD_PATH: &str = "/held";
 
-/// Where a loom says it is running and what it is: `GET /health`, served
+/// Where a sto says it is running and what it is: `GET /health`, served
 /// with or without the token (decision 0025).
 pub const HEALTH_PATH: &str = crate::host::OPEN_PATH;
 
@@ -59,10 +59,10 @@ pub const HEALTH_PATH: &str = crate::host::OPEN_PATH;
 /// "Health Check Response Format for HTTP APIs".
 pub const HEALTH_TYPE: &str = "application/health+json";
 
-/// The weavecode version a loom says in its health reply.
+/// The weavecode version a sto says in its health reply.
 pub const WEAVECODE_VERSION: u64 = 1;
 
-/// The build of this loom: the crate's version and, when the build was
+/// The build of this sto: the crate's version and, when the build was
 /// told one in `GITHUB_SHA` or `WORKERS_CI_COMMIT_SHA`, its git commit, as
 /// semver build metadata: `0.1.0+1a2b3c4d5e6f`.
 #[must_use]
@@ -81,14 +81,14 @@ pub fn release_of(version: &str, commit: Option<&str>) -> String {
     }
 }
 
-/// What a loom says of the weave it runs: its name, and the SHA-256 of
+/// What a sto says of the weave it runs: its name, and the SHA-256 of
 /// the weave's bytes as the host was handed them, in lower-case hex.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WeaveId {
-    /// The loom's name, as its manifest says it.
+    /// The sto's name, as its manifest says it.
     pub name: String,
     /// The SHA-256 of the weave's bytes; none when the host was handed no
-    /// bytes, only a loom's parts.
+    /// bytes, only a sto's parts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
 }
@@ -162,13 +162,13 @@ pub fn command_not_started(reason: &str) -> String {
 
 /// The reason a submit was refused (`STOE-http-submit`).
 ///
-/// `Gate` is the loom's reply about the record's substance; `Shape` is its
-/// reply about the post's form; `Local` is the loom's own failure, not
+/// `Gate` is the sto's reply about the record's substance; `Shape` is its
+/// reply about the post's form; `Local` is the sto's own failure, not
 /// the sender's. The three are exhaustive so that a new variant breaks
 /// [`SubmitError::status`] at compile time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubmitError {
-    /// The loom's gate refused the record.
+    /// The sto's gate refused the record.
     Gate {
         /// Why the gate refused it.
         message: String,
@@ -211,10 +211,10 @@ impl Display for SubmitError {
 
 impl std::error::Error for SubmitError {}
 
-/// A store a host can serve a loom's records from.
+/// A store a host can serve a sto's records from.
 ///
 /// The engine's [`Store`] returns what a step asks. A host also replies to
-/// `GET /held`, which asks for every record the loom holds. A store replies
+/// `GET /held`, which asks for every record the sto holds. A store replies
 /// from wherever it keeps them.
 pub trait Served<R>: Store<R> {
     /// Every record held, in the order each was first saved.
@@ -248,7 +248,7 @@ impl<R: Clone> Served<R> for MemoryStore<R> {
 
 /// One record with its log, as `GET /records/{id}` shows it (decision
 /// 0025, points 7 and 8): `{"id", "state", "since", "log", "record"}`. The
-/// loom's own facts of the record sit beside it, and the record is as it
+/// sto's own facts of the record sit beside it, and the record is as it
 /// stands now, with no `state` written into it. `GET /held` serves no log.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WithLog {
@@ -347,7 +347,7 @@ where
 }
 
 /// **`STOE-http-held`.** A held record as `GET /held` shows it:
-/// `{"id", "state", "since", "record"}`. The loom's own facts of the
+/// `{"id", "state", "since", "record"}`. The sto's own facts of the
 /// record sit beside it, and the record is as it stands now (decision 0025,
 /// point 8): it has a `state` field only when its sender wrote one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -375,7 +375,7 @@ pub struct Reply {
 impl Reply {
     /// `GET /.well-known/stoe.json`: the manifest, 200.
     #[must_use]
-    pub fn manifest(manifest: &LoomManifest) -> Self {
+    pub fn manifest(manifest: &StoManifest) -> Self {
         Self {
             status: 200,
             // A manifest is strings and lists of them, which are always written.
@@ -383,7 +383,7 @@ impl Reply {
         }
     }
 
-    /// `GET /health`: 200, and that the loom is running and what it is, in
+    /// `GET /health`: 200, and that the sto is running and what it is, in
     /// the health check response format, sent as [`HEALTH_TYPE`]:
     /// `status` `pass`, `releaseId` the build ([`release_id`]), `version`
     /// the weavecode version, and `weave`.
@@ -419,7 +419,7 @@ impl Reply {
 
     /// `GET /held`, as replied to: 200 and the records as they stand. A
     /// store that could not be read is a 500 with the same JSON error body a
-    /// refused submit gets: the failure is this loom's, not the caller's.
+    /// refused submit gets: the failure is this sto's, not the caller's.
     #[must_use]
     pub fn held<E: Display>(result: Result<Vec<AsItStands>, E>) -> Self {
         match result {
@@ -527,7 +527,7 @@ fn sf_string(value: &str) -> Option<String> {
 ///
 /// # Errors
 ///
-/// A record this loom cannot read is a shape error, and nothing is held for
+/// A record this sto cannot read is a shape error, and nothing is held for
 /// it. The gate's error is a gate error. A step that failed is
 /// [`SubmitError::Local`] carrying the step's error as it reads: a store
 /// that could not write starts `record store:` ([`StepError`]). A sender
@@ -606,7 +606,7 @@ fn rfc3339(millis: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{milli:03}Z")
 }
 
-/// **`STOE-http-held`.** `GET /held`: every record the loom holds, as it
+/// **`STOE-http-held`.** `GET /held`: every record the sto holds, as it
 /// stands now ([`as_it_stands`]): with the ID the store handed out and
 /// since when it has been in its state, in the order each was first saved.
 ///

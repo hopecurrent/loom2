@@ -3,7 +3,7 @@
 //! **`STOE-step-record`** / **`STOE-host`.** The engine's `Store` says what
 //! each call returns, and `Served` what `GET /held` reads. The store in memory,
 //! the journal in a file and the store in SQLite are held to the same words
-//! here, call by call, so a loom is the same loom whichever keeps it.
+//! here, call by call, so a sto is the same sto whichever keeps it.
 
 mod support;
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # cue/check — say what is wrong with a weave or a threading, without
-# starting a loom. Needs `cue` (cuelang.org) on the PATH, or CUE=<path>.
+# starting a sto. Needs `cue` (cuelang.org) on the PATH, or CUE=<path>.
 #
 #   cue/check FILE...            each file: a weave if it has `state` or
 #                                `start`, else a threading, whatever the
@@ -9,15 +9,15 @@
 #                                whose `weave` names a weave found beside
 #                                it, as the host finds it, is checked
 #                                with it.
-#   cue/check --strict FILE...   also say no to what the loom accepts but
+#   cue/check --strict FILE...   also say no to what the sto accepts but
 #                                is most likely a typo: a way out to a
 #                                state not written under `state`, a leaf no
 #                                state's command names.
 #   cue/check --test             the fixtures in cue/testdata, which
 #                                crates/server/tests/cue-fixtures.rs reads
-#                                through the loom too.
+#                                through the sto too.
 #
-# The loom is the authority: where this and the loom disagree, the schema
+# The sto is the authority: where this and the sto disagree, the schema
 # is the bug.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -64,11 +64,11 @@ if [ "${1:-}" = --test ]; then
 		def=${kind#*:}
 		for file in "$here/testdata/$dir/ok"/*.json; do
 			"$cue" vet -d "$def" "$here"/weavecode.cue "$here"/threading.cue "$file" >/dev/null 2>&1 ||
-				{ echo "refused, and the loom reads it: $file"; failed=1; }
+				{ echo "refused, and the sto reads it: $file"; failed=1; }
 		done
 		for file in "$here/testdata/$dir/bad"/*.json; do
 			"$cue" vet -d "$def" "$here"/weavecode.cue "$here"/threading.cue "$file" >/dev/null 2>&1 &&
-				{ echo "passed, and the loom refuses it: $file"; failed=1; }
+				{ echo "passed, and the sto refuses it: $file"; failed=1; }
 		done
 	done
 	# The examples are written with no state left implied and no leaf unused.

@@ -37,7 +37,7 @@ impl Drop for Scratch {
     }
 }
 
-/// A loom with no command: what is posted goes to `done`, and stays.
+/// A sto with no command: what is posted goes to `done`, and stays.
 const DESK: &str = r#"{ "weavecode": 1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#;
 
 /// A threading for `weave`, on a port the system picks, with `token`
@@ -52,7 +52,7 @@ fn threading(name: &str, weave: &Scratch, token: Option<Value>) -> std::io::Resu
 
 /// The `sto` binary, started with `--host <threading>` and `STOE_TOKEN`
 /// set to `token`, or unset, with its output piped.
-fn loom(threading: &Scratch, token: Option<&str>) -> Command {
+fn sto(threading: &Scratch, token: Option<&str>) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
     command
         .arg("--host")
@@ -72,7 +72,7 @@ async fn listening(process: &mut Child) -> Result<String, Box<dyn Error + Send +
     let stdout = process.stdout.take().ok_or("the process has no stdout")?;
     let mut lines = BufReader::new(stdout).lines();
     loop {
-        let line = lines.next_line().await?.ok_or("the loom never listened")?;
+        let line = lines.next_line().await?.ok_or("the sto never listened")?;
         if let Some((_, url)) = line.split_once(" listening on ") {
             return Ok(url.to_string());
         }
@@ -109,7 +109,7 @@ async fn token_guards_every_request_but_get_health() -> TestResult {
         &weave,
         Some(json!({ "env": "STOE_TOKEN" })),
     )?;
-    let mut process = loom(&document, Some("s3cret")).spawn()?;
+    let mut process = sto(&document, Some("s3cret")).spawn()?;
     let base = listening(&mut process).await?;
     let client = reqwest::Client::new();
 
@@ -173,7 +173,7 @@ async fn token_guards_every_request_but_get_health() -> TestResult {
 async fn token_none_serves_every_request_and_says_it_is_open() -> TestResult {
     let weave = Scratch::holding("open.json", DESK)?;
     let document = threading("open-host.json", &weave, None)?;
-    let mut process = loom(&document, Some("s3cret")).spawn()?;
+    let mut process = sto(&document, Some("s3cret")).spawn()?;
     let base = listening(&mut process).await?;
 
     let posted = reqwest::Client::new()
@@ -185,7 +185,7 @@ async fn token_none_serves_every_request_and_says_it_is_open() -> TestResult {
 
     let stderr = stopped(process).await?;
     assert!(stderr.contains("no token is set"), "{stderr}");
-    assert!(stderr.contains("this loom is open"), "{stderr}");
+    assert!(stderr.contains("this sto is open"), "{stderr}");
     Ok(())
 }
 
@@ -201,7 +201,7 @@ async fn token_named_and_not_set_stops_the_host() -> TestResult {
         Some(json!({ "env": "STOE_TOKEN" })),
     )?;
 
-    let output = loom(&document, None).output().await?;
+    let output = sto(&document, None).output().await?;
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);

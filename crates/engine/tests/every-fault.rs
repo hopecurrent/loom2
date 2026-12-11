@@ -1,22 +1,22 @@
 //! A weave with faults of two kinds says both (item 25.2, finding 81).
 //!
-//! **`STOE-construct`.** A loom MUST report every inconsistency. A weave's
+//! **`STOE-construct`.** A sto MUST report every inconsistency. A weave's
 //! own faults (no start, a dead way out, a start it does not have) and the
 //! faults of its table and its commands are said at once, its own first:
 //! not the first kind alone.
 
 use stoe_core::Exited;
-use stoe_engine::construct::{ConstructionError, Loom};
+use stoe_engine::construct::{ConstructionError, Sto};
 use stoe_engine::define::Weave;
 
 /// Every fault `weave` is refused with: by [`Weave::parts`], or
-/// by [`Loom::new`] when the parts are made. Empty when it is a loom.
+/// by [`Sto::new`] when the parts are made. Empty when it is a sto.
 fn faults(weave: impl Into<Weave>) -> Vec<ConstructionError> {
-    match weave.into().parts::<(), ()>("test-loom") {
+    match weave.into().parts::<(), ()>("test-sto") {
         Err(errors) => errors,
         Ok(mut parts) => {
             parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
-            Loom::new(parts).err().unwrap_or_default()
+            Sto::new(parts).err().unwrap_or_default()
         }
     }
 }
@@ -44,9 +44,9 @@ fn stoe_construct_a_weave_with_faults_of_two_kinds_says_both() -> Result<(), ser
     Ok(())
 }
 
-/// **`STOE-construct`.** A start the loom does not have, with a way out
+/// **`STOE-construct`.** A start the sto does not have, with a way out
 /// beside a command and a dead `completed` way out: all three are said, the
-/// weave's own first, then the commands' in the order `Loom::new` says
+/// weave's own first, then the commands' in the order `Sto::new` says
 /// them.
 #[test]
 fn stoe_construct_an_unknown_start_does_not_hide_the_commands_faults() {

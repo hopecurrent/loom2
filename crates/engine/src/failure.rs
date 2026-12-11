@@ -1,10 +1,10 @@
-//! The three kinds of failure a loom can meet, and the error types that reach
+//! The three kinds of failure a sto can meet, and the error types that reach
 //! one.
 //!
-//! A loom does not report a failure of one kind as another. A record it
+//! A sto does not report a failure of one kind as another. A record it
 //! cannot read ([`Unreadable`](crate::Unreadable)) and a gate's error are
 //! input; a store that fails is local; a
-//! loom that cannot be built is construction. A failure reaches exactly one
+//! sto that cannot be built is construction. A failure reaches exactly one
 //! kind.
 //!
 //! `FailureKind` is `#[non_exhaustive]` on purpose: a fourth kind is a minor
@@ -22,13 +22,13 @@ use crate::record::Unwritable;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FailureKind {
-    /// A record reached this loom and failed its own gate. It goes back to the
+    /// A record reached this sto and failed its own gate. It goes back to the
     /// caller; nothing is stored.
     Input,
     /// The store or an effect failed. The pass aborts and the transition is not
     /// committed.
     Local,
-    /// The loom could not be built. There is no loom to carry on with, so the
+    /// The sto could not be built. There is no sto to carry on with, so the
     /// process stops.
     Construction,
 }

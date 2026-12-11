@@ -1,6 +1,6 @@
-//! A loom written by state, as its diagram is drawn (decisions 0007, 0008).
+//! A sto written by state, as its diagram is drawn (decisions 0007, 0008).
 //!
-//! **`STOE-construct`.** A weave that cannot be a loom is not built, and
+//! **`STOE-construct`.** A weave that cannot be a sto is not built, and
 //! every reason is reported. **`STOE-ladder`.** The ways out of one state are a
 //! ladder; the order the states are written in decides nothing.
 //! **`STOE-guard`.** `when` is a plain expression by the time a table holds
@@ -16,24 +16,24 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use stoe_core::{Expr, Guard, Opened, Times, Transition, WayOut, way_out};
 use stoe_engine::{
-    construct::{ConstructionError, Loom, LoomParts, Timeout},
+    construct::{ConstructionError, Sto, StoParts, Timeout},
     define::{Weave, days, minutes},
     failure::FailureKind,
 };
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
-/// How long a lease lasts in the dev loom: thirty minutes.
+/// How long a lease lasts in the dev sto: thirty minutes.
 const LEASE: Duration = Duration::from_secs(30 * 60);
 
-/// A dev loom, written here: a queued work item is leased, a lease that
+/// A dev sto, written here: a queued work item is leased, a lease that
 /// runs out puts it back in the queue, and a returned result that is green
 /// is the candidate, or else is refused.
 fn dev() -> std::io::Result<Weave> {
     Ok(dev_leased_for(LEASE))
 }
 
-/// The dev loom, its lease `lease` long.
+/// The dev sto, its lease `lease` long.
 #[rustfmt::skip]
 fn dev_leased_for(lease: Duration) -> Weave {
     Weave::new()
@@ -51,7 +51,7 @@ fn dev_leased_for(lease: Duration) -> Weave {
         .into()
 }
 
-/// The finish condition of the dev loom: the result is green.
+/// The finish condition of the dev sto: the result is green.
 fn finish_expr() -> Expr {
     Expr::field("green")
 }
@@ -81,8 +81,8 @@ fn ticket(state: &str, a: bool, b: bool) -> Ticket {
 }
 
 /// The parts of `weave`, or its faults as one message.
-fn parts<R: Serialize + 'static>(weave: impl Into<Weave>) -> Result<LoomParts<R>, String> {
-    weave.into().parts("loom").map_err(|errors| {
+fn parts<R: Serialize + 'static>(weave: impl Into<Weave>) -> Result<StoParts<R>, String> {
+    weave.into().parts("sto").map_err(|errors| {
         errors
             .iter()
             .map(ToString::to_string)
@@ -93,7 +93,7 @@ fn parts<R: Serialize + 'static>(weave: impl Into<Weave>) -> Result<LoomParts<R>
 
 /// The faults of `weave`, or an error if it has none.
 fn faults(weave: impl Into<Weave>) -> Result<Vec<ConstructionError>, &'static str> {
-    match weave.into().parts::<Ticket, ()>("loom") {
+    match weave.into().parts::<Ticket, ()>("sto") {
         Ok(_) => Err("the weave was built"),
         Err(errors) => Ok(errors),
     }
@@ -146,7 +146,7 @@ fn dev_table_by_hand() -> Vec<Transition<Value>> {
     ]
 }
 
-/// Records in every state of the dev loom and one it does not have, with
+/// Records in every state of the dev sto and one it does not have, with
 /// the finish gate passing and not.
 fn dev_items() -> Vec<Value> {
     let states = [
@@ -186,7 +186,7 @@ fn names(row: &Transition<Value>) -> (&str, &str, &str) {
     (row.from.as_str(), row.event.as_str(), row.to.as_str())
 }
 
-/// **`STOE-construct`.** The dev loom yields the table written out by
+/// **`STOE-construct`.** The dev sto yields the table written out by
 /// hand, row for row: the same states, each way out named `from->to`, in
 /// the same order. A row has a guard exactly where the hand-written row has
 /// one.
@@ -230,10 +230,10 @@ fn stoe_ladder_dev_weave_steps_as_the_table_it_replaces() -> TestResult {
     Ok(())
 }
 
-/// One state of the dev loom, written onto a weave with its ways out.
+/// One state of the dev sto, written onto a weave with its ways out.
 type WrittenState = fn(Weave) -> Weave;
 
-/// Every state of the dev loom that has a way out, each with its ways out
+/// Every state of the dev sto that has a way out, each with its ways out
 /// in the order the dev weave writes them, so the states can be written
 /// in any order.
 fn dev_states() -> Vec<WrittenState> {
@@ -265,8 +265,8 @@ fn shuffled<T>(mut items: Vec<T>, seed: u64) -> Vec<T> {
 }
 
 /// **`STOE-ladder`.** The order in which states are written MUST NOT matter.
-/// The dev loom's states written in two hundred orders, each with its ways
-/// out in the order the weave gives them, make looms that all do what
+/// The dev sto's states written in two hundred orders, each with its ways
+/// out in the order the weave gives them, make stos that all do what
 /// the dev table does, for every state and time.
 #[test]
 fn stoe_ladder_states_in_any_order_behave_the_same() -> TestResult {
@@ -613,7 +613,7 @@ fn stoe_construct_weave_faults_are_construction_failures() {
         ),
         (
             ConstructionError::UnknownStart { state: state() },
-            "the start \"leased\" is not a state the loom has",
+            "the start \"leased\" is not a state the sto has",
         ),
     ];
 
@@ -659,20 +659,20 @@ fn stoe_construct_parts_carry_the_start_and_the_states() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** A weave's parts are what `Loom::new`
-/// validates: wired with an address, the dev weave makes a loom, and
-/// the loom hands back what the weave said. Unwired, it is refused for
+/// **`STOE-construct`.** A weave's parts are what `Sto::new`
+/// validates: wired with an address, the dev weave makes a sto, and
+/// the sto hands back what the weave said. Unwired, it is refused for
 /// the address alone.
 #[test]
-fn stoe_construct_dev_weave_makes_a_loom() -> TestResult {
+fn stoe_construct_dev_weave_makes_a_sto() -> TestResult {
     let mut dev_parts = parts::<Value>(dev()?)?;
     dev_parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
-    let Ok(dev_loom) = Loom::new(dev_parts) else {
+    let Ok(dev_sto) = Sto::new(dev_parts) else {
         return Err("the dev weave did not construct".into());
     };
-    assert_eq!(dev_loom.start(), "queued");
+    assert_eq!(dev_sto.start(), "queued");
 
-    let Err(unwired) = Loom::new(parts::<Value>(dev()?)?) else {
+    let Err(unwired) = Sto::new(parts::<Value>(dev()?)?) else {
         return Err("an unwired weave constructed".into());
     };
     assert_eq!(
@@ -701,7 +701,7 @@ fn stoe_construct_an_open_state_closes_into_the_weave() -> TestResult {
         .state("leased")
         .when(Expr::field("a"))
         .go("lost")
-        .parts::<Ticket, ()>("loom")
+        .parts::<Ticket, ()>("sto")
         .map_err(|errors| format!("{errors:?}"))?;
 
     assert_eq!(parts.start, "queued");

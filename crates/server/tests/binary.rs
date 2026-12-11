@@ -3,7 +3,7 @@
 //!
 //! **`STOE-host`.** One threading tells the binary everything. The
 //! process here is the real one, started with that flag and nothing else,
-//! serving a loom that exists only as a weave file; it is talked to
+//! serving a sto that exists only as a weave file; it is talked to
 //! over HTTP and stopped as a process is stopped, by a request to terminate.
 
 use std::error::Error;
@@ -51,7 +51,7 @@ fn alive(id: i32) -> bool {
 }
 
 /// **`STOE-host`.** `sto --host <file>` runs what the document says: it
-/// serves the loom the document's weave file defines, on the port the
+/// serves the sto the document's weave file defines, on the port the
 /// system picked, and runs the command of the state a record enters with
 /// the document's leaf. Told to terminate, it stops, exits with success,
 /// and kills the command it was running: nothing the host started outlives
@@ -89,7 +89,7 @@ async fn stoe_host_binary_runs_a_threading_and_stops_when_told() -> TestResult {
     let mut lines = BufReader::new(stdout).lines();
     let mut said = Vec::new();
     let base = loop {
-        let line = lines.next_line().await?.ok_or("the loom never listened")?;
+        let line = lines.next_line().await?.ok_or("the sto never listened")?;
         if let Some((_, url)) = line.split_once(" listening on ") {
             break url.to_string();
         }
@@ -177,7 +177,7 @@ async fn stoe_host_binary_refuses_a_document_with_an_unknown_key() -> TestResult
 }
 
 /// **`STOE-host`** / **`STOE-command`.** `sto <weave.json>` runs a
-/// loom that is a weave and a folder of commands, and nothing else:
+/// sto that is a weave and a folder of commands, and nothing else:
 /// no threading. What is posted is placed at the start. The command
 /// for `check` is `leaves/check` beside the weave: it passed, and the
 /// change is `green`, or failed, and it is `red`. Run as a user would run
@@ -218,7 +218,7 @@ async fn stoe_host_binary_runs_a_weave_and_its_leaves_folder() -> TestResult {
     let stdout = process.stdout.take().ok_or("the process has no stdout")?;
     let mut lines = BufReader::new(stdout).lines();
     let base = loop {
-        let line = lines.next_line().await?.ok_or("the loom never listened")?;
+        let line = lines.next_line().await?.ok_or("the sto never listened")?;
         if let Some((_, url)) = line.split_once(" listening on ") {
             break url.to_string();
         }

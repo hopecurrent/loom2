@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use stoe_core::Transition;
-use stoe_engine::construct::{Loom, LoomParts, Timeout};
+use stoe_engine::construct::{Sto, StoParts, Timeout};
 use stoe_engine::define::Weave;
 use stoe_engine::failure::FailureKind;
 use stoe_engine::serve;
@@ -58,7 +58,7 @@ const DEPOT: &str = "http://depot.test";
 
 /// The parts of [`post`]. A posted parcel is placed at the start,
 /// `sorting`.
-fn parts() -> Result<LoomParts<Parcel>, String> {
+fn parts() -> Result<StoParts<Parcel>, String> {
     post().parts("post").map_err(|errors| format!("{errors:?}"))
 }
 
@@ -66,7 +66,7 @@ fn parts() -> Result<LoomParts<Parcel>, String> {
 /// at the start of `parts`, and held under `p1` at `now`, as a store would
 /// hold it under the ID it handed out.
 fn placed(
-    parts: &LoomParts<Parcel>,
+    parts: &StoParts<Parcel>,
     arrival: &Arrival,
     now: u64,
 ) -> Result<Held<Parcel>, Box<dyn Error>> {
@@ -177,7 +177,7 @@ fn stoe_entry_the_state_sent_to_decides() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-entry`** / **`STOE-weave-reverify`.** A record the loom cannot
+/// **`STOE-entry`** / **`STOE-weave-reverify`.** A record the sto cannot
 /// read is not placed: one that is not an object, and one that is not a
 /// parcel. Each is an input failure.
 #[test]
@@ -193,7 +193,7 @@ fn stoe_entry_unreadable_record_is_not_placed() -> TestResult {
         assert!(
             error
                 .to_string()
-                .starts_with("the record is not one this loom can read: "),
+                .starts_with("the record is not one this sto can read: "),
             "{error}"
         );
     }
@@ -233,7 +233,7 @@ impl Serialize for Unprintable {
 #[test]
 fn stoe_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
     #[rustfmt::skip]
-    let parts: LoomParts<Unprintable> = Weave::new()
+    let parts: StoParts<Unprintable> = Weave::new()
         .start("sorting")
         .state("sorting")
             .go("shelved")
@@ -260,15 +260,15 @@ fn stoe_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> Te
 /// not served as `null`: `serve::held` is an error naming it.
 #[test]
 fn stoe_http_held_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
-    let mut parts: LoomParts<Unprintable> = post()
+    let mut parts: StoParts<Unprintable> = post()
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
-    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
     let held = Held::new("p1", "shelved", Unprintable {}, 100);
     let mut store = MemoryStore::new();
     let Ok(()) = store.save(held, None);
-    let engine = Engine::new(loom, store);
+    let engine = Engine::new(sto, store);
 
     let Err(error) = serve::held(&engine) else {
         return Err("a record that cannot be written was served".into());
@@ -304,10 +304,10 @@ fn stoe_timeout_one_that_has_passed_with_no_way_out_open_gives_no_wake() -> Test
             after: 20,
         },
     ];
-    let loom = Defined::new(&table).timing(&timeouts);
+    let sto = Defined::new(&table).timing(&timeouts);
     let held = Held::new("p1", "held", parcel(), 100);
 
-    let wake_at = |now| step_record(&loom, held.clone(), now).map(|step| step.wake);
+    let wake_at = |now| step_record(&sto, held.clone(), now).map(|step| step.wake);
     assert_eq!(wake_at(100)?, Some(110));
     assert_eq!(wake_at(110)?, Some(600));
     assert_eq!(wake_at(600)?, None);

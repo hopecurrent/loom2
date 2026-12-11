@@ -1,10 +1,10 @@
 //! A request read, and a response to send, with no Worker type in either.
 //!
-//! [`route`] reads what a request asks of a loom: its manifest, a record
-//! posted, or the records it holds. What the loom replies is the engine's to decide
+//! [`route`] reads what a request asks of a sto: its manifest, a record
+//! posted, or the records it holds. What the sto replies is the engine's to decide
 //! ([`stoe_engine::serve`]); what is decided here is only what the native
 //! host leaves to its HTTP library, so that the same request gets the same
-//! status from both: a path the loom does not serve is 404, a method a path
+//! status from both: a path the sto does not serve is 404, a method a path
 //! does not take is 405, a post that is not JSON is 415, JSON that does not
 //! parse is 400. Those replies
 //! carry a line of text, not JSON, as the native host's do: the same words
@@ -15,7 +15,7 @@ use serde_json::Value;
 use stoe_engine::Reply;
 use stoe_engine::serve::{HEALTH_PATH, HEALTH_TYPE, HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 
-/// A request, as much of it as a loom reads.
+/// A request, as much of it as a sto reads.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Request {
     /// The method, in capitals.
@@ -126,7 +126,7 @@ impl From<Reply> for Response {
     }
 }
 
-/// What a request asks of a loom.
+/// What a request asks of a sto.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Route {
     /// `GET /.well-known/stoe.json`.
@@ -141,9 +141,9 @@ pub enum Route {
         /// `?state=`, percent-decoded; `None` sends it to the start.
         state: Option<String>,
     },
-    /// `GET /held`: every record the loom holds (`STOE-http-held`).
+    /// `GET /held`: every record the sto holds (`STOE-http-held`).
     Held,
-    /// `GET /health`: that the loom is running, and what it is (decision
+    /// `GET /health`: that the sto is running, and what it is (decision
     /// 0025).
     Health,
     /// `GET /records/{id}`: the record held under `id`, with its log
@@ -158,7 +158,7 @@ pub enum Route {
 ///
 /// # Errors
 ///
-/// The response to send when it asks nothing a loom serves, or asks it
+/// The response to send when it asks nothing a sto serves, or asks it
 /// wrongly.
 pub fn route(request: &Request) -> Result<Route, Response> {
     let method = request.method.as_str();

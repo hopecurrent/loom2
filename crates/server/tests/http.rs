@@ -1,4 +1,4 @@
-//! The HTTP surface a loom is served on: its manifest, submitting and
+//! The HTTP surface a sto is served on: its manifest, submitting and
 //! holding, over a real listener on port 0 (`STOE-http-manifest`,
 //! `STOE-http-held`, `STOE-http-submit`).
 
@@ -8,21 +8,21 @@ mod support;
 use std::error::Error;
 
 use axum::http::StatusCode;
-use stoe_core::LoomManifest;
+use stoe_core::StoManifest;
 use stoe_engine::AsItStands;
 use stoe_engine::serve::WeaveId;
 use stoe_server::command::Leaves;
 use stoe_server::host;
 use stoe_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
-use stoe_server::loom::HostConfig;
+use stoe_server::sto::HostConfig;
 use support::StandIn;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-fn sample_manifest() -> LoomManifest {
-    LoomManifest {
-        name: "dev-loom".into(),
-        id: "dev-loom::test".into(),
+fn sample_manifest() -> StoManifest {
+    StoManifest {
+        name: "dev-sto".into(),
+        id: "dev-sto::test".into(),
         endpoint: "http://127.0.0.1:3001".into(),
     }
 }
@@ -43,7 +43,7 @@ impl Drop for Server {
 }
 
 /// Bind `127.0.0.1:0`, learn the assigned port, and serve `router` there.
-async fn start(manifest: LoomManifest, records: StandIn) -> Result<Server, Box<dyn Error>> {
+async fn start(manifest: StoManifest, records: StandIn) -> Result<Server, Box<dyn Error>> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let address = listener.local_addr()?;
     let weave = WeaveId {
@@ -79,7 +79,7 @@ async fn stoe_http_manifest_returns_200_with_every_manifest_field() -> TestResul
 
     assert_eq!(response.status().as_u16(), 200);
 
-    let manifest: LoomManifest = serde_json::from_str(&response.text().await?)?;
+    let manifest: StoManifest = serde_json::from_str(&response.text().await?)?;
     assert_eq!(manifest.name, expected.name);
     assert_eq!(manifest.id, expected.id);
     assert_eq!(manifest.endpoint, expected.endpoint);
@@ -263,7 +263,7 @@ async fn stoe_http_submit_a_key_not_a_string_replies_400_in_words() -> TestResul
 async fn stoe_http_unknown_path_returns_404() -> TestResult {
     let server = start(sample_manifest(), StandIn::new()).await?;
     let response = reqwest::Client::new()
-        .get(format!("{}/not-a-loom-path", server.base))
+        .get(format!("{}/not-a-sto-path", server.base))
         .send()
         .await?;
 
@@ -276,16 +276,16 @@ async fn stoe_http_unknown_path_returns_404() -> TestResult {
 // state a record is placed in with `?state=`.
 // -----------------------------------------------------------------------
 
-/// A work item, `id`, as the dev example's loom reads one.
+/// A work item, `id`, as the dev example's sto reads one.
 fn work_item(id: &str) -> serde_json::Value {
     example::work_item(id, "fix", &["weave-login"], &[])
 }
 
 /// **`STOE-side-channel`** / **`STOE-http-submit`.** On the native host, a
 /// post with `?state=` lands in that state, its value percent-decoded; a
-/// post with none lands at the start; a post to a state the loom does not
+/// post with none lands at the start; a post to a state the sto does not
 /// have is 422, names the state, and nothing is held for it. The dev
-/// example's two commands here run until the loom stops, so a record placed
+/// example's two commands here run until the sto stops, so a record placed
 /// where one runs stays there.
 #[tokio::test]
 async fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
@@ -295,11 +295,11 @@ async fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
             .with("check", "sleep 600"),
         ..HostConfig::default()
     };
-    let loom = host::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
+    let sto = host::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
     let client = reqwest::Client::new();
     let post = |query: &str, id: &str| {
         client
-            .post(format!("{}{RECORDS_PATH}{query}", loom.base_url()))
+            .post(format!("{}{RECORDS_PATH}{query}", sto.base_url()))
             .json(&work_item(id))
             .send()
     };
@@ -319,10 +319,10 @@ async fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
     let refused = post("?state=nowhere", "wi-nowhere").await?;
     assert_eq!(refused.status().as_u16(), 422);
     let body: serde_json::Value = refused.json().await?;
-    assert_eq!(body["error"], "\"nowhere\" is not a state the loom has");
+    assert_eq!(body["error"], "\"nowhere\" is not a state the sto has");
 
     let held: Vec<AsItStands> = client
-        .get(format!("{}{HELD_PATH}", loom.base_url()))
+        .get(format!("{}{HELD_PATH}", sto.base_url()))
         .send()
         .await?
         .json()
@@ -342,15 +342,15 @@ async fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
             ("3".to_string(), "queued".to_string()),
         ]
     );
-    loom.shutdown().await;
+    sto.shutdown().await;
     Ok(())
 }
 
 /// **`STOE-entry`** / **`STOE-start`** / **`STOE-http-held`.** On the
 /// native host a post needs no `type`, and its type is not read: a record
-/// posted with none, or with one the loom was never told of, is placed at
+/// posted with none, or with one the sto was never told of, is placed at
 /// the start as a work item is (R13). `GET /held` serves every record the
-/// loom holds, each as it stands, with its ID and its state;
+/// sto holds, each as it stands, with its ID and its state;
 /// `GET /held/{anything}` is 404. **`STOE-no-produce`.** Nothing produced
 /// is served: `GET /records/{anything}` is 404 too.
 #[tokio::test]
@@ -361,9 +361,9 @@ async fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> TestRe
             .with("check", "sleep 600"),
         ..HostConfig::default()
     };
-    let loom = host::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
+    let sto = host::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
     let client = reqwest::Client::new();
-    let base = loom.base_url();
+    let base = sto.base_url();
     let mut typed = work_item("wi-typed");
     typed["type"] = "work-item".into();
     let mut weather = work_item("wi-weather");
@@ -411,6 +411,6 @@ async fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> TestRe
             .await?;
         assert_eq!(response.status().as_u16(), 404, "{by_type}");
     }
-    loom.shutdown().await;
+    sto.shutdown().await;
     Ok(())
 }

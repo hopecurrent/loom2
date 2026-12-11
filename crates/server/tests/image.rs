@@ -129,7 +129,7 @@ impl Weave {
         let stdout = process.stdout.take().ok_or("the process has no stdout")?;
         let mut lines = BufReader::new(stdout).lines();
         let base = loop {
-            let line = lines.next_line().await?.ok_or("the loom never listened")?;
+            let line = lines.next_line().await?.ok_or("the sto never listened")?;
             if let Some((_, url)) = line.split_once(" listening on ") {
                 break url.to_string();
             }
@@ -174,7 +174,7 @@ impl Drop for Weave {
     }
 }
 
-/// Post `records` to the loom at `base`, and wait until it holds `count`
+/// Post `records` to the sto at `base`, and wait until it holds `count`
 /// records and none is in a state that runs a command, `running`: the
 /// states then, in the order the records were posted.
 async fn settled(

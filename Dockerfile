@@ -16,7 +16,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 
 # --locked: fail instead of silently re-resolving Cargo.lock.
-# --bin:    ship the loom executable, not just the library.
+# --bin:    ship the sto executable, not just the library.
 # strip:    drop debug symbols before the binary is copied.
 ENV RUSTFLAGS="-C strip=symbols"
 RUN cargo build --release --locked --bin sto
@@ -28,7 +28,7 @@ FROM gcr.io/distroless/cc-debian12:nonroot
 
 COPY --from=builder /app/target/release/sto /usr/local/bin/sto
 
-# No host knows a weave by name: a loom is started from a weave
+# No host knows a weave by name: a sto is started from a weave
 # file. The examples are here, so the image starts one as
 # `docker run <image> --weave /examples/weaves/dev.sto.json`; a weave
 # of your own is a file you mount.
