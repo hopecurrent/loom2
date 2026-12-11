@@ -60,10 +60,18 @@ Section 23, before the first deploy:
 | 23.1 to 23.6, 23.8 to 23.12, 23.14, 23.19, finding 72 | done |
 | 23.7b, the log on the hosts | done, #184 |
 | 23.13b, the Worker run on a laptop with the issues example and a small container | done, #183. Nothing in the Worker needed fixing |
-| 23.18, the deploy script | not started. It is `scripts/deploy <directory>` only: the button is not in this repository (decision 0027) |
+| 23.18, the deploy script | not started. It is `scripts/deploy <directory>` only: the button is not in this repository (decision 0027). With decision 0029 it deploys to Fly.io too |
 | 23.15, `completed` and `"weavecode": 1` required | not started. Alone, when no other worker runs |
 | 23.16, the binary `sto`, the crates `stoe-*`, the threading key `draft` | not started. Alone. The owner allowed the edit to `./check` |
 | 23.17, the documents say the new words | not started. Alone, last |
+| 23.21, a laptop runs a command in the weave's image (the threading key `image`) | ready, brief written. Not alone: may run beside the others, before 23.16 |
+| 23.22, Stoe runs on Fly.io: one image with the host and the weave's tools, `fly.toml`, a volume, the token, `/health` | ready, brief written. Proven locally; a real `fly deploy` is the owner's |
+
+Decision 0029 (2026-12-10): a weave's tools live in its container image,
+built and published by the weave repository's own pipeline; every place
+its commands run uses that image; Stoe runs on Cloudflare and on Fly.io.
+The pipeline, `Dockerfile` and `fly.toml` of each weave are built in the
+weave's repository, not here.
 
 Section 24, "Stoe says what it does" (decision 0026): `check`, `graph`,
 a dashboard, a language server, a VS Code extension. The session "Stoe
@@ -168,6 +176,9 @@ What it means for the plan:
 ## What the owner still has to do or say
 
 - A Cloudflare API token, as a GitHub secret of the weave repository.
+- A Fly.io API token (`FLY_API_TOKEN`), as a GitHub secret of the weave
+  repository, and `STOE_TOKEN` as a Fly.io secret of the app
+  (`fly secrets set`), for a real `fly deploy` (23.22, decision 0029).
 - In Cloudflare, beside the Worker: `STOE_TOKEN`, and the ClickHouse
   Cloud address and key.
 - The first real weave is the design loop, in its own repository
