@@ -308,8 +308,9 @@ fn graph_0026_24_5_makes_svg_with_no_program_outside_it() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.5: a draft with faults is drawn in no format:
-/// each fault is printed on stderr and it exits 1, as for Mermaid.
+/// Decision 0026, items 24.5 and 25.4: a draft with faults is drawn in no
+/// format: each fault is printed on stderr at its line and column, as
+/// `loom check` prints it, and it exits 1, as for Mermaid.
 #[test]
 fn graph_0026_24_5_draws_no_draft_with_faults_in_any_format() -> TestResult {
     let draft = Scratch::holding(
@@ -324,8 +325,8 @@ fn graph_0026_24_5_draws_no_draft_with_faults_in_any_format() -> TestResult {
         assert_eq!(
             String::from_utf8(output.stderr)?,
             format!(
-                "{path}: the start \"nowhere\" is not a state the loom has\n\
-                 {path}: the table has no rows\n"
+                "{path}:1:3: the start \"nowhere\" is not a state the loom has\n\
+                 {path}:1:1: the table has no rows\n"
             )
         );
     }
