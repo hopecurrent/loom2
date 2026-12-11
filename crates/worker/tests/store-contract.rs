@@ -11,10 +11,10 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use loom_engine::{Held, MemoryStore, Served};
-use loom_server::journal::Journal;
-use loom_worker::store::SqlStore;
 use serde_json::{Value, json};
+use stoe_engine::{Held, MemoryStore, Served};
+use stoe_server::journal::Journal;
+use stoe_worker::store::SqlStore;
 
 use support::Sqlite;
 

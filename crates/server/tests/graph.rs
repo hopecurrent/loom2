@@ -1,4 +1,4 @@
-//! Decision 0026, item 24.4: `loom graph <draft>` prints the draft as
+//! Decision 0026, item 24.4: `sto graph <draft>` prints the draft as
 //! Mermaid's `stateDiagram-v2`, run as a user runs it, as a process.
 //!
 //! No spec id names the drawing yet; each test names the decision and the
@@ -51,9 +51,9 @@ impl Drop for Scratch {
     }
 }
 
-/// `loom graph <draft>`, its stdin `input`.
+/// `sto graph <draft>`, its stdin `input`.
 fn graph(draft: &Path, input: &str) -> std::io::Result<Output> {
-    let mut process = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("graph")
         .arg(draft)
         .stdin(Stdio::piped())
@@ -66,7 +66,7 @@ fn graph(draft: &Path, input: &str) -> std::io::Result<Output> {
     process.wait_with_output()
 }
 
-/// Decision 0026, item 24.4: `loom graph <draft>` prints the draft as
+/// Decision 0026, item 24.4: `sto graph <draft>` prints the draft as
 /// Mermaid and exits 0; the dev example is printed exactly so.
 #[test]
 fn graph_0026_24_4_prints_the_dev_example_and_exits_0() -> TestResult {
@@ -89,7 +89,7 @@ fn graph_0026_24_4_reads_the_draft_from_stdin() -> TestResult {
 }
 
 /// Decision 0026, items 24.4 and 25.4: a draft with faults is not drawn:
-/// each fault is printed on stderr as `loom check` prints it on stdout,
+/// each fault is printed on stderr as `sto check` prints it on stdout,
 /// `<draft>:<line>:<column>: <message>`, and it exits 1.
 #[test]
 fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> TestResult {
@@ -112,7 +112,7 @@ fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> Tes
              {name}:3:11: the start \"nowhere\" is not a state the loom has\n"
         )
     );
-    let checked = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let checked = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("check")
         .arg(&draft.0)
         .output()?;
@@ -123,7 +123,7 @@ fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> Tes
 
 /// Decision 0026, items 24.4 and 25.4: a draft that is not one, here JSON
 /// that does not parse, is a fault too: it is printed where serde stopped
-/// and it exits 1. From stdin the draft is `-`, as `loom check` names it.
+/// and it exits 1. From stdin the draft is `-`, as `sto check` names it.
 #[test]
 fn graph_0026_25_4_names_a_draft_from_stdin_as_check_does() -> TestResult {
     let output = graph(Path::new("-"), "{ \"start\": ")?;
@@ -157,7 +157,7 @@ fn graph_0026_24_4_says_a_file_it_cannot_read_and_exits_2() -> TestResult {
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8(output.stderr)?;
-    assert!(stderr.starts_with("loom: "), "{stderr}");
+    assert!(stderr.starts_with("sto: "), "{stderr}");
     assert!(stderr.contains(&missing.display().to_string()), "{stderr}");
     Ok(())
 }

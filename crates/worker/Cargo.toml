@@ -1,5 +1,5 @@
 [package]
-name = "loom-worker"
+name = "stoe-worker"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,8 +14,8 @@ workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-loom-core = { workspace = true }
-loom-engine = { workspace = true }
+stoe-core = { workspace = true }
+stoe-engine = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
@@ -26,7 +26,7 @@ worker = "0.9"
 wasm-bindgen = "0.2"
 
 [dev-dependencies]
-loom-server = { path = "../server" }
+stoe-server = { path = "../server" }
 reqwest = { workspace = true }
 rusqlite = { version = "0.43", features = ["bundled"] }
 tokio = { workspace = true }

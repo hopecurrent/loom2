@@ -10,8 +10,8 @@ mod example;
 
 use std::error::Error;
 
-use loom_core::LoomManifest;
-use loom_server::{
+use stoe_core::LoomManifest;
+use stoe_server::{
     command::Leaves,
     host,
     http::MANIFEST_PATH,

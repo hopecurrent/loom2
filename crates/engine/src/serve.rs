@@ -27,10 +27,10 @@
 use std::fmt::{self, Display};
 use std::time::Duration;
 
-use loom_core::{Exited, LoomManifest};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use stoe_core::{Exited, LoomManifest};
 
 use crate::record::{Entry, Held, Unwritable};
 use crate::step::{Engine, Outcome, Reason, StepError};

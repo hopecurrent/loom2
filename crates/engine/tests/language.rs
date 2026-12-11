@@ -4,7 +4,7 @@
 //!
 //! **`LOOM-words`** / **`LOOM-guard`** / **`LOOM-construct`.** Loomcode is
 //! written as JSON, the only form a host reads; the Rust calls in
-//! `loom_engine::define` mirror it, for tests. A definition that uses every
+//! `stoe_engine::define` mirror it, for tests. A definition that uses every
 //! word, written with the Rust calls, is the same definition read from
 //! JSON, is written back the same, and builds. The keys the JSON form reads
 //! are exactly the words, and so are the Rust calls, listed here by hand:
@@ -13,10 +13,10 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 
-use loom_core::{Expr, Op};
-use loom_engine::construct::{Loom, LoomParts};
-use loom_engine::define::{Definition, minutes};
 use serde_json::Value;
+use stoe_core::{Expr, Op};
+use stoe_engine::construct::{Loom, LoomParts};
+use stoe_engine::define::{Definition, minutes};
 
 type TestResult = Result<(), Box<dyn Error>>;
 

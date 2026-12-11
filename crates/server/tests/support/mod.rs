@@ -6,10 +6,10 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use loom_engine::AsItStands;
-use loom_engine::failure::StoreError;
-use loom_server::http::{Records, SubmitError};
 use serde_json::Value;
+use stoe_engine::AsItStands;
+use stoe_engine::failure::StoreError;
+use stoe_server::http::{Records, SubmitError};
 
 /// The records a stand-in loom keeps, each under its ID, in the order
 /// they were kept.

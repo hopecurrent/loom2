@@ -11,12 +11,12 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use loom_core::LoomManifest;
-use loom_engine::AsItStands;
-use loom_server::host::{self, HostDocument};
-use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use loom_server::weave::RunningLoom;
 use serde_json::{Value, json};
+use stoe_core::LoomManifest;
+use stoe_engine::AsItStands;
+use stoe_server::host::{self, HostDocument};
+use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
+use stoe_server::weave::RunningLoom;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -141,7 +141,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     let definition = Scratch::holding("club.json", CLUB)?;
     let data = Scratch::new("club.journal");
     let document = json!({
-        "loom": definition.path(),
+        "draft": definition.path(),
         "port": 0,
         "data": data.path(),
         "leaves": {
@@ -220,7 +220,7 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
         }
     };
 
-    let absent = refused(json!({ "loom": "no/such/club.json", "port": 0 })).await;
+    let absent = refused(json!({ "draft": "no/such/club.json", "port": 0 })).await;
     assert!(
         absent.starts_with("definition no/such/club.json: "),
         "{absent}"
@@ -230,12 +230,12 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
         "misspelt.json",
         &CLUB.replace(r#""start""#, r#""starts_at""#),
     )?;
-    let error = refused(json!({ "loom": misspelt.path(), "port": 0 })).await;
+    let error = refused(json!({ "draft": misspelt.path(), "port": 0 })).await;
     assert!(error.contains("unknown field `starts_at`"), "{error}");
 
     let unversioned =
         Scratch::holding("unversioned.json", &CLUB.replace(r#""weavecode": 1,"#, ""))?;
-    let error = refused(json!({ "loom": unversioned.path(), "port": 0 })).await;
+    let error = refused(json!({ "draft": unversioned.path(), "port": 0 })).await;
     assert!(
         error.contains(
             "a draft says the weavecode it is written in, at the top: write \"weavecode\": 1"
@@ -249,7 +249,7 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     );
     let dead = Scratch::holding("dead.json", &dead)?;
     let error = refused(json!({
-        "loom": dead.path(),
+        "draft": dead.path(),
         "port": 0,
         "leaves": { "announce": { "command": "cat" } }
     }))

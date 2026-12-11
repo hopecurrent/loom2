@@ -1,17 +1,17 @@
-//! `loom lsp`: a language server, the Language Server Protocol over stdio
+//! `sto lsp`: a language server, the Language Server Protocol over stdio
 //! (decision 0026, point 7).
 //!
 //! On open and on each change of a document it runs
-//! [`loom_engine::check::check`] on the document's text, in this process,
+//! [`stoe_engine::check::check`] on the document's text, in this process,
 //! and publishes every fault as a diagnostic: its range from the fault's
 //! line and column to the end of that line, the fault's `code`, its
 //! message, severity error. Each of
-//! [`loom_engine::check::warnings`] follows, placed and said the same way,
+//! [`stoe_engine::check::warnings`] follows, placed and said the same way,
 //! severity warning. A document with no fault gets an empty list, so
 //! the faults said before clear; so does a document that is closed.
 //!
 //! It also goes to a state, renames one, and says what one does (item
-//! 24.9), each from the places [`loom_engine::check::namings`] finds a
+//! 24.9), each from the places [`stoe_engine::check::namings`] finds a
 //! state named, with the reader of positions faults are placed with:
 //!
 //! - **Go to definition** on any place a state is named goes to its key
@@ -31,7 +31,6 @@ use std::error::Error;
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
-use loom_engine::check::{Fault, Naming, Place, check, namings, warnings};
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::notification::{
     DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Notification as _,
@@ -47,11 +46,12 @@ use lsp_types::{
     WorkspaceEdit,
 };
 use serde_json::Value;
+use stoe_engine::check::{Fault, Naming, Place, check, namings, warnings};
 
 /// What [`serve`] fails with: the protocol broken, or the editor gone.
 type Failure = Box<dyn Error + Send + Sync>;
 
-/// `loom lsp`: serve on stdin and stdout until the editor says `exit`.
+/// `sto lsp`: serve on stdin and stdout until the editor says `exit`.
 /// Exits 0 after `shutdown` and `exit`; 1, saying why on stderr, when the
 /// protocol is broken or the editor goes away first.
 pub(crate) fn run() -> ExitCode {
@@ -62,7 +62,7 @@ pub(crate) fn run() -> ExitCode {
     match served.and_then(|()| threads.join().map_err(Failure::from)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("loom lsp: {error}");
+            eprintln!("sto lsp: {error}");
             ExitCode::FAILURE
         }
     }
@@ -147,7 +147,7 @@ fn answer(documents: &Documents, request: Request) -> Response {
             }
         }
         method => {
-            let unknown = format!("loom lsp does not answer {method}");
+            let unknown = format!("sto lsp does not answer {method}");
             Response::new_err(id, ErrorCode::MethodNotFound as i32, unknown)
         }
     }
@@ -410,7 +410,7 @@ fn diagnostic(text: &str, fault: &Fault, severity: DiagnosticSeverity) -> Diagno
         range: Range::new(start, end),
         severity: Some(severity),
         code: Some(NumberOrString::String(fault.code.to_string())),
-        source: Some("loom".to_string()),
+        source: Some("sto".to_string()),
         message: fault.message.clone(),
         ..Diagnostic::default()
     }

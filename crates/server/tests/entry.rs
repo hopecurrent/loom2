@@ -7,19 +7,19 @@
 //! is a field like any other. Nothing is copied from one record to another.
 //!
 //! These tests place records on a dev loom written here, directly with
-//! `loom_engine::place` where the state a record is placed in has to be
+//! `stoe_engine::place` where the state a record is placed in has to be
 //! seen, and through `Engine::step` where what the step then does with it is
 //! the point: a step places what arrived and tries it in the same step.
 
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::Expr;
-use loom_engine::construct::{Loom, LoomParts};
-use loom_engine::define::Definition;
-use loom_engine::failure::FailureKind;
-use loom_engine::{Arrival, Engine, Held, MemoryStore, Outcome, place, step_record};
 use serde_json::{Value, json};
+use stoe_core::Expr;
+use stoe_engine::construct::{Loom, LoomParts};
+use stoe_engine::define::Definition;
+use stoe_engine::failure::FailureKind;
+use stoe_engine::{Arrival, Engine, Held, MemoryStore, Outcome, place, step_record};
 
 type TestResult = Result<(), Box<dyn Error>>;
 

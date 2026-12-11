@@ -1,6 +1,6 @@
 //! The wire types: a manifest, as JSON; and the times a guard is handed.
 
-use loom_core::{LoomManifest, Times};
+use stoe_core::{LoomManifest, Times};
 
 // -----------------------------------------------------------------------
 // **`LOOM-manifest`.** Every loom MUST serve its manifest with: name, id,

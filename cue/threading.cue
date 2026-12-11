@@ -15,7 +15,7 @@ import (
 
 #Threading: close({
 	// The draft, as a path.
-	loom?:   string
+	draft?:  string
 	port?:   int & >=0 & <=65535
 	listen?: string
 	// Where the records are kept across a restart.

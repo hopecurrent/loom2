@@ -38,7 +38,7 @@
     "ENDPOINT": "http://localhost:8787",
 
     // The host document, as threading.json beside it says it to the
-    // laptop host. Its `loom` is not read: the draft is DEFINITION. It
+    // laptop host. Its `draft` is not read: the draft is DEFINITION. It
     // gives no command for `validate`, so the container runs the file
     // `leaves/validate` of its image (the Dockerfile beside this file).
     // An adapter here is a "url"; crates/worker/wrangler.jsonc says how.

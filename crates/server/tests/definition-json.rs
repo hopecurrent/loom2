@@ -9,10 +9,10 @@ mod example;
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Times, WayOut, way_out};
-use loom_engine::construct::{ConstructionError, LoomParts};
-use loom_engine::define::{Definition, minutes};
 use serde_json::{Value, json};
+use stoe_core::{Times, WayOut, way_out};
+use stoe_engine::construct::{ConstructionError, LoomParts};
+use stoe_engine::define::{Definition, minutes};
 
 type TestResult = Result<(), Box<dyn Error>>;
 

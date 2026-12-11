@@ -1,4 +1,4 @@
-//! Decision 0026, point 5, item 24.13: `loom dash` shows, for each loom,
+//! Decision 0026, point 5, item 24.13: `sto dash` shows, for each loom,
 //! the records that have waited longest in their state, and opens a
 //! record's log, as the loom's `GET /records/{id}` serves it (decision
 //! 0025, point 7). Run as a user runs it, as a process, beside looms
@@ -10,11 +10,11 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use loom_server::host::{self, HostDocument};
-use loom_server::weave::RunningLoom;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
+use stoe_server::host::{self, HostDocument};
+use stoe_server::weave::RunningLoom;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -72,7 +72,7 @@ struct Loom {
 async fn loom(name: &str) -> Result<Loom, Failure> {
     let draft = Scratch::holding(&format!("{name}.json"), DESK)?;
     let mut document = json!({
-        "loom": draft.0,
+        "draft": draft.0,
         "port": 0,
         "token": { "env": VARIABLE },
         "leaves": { "check": { "command": CHECK } },
@@ -90,17 +90,17 @@ async fn loom(name: &str) -> Result<Loom, Failure> {
     })
 }
 
-/// `loom dash`, running, and the address it serves on.
+/// `sto dash`, running, and the address it serves on.
 struct Dash {
     process: Child,
     url: String,
 }
 
 impl Dash {
-    /// `loom dash` started with `threadings`, the token's variable set
+    /// `sto dash` started with `threadings`, the token's variable set
     /// when `token` is.
     async fn start(threadings: &[&PathBuf], token: bool) -> Result<Self, Failure> {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_loom"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
         command
             .arg("dash")
             .args(threadings)
@@ -259,7 +259,7 @@ async fn a_record_opens_its_log() -> TestResult {
     checked(&desk.running).await?;
     let away = Scratch::holding(
         "away-threading.json",
-        &json!({ "loom": "away.json", "port": closed_port().await?, "token": { "env": VARIABLE } })
+        &json!({ "draft": "away.json", "port": closed_port().await?, "token": { "env": VARIABLE } })
             .to_string(),
     )?;
     let dash = Dash::start(&[&desk.threading.0, &away.0], true).await?;
@@ -356,7 +356,7 @@ async fn a_log_that_is_not_json_is_said() -> TestResult {
     let serving = tokio::spawn(async move { axum::serve(listener, app).await });
     let threading = Scratch::holding(
         "odd-threading.json",
-        &json!({ "loom": "odd.json", "port": port }).to_string(),
+        &json!({ "draft": "odd.json", "port": port }).to_string(),
     )?;
     let dash = Dash::start(&[&threading.0], false).await?;
     let (status, said) = dash.get("/looms/0/records/1").await?;

@@ -4,7 +4,7 @@
 # The dev loom's host runs this as the `run` of `checking`
 # (examples/dev.json binds `check` to it):
 #
-#     loom --host examples/dev.json
+#     sto --host examples/dev.json
 #
 # It changes nothing: it pushes nothing, and with `run` the record stays as
 # it was. It only says whether the work holds.

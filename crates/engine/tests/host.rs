@@ -7,8 +7,8 @@
 
 use std::time::Duration;
 
-use loom_engine::event::LOG_KEEP;
-use loom_engine::host::{DEFAULT_LIMIT, HostDocument, Leaf, Leaves, WrittenLeaf};
+use stoe_engine::event::LOG_KEEP;
+use stoe_engine::host::{DEFAULT_LIMIT, HostDocument, Leaf, Leaves, WrittenLeaf};
 
 /// **`LOOM-leaf`.** The first leaf given for an effect is the one kept,
 /// however it is given, and an effect no leaf was given for has none.
@@ -136,20 +136,20 @@ fn looms_leaf_written_with_no_limit_has_the_default() -> Result<(), serde_json::
 fn looms_host_document_unknown_keys_are_errors_that_name_them() {
     let cases = [
         (
-            r#"{ "loom": "dev", "prot": 3000 }"#,
-            "unknown field `prot`, expected one of `loom`, `port`, `listen`, `data`, `leaves`",
+            r#"{ "draft": "dev", "prot": 3000 }"#,
+            "unknown field `prot`, expected one of `draft`, `port`, `listen`, `data`, `leaves`",
         ),
         (
-            r#"{ "loom": "dev", "upstream": {} }"#,
+            r#"{ "draft": "dev", "upstream": {} }"#,
             "unknown field `upstream`",
         ),
         (
-            r#"{ "loom": "dev", "upstreams": { "http://127.0.0.1:3001": { "lease": "queued" } } }"#,
-            "unknown field `upstreams`, expected one of `loom`, `port`, `listen`, `data`, `leaves`",
+            r#"{ "draft": "dev", "upstreams": { "http://127.0.0.1:3001": { "lease": "queued" } } }"#,
+            "unknown field `upstreams`, expected one of `draft`, `port`, `listen`, `data`, `leaves`",
         ),
         (
             r#"{ "posted": { "work-item": "queued" } }"#,
-            "unknown field `posted`, expected one of `loom`, `port`, `listen`, `data`, `leaves`",
+            "unknown field `posted`, expected one of `draft`, `port`, `listen`, `data`, `leaves`",
         ),
         (
             r#"{ "leaves": { "work": { "command": "cat", "timeout": "1m" } } }"#,
@@ -183,13 +183,13 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
         (r#"{ "poll": "1s" }"#, "unknown field `poll`"),
         (
             r#"{ "notify": ["http://127.0.0.1:1"] }"#,
-            "unknown field `notify`, expected one of `loom`, `port`, `listen`, `data`, `leaves`",
+            "unknown field `notify`, expected one of `draft`, `port`, `listen`, `data`, `leaves`",
         ),
         (
             r#"{ "leaves": { "work": { "command": "cat", "limit": "10" } } }"#,
             "a length of time",
         ),
-        (r#"{ "loom": "dev""#, "EOF"),
+        (r#"{ "draft": "dev""#, "EOF"),
     ];
 
     for (document, says) in cases {
@@ -204,7 +204,7 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
 const KEYS: &str =
-    "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`";
+    "`draft`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). A word a threading does not
 /// have is a read error that names the word and lists every key that is

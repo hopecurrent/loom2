@@ -1,4 +1,4 @@
-//! The one shared token, on the laptop host: the `loom` binary run as a
+//! The one shared token, on the laptop host: the `sto` binary run as a
 //! process, told by a threading which variable holds its token, and talked
 //! to over HTTP.
 //!
@@ -10,10 +10,10 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use loom_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
+use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -43,17 +43,17 @@ const DESK: &str = r#"{ "weavecode": 1, "start": "new", "state": { "new": { "mov
 /// A threading for `definition`, on a port the system picks, with `token`
 /// as its `token` when there is one.
 fn threading(name: &str, definition: &Scratch, token: Option<Value>) -> std::io::Result<Scratch> {
-    let mut document = json!({ "loom": definition.0, "port": 0 });
+    let mut document = json!({ "draft": definition.0, "port": 0 });
     if let Some(token) = token {
         document["token"] = token;
     }
     Scratch::holding(name, &document.to_string())
 }
 
-/// The `loom` binary, started with `--host <threading>` and `STOE_TOKEN`
+/// The `sto` binary, started with `--host <threading>` and `STOE_TOKEN`
 /// set to `token`, or unset, with its output piped.
 fn loom(threading: &Scratch, token: Option<&str>) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_loom"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
     command
         .arg("--host")
         .arg(&threading.0)

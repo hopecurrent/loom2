@@ -8,13 +8,13 @@ mod support;
 use std::error::Error;
 
 use axum::http::StatusCode;
-use loom_core::LoomManifest;
-use loom_engine::AsItStands;
-use loom_engine::serve::Draft;
-use loom_server::command::Leaves;
-use loom_server::host;
-use loom_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
-use loom_server::weave::HostConfig;
+use stoe_core::LoomManifest;
+use stoe_engine::AsItStands;
+use stoe_engine::serve::Draft;
+use stoe_server::command::Leaves;
+use stoe_server::host;
+use stoe_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
+use stoe_server::weave::HostConfig;
 use support::StandIn;
 
 type TestResult = Result<(), Box<dyn Error>>;

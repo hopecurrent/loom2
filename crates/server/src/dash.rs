@@ -1,4 +1,4 @@
-//! `loom dash <threading>…`: one page, on `127.0.0.1`, that shows each loom
+//! `sto dash <threading>…`: one page, on `127.0.0.1`, that shows each loom
 //! its threadings name (decision 0026, point 5; item 24.12).
 //!
 //! From each threading the dashboard learns the loom's address (`listen`
@@ -23,7 +23,7 @@
 //! ([`Drawing`]), of the draft's file on this machine, with the number of
 //! records held in each state as a line of its own under the state's
 //! command (decision 0028); it is laid out as SVG inside the binary, as
-//! `loom graph --format svg` lays it out.
+//! `sto graph --format svg` lays it out.
 //!
 //! What happened is read from where the loom's adapters wrote it, never
 //! from the loom (decision 0023, point 3; decision 0026, point 6; item
@@ -44,14 +44,14 @@ use axum::extract::{Path as Asked, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Json, Response};
 use axum::routing::get;
-use loom_engine::define::Definition;
-use loom_engine::event::rfc3339;
-use loom_engine::graph::Drawing;
-use loom_engine::host::{Adapter, AdapterTo};
-use loom_engine::serve::sha256;
-use loom_server::host::{self, DEFAULT_LISTEN, DEFAULT_PORT};
 use serde::Serialize;
 use serde_json::Value;
+use stoe_engine::define::Definition;
+use stoe_engine::event::rfc3339;
+use stoe_engine::graph::Drawing;
+use stoe_engine::host::{Adapter, AdapterTo};
+use stoe_engine::serve::sha256;
+use stoe_server::host::{self, DEFAULT_LISTEN, DEFAULT_PORT};
 
 /// The port the dashboard serves on when it is told none: the one after a
 /// loom's own, so the two can run side by side as each is told nothing.
@@ -191,7 +191,7 @@ struct Waiting {
     due: Option<String>,
 }
 
-/// `loom dash <threading>… [--port N] [--events FILE]`: learn each loom
+/// `sto dash <threading>… [--port N] [--events FILE]`: learn each loom
 /// from its threading, serve the page on `127.0.0.1:<port>`, and stop when
 /// the process is told to. `events`, when given, is the file each loom's
 /// events are read from, over what its threading says. A threading that
@@ -206,7 +206,7 @@ pub(crate) fn serve(threadings: &[PathBuf], port: u16, events: Option<&Path>) ->
     match looms.and_then(|looms| listen(looms, port)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("loom: {error}");
+            eprintln!("sto: {error}");
             ExitCode::FAILURE
         }
     }
@@ -255,9 +255,9 @@ fn watched(
     let document = host::read(path).map_err(|error| error.to_string())?;
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let kept = kept(&document.adapters, &folder, events, &lookup);
-    let Some(draft) = document.loom else {
+    let Some(draft) = document.draft else {
         return Err(format!(
-            "{}: the threading names no draft (\"loom\")",
+            "{}: the threading names no draft (\"draft\")",
             path.display()
         ));
     };

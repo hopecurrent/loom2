@@ -12,8 +12,8 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use loom_engine::define::{Definition, write_duration};
 use serde_json::{Value, json};
+use stoe_engine::define::{Definition, write_duration};
 
 /// The path of the example definition called `name`: `dev`.
 #[must_use]

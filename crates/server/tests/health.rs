@@ -7,9 +7,9 @@
 use std::error::Error;
 use std::path::PathBuf;
 
-use loom_engine::serve::{release_id, sha256};
-use loom_server::host::{self, HostDocument};
 use serde_json::{Value, json};
+use stoe_engine::serve::{release_id, sha256};
+use stoe_server::host::{self, HostDocument};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
@@ -36,7 +36,7 @@ async fn health_says_the_loom_runs_and_what_it_is() -> TestResult {
     std::fs::write(&file, DESK)?;
     let file = Scratch(file);
     let document = HostDocument::from_json(
-        &json!({ "loom": file.0, "port": 0, "token": { "env": "STOE_TOKEN" } }).to_string(),
+        &json!({ "draft": file.0, "port": 0, "token": { "env": "STOE_TOKEN" } }).to_string(),
     )?;
     let host = host::settle_with(document, |_| Some("s3cret".to_string()))?;
     let name = host::name_of(&file.0);

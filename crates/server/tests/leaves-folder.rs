@@ -13,11 +13,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use loom_engine::AsItStands;
-use loom_server::host::{self, HostDocument};
-use loom_server::http::{HELD_PATH, RECORDS_PATH};
-use loom_server::weave::RunningLoom;
 use serde_json::{Value, json};
+use stoe_engine::AsItStands;
+use stoe_server::host::{self, HostDocument};
+use stoe_server::http::{HELD_PATH, RECORDS_PATH};
+use stoe_server::weave::RunningLoom;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -82,7 +82,7 @@ async fn start(document: Option<&Value>, loom: &Path) -> Result<RunningLoom, Fai
         None => HostDocument::default(),
     };
     let mut document = document;
-    document.loom = Some(loom.to_string_lossy().into_owned());
+    document.draft = Some(loom.to_string_lossy().into_owned());
     document.port = Some(0);
     Ok(host::settle(document)?.start().await?)
 }
@@ -175,7 +175,7 @@ async fn looms_command_definition_finds_its_folder_beside_its_file_not_the_host_
     let definition = defined.holding("definition.json", &checker().to_string())?;
     let hosting = Folder::new("hosting")?;
     hosting.leaf("check", "exit 1")?;
-    let said = json!({ "loom": definition, "port": 0 });
+    let said = json!({ "draft": definition, "port": 0 });
     let document = hosting.holding("host.json", &said.to_string())?;
 
     let host = host::settle(host::read(&document)?)?;

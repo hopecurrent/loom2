@@ -6,14 +6,14 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-use loom_core::{Exited, Transition};
-use loom_engine::construct::{Loom, LoomParts};
-use loom_engine::define::Definition;
-use loom_engine::{
-    Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Outcome, StepError, Store, Verb,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use stoe_core::{Exited, Transition};
+use stoe_engine::construct::{Loom, LoomParts};
+use stoe_engine::define::Definition;
+use stoe_engine::{
+    Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Outcome, StepError, Store, Verb,
+};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -590,7 +590,7 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         number,
         exited,
         printed: Vec::new(),
-        ending: loom_engine::step::Ending::default(),
+        ending: stoe_engine::step::Ending::default(),
     };
     let second = engine.step(
         &[posted()],
@@ -676,7 +676,7 @@ fn looms_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending
         number: started.number,
         exited: Exited::Completed,
         printed: Vec::new(),
-        ending: loom_engine::step::Ending::default(),
+        ending: stoe_engine::step::Ending::default(),
     };
     engine.step(&[], &[ended], 1_060)?;
     assert_eq!(record(&engine, id), stands("done"));

@@ -34,8 +34,8 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use loom_core::Exited;
 use serde_json::Value;
+use stoe_core::Exited;
 
 use crate::construct::{ConstructionError, Line, Loom, Verb};
 use crate::define::{Definition, write_duration};

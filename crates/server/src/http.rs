@@ -25,12 +25,12 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use loom_core::LoomManifest;
-use loom_engine::host::{CHALLENGE, Token, allows};
-use loom_engine::serve::{self, AsItStands, Draft, HEALTH_PATH, HEALTH_TYPE, Reply, WithLog};
 use serde_json::Value;
+use stoe_core::LoomManifest;
+use stoe_engine::host::{CHALLENGE, Token, allows};
+use stoe_engine::serve::{self, AsItStands, Draft, HEALTH_PATH, HEALTH_TYPE, Reply, WithLog};
 
-use loom_engine::failure::StoreError;
+use stoe_engine::failure::StoreError;
 
 /// The time now, in Unix milliseconds.
 ///
@@ -44,7 +44,7 @@ pub(crate) fn unix_ms() -> u64 {
         })
 }
 
-pub use loom_engine::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
+pub use stoe_engine::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
 
 /// The record surface the HTTP adapter reads and writes.
 ///

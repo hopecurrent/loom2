@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use loom_engine::AsItStands;
-use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use serde_json::{Value, json};
+use stoe_engine::AsItStands;
+use stoe_server::http::{HELD_PATH, RECORDS_PATH};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -84,13 +84,13 @@ impl Weave {
     /// a free port, with `path` as its `PATH`: the process, and the address
     /// it serves.
     async fn start(&self, more: &Value, path: &str) -> Result<(Child, String), Failure> {
-        let mut threading = json!({ "loom": self.0.join("draft.json"), "port": 0 });
+        let mut threading = json!({ "draft": self.0.join("draft.json"), "port": 0 });
         if let (Some(threading), Some(more)) = (threading.as_object_mut(), more.as_object()) {
             threading.extend(more.clone());
         }
         let file = self.0.join("threading.json");
         std::fs::write(&file, threading.to_string())?;
-        let mut process = Command::new(env!("CARGO_BIN_EXE_loom"))
+        let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
             .arg("--host")
             .arg(&file)
             .env("PATH", path)

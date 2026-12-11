@@ -5,9 +5,9 @@
 //! faults of its table and its commands are said at once, its own first:
 //! not the first kind alone.
 
-use loom_core::Exited;
-use loom_engine::construct::{ConstructionError, Loom};
-use loom_engine::define::Definition;
+use stoe_core::Exited;
+use stoe_engine::construct::{ConstructionError, Loom};
+use stoe_engine::define::Definition;
 
 /// Every fault `definition` is refused with: by [`Definition::parts`], or
 /// by [`Loom::new`] when the parts are made. Empty when it is a loom.
@@ -58,7 +58,7 @@ fn looms_construct_an_unknown_start_does_not_hide_the_commands_faults() {
         .completed("c")
         .state("d")
         .run("./check")
-        .when(loom_core::Expr::field("green"))
+        .when(stoe_core::Expr::field("green"))
         .go("e");
 
     assert_eq!(

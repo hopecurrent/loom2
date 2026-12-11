@@ -11,13 +11,13 @@ mod support;
 use std::error::Error;
 use std::time::Duration;
 
-use loom_engine::AsItStands;
-use loom_engine::Line;
-use loom_engine::host::DEFAULT_LIMIT;
-use loom_worker::host::{Alarm, Config, Host, name_of};
-use loom_worker::http::{Request, Response};
-use loom_worker::sql::Sql;
 use serde_json::{Value, json};
+use stoe_engine::AsItStands;
+use stoe_engine::Line;
+use stoe_engine::host::DEFAULT_LIMIT;
+use stoe_worker::host::{Alarm, Config, Host, name_of};
+use stoe_worker::http::{Request, Response};
+use stoe_worker::sql::Sql;
 
 use support::{Post, Sqlite, carrying, ci, dev};
 
