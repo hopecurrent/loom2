@@ -18,19 +18,20 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// A draft whose `queued` takes `work`, whose `checking` runs `check`, and
 /// whose `asking` queries the list `["./bin/ask", "--now"]`.
 const DRAFT: &str = r#"{
+  "weavecode": 1,
   "start": "queued",
   "state": {
     "queued": {
       "take": "work",
-      "move": [{ "passed": "checking" }, { "failed": "done" }]
+      "move": [{ "completed": "checking" }, { "failed": "done" }]
     },
     "checking": {
       "run": "check",
-      "move": [{ "passed": "asking" }, { "failed": "done" }]
+      "move": [{ "completed": "asking" }, { "failed": "done" }]
     },
     "asking": {
       "query": ["./bin/ask", "--now"],
-      "move": [{ "passed": "done" }, { "failed": "done" }]
+      "move": [{ "completed": "done" }, { "failed": "done" }]
     },
     "done": {}
   }
@@ -107,9 +108,9 @@ fn check_0026_says_each_command_it_cannot_find_at_its_key() -> TestResult {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         text(&output.stdout),
-        "looms/draft.json:5:7: state \"queued\": command \"work\": looms/leaves/work: there is no such file\n\
-         looms/draft.json:9:7: state \"checking\": command \"check\": looms/leaves/check: there is no such file\n\
-         looms/draft.json:13:7: state \"asking\": command \"./bin/ask\": ./bin/ask: there is no such file\n"
+        "looms/draft.json:6:7: state \"queued\": command \"work\": looms/leaves/work: there is no such file\n\
+         looms/draft.json:10:7: state \"checking\": command \"check\": looms/leaves/check: there is no such file\n\
+         looms/draft.json:14:7: state \"asking\": command \"./bin/ask\": ./bin/ask: there is no such file\n"
     );
     assert_eq!(text(&output.stderr), "");
     Ok(())
@@ -128,9 +129,9 @@ fn check_0026_finds_the_draft_beside_the_threading_from_another_folder() -> Test
 
     assert_eq!(
         text(&output.stdout),
-        "wdl/draft.json:5:7: state \"queued\": command \"work\": wdl/leaves/work: there is no such file\n\
-         wdl/draft.json:9:7: state \"checking\": command \"check\": wdl/leaves/check: there is no such file\n\
-         wdl/draft.json:13:7: state \"asking\": command \"./bin/ask\": ./bin/ask: there is no such file\n"
+        "wdl/draft.json:6:7: state \"queued\": command \"work\": wdl/leaves/work: there is no such file\n\
+         wdl/draft.json:10:7: state \"checking\": command \"check\": wdl/leaves/check: there is no such file\n\
+         wdl/draft.json:14:7: state \"asking\": command \"./bin/ask\": ./bin/ask: there is no such file\n"
     );
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(text(&output.stderr), "");
@@ -157,8 +158,8 @@ fn check_0026_says_why_a_command_found_cannot_run() -> TestResult {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         text(&output.stdout),
-        "looms/draft.json:5:7: state \"queued\": command \"work\": looms/leaves/work: it cannot be run: it is not executable\n\
-         looms/draft.json:13:7: state \"asking\": command \"./bin/ask\": ./bin/ask: it is not a file\n"
+        "looms/draft.json:6:7: state \"queued\": command \"work\": looms/leaves/work: it cannot be run: it is not executable\n\
+         looms/draft.json:14:7: state \"asking\": command \"./bin/ask\": ./bin/ask: it is not a file\n"
     );
 
     folder.script("looms/leaves/work")?;
@@ -190,7 +191,7 @@ fn check_0026_says_what_the_host_refuses_to_start_with() -> TestResult {
     let said = "state \"checking\": command \"check\": looms/leaves/check: there is no such file";
     assert_eq!(
         text(&checked.stdout),
-        format!("looms/draft.json:9:7: {said}\n")
+        format!("looms/draft.json:10:7: {said}\n")
     );
     assert_ne!(started.status.code(), Some(0));
     let refused = text(&started.stderr);
@@ -205,7 +206,7 @@ fn check_0026_checks_the_draft_the_threading_names() -> TestResult {
     let folder = Folder::new("draft")?;
     folder.write(
         "draft.json",
-        r#"{ "start": "nowhere", "state": { "done": {} } }"#,
+        r#"{ "weavecode": 1, "start": "nowhere", "state": { "done": {} } }"#,
     )?;
     folder.write("threading.json", r#"{ "loom": "draft.json" }"#)?;
 
@@ -213,7 +214,7 @@ fn check_0026_checks_the_draft_the_threading_names() -> TestResult {
     let alone = folder.loom(&["check", "draft.json"])?;
 
     assert_eq!(threaded.status.code(), Some(1));
-    assert!(text(&threaded.stdout).starts_with("draft.json:1:3: "));
+    assert!(text(&threaded.stdout).starts_with("draft.json:1:19: "));
     assert_eq!(text(&threaded.stdout), text(&alone.stdout));
     Ok(())
 }
@@ -309,7 +310,7 @@ fn check_0026_json_says_a_missing_command_as_a_fault() -> TestResult {
             "threading": "threading.json",
             "draft": "looms/draft.json",
             "faults": [{
-                "line": 9,
+                "line": 10,
                 "column": 7,
                 "path": "/state/checking/run",
                 "code": "missing-command",

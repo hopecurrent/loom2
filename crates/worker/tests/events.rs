@@ -40,7 +40,7 @@ fn changes() -> String {
                 .after(Duration::from_secs(60)).go("posted")
             .state("checking")
                 .run("./check")
-                .passed("landed").when(Expr::field("big"))
+                .completed("landed").when(Expr::field("big"))
                 .failed("parked")
             .state("landed"),
     )

@@ -35,10 +35,10 @@ fn graph_0026_24_4_draws_the_dev_example_exactly() -> TestResult {
         "{HEAD}    queued : take work
     checking : run check
     [*] --> queued
-    queued --> checking: passed
+    queued --> checking: completed
     queued --> failed: failed
     queued --> abandoned: after 30m
-    checking --> done: passed
+    checking --> done: completed
     checking --> rejected: failed
     done --> [*]
     failed --> [*]
@@ -51,13 +51,14 @@ fn graph_0026_24_4_draws_the_dev_example_exactly() -> TestResult {
 }
 
 /// Decision 0026, item 24.4: every kind of way out is labelled as the draft
-/// writes it: `passed` and `failed`, each with its `when` if it has one,
+/// writes it: `completed` and `failed`, each with its `when` if it has one,
 /// `when` with its condition as written, `otherwise`, `after` with its time,
 /// and a plain `go` with no label. Each state with a command says its verb,
 /// `query`, `take` or `run`, and its command (decision 0028).
 #[test]
 fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
     let draft = r#"{
+      "weavecode": 1,
       "start": "proposed",
       "state": {
         "proposed": { "move": [
@@ -67,8 +68,8 @@ fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
         "chosen": {
           "query": "count",
           "move": [
-            { "passed": "reading", "when": { "ge": ["announced_to", 1] } },
-            { "passed": "unread" },
+            { "completed": "reading", "when": { "ge": ["announced_to", 1] } },
+            { "completed": "unread" },
             { "failed": "dropped", "when": { "field": "gone" } },
             { "failed": "unread" },
             { "after": "5m", "go": "dropped" }
@@ -78,7 +79,7 @@ fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
           { "when": { "field": "again" }, "go": "proposed" },
           { "otherwise": "dropped" }
         ] },
-        "reading": { "take": "read", "move": [{ "passed": "read" }, { "failed": "unread" }] },
+        "reading": { "take": "read", "move": [{ "completed": "read" }, { "failed": "unread" }] },
         "read": { "move": [{ "go": "shelved" }] }
       }
     }"#;
@@ -88,14 +89,14 @@ fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
     [*] --> proposed
     proposed --> chosen: when {{#34;ge#34;#58;[#34;votes#34;,3]}}
     proposed --> dropped: after 1h
-    chosen --> reading: passed when {{#34;ge#34;#58;[#34;announced_to#34;,1]}}
-    chosen --> unread: passed
+    chosen --> reading: completed when {{#34;ge#34;#58;[#34;announced_to#34;,1]}}
+    chosen --> unread: completed
     chosen --> dropped: failed when {{#34;field#34;#58;#34;gone#34;}}
     chosen --> unread: failed
     chosen --> dropped: after 5m
     unread --> proposed: when {{#34;field#34;#58;#34;again#34;}}
     unread --> dropped: otherwise
-    reading --> read: passed
+    reading --> read: completed
     reading --> unread: failed
     read --> shelved
     dropped --> [*]
@@ -112,6 +113,7 @@ fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
 #[test]
 fn graph_0026_24_4_draws_the_start_first_then_the_order_written() -> TestResult {
     let draft = r#"{
+      "weavecode": 1,
       "start": "c",
       "state": {
         "a": { "move": [{ "go": "b" }] },
@@ -122,6 +124,7 @@ fn graph_0026_24_4_draws_the_start_first_then_the_order_written() -> TestResult 
     // order is shown with a draft that has none.
     assert!(drawn(draft).is_err());
     let draft = r#"{
+      "weavecode": 1,
       "start": "c",
       "state": {
         "a": { "move": [{ "go": "b" }] },
@@ -164,10 +167,11 @@ fn graph_0026_24_4_is_the_same_every_time() -> TestResult {
 #[test]
 fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
     let draft = r#"{
+      "weavecode": 1,
       "start": "in-review",
       "state": {
         "in-review": { "run": "review; echo #1", "move": [
-          { "passed": "end" },
+          { "completed": "end" },
           { "failed": "say \"no\"; again" }
         ] },
         "end": {},
@@ -185,7 +189,7 @@ fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
     state \"lifestyle\" as _3
     _0 : run review#59; echo #35;1
     [*] --> _0
-    _0 --> _1: passed
+    _0 --> _1: completed
     _0 --> _2: failed
     _1 --> [*]
     _2 --> _1: when {{#34;eq#34;#58;[#34;note#34;,#34;50#37; #60;b#62;#35;1#60;/b#62; #38; #96;x#96;#58;\\nok#34;]}}
@@ -203,13 +207,14 @@ fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
 #[test]
 fn graph_0028_draws_a_command_written_as_a_list_as_json() -> TestResult {
     let draft = r#"{
+      "weavecode": 1,
       "start": "checking",
-      "state": { "checking": { "run": ["./check", "--strict"], "move": [{ "passed": "done" }] } }
+      "state": { "checking": { "run": ["./check", "--strict"], "move": [{ "completed": "done" }] } }
     }"#;
     let expected = format!(
         "{HEAD}    checking : run [#34;./check#34;,#34;--strict#34;]
     [*] --> checking
-    checking --> done: passed
+    checking --> done: completed
     done --> [*]
 "
     );
@@ -222,8 +227,7 @@ fn graph_0028_draws_a_command_written_as_a_list_as_json() -> TestResult {
 /// line.
 #[test]
 fn graph_0026_24_4_keeps_a_name_on_its_line() -> TestResult {
-    let draft =
-        r#"{ "start": "two\nlines", "state": { "two\nlines": { "move": [{ "go": "b" }] } } }"#;
+    let draft = r#"{ "weavecode": 1, "start": "two\nlines", "state": { "two\nlines": { "move": [{ "go": "b" }] } } }"#;
     let drawing = drawn(draft)?;
     assert!(
         drawing.contains("    state \"two#10;lines\" as _0\n"),
@@ -237,10 +241,11 @@ fn graph_0026_24_4_keeps_a_name_on_its_line() -> TestResult {
 #[test]
 fn graph_0026_24_4_does_not_draw_a_draft_with_faults() -> TestResult {
     let draft = r#"{
+      "weavecode": 1,
       "start": "nowhere",
       "state": {
         "a": { "move": [{ "go": "b" }, { "otherwise": "c" }] },
-        "b": { "move": [{ "passed": "a" }] }
+        "b": { "move": [{ "completed": "a" }] }
       }
     }"#;
     let definition = Definition::from_json(draft)?;
@@ -263,7 +268,8 @@ fn graph_0026_24_4_does_not_draw_a_draft_with_faults() -> TestResult {
             },
         ]
     );
-    let draft = r#"{ "start": "b", "state": { "b": { "move": [{ "passed": "a" }] } } }"#;
+    let draft =
+        r#"{ "weavecode": 1, "start": "b", "state": { "b": { "move": [{ "completed": "a" }] } } }"#;
     let definition = Definition::from_json(draft)?;
     let faults = mermaid(&definition).err().ok_or("drawn")?;
     assert_eq!(

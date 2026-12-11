@@ -31,6 +31,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// announced to no one is unread. A book that does not
 /// get the votes in time, or whose announcement failed, is dropped.
 const CLUB: &str = r#"{
+  "weavecode": 1,
   "start": "proposed",
   "state": {
     "proposed": { "move": [
@@ -40,8 +41,8 @@ const CLUB: &str = r#"{
     "chosen": {
       "take": "announce",
       "move": [
-        { "passed": "reading", "when": { "ge": ["announced_to", 1] } },
-        { "passed": "unread" },
+        { "completed": "reading", "when": { "ge": ["announced_to", 1] } },
+        { "completed": "unread" },
         { "failed": "dropped" }
       ]
     },
@@ -207,7 +208,8 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
 /// **`LOOM-construct`.** A definition file is validated as a definition
 /// built in Rust is, and a host that is told one that is not a loom does
 /// not start: a file that is not there, a document with a key it does not
-/// know, and a way out that can never be taken are each refused, in words
+/// know, a draft that does not say `"weavecode": 1` (decision 0025, point
+/// 12), and a way out that can never be taken are each refused, in words
 /// that say which.
 #[tokio::test]
 async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> TestResult {
@@ -230,6 +232,16 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     )?;
     let error = refused(json!({ "loom": misspelt.path(), "port": 0 })).await;
     assert!(error.contains("unknown field `starts_at`"), "{error}");
+
+    let unversioned =
+        Scratch::holding("unversioned.json", &CLUB.replace(r#""weavecode": 1,"#, ""))?;
+    let error = refused(json!({ "loom": unversioned.path(), "port": 0 })).await;
+    assert!(
+        error.contains(
+            "a draft says the weavecode it is written in, at the top: write \"weavecode\": 1"
+        ),
+        "{error}"
+    );
 
     let dead = CLUB.replace(
         r#""unread": {}"#,

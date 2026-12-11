@@ -61,7 +61,7 @@ impl From<u64> for Times {
 ///
 /// **`LOOM-query`.** What came back is the JSON object a state's `query`
 /// printed, handed to the ways out of that state for the one try after the
-/// command ended, when it passed: a guard may read it, and nothing of it is
+/// command ended, when it completed: a guard may read it, and nothing of it is
 /// kept. Every other try has none.
 ///
 /// The times are handed in, never read: a guard that asks whether a record
@@ -70,14 +70,14 @@ impl From<u64> for Times {
 pub type Guard<R, P = ()> =
     Box<dyn Fn(&R, Option<&serde_json::Value>, &P, Times) -> Option<String> + Send + Sync>;
 
-/// **`LOOM-exit`.** How a command ended, as a way out reads it: passed or
+/// **`LOOM-exit`.** How a command ended, as a way out reads it: completed or
 /// failed, and nothing else. A command that crashed, could not be started,
 /// or was still running when its time limit passed has failed, as any
 /// non-zero exit has. Which exit is which is the host's to read (22.6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exited {
     /// The command's exit status was 0.
-    Passed,
+    Completed,
     /// Any other end: a non-zero status, a crash, no start, or no end in time.
     Failed,
 }
@@ -115,7 +115,7 @@ pub struct Transition<R, P = ()> {
 /// ([`Exited::Failed`]): that it timed out is the host's to know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opened {
-    /// A way out after the state's command, which passed. Written `passed`
+    /// A way out after the state's command, which completed. Written `completed`
     /// in weavecode.
     Completed,
     /// A way out after the state's command, which failed.
@@ -137,7 +137,7 @@ impl<R, P> Transition<R, P> {
     #[must_use]
     pub fn opened(&self) -> Opened {
         match (self.exited, self.timeout, &self.guard) {
-            (Some(Exited::Passed), _, _) => Opened::Completed,
+            (Some(Exited::Completed), _, _) => Opened::Completed,
             (Some(Exited::Failed), _, _) => Opened::Failed,
             (None, true, _) => Opened::After,
             (None, false, Some(_)) => Opened::When,

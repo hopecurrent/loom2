@@ -162,8 +162,9 @@ async fn settled(
 /// program is that name. Each passes on a record that says `"ok":true`,
 /// and a record that fails one is `no`.
 fn each_kind() -> Value {
-    let step = |run: Value, next: &str| json!({ "run": run, "move": [{ "passed": next }, { "failed": "no" }] });
+    let step = |run: Value, next: &str| json!({ "run": run, "move": [{ "completed": next }, { "failed": "no" }] });
     json!({
+        "weavecode": 1,
         "start": "line",
         "state": {
             "line": step(json!("grep -q '\"ok\":true'"), "leaf"),
@@ -256,9 +257,10 @@ async fn looms_command_with_an_image_runs_every_command_in_a_container() -> Test
 #[tokio::test]
 async fn looms_command_in_an_image_past_its_limit_has_its_container_killed() -> TestResult {
     let draft = json!({
+        "weavecode": 1,
         "start": "slow",
         "state": {
-            "slow": { "run": "slow", "move": [{ "passed": "yes" }, { "failed": "no" }] },
+            "slow": { "run": "slow", "move": [{ "completed": "yes" }, { "failed": "no" }] },
             "yes": {}, "no": {}
         }
     });

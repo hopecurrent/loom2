@@ -52,15 +52,16 @@ impl Drop for Scratch {
 }
 
 /// A record posted goes from `new` to `work`, whose command passes, fails
-/// or runs out of time by what the record says; passed is `done`, failed
+/// or runs out of time by what the record says; completed is `done`, failed
 /// `failed`. A record sent to `limbo` runs the same command, and has no way
 /// out when it fails: it is gone.
 const DRAFT: &str = r#"{
+  "weavecode": 1,
   "start": "new",
   "state": {
     "new": { "move": [{ "go": "work" }] },
-    "work": { "run": "work", "move": [{ "passed": "done" }, { "failed": "failed" }] },
-    "limbo": { "run": "work", "move": [{ "passed": "done" }] },
+    "work": { "run": "work", "move": [{ "completed": "done" }, { "failed": "failed" }] },
+    "limbo": { "run": "work", "move": [{ "completed": "done" }] },
     "done": {},
     "failed": {}
   }
@@ -372,7 +373,7 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
     let scratch = Scratch::new("stderr")?;
     let draft = scratch.write(
         "plain.json",
-        r#"{ "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
+        r#"{ "weavecode": 1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
     )?;
     let (url, _) = listener().await?;
     let refusing = url.replace("/events?from=loom", "/refuse");

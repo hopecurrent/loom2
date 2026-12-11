@@ -20,7 +20,7 @@ type Looming = Engine<Value, MemoryStore<Value>>;
 fn checking(line: Line) -> Result<Looming, String> {
     checking_by(
         line,
-        &[(Exited::Passed, "landing"), (Exited::Failed, "queued")],
+        &[(Exited::Completed, "landing"), (Exited::Failed, "queued")],
     )
 }
 
@@ -195,7 +195,7 @@ fn a_command_killed_at_its_limit_is_timed_out_in_the_log() -> Result<(), String>
         .map_err(|error| error.to_string())?
         .moved;
     let passed_moved = passed
-        .step(&[], &[ended(Exited::Passed, timed_out)], 20)
+        .step(&[], &[ended(Exited::Completed, timed_out)], 20)
         .map_err(|error| error.to_string())?
         .moved;
 
@@ -219,7 +219,7 @@ fn a_host_that_says_nothing_leaves_the_command_alone() -> Result<(), String> {
         .map_err(|error| error.to_string())?;
 
     engine
-        .step(&[], &[ended(Exited::Passed, Ending::default())], 20)
+        .step(&[], &[ended(Exited::Completed, Ending::default())], 20)
         .map_err(|error| error.to_string())?;
 
     let kept = serde_json::to_value(log(&engine).get(2)).map_err(|error| error.to_string())?;
@@ -291,7 +291,7 @@ fn one_record_is_served_with_its_log_and_held_serves_none() -> Result<(), String
 /// log included, is served.
 #[test]
 fn a_record_let_go_takes_its_log_with_it() -> Result<(), String> {
-    let mut engine = checking_by("./check".into(), &[(Exited::Passed, "landing")])?;
+    let mut engine = checking_by("./check".into(), &[(Exited::Completed, "landing")])?;
     engine
         .step(&[Arrival::handed(json!({}))], &[], 10)
         .map_err(|error| error.to_string())?;

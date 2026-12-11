@@ -19,10 +19,11 @@ const URI: &str = "file:///drafts/two.sto.json";
 
 /// A state `a` whose second way out can never be taken: one fault, the
 /// entry `{ "go": "c" }` at byte column 59 of the one line.
-const DEAD: &str = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
+const DEAD: &str = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
 
 /// A draft with no fault.
-const CLEAN: &str = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }] }, "b": {} } }"#;
+const CLEAN: &str =
+    r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }] }, "b": {} } }"#;
 
 /// `loom lsp` as a child, spoken to over its stdin and stdout.
 struct Server {
@@ -149,7 +150,7 @@ fn lsp_0026_an_opened_draft_with_a_fault_gets_it_as_a_diagnostic() -> TestResult
             "version": 1,
             "diagnostics": [{
                 "range": {
-                    "start": { "line": 0, "character": 58 },
+                    "start": { "line": 0, "character": 74 },
                     "end": { "line": 0, "character": end }
                 },
                 "severity": 1,
@@ -187,16 +188,16 @@ fn lsp_0026_a_change_to_no_fault_clears_the_faults() -> TestResult {
 #[test]
 fn lsp_0026_a_draft_that_does_not_parse_is_a_diagnostic() -> TestResult {
     let mut server = Server::start()?;
-    let published = server.open("{\n  \"start\": \"a\",\n  oops\n}")?;
+    let published = server.open("{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n  oops\n}")?;
     let diagnostic = &published["diagnostics"][0];
     assert_eq!(diagnostic["code"], "not-json");
     assert_eq!(
         diagnostic["range"]["start"],
-        json!({ "line": 2, "character": 2 })
+        json!({ "line": 3, "character": 2 })
     );
     assert_eq!(
         diagnostic["range"]["end"],
-        json!({ "line": 2, "character": 6 })
+        json!({ "line": 3, "character": 6 })
     );
     server.stop()?;
     Ok(())
@@ -205,14 +206,14 @@ fn lsp_0026_a_draft_that_does_not_parse_is_a_diagnostic() -> TestResult {
 /// Decision 0026, point 7; item 24.8: a fault's column counts bytes, a
 /// position counts UTF-16 units, so each character of two bytes before the
 /// fault moves it one to the left: [`DEAD`] with `a` written `é` twice is
-/// at byte column 61, and at character 58 as it is without.
+/// at byte column 77, and at character 74 as it is without.
 #[test]
 fn lsp_0026_a_position_counts_utf16_units_not_bytes() -> TestResult {
     let mut server = Server::start()?;
-    let draft = r#"{ "start": "é", "state": { "é": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
+    let draft = r#"{ "weavecode": 1, "start": "é", "state": { "é": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
     let published = server.open(draft)?;
     let range = &published["diagnostics"][0]["range"];
-    assert_eq!(range["start"], json!({ "line": 0, "character": 58 }));
+    assert_eq!(range["start"], json!({ "line": 0, "character": 74 }));
     assert_eq!(range["end"]["character"], draft.chars().count());
     server.stop()?;
     Ok(())
@@ -315,7 +316,7 @@ fn lsp_0026_an_editor_gone_before_initialize_exits_1() -> TestResult {
 #[test]
 fn lsp_0026_a_warning_is_a_diagnostic_of_severity_2() -> TestResult {
     let mut server = Server::start()?;
-    let draft = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "a" }, { "go": "b" }] } } }"#;
+    let draft = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "a" }, { "go": "b" }] } } }"#;
     let published = server.open(draft)?;
     let said: Vec<(Value, Value, Value)> = published["diagnostics"]
         .as_array()
@@ -330,7 +331,7 @@ fn lsp_0026_a_warning_is_a_diagnostic_of_severity_2() -> TestResult {
             )
         })
         .collect();
-    let at = json!({ "line": 0, "character": 58 });
+    let at = json!({ "line": 0, "character": 74 });
     assert_eq!(
         said,
         [

@@ -339,7 +339,7 @@ where
     read_in(one_object(printed)?).ok()
 }
 
-/// **`LOOM-query`.** What a `query` that passed brought back: the one JSON
+/// **`LOOM-query`.** What a `query` that completed brought back: the one JSON
 /// object it printed (R6). `None` when `printed` is empty or is not one
 /// JSON object. It is handed to the ways out for one try, and never read
 /// in as a record.

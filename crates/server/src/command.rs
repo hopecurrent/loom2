@@ -11,7 +11,7 @@
 //! ([`missing`]): a name in no leaf and no folder is not run as a line, it
 //! refuses the start. The command is handed the record as JSON on
 //! its standard input, and how it ended goes back to `step` by its number,
-//! with what it printed ([`Ran`]): passed on status 0, failed on any other
+//! with what it printed ([`Ran`]): completed on status 0, failed on any other
 //! end.
 //!
 //! - It has a **time limit**, the leaf's `limit`, [`DEFAULT_LIMIT`] when
@@ -296,7 +296,7 @@ pub struct Ran {
 
 impl Ran {
     /// **`LOOM-exit`.** How the command ended, as a way out reads it:
-    /// passed on status 0, failed on any other end, and failed when it was
+    /// completed on status 0, failed on any other end, and failed when it was
     /// not started or was killed at its limit.
     #[must_use]
     pub fn exited(&self) -> Exited {

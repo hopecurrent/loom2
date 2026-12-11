@@ -24,7 +24,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 const ENDPOINT: &str = "https://changes.example.workers.dev";
 
-/// A change runs `./check`: passed is `landed`, failed `parked`.
+/// A change runs `./check`: completed is `landed`, failed `parked`.
 #[rustfmt::skip]
 fn changes() -> String {
     Definition::from(
@@ -35,7 +35,7 @@ fn changes() -> String {
                 .otherwise("parked")
             .state("checking")
                 .run("./check")
-                .passed("landed")
+                .completed("landed")
                 .failed("parked")
             .state("parked")
             .state("landed"),

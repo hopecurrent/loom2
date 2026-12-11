@@ -576,7 +576,7 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         event: "rang".to_string(),
         guard: None,
         to: "collected".to_string(),
-        exited: Some(Exited::Passed),
+        exited: Some(Exited::Completed),
         timeout: false,
     });
     let mut engine = Engine::new(
@@ -595,10 +595,10 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
     let second = engine.step(
         &[posted()],
         &[
-            ended(99, Exited::Passed),
+            ended(99, Exited::Completed),
             ended(2, Exited::Failed),
-            ended(1, Exited::Passed),
-            ended(1, Exited::Passed),
+            ended(1, Exited::Completed),
+            ended(1, Exited::Completed),
         ],
         1_010,
     )?;
@@ -643,7 +643,7 @@ fn looms_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending
         event: "checked".to_string(),
         guard: None,
         to: "done".to_string(),
-        exited: Some(Exited::Passed),
+        exited: Some(Exited::Completed),
         timeout: false,
     });
     let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
@@ -674,7 +674,7 @@ fn looms_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending
 
     let ended = Ended {
         number: started.number,
-        exited: Exited::Passed,
+        exited: Exited::Completed,
         printed: Vec::new(),
         ending: loom_engine::step::Ending::default(),
     };
