@@ -29,9 +29,9 @@
 //! **A state's command** (`LOOM-verb`, `LOOM-exit`, `LOOM-command`). A
 //! step also returns the commands it started, one for each record that
 //! entered a state with a command, each with its number. For each, the
-//! host finds the leaf for its line ([`Leaves::for_line`]): the host
-//! document's leaf of that name, else the file `leaves/<line>` beside the
-//! definition, else the line itself, run with `sh -c`, for no longer than
+//! host finds the leaf for its line ([`Leaves::for_line`]): the
+//! threading's leaf of that name, else the file `leaves/<line>` beside the
+//! weave, else the line itself, run with `sh -c`, for no longer than
 //! the leaf's limit. A command written as a list is the program and each
 //! argument, and is never handed to `sh -c`: its first item is looked up
 //! as a line is. It runs the command off to one side, the record as
@@ -101,12 +101,12 @@ use stoe_engine::{
 /// What a host is told when it starts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HostConfig {
-    /// The leaf for each name a state's command line may be, as the host
-    /// document gives it: the command it names, and its limit
+    /// The leaf for each name a state's command line may be, as the
+    /// threading gives it: the command it names, and its limit
     /// ([`Leaves::for_line`]).
     pub leaves: Leaves,
     /// The folder `leaves/` is looked for in: the directory of the
-    /// definition's file. None is the directory the host was started in.
+    /// weave's file. None is the directory the host was started in.
     pub folder: Option<PathBuf>,
     /// The token every request but `GET /health` must carry; none serves
     /// every request ([`http::guarded`]).
@@ -117,7 +117,7 @@ pub struct HostConfig {
     /// the record's log and in the events: the threading's `log_keep`.
     /// None keeps [`LOG_KEEP`].
     pub log_keep: Option<usize>,
-    /// The SHA-256 of the draft's bytes as the host was handed them, which
+    /// The SHA-256 of the weave's bytes as the host was handed them, which
     /// `GET /health` says; none when it was handed a loom's parts alone.
     pub draft_sha256: Option<String>,
     /// The image every command is run in, a new container of it for each,
@@ -579,8 +579,8 @@ where
 /// its records in `store`, serve its routes over them, and call `step` as the
 /// module says.
 ///
-/// This is the one way a loom is started, whatever its definition. The
-/// parts are a definition's, with whatever payloads its author gave them.
+/// This is the one way a loom is started, whatever its weave. The
+/// parts are a weave's, with whatever payloads its author gave them.
 /// Where the loom runs is filled in here: the manifest's
 /// `id` is the loom's name and the address, and its `endpoint` the address.
 ///

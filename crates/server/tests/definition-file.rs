@@ -1,9 +1,9 @@
-//! A loom is data (decision 0003): served from a definition file, with no
+//! A loom is data (decision 0003): served from a weave file, with no
 //! Rust type for its record.
 //!
 //! **`LOOM-host`** / **`LOOM-construct`.** The loom here exists only as a
 //! JSON document in a file. No struct in this file or any other describes
-//! its record, and nothing but the host document names it: the host is told
+//! its record, and nothing but the threading names it: the host is told
 //! the file, a port, where to keep the records and the leaf for one
 //! command, and serves the loom. Its record is the JSON that arrived.
 
@@ -79,7 +79,7 @@ impl Drop for Scratch {
     }
 }
 
-/// Start what the host document `document` says, on localhost.
+/// Start what the threading `document` says, on localhost.
 async fn start(document: &Value) -> Result<RunningLoom, Failure> {
     let host = host::settle(HostDocument::from_json(&document.to_string())?)?;
     Ok(host.start().await?)
@@ -128,9 +128,9 @@ async fn wait_for(
     Err(format!("{id} never reached {state:?}; it stands as {last}").into())
 }
 
-/// **`LOOM-host`.** A loom is served from a definition file with no Rust
-/// type for it. The host document names the file; the manifest is the
-/// definition's. A book with the votes passes the guard, the host runs the
+/// **`LOOM-host`.** A loom is served from a weave file with no Rust
+/// type for it. The threading names the file; the manifest is the
+/// weave's. A book with the votes passes the guard, the host runs the
 /// leaf for the command of the state it enters, and what the command
 /// printed is the book now (`LOOM-verb`): it is being read. A book without the votes,
 /// and one that does not say, wait for the timeout and are dropped. Stopped
@@ -161,7 +161,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         .await?
         .json()
         .await?;
-    // The loom is named after its definition's file, without `.json`.
+    // The loom is named after its weave's file, without `.json`.
     let file = format!("loom-definition-file-{}-club", std::process::id());
     assert_eq!(manifest.name, file);
 
@@ -205,10 +205,10 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     Ok(())
 }
 
-/// **`LOOM-construct`.** A definition file is validated as a definition
+/// **`LOOM-construct`.** A weave file is validated as a weave
 /// built in Rust is, and a host that is told one that is not a loom does
 /// not start: a file that is not there, a document with a key it does not
-/// know, a draft that does not say `"weavecode": 1` (decision 0025, point
+/// know, a weave that does not say `"weavecode": 1` (decision 0025, point
 /// 12), and a way out that can never be taken are each refused, in words
 /// that say which.
 #[tokio::test]
@@ -221,10 +221,7 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     };
 
     let absent = refused(json!({ "draft": "no/such/club.json", "port": 0 })).await;
-    assert!(
-        absent.starts_with("definition no/such/club.json: "),
-        "{absent}"
-    );
+    assert!(absent.starts_with("weave no/such/club.json: "), "{absent}");
 
     let misspelt = Scratch::holding(
         "misspelt.json",
@@ -238,7 +235,7 @@ async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> 
     let error = refused(json!({ "draft": unversioned.path(), "port": 0 })).await;
     assert!(
         error.contains(
-            "a draft says the weavecode it is written in, at the top: write \"weavecode\": 1"
+            "a weave says the weavecode it is written in, at the top: write \"weavecode\": 1"
         ),
         "{error}"
     );

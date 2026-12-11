@@ -1,11 +1,11 @@
 //! `sto check --host <threading>`, run as a process (decision 0026, point
 //! 2; plan item 24.3).
 //!
-//! Given a threading, `check` checks the draft the threading names, and
+//! Given a threading, `check` checks the weave the threading names, and
 //! also each command the host's start would refuse it for (`LOOM-command`,
 //! item 23.8): the state, the command and the path looked at, each said at
-//! that state's command key in the draft. A threading that does not parse,
-//! has a key it does not know, or names no draft is a fault of the
+//! that state's command key in the weave. A threading that does not parse,
+//! has a key it does not know, or names no weave is a fault of the
 //! threading, said in its own file.
 
 use std::error::Error;
@@ -15,7 +15,7 @@ use std::process::{Command, Output};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// A draft whose `queued` takes `work`, whose `checking` runs `check`, and
+/// A weave whose `queued` takes `work`, whose `checking` runs `check`, and
 /// whose `asking` queries the list `["./bin/ask", "--now"]`.
 const DRAFT: &str = r#"{
   "weavecode": 1,
@@ -95,7 +95,7 @@ fn text(bytes: &[u8]) -> String {
 /// Decision 0026, point 2, item 24.3; `LOOM-command`: each command the host
 /// would not find is one line, at its state's command key, naming the
 /// state, the command and the path looked at, and the status is 1. A name
-/// is looked for in `leaves/` beside the draft; a list's first item that
+/// is looked for in `leaves/` beside the weave; a list's first item that
 /// is a path is that file.
 #[test]
 fn check_0026_says_each_command_it_cannot_find_at_its_key() -> TestResult {
@@ -117,8 +117,8 @@ fn check_0026_says_each_command_it_cannot_find_at_its_key() -> TestResult {
 }
 
 /// Decision 0026, point 2, item 25.5a; `LOOM-host`: run from another
-/// folder, `check --host` finds the draft beside the threading, as the
-/// host does, and says its faults in the draft found there.
+/// folder, `check --host` finds the weave beside the threading, as the
+/// host does, and says its faults in the weave found there.
 #[test]
 fn check_0026_finds_the_draft_beside_the_threading_from_another_folder() -> TestResult {
     let folder = Folder::new("beside")?;
@@ -199,8 +199,8 @@ fn check_0026_says_what_the_host_refuses_to_start_with() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 2, item 24.3: the draft the threading names is
-/// checked as `check <draft>` checks it, and its faults are said of it.
+/// Decision 0026, point 2, item 24.3: the weave the threading names is
+/// checked as `check <weave>` checks it, and its faults are said of it.
 #[test]
 fn check_0026_checks_the_draft_the_threading_names() -> TestResult {
     let folder = Folder::new("draft")?;
@@ -221,7 +221,7 @@ fn check_0026_checks_the_draft_the_threading_names() -> TestResult {
 
 /// Decision 0026, point 2, item 24.3: a threading that does not parse, or
 /// has a key it does not know, is a fault placed in the threading's own
-/// file; so is one that names no draft. Each exits 1.
+/// file; so is one that names no weave. Each exits 1.
 #[test]
 fn check_0026_a_faulty_threading_is_said_in_its_own_file() -> TestResult {
     let folder = Folder::new("threading")?;
@@ -247,14 +247,14 @@ fn check_0026_a_faulty_threading_is_said_in_its_own_file() -> TestResult {
     assert_eq!(none.status.code(), Some(1));
     assert_eq!(
         text(&none.stdout),
-        "none.json:1:1: the threading names no draft: say which with \"draft\"\n"
+        "none.json:1:1: the threading names no weave: say which with \"draft\"\n"
     );
     Ok(())
 }
 
-/// Decision 0026, point 2, item 24.3: a threading, or the draft it names,
+/// Decision 0026, point 2, item 24.3: a threading, or the weave it names,
 /// that cannot be read was not checked: exit 2, the reason on stderr, as
-/// for a draft.
+/// for a weave.
 #[test]
 fn check_0026_a_threading_or_draft_that_cannot_be_read_exits_2() -> TestResult {
     let folder = Folder::new("unread")?;
@@ -272,8 +272,8 @@ fn check_0026_a_threading_or_draft_that_cannot_be_read_exits_2() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 2, item 24.3: a draft and a threading together are
-/// refused: the threading names the draft.
+/// Decision 0026, point 2, item 24.3: a weave and a threading together are
+/// refused: the threading names the weave.
 #[test]
 fn check_0026_a_draft_and_a_threading_together_are_refused() -> TestResult {
     let folder = Folder::new("both")?;
@@ -287,8 +287,8 @@ fn check_0026_a_draft_and_a_threading_together_are_refused() -> TestResult {
 
 /// Decision 0026, point 2, item 24.3: with `--json` a command it cannot
 /// find is a fault like the others, code `missing-command`, in one object
-/// that names the threading and the draft. A threading's own fault names
-/// no draft; one that cannot be read is `error`.
+/// that names the threading and the weave. A threading's own fault names
+/// no weave; one that cannot be read is `error`.
 #[test]
 fn check_0026_json_says_a_missing_command_as_a_fault() -> TestResult {
     let folder = Folder::new("json")?;

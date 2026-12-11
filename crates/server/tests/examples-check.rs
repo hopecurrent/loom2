@@ -1,9 +1,9 @@
-//! Every example draft is checked and drawn (decision 0026; plan item 24.6).
+//! Every example weave is checked and drawn (decision 0026; plan item 24.6).
 //!
 //! For every threading under `examples/` (a JSON file with a `draft` key),
-//! the binary's `check --json` runs on the draft it names and must say no
+//! the binary's `check --json` runs on the weave it names and must say no
 //! fault, and `graph` runs on it and must exit 0 and draw every state.
-//! `./check` runs every test, so it now fails on an example draft with a
+//! `./check` runs every test, so it now fails on an example weave with a
 //! fault. The threadings are found by walking `examples/`, so one added
 //! later is checked without this file changing.
 
@@ -47,7 +47,7 @@ fn threadings(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     Ok(found)
 }
 
-/// The draft `threading` names, found as the host finds it: a relative
+/// The weave `threading` names, found as the host finds it: a relative
 /// `draft` beside the threading (`host::read`, item 25.5a), and nowhere
 /// else. One not there is said.
 fn draft_of(threading: &Path) -> Result<PathBuf, Box<dyn Error>> {
@@ -57,11 +57,11 @@ fn draft_of(threading: &Path) -> Result<PathBuf, Box<dyn Error>> {
     if draft.is_file() {
         Ok(draft)
     } else {
-        Err(format!("{}: the draft {named:?} is not found", threading.display()).into())
+        Err(format!("{}: the weave {named:?} is not found", threading.display()).into())
     }
 }
 
-/// Every name a draft gives a state: the start, each key under `state`,
+/// Every name a weave gives a state: the start, each key under `state`,
 /// and each state a way out goes to.
 fn states_of(draft: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let value: Value = serde_json::from_str(&std::fs::read_to_string(draft)?)?;
@@ -107,7 +107,7 @@ fn draws(drawing: &str, name: &str) -> bool {
         })
 }
 
-/// What is wrong with the draft `threading` names: each fault
+/// What is wrong with the weave `threading` names: each fault
 /// `check --json` says, a `graph` that does not exit 0, and each state the
 /// drawing leaves out. Empty when nothing is.
 fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
@@ -183,7 +183,7 @@ impl Drop for Scratch {
     }
 }
 
-/// Decision 0026, item 24.6: every draft a threading under `examples/`
+/// Decision 0026, item 24.6: every weave a threading under `examples/`
 /// names says no fault to `check --json`, and `graph` exits 0 on it and
 /// draws every state.
 #[test]
@@ -227,7 +227,7 @@ fn check_0026_a_threading_added_later_is_found() -> TestResult {
 }
 
 /// Decision 0026, item 24.6: the examples' threadings are found, each
-/// naming a draft that is there.
+/// naming a weave that is there.
 #[test]
 fn check_0026_the_examples_threadings_are_found() -> TestResult {
     let root = root();
@@ -249,8 +249,8 @@ fn check_0026_the_examples_threadings_are_found() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.6: a draft with a fault is said, so `./check`
-/// fails on an example draft that has one: its fault from `check --json`
+/// Decision 0026, item 24.6: a weave with a fault is said, so `./check`
+/// fails on an example weave that has one: its fault from `check --json`
 /// and `graph` not exiting 0.
 #[test]
 fn check_0026_a_draft_with_a_fault_is_said() -> TestResult {
@@ -270,7 +270,7 @@ fn check_0026_a_draft_with_a_fault_is_said() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, items 24.6 and 25.5b: the draft a threading names is
+/// Decision 0026, items 24.6 and 25.5b: the weave a threading names is
 /// looked for beside the threading, as the host looks, and nowhere else:
 /// one named from the root, or not there, is said.
 #[test]
@@ -295,7 +295,7 @@ fn check_0026_the_draft_is_found_beside_and_nowhere_else() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.6: every state a draft names is drawn, a plain
+/// Decision 0026, item 24.6: every state a weave names is drawn, a plain
 /// name as an id and any other in quotes; a state the drawing leaves out
 /// is not.
 #[test]

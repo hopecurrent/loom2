@@ -23,7 +23,7 @@ use tokio::process::{Child, Command};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
-/// A draft whose records wait an hour at the start: what a test posts is
+/// A weave whose records wait an hour at the start: what a test posts is
 /// still where it was put when the dashboard asks.
 const DESK: &str = r#"{
   "weavecode": 1,
@@ -56,7 +56,7 @@ impl Drop for Scratch {
     }
 }
 
-/// A loom started here from the draft `name`, with the token when
+/// A loom started here from the weave `name`, with the token when
 /// `guarded`, and the threading that says where it is.
 struct Loom {
     running: RunningLoom,
@@ -221,9 +221,9 @@ async fn dash_serves_one_page_on_loopback_that_asks_again() -> TestResult {
 
 /// Decision 0026, point 5. For each loom, in the order the threadings
 /// were given, the page is told its health from `GET /health` (up, the
-/// release, the draft's name and SHA-256), whether that SHA-256 is the
-/// draft file's here, and the number of records `GET /held` says are in
-/// each state, drawn in the draft as SVG.
+/// release, the weave's name and SHA-256), whether that SHA-256 is the
+/// weave file's here, and the number of records `GET /held` says are in
+/// each state, drawn in the weave as SVG.
 #[tokio::test]
 async fn dash_shows_health_and_what_each_loom_holds() -> TestResult {
     let first = loom("held-first", true).await?;
@@ -300,7 +300,7 @@ async fn dash_says_what_a_loom_holds_now() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 5: "did I deploy what I thought". A draft file
+/// Decision 0026, point 5: "did I deploy what I thought". A weave file
 /// here that is not what the loom runs is said: its SHA-256 is not the
 /// one the loom says, and `same` is false. One that cannot be read is
 /// said too, and not drawn.
@@ -315,7 +315,7 @@ async fn dash_says_when_the_draft_here_is_not_what_runs() -> TestResult {
     assert_eq!(seen["draft"]["sha256"], json!(sha256(changed.as_bytes())));
     assert_eq!(seen["draft"]["same"], json!(false));
     let svg = seen["drawing"]["svg"].as_str().ok_or("no drawing")?;
-    assert!(svg.contains("after 2h"), "the draft here is drawn");
+    assert!(svg.contains("after 2h"), "the weave here is drawn");
 
     std::fs::write(
         &desk.draft.0,
@@ -342,7 +342,7 @@ async fn dash_says_when_the_draft_here_is_not_what_runs() -> TestResult {
 }
 
 /// Decision 0026, point 5, item 25.5a (`LOOM-host`): run from another
-/// folder, `dash` finds the draft a threading names beside the threading,
+/// folder, `dash` finds the weave a threading names beside the threading,
 /// as the host does, and says the loom runs what is here.
 #[tokio::test]
 async fn dash_finds_the_draft_beside_the_threading() -> TestResult {
@@ -351,7 +351,7 @@ async fn dash_finds_the_draft_beside_the_threading() -> TestResult {
         .draft
         .0
         .file_name()
-        .ok_or("the draft has no name")?
+        .ok_or("the weave has no name")?
         .to_string_lossy();
     let document = json!({ "draft": name, "port": desk.running.bound().port() });
     let threading = Scratch::holding("beside-relative.json", &document.to_string())?;
@@ -368,7 +368,7 @@ async fn dash_finds_the_draft_beside_the_threading() -> TestResult {
 }
 
 /// Decision 0026, point 5. A loom that does not answer is shown as down,
-/// with why, and its draft is still drawn, with no counts; the page does
+/// with why, and its weave is still drawn, with no counts; the page does
 /// not fail, and the loom that answers beside it is shown as ever.
 #[tokio::test]
 async fn a_loom_that_does_not_answer_is_shown_down() -> TestResult {
@@ -542,7 +542,7 @@ async fn answers_that_are_not_a_looms_are_said() -> TestResult {
 }
 
 /// Decision 0026, point 5. A threading that cannot be read, or that
-/// names no draft, refuses the start: `sto dash` exits 1 and says why.
+/// names no weave, refuses the start: `sto dash` exits 1 and says why.
 /// One with no threading is refused by the command line.
 #[tokio::test]
 async fn a_threading_that_cannot_be_read_refuses_the_start() -> TestResult {

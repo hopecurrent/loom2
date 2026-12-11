@@ -18,7 +18,7 @@ use stoe_worker::sql::{Sql, SqlValue};
 /// The document of a dev loom, written here: what a Worker is handed as
 /// its `DEFINITION`. A work item is placed at the start, `queued`, and
 /// leased at once; a lease that runs out, after thirty minutes, puts it
-/// back in the queue. The Worker knows no definition by name; a test hands
+/// back in the queue. The Worker knows no weave by name; a test hands
 /// it one as data.
 #[must_use]
 pub fn dev() -> String {

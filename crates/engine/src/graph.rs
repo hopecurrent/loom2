@@ -1,24 +1,24 @@
-//! Graph — a draft drawn as Mermaid's `stateDiagram-v2`, or as Graphviz
+//! Graph — a weave drawn as Mermaid's `stateDiagram-v2`, or as Graphviz
 //! DOT (decision 0026, point 3).
 //!
-//! The drawing is read from the draft and never written back. It is a
+//! The drawing is read from the weave and never written back. It is a
 //! function of the [`Definition`] with no IO, so the binary, a language
 //! server and a dashboard all draw the same thing.
 //!
 //! - The start has an edge from `[*]`, and each state with no way out an
 //!   edge to `[*]`.
-//! - Each way out is an edge, labelled as the draft writes it: `completed` or
+//! - Each way out is an edge, labelled as the weave writes it: `completed` or
 //!   `failed`, with `when` and its condition if it has one; `when` and its
 //!   condition, as JSON; `otherwise`; `after` and its time. A way out with
 //!   no condition that is its state's first has no label; one after
-//!   another is `otherwise`, as the definition writes it back.
+//!   another is `otherwise`, as the weave writes it back.
 //! - A state with a command says its verb and its command under its name,
 //!   `take work`, so a `completed` or `failed` out of it reads as how that
 //!   command ended. A string is written as it is, a list as JSON. No state
 //!   is drawn as waiting: a `take` is a command the loom runs (decision
 //!   0028).
 //! - The order is the same every time: the start, then the states in the
-//!   order the draft writes them, then each state only a way out goes to;
+//!   order the weave writes them, then each state only a way out goes to;
 //!   within a state, its ways out in the order written.
 //!
 //! A name Mermaid would misread is drawn under an id of its own, `_` and
@@ -41,8 +41,8 @@ use crate::construct::{ConstructionError, Line, Loom, Verb};
 use crate::define::{Definition, write_duration};
 
 /// The name and endpoint a loom is built with to be drawn. They are the
-/// host's, not the draft's, so these are any that pass, and only the
-/// draft's own faults are found.
+/// host's, not the weave's, so these are any that pass, and only the
+/// weave's own faults are found.
 const NAME: &str = "drawn";
 const ENDPOINT: &str = "http://drawn";
 
@@ -67,7 +67,7 @@ const WORDS: [&str; 16] = [
     "statediagram",
 ];
 
-/// A draft as it is drawn, whatever the drawing is written in: its states
+/// A weave as it is drawn, whatever the drawing is written in: its states
 /// in the drawing's order and its edges, one for each way out. Mermaid
 /// and DOT are both written from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,7 +84,7 @@ pub struct Drawing {
 /// One state of a [`Drawing`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
-    /// The state's name, as the draft writes it.
+    /// The state's name, as the weave writes it.
     pub name: String,
     /// Its verb and its command, `take work`, or `None` for a state with
     /// no command (decision 0028).
@@ -98,24 +98,24 @@ pub struct Edge {
     pub from: usize,
     /// The place of the state it goes to.
     pub to: usize,
-    /// What it is labelled, as the draft writes it, or `None` for the
+    /// What it is labelled, as the weave writes it, or `None` for the
     /// first way out of a state with no condition.
     pub label: Option<String>,
 }
 
 impl Drawing {
-    /// The draft `definition` as it is drawn.
+    /// The weave `definition` as it is drawn.
     ///
     /// # Errors
     ///
-    /// Every fault building the loom finds, as the host refuses the draft
-    /// for at its start: a draft with faults is not drawn.
+    /// Every fault building the loom finds, as the host refuses the weave
+    /// for at its start: a weave with faults is not drawn.
     pub fn of(definition: &Definition) -> Result<Self, Vec<ConstructionError>> {
         let mut parts = definition.clone().parts::<Value, ()>(NAME)?;
         parts.manifest.endpoint = ENDPOINT.to_string();
         let loom = Loom::new(parts)?;
-        // The draft as written, for the conditions a guard no longer shows. A
-        // definition read from a draft is always written back; one built in
+        // The weave as written, for the conditions a guard no longer shows. A
+        // weave read from a weave is always written back; one built in
         // Rust with a value where none is written is not, and its `when`
         // edges are then labelled `when` alone.
         let written = serde_json::to_value(definition).unwrap_or_default();
@@ -188,7 +188,7 @@ impl Drawing {
         })
     }
 
-    /// The drawing written as Graphviz DOT, as [`dot`] writes a draft: a
+    /// The drawing written as Graphviz DOT, as [`dot`] writes a weave: a
     /// dashboard draws a drawing it has added to (item 24.12).
     #[must_use]
     pub fn dot(&self) -> String {
@@ -234,14 +234,14 @@ impl Drawing {
     }
 }
 
-/// Decision 0026, item 24.4. The draft `definition` drawn as Mermaid's
+/// Decision 0026, item 24.4. The weave `definition` drawn as Mermaid's
 /// `stateDiagram-v2`, one line for each statement, each ending in a new
 /// line.
 ///
 /// # Errors
 ///
-/// Every fault building the loom finds, as the host refuses the draft for
-/// at its start: a draft with faults is not drawn.
+/// Every fault building the loom finds, as the host refuses the weave for
+/// at its start: a weave with faults is not drawn.
 pub fn mermaid(definition: &Definition) -> Result<String, Vec<ConstructionError>> {
     let drawing = Drawing::of(definition)?;
     let ids: Vec<String> = drawing
@@ -289,13 +289,13 @@ pub fn mermaid(definition: &Definition) -> Result<String, Vec<ConstructionError>
     Ok(text)
 }
 
-/// Decision 0026, item 24.5. The draft `definition` drawn as Graphviz DOT:
+/// Decision 0026, item 24.5. The weave `definition` drawn as Graphviz DOT:
 /// the same states, commands, edges and labels as [`mermaid`], one statement
 /// a line, each ending in a new line.
 ///
 /// # Errors
 ///
-/// Every fault building the loom finds, as for [`mermaid`]: a draft with
+/// Every fault building the loom finds, as for [`mermaid`]: a weave with
 /// faults is not drawn.
 pub fn dot(definition: &Definition) -> Result<String, Vec<ConstructionError>> {
     Ok(Drawing::of(definition)?.dot())

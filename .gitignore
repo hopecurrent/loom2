@@ -1,6 +1,6 @@
 /target
 **/*.rs.bk
-# Where the example host documents keep their looms' records.
+# Where the example threadings keep their looms' records.
 /*.journal
 # What building and running the Worker leaves behind.
 /crates/worker/build

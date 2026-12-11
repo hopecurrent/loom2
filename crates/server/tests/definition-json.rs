@@ -1,4 +1,4 @@
-//! Definitions are data (decision 0003, plan item 14.7).
+//! Weaves are data (decision 0003, plan item 14.7).
 //!
 //! **`LOOM-construct`.** The dev example, `examples/definitions/dev.json`,
 //! is written whole as one JSON document. No host knows it by name, and
@@ -20,8 +20,8 @@ type TestResult = Result<(), Box<dyn Error>>;
 const LEASE: Duration = Duration::from_secs(30 * 60);
 
 /// **`LOOM-construct`.** The dev example round-trips through JSON, and its
-/// document is the one the definition it reads as writes, to the letter: a
-/// definition that produces nothing writes no `produces` (finding 61).
+/// document is the one the weave it reads as writes, to the letter: a
+/// weave that produces nothing writes no `produces` (finding 61).
 #[test]
 fn looms_construct_definitions_are_written_as_the_json_form_writes_them() -> TestResult {
     let dev = example::definition("dev")?;
@@ -83,7 +83,7 @@ fn looms_construct_dev_definition_read_from_json_builds_an_equal_table() -> Test
     Ok(())
 }
 
-/// **`LOOM-construct`.** A dev definition edited by hand into one that
+/// **`LOOM-construct`.** A dev weave edited by hand into one that
 /// cannot be a loom is refused with the `ConstructionError` a Rust one
 /// gets: here a way out written after the unconditioned one.
 #[test]

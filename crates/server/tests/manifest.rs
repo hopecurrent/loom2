@@ -22,7 +22,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// The example loom called `name`, started from its file, on a random
 /// localhost port, with `cat` for its commands `work` and `check`: the
-/// dev definition has no leaves folder, and a command that is in none is
+/// dev weave has no leaves folder, and a command that is in none is
 /// refused at start.
 async fn start(name: &str) -> Result<RunningLoom, std::io::Error> {
     let config = HostConfig {

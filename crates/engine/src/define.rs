@@ -1,6 +1,6 @@
-//! Definition — a loom written by state, as its diagram is drawn.
+//! Weave — a loom written by state, as its diagram is drawn.
 //!
-//! Decision 0007: a definition names a state, then each way out of it with
+//! Decision 0007: a weave names a state, then each way out of it with
 //! its condition. Decision 0008: the ways out of one state are a ladder, read
 //! top to bottom as `if … else if … else` is, and the first that is open is
 //! taken. The order in which the states are written means nothing.
@@ -53,26 +53,26 @@
 //! it is written, and no state has to have one: a record in a state with no
 //! timeout waits there until something else moves it.
 //!
-//! A definition names its start with `start` (decision 0018, point 2): the
+//! A weave names its start with `start` (decision 0018, point 2): the
 //! state a record that comes in is placed in, and the only state a
-//! definition must have (**`LOOM-start`**). It names no upstream and no
+//! weave must have (**`LOOM-start`**). It names no upstream and no
 //! sender, and no other state a record may come in at: a sender may name
 //! any state the loom has (decision 0020, point 8), and a record sent to none
-//! is placed at the start. So one definition runs unchanged wherever its
+//! is placed at the start. So one weave runs unchanged wherever its
 //! records come from (**`LOOM-entry`**).
 //!
 //! [`Definition::parts`] yields what [`Loom::new`](crate::construct::Loom::new) validates, or every reason
-//! the definition cannot be a loom (**`LOOM-construct`**).
+//! the weave cannot be a loom (**`LOOM-construct`**).
 //!
-//! A definition has no name (decision 0020): nothing in it refers to one.
+//! A weave has no name (decision 0020): nothing in it refers to one.
 //! The loom is named where it is started, and [`Definition::parts`] is
 //! handed that name.
 //!
-//! # A definition is data
+//! # A weave is data
 //!
 //! Decision 0003: the builder above and one JSON document are two spellings
 //! of one thing. [`Definition::to_json`] writes the document and
-//! [`Definition::from_json`] reads it; a definition read is the definition
+//! [`Definition::from_json`] reads it; a weave read is the weave
 //! that was built, and goes through the same [`Definition::parts`] and
 //! [`Loom::new`](crate::construct::Loom::new), with the same errors. The document is written by state,
 //! in the builder's words:
@@ -95,10 +95,10 @@
 //! }
 //! ```
 //!
-//! - `weavecode` says the version of weavecode the draft is written in,
-//!   `1`, at the top (decision 0025, point 12). A draft without it is an
+//! - `weavecode` says the version of weavecode the weave is written in,
+//!   `1`, at the top (decision 0025, point 12). A weave without it is an
 //!   error that says to write it, and so is any version but `1`. A
-//!   definition is written with it.
+//!   weave is written with it.
 //! - `state` names each state (decision 0020). A state is one object, and
 //!   its ways out are one list under `move`, top rung first; a state with
 //!   none is written `{}`. A way out has `go`, the state it goes to, and at
@@ -142,7 +142,7 @@
 //! - The document names no loom: `"loom"` is an error that says the host
 //!   names it.
 //! - A key the document does not know is an error, as is a way out with two
-//!   conditions. Everything else that can be wrong with a definition is a
+//!   conditions. Everything else that can be wrong with a weave is a
 //!   [`ConstructionError`] when it is built.
 
 use std::time::Duration;
@@ -237,7 +237,7 @@ impl WayOut {
     }
 }
 
-/// A loom's definition, being written: its start, its states and the ways
+/// A loom's weave, being written: its start, its states and the ways
 /// out of each.
 ///
 /// Nothing is checked while it is written. [`Definition::parts`] checks it
@@ -254,19 +254,19 @@ pub struct Definition {
 }
 
 impl Definition {
-    /// Begin a definition. It has no name: the loom is named where it is
+    /// Begin a weave. It has no name: the loom is named where it is
     /// started, and [`Definition::parts`] is handed the name.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The definition the JSON document `json` writes; see the
+    /// The weave the JSON document `json` writes; see the
     /// [module](self) for the document.
     ///
-    /// Reading checks only that the document is one. Whether the definition
+    /// Reading checks only that the document is one. Whether the weave
     /// is a loom is for [`Definition::parts`] and [`Loom::new`](crate::construct::Loom::new) to say, as
-    /// it is for a definition built in Rust.
+    /// it is for a weave built in Rust.
     ///
     /// # Errors
     ///
@@ -278,7 +278,7 @@ impl Definition {
         serde_json::from_str(json)
     }
 
-    /// The definition as its JSON document, laid out to be read: what fits
+    /// The weave as its JSON document, laid out to be read: what fits
     /// on a line is on one, so a short way out reads as a line.
     #[must_use]
     pub fn to_json(&self) -> String {
@@ -287,9 +287,9 @@ impl Definition {
     }
 
     /// **`LOOM-start`.** `"start": state`: where a record that comes in is
-    /// placed when nothing places it elsewhere. A definition has one start:
+    /// placed when nothing places it elsewhere. A weave has one start:
     /// said twice, the last one stands. Which source and record type is
-    /// placed in another state is the host's to say, not the definition's.
+    /// placed in another state is the host's to say, not the weave's.
     #[must_use]
     pub fn start(mut self, state: impl Into<String>) -> Self {
         self.start = state.into();
@@ -329,10 +329,10 @@ impl Definition {
     ///
     /// # Errors
     ///
-    /// Every fault in the definition, not only the first: no start;
+    /// Every fault in the weave, not only the first: no start;
     /// then each way out written after an unconditioned one of its state,
     /// in the order written, ways out after a command aside; then a start
-    /// that is not a state the definition opens or a way out goes to. When
+    /// that is not a state the weave opens or a way out goes to. When
     /// there is any of these, the faults of the table and the commands
     /// follow them, as [`Loom::new`](crate::construct::Loom::new) says them,
     /// a dead way out not said again as a dead row. When there is none,
@@ -377,7 +377,7 @@ impl Definition {
             }
         }
 
-        // **`LOOM-construct`.** A draft with faults of its own still has its
+        // **`LOOM-construct`.** A weave with faults of its own still has its
         // table and its commands checked, by the code `Loom::new` runs, so
         // every fault is said at once: its own first. A dead way out is not
         // said again as a dead row: one fault, one place.
@@ -576,12 +576,12 @@ impl<const WRITTEN: bool> State<WRITTEN> {
         self.definition.state(name)
     }
 
-    /// Close this state and yield the definition's parts; see
+    /// Close this state and yield the weave's parts; see
     /// [`Definition::parts`].
     ///
     /// # Errors
     ///
-    /// Every fault in the definition, as [`Definition::parts`] says.
+    /// Every fault in the weave, as [`Definition::parts`] says.
     pub fn parts<R, P>(self, name: &str) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
@@ -635,7 +635,7 @@ impl<const N: usize> From<[&str; N]> for Line {
 }
 
 impl<const WRITTEN: bool> From<State<WRITTEN>> for Definition {
-    /// Close the state: the definition, with every way out written so far.
+    /// Close the state: the weave, with every way out written so far.
     fn from(state: State<WRITTEN>) -> Self {
         state.definition
     }
@@ -694,7 +694,7 @@ impl Exit {
 }
 
 impl From<Exit> for Definition {
-    /// Close the state: the definition, with every way out written so far.
+    /// Close the state: the weave, with every way out written so far.
     fn from(exit: Exit) -> Self {
         exit.state.definition
     }

@@ -28,8 +28,8 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 const ENDPOINT: &str = "https://runner.test";
 
-/// The host document the dev example is started with, as it is checked
-/// in, and its definition.
+/// The threading the dev example is started with, as it is checked
+/// in, and its weave.
 const DEV: &str = include_str!("../../../examples/dev.json");
 const DEV_DEFINITION: &str = include_str!("../../../examples/definitions/dev.json");
 
@@ -63,7 +63,7 @@ impl Containers for StandIn {
     }
 }
 
-/// A host document with every key a host document has, and a leaf with
+/// A threading with every key a threading has, and a leaf with
 /// every key a leaf has.
 const EVERY_KEY: &str = r#"{
     "draft": "../../examples/definitions/dev.json",
@@ -75,7 +75,7 @@ const EVERY_KEY: &str = r#"{
     }
 }"#;
 
-/// **`LOOM-host`.** One host document is read by both hosts. A document
+/// **`LOOM-host`.** One threading is read by both hosts. A document
 /// with every key starts a Worker host unchanged: the same loom and the
 /// same leaf, a command with its limit. `port`, `listen` and `data` are
 /// read and say nothing to a Worker. So does the dev example's, as it is
@@ -127,8 +127,8 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
 /// The Worker's own configuration, as it is checked in.
 const WRANGLER: &str = include_str!("../wrangler.jsonc");
 
-/// **`LOOM-host`.** The host document the Worker is configured with, the
-/// variable `HOST` in `wrangler.jsonc`, reads as a host document, and says
+/// **`LOOM-host`.** The threading the Worker is configured with, the
+/// variable `HOST` in `wrangler.jsonc`, reads as a threading, and says
 /// for `work` and `check` what the dev example's says. The file is JSON
 /// with comments; a comment there is a line of its own.
 #[test]
@@ -174,13 +174,13 @@ fn looms_host_threading_with_an_unknown_word_is_refused_on_both_hosts() {
     assert!(native.starts_with(&says), "{native}");
 }
 
-/// **`LOOM-host`.** What is wrong with a host document is wrong on both
+/// **`LOOM-host`.** What is wrong with a threading is wrong on both
 /// hosts: a key the document or a leaf does not know, `posted`, which
 /// bound a record type to a state and is gone (**`LOOM-entry`**), a leaf's
 /// `done`, `failed` or `results`, which are gone, a length of time that is
 /// not one. A Worker's
 /// error names its `HOST` variable. A Worker does not read the document's
-/// `draft`: a definition handed to it that is not one has nothing to serve.
+/// `draft`: a weave handed to it that is not one has nothing to serve.
 #[test]
 fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     for (wrong, says_this) in [
@@ -209,27 +209,27 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
         assert!(error.starts_with("HOST: "), "{wrong}: {error}");
         assert!(error.contains(says_this), "{wrong}: {error}");
     }
-    // Item 23.16: `loom`, the key the draft was named under, is refused
+    // Item 23.16: `loom`, the key the weave was named under, is refused
     // on a Worker too, in the native host's words.
     let old = json!({ "loom": "dev" }).to_string();
     let error = Config::document(&old, DEV_DEFINITION, ENDPOINT)
         .err()
         .unwrap_or_default();
     assert!(
-        error.starts_with("HOST: `loom` is not read: a threading names its draft with `draft`"),
+        error.starts_with("HOST: `loom` is not read: a threading names its weave with `draft`"),
         "{error}"
     );
     // Decision 0029: `image` is read, and a Worker does nothing with it.
     let image = json!({ "draft": "dev", "image": "stoe-issues:local" }).to_string();
     assert!(Config::document(&image, DEV_DEFINITION, ENDPOINT).is_ok());
     // The document's `draft` is not read on a Worker: it is handed its
-    // definition as data, and one that is not a definition has nothing to
+    // weave as data, and one that is not a weave has nothing to
     // serve.
     let config = Config::document("{}", "weaver", ENDPOINT)?;
     let error = Host::start(&config, Sqlite::new()?)
         .err()
         .unwrap_or_default();
-    assert!(error.starts_with("definition: "), "{error}");
+    assert!(error.starts_with("weave: "), "{error}");
     let error = Config::document(
         r#"{ "draft": "dev", "leaves": { "work": { "limit": "soon" } } }"#,
         DEV_DEFINITION,
@@ -313,10 +313,10 @@ fn list(words: &[&str]) -> Line {
 
 /// **`LOOM-command`** / **`LOOM-verb`.** A state's command is found as the
 /// native host finds it (R8), all but the file, which the container looks
-/// for: the host document's leaf for the line, or for a list's first item,
+/// for: the threading's leaf for the line, or for a list's first item,
 /// with its limit; else the file `leaves/<name>` when the line or the item
 /// is a name; else the line or the list as written. A list whose first
-/// item the host document names is run by `sh -c` with that command and
+/// item the threading names is run by `sh -c` with that command and
 /// `"$@"`, the rest its arguments, as the native host runs it. The record
 /// and the number are passed on as they are.
 #[test]

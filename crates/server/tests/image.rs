@@ -1,12 +1,12 @@
 //! A threading that names an `image`: on the laptop host, every command of
-//! the draft runs in a new container of it.
+//! the weave runs in a new container of it.
 //!
 //! **`LOOM-command`.** Decision 0029, points 1 and 2: a weave's tools live
 //! in its image, and a laptop runs each command there, not with the
 //! machine's tools. The binary is run as a process, talked to over HTTP,
 //! with a fake `docker` first on its `PATH`: a small sh script that writes
 //! its arguments to a file and runs what comes after the image, in the
-//! draft's folder, as the image would in its working directory. So these
+//! weave's folder, as the image would in its working directory. So these
 //! tests need no Docker.
 
 use std::error::Error;
@@ -27,7 +27,7 @@ type TestResult = Result<(), Failure>;
 /// The image the threadings here name.
 const IMAGE: &str = "stoe-test:local";
 
-/// A folder in the temporary directory, removed when dropped: the draft,
+/// A folder in the temporary directory, removed when dropped: the weave,
 /// its `leaves/`, the threading, the fake `docker` in `bin/`, and the file
 /// it writes its arguments to.
 struct Weave(PathBuf);
@@ -80,7 +80,7 @@ impl Weave {
             .collect()
     }
 
-    /// Start the binary on a threading of this draft with `more` keys, on
+    /// Start the binary on a threading of this weave with `more` keys, on
     /// a free port, with `path` as its `PATH`: the process, and the address
     /// it serves.
     async fn start(&self, more: &Value, path: &str) -> Result<(Child, String), Failure> {
@@ -157,7 +157,7 @@ async fn settled(
     Err(format!("the records never settled: {states:?}").into())
 }
 
-/// A draft that runs each kind of command in turn: a line, a name the
+/// A weave that runs each kind of command in turn: a line, a name the
 /// threading gives a leaf for, a name found in `leaves/`, and a list whose
 /// program is that name. Each passes on a record that says `"ok":true`,
 /// and a record that fails one is `no`.

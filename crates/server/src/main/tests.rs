@@ -9,11 +9,11 @@ use super::*;
 
 type Failure = Box<dyn Error + Send + Sync>;
 
-/// The example definitions, by the paths of their files from this crate's
+/// The example weaves, by the paths of their files from this crate's
 /// directory, where a test runs. No host knows them by name.
 const DEV: &str = "../../examples/definitions/dev.json";
 const INTAKE: &str = "../../examples/intake/intake.json";
-/// The dev draft by an absolute path, for a document written elsewhere.
+/// The dev weave by an absolute path, for a document written elsewhere.
 const DEV_ABSOLUTE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../examples/definitions/dev.json"
@@ -31,7 +31,7 @@ fn work_item(id: &str) -> serde_json::Value {
 }
 
 /// `cat` for each command the dev example names, `work` and `check`, as
-/// `--run` gives them: the dev definition has no leaves folder, and a
+/// `--run` gives them: the dev weave has no leaves folder, and a
 /// command that is in none is refused at start.
 fn leaves() -> Vec<(String, String)> {
     ["work", "check"]
@@ -53,7 +53,7 @@ fn cli(draft: Option<&str>) -> Cli {
     }
 }
 
-/// **`LOOM-construct`.** A loom is not built without a definition: with
+/// **`LOOM-construct`.** A loom is not built without a weave: with
 /// no `--draft` the binary refuses before it starts a loom. The ready
 /// shutdown future means a run that did proceed would return here, so
 /// `Err` is the flag being absent, not the server failing.
@@ -71,8 +71,8 @@ fn run_accepts_the_dev_loom() {
     assert!(run(cli(Some(DEV)), |_| async {}).is_ok());
 }
 
-/// **`LOOM-construct`.** `--draft` takes the path of a definition's file,
-/// so any word parses. A definition given alone is `--draft` too, and
+/// **`LOOM-construct`.** `--draft` takes the path of a weave's file,
+/// so any word parses. A weave given alone is `--draft` too, and
 /// the two are not given together; `--loom`, its name before, is not a
 /// flag. The flags of the fixed tick are gone: `--table` and
 /// `--tick-ms` are not flags, and nothing is polled, so `--poll-ms` is not
@@ -94,8 +94,8 @@ fn cli_reads_its_flags() {
     assert!(Cli::try_parse_from(["sto", "--loom", "dev"]).is_err());
 }
 
-/// **`LOOM-construct`.** A `--draft` that is not a definition's document
-/// is refused by `run`, which starts no loom with no definition behind
+/// **`LOOM-construct`.** A `--draft` that is not a weave's document
+/// is refused by `run`, which starts no loom with no weave behind
 /// it. No name is known: `--draft dev` is the file `dev`, and the error
 /// names the file it could not read.
 #[test]
@@ -106,14 +106,11 @@ fn run_refuses_an_unknown_loom() {
             .map(|error| error.to_string())
             .unwrap_or_default();
 
-        assert!(
-            error.starts_with(&format!("definition {name}: ")),
-            "{error}"
-        );
+        assert!(error.starts_with(&format!("weave {name}: ")), "{error}");
     }
 }
 
-/// **`LOOM-host`.** The flags build the host document they spell: a flag
+/// **`LOOM-host`.** The flags build the threading they spell: a flag
 /// that was not given says nothing, so the document's own word, or the
 /// default, stands.
 #[test]
@@ -168,7 +165,7 @@ fn listen_flag_stands_over_the_documents_listen() -> Result<(), Failure> {
     Ok(())
 }
 
-/// A host document in the temporary directory, removed when dropped.
+/// A threading in the temporary directory, removed when dropped.
 struct Written(PathBuf);
 
 impl Written {
@@ -192,10 +189,10 @@ async fn manifest_at(url: String) -> Result<stoe_core::LoomManifest, Failure> {
     Ok(reqwest::get(format!("{url}{path}")).await?.json().await?)
 }
 
-/// **`LOOM-http-manifest`** / **`LOOM-host`.** A definition has no name
+/// **`LOOM-http-manifest`** / **`LOOM-host`.** A weave has no name
 /// (decision 0020): the loom is named where it is started. Started with
 /// `--name`, its manifest carries that name; started without, its
-/// definition's file name without `.json`.
+/// weave's file name without `.json`.
 #[test]
 fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Failure> {
     let cat = ["--run", "work=cat", "--run", "check=cat"];
@@ -217,7 +214,7 @@ fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Fail
     Ok(())
 }
 
-/// **`LOOM-host`.** `--host` names a host document, and the binary runs
+/// **`LOOM-host`.** `--host` names a threading, and the binary runs
 /// what it says with no other flag: here the dev loom, with the leaf for
 /// the command of its start. A flag given beside the document stands over
 /// it: `--draft` with the intake example's file serves the intake loom from
@@ -226,7 +223,7 @@ fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Fail
 /// key; so is a file that is not there.
 #[test]
 fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure> {
-    // Written in the temporary directory, the document names its draft by
+    // Written in the temporary directory, the document names its weave by
     // an absolute path: a relative one is read from the document's folder.
     let document = Written::new(
         "dev",
@@ -274,7 +271,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
-    assert!(error.contains("host document no/such/host.json"), "{error}");
+    assert!(error.contains("threading no/such/host.json"), "{error}");
     Ok(())
 }
 
@@ -393,7 +390,7 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     Ok(())
 }
 
-/// **`LOOM-start`.** With no host document the loom starts, and a posted
+/// **`LOOM-start`.** With no threading the loom starts, and a posted
 /// record is placed at the start.
 #[test]
 fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(), Failure> {
@@ -411,9 +408,9 @@ fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(),
     Ok(())
 }
 
-/// Decision 0026, item 24.1: `sto check <draft>` is a subcommand beside
-/// serving: it parses to `check`, a definition alone still parses as the
-/// definition to serve, and a serving flag is not given with `check`.
+/// Decision 0026, item 24.1: `sto check <weave>` is a subcommand beside
+/// serving: it parses to `check`, a weave alone still parses as the
+/// weave to serve, and a serving flag is not given with `check`.
 #[test]
 fn check_0026_is_a_subcommand_beside_serving() -> Result<(), Failure> {
     let checked = Cli::try_parse_from(["sto", "check", "draft.json"])?;
@@ -451,7 +448,7 @@ fn check_0026_the_dev_example_has_no_fault() {
 }
 
 /// Decision 0026, item 24.1: each fault is one line, the file it is in
-/// first, and the status is 1; `-` is the draft on stdin, and is the file
+/// first, and the status is 1; `-` is the weave on stdin, and is the file
 /// the faults are said of.
 #[test]
 fn check_0026_prints_each_fault_of_the_file_it_read() {
@@ -468,7 +465,7 @@ fn check_0026_prints_each_fault_of_the_file_it_read() {
     );
 }
 
-/// Decision 0026, item 24.1: a draft that cannot be read is status 2, with
+/// Decision 0026, item 24.1: a weave that cannot be read is status 2, with
 /// the reason on stderr and nothing on stdout.
 #[test]
 fn check_0026_a_draft_that_cannot_be_read_is_status_2() {

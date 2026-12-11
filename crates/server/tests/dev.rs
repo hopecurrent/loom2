@@ -1,5 +1,5 @@
-//! The dev example: `examples/definitions/dev.json`, under its host
-//! document, `examples/dev.json`.
+//! The dev example: `examples/definitions/dev.json`, under its
+//! threading, `examples/dev.json`.
 //!
 //! **`LOOM-take`** / **`LOOM-exit`** / **`LOOM-stdin`.** `dev` is one loom.
 //! A piece of work is posted to its start, `queued`, whose `take` is
@@ -41,16 +41,16 @@ const GREEN_WORK: &str =
 /// [`GREEN_WORK`] printed.
 const CHECK_SEES_THE_WORK: &str = r#"grep -q '"branch":"work/w-1"'"#;
 
-/// The path of the example host document.
+/// The path of the example threading.
 fn host_document() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/dev.json")
 }
 
 /// The dev example, as `definition` writes it, served on a random
-/// localhost port under the example host document, with `work` and
+/// localhost port under the example threading, with `work` and
 /// `check` as the commands for its two states.
 async fn serve(definition: Definition, work: &str, check: &str) -> Result<RunningLoom, Failure> {
-    // The example host document still reads, and says nothing of where a
+    // The example threading still reads, and says nothing of where a
     // record is placed.
     host::settle(host::read(&host_document())?)?;
     let parts = definition

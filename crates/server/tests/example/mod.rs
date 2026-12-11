@@ -1,4 +1,4 @@
-//! The example definition in `examples/definitions/`, `dev`, read as a test
+//! The example weave in `examples/definitions/`, `dev`, read as a test
 //! reads it. No host knows it by name: a test that wants the dev loom loads
 //! its file, as anyone would.
 //!
@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stoe_engine::define::{Definition, write_duration};
 
-/// The path of the example definition called `name`: `dev`.
+/// The path of the example weave called `name`: `dev`.
 #[must_use]
 pub fn path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -23,7 +23,7 @@ pub fn path(name: &str) -> PathBuf {
         .join(format!("{name}.json"))
 }
 
-/// The document of the example definition called `name`, as its file holds
+/// The document of the example weave called `name`, as its file holds
 /// it.
 ///
 /// # Errors
@@ -33,11 +33,11 @@ pub fn json(name: &str) -> io::Result<String> {
     std::fs::read_to_string(path(name))
 }
 
-/// The example definition called `name`.
+/// The example weave called `name`.
 ///
 /// # Errors
 ///
-/// When the file cannot be read or is not a definition.
+/// When the file cannot be read or is not a weave.
 pub fn definition(name: &str) -> io::Result<Definition> {
     Definition::from_json(&json(name)?).map_err(io::Error::other)
 }
@@ -59,7 +59,7 @@ pub fn work_item(id: &str, kind: &str, red_tests: &[&str], allowed_paths: &[&str
     })
 }
 
-/// The example definition called `name`, with each of its thirty-minute
+/// The example weave called `name`, with each of its thirty-minute
 /// times written as `time` instead: how long the dev loom waits for its
 /// work.
 ///

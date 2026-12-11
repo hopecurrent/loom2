@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS stoe_events
     -- The CloudEvents attributes Stoe sends.
     specversion LowCardinality(String),
     id          String,                     -- unique within its source
-    source      LowCardinality(String),     -- the draft's name
+    source      LowCardinality(String),     -- the weave's name
     type        LowCardinality(String),     -- stoelzl.record.posted, ...
     time        DateTime64(3, 'UTC'),       -- RFC 3339, read best effort
     subject     String,                     -- the record's ID

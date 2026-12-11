@@ -1,4 +1,4 @@
-//! Decision 0026, item 24.5: `sto graph --format dot` prints the draft as
+//! Decision 0026, item 24.5: `sto graph --format dot` prints the weave as
 //! Graphviz DOT and `--format svg` as SVG, each drawing what Mermaid draws
 //! (decision 0028: each state's command under its name, no colours);
 //! `--format mermaid` is the default. Run as a user runs it, as a process.
@@ -26,7 +26,7 @@ digraph {
     end [shape=doublecircle, label=\"\"];
 ";
 
-/// A draft with each kind of way out, and a state for each verb.
+/// A weave with each kind of way out, and a state for each verb.
 const KINDS: &str = r#"{
   "weavecode": 1,
   "start": "proposed",
@@ -54,7 +54,7 @@ const KINDS: &str = r#"{
   }
 }"#;
 
-/// A draft whose names and labels hold what DOT, SVG or XML would
+/// A weave whose names and labels hold what DOT, SVG or XML would
 /// misread: quotes, a backslash, `<`, `&`, a new line, a tab, a NUL; and a
 /// state with a way out to itself; a command written as a list.
 const ODD: &str = r#"{
@@ -260,7 +260,7 @@ fn graph_0026_24_5_prints_the_dev_example_as_svg() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.5: SVG made from a draft whose names XML would
+/// Decision 0026, item 24.5: SVG made from a weave whose names XML would
 /// misread is still well-formed, and names every state, each line of a
 /// name its own line of text; a state with a way out to itself is drawn.
 #[test]
@@ -288,7 +288,7 @@ fn graph_0026_24_5_prints_well_formed_svg_for_any_name() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.5: the SVG is the same every time a draft is
+/// Decision 0026, item 24.5: the SVG is the same every time a weave is
 /// drawn.
 #[test]
 fn graph_0026_24_5_draws_the_same_svg_every_time() -> TestResult {
@@ -310,7 +310,7 @@ fn graph_0026_24_5_makes_svg_with_no_program_outside_it() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, items 24.5 and 25.4: a draft with faults is drawn in no
+/// Decision 0026, items 24.5 and 25.4: a weave with faults is drawn in no
 /// format: each fault is printed on stderr at its line and column, as
 /// `sto check` prints it, and it exits 1, as for Mermaid.
 #[test]
@@ -336,7 +336,7 @@ fn graph_0026_24_5_draws_no_draft_with_faults_in_any_format() -> TestResult {
 }
 
 /// Decision 0026, item 24.5: a format `sto graph` does not draw is
-/// refused before any draft is read, with the formats it does draw.
+/// refused before any weave is read, with the formats it does draw.
 #[test]
 fn graph_0026_24_5_refuses_a_format_it_does_not_draw() -> TestResult {
     let output = graph(&["--format", "png", DEV], "", false)?;

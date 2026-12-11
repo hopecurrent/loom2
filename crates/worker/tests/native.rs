@@ -2,7 +2,7 @@
 //! results.
 //!
 //! **`LOOM-host`.** A loom is the same loom whatever hosts it. The native
-//! host here is `stoe-server`, serving a definition's JSON document over
+//! host here is `stoe-server`, serving a weave's JSON document over
 //! real HTTP; the Worker's host is handed the same document and the same
 //! requests.
 
@@ -157,7 +157,7 @@ fn ask_worker(host: &mut Host<Sqlite>, asked: &Asked) -> (Response, Option<u64>)
     host.fetch(&request, now())
 }
 
-const WORK_ITEM: &str = r#"{"id":"w1","repository":"loom2","red_tests":["a"]}"#;
+const WORK_ITEM: &str = r#"{"id":"w1","repository":"stoelzl","red_tests":["a"]}"#;
 
 /// The body that was an envelope, before a post's body was the record: a
 /// record like any other now (decision 0025, the standing rule).
@@ -254,7 +254,7 @@ async fn looms_host_worker_replies_as_the_native_host_does() -> TestResult {
     let client = reqwest::Client::new();
     let mut config = Config::read(&dev(), native.base_url());
     // Both hosts serve the loom `dev`: the native one names it after its
-    // definition's file, and the Worker is told the name.
+    // weave's file, and the Worker is told the name.
     config.name = "dev".to_string();
     let mut worker = Host::start(&config, Sqlite::new()?)?;
 

@@ -1,11 +1,11 @@
-//! This file holds the language to decision 0019, point 1: loomcode has
+//! This file holds the language to decision 0019, point 1: weavecode has
 //! four parts, and nothing else is a word of it. The words are those of
 //! decision 0020, point 10, written as decision 0021 says.
 //!
-//! **`LOOM-words`** / **`LOOM-guard`** / **`LOOM-construct`.** Loomcode is
+//! **`LOOM-words`** / **`LOOM-guard`** / **`LOOM-construct`.** Weavecode is
 //! written as JSON, the only form a host reads; the Rust calls in
-//! `stoe_engine::define` mirror it, for tests. A definition that uses every
-//! word, written with the Rust calls, is the same definition read from
+//! `stoe_engine::define` mirror it, for tests. A weave that uses every
+//! word, written with the Rust calls, is the same weave read from
 //! JSON, is written back the same, and builds. The keys the JSON form reads
 //! are exactly the words, and so are the Rust calls, listed here by hand:
 //! a call added without a key, or a key without a call, fails it.
@@ -92,7 +92,7 @@ fn compare(op: Op, left: &str, right: impl Into<Value>) -> Expr {
     Expr::compare(op, Expr::field(left), Expr::literal(right))
 }
 
-/// A definition that uses every word, written with the Rust calls.
+/// A weave that uses every word, written with the Rust calls.
 #[rustfmt::skip]
 fn every_word() -> Definition {
     let ruled = Expr::compare(Op::Eq, Expr::field("ruling"), Expr::literal("yes"))
@@ -129,7 +129,7 @@ fn every_word() -> Definition {
         .into()
 }
 
-/// The same definition, as JSON, in the order it is written.
+/// The same weave, as JSON, in the order it is written.
 const EVERY_WORD: &str = r#"{
     "weavecode": 1,
     "start": "received",
@@ -183,7 +183,7 @@ fn every_word_json() -> Result<Value, serde_json::Error> {
 }
 
 /// Every key of every object in `value`, but the names of the states,
-/// which are the definition's own.
+/// which are the weave's own.
 fn keys(value: &Value, found: &mut BTreeSet<String>) {
     match value {
         Value::Object(fields) => {
@@ -226,13 +226,13 @@ fn listed(json: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Whether a definition that writes `json` is read.
+/// Whether a weave that writes `json` is read.
 fn read(json: &str) -> bool {
     Definition::from_json(json).is_ok()
 }
 
-/// **`LOOM-words`** / **`LOOM-construct`.** A definition that uses every
-/// word, written with the Rust calls, is equal to the same definition read
+/// **`LOOM-words`** / **`LOOM-construct`.** A weave that uses every
+/// word, written with the Rust calls, is equal to the same weave read
 /// from JSON, is written back the same, and builds.
 #[test]
 fn looms_words_every_word_written_in_rust_is_the_json_form() -> TestResult {
@@ -254,7 +254,7 @@ fn looms_words_every_word_written_in_rust_is_the_json_form() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-words`** / **`LOOM-guard`.** The definition that uses every word
+/// **`LOOM-words`** / **`LOOM-guard`.** The weave that uses every word
 /// writes exactly the words, and `weavecode` at the top: no key of its JSON
 /// is anything else, and every word is one of its keys.
 #[test]
@@ -283,7 +283,7 @@ fn looms_words_the_reader_reads_exactly_the_words() -> TestResult {
         r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "when": { "x": 1 }, "go": "b" }] } } }"#,
     ];
     // At each place, the keys known only to be refused, each with a
-    // definition that writes it there.
+    // weave that writes it there.
     let refused: [&[(&str, &str)]; 4] = [
         &[
             ("loom", r#"{ "loom": "a" }"#),

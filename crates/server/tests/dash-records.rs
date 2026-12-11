@@ -195,7 +195,7 @@ async fn closed_port() -> std::io::Result<u16> {
 /// Decision 0026, point 5, item 24.13. For each loom, `GET /looms` says
 /// the five records that have been in their state longest, the longest
 /// first: each with its ID, its state, its `since`, how long it has
-/// waited, and, where its state has an `after` way out in the draft, when
+/// waited, and, where its state has an `after` way out in the weave, when
 /// that way out opens, `since` and the time.
 #[tokio::test]
 async fn dash_shows_the_records_waiting_longest() -> TestResult {

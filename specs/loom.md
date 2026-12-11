@@ -28,13 +28,13 @@ orchestrator. The graph may have cycles.
 | record | a typed payload with a state |
 | envelope | a record wrapped for transport: id, type, producedBy, producedAt |
 | transition | a row in a DFA table: from, event, guard, to, effects. The event is the row's name |
-| entry state | a state a record may arrive in; the definition names them and the host binds each source and type to one |
+| entry state | a state a record may arrive in; the weave names them and the host binds each source and type to one |
 | input | the arriving record, as read for one step by the record it names |
 | guard | a pure predicate: `(record, input, params, now) → error string or pass` |
 | step | the one call into the engine: `(arrivals, now) → (produced, an outcome per arrival, next wake time)` |
 | host | what calls `step`, does the IO and keeps the records: a binary, a Worker |
-| definition | everything that makes one loom that loom: its states and their ways out, its entry states, what it consumes and produces. Data |
-| host document | what a host is told about where things are, as data |
+| weave | everything that makes one loom that loom: its states and their ways out, its entry states, what it consumes and produces. Data |
+| threading | what a host is told about where things are, as data |
 | effect | something a transition asks for, returned from `step` for the host to carry out |
 | leaf | where a loom touches something that is not a loom: the command that carries out an effect |
 | run | a transition's word that it has an effect carried out: `run(effect, [results])` |
@@ -147,9 +147,9 @@ identity.
 
 Overtaken by decision 0019: it moves to the host. Removed in 22.25.
 
-**`LOOM-entry`.** A definition MUST name the states a record may arrive in.
+**`LOOM-entry`.** A weave MUST name the states a record may arrive in.
 The host MUST bind each source of records, and each record type from it, to
-one of them. A definition MUST NOT name an upstream. A record posted or
+one of them. A weave MUST NOT name an upstream. A record posted or
 polled from a source and of a type with no binding MUST be refused. A result
 with no binding is not refused: it is an input and is not held
 (`LOOM-result-input`). Any other arriving record is held under its own
@@ -195,8 +195,8 @@ floor that brings the record then.
 
 Overtaken by decision 0019; removed in 22.25.
 
-**`LOOM-start`.** A host MUST be able to start a loom from its definition
-alone. A host document is for where things are: the upstreams, the entry
+**`LOOM-start`.** A host MUST be able to start a loom from its weave
+alone. A threading is for where things are: the upstreams, the entry
 state each source's records arrive in (`LOOM-entry`), where the loom serves,
 where its records are kept, whom to notify, and a command for an effect when
 it names one (`LOOM-command`).
@@ -208,13 +208,13 @@ effect MUST be carried out by a leaf, and a leaf is a command. Anything else
 that does work for a weave is a loom, reached as any loom is: by its
 endpoint, through records. The host MUST give the command the effect's record
 on its standard input, and MUST end it when its time limit passes. Where a
-command runs is the host's: a definition and a host document MUST NOT say
-it, and one host document MUST run unchanged on every host. A command
+command runs is the host's: a weave and a threading MUST NOT say
+it, and one threading MUST run unchanged on every host. A command
 MAY run more than once for one effect.
 
 **`LOOM-run`.** A transition that runs an effect MUST declare the results its
 command may give: `run(effect, [results])`. Each result is a record type the
-definition names. Two runs of one effect MUST declare the same results. A run
+weave names. Two runs of one effect MUST declare the same results. A run
 that declares no result is not waited for. A result, and a failure, MUST
 reach the loom as an arrival, through `step`, as any record does.
 
@@ -225,7 +225,7 @@ Superseded by decision 0018; removed by item 22.25 once nothing cites it.
 something that is not one of its run's results, or was still running when
 its time limit passed. A failure MUST be made only by the host: nothing a
 command gives, and no record posted or polled, MUST be read as one. A
-definition MUST NOT name a failure as a result.
+weave MUST NOT name a failure as a result.
 
 Superseded by decision 0018; removed by item 22.25 once nothing cites it.
 
@@ -242,9 +242,9 @@ Superseded by decision 0018; removed by item 22.25 once nothing cites it.
 The first two do not apply to a run that declares no result.
 
 **`LOOM-command`.** A host MUST take an effect's command from the first of
-these that has one: the host document, when it names a command for the
-effect; the definition, when the run carries its command (`sh`); the file
-named for the effect in the `leaves` folder beside the definition. A host
+these that has one: the threading, when it names a command for the
+effect; the weave, when the run carries its command (`sh`); the file
+named for the effect in the `leaves` folder beside the weave. A host
 MUST NOT look for an effect's command on the machine's command path.
 
 **`LOOM-result`.** What a command gives MUST be read as one of its run's
@@ -272,9 +272,9 @@ still held.
 
 Superseded by decision 0018; removed by item 22.25 once nothing cites it.
 
-**`LOOM-trust`.** A definition is data, with or without commands in it. A
-host MUST run every definition it is given the same way, whatever the
-definition carries and wherever it came from. A definition is not made safe
+**`LOOM-trust`.** A weave is data, with or without commands in it. A
+host MUST run every weave it is given the same way, whatever the
+weave carries and wherever it came from. A weave is not made safe
 by leaving its commands out: it can run any command a host has for its
 effects, with records of its choosing.
 
@@ -329,19 +329,19 @@ receives. No loom MUST trust an upstream's gate.
 
 Overtaken by decision 0019; removed in 22.25.
 
-### 2.10 Loomcode
+### 2.10 Weavecode
 
 **`LOOM-alone`.** A record MUST move only by its own table and the commands
 of its own states. A record MUST NOT name another record or be its input.
 
 **`LOOM-state-only`.** The engine MUST read nothing of a record but its
-`state`, unless a condition in the definition names a field. It MUST read
+`state`, unless a condition in the weave names a field. It MUST read
 nothing of an envelope. The ID a record is held under is the store's to hand
 out, and the engine MUST NOT look inside it.
 
 **`LOOM-number`.** A command MUST be known by a number the loom hands out.
 `step` returns the number with the command, and the host MUST report how a
-command ended by that number alone. A definition MUST NOT name the number,
+command ended by that number alone. A weave MUST NOT name the number,
 and the host MUST NOT be told which record the command is for.
 
 **`LOOM-stdin`.** A command MUST be handed the record on its standard input.
@@ -353,8 +353,8 @@ and the host MUST NOT be told which record the command is for.
 
 **`LOOM-side-channel`.** A sender MAY name the state a record is placed in,
 and a record sent with no state named MUST be placed at the start. A record
-sent to a state the definition does not have MUST be refused, and nothing
-held. Nothing declares which states a sender may name, and the definition
+sent to a state the weave does not have MUST be refused, and nothing
+held. Nothing declares which states a sender may name, and the weave
 MUST have no word for it (decision 0020).
 
 **`LOOM-no-produce`.** A loom MUST NOT produce records. Nothing in the

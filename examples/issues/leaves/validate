@@ -1,9 +1,9 @@
 #!/bin/sh
 # examples/issues/leaves/validate — check that an issue follows the format.
 #
-# The issues draft runs this as the `run` of its start, `posted`
+# The issues weave runs this as the `run` of its start, `posted`
 # (examples/issues/issues.json names `validate`, and the host finds this
-# file in the draft's leaves/ folder):
+# file in the weave's leaves/ folder):
 #
 #     sto --host examples/issues/threading.json
 #

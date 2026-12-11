@@ -1,7 +1,7 @@
 //! The host: a loom's store, what it is told, and calls to `step`.
 //!
 //! [`Host`] is everything the Worker does for a loom that is not a Worker
-//! type. It is handed a definition, as data, and a database; it names no
+//! type. It is handed a weave, as data, and a database; it names no
 //! table, no state and no record type (`LOOM-host`). It chooses no
 //! transition and evaluates no guard: every one of those is the engine's
 //! `step`. A record is the JSON that arrived.
@@ -20,7 +20,7 @@
 //!   is a timer.
 //! - **A state's command ends.** [`Host::finished`]: see below.
 //!
-//! **`LOOM-entry`.** The definition names its start, and what the host is
+//! **`LOOM-entry`.** The weave names its start, and what the host is
 //! told says nothing of where a record is placed. **`LOOM-start`.** A
 //! record sent to no state is placed at the start, as on the native host
 //! (decision 0020, point 8). No upstream is polled (decision 0019).
@@ -34,7 +34,7 @@
 //!
 //! **A state's command** (`LOOM-verb`, `LOOM-exit`). A step also returns
 //! the commands it started, each with its number. The host says which to
-//! start ([`Host::commands`]), each found in the host document's leaves
+//! start ([`Host::commands`]), each found in the threading's leaves
 //! (R8), and the Worker tells a container object for each, named by the
 //! number. How command N ended comes back to [`Host::finished`] with the
 //! number and no record (R10), which calls `step` with no arrival and that
@@ -74,9 +74,9 @@ use crate::store::SqlStore;
 /// What a host is told when it starts. All of it is data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
-    /// The loom's definition, as its JSON document.
+    /// The loom's weave, as its JSON document.
     pub definition: String,
-    /// The loom's name, which its manifest carries. A definition has no
+    /// The loom's name, which its manifest carries. A weave has no
     /// name (decision 0020): [`Config::read`] names the loom after its
     /// endpoint ([`name_of`]).
     pub name: String,
@@ -100,8 +100,8 @@ pub struct Config {
 impl Config {
     /// What a Worker's variables say.
     ///
-    /// `definition` is the loom's definition, as its JSON document: the
-    /// Worker knows no definition by name, and is handed the one it serves
+    /// `definition` is the loom's weave, as its JSON document: the
+    /// Worker knows no weave by name, and is handed the one it serves
     /// as data. It is read when the host starts ([`Host::start`]).
     /// `endpoint` is the address the Worker is reached at. A posted record
     /// is placed at the start, or in the state its sender names. The loom
@@ -119,9 +119,9 @@ impl Config {
         }
     }
 
-    /// What a host document says, for a Worker reached at `endpoint` that
-    /// serves `definition`, the loom's definition as its JSON document: the
-    /// same host document a native host is started with (`--host`), and
+    /// What a threading says, for a Worker reached at `endpoint` that
+    /// serves `definition`, the loom's weave as its JSON document: the
+    /// same threading a native host is started with (`--host`), and
     /// every key of it.
     ///
     /// ```json
@@ -134,7 +134,7 @@ impl Config {
     ///
     /// `draft`, `port`, `listen`, `data` and `token` are read and not used:
     /// a Worker's token is its secret `STOE_TOKEN`, and a Worker
-    /// is handed its definition as data, is reached at its own address, and
+    /// is handed its weave as data, is reached at its own address, and
     /// keeps its records in its object's storage. A state's command is run in a container
     /// ([`crate::leaf`]). A key the document does not know is an error, as
     /// it is on the native host.
@@ -214,14 +214,14 @@ pub struct Host<Q: Sql> {
     sql: Q,
     /// The time the alarm was last set to, as far as this host knows.
     armed: Option<u64>,
-    /// The leaves the host document gives, as it gives them: where a
+    /// The leaves the threading gives, as it gives them: where a
     /// state's command is looked for (R8).
     lines: Leaves,
     /// The token every request but `GET /health` must carry, when there is
     /// one.
     token: Option<Token>,
-    /// The draft `GET /health` says the loom runs: its name, and the
-    /// SHA-256 of the definition as the host was handed it.
+    /// The weave `GET /health` says the loom runs: its name, and the
+    /// SHA-256 of the weave as the host was handed it.
     draft: Draft,
     /// The state's commands to start that have not been asked for yet: one
     /// for each a step started.
@@ -263,11 +263,11 @@ impl<Q: Sql> Host<Q> {
     ///
     /// # Errors
     ///
-    /// Every reason the host cannot start: the definition is not one, it
+    /// Every reason the host cannot start: the weave is not one, it
     /// does not make a loom, or the store's tables could not be made.
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
-        let definition = Definition::from_json(&config.definition)
-            .map_err(|error| format!("definition: {error}"))?;
+        let definition =
+            Definition::from_json(&config.definition).map_err(|error| format!("weave: {error}"))?;
         let mut parts = definition
             .parts::<Value, ()>(&config.name)
             .map_err(join_reasons)?;
@@ -588,7 +588,7 @@ impl<Q: Sql> Host<Q> {
         }));
     }
 
-    /// What a step did: a [`CommandStart`] for each command it started, found in the host document's leaves (R8), and a
+    /// What a step did: a [`CommandStart`] for each command it started, found in the threading's leaves (R8), and a
     /// line for the log for each record that is gone (`LOOM-gone`), as the
     /// native host writes it.
     ///
@@ -635,7 +635,7 @@ impl<Q: Sql> Host<Q> {
     }
 }
 
-/// Each reason a definition is not a loom, on one line.
+/// Each reason a weave is not a loom, on one line.
 fn join_reasons<E: ToString>(errors: Vec<E>) -> String {
     let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
     reasons.join("; ")

@@ -20,7 +20,7 @@ fn a_loom_is_asked_where_it_listens() {
 
 /// Decision 0026, point 5. From a threading the dashboard learns the
 /// loom's address, as a host settles it when the threading says none, the
-/// variable its token is read from, and its draft, beside the threading. A variable that is not
+/// variable its token is read from, and its weave, beside the threading. A variable that is not
 /// set is said, not read as no token.
 #[test]
 fn a_threading_says_where_the_loom_is_and_its_token() -> Result<(), String> {
@@ -77,8 +77,8 @@ fn since_is_read_as_a_loom_writes_it() {
     }
 }
 
-/// Item 24.13. Of a draft, each state with an `after` way out and the
-/// soonest it opens; a draft with faults has none.
+/// Item 24.13. Of a weave, each state with an `after` way out and the
+/// soonest it opens; a weave with faults has none.
 #[test]
 fn the_soonest_after_of_each_state() {
     let draft = r#"{
@@ -95,7 +95,7 @@ fn the_soonest_after_of_each_state() {
         afters,
         BTreeMap::from([("new".to_string(), 60_000), ("done".to_string(), 2_000)])
     );
-    assert!(super::afters(b"{ not a draft").is_empty());
+    assert!(super::afters(b"{ not a weave").is_empty());
 }
 
 /// Item 24.13. The records that have waited longest are the earliest

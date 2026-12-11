@@ -21,7 +21,7 @@ const URI: &str = "file:///drafts/two.sto.json";
 /// entry `{ "go": "c" }` at byte column 59 of the one line.
 const DEAD: &str = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
 
-/// A draft with no fault.
+/// A weave with no fault.
 const CLEAN: &str =
     r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }] }, "b": {} } }"#;
 
@@ -135,7 +135,7 @@ impl Server {
     }
 }
 
-/// Decision 0026, point 7; item 24.8: a draft opened with a fault gets
+/// Decision 0026, point 7; item 24.8: a weave opened with a fault gets
 /// that fault as a diagnostic: its range from the fault's line and column
 /// to the end of the line, its code, its message, severity error.
 #[test]
@@ -164,7 +164,7 @@ fn lsp_0026_an_opened_draft_with_a_fault_gets_it_as_a_diagnostic() -> TestResult
     Ok(())
 }
 
-/// Decision 0026, point 7; item 24.8: a draft changed to one with no
+/// Decision 0026, point 7; item 24.8: a weave changed to one with no
 /// fault gets an empty list, so the fault said before clears; changed back,
 /// it gets the fault again.
 #[test]
@@ -183,7 +183,7 @@ fn lsp_0026_a_change_to_no_fault_clears_the_faults() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 7; item 24.8: a draft that does not parse is a
+/// Decision 0026, point 7; item 24.8: a weave that does not parse is a
 /// fault too, placed where `sto check` places it.
 #[test]
 fn lsp_0026_a_draft_that_does_not_parse_is_a_diagnostic() -> TestResult {
@@ -310,7 +310,7 @@ fn lsp_0026_an_editor_gone_before_initialize_exits_1() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, point 7; item 25.1: a way out to a state the draft does
+/// Decision 0026, point 7; item 25.1: a way out to a state the weave does
 /// not write is a diagnostic of severity warning (2), after the faults'
 /// errors (1), at its entry, code `unwritten-state`.
 #[test]

@@ -1,4 +1,4 @@
-//! A definition as one JSON document (decision 0003).
+//! A weave as one JSON document (decision 0003).
 //!
 //! The document is written by state, in the builder's words, not as the
 //! table the engine walks: see the [parent module](super) for what it looks
@@ -89,16 +89,16 @@ impl<'de> Deserialize<'de> for Span {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Document {
-    /// The weavecode version the draft is written in, at the top (decision
-    /// 0025, point 12). Required: a draft without it is refused, and only
-    /// [`WEAVECODE`] is read. A definition is written in the last of them.
+    /// The weavecode version the weave is written in, at the top (decision
+    /// 0025, point 12). Required: a weave without it is refused, and only
+    /// [`WEAVECODE`] is read. A weave is written in the last of them.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "written"
     )]
     weavecode: Option<u64>,
-    /// The key a definition's name was written under before decision 0020:
+    /// The key a weave's name was written under before decision 0020:
     /// known, so that it is refused in words.
     #[serde(
         default,
@@ -144,9 +144,9 @@ fn written<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D:
         .map(|version| version.as_u64())
 }
 
-/// What a draft without `weavecode` is refused with.
+/// What a weave without `weavecode` is refused with.
 const NO_WEAVECODE: &str =
-    "a draft says the weavecode it is written in, at the top: write \"weavecode\": 1";
+    "a weave says the weavecode it is written in, at the top: write \"weavecode\": 1";
 
 /// `version`, when this loom reads it.
 fn weavecode(version: &serde_json::Value) -> Result<(), String> {
@@ -167,7 +167,7 @@ fn weavecode(version: &serde_json::Value) -> Result<(), String> {
 fn no_loom<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<IgnoredAny>, D::Error> {
     refused(
         deserializer,
-        "`loom` is not read: a definition has no name; the host names the loom, with --name or else the definition's file name",
+        "`loom` is not read: a weave has no name; the host names the loom, with --name or else the weave's file name",
     )
 }
 
@@ -175,7 +175,7 @@ fn no_loom<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<IgnoredA
 fn no_entries<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<IgnoredAny>, D::Error> {
     refused(
         deserializer,
-        "`entries` is not read: a definition names its one start, as in \"start\": \"received\", and a sender may name any other state",
+        "`entries` is not read: a weave names its one start, as in \"start\": \"received\", and a sender may name any other state",
     )
 }
 
@@ -679,11 +679,11 @@ impl From<Definition> for Document {
 impl TryFrom<Document> for Definition {
     type Error = &'static str;
 
-    /// The definition `document` writes. Every fault of the document but
+    /// The weave `document` writes. Every fault of the document but
     /// one was refused while it was read, where serde could place it: a
-    /// draft without `weavecode` is refused here, as there is no value to
+    /// weave without `weavecode` is refused here, as there is no value to
     /// place it at. It comes with no place, and `check` says it at 1:1, as
-    /// it says a draft that names no start.
+    /// it says a weave that names no start.
     fn try_from(document: Document) -> Result<Self, Self::Error> {
         if document.weavecode.is_none() {
             return Err(NO_WEAVECODE);

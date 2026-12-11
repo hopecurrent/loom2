@@ -1,10 +1,10 @@
 #!/bin/sh
-# cue/check — say what is wrong with a draft or a threading, without
+# cue/check — say what is wrong with a weave or a threading, without
 # starting a loom. Needs `cue` (cuelang.org) on the PATH, or CUE=<path>.
 #
-#   cue/check FILE...            each file: a draft if it has `state` or
+#   cue/check FILE...            each file: a weave if it has `state` or
 #                                `start`, else a threading. A threading
-#                                whose `draft` names a draft found beside
+#                                whose `draft` names a weave found beside
 #                                it, as the host finds it, is checked
 #                                with it.
 #   cue/check --strict FILE...   also say no to what the loom accepts but
@@ -43,7 +43,7 @@ check() {
 	"$cue" vet -d '#Threading' "$here"/weavecode.cue "$here"/threading.cue "$file" || return 1
 	[ -n "$strict" ] || return 0
 	draft_at=$("$cue" export -e draft --out text "$file" 2>/dev/null) || return 0
-	# The draft is looked for as the host looks: a relative `draft` beside the
+	# The weave is looked for as the host looks: a relative `draft` beside the
 	# threading, an absolute one as written, and nowhere else.
 	case $draft_at in
 	/*) path=$draft_at ;;
@@ -52,7 +52,7 @@ check() {
 	[ -f "$path" ] || return 0
 	printf '{"draft":%s,"threading":%s}' "$(cat "$path")" "$(cat "$file")" |
 		"$cue" vet -d '#DraftAndThreading' "$here"/weavecode.cue "$here"/threading.cue json: - ||
-		{ echo "  (in $file with its draft $path)" >&2; return 1; }
+		{ echo "  (in $file with its weave $path)" >&2; return 1; }
 }
 
 if [ "${1:-}" = --test ]; then

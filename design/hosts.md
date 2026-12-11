@@ -1,19 +1,19 @@
 # Where a loom runs
 
-A definition, and a host document when there is one, are the same in every
+A weave, and a threading when there is one, are the same in every
 place below. What differs is the host: what calls `step`, keeps the records,
 and runs a leaf's command (decisions 0012, 0013, 0015). On a machine a loom
-with no upstreams needs no host document: `loom <definition.json>` starts it,
-and a posted record enters the definition's entry state when it names one
-(decision 0017, point 2). With several entry states, a host document says
+with no upstreams needs no threading: `sto <weave.json>` starts it,
+and a posted record enters the weave's entry state when it names one
+(decision 0017, point 2). With several entry states, a threading says
 which.
 
 | | the binary on a machine | loom inside a container | a Worker on Cloudflare |
 |---|---|---|---|
-| you write | a definition, your commands, a host document when needed | the same, and a Dockerfile | a definition, a host document, your commands, a Dockerfile, deployment config |
-| you start it with | `loom dev.json`, or `loom --host runner.json` | `docker run my-image dev.json` | `wrangler deploy --var DEFINITION:…`, once, handed the definition as data |
-| the host is | the `loom` binary | the same binary, inside the container | a Durable Object |
-| records are kept in | a journal file (`--data`, or `data` in the host document); else memory | a journal file inside the container: lost when it stops unless a folder is mounted | the Durable Object's storage |
+| you write | a weave, your commands, a threading when needed | the same, and a Dockerfile | a weave, a threading, your commands, a Dockerfile, deployment config |
+| you start it with | `sto dev.json`, or `sto --host runner.json` | `docker run my-image dev.json` | `wrangler deploy --var DEFINITION:…`, once, handed the weave as data |
+| the host is | the `sto` binary | the same binary, inside the container | a Durable Object |
+| records are kept in | a journal file (`--data`, or `data` in the threading); else memory | a journal file inside the container: lost when it stops unless a folder is mounted | the Durable Object's storage |
 | work arrives by | `POST /records`, or a poll of an upstream: now when it notifies, else the fallback poll | the same, while the container is up | the same; a notification wakes the object |
 | it serves | `GET /records/{type}?since=`, what it produced, which a downstream polls; `GET /held/{type}`, what it holds, each record in its state | the same | the same |
 | a command runs in | the machine's shell, or a container the command starts | the container's own shell | a container started for that one effect |
@@ -26,9 +26,9 @@ which.
 
 The binary, on a machine or inside a container:
 
-1. Finds the effect's command, the first of: the host document's leaf for the
-   effect; the run's `sh` in the definition; the file `leaves/<effect>` beside
-   the definition (decision 0017). A host with none for an effect does not
+1. Finds the effect's command, the first of: the threading's leaf for the
+   effect; the run's `sh` in the weave; the file `leaves/<effect>` beside
+   the weave (decision 0017). A host with none for an effect does not
    start.
 2. Starts it and writes the effect's record to its standard input.
 3. Goes on serving; it does not wait.
@@ -36,8 +36,8 @@ The binary, on a machine or inside a container:
    printed object is the result it names with `"result"`, or the first the
    run declares; nothing printed, the status picks the result, 0 the first;
    anything else is `<effect>-failed`.
-5. Makes that the result's record and calls `step` with it. Where the host
-   document binds the result to an entry state it is held there; where it
+5. Makes that the result's record and calls `step` with it. Where the
+   threading binds the result to an entry state it is held there; where it
    binds none, it is only the input to the record that ran the effect, and is
    not kept (decision 0016).
 6. If the time limit passes first, kills the command and everything it

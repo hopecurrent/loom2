@@ -242,7 +242,7 @@ impl<E: fmt::Display> fmt::Display for StepError<E> {
 
 impl<E: std::error::Error> std::error::Error for StepError<E> {}
 
-/// A loom that can be stepped: a validated definition and the store its
+/// A loom that can be stepped: a validated weave and the store its
 /// records live in.
 pub struct Engine<R, S> {
     loom: Loom<R>,

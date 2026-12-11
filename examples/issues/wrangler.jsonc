@@ -1,14 +1,14 @@
-// The issues draft on a Worker. Its one command, `validate`, runs in a
+// The issues weave on a Worker. Its one command, `validate`, runs in a
 // container that exists only while it runs.
 //
 // Two Durable Object classes, as for the dev example
 // (crates/worker/wrangler.jsonc): `LoomObject` is the loom, the Rust host
 // in crates/worker, and `CommandObject` is where a command runs, each in a
 // container of its own. The Worker is built in that crate, so `main` and
-// the build point there. This file sits beside the draft because what it
-// says is the draft's: which image, which variables.
+// the build point there. This file sits beside the weave because what it
+// says is the weave's: which image, which variables.
 //
-// The Worker knows no draft by name. It is handed the one it serves as
+// The Worker knows no weave by name. It is handed the one it serves as
 // data, in the variable DEFINITION, each time it is started, from this
 // directory:
 //
@@ -37,8 +37,8 @@
     // manifest's `endpoint`. `wrangler dev` serves on this one.
     "ENDPOINT": "http://localhost:8787",
 
-    // The host document, as threading.json beside it says it to the
-    // laptop host. Its `draft` is not read: the draft is DEFINITION. It
+    // The threading, as threading.json beside it says it to the
+    // laptop host. Its `draft` is not read: the weave is DEFINITION. It
     // gives no command for `validate`, so the container runs the file
     // `leaves/validate` of its image (the Dockerfile beside this file).
     // An adapter here is a "url"; crates/worker/wrangler.jsonc says how.

@@ -1,6 +1,6 @@
 //! A loom written by state, as its diagram is drawn (decisions 0007, 0008).
 //!
-//! **`LOOM-construct`.** A definition that cannot be a loom is not built, and
+//! **`LOOM-construct`.** A weave that cannot be a loom is not built, and
 //! every reason is reported. **`LOOM-ladder`.** The ways out of one state are a
 //! ladder; the order the states are written in decides nothing.
 //! **`LOOM-guard`.** `when` is a plain expression by the time a table holds
@@ -96,7 +96,7 @@ fn parts<R: Serialize + 'static>(
 /// The faults of `definition`, or an error if it has none.
 fn faults(definition: impl Into<Definition>) -> Result<Vec<ConstructionError>, &'static str> {
     match definition.into().parts::<Ticket, ()>("loom") {
-        Ok(_) => Err("the definition was built"),
+        Ok(_) => Err("the weave was built"),
         Err(errors) => Ok(errors),
     }
 }
@@ -205,7 +205,7 @@ fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-ladder`.** The dev definition behaves exactly as the table it
+/// **`LOOM-ladder`.** The dev weave behaves exactly as the table it
 /// replaces: for every state, before and after the lease runs out, with the
 /// finish gate passing and not, a step does the same thing.
 #[test]
@@ -232,11 +232,11 @@ fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
     Ok(())
 }
 
-/// One state of the dev loom, written onto a definition with its ways out.
+/// One state of the dev loom, written onto a weave with its ways out.
 type WrittenState = fn(Definition) -> Definition;
 
 /// Every state of the dev loom that has a way out, each with its ways out
-/// in the order the dev definition writes them, so the states can be written
+/// in the order the dev weave writes them, so the states can be written
 /// in any order.
 fn dev_states() -> Vec<WrittenState> {
     vec![
@@ -268,7 +268,7 @@ fn shuffled<T>(mut items: Vec<T>, seed: u64) -> Vec<T> {
 
 /// **`LOOM-ladder`.** The order in which states are written MUST NOT matter.
 /// The dev loom's states written in two hundred orders, each with its ways
-/// out in the order the definition gives them, make looms that all do what
+/// out in the order the weave gives them, make looms that all do what
 /// the dev table does, for every state and time.
 #[test]
 fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
@@ -319,7 +319,7 @@ fn moved(event: &str, new_state: &str, reason: Opened) -> WayOut {
 
 /// **`LOOM-ladder`.** A step MUST NOT fail because two guards pass for the
 /// same record: of two open ways out of one state the first written is
-/// taken, and the definition is built without complaint.
+/// taken, and the weave is built without complaint.
 #[test]
 fn looms_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
     let overlapping = Definition::new()
@@ -460,7 +460,7 @@ fn looms_construct_definition_rows_are_named() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`** / **`LOOM-start`.** A definition that names no
+/// **`LOOM-construct`** / **`LOOM-start`.** A weave that names no
 /// start is refused.
 #[test]
 fn looms_construct_no_start_is_refused() -> TestResult {
@@ -481,7 +481,7 @@ fn dead(row: usize, state: &str, to: &str) -> ConstructionError {
 }
 
 /// **`LOOM-construct`.** A way out written after an unconditioned one of its
-/// state can never be taken, and is refused when the definition is built,
+/// state can never be taken, and is refused when the weave is built,
 /// naming the state and where the dead way out goes: with a condition or
 /// without, and even when the state is opened twice. An unconditioned way
 /// out written last, under conditioned ones, is the ladder's last rung and
@@ -541,7 +541,7 @@ fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`** / **`LOOM-start`.** A start the definition never
+/// **`LOOM-construct`** / **`LOOM-start`.** A start the weave never
 /// mentions is refused, named. A state with no way out is mentioned by a
 /// way out going to it, or by being opened, and that is enough.
 #[test]
@@ -575,7 +575,7 @@ fn looms_construct_unknown_start_is_refused() -> TestResult {
 }
 
 /// **`LOOM-construct`.** Every fault is reported, not only the first: each
-/// dead way out in the order written, then the start. A definition with
+/// dead way out in the order written, then the start. A weave with
 /// the same dead ways out and no start says that first.
 #[test]
 fn looms_construct_definition_faults_are_all_reported() -> TestResult {
@@ -608,13 +608,13 @@ fn looms_construct_definition_faults_are_all_reported() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** Each of a definition's faults is a construction
+/// **`LOOM-construct`.** Each of a weave's faults is a construction
 /// failure and says what is wrong in words.
 #[test]
 fn looms_construct_definition_faults_are_construction_failures() {
     let state = || "leased".to_string();
     let cases = [
-        (ConstructionError::NoStart, "the definition names no start"),
+        (ConstructionError::NoStart, "the weave names no start"),
         (
             dead(0, "leased", "lost"),
             "state \"leased\": the way out to \"lost\" can never be taken, it is written after a way out with no condition",
@@ -631,8 +631,8 @@ fn looms_construct_definition_faults_are_construction_failures() {
     }
 }
 
-/// **`LOOM-construct`.** The manifest is derived from the definition,
-/// under the name the parts are handed: a definition has no name of its
+/// **`LOOM-construct`.** The manifest is derived from the weave,
+/// under the name the parts are handed: a weave has no name of its
 /// own.
 #[test]
 fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
@@ -647,7 +647,7 @@ fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
 }
 
 /// **`LOOM-construct`** / **`LOOM-start`.** The parts carry the start the
-/// definition names and every state it has, as plain data.
+/// weave names and every state it has, as plain data.
 #[test]
 fn looms_construct_parts_carry_the_start_and_the_states() -> TestResult {
     let parts = parts::<Value>(dev()?)?;
@@ -667,21 +667,21 @@ fn looms_construct_parts_carry_the_start_and_the_states() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A definition's parts are what `Loom::new`
-/// validates: wired with an address, the dev definition makes a loom, and
-/// the loom hands back what the definition said. Unwired, it is refused for
+/// **`LOOM-construct`.** A weave's parts are what `Loom::new`
+/// validates: wired with an address, the dev weave makes a loom, and
+/// the loom hands back what the weave said. Unwired, it is refused for
 /// the address alone.
 #[test]
 fn looms_construct_dev_definition_makes_a_loom() -> TestResult {
     let mut dev_parts = parts::<Value>(dev()?)?;
     dev_parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
     let Ok(dev_loom) = Loom::new(dev_parts) else {
-        return Err("the dev definition did not construct".into());
+        return Err("the dev weave did not construct".into());
     };
     assert_eq!(dev_loom.start(), "queued");
 
     let Err(unwired) = Loom::new(parts::<Value>(dev()?)?) else {
-        return Err("an unwired definition constructed".into());
+        return Err("an unwired weave constructed".into());
     };
     assert_eq!(
         unwired,
@@ -692,7 +692,7 @@ fn looms_construct_dev_definition_makes_a_loom() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A state that is open offers what the definition
+/// **`LOOM-construct`.** A state that is open offers what the weave
 /// offers, and each closes the state: nothing written before is lost.
 #[test]
 fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
@@ -842,7 +842,7 @@ fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** The helpers say a duration as a definition reads
+/// **`LOOM-construct`.** The helpers say a duration as a weave reads
 /// it, and a duration too long to count is the longest wait there is: it is
 /// built, and its way out stays shut.
 #[test]
@@ -863,7 +863,7 @@ fn looms_construct_durations_read_as_they_are_written() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** In the dev definition the lease is a timeout,
+/// **`LOOM-construct`.** In the dev weave the lease is a timeout,
 /// written `after(lease)` on `leased`, and nothing is stamped on a work
 /// item for it. That way out is the only one that waits for a time.
 #[test]

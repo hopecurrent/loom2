@@ -1,9 +1,9 @@
-// The shape of a draft: one file of weavecode (decision 0022), as the loom
+// The shape of a weave: one file of weavecode (decision 0022), as the loom
 // reads it today. A mirror of the reader, not a second authority: when this
 // file and the Rust disagree, the Rust is right and this file is the bug.
 //
 // The reader is crates/engine/src/define/document.rs, its expressions
-// crates/core/src/expr.rs, and the checks a draft must pass before a loom
+// crates/core/src/expr.rs, and the checks a weave must pass before a loom
 // is built crates/engine/src/define.rs (`faults`) and
 // crates/engine/src/construct.rs (`Loom::new`). The fixtures in
 // cue/testdata are read by both, so the two cannot drift unseen.
@@ -11,7 +11,7 @@
 //   cue vet -d '#Draft'       cue/ examples/intake/intake.json
 //   cue vet -d '#StrictDraft' cue/ examples/intake/intake.json
 //
-// Or cue/check, which picks the definition for each file.
+// Or cue/check, which picks the weave for each file.
 package stoe
 
 import (
@@ -32,7 +32,7 @@ import (
 // program and each argument, never empty (decision 0020, point 7).
 #Line: string | [string, ...string]
 
-// #Draft is a draft as the loom reads it.
+// #Draft is a weave as the loom reads it.
 #Draft: {
 	// The weavecode version, required; only 1 is read (decision 0025, point 12).
 	weavecode!: 1
@@ -43,7 +43,7 @@ import (
 	state: [#Name]: #State
 
 	// `loom`, `entries` and `states` were read before decision 0020: the
-	// draft is closed, so each is refused as a field not allowed.
+	// weave is closed, so each is refused as a field not allowed.
 
 	// Each state's command, as the verbs it is written under.
 	_cmds: {for s, body in state {(s): [for k in _verbs if body[k] != _|_ {k}]}}
@@ -97,8 +97,8 @@ import (
 			"state \"\(s)\" has a command, and its way out to \"\(w.to)\" is not after it: only completed, failed and after may leave a state with a command"
 		},
 	]
-	// `start != ""` holds only once a draft is read: the definition on its
-	// own, with no states, is not a draft with no rows.
+	// `start != ""` holds only once a weave is read: the weave on its
+	// own, with no states, is not a weave with no rows.
 	if len(_faults) > 0 && start != "" {
 		error(strings.Join(_faults, "\n"))
 	}
@@ -120,7 +120,7 @@ import (
 }
 
 // #StrictDraft is a #Draft that also says no to what the loom accepts but
-// is most likely a typo: a way out to a state the draft never writes under
+// is most likely a typo: a way out to a state the weave never writes under
 // `state`. The loom makes such a state, with no way out, and a record that
 // reaches it waits there for ever. Not a rule of the loom; ask for it.
 #StrictDraft: #Draft & {_strict: true}
