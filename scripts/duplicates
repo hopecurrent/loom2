@@ -1,0 +1,162 @@
+#!/bin/sh
+# scripts/duplicates — count the code written twice in crates/*/src
+# (decision 0035, point 6; plan item 28.1).
+#
+#   scripts/duplicates           print each pair and the total; then the
+#                                tests' total, counted apart
+#   scripts/duplicates --tests   the same, and the tests' pairs too
+#   scripts/duplicates --check   the same as with no argument, then exit 1
+#                                when the total is above the number in
+#                                quality/duplicates.md: what ./check runs
+#   scripts/duplicates --write   write quality/duplicates.md from this tree:
+#                                the total, today's date, and the pairs
+#
+# What is counted. A pair is one run of at least 30 tokens of Rust, and at
+# least 5 lines, found the same in two places: the same words, names and
+# literals, in the same order, wherever the lines break; comments are not
+# tokens. A run in two files, or twice in one file, is a pair; one written
+# three times is three pairs. Both places are in crates/*/src, outside
+# tests. The total is the tokens of every pair, added up.
+#
+# Tests (crates/*/tests and crates/*/src/**/tests.rs) are counted the same
+# way, among themselves, apart: their total is printed and fails nothing.
+# A run in a test and in the code is not counted.
+#
+# What is not counted: code that does the same thing written differently
+# (other names, other literals, a line changed in the middle), and a run
+# shorter than 30 tokens. Those are left to a person reading both.
+#
+# The count is jscpd's (github.com/kucherenko/jscpd), at the version
+# scripts/setup pins and installs in ~/.local/bin. The number in
+# quality/duplicates.md may be lowered by any item; it is raised by none
+# without the owner.
+#
+# stdout  The pairs, largest first, each as its tokens and its two places
+#         (path:first-last line); then the total.
+# exit    0, or 1 with --check when the total is above the number recorded,
+#         or when jscpd is missing or not the pinned version.
+#
+# needs   jscpd (scripts/setup jscpd), jq
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+PATH="$HOME/.local/bin:$PATH"
+export PATH
+
+recorded=quality/duplicates.md
+MIN_TOKENS=30
+MIN_LINES=5
+
+mode=
+case "${1:-}" in
+"") ;;
+--tests | --check | --write) mode=$1 ;;
+*)
+	echo "usage: scripts/duplicates [--tests | --check | --write]" >&2
+	exit 2
+	;;
+esac
+
+fail() {
+	echo "duplicates: $1" >&2
+	exit 1
+}
+
+command -v jq >/dev/null 2>&1 || fail "jq is not installed: run scripts/setup"
+pinned=$(sed -n 's/^JSCPD_VERSION=//p' scripts/setup)
+command -v jscpd >/dev/null 2>&1 || fail "jscpd is not installed: run scripts/setup jscpd"
+have=$(jscpd --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+[ "$have" = "$pinned" ] || fail "jscpd is $have, not $pinned: run scripts/setup jscpd"
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/duplicates.XXXXXX") || fail "could not make a scratch directory"
+trap 'rm -rf "$scratch"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# The pairs among the files named on stdin, one per line: the tokens, then
+# the two places, the lesser first; the largest pair first. $1 names the
+# scan. The files are named one by one, in one order: jscpd's own --pattern
+# is read otherwise on Linux than on a Mac, and the count must not differ.
+pairs() {
+	out="$scratch/$1"
+	set --
+	while IFS= read -r file; do set -- "$@" "$file"; done
+	[ $# -gt 0 ] || fail "no files to scan for $out"
+	jscpd --no-colors --no-gitignore --format rust --mode weak \
+		--min-tokens "$MIN_TOKENS" --min-lines "$MIN_LINES" \
+		--absolute --reporters json --output "$out" "$@" >/dev/null ||
+		fail "jscpd failed"
+	jq -r --arg root "$root/" '
+		def place: "\(.name | ltrimstr($root)):\(.start)-\(.end)";
+		def key: [(.name | ltrimstr($root)), .start, .end];
+		[.duplicates[]
+		 | ([.firstFile, .secondFile] | sort_by(key)) as [$a, $b]
+		 | {tokens, a: ($a | key), b: ($b | key), line: "\(.tokens)\t\($a | place)\t\($b | place)"}]
+		| sort_by(-.tokens, .a, .b)[]
+		| .line' "$out/jscpd-report.json"
+}
+
+find crates -path 'crates/*/src/*' -name '*.rs' ! -name tests.rs | LC_ALL=C sort |
+	pairs code >"$scratch/code.tsv"
+{
+	find crates -path 'crates/*/tests/*' -name '*.rs'
+	find crates -path 'crates/*/src/*' -name tests.rs
+} | LC_ALL=C sort | pairs tests >"$scratch/tests.tsv"
+
+# The tokens in all the pairs of $1, and how many pairs.
+total() { awk -F '\t' '{ t += $1 } END { print t + 0 }' "$1"; }
+count() { awk 'END { print NR }' "$1"; }
+show() { awk -F '\t' '{ printf "  %5d  %s  %s\n", $1, $2, $3 }' "$1"; }
+
+code_total=$(total "$scratch/code.tsv")
+tests_total=$(total "$scratch/tests.tsv")
+
+if [ "$mode" = --write ]; then
+	day=$(date +%Y-%m-%d)
+	{
+		echo "# What is written twice"
+		echo
+		echo "\`scripts/duplicates\` counts the code written twice in \`crates/*/src\`:"
+		echo "each run of at least $MIN_TOKENS tokens and $MIN_LINES lines found the same in"
+		echo "two places, tests apart, and the total of their tokens. \`./check\` fails"
+		echo "when that total is above the number here. The number may be lowered by"
+		echo "any item; it is raised by none without the owner (decision 0035, point 6)."
+		echo "\`scripts/duplicates --write\` writes this file from the tree."
+		echo
+		echo "total: $code_total"
+		echo "day: $day"
+		echo
+		echo "## The pairs that day"
+		echo
+		echo "$(count "$scratch/code.tsv") pairs, largest first."
+		echo
+		echo "| tokens | one place | the other |"
+		echo "|---:|---|---|"
+		awk -F '\t' '{ printf "| %d | `%s` | `%s` |\n", $1, $2, $3 }' "$scratch/code.tsv"
+	} >"$recorded"
+	echo "duplicates: wrote $recorded: total $code_total, $day"
+	exit 0
+fi
+
+echo "Written twice in crates/*/src, runs of $MIN_TOKENS tokens or more (tokens, one place, the other):"
+show "$scratch/code.tsv"
+echo "total: $code_total tokens, in $(count "$scratch/code.tsv") pairs"
+if [ "$mode" = --tests ]; then
+	echo
+	echo "Written twice in the tests, counted apart:"
+	show "$scratch/tests.tsv"
+fi
+echo "tests, counted apart and failing nothing: $tests_total tokens, in $(count "$scratch/tests.tsv") pairs"
+
+if [ "$mode" = --check ]; then
+	[ -f "$recorded" ] || fail "$recorded is not here: scripts/duplicates --write makes it"
+	limit=$(sed -n 's/^total: \([0-9][0-9]*\)$/\1/p' "$recorded" | head -n 1)
+	[ -n "$limit" ] || fail "$recorded holds no line 'total: <number>'"
+	if [ "$code_total" -gt "$limit" ]; then
+		fail "$code_total tokens are written twice, above the $limit in $recorded: \
+remove what is new above, or ask the owner to raise the number"
+	fi
+	if [ "$code_total" -lt "$limit" ]; then
+		echo "duplicates: $code_total is below the $limit in $recorded: lower it, with scripts/duplicates --write"
+	fi
+fi
