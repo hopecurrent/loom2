@@ -116,6 +116,10 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
+        "$schema": {
+            "type": "string",
+            "description": "Where an editor finds this file's JSON Schema, set aside (decision 0032)."
+        },
         "adapters": {
             "type": "array",
             "description": "Where the events go (decision 0023).",

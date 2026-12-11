@@ -31,7 +31,8 @@ schema files in place of the folder:
 `crates/engine/src/define/document.rs` reads, and to the checks a loom makes
 before it is built (`STOE-construct`), worded as the loom words them:
 
-- `"weavecode": 1`, which a weave must say;
+- `"weavecode": 1`, which a weave must say, and `"$schema"`, which it may,
+  a string;
 - the keys of the weave, a state and a way out, each refusing a key it does
   not know, and `passed`, written `completed` since decision 0023;
 - `go`, `otherwise`, `completed`, `failed`, and at most one condition beside;
@@ -43,9 +44,9 @@ before it is built (`STOE-construct`), worded as the loom words them:
   the loom does not have.
 
 `#Threading` holds a threading to `Threading` in
-`crates/engine/src/host.rs`: its keys, leaves, the token, `log_keep`'s
-size, adapters and the six event types. It refuses `null` under an optional key, which the loom
-reads as no key.
+`crates/engine/src/host.rs`: its keys, `"$schema"` among them, leaves,
+the token, `log_keep`'s size, adapters and the six event types. It refuses
+`null` under an optional key, which the loom reads as no key.
 
 `--strict` adds two checks the loom does not make, for what is most likely
 a typo:
@@ -101,10 +102,29 @@ not the whole check. These bad fixtures pass them, and `cue/check` and
 
 ### Picking the schema up
 
-A weave may not say `"$schema"`: `sto check`, a loom and `cue/check` each
-refuse it as a key they do not know, and so does the schema. Map the
-schema to the file's name in the editor instead. In VS Code, in
-`.vscode/settings.json`:
+A weave or a threading may say where its schema is, with `"$schema"` at
+the top (decision 0032). An editor that reads JSON Schema, as VS Code,
+a JetBrains editor and `vscode-json-languageserver` do, then finds it with
+nothing set up:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/hopecurrent/stoe/main/schema/weavecode.schema.json",
+  "weavecode": 1,
+  "start": "queued",
+  "state": { … }
+}
+```
+
+and in a threading, `"$schema":
+"https://raw.githubusercontent.com/hopecurrent/stoe/main/schema/threading.schema.json"`.
+`sto check`, a loom, `cue/check` and the schemas read the key and set it
+aside; a `$schema` that is not a string is a fault, and anywhere but the
+top it is a key not known there. The weave's SHA-256 in `/health` is of
+its bytes, so the line changes it.
+
+Or map the schema to the file's name in the editor, and add nothing to
+the file. In VS Code, in `.vscode/settings.json`:
 
 ```json
 "json.schemas": [

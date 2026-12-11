@@ -128,6 +128,7 @@ fn stoe_threading_laid_over_another_stands_where_it_speaks() -> TestResult {
         variables: Vec::new(),
         old_loom: None,
         old_draft: None,
+        schema: None,
         folder: None,
     };
     let both = flags.over(file.clone());
@@ -318,7 +319,7 @@ async fn stoe_host_weave_is_always_a_file() -> TestResult {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `variables`, `loom`, `draft`";
+const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `variables`, `loom`, `draft`, `$schema`";
 
 /// **`STOE-host`** (decision 0025, item 23.9). The laptop host reads a
 /// threading with a word it does not have as an error, and starts

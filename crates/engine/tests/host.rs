@@ -203,7 +203,7 @@ fn stoe_threading_unknown_keys_are_errors_that_name_them() {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `variables`, `loom`, `draft`";
+const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `variables`, `loom`, `draft`, `$schema`";
 
 /// **`STOE-host`** (decision 0025, item 23.9). A word a threading does not
 /// have is a read error that names the word and lists every key that is
@@ -289,5 +289,47 @@ fn decision_0031_point_4_variables_are_names_and_the_one_listing_stands()
     assert_eq!(Threading::default().over(listed.clone()).variables, ["A"]);
     assert_eq!(listed.clone().over(Threading::default()).variables, ["A"]);
     assert_eq!(listed.over(other).variables, ["A"]);
+    Ok(())
+}
+
+/// **`STOE-host`**, decision 0032. A threading may say `"$schema"` at the
+/// top, a string: it is read and set aside, and the threading is the one
+/// without it. Any other value, `null` too, is a read error at its line
+/// and column; in a leaf or the token it is a key not known there.
+#[test]
+fn decision_0032_a_threading_may_say_its_schema() -> Result<(), serde_json::Error> {
+    let with = Threading::from_json(
+        r#"{ "$schema": "https://example.com/threading.schema.json", "weave": "w.json", "port": 3000 }"#,
+    )?;
+    assert_eq!(
+        with,
+        Threading::from_json(r#"{ "weave": "w.json", "port": 3000 }"#)?
+    );
+    assert_eq!(with.schema, None);
+
+    for (document, says) in [
+        (
+            "{ \"weave\": \"w.json\",\n  \"$schema\": 3 }",
+            "invalid type: integer `3`, expected a string at line 2 column 14",
+        ),
+        (
+            "{ \"$schema\": null }",
+            "invalid type: null, expected a string at line 1 column 17",
+        ),
+        (
+            r#"{ "leaves": { "work": { "$schema": "s" } } }"#,
+            "unknown field `$schema`, expected `command` or `limit`",
+        ),
+        (
+            r#"{ "token": { "env": "T", "$schema": "s" } }"#,
+            "unknown field `$schema`, expected `env`",
+        ),
+    ] {
+        let error = Threading::from_json(document)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(error.contains(says), "{document}: {error:?}");
+    }
     Ok(())
 }
