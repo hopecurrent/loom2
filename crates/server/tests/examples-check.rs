@@ -11,6 +11,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use loom_server::host;
 use serde_json::Value;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -46,18 +47,18 @@ fn threadings(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     Ok(found)
 }
 
-/// The draft `threading` names. A host reads `loom` from the folder it is
-/// started in; the examples are started from the repository's root or
-/// from the threading's own folder, so the draft is looked for under
-/// `root` first, then beside the threading.
-fn draft_of(threading: &Path, root: &Path) -> Result<PathBuf, Box<dyn Error>> {
-    let value: Value = serde_json::from_str(&std::fs::read_to_string(threading)?)?;
-    let named = value["loom"].as_str().ok_or("no loom named")?;
-    let folder = threading.parent().ok_or("a threading with no folder")?;
-    [root.join(named), folder.join(named)]
-        .into_iter()
-        .find(|candidate| candidate.is_file())
-        .ok_or_else(|| format!("{}: the draft {named:?} is not found", threading.display()).into())
+/// The draft `threading` names, found as the host finds it: a relative
+/// `loom` beside the threading (`host::read`, item 25.5a), and nowhere
+/// else. One not there is said.
+fn draft_of(threading: &Path) -> Result<PathBuf, Box<dyn Error>> {
+    let document = host::read(threading)?;
+    let named = document.loom.ok_or("no loom named")?;
+    let draft = PathBuf::from(&named);
+    if draft.is_file() {
+        Ok(draft)
+    } else {
+        Err(format!("{}: the draft {named:?} is not found", threading.display()).into())
+    }
 }
 
 /// Every name a draft gives a state: the start, each key under `state`,
@@ -109,8 +110,8 @@ fn draws(drawing: &str, name: &str) -> bool {
 /// What is wrong with the draft `threading` names: each fault
 /// `check --json` says, a `graph` that does not exit 0, and each state the
 /// drawing leaves out. Empty when nothing is.
-fn faults_of(threading: &Path, root: &Path) -> Result<Vec<String>, Box<dyn Error>> {
-    let draft = draft_of(threading, root)?;
+fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+    let draft = draft_of(threading)?;
     let at = draft.display();
     let mut faults = Vec::new();
 
@@ -193,7 +194,7 @@ fn check_0026_every_example_draft_is_checked_and_drawn() -> TestResult {
 
     let mut faults = Vec::new();
     for threading in &found {
-        faults.extend(faults_of(threading, &root)?);
+        faults.extend(faults_of(threading)?);
     }
 
     assert!(faults.is_empty(), "{}", faults.join("\n"));
@@ -240,7 +241,7 @@ fn check_0026_the_examples_threadings_are_found() -> TestResult {
         );
     }
     for threading in &found {
-        draft_of(threading, &root)?;
+        draft_of(threading)?;
     }
     Ok(())
 }
@@ -257,7 +258,7 @@ fn check_0026_a_draft_with_a_fault_is_said() -> TestResult {
         r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#,
     )?;
 
-    let faults = faults_of(&threading, &scratch.0)?;
+    let faults = faults_of(&threading)?;
 
     assert_eq!(faults.len(), 3, "{faults:?}");
     assert!(faults[0].ends_with("check exits Some(1)"), "{faults:?}");
@@ -266,30 +267,28 @@ fn check_0026_a_draft_with_a_fault_is_said() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.6: the draft a threading names is looked for
-/// from the root, then beside the threading; one found in neither is said.
+/// Decision 0026, items 24.6 and 25.5b: the draft a threading names is
+/// looked for beside the threading, as the host looks, and nowhere else:
+/// one named from the root, or not there, is said.
 #[test]
-fn check_0026_the_draft_is_found_from_the_root_or_beside() -> TestResult {
+fn check_0026_the_draft_is_found_beside_and_nowhere_else() -> TestResult {
     let scratch = Scratch::new("draft")?;
-    let from_root = scratch.write("deeper/root.json", r#"{ "loom": "drafts/a.json" }"#)?;
     let beside = scratch.write("deeper/beside.json", r#"{ "loom": "b.json" }"#)?;
+    let from_root = scratch.write("deeper/root.json", r#"{ "loom": "drafts/a.json" }"#)?;
     let missing = scratch.write("deeper/missing.json", r#"{ "loom": "c.json" }"#)?;
     let a = scratch.write("drafts/a.json", "{}")?;
-    let b = scratch.write("deeper/b.json", "{}")?;
+    scratch.write("deeper/b.json", "{}")?;
 
-    assert_eq!(
-        draft_of(&from_root, &scratch.0)?,
-        scratch.0.join("drafts/a.json")
-    );
-    assert_eq!(
-        draft_of(&beside, &scratch.0)?,
-        scratch.0.join("deeper/b.json")
-    );
-    assert!(a.is_file() && b.is_file());
-    let said = draft_of(&missing, &scratch.0)
-        .err()
-        .map(|error| error.to_string());
-    assert!(said.is_some_and(|said| said.contains("\"c.json\" is not found")));
+    assert_eq!(draft_of(&beside)?, scratch.0.join("deeper/b.json"));
+    assert!(a.is_file());
+    for (threading, named) in [(&from_root, "drafts/a.json"), (&missing, "c.json")] {
+        let said = draft_of(threading).err().map(|error| error.to_string());
+        assert!(
+            said.as_deref()
+                .is_some_and(|said| said.contains("is not found") && said.contains(named)),
+            "{said:?}"
+        );
+    }
     Ok(())
 }
 
