@@ -993,6 +993,31 @@ and no address of the owner's servers is written in a repository.
 26.2 changes `host.rs`, the schema and the `KEYS` lists as 26.1 does: run
 it after.
 
+## 27. Each crate holds one thing (eight items)
+
+Decision 0034. The owner, 2026-12-11: "drawing the graph is
+in the engine. feels accessory." No item changes what a sto does or what
+the binary prints: each is a move, a rename, or the same thing written
+once.
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [27.1](../design/work/27.1-the-tools-have-a-crate.md) | `check` and `graph` leave the engine for a crate of their own, `stoe-tools` | S | — | — | — |
+| [27.2](../design/work/27.2-the-drawing-is-read-from-the-weave.md) | The drawing is read from the weave alone: it builds no sto and makes up no name | S | — | 27.1 | — |
+| [27.3](../design/work/27.3-what-a-host-is-told-has-a-crate.md) | What every host is told leaves the engine for a crate of its own, `stoe-host` | S | — | — | — |
+| [27.4](../design/work/27.4-what-a-host-says-moves.md) | What a host replies and the six events move to `stoe-host` | S | — | 27.3 | — |
+| [27.5](../design/work/27.5-one-name-one-file.md) | In `stoe-server`, what reads a threading is `threading.rs`, not `host.rs` | XS | — | 27.4 | — |
+| [27.6](../design/work/27.6-what-both-hosts-do-alike.md) | The events a step makes, and the event a command's ending is said as, are written once | S | — | 27.4 | — |
+| [27.7](../design/work/27.7-one-file-for-each-command.md) | `main.rs` reads the command line; `sto check` and `sto graph` are each a file of their own | S | — | 27.2 | — |
+| [27.8](../design/work/27.8-the-documents-say-the-parts.md) | `AGENTS.md` and the crates' first lines say the parts as they are | XS | — | 27.1 to 27.7 | — |
+
+**Parallel.** Two lanes: 27.1, 27.2, 27.7, and 27.3 to 27.6. They share
+the workspace's `Cargo.toml`, `crates/engine/src/lib.rs` and
+`crates/server/Cargo.toml`, and both change `use` lines across
+`crates/server`: 27.1 and 27.3 can run side by side, and whichever lands
+second rebases. 27.5 and 27.6 both change `crates/server`: run 27.5
+first.
+
 ## Dependency graph
 
 ```
