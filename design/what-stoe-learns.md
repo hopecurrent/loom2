@@ -11,8 +11,8 @@ on it.
 
 ## What Stoe is
 
-A draft says where a record may go next. A loom holds records and obeys
-the draft. It decides nothing itself: the agents, the scripts and the
+A weave says where a record may go next. A loom holds records and obeys
+the weave. It decides nothing itself: the agents, the scripts and the
 people are the clever parts.
 
 Two things happen as a record moves, and both do work:
@@ -86,15 +86,15 @@ Stoe runs on a laptop with nothing else installed.
 
 | what people hate | where it comes from | what Stoe does |
 |---|---|---|
-| A typo is accepted and does nothing | Kubernetes long ignored a field it did not know | An unknown word in a draft is a read error that says what to write. The owner: "this seems good to try and prevent." Keep it so for every new word, and for a threading |
+| A typo is accepted and does nothing | Kubernetes long ignored a field it did not know | An unknown word in a weave is a read error that says what to write. The owner: "this seems good to try and prevent." Keep it so for every new word, and for a threading |
 | "OK" that is not OK | Applying a file only records a wish. Something else acts on it later, so the command says "created" while the thing it made cannot start | See below |
 | The reason is buried | The status names the symptom, and the cause is in another place that is soon emptied | See below |
-| Mountains of configuration, then templates on top | Many kinds of file, each with required parts | One draft, one threading. No templating |
-| Too much to learn before the first thing runs | Many ideas, all needed at once | A draft of three states runs with one command |
+| Mountains of configuration, then templates on top | Many kinds of file, each with required parts | One weave, one threading. No templating |
+| Too much to learn before the first thing runs | Many ideas, all needed at once | A weave of three states runs with one command |
 | Rules for which data a state sees | Step Functions has four settings that overlap | A command is handed the whole record |
 | It cannot be run on a laptop | Step Functions is a service | The laptop host is the one the tests run |
 | A small limit on the size of the data | A service's limit | Say Stoe's limits where they are met. Not checked today |
-| Files that worked are broken by an upgrade | Old versions are retired | The version in a draft: an old draft is read as its version says, or refused in words |
+| Files that worked are broken by an upgrade | Old versions are retired | The version in a weave: an old weave is read as its version says, or refused in words |
 | Granting each part leave to reach the others | A cloud of many services | One process, one port. Who may post is not built |
 
 ### "OK" that is not OK
@@ -107,14 +107,14 @@ them.
 
 In Stoe the same disease would look like this, and each has a cure:
 
-- **A draft names a command that is not there.** If that is found only
+- **A weave names a command that is not there.** If that is found only
   when a record reaches the state, it is the Kubernetes mistake. The cure:
-  a loom refuses to start when a command its draft names cannot be found.
+  a loom refuses to start when a command its weave names cannot be found.
   Whether the hosts do this today was not checked.
-- **A way out goes to a state the draft does not have.** Refused when the
-  draft is read.
-- **A deploy that put up the wrong draft.** The health reply carries the
-  draft's name and a fingerprint of the file, so a deploy script can tell.
+- **A way out goes to a state the weave does not have.** Refused when the
+  weave is read.
+- **A deploy that put up the wrong weave.** The health reply carries the
+  weave's name and a fingerprint of the file, so a deploy script can tell.
 - **A post is answered 201.** That is honest: it means the record is held,
   not that its command worked. Where it is now is one question away.
 
@@ -137,7 +137,7 @@ What Stoe does:
   record, in order, for as long as the record lives: its whole log
   (decision 0024). The owner: "it's whole 'log' stays with it".
 - A retry keeps the last failure's message and the count. Nothing is
-  tried again unless the draft says so.
+  tried again unless the weave says so.
 - A reason is one of a short fixed list of words. A message is plain
   words.
 
@@ -167,24 +167,24 @@ missed. With no list in Stoe, the place to ask is wherever an adapter put
 the events. A Claude Code session cannot hold a connection open between
 turns, so it would read that place too.
 
-## The threading stays outside the draft
+## The threading stays outside the weave
 
-The owner wondered whether a draft might hold its threading, or name it.
+The owner wondered whether a weave might hold its threading, or name it.
 Not taken:
 
-- One draft runs unchanged on a laptop and on Cloudflare. Ports, storage
+- One weave runs unchanged on a laptop and on Cloudflare. Ports, storage
   and secrets differ in each.
-- A draft may come from someone else. It should not say which programs
+- A weave may come from someone else. It should not say which programs
   run on your machine.
 - A loom is already handed one file, the threading, and it names the
-  draft.
+  weave.
 
 ## Health
 
 The owner: "minimal though. process is running. possibly version,
 capabilities? … probably that I just deployed what I thought I did". One
-loom runs one draft. The reply says: running; which build of Stoe; the
-draft's name and a fingerprint of its file. No capabilities until
+loom runs one weave. The reply says: running; which build of Stoe; the
+weave's name and a fingerprint of its file. No capabilities until
 something needs them.
 
 ## A proposal for the plan
@@ -207,10 +207,10 @@ would be worth doing. Sizes are guesses.
 | item | what | size |
 |---|---|---|
 | B | One sweep: the names of decision 0022, and `completed` | M |
-| C | A draft says its weavecode version; the store says its format; an old one is refused in words | S |
+| C | A weave says its weavecode version; the store says its format; an old one is refused in words | S |
 | D | The health reply | XS |
 | E | The laptop host saves a record and its post's ID in one write, so a crash between them cannot place a record twice | XS |
-| F | A loom refuses to start when a command its draft names cannot be found | XS |
+| F | A loom refuses to start when a command its weave names cannot be found | XS |
 | G | The Worker is run on a laptop, and what breaks is fixed | M |
 | H | One script deploys; a button on GitHub runs it. Needs the owner's word to add a file under `.github/` | S |
 
@@ -220,9 +220,9 @@ will be looked for.
 
 | item | what | size |
 |---|---|---|
-| U.1 | A loom refuses to start when a command its draft names cannot be found. Check first what the hosts do today | XS |
-| U.2 | An unknown word in a threading is a read error that says what to write, as in a draft. Check first what is done today | XS |
-| U.3 | `loom check`: read a draft and its threading and say everything wrong with them, without starting. For a person, a script, or an agent that wrote the draft | S |
+| U.1 | A loom refuses to start when a command its weave names cannot be found. Check first what the hosts do today | XS |
+| U.2 | An unknown word in a threading is a read error that says what to write, as in a weave. Check first what is done today | XS |
+| U.3 | `sto check`: read a weave and its threading and say everything wrong with them, without starting. For a person, a script, or an agent that wrote the weave | S |
 | U.4 | A record keeps its log: every command's exit status and stderr, in order (decision 0024). After I | M |
 | U.5 | Stoe's limits are written down and said in words where they are met: the size of a record, of a log, of a post | S |
 
@@ -232,7 +232,7 @@ will be looked for.
 |---|---|---|
 | I | Stoe's facts sit beside the record: its ID, state, when it arrived, its log, the tries. U.4 needs it, so it may come sooner | M |
 | J | `retry` in weavecode. After I, which keeps the count | S |
-| K | A draft may carry a comment | XS |
+| K | A weave may carry a comment | XS |
 | L | Watching, and labels | not sized |
 
 **Already in the plan, still waiting:** the spec catch-up (22.25), the
