@@ -1,6 +1,6 @@
-# Loom roadmap
+# Stoe roadmap
 
-One plan: **`loom.md`**. The other three (`a-working-loom.md`,
+One plan: **`sto.md`** (it was `loom.md` until 2026-12-11, decision 0033). The other three (`a-working-loom.md`,
 `construction-and-errors.md`, `coverage.md`) are retired — their boxes are here
 now, cut to XS and ordered. The design briefs in `design/work/` are the detail a
 worker reads; the plan is what says which one runs next.

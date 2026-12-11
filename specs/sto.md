@@ -1,9 +1,9 @@
-# Loom specification
+# Sto specification
 
 > **Moved here on 2026-12-09.** This file was `loom.md` at the top of the
 > org's spec repository (`hopecurrent/spec`), last committed there at
 > `f5e51b2`. It specifies this repository's program and nothing else in the
-> org, so it now lives here, as `specs/loom.md`. Two things changed in the
+> org, so it now lives here, as `specs/loom.md` then and `specs/sto.md` now. Two things changed in the
 > move and nothing else: this note was added, and the requirement `LOOM-walk`
 > was removed at the owner's word the same day, because `walk()` is being
 > deleted (`design/work/20.1-delete-the-walk-generation.md`). The `spec`
@@ -18,18 +18,22 @@
 > named them `STOE-*`; nothing else changed. A brief, a decision or a
 > finding written before then cites `LOOM-x`, which is `STOE-x` here, and a
 > test named `looms_x_…` then is `stoe_x_…` now.
+>
+> 2026-12-11: the program that runs is a **sto**, where this file said
+> "loom" (decision 0033), and the file, `specs/loom.md` until then, is
+> `specs/sto.md`. Words only: no requirement and no id changed.
 
-A loom is a mechanical gate: it consumes records, checks them against a
-declared set of rules, and produces records that become input for other looms.
-Several looms together form a weave — a directed graph with no central
+A sto is a mechanical gate: it consumes records, checks them against a
+declared set of rules, and produces records that become input for other stos.
+Several stos together form a weave — a directed graph with no central
 orchestrator. The graph may have cycles.
 
 ## 1. Concepts
 
 | term | definition |
 |---|---|
-| loom | one state machine instance with a transition table |
-| weave | a directed graph of looms connected by record type matches |
+| sto | one state machine instance with a transition table |
+| weave | a directed graph of stos connected by record type matches |
 | record | a typed payload with a state |
 | envelope | a record wrapped for transport: id, type, producedBy, producedAt |
 | transition | a row in a DFA table: from, event, guard, to, effects. The event is the row's name |
@@ -38,14 +42,14 @@ orchestrator. The graph may have cycles.
 | guard | a pure predicate: `(record, input, params, now) → error string or pass` |
 | step | the one call into the engine: `(arrivals, now) → (produced, an outcome per arrival, next wake time)` |
 | host | what calls `step`, does the IO and keeps the records: a binary, a Worker |
-| weave | everything that makes one loom that loom: its states and their ways out, its entry states, what it consumes and produces. Data |
+| weave | everything that makes one sto that sto: its states and their ways out, its entry states, what it consumes and produces. Data |
 | threading | what a host is told about where things are, as data |
 | effect | something a transition asks for, returned from `step` for the host to carry out |
-| leaf | where a loom touches something that is not a loom: the command that carries out an effect |
+| leaf | where a sto touches something that is not a sto: the command that carries out an effect |
 | run | a transition's word that it has an effect carried out: `run(effect, [results])` |
 | result | what an effect's command gives back: a record of one of the types its run declares |
 | failure | the record that says an effect's command broke, `failed(effect)`; only the host makes it |
-| notification | a host telling a downstream loom that it has something to read; it carries no record |
+| notification | a host telling a downstream sto that it has something to read; it carries no record |
 
 ## 2. Requirements
 
@@ -65,7 +69,7 @@ one guard passes.
 an error, an error becomes pass.
 
 **`STOE-effects`.** A transition MAY name effects. The engine MUST NOT
-perform an effect that reaches outside the loom; it MUST return it from `step`
+perform an effect that reaches outside the sto; it MUST return it from `step`
 as something produced, in declaration order, for the host to carry out.
 
 Overtaken in part by decision 0019; removed in 22.25.
@@ -75,16 +79,16 @@ Overtaken in part by decision 0019; removed in 22.25.
 **`STOE-envelope-fields`.** Every envelope MUST carry: `id`, `type`,
 `schemaVersion`, `producedBy`, `producedAt`, `dependsOn`, `record`.
 
-**`STOE-envelope-poll`.** A loom MUST serve, for a record type and a
+**`STOE-envelope-poll`.** A sto MUST serve, for a record type and a
 timestamp, the envelopes of that type it produced after the timestamp. What
 it serves to be polled MUST be only what it produced, and never a record it
-holds. A loom that reads another MUST be given only what the other produced.
+holds. A sto that reads another MUST be given only what the other produced.
 
 Overtaken by decision 0019; removed in 22.25.
 
 ### 2.3 Manifest
 
-**`STOE-manifest`.** Every loom MUST serve its manifest at
+**`STOE-manifest`.** Every sto MUST serve its manifest at
 `/.well-known/stoe.json` with: `name`, `id`, `consumes`, `produces`, `gate`,
 `endpoint`.
 
@@ -94,14 +98,14 @@ Overtaken by decision 0019; removed in 22.25.
 manifest.
 
 **`STOE-http-poll`.** `GET /records/{type}?since=<ts>` MUST return the
-envelopes of that type the loom produced after the timestamp
-(`STOE-envelope-poll`). It MUST NOT return a record the loom holds, also when
-the loom holds records of a type it produces.
+envelopes of that type the sto produced after the timestamp
+(`STOE-envelope-poll`). It MUST NOT return a record the sto holds, also when
+the sto holds records of a type it produces.
 
 Overtaken by decision 0019; removed in 22.25.
 
 **`STOE-http-held`.** `GET /held/{type}` MUST return each record of that type
-the loom holds, as it stands now, with its state and the time it entered
+the sto holds, as it stands now, with its state and the time it entered
 that state. A downstream does not poll it.
 
 **`STOE-http-submit`.** `POST /records` MUST ingest an envelope. Duplicate
@@ -109,7 +113,7 @@ IDs MUST be idempotent.
 
 **`STOE-http-notify`.** `POST /notify` with the body `{"from": <endpoint>}`
 MUST always be accepted, with the same reply whoever sent it and whatever the
-body, so the reply says nothing of what the loom polls (`STOE-notify`).
+body, so the reply says nothing of what the sto polls (`STOE-notify`).
 
 Overtaken by decision 0019; removed in 22.25.
 
@@ -135,7 +139,7 @@ whose guard passes. If none passes the record stays where it is, which is not
 an error. A step MUST NOT fail because two guards pass for the same record.
 The order in which states are written MUST NOT matter; only the order of the
 transitions out of one state does. A step MUST take at most one transition
-per record. A loom MUST NOT need any strategy beyond its table to choose which
+per record. A sto MUST NOT need any strategy beyond its table to choose which
 transitions to try.
 
 **`STOE-timeout`.** A transition MAY be conditioned on how long the record has
@@ -178,7 +182,7 @@ Overtaken by decision 0019; removed in 22.25.
 
 **`STOE-host`.** A host calls `step` when a record arrives and when the wake
 time it was last given passes, and stores what `step` returns. A host MUST
-NOT hold loom logic: it MUST NOT choose transitions, evaluate guards or move
+NOT hold sto logic: it MUST NOT choose transitions, evaluate guards or move
 a record from one state to another. Binding sources to entry states
 (`STOE-entry`) and reading a command's result against its run
 (`STOE-result`) are the host's. A host MAY call `step` more often than
@@ -186,9 +190,9 @@ needed, and MAY lose a call; neither changes where records end up. After a
 crash a host MUST be able to resume from its store alone.
 
 **`STOE-writer`.** At any moment at most one `step` MUST be writing a given
-record. A loom MAY run in more than one place provided that holds.
+record. A sto MAY run in more than one place provided that holds.
 
-**`STOE-notify`.** A host MAY notify a downstream loom that it has something
+**`STOE-notify`.** A host MAY notify a downstream sto that it has something
 to read, when a step produced something the downstream could poll. A
 notification MUST carry no record: it says only who sent it, by its
 endpoint. A notified host MUST poll the upstream the notification is from,
@@ -200,17 +204,17 @@ floor that brings the record then.
 
 Overtaken by decision 0019; removed in 22.25.
 
-**`STOE-start`.** A host MUST be able to start a loom from its weave
+**`STOE-start`.** A host MUST be able to start a sto from its weave
 alone. A threading is for where things are: the upstreams, the entry
-state each source's records arrive in (`STOE-entry`), where the loom serves,
+state each source's records arrive in (`STOE-entry`), where the sto serves,
 where its records are kept, whom to notify, and a command for an effect when
 it names one (`STOE-command`).
 
 ### 2.7 Effects, leaves and results
 
-**`STOE-leaf`.** Where a loom touches something that is not a loom, an
+**`STOE-leaf`.** Where a sto touches something that is not a sto, an
 effect MUST be carried out by a leaf, and a leaf is a command. Anything else
-that does work for a weave is a loom, reached as any loom is: by its
+that does work for a weave is a sto, reached as any sto is: by its
 endpoint, through records. The host MUST give the command the effect's record
 on its standard input, and MUST end it when its time limit passes. Where a
 command runs is the host's: a weave and a threading MUST NOT say
@@ -221,7 +225,7 @@ MAY run more than once for one effect.
 command may give: `run(effect, [results])`. Each result is a record type the
 weave names. Two runs of one effect MUST declare the same results. A run
 that declares no result is not waited for. A result, and a failure, MUST
-reach the loom as an arrival, through `step`, as any record does.
+reach the sto as an arrival, through `step`, as any record does.
 
 Superseded by decision 0018; removed by item 22.25 once nothing cites it.
 
@@ -234,7 +238,7 @@ weave MUST NOT name a failure as a result.
 
 Superseded by decision 0018; removed by item 22.25 once nothing cites it.
 
-**`STOE-construct`.** Building a loom MUST be refused when:
+**`STOE-construct`.** Building a sto MUST be refused when:
 
 - a transition runs an effect and the state it leads to does not wait for
   every result the run declares;
@@ -283,7 +287,7 @@ weave carries and wherever it came from. A weave is not made safe
 by leaving its commands out: it can run any command a host has for its
 effects, with records of its choosing.
 
-*Informative.* Running a loom runs commands. Do not run a loom you do not
+*Informative.* Running a sto runs commands. Do not run a sto you do not
 trust.
 
 ### 2.8 Commands
@@ -305,7 +309,7 @@ broken command. An exit MUST count only for the stay that started the
 command: once the record has left that stay, the exit is shown to nothing.
 
 **`STOE-take`.** A `take` MUST replace the record only on exit status 0. On
-any other status the record is as it was. The loom does the replacing; the
+any other status the record is as it was. The sto does the replacing; the
 command only prints.
 
 **`STOE-query`.** What a `query` brings back MUST be shown to the ways out of
@@ -318,19 +322,19 @@ it. Nothing is assumed in place of the way out not written.
 
 ### 2.9 Weave
 
-**`STOE-weave-no-orchestrator`.** Looms MUST discover each other through
+**`STOE-weave-no-orchestrator`.** Stos MUST discover each other through
 manifests. No central orchestrator.
 
 Overtaken by decision 0019; removed in 22.25.
 
-**`STOE-weave-cycle`.** A weave MAY have a cycle: looms MAY consume each
-other's records, directly or through others. A loom MUST start, and keep
+**`STOE-weave-cycle`.** A weave MAY have a cycle: stos MAY consume each
+other's records, directly or through others. A sto MUST start, and keep
 running, while an upstream cannot be reached.
 
 Overtaken by decision 0019; removed in 22.25.
 
-**`STOE-weave-reverify`.** Every loom MUST re-verify every record it
-receives. No loom MUST trust an upstream's gate.
+**`STOE-weave-reverify`.** Every sto MUST re-verify every record it
+receives. No sto MUST trust an upstream's gate.
 
 Overtaken by decision 0019; removed in 22.25.
 
@@ -344,7 +348,7 @@ of its own states. A record MUST NOT name another record or be its input.
 nothing of an envelope. The ID a record is held under is the store's to hand
 out, and the engine MUST NOT look inside it.
 
-**`STOE-number`.** A command MUST be known by a number the loom hands out.
+**`STOE-number`.** A command MUST be known by a number the sto hands out.
 `step` returns the number with the command, and the host MUST report how a
 command ended by that number alone. A weave MUST NOT name the number,
 and the host MUST NOT be told which record the command is for.
@@ -362,6 +366,6 @@ sent to a state the weave does not have MUST be refused, and nothing
 held. Nothing declares which states a sender may name, and the weave
 MUST have no word for it (decision 0020).
 
-**`STOE-no-produce`.** A loom MUST NOT produce records. Nothing in the
+**`STOE-no-produce`.** A sto MUST NOT produce records. Nothing in the
 language says that a record leaves: a record reaches a receiver only because
 a state's command sent it.

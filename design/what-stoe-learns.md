@@ -3,7 +3,7 @@
 Date: 2026-12-10. Notes from one session with the owner. What the owner
 decided is in decisions 0022 and 0023; this file holds the reasoning
 around them, and a proposal for the plan at the end. The proposal is not
-the plan: `roadmap/loom.md` is.
+the plan: `roadmap/sto.md` is.
 
 What is said here of Kubernetes and of AWS Step Functions is from memory,
 not from a fresh read of their documents. Check a detail before building
@@ -11,7 +11,7 @@ on it.
 
 ## What Stoe is
 
-A weave says where a record may go next. A loom holds records and obeys
+A weave says where a record may go next. A sto holds records and obeys
 the weave. It decides nothing itself: the agents, the scripts and the
 people are the clever parts.
 
@@ -109,7 +109,7 @@ In Stoe the same disease would look like this, and each has a cure:
 
 - **A weave names a command that is not there.** If that is found only
   when a record reaches the state, it is the Kubernetes mistake. The cure:
-  a loom refuses to start when a command its weave names cannot be found.
+  a sto refuses to start when a command its weave names cannot be found.
   Whether the hosts do this today was not checked.
 - **A way out goes to a state the weave does not have.** Refused when the
   weave is read.
@@ -146,7 +146,7 @@ What Stoe does:
 Stoe moves the records, so Stoe knows when one moves, and people want to
 know. The owner: "events first, I agree. but - no list. adapters."
 
-- A loom says what happens as events: a record was posted, a record
+- A sto says what happens as events: a record was posted, a record
   moved, a command started, a command ended, a record was refused.
 - Stoe keeps no list of events and serves none. An adapter takes them and
   does what it likes: the simplest is a script that appends each to a
@@ -176,14 +176,14 @@ Not taken:
   and secrets differ in each.
 - A weave may come from someone else. It should not say which programs
   run on your machine.
-- A loom is already handed one file, the threading, and it names the
+- A sto is already handed one file, the threading, and it names the
   weave.
 
 ## Health
 
 The owner: "minimal though. process is running. possibly version,
 capabilities? … probably that I just deployed what I thought I did". One
-loom runs one weave. The reply says: running; which build of Stoe; the
+sto runs one weave. The reply says: running; which build of Stoe; the
 weave's name and a fingerprint of its file. No capabilities until
 something needs them.
 
@@ -210,7 +210,7 @@ would be worth doing. Sizes are guesses.
 | C | A weave says its weavecode version; the store says its format; an old one is refused in words | S |
 | D | The health reply | XS |
 | E | The laptop host saves a record and its post's ID in one write, so a crash between them cannot place a record twice | XS |
-| F | A loom refuses to start when a command its weave names cannot be found | XS |
+| F | A sto refuses to start when a command its weave names cannot be found | XS |
 | G | The Worker is run on a laptop, and what breaks is fixed | M |
 | H | One script deploys; a button on GitHub runs it. Needs the owner's word to add a file under `.github/` | S |
 
@@ -220,7 +220,7 @@ will be looked for.
 
 | item | what | size |
 |---|---|---|
-| U.1 | A loom refuses to start when a command its weave names cannot be found. Check first what the hosts do today | XS |
+| U.1 | A sto refuses to start when a command its weave names cannot be found. Check first what the hosts do today | XS |
 | U.2 | An unknown word in a threading is a read error that says what to write, as in a weave. Check first what is done today | XS |
 | U.3 | `sto check`: read a weave and its threading and say everything wrong with them, without starting. For a person, a script, or an agent that wrote the weave | S |
 | U.4 | A record keeps its log: every command's exit status and stderr, in order (decision 0024). After I | M |

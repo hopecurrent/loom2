@@ -14,12 +14,13 @@ was written" and "Outside this repository" are as written on 2026-12-10.
 The project is **Stoelzl**, **Stoe** for short (decisions 0022, 0023).
 The repository is `hopecurrent/stoe`, renamed from `loom2` (the owner
 chose `stoe`, 2026-12-10); the clone is still the folder `loom2`. A
-**loom** is the program that runs. What it follows is a **weave**: one
+**sto** is the program that runs (decision 0033, 2026-12-11: "loom" is
+retired; `sto` is also the binary's name). What it follows is a **weave**: one
 file of weavecode, and what it says (decision 0030, 2026-12-11: "draft" is
 retired, as "definition" was). The deployment of one weave, and its
 file, is the **threading**.
 
-Three sweeps have run, each alone:
+Five sweeps have run, each alone:
 
 - **23.15 (#222).** A way out after a command is `completed`, not
   `passed` (a read error that says so). A weave must say `"weavecode": 1`
@@ -39,8 +40,14 @@ Three sweeps have run, each alone:
   `STOE-*`; the images `stoe-*:local` and the variables `STOE_*`, built
   for the machine's own platform; the Worker's variable `WEAVE`
   (`DEFINITION` is refused) and the manifest `/.well-known/stoe.json`.
-  The names that keep "loom", and why, are in that brief. A weave
+  The names that kept "loom" then, and why, are in that brief. A weave
   repository that pins Stoe by commit moves with the list in that brief.
+- **23.26.** The program that runs is a sto (decision 0033), in two
+  parts (`design/work/23.26-a-sto-not-a-loom.md`): the documents say
+  sto, with `specs/sto.md` and `roadmap/sto.md` the files; and the names
+  23.23 kept are renamed: `Sto`, `StoParts`, `StoManifest`, the Worker's
+  `StoObject` and its binding `STO_OBJECT`, the binding `STO`, the dash's
+  `/stos`, and `sto: ` at the start of what a Worker logs.
 
 ## Where Stoe stands
 
@@ -70,7 +77,7 @@ and on a Worker alike unless said:
   that fails stops nothing, and no event is kept (23.1a, 23.1b, 23.14).
 - `adapters/` holds a file adapter and the ClickHouse table and
   threading lines (23.11).
-- A laptop loom refuses to start when a command its weave names cannot
+- A laptop sto refuses to start when a command its weave names cannot
   be found (23.8). An unknown word in a threading is refused (23.9).
 - A step is one journal line on the laptop and one transaction on the
   Worker, so a post is never placed twice (23.10, finding 72).
@@ -96,7 +103,7 @@ and on a Worker alike unless said:
   draws a weave as Mermaid, DOT or SVG, each state with its verb and
   command (decision 0028); `sto lsp` says the faults as a weave is typed,
   goes to a state, renames it and hovers; `sto dash <threading>…` shows
-  each loom's health, what it holds as the drawing with counts, the
+  each sto's health, what it holds as the drawing with counts, the
   records waiting longest, a record's log, and what happened from the
   file adapter or ClickHouse. `./check` checks and draws every example
   weave (24.6).
@@ -145,7 +152,7 @@ fixed them. What follows, to the end of this section, is as written on
 To settle when they land:
 
 - **Finding 81 (the branches' 80).** `Definition::parts` returns its faults before
-  `Loom::new` looks, so a draft with both kinds shows only the first:
+  `Sto::new` looks, so a draft with both kinds shows only the first:
   "names no start" hides a way out of a state with no command. The host
   does the same at its start. Until it is fixed, `check` cannot claim
   "every fault".
@@ -170,8 +177,8 @@ Before the next wave:
   step that splits out a shared model of states and edges, or run them
   one after the other.
 - **The CUE schemas (#181) overlap 24.7 and `check`.** `cue/weavecode.cue`
-  says what is wrong with a draft, mirroring the loom's reader, and
-  `cue/check --strict` adds two checks the loom does not make. Decision
+  says what is wrong with a draft, mirroring the sto's reader, and
+  `cue/check --strict` adds two checks the sto does not make. Decision
   0026 says one checker. Ask the owner before 24.7 starts (see "What the
   owner still has to do or say").
 - Tell each worker to read `design/work/rules-for-a-worker.md` first.
@@ -198,7 +205,7 @@ Another session, asked by the owner, wrote schemas in CUE
 `#Draft` to `#Weave` and `testdata/draft` to `testdata/weave`):
 
 - `cue/weavecode.cue`: `#Draft`, what the reader reads and the checks
-  `Definition::parts` and `Loom::new` make, worded as the loom words
+  `Definition::parts` and `Sto::new` make, worded as the sto words
   them. `#StrictDraft` adds a way out to a state not written under
   `state` (finding 80, below).
 - `cue/threading.cue`: `#Threading`, the host document's keys, leaves,
@@ -208,7 +215,7 @@ Another session, asked by the owner, wrote schemas in CUE
   `CUE=<path>`; nothing in `./check` needs it.
 - `cue/testdata/{draft,threading}/{ok,bad}`: 36 drafts, 12 threadings.
   `crates/server/tests/cue-fixtures.rs` reads the same files through the
-  loom, so `./check` goes red when the loom stops agreeing with them.
+  sto, so `./check` goes red when the sto stops agreeing with them.
   The two agree on whether a file is read, not on the words.
 
 What it means for the plan:
@@ -226,10 +233,10 @@ What it means for the plan:
   --out jsonschema` runs on cue v0.18.0, but loses the shape of `state`:
   it writes `additionalProperties: true` there. Not enough for 24.7 as it
   is; whether 24.7 starts from CUE or by hand is the owner's to say.
-- **24.1 (`loom check`)** is the same idea in Rust and is the authority.
+- **24.1 (`sto check`)** is the same idea in Rust and is the authority.
   `cue/check` is for an editor or CI without a build of Stoe.
 - **Finding 80**, on `main`: a way out to a state the draft never writes
-  under `state` is read without a word; the loom makes it a state with no
+  under `state` is read without a word; the sto makes it a state with no
   way out and a record that takes it stays there. Only `--strict` says
   so. It is the "a typo is accepted and does nothing" row of
   `design/what-stoe-learns.md`. Not the finding 24.1 and 24.4 call 80.
@@ -254,7 +261,7 @@ What it means for the plan:
 - For section 24, three questions, each before its item starts:
   1. Is 24.7's JSON Schema generated from `cue/weavecode.cue`, or written
      by hand beside it? And do `cue/check --strict`'s two checks become
-     the loom's own, so `check` has them?
+     the sto's own, so `check` has them?
   2. Finding 81: should the host report every fault of a weave at
      once? Answered 2026-12-10, "it should report as many as it can";
      built in 25.2.
@@ -312,7 +319,7 @@ What it means for the plan:
 ## Things that will bite
 
 - **The documents are far behind.** `README.md`, `AGENTS.md`'s "The
-  parts", `specs/loom.md` and `design/seams/core.md` describe an older
+  parts", `specs/sto.md` and `design/seams/core.md` describe an older
   loom. Findings 68, 70, 71, 73, 76, 77, 78 name the lines.
 - **A store saved before today is not read.** Three changes today each
   broke the stored form (since, state, log). Remove the journal file, or
