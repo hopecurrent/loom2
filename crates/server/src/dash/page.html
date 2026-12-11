@@ -63,11 +63,8 @@ function waiting(records, n) {
   table.append(head);
   for (const record of records) {
     const line = element("tr");
-    const opens = element("button", record.id, "record");
-    opens.title = "open the log of " + record.id;
-    opens.addEventListener("click", () => { open = { n, id: record.id }; ask(); });
     const cell = element("td");
-    cell.append(opens);
+    cell.append(opener(record.id, n, true));
     line.append(cell, element("td", record.state),
       element("td", record.waited_ms === undefined ? record.since : lasted(record.waited_ms)));
     if (record.due === undefined) line.append(element("td", "no time set"));
@@ -113,6 +110,47 @@ function log(which, shown) {
   return box;
 }
 
+// A record's ID as a button that opens its log, or as text when the loom
+// no longer holds it.
+function opener(id, n, held) {
+  if (!held) return element("span", id);
+  const opens = element("button", id, "record");
+  opens.title = "open the log of " + id;
+  opens.addEventListener("click", () => { open = { n, id }; ask(); });
+  return opens;
+}
+
+// What happened, from each adapter dash reads: the newest event first.
+function happened(history, n) {
+  const box = element("div", null, "history");
+  if (!history.length) {
+    box.append(element("p", "what happened: no adapter dash reads (append-to-file or ClickHouse)"));
+    return box;
+  }
+  for (const kept of history) {
+    box.append(element("h3", "what happened, from " + kept.at));
+    if (kept.error !== undefined) { box.append(element("div", kept.error, "down")); continue; }
+    if (!kept.events.length) { box.append(element("p", "nothing yet")); continue; }
+    const table = element("table");
+    const head = element("tr");
+    for (const name of ["at", "record", "event", "from", "to", "reason", "command", "exit", "message"]) head.append(element("th", name));
+    table.append(head);
+    for (const event of kept.events) {
+      const data = event.data || {};
+      const line = element("tr");
+      const record = element("td");
+      record.append(opener(event.subject, n, event.held));
+      line.append(element("td", event.time), record,
+        element("td", String(event.type || "").replace(/^stoelzl\./, "")),
+        element("td", data.from), element("td", data.to), element("td", data.reason),
+        element("td", data.command), element("td", data.exit), element("td", data.message));
+      table.append(line);
+    }
+    box.append(table);
+  }
+  return box;
+}
+
 function card(loom, n) {
   const box = element("section", null, "loom");
   const health = loom.health || {};
@@ -146,6 +184,7 @@ function card(loom, n) {
   if ((loom.waiting || []).length) {
     box.append(element("h3", "waiting longest"), waiting(loom.waiting, n));
   }
+  box.append(happened(loom.history || [], n));
 
   const drawing = loom.drawing || {};
   if (drawing.svg) {
@@ -170,7 +209,7 @@ async function ask() {
     if (which && cards[which.n]) {
       const asked = await fetch("looms/" + which.n + "/records/" + encodeURIComponent(which.id), { cache: "no-store" });
       const shown = log(which, await asked.json());
-      cards[which.n].insertBefore(shown, cards[which.n].querySelector(".drawing, .faults"));
+      cards[which.n].insertBefore(shown, cards[which.n].querySelector(".history"));
     }
     document.getElementById("looms").replaceChildren(...cards);
     document.getElementById("asked").textContent = "asked " + new Date().toLocaleTimeString();
