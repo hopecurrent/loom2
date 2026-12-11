@@ -34,6 +34,7 @@ use loom_server::command;
 use loom_server::host::{self, HostDocument, WrittenLeaf};
 use tokio::signal::unix::{SignalKind, signal};
 
+mod dash;
 mod lsp;
 
 /// The command line.
@@ -156,6 +157,19 @@ enum Tool {
     /// opened or changed in an editor gets every fault `check` finds, as
     /// diagnostics.
     Lsp,
+    /// Serve one page on 127.0.0.1 that shows each loom the threadings
+    /// name: its health, whether it runs the draft here, and its drawing
+    /// with the records held in each state, asked again every few seconds.
+    /// It asks each loom, with its token, and changes nothing on any.
+    Dash {
+        /// Each loom's threading: where it listens, its token's variable,
+        /// its draft.
+        #[arg(value_name = "THREADING", required = true)]
+        threadings: Vec<PathBuf>,
+        /// The port to serve the page on.
+        #[arg(short = 'p', long = "port", default_value_t = dash::DASH_PORT)]
+        port: u16,
+    },
 }
 
 /// What `loom graph` writes the drawing in (decision 0026).
@@ -182,6 +196,7 @@ fn main() -> ExitCode {
         }
         Some(Tool::Graph { draft, format }) => draw(&draft, format),
         Some(Tool::Lsp) => lsp::run(),
+        Some(Tool::Dash { threadings, port }) => dash::serve(&threadings, port),
         None => match run(cli, |_| told_to_stop()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
