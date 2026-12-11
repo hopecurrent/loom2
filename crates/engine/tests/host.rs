@@ -203,7 +203,8 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str = "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`";
+const KEYS: &str =
+    "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). A word a threading does not
 /// have is a read error that names the word and lists every key that is

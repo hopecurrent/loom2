@@ -261,6 +261,14 @@ pub struct HostDocument {
     /// [`HostDocument::log_keep`] says.
     #[serde(default, deserialize_with = "deserialize_size")]
     pub log_keep: Option<usize>,
+    /// The image every command of the draft is run in, an image reference
+    /// as `docker run` takes it (decision 0029, points 1 and 2): on the
+    /// laptop host each command is run in a new container of it. None when
+    /// it says nothing: the commands run on the machine itself. The Worker
+    /// reads it and does nothing with it: its commands run in the image
+    /// its `wrangler.jsonc` names.
+    #[serde(default)]
+    pub image: Option<String>,
     /// The directory the document is read from: the directory of its
     /// file, or, for a document not read from a file, the working
     /// directory, an empty path. None when there is no document, only the
@@ -313,6 +321,7 @@ impl HostDocument {
                 self.adapters
             },
             log_keep: self.log_keep.or(under.log_keep),
+            image: self.image.or(under.image),
             folder: self.folder.or(under.folder),
         }
     }

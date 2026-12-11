@@ -27,6 +27,7 @@
 //! | `token` | `{ "env": "NAME" }`: the variable holding the token every request but `GET /health` carries | the host is open, and says so on stderr |
 //! | `adapters` | who is told each event: `{ "command": … }` or `{ "url": …, "headers": … }`, each with an optional `events` list ([`crate::events`]) | no event is said |
 //! | `log_keep` | how much of the end of one command's stderr is kept, in the record's log and in the events: a whole number and `b`, `kb` or `mb`, as in `"8kb"` | 8 KB ([`loom_engine::event::LOG_KEEP`]) |
+//! | `image` | the image every command of the draft is run in, as `docker run` takes it: each command runs in a new container of it ([`crate::command`]) | each command runs on the machine itself |
 //!
 //! **`LOOM-entry`.** A definition names its start, and this document says
 //! nothing of where a record is placed. **`LOOM-start`.** A posted record
@@ -159,6 +160,7 @@ pub fn settle_with(
         token,
         adapters,
         log_keep,
+        image: document.image,
     })
 }
 
@@ -190,6 +192,9 @@ pub struct Host {
     /// How much of the end of one command's stderr is kept, in bytes, in
     /// the record's log and in the events.
     pub log_keep: usize,
+    /// The image every command is run in, a new container of it for each;
+    /// none runs each command on the machine itself.
+    pub image: Option<String>,
 }
 
 impl Host {
@@ -218,6 +223,7 @@ impl Host {
             adapters: self.adapters,
             log_keep: Some(self.log_keep),
             draft_sha256: None,
+            image: self.image,
         };
         let path = Path::new(&self.loom);
         let name = self.name.unwrap_or_else(|| name_of(path));
