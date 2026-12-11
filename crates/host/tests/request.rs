@@ -1,0 +1,219 @@
+//! What a request asks, and how one is refused, read once for every host.
+//!
+//! **`STOE-http-manifest`**, **`STOE-http-held`**, **`STOE-http-submit`.**
+//! Decision 0035, point 4: the path, the method, the content type and the
+//! status of each refusal are decided here, for the laptop and the Worker
+//! alike. One test below for each status [`route`] gives.
+
+use serde_json::{Value, json};
+use stoe_host::request::{Request, Response, Route, route};
+
+fn get(target: &str) -> Result<Route, Response> {
+    route(&Request::get(target))
+}
+
+fn status(routed: Result<Route, Response>) -> Option<u16> {
+    routed.err().map(|response| response.status)
+}
+
+/// `request` with its method made `method`.
+fn with_method(method: &str, mut request: Request) -> Request {
+    request.method = method.to_string();
+    request
+}
+
+/// A post of `{"id": "w1"}` with the key `"w1"`.
+fn posted() -> (Request, Value) {
+    let record = json!({ "id": "w1" });
+    let mut request = Request::post("/records", record.to_string());
+    request.idempotency_key = Some("\"w1\"".to_string());
+    (request, record)
+}
+
+/// The route a post of `record` with the key `"w1"`, to `state`, is.
+fn submit(record: &Value, state: Option<&str>) -> Result<Route, Response> {
+    Ok(Route::Submit {
+        body: record.clone(),
+        key: Some("\"w1\"".to_string()),
+        state: state.map(str::to_string),
+    })
+}
+
+/// **`STOE-http-manifest`** / **`STOE-http-held`** / **decision 0025.**
+/// What a sto serves is read as what it asks: its manifest, its health,
+/// what it holds, a record by its ID, and a post.
+#[test]
+fn stoe_http_each_path_a_sto_serves_is_read() {
+    assert_eq!(get("/.well-known/stoe.json"), Ok(Route::Manifest));
+    assert_eq!(get("/health"), Ok(Route::Health));
+    assert_eq!(get("/held"), Ok(Route::Held));
+    assert_eq!(get("/records/7"), Ok(Route::Record { id: "7".into() }));
+    let (request, record) = posted();
+    assert_eq!(route(&request), submit(&record, None));
+}
+
+/// **`STOE-no-produce`.** 404: nothing produced is served: a path under
+/// `/records/` deeper than one segment is a path the sto does not serve,
+/// whatever the method or the query. A path no sto serves is 404 whatever
+/// the method, with no body and no `Allow`. **Decision 0025, point 7.**
+/// One segment is a record's ID, percent-decoded: whether a record is held
+/// under it is the host's to say.
+#[test]
+fn stoe_no_produce_a_path_not_served_is_404() {
+    for target in [
+        "/records/lease/w1",
+        "/records/lease/w1?since=42",
+        "/records/",
+        "/",
+        "/notify",
+    ] {
+        assert_eq!(status(get(target)), Some(404), "{target}");
+    }
+    let record = |id: &str| Ok(Route::Record { id: id.to_string() });
+    assert_eq!(get("/records/lease"), record("lease"));
+    assert_eq!(get("/records/a%2Db?since=42"), record("a-b"));
+    assert_eq!(
+        route(&with_method("PUT", Request::get("/nowhere"))),
+        Err(Response::empty(404, None))
+    );
+}
+
+/// **`STOE-http-held`.** What a sto holds is read whole, at `/held`, and
+/// with no `since`: a query string is not read. `/held/{anything}` is a
+/// path the sto does not serve: there is no record type to ask by.
+#[test]
+fn stoe_http_held_is_every_record_and_not_by_type() {
+    assert_eq!(get("/held"), Ok(Route::Held));
+    assert_eq!(get("/held?since=42"), Ok(Route::Held));
+    assert_eq!(status(get("/held/")), Some(404));
+    assert_eq!(status(get("/held/lease")), Some(404));
+    assert_eq!(status(get("/held/work%2Ditem")), Some(404));
+    assert_eq!(status(get("/held/lease/w1")), Some(404));
+}
+
+#[test]
+fn stoe_http_manifest_and_held_take_head_as_get() {
+    let head = |path: &str| route(&with_method("HEAD", Request::get(path)));
+
+    assert_eq!(head("/.well-known/stoe.json"), Ok(Route::Manifest));
+    assert_eq!(head("/health"), Ok(Route::Health));
+    assert_eq!(head("/held"), Ok(Route::Held));
+    assert_eq!(head("/records/7"), Ok(Route::Record { id: "7".into() }));
+}
+
+/// 405: a method a path does not take, with the `Allow` the path does
+/// take, and no body.
+#[test]
+fn stoe_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
+    let allowed = |method: &str, path: &str| {
+        route(&with_method(method, Request::get(path)))
+            .err()
+            .map(|response| {
+                (
+                    response.status,
+                    response.allow,
+                    response.content_type,
+                    response.body,
+                )
+            })
+    };
+    let refused = |allow| Some((405, Some(allow), None, String::new()));
+
+    assert_eq!(
+        allowed("POST", "/.well-known/stoe.json"),
+        refused("GET,HEAD")
+    );
+    assert_eq!(allowed("GET", "/records"), refused("POST"));
+    assert_eq!(allowed("POST", "/held"), refused("GET,HEAD"));
+    assert_eq!(allowed("DELETE", "/health"), refused("GET,HEAD"));
+    assert_eq!(allowed("PUT", "/records/lease"), refused("GET,HEAD"));
+}
+
+/// **`STOE-http-submit`.** 415: a post that does not say its body is JSON,
+/// in words. JSON of any kind is read: `application/json` or
+/// `application/<anything>+json`, whatever parameters follow.
+#[test]
+fn stoe_http_submit_a_post_not_json_is_415() {
+    let (request, record) = posted();
+    let typed = |content_type: Option<&str>| {
+        let mut request = request.clone();
+        request.content_type = content_type.map(str::to_string);
+        route(&request)
+    };
+
+    assert_eq!(typed(Some("application/json")), submit(&record, None));
+    assert_eq!(
+        typed(Some("Application/JSON; charset=utf-8")),
+        submit(&record, None)
+    );
+    assert_eq!(
+        typed(Some("application/cloudevents+json")),
+        submit(&record, None)
+    );
+    for content_type in [Some("text/json"), Some("application/jsonl"), None] {
+        assert_eq!(
+            typed(content_type),
+            Err(Response::text(
+                415,
+                "Expected request with `Content-Type: application/json`".to_string()
+            )),
+            "{content_type:?}"
+        );
+    }
+}
+
+/// **`STOE-http-submit`.** 400: a post said to be JSON that does not parse,
+/// in words, the JSON reader's own after the colon.
+#[test]
+fn stoe_http_submit_json_that_does_not_parse_is_400() {
+    for body in ["{", "", "{\"id\": }"] {
+        let refused = route(&Request::post("/records", body)).err();
+        let said = refused.as_ref().map(|response| {
+            let (words, _) = response.body.split_at(
+                response
+                    .body
+                    .find(": ")
+                    .map_or(response.body.len(), |at| at + 2),
+            );
+            (response.status, response.content_type, words.to_string())
+        });
+        assert_eq!(
+            said,
+            Some((
+                400,
+                Some("text/plain; charset=utf-8"),
+                "Failed to parse the request body as JSON: ".to_string()
+            )),
+            "{body:?}"
+        );
+    }
+}
+
+/// **`STOE-side-channel`** / **`STOE-http-submit`.** The state a post
+/// names is read from its query string, as a query is read: percent-decoded,
+/// `+` a space, the last of two, and none when it names none.
+#[test]
+fn stoe_side_channel_a_post_names_its_state_in_the_query() {
+    let (request, record) = posted();
+    let sent = |query: Option<&str>| {
+        let mut request = request.clone();
+        request.query = query.map(str::to_string);
+        route(&request)
+    };
+
+    assert_eq!(sent(None), submit(&record, None));
+    assert_eq!(sent(Some("")), submit(&record, None));
+    assert_eq!(sent(Some("since=4&other")), submit(&record, None));
+    assert_eq!(
+        sent(Some("state=admitted")),
+        submit(&record, Some("admitted"))
+    );
+    assert_eq!(
+        sent(Some("x=1&%73tate=%63hecking")),
+        submit(&record, Some("checking"))
+    );
+    assert_eq!(sent(Some("state=a+b")), submit(&record, Some("a b")));
+    assert_eq!(sent(Some("state=a&state=b")), submit(&record, Some("b")));
+    assert_eq!(sent(Some("state")), submit(&record, Some("")));
+    assert_eq!(sent(Some("state=%E2%82")), submit(&record, Some("%E2%82")));
+}

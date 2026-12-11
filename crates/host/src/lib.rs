@@ -7,6 +7,8 @@
 //!
 //! - [`threading`]: the threading as it is read, the leaves, the token and
 //!   the adapters.
+//! - [`request`]: what a request asks, and the status of each request
+//!   refused, read once for every host (decision 0035, point 4).
 //! - [`serve`]: what a host replies over HTTP, decided with no HTTP in it.
 //! - [`event`]: the six events a host says, as CloudEvents, and what both
 //!   hosts do alike in saying them: the events a step makes
@@ -16,6 +18,7 @@
 //!   adapter's name ([`label`](event::label)).
 
 pub mod event;
+pub mod request;
 pub mod serve;
 pub mod threading;
 
