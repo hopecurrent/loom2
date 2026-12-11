@@ -163,7 +163,9 @@ enum Tool {
     },
     /// Print a draft as Mermaid's stateDiagram-v2, or as `--format` says,
     /// and exit 0. A draft with faults is not drawn: its faults are printed
-    /// on stderr and it exits 1; one that cannot be read exits 2.
+    /// on stderr as `check` prints them, `<draft>:<line>:<column>:
+    /// <message>`, and it exits 1; one that cannot be read exits 2. Its
+    /// warnings are not printed and do not stop the drawing.
     Graph {
         /// The draft's file, or `-` to read the draft from stdin.
         #[arg(value_name = "DRAFT")]
@@ -402,46 +404,52 @@ fn faults_of_threading(threading: &Path) -> Said {
 }
 
 /// `loom graph <draft>`: print the draft in `format` and exit 0. A draft
-/// with faults, or that is not one, prints each fault on stderr after the
-/// draft's name and exits 1; one that cannot be read exits 2, for "has
-/// faults" and "could not be read" are not the same answer.
+/// with faults, or that is not one, prints each fault on stderr as
+/// [`check`] prints it on stdout, `<draft>:<line>:<column>: <message>`, the
+/// draft `-` when read from stdin, and exits 1; its warnings are not
+/// printed and do not stop the drawing. One that cannot be read exits 2,
+/// for "has faults" and "could not be read" are not the same answer.
 fn draw(draft: &str, format: Format) -> ExitCode {
-    let (name, text) = if draft == "-" {
-        let mut text = String::new();
-        let read = std::io::stdin().read_to_string(&mut text);
-        ("<stdin>", read.map(|_| text))
+    let text = if draft == "-" {
+        std::io::read_to_string(std::io::stdin())
     } else {
-        (draft, std::fs::read_to_string(draft))
+        std::fs::read_to_string(draft)
     };
     let text = match text {
         Ok(text) => text,
         Err(error) => {
-            eprintln!("loom: {name}: {error}");
+            eprintln!("loom: {draft}: {error}");
             return ExitCode::from(2);
         }
     };
-    let drawing = Definition::from_json(&text)
-        .map_err(|error| vec![error.to_string()])
-        .and_then(|definition| {
-            let drawn = match format {
-                Format::Mermaid => graph::mermaid(&definition),
-                Format::Dot | Format::Svg => graph::dot(&definition),
-            };
-            drawn.map_err(|faults| faults.iter().map(ToString::to_string).collect())
-        })
-        .and_then(|drawing| match format {
-            Format::Svg => svg(&drawing).map_err(|error| vec![error]),
-            Format::Mermaid | Format::Dot => Ok(drawing),
-        });
+    let faults = loom_engine::check::check(&text);
+    if !faults.is_empty() {
+        print_said(&mut std::io::stderr(), draft, &faults, &[]);
+        return ExitCode::FAILURE;
+    }
+    let drawn = Definition::from_json(&text).ok().and_then(|definition| {
+        match format {
+            Format::Mermaid => graph::mermaid(&definition),
+            Format::Dot | Format::Svg => graph::dot(&definition),
+        }
+        .ok()
+    });
+    let drawing = match (drawn, format) {
+        (Some(dot), Format::Svg) => svg(&dot),
+        (Some(drawing), Format::Mermaid | Format::Dot) => Ok(drawing),
+        // Uncovered: `check` read and built the draft as these do, and
+        // found no fault.
+        (None, _) => Err("the draft could not be drawn".to_string()),
+    };
     match drawing {
         Ok(drawing) => {
             print!("{drawing}");
             ExitCode::SUCCESS
         }
-        Err(faults) => {
-            for fault in faults {
-                eprintln!("{name}: {fault}");
-            }
+        // Uncovered: neither `svg`'s fault nor the one above is reached
+        // by a draft.
+        Err(fault) => {
+            eprintln!("{draft}: {fault}");
             ExitCode::FAILURE
         }
     }

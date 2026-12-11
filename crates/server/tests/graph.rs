@@ -88,11 +88,11 @@ fn graph_0026_24_4_reads_the_draft_from_stdin() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.4: a draft with faults is not drawn: each fault
-/// is printed on stderr, one to a line after the draft's name, and it
-/// exits 1.
+/// Decision 0026, items 24.4 and 25.4: a draft with faults is not drawn:
+/// each fault is printed on stderr as `loom check` prints it on stdout,
+/// `<draft>:<line>:<column>: <message>`, and it exits 1.
 #[test]
-fn graph_0026_24_4_prints_the_faults_and_exits_1() -> TestResult {
+fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> TestResult {
     let draft = Scratch::holding(
         "faults.json",
         r#"{
@@ -105,26 +105,45 @@ fn graph_0026_24_4_prints_the_faults_and_exits_1() -> TestResult {
     assert!(output.stdout.is_empty());
     let name = draft.0.display();
     assert_eq!(
-        String::from_utf8(output.stderr)?,
+        String::from_utf8(output.stderr.clone())?,
         format!(
-            "{name}: state \"a\": the way out to \"c\" can never be taken, it is written after a way out with no condition\n\
-             {name}: the start \"nowhere\" is not a state the loom has\n"
+            "{name}:3:53: state \"a\": the way out to \"c\" can never be taken, it is written after a way out with no condition\n\
+             {name}:2:11: the start \"nowhere\" is not a state the loom has\n"
         )
+    );
+    let checked = Command::new(env!("CARGO_BIN_EXE_loom"))
+        .arg("check")
+        .arg(&draft.0)
+        .output()?;
+    // `check` says the faults the same, then the warnings `graph` leaves out.
+    assert!(checked.stdout.starts_with(&output.stderr));
+    Ok(())
+}
+
+/// Decision 0026, items 24.4 and 25.4: a draft that is not one, here JSON
+/// that does not parse, is a fault too: it is printed where serde stopped
+/// and it exits 1. From stdin the draft is `-`, as `loom check` names it.
+#[test]
+fn graph_0026_25_4_names_a_draft_from_stdin_as_check_does() -> TestResult {
+    let output = graph(Path::new("-"), "{ \"start\": ")?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr)?,
+        "-:1:11: EOF while parsing a value\n"
     );
     Ok(())
 }
 
-/// Decision 0026, item 24.4: a draft that is not one, here JSON that does
-/// not parse, is a fault too: it is printed and it exits 1. From stdin the
-/// draft's name is `<stdin>`.
+/// Decision 0026, item 25.4: a draft with only a warning is drawn and
+/// exits 0; the warning is not printed. The intake example has one, for
+/// `ruling`, which only a post reaches.
 #[test]
-fn graph_0026_24_4_says_a_draft_that_does_not_parse() -> TestResult {
-    let output = graph(Path::new("-"), "{ \"start\": ")?;
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
-    let stderr = String::from_utf8(output.stderr)?;
-    assert!(stderr.starts_with("<stdin>: "), "{stderr}");
-    assert!(stderr.contains("line 1 column"), "{stderr}");
+fn graph_0026_25_4_draws_a_draft_with_only_a_warning() -> TestResult {
+    let output = graph(Path::new("../../examples/intake/intake.json"), "")?;
+    assert_eq!(output.status.code(), Some(0));
+    assert!(String::from_utf8(output.stdout)?.starts_with("stateDiagram-v2\n"));
+    assert!(output.stderr.is_empty());
     Ok(())
 }
 
