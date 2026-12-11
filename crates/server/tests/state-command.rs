@@ -27,7 +27,6 @@ use stoe_host::Served;
 use stoe_host::keep::{self, Keep, Work};
 use stoe_host::threading::Adapter;
 use stoe_server::command::{Leaf, Leaves, run_line, run_list};
-use stoe_server::events;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
 use stoe_server::sto::{self, HostConfig, RunningSto};
 use support::Failing;
@@ -524,7 +523,7 @@ async fn decision_0035_a_post_refused_when_its_write_fails_is_said_refused() -> 
         "events": ["stoelzl.record.refused"]
     }))?;
     let config = HostConfig {
-        adapters: vec![events::Adapter::settle(written, |_| None)?],
+        adapters: vec![written.settle(|_| None)?],
         ..HostConfig::default()
     };
     let sto = serve_as("true", Failing::writes(&[1]), config).await?;

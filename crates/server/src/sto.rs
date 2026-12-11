@@ -56,7 +56,7 @@ use stoe_host::event::LOG_KEEP;
 use stoe_host::host::{self as shared, Ran, Told};
 use stoe_host::request::{Request, Response};
 use stoe_host::serve::WeaveId;
-use stoe_host::threading::{RETRY_MS, Token};
+use stoe_host::threading::{RETRY_MS, Settled, Token};
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
     sync::watch,
@@ -66,7 +66,7 @@ use tokio::{
 
 use crate::{
     command::{self, Leaves},
-    events::{self, Events},
+    events::Events,
     http::{self, Fetch},
 };
 
@@ -99,7 +99,7 @@ pub struct HostConfig {
     /// every request. The host checks it ([`Host::fetch`](shared::Host::fetch)).
     pub token: Option<Token>,
     /// Who is told each event the host says ([`events`]): none when empty.
-    pub adapters: Vec<events::Adapter>,
+    pub adapters: Vec<Settled>,
     /// How much of the end of one command's stderr is kept, in bytes, in
     /// the record's log and in the events: the threading's `log_keep`.
     /// None keeps [`LOG_KEEP`].

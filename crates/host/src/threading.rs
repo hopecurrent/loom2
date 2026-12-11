@@ -16,7 +16,9 @@ use serde::{Deserialize, Deserializer};
 
 use stoe_engine::define::read_duration;
 
-use crate::event::{Kind, LOG_KEEP};
+use stoe_engine::Line;
+
+use crate::event::{self, Kind, LOG_KEEP};
 
 /// How long a command may run when its leaf writes no limit: thirty minutes.
 ///
@@ -226,6 +228,52 @@ impl Leaves {
             .or_else(|| is_name(line).then(|| file(line)).flatten())
             .unwrap_or_else(|| line.to_string());
         Leaf::command(command).limited(limit)
+    }
+
+    /// **`STOE-command`.** The state's command `line` as it is run, and
+    /// its limit, `file` the host's own way to find the file
+    /// `leaves/<name>` beside the weave, as [`Leaves::for_line`] takes it.
+    ///
+    /// - A string is found as [`Leaves::for_line`] finds it, and run with
+    ///   `sh -c`: a file `file` gives is quoted as one word.
+    /// - A list is the program and each argument, and is never handed to
+    ///   `sh -c` as it is. Its first item is looked up as a string is:
+    ///   when these give a command for it, the list is `sh`, `-c`, that
+    ///   command followed by `"$@"`, the first item, and then the rest, so
+    ///   the rest are that command's arguments, split and quoted by
+    ///   nothing; else the file `file` gives, the rest its arguments; else
+    ///   the list as it is.
+    ///
+    /// The limit is that of the leaf for the line, or the first item,
+    /// whichever the command is.
+    #[must_use]
+    pub fn found(&self, line: Line, file: impl Fn(&str) -> Option<String>) -> (Line, Duration) {
+        match line {
+            Line::String(line) => {
+                let leaf = self.for_line(&line, |name| {
+                    file(name).map(|path| format!("'{}'", path.replace('\'', "'\\''")))
+                });
+                (Line::String(leaf.command.unwrap_or(line)), leaf.limit)
+            }
+            Line::List(list) => {
+                let Some((first, arguments)) = list.split_first() else {
+                    return (Line::List(list), DEFAULT_LIMIT);
+                };
+                let leaf = self.for_line(first, file);
+                let given = self.of(first).and_then(|given| given.command.as_ref());
+                let mut run = match (given, leaf.command) {
+                    (Some(command), _) => vec![
+                        "sh".to_string(),
+                        "-c".to_string(),
+                        format!("{command} \"$@\""),
+                        first.clone(),
+                    ],
+                    (None, program) => vec![program.unwrap_or_else(|| first.clone())],
+                };
+                run.extend(arguments.iter().cloned());
+                (Line::List(run), leaf.limit)
+            }
+        }
     }
 }
 
@@ -541,12 +589,30 @@ impl Adapter {
             AdapterTo::Url {
                 url: UrlValue::Text(url),
                 ..
-            } => url.split('?').next().unwrap_or(url).to_string(),
+            } => event::label(url),
             AdapterTo::Url {
                 url: UrlValue::Env(env),
                 ..
             } => format!("${}", env.env),
         }
+    }
+
+    /// The adapter as a host sends to it: its address and each header's
+    /// value read, a variable by `lookup` (finding 122).
+    ///
+    /// # Errors
+    ///
+    /// The address or a header names a variable `lookup` finds no value
+    /// in, said with the adapter it is in: `adapter <label>: <why>`.
+    pub fn settle(self, lookup: impl Fn(&str) -> Option<String>) -> Result<Settled, String> {
+        let said = |error: String| format!("adapter {}: {error}", self.label());
+        let url = self.url(&lookup).map_err(said)?;
+        let headers = self.headers(&lookup).map_err(said)?;
+        Ok(Settled {
+            written: self,
+            url,
+            headers,
+        })
     }
 
     /// Whether the address is read from a variable, and so is never said.
@@ -613,6 +679,63 @@ impl Adapter {
                     .map(|value| (name.clone(), value)),
             })
             .collect()
+    }
+}
+
+/// **Decision 0025, point 2.** An adapter as a host sends to it
+/// ([`Adapter::settle`]): as the threading wrote it, with its address and
+/// each header's value read. Its `Debug` names no header's value, as one
+/// may be a secret, and no address read from a variable (decision 0031,
+/// point 2).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Settled {
+    written: Adapter,
+    url: Option<String>,
+    headers: Vec<(String, String)>,
+}
+
+impl Settled {
+    /// The adapter as the threading wrote it: what the host is told.
+    #[must_use]
+    pub const fn written(&self) -> &Adapter {
+        &self.written
+    }
+
+    /// The address events are posted to, read; none for a command.
+    #[must_use]
+    pub fn url(&self) -> Option<&str> {
+        self.url.as_deref()
+    }
+
+    /// Each header an address is posted with, its value read.
+    #[must_use]
+    pub fn headers(&self) -> &[(String, String)] {
+        &self.headers
+    }
+
+    /// The variable the address was read from, when it was: the address is
+    /// never said then, `$NAME` is.
+    #[must_use]
+    pub fn read_from(&self) -> Option<&str> {
+        match &self.written.to {
+            AdapterTo::Url {
+                url: UrlValue::Env(env),
+                ..
+            } => Some(&env.env),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Debug for Settled {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        formatter
+            .debug_struct("Adapter")
+            .field("to", &self.written.label())
+            .field("events", &self.written.events)
+            .field("headers", &names)
+            .finish()
     }
 }
 

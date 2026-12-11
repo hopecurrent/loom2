@@ -84,9 +84,9 @@ use stoe_host::serve::sha256;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
 use crate::command::{self, Leaves};
-use crate::events;
 use crate::journal::Journal;
 use crate::sto::{self, HostConfig, RunningSto};
+use stoe_host::threading::Settled;
 pub use stoe_host::threading::{FromEnv, Threading, Token, WrittenLeaf};
 
 /// The port a host serves on when it is told none.
@@ -157,7 +157,7 @@ pub fn settle_with(
     let adapters = document
         .adapters
         .into_iter()
-        .map(|written| events::Adapter::settle(written, &lookup))
+        .map(|written| written.settle(&lookup))
         .collect::<Result<_, _>>()?;
     let Some(weave) = document.weave else {
         return Err(
@@ -211,7 +211,7 @@ pub struct Host {
     /// variable the document's `token` names; none serves every request.
     pub token: Option<Token>,
     /// Who is told each event, each header's variable read.
-    pub adapters: Vec<events::Adapter>,
+    pub adapters: Vec<Settled>,
     /// How much of the end of one command's stderr is kept, in bytes, in
     /// the record's log and in the events.
     pub log_keep: usize,

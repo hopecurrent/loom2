@@ -7,12 +7,12 @@ when that total is above the number here. The number may be lowered by
 any item; it is raised by none without the owner (decision 0035, point 6).
 `scripts/duplicates --write` writes this file from the tree.
 
-total: 1117
+total: 1013
 day: 2026-12-11
 
 ## The pairs that day
 
-25 pairs, largest first.
+22 pairs, largest first.
 
 | tokens | one place | the other |
 |---:|---|---|
@@ -33,11 +33,8 @@ day: 2026-12-11
 | 37 | `crates/tools/src/check.rs:173-180` | `crates/tools/src/check.rs:232-239` |
 | 37 | `crates/tools/src/check.rs:173-180` | `crates/tools/src/check.rs:251-258` |
 | 36 | `crates/host/src/serve.rs:430-437` | `crates/host/src/serve.rs:452-459` |
-| 36 | `crates/server/src/events.rs:86-91` | `crates/worker/src/host.rs:403-408` |
-| 35 | `crates/server/src/sto.rs:94-106` | `crates/server/src/threading.rs:206-217` |
-| 34 | `crates/server/src/command.rs:132-137` | `crates/worker/src/leaf.rs:124-128` |
 | 34 | `crates/server/src/dash.rs:208-214` | `crates/server/src/main.rs:249-255` |
 | 33 | `crates/engine/src/define.rs:583-590` | `crates/engine/src/define.rs:611-615` |
+| 32 | `crates/server/src/sto.rs:94-106` | `crates/server/src/threading.rs:206-217` |
 | 32 | `crates/tools/src/check.rs:505-510` | `crates/tools/src/check.rs:534-539` |
-| 31 | `crates/server/src/events.rs:66-73` | `crates/worker/src/host.rs:371-378` |
 | 30 | `crates/engine/src/construct.rs:370-376` | `crates/engine/src/construct.rs:433-439` |
