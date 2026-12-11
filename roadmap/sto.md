@@ -1,10 +1,10 @@
 # Stoe — the one plan
 
 2026-12-11: this file was `roadmap/loom.md` until item 23.26, and the
-program that runs is a **sto** (decision 0033). Sections 1 to 22, "Where
-we are" and the rows of items already built are as written, in the words
-of their day: "loom", "loomcode", "definition", "host document" there are
-not rewritten.
+program that runs is a **sto** (decision 0033). Sections 1 to 22 and the
+rows of items already built are as written, in the words of their day:
+"loom", "loomcode", "definition", "host document" there are not
+rewritten. "Where we are" was rewritten on 2026-12-11 in today's words.
 
 Draft, 2026-12-08. This file replaces `a-working-loom.md`,
 `construction-and-errors.md`, and `coverage.md`. None of them is wrong; this one
@@ -24,37 +24,40 @@ Zero other state is recorded here.
 
 ## Where we are
 
-As of 2026-12-09. A loom is a definition written as data. A way out that runs
-an effect names the results its command may give, and building refuses a loom
-that does not listen for them or for the effect's failure (decision 0016). An
-effect's command is found in the host document, in the run (`sh`), or in
-`leaves/<effect>` beside the definition, and a command that prints nothing
-gives its result by its exit status (decision 0017). A loom with no upstreams
-starts from its definition alone, `loom <definition.json>`; a host document
-says where records come from when there is more to say. Decision 0018, of
-2026-12-09, supersedes 0016 and parts of 0014, 0015 and 0017; it is decided
-and not built, and the tree still does what 0016 and 0017 say. Decision
-0019, of the same day, names the language loomcode, makes a record stand
-alone, and removes record types and producing; it is decided and not built.
-§22 is the plan to build both, redone against 0019, and its first item is
-the owner's.
+As of 2026-12-11, read against `main` at `352a12d`. Rewritten that day in
+today's words; what it said on 2026-12-09 is in the history of this file.
 
-The engine is one call, `step`, with no input or output inside it. Three hosts
-call it: the binary, the same binary inside a container, and a Cloudflare
-Worker ([`design/hosts.md`](../design/hosts.md)). A loom serves what it
-produced at `GET /records/{type}?since=`, which is what a downstream polls, and
-what it holds, each record in its state, at `GET /held/{type}`.
+A **sto** reads one **weave**, holds records and moves them as the weave
+says. A weave is one file of weavecode, `"weavecode": 1` at its top: a
+`start`, and under `state` each state with at most one command (`run`,
+`take` or `query`) and its ways out under `move` (`completed`, `failed`,
+`when`, `after`, `otherwise`), tried in the order written. A record is any
+JSON object, posted to `POST /records`; a post may name the state it is
+placed in. A **threading** says how one weave is deployed on one host:
+its port, its journal, its commands, its token, its adapters, its image.
+No sto polls or notifies another: decision 0019 took that away (22.36,
+22.37).
 
-On one machine, three looms take a piece of work from posted to `done`: dev
-leases it, the runner has an agent do it in a container, and ci admits it.
-They are examples, each a definition file in `examples/definitions/`: no
-host knows a definition by name.
-The same runs with the runner on a Worker under `wrangler dev`, each command
-in a container of its own. `examples/intake` is a fourth loom written from a
-definition, a host document and a folder of commands alone. Nothing is
-deployed.
+The host is written once, in `stoe-host` (decision 0035): the laptop's
+`sto` binary runs it (28.5) and so does the Worker, one Durable Object
+(28.4). On Fly.io the laptop host runs inside the weave's image (23.22).
+Each record keeps its log; six events go to adapters, a file or
+ClickHouse; one token guards every request but `GET /health`. The binary
+also says what a weave does: `sto check`, `sto graph`, `sto lsp`,
+`sto dash` (section 24). `scripts/deploy` deploys a weave's directory to
+Fly.io or Cloudflare (23.18).
 
-What stands between here and a deployed weave doing real work is §18.
+**Nothing is deployed.** Every proof is on a laptop: `./check`, Docker,
+`wrangler dev`. `scripts/deploy` has made dry runs only. 13.8, the first
+deployed sto, is open.
+
+Open now: 28.6 to 28.8 (one host, the rest), section 29 (a deploy that
+checks itself; none of it built), 24.10 and 24.11 (the VS Code
+extension), 22.35, 22.25 and 22.26, and the older rows below that no
+commit settles. The first release is being readied
+(`design/release.md`): the owner, 2026-12-11, "I think we're ready for a
+release cut now. the release will start doing deployments, etc off main
+and see what needs to be brought back in".
 
 Each open item's detail is its brief in `design/work/`, linked from its number.
 
@@ -902,20 +905,20 @@ in the documents and in the names 23.23 kept.
 | [23.15](../design/work/23.15-the-sweep-of-weavecode.md) | `completed`, and `"weavecode": 1` required | S | done, #222 | 23.1 to 23.14 | — |
 | [23.16](../design/work/23.16-the-sweep-of-names.md) | The binary is `sto`, the crates `stoe-*` | S | done, #223 | 23.15 | — |
 | [23.17](../design/work/23.17-the-sweep-of-words.md) | The documents say the words of decision 0022 | S | done, #224 | 23.16 | — |
-| [23.18](../design/work/23.18-deploy.md) | One script deploys, to Cloudflare or Fly.io (decision 0029). A Fly.io app's name is read from `FLY_APP`, not written (decision 0031). The button is in a weave's own repository (decision 0027) | S | — | 23.13, 23.16 | — |
+| [23.18](../design/work/23.18-deploy.md) | One script deploys, to Cloudflare or Fly.io (decision 0029). A Fly.io app's name is read from `FLY_APP`, not written (decision 0031). The button is in a weave's own repository (decision 0027) | S | done, #239 | 23.13, 23.16 | — |
 | 23.19 | A post's body is the record; its ID is the `Idempotency-Key` header (decision 0027) | S | done, #174 | — | — |
 | [23.20](../design/work/23.20-one-script-sets-up-a-machine.md) | One script sets up a machine, and each container installs what runs in it | S | done, #218 | — | — |
 | [23.21](../design/work/23.21-a-laptop-runs-a-command-in-the-weaves-image.md) | On a laptop, the loom runs a state's command in the weave's image when the threading says so (decision 0029) | S | done, #210 | — | — |
 | [23.22](../design/work/23.22-stoe-runs-on-fly.md) | Stoe runs on Fly.io: one image, a `fly.toml`, a volume, the token, the health check; proven by running that image locally the way Fly.io would (decision 0029) | S | done, #221 | — | — |
-| [23.23](../design/work/23.23-the-last-sweep.md) | The last sweep: every name that still says draft, definition, host document, or loom for the project (decision 0030; the owner, 2026-12-11: "sweep for all renames"). Built as the five parts below | M | — | 23.17 | — |
-| [23.23a](../design/work/23.23a-what-a-weaves-author-writes.md) | A threading names its weave with `weave`, the flag is `--weave`, the codes `not-a-weave` and `no-weave`, `/health` and `check --json` say `weave`, CUE `#Weave`, `examples/weaves/`; the old key and flag are read errors | S | — | 23.17 | — |
-| [23.23b](../design/work/23.23b-the-rust-says-weave-and-threading.md) | The Rust says `Weave`, `Threading`, `WeaveId`, `stoe_server::loom`, and `weave` for every `draft` and `definition` | S | — | 23.23a | — |
-| [23.23c](../design/work/23.23c-the-requirement-ids-say-stoe.md) | The requirement ids are `STOE-*`, and the tests that cite them say so | S | — | 23.23b | — |
-| [23.23d](../design/work/23.23d-the-images-and-scripts-say-stoe.md) | The images are `stoe-*:local`, the scripts' variables `STOE_*`, and a local image is built for the machine's own platform (finding 99) | S | — | 23.23c | — |
-| [23.23e](../design/work/23.23e-the-worker-and-the-manifest-say-stoe.md) | The Workers are `stoe-*`, the weave is the variable `WEAVE`, the manifest is at `/.well-known/stoe.json` | XS | — | 23.23d | — |
-| [23.24](../design/work/23.24-a-weaves-file-ends-in-sto-json.md) | A weave's file ends in `.sto.json`, and a sto's name drops it (decision 0026) | S | — | 23.23e | — |
+| [23.23](../design/work/23.23-the-last-sweep.md) | The last sweep: every name that still says draft, definition, host document, or loom for the project (decision 0030; the owner, 2026-12-11: "sweep for all renames"). Built as the five parts below | M | done, #227, #231, #232, #234, #236 | 23.17 | — |
+| [23.23a](../design/work/23.23a-what-a-weaves-author-writes.md) | A threading names its weave with `weave`, the flag is `--weave`, the codes `not-a-weave` and `no-weave`, `/health` and `check --json` say `weave`, CUE `#Weave`, `examples/weaves/`; the old key and flag are read errors | S | done, #227 | 23.17 | — |
+| [23.23b](../design/work/23.23b-the-rust-says-weave-and-threading.md) | The Rust says `Weave`, `Threading`, `WeaveId`, `stoe_server::loom`, and `weave` for every `draft` and `definition` | S | done, #231 | 23.23a | — |
+| [23.23c](../design/work/23.23c-the-requirement-ids-say-stoe.md) | The requirement ids are `STOE-*`, and the tests that cite them say so | S | done, #232 | 23.23b | — |
+| [23.23d](../design/work/23.23d-the-images-and-scripts-say-stoe.md) | The images are `stoe-*:local`, the scripts' variables `STOE_*`, and a local image is built for the machine's own platform (finding 99) | S | done, #234 | 23.23c | — |
+| [23.23e](../design/work/23.23e-the-worker-and-the-manifest-say-stoe.md) | The Workers are `stoe-*`, the weave is the variable `WEAVE`, the manifest is at `/.well-known/stoe.json` | XS | done, #236 | 23.23d | — |
+| [23.24](../design/work/23.24-a-weaves-file-ends-in-sto-json.md) | A weave's file ends in `.sto.json`, and a sto's name drops it (decision 0026) | S | done, #243 | 23.23e | — |
 | [23.25](../design/work/23.25-setup-installs-what-deploy-runs.md) | `scripts/setup` installs every tool `scripts/deploy` runs, each at a pinned version: flyctl from its own release, checked by SHA-256 (finding 112) | XS | done, #242 | 23.18, 23.20 | — |
-| [23.26](../design/work/23.26-a-sto-not-a-loom.md) | The program that runs is a sto, not a loom (decision 0033; the owner, 2026-12-11: "change it these places too", and the word: "sto"). Two parts, side by side: the documents, with `specs/sto.md` and `roadmap/sto.md`; and the names 23.23 kept: `Sto`, `StoParts`, `StoManifest`, `StoObject` and `STO_OBJECT`, the binding `STO`, the dash's `/stos`, the Worker's `sto: ` | S and S | — | 23.23e | — |
+| [23.26](../design/work/23.26-a-sto-not-a-loom.md) | The program that runs is a sto, not a loom (decision 0033; the owner, 2026-12-11: "change it these places too", and the word: "sto"). Two parts, side by side: the documents, with `specs/sto.md` and `roadmap/sto.md`; and the names 23.23 kept: `Sto`, `StoParts`, `StoManifest`, `StoObject` and `STO_OBJECT`, the binding `STO`, the dash's `/stos`, the Worker's `sto: ` | S and S | done, #249, #250 | 23.23e | — |
 
 Not before the first deploy: `retry`, a comment in a draft,
 written limits, watching, labels (`design/what-stoe-learns.md`), and
@@ -936,7 +939,7 @@ section 23 serves.
 | [24.4](../design/work/24.4-graph-as-mermaid.md) | `sto graph` prints a draft as Mermaid: each state's verb and command under its name (decision 0028), the start and the ends marked | S | done, #190 | — | — |
 | [24.5](../design/work/24.5-graph-as-dot-and-svg.md) | `sto graph --format dot` and `--format svg` | S | done, #197 | 24.4 | — |
 | [24.6](../design/work/24.6-check-runs-check-and-graph.md) | `./check` runs `sto check` and `sto graph` on every draft under `examples/` | XS | done, #200 | 24.2, 24.4 | — |
-| [24.7](../design/work/24.7-a-schema-for-weavecode.md) | A JSON Schema for weavecode, matched to `*.sto.json` | S | — | 23.15 | — |
+| [24.7](../design/work/24.7-a-schema-for-weavecode.md) | A JSON Schema for weavecode, matched to `*.sto.json` | S | done, #240 | 23.15 | — |
 | [24.8](../design/work/24.8-lsp-says-the-faults.md) | `sto lsp` says every fault `sto check` finds, as the draft is typed | S | done, #201 | 24.2 | — |
 | [24.9](../design/work/24.9-lsp-goes-renames-hovers.md) | `sto lsp` goes to the state a way out names, renames a state everywhere, and says on hover what a state does | S | done, #206 | 24.8 | — |
 | [24.10](../design/work/24.10-a-vs-code-extension.md) | A VS Code extension: the language server and the schema | S | — | 24.7, 24.8 | — |
