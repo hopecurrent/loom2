@@ -17,6 +17,9 @@
 
 use std::fmt;
 
+use serde::Serialize;
+use serde_json::error::Category;
+
 use crate::construct::{ConstructionError, Loom};
 use crate::define::Definition;
 
@@ -26,8 +29,9 @@ const NAME: &str = "draft";
 /// The address a draft is built at: one [`Loom::new`] takes.
 const ADDRESS: &str = "http://127.0.0.1";
 
-/// One fault in a draft, and where in its text it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One fault in a draft, and where in its text it is. As data (`loom
+/// check --json`) it is `{"line", "column", "path", "code", "message"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Fault {
     /// The line, counted from 1.
     pub line: usize,
@@ -36,6 +40,10 @@ pub struct Fault {
     /// A JSON Pointer (RFC 6901) to what the fault is about: empty for the
     /// whole draft.
     pub path: String,
+    /// The kind of fault, a short stable name in kebab case
+    /// (`dead-way-out`, `unknown-start`, …): an editor keys on it, and it
+    /// does not change when the message's words do.
+    pub code: &'static str,
     /// What is wrong, in the words the host refuses the draft with.
     pub message: String,
 }
@@ -81,6 +89,7 @@ pub fn check(draft: &str) -> Vec<Fault> {
                 line,
                 column,
                 path: pointer(&path),
+                code: code(error),
                 message: error.to_string(),
             }
         })
@@ -93,11 +102,39 @@ fn unread(error: &serde_json::Error) -> Fault {
     let (line, column) = (error.line(), error.column());
     let message = error.to_string();
     let place = format!(" at line {line} column {column}");
+    // `Io` is not reached: the draft is read from a string.
+    let code = match error.classify() {
+        Category::Syntax | Category::Eof => "not-json",
+        Category::Data | Category::Io => "not-a-draft",
+    };
     Fault {
         line: line.max(1),
         column: column.max(1),
         path: String::new(),
+        code,
         message: message.strip_suffix(&place).unwrap_or(&message).to_string(),
+    }
+}
+
+/// The stable name of `error`'s kind, in kebab case.
+fn code(error: &ConstructionError) -> &'static str {
+    match error {
+        ConstructionError::EmptyTable => "empty-table",
+        ConstructionError::EmptyField { .. } => "empty-field",
+        // Not covered: a dead row of a draft is said first as a dead way
+        // out, before or after a command, and no draft tried reaches this.
+        ConstructionError::DeadRow { .. } => "dead-row",
+        // Not covered: a draft is built under a name and an address that
+        // pass, so neither of these two is ever said of it.
+        ConstructionError::InvalidName { .. } => "invalid-name",
+        ConstructionError::InvalidEndpoint { .. } => "invalid-endpoint",
+        ConstructionError::NoStart => "no-start",
+        ConstructionError::DeadWayOut { .. } => "dead-way-out",
+        ConstructionError::UnknownStart { .. } => "unknown-start",
+        ConstructionError::TwoCommands { .. } => "two-commands",
+        ConstructionError::NoCommand { .. } => "no-command",
+        ConstructionError::DeadAfterCommand { .. } => "dead-after-command",
+        ConstructionError::BesideCommand { .. } => "beside-command",
     }
 }
 
