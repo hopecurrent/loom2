@@ -1,5 +1,5 @@
-//! Graph — a draft drawn as Mermaid's `stateDiagram-v2` (decision 0026,
-//! point 3).
+//! Graph — a draft drawn as Mermaid's `stateDiagram-v2`, or as Graphviz
+//! DOT (decision 0026, point 3).
 //!
 //! The drawing is read from the draft and never written back. It is a
 //! function of the [`Definition`] with no IO, so the binary, a language
@@ -22,6 +22,10 @@
 //! its place in the drawing, with the name as its label. In a label, each
 //! character Mermaid reads is written as its entity code, `#58;` for `:`,
 //! which Mermaid draws as the character.
+//!
+//! In DOT each state is a node `s` and its place, labelled with its name;
+//! the start is drawn from a point and each end to a double circle. Both
+//! drawings are written from one [`Drawing`].
 
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -249,6 +253,76 @@ pub fn mermaid(definition: &Definition) -> Result<String, Vec<ConstructionError>
         let _ = writeln!(text, "    class {id} {kind}");
     }
     Ok(text)
+}
+
+/// How DOT fills and outlines a state of each kind: as Mermaid does.
+const fn look(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Waiting => ", fillcolor=\"#fdf2d0\", color=\"#b7791f\"",
+        Kind::Running => ", fillcolor=\"#dbeafe\", color=\"#2563eb\"",
+    }
+}
+
+/// Decision 0026, item 24.5. The draft `definition` drawn as Graphviz DOT:
+/// the same states, edges, labels and kinds as [`mermaid`], one statement
+/// a line, each ending in a new line.
+///
+/// # Errors
+///
+/// Every fault building the loom finds, as for [`mermaid`]: a draft with
+/// faults is not drawn.
+pub fn dot(definition: &Definition) -> Result<String, Vec<ConstructionError>> {
+    let drawing = Drawing::of(definition)?;
+    let mut text = String::from(concat!(
+        "digraph {\n",
+        "    node [shape=box, style=\"rounded,filled\", fillcolor=\"white\"];\n",
+        "    start [shape=point, label=\"\", fillcolor=\"black\"];\n",
+        "    end [shape=doublecircle, label=\"\"];\n",
+    ));
+    for (place, state) in drawing.states.iter().enumerate() {
+        let look = state.kind.map_or("", look);
+        let name = quoted(&state.name);
+        let _ = writeln!(text, "    s{place} [label=\"{name}\"{look}];");
+    }
+    let _ = writeln!(text, "    start -> s{};", drawing.start);
+    for place in 0..drawing.states.len() {
+        for edge in drawing.edges.iter().filter(|edge| edge.from == place) {
+            let to = edge.to;
+            match &edge.label {
+                Some(label) => {
+                    let label = quoted(label);
+                    let _ = writeln!(text, "    s{place} -> s{to} [label=\"{label}\"];");
+                }
+                None => {
+                    let _ = writeln!(text, "    s{place} -> s{to};");
+                }
+            }
+        }
+        if drawing.ends(place) {
+            let _ = writeln!(text, "    s{place} -> end;");
+        }
+    }
+    text.push_str("}\n");
+    Ok(text)
+}
+
+/// `label` as it is written inside DOT's quotes: `"` and `\` after a
+/// `\`, a new line as `\n`, which Graphviz draws as one, and any other
+/// control character as a space, for SVG cannot hold one.
+fn quoted(label: &str) -> String {
+    let mut text = String::with_capacity(label.len());
+    for c in label.chars() {
+        match c {
+            '"' | '\\' => {
+                text.push('\\');
+                text.push(c);
+            }
+            '\n' => text.push_str("\\n"),
+            c if c.is_control() => text.push(' '),
+            c => text.push(c),
+        }
+    }
+    text
 }
 
 /// `ending`, with `when` and its condition beside it when it has one.
