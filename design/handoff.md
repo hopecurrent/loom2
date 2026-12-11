@@ -23,6 +23,8 @@ and on a Worker alike unless said:
 - `POST /records` takes the record itself as the body, any JSON object.
   The post's own ID is the `Idempotency-Key` header, a quoted string; the
   same key again gets the same reply and places nothing (23.19).
+- `POST /records?state=<state>` places the record in that state, not at
+  the start; a state the draft does not have is refused (22.18).
 - `GET /held` serves `{"id","state","since","record"}`. State and since
   sit beside the record, not in it, and a command is handed the record
   without its state (23.5, 23.6).
