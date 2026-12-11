@@ -11,3 +11,8 @@
 # What `wrangler dev` leaves beside the issues example, and its secrets.
 /examples/issues/.wrangler
 /examples/issues/.dev.vars
+# Raw LLVM coverage profiles and their merges; `cargo llvm-cov` keeps its own
+# under /target, but a child run with its environment cleared drops one in
+# its working folder.
+*.profraw
+*.profdata
