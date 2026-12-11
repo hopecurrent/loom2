@@ -17,6 +17,12 @@
   .drawing img { max-width: 100%; }
   .faults { color: #cf222e; white-space: pre-wrap; font-family: ui-monospace, monospace; }
   #asked { opacity: .7; font-size: .85rem; }
+  h3 { font-size: .9rem; margin: .75rem 0 .3rem; }
+  table { border-collapse: collapse; margin-bottom: .75rem; font-size: .9rem; }
+  td, th { text-align: left; padding: .15rem .6rem .15rem 0; vertical-align: top; }
+  th { opacity: .7; font-weight: normal; }
+  button.record { font: inherit; font-family: ui-monospace, monospace; cursor: pointer; }
+  .log pre { margin: 0; white-space: pre-wrap; font-size: .85rem; }
 </style>
 </head>
 <body>
@@ -37,7 +43,77 @@ function row(list, term, value, kind) {
   list.append(element("dt", term), element("dd", value, kind));
 }
 
-function card(loom) {
+// The record whose log is open, as { n, id }: the loom's place and the ID.
+let open = null;
+
+function lasted(ms) {
+  const seconds = Math.floor(ms / 1000);
+  const [d, h, m, s] = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24,
+    Math.floor(seconds / 60) % 60, seconds % 60];
+  if (d) return d + "d " + h + "h";
+  if (h) return h + "h " + m + "m";
+  if (m) return m + "m " + s + "s";
+  return s + "s";
+}
+
+function waiting(records, n) {
+  const table = element("table");
+  const head = element("tr");
+  for (const name of ["record", "state", "waiting", "taken at"]) head.append(element("th", name));
+  table.append(head);
+  for (const record of records) {
+    const line = element("tr");
+    const opens = element("button", record.id, "record");
+    opens.title = "open the log of " + record.id;
+    opens.addEventListener("click", () => { open = { n, id: record.id }; ask(); });
+    const cell = element("td");
+    cell.append(opens);
+    line.append(cell, element("td", record.state),
+      element("td", record.waited_ms === undefined ? record.since : lasted(record.waited_ms)));
+    if (record.due === undefined) line.append(element("td", "no time set"));
+    else {
+      const left = Date.parse(record.due) - Date.now();
+      line.append(element("td", new Date(record.due).toLocaleString() +
+        (left > 0 ? " (in " + lasted(left) + ")" : " (due)")));
+    }
+    table.append(line);
+  }
+  return table;
+}
+
+function log(which, shown) {
+  const box = element("div", null, "log");
+  const title = element("h3", "log of " + which.id + " ");
+  const shut = element("button", "close");
+  shut.addEventListener("click", () => { open = null; ask(); });
+  title.append(shut);
+  box.append(title);
+  if (shown.error !== undefined || typeof shown !== "object" || !Array.isArray(shown.log)) {
+    box.append(element("div", shown.error !== undefined ? shown.error : JSON.stringify(shown), "faults"));
+    return box;
+  }
+  const facts = element("dl");
+  row(facts, "state", shown.state);
+  row(facts, "since", shown.since);
+  box.append(facts);
+  const table = element("table");
+  const head = element("tr");
+  for (const name of ["at", "from", "to", "reason", "command", "exit", "stderr"]) head.append(element("th", name));
+  table.append(head);
+  for (const entry of shown.log) {
+    const line = element("tr");
+    line.append(element("td", entry.at), element("td", entry.from), element("td", entry.to),
+      element("td", entry.reason), element("td", entry.command), element("td", entry.exit));
+    const said = element("td");
+    if (entry.stderr !== undefined) said.append(element("pre", (entry.cut ? "…" : "") + entry.stderr));
+    line.append(said);
+    table.append(line);
+  }
+  box.append(table);
+  return box;
+}
+
+function card(loom, n) {
   const box = element("section", null, "loom");
   const health = loom.health || {};
   const title = element("h2", loom.threading + " ");
@@ -67,6 +143,10 @@ function card(loom) {
   else row(facts, "held", held.total);
   box.append(facts);
 
+  if ((loom.waiting || []).length) {
+    box.append(element("h3", "waiting longest"), waiting(loom.waiting, n));
+  }
+
   const drawing = loom.drawing || {};
   if (drawing.svg) {
     const frame = element("div", null, "drawing");
@@ -85,7 +165,14 @@ async function ask() {
   try {
     const reply = await fetch("looms", { cache: "no-store" });
     const looms = await reply.json();
-    document.getElementById("looms").replaceChildren(...looms.map(card));
+    const cards = looms.map(card);
+    const which = open;
+    if (which && cards[which.n]) {
+      const asked = await fetch("looms/" + which.n + "/records/" + encodeURIComponent(which.id), { cache: "no-store" });
+      const shown = log(which, await asked.json());
+      cards[which.n].insertBefore(shown, cards[which.n].querySelector(".drawing, .faults"));
+    }
+    document.getElementById("looms").replaceChildren(...cards);
     document.getElementById("asked").textContent = "asked " + new Date().toLocaleTimeString();
   } catch (error) {
     document.getElementById("asked").textContent = "dash did not answer: " + error;
