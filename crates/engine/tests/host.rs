@@ -203,7 +203,7 @@ fn stoe_threading_unknown_keys_are_errors_that_name_them() {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`, `draft`";
+const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `variables`, `loom`, `draft`";
 
 /// **`STOE-host`** (decision 0025, item 23.9). A word a threading does not
 /// have is a read error that names the word and lists every key that is
@@ -256,5 +256,38 @@ fn decision_0025_log_keep_is_a_size_and_8kb_unsaid() -> Result<(), serde_json::E
         );
     }
     assert!(Threading::from_json(r#"{ "log_keep": 8192 }"#).is_err());
+    Ok(())
+}
+
+/// Decision 0031, point 4. A threading's `variables` is a list of
+/// variables' names, a letter or `_` and then letters, digits and `_`;
+/// anything else is a read error that says which. Left out, it is none;
+/// laid over another threading, the one that lists some stands.
+#[test]
+fn decision_0031_point_4_variables_are_names_and_the_one_listing_stands()
+-> Result<(), serde_json::Error> {
+    let names = |json: &str| Threading::from_json(json).map(|document| document.variables);
+    assert_eq!(names("{}")?, Vec::<String>::new());
+    assert_eq!(
+        names(r#"{ "variables": ["CLICKHOUSE_LOOM_URL", "_k", "a1"] }"#)?,
+        ["CLICKHOUSE_LOOM_URL", "_k", "a1"]
+    );
+    for bad in ["9A", "A-B", "A B", "É", ""] {
+        let json = format!(r#"{{ "variables": ["OK", {bad:?}] }}"#);
+        let error = names(&json)
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        assert!(
+            error.contains(&format!("{bad:?} is not a variable's name")),
+            "{bad}: {error}"
+        );
+    }
+
+    let listed = Threading::from_json(r#"{ "variables": ["A"] }"#)?;
+    let other = Threading::from_json(r#"{ "variables": ["B"] }"#)?;
+    assert_eq!(Threading::default().over(listed.clone()).variables, ["A"]);
+    assert_eq!(listed.clone().over(Threading::default()).variables, ["A"]);
+    assert_eq!(listed.over(other).variables, ["A"]);
     Ok(())
 }
