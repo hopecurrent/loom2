@@ -45,6 +45,8 @@ use stoe_core::{Exited, Expr, Op};
 use stoe_engine::construct::{ConstructionError, Line, Sto, Verb};
 use stoe_engine::define::{Weave, write_duration};
 
+use crate::check::refused;
+
 /// The name and endpoint a sto is built with to be drawn. They are the
 /// host's, not the weave's, so these are any that pass, and only the
 /// weave's own faults are found.
@@ -130,9 +132,13 @@ impl Drawing {
     ///
     /// # Errors
     ///
-    /// Every fault building the sto finds, as the host refuses the weave
-    /// for at its start: a weave with faults is not drawn.
+    /// Every fault [`refused`] finds, as the host refuses the weave for at
+    /// its start: a weave with faults is not drawn.
     pub fn of(weave: &Weave) -> Result<Self, Vec<ConstructionError>> {
+        let faults = refused(weave);
+        if !faults.is_empty() {
+            return Err(faults);
+        }
         let mut parts = weave.clone().parts::<Value, ()>(NAME)?;
         parts.manifest.endpoint = ENDPOINT.to_string();
         let sto = Sto::new(parts)?;

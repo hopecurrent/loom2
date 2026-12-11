@@ -9,7 +9,7 @@ use std::error::Error;
 
 use stoe_engine::construct::Sto;
 use stoe_engine::define::Weave;
-use stoe_tools::check::{Fault, Place, check, namings, warnings};
+use stoe_tools::check::{Fault, Place, check, namings, refused, warnings};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -101,6 +101,31 @@ fn check_0026_says_every_fault_building_returns() -> TestResult {
 
     assert_eq!(host.len(), 3);
     assert_eq!(messages, host);
+    Ok(())
+}
+
+/// Decision 0034, point 4: a weave's faults are found in one place.
+/// [`refused`] says what building the weave refuses, in the host's words,
+/// and `check` says the same faults, placed; a weave with none has none.
+#[test]
+fn check_0034_finds_the_faults_refused_finds() -> TestResult {
+    let weave = r#"{
+  "weavecode": 1,
+  "start": "a",
+  "state": {
+    "a": { "move": [{ "go": "b" }, { "otherwise": "c" }] },
+    "b": { "run": "./x", "move": [{ "go": "a" }] }
+  }
+}"#;
+    let refusals: Vec<String> = refused(&Weave::from_json(weave)?)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let messages: Vec<String> = check(weave).into_iter().map(|f| f.message).collect();
+
+    assert_eq!(refusals.len(), 2, "{refusals:?}");
+    assert_eq!(messages, refusals);
+    assert!(refused(&Weave::from_json(DEV)?).is_empty());
     Ok(())
 }
 
