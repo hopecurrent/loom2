@@ -54,12 +54,12 @@ fn cli(weave: Option<&str>) -> Cli {
     }
 }
 
-/// **`STOE-construct`.** A loom is not built without a weave: with
-/// no `--weave` the binary refuses before it starts a loom. The ready
+/// **`STOE-construct`.** A sto is not built without a weave: with
+/// no `--weave` the binary refuses before it starts a sto. The ready
 /// shutdown future means a run that did proceed would return here, so
 /// `Err` is the flag being absent, not the server failing.
 #[test]
-fn run_refuses_without_a_loom() {
+fn run_refuses_without_a_sto() {
     assert!(run(cli(None), |_| async {}).is_err());
 }
 
@@ -68,7 +68,7 @@ fn run_refuses_without_a_loom() {
 /// instead of serving forever, so the binary's whole body is reachable
 /// from a test.
 #[test]
-fn run_accepts_the_dev_loom() {
+fn run_accepts_the_dev_sto() {
     assert!(run(cli(Some(DEV)), |_| async {}).is_ok());
 }
 
@@ -106,11 +106,11 @@ fn cli_reads_its_flags() {
 }
 
 /// **`STOE-construct`.** A `--weave` that is not a weave's document
-/// is refused by `run`, which starts no loom with no weave behind
+/// is refused by `run`, which starts no sto with no weave behind
 /// it. No name is known: `--weave dev` is the file `dev`, and the error
 /// names the file it could not read.
 #[test]
-fn run_refuses_an_unknown_loom() {
+fn run_refuses_an_unknown_sto() {
     for name in ["bogus", "dev"] {
         let error = run(cli(Some(name)), |_| async {})
             .err()
@@ -194,19 +194,19 @@ impl Drop for Written {
     }
 }
 
-/// The manifest the loom at `url` serves.
-async fn manifest_at(url: String) -> Result<stoe_core::LoomManifest, Failure> {
+/// The manifest the sto at `url` serves.
+async fn manifest_at(url: String) -> Result<stoe_core::StoManifest, Failure> {
     let path = stoe_server::http::MANIFEST_PATH;
     Ok(reqwest::get(format!("{url}{path}")).await?.json().await?)
 }
 
 /// **`STOE-http-manifest`** / **`STOE-host`.** A weave has no name
-/// (decision 0020): the loom is named where it is started. Started with
+/// (decision 0020): the sto is named where it is started. Started with
 /// `--name`, its manifest carries that name; started without, its
 /// weave's file name without `.sto.json` (decision 0026, point 8) or
 /// `.json`.
 #[test]
-fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Failure> {
+fn name_flag_names_the_sto_and_the_file_names_it_otherwise() -> Result<(), Failure> {
     let cat = ["--run", "work=cat", "--run", "check=cat"];
     let named = Cli::try_parse_from(
         ["sto", "--port", "0", "--name", "intake-desk", DEV]
@@ -230,9 +230,9 @@ fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Fail
 }
 
 /// **`STOE-host`.** `--host` names a threading, and the binary runs
-/// what it says with no other flag: here the dev loom, with the leaf for
+/// what it says with no other flag: here the dev sto, with the leaf for
 /// the command of its start. A flag given beside the document stands over
-/// it: `--weave` with the intake example's file serves the intake loom from
+/// it: `--weave` with the intake example's file serves the intake sto from
 /// the same document. A document with a
 /// key it does not know is refused, and the error names the file and the
 /// key; so is a file that is not there.
@@ -262,7 +262,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
     let served = run(from_file(&[])?, manifest_at)??;
     assert_eq!(served.name, "dev");
 
-    // The intake loom has no command `work`, and a leaf for one it does
+    // The intake sto has no command `work`, and a leaf for one it does
     // not name is no fault.
     let overridden = run(from_file(&["--weave", INTAKE])?, manifest_at)??;
     assert_eq!(overridden.name, "intake");
@@ -292,7 +292,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
 
 /// **`STOE-effects`.** `--run` gives the host the command for an effect,
 /// and may be given more than once; one with no `=` is rejected at parse
-/// time. The dev example's start takes `work`, and the loom starts with
+/// time. The dev example's start takes `work`, and the sto starts with
 /// the command the flag gives for it.
 #[test]
 fn run_flag_gives_the_host_the_command_for_its_effect() {
@@ -344,7 +344,7 @@ async fn main_is_told_to_stop_by_a_request_to_terminate() -> Result<(), Failure>
     Ok(())
 }
 
-/// Post a work item under each of `ids` to the loom at `url`.
+/// Post a work item under each of `ids` to the sto at `url`.
 async fn post_work_items(url: String, ids: [&str; 3]) -> Result<(), Failure> {
     let client = reqwest::Client::new();
     for id in ids {
@@ -358,7 +358,7 @@ async fn post_work_items(url: String, ids: [&str; 3]) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The ID of each work item the loom at `url` serves.
+/// The ID of each work item the sto at `url` serves.
 async fn work_items(url: String) -> Result<Vec<String>, Failure> {
     let held: Vec<AsItStands> = reqwest::Client::new()
         .get(format!("{url}{HELD_PATH}"))
@@ -369,10 +369,10 @@ async fn work_items(url: String) -> Result<Vec<String>, Failure> {
     Ok(held.into_iter().map(|held| held.id).collect())
 }
 
-/// **`STOE-host`.** `--data` names the file the loom keeps its records
-/// in. A loom started with it, posted three records and stopped has
+/// **`STOE-host`.** `--data` names the file the sto keeps its records
+/// in. A sto started with it, posted three records and stopped has
 /// written the file; started again with the same flag it serves the
-/// three. Without the flag, the second loom would hold nothing.
+/// three. Without the flag, the second sto would hold nothing.
 #[test]
 fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> {
     let file = std::env::temp_dir().join(format!("stoe-main-{}.jsonl", std::process::id()));
@@ -405,7 +405,7 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     Ok(())
 }
 
-/// **`STOE-start`.** With no threading the loom starts, and a posted
+/// **`STOE-start`.** With no threading the sto starts, and a posted
 /// record is placed at the start.
 #[test]
 fn run_places_a_posted_record_at_the_start_with_no_threading() -> Result<(), Failure> {

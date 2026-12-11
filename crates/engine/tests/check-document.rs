@@ -42,11 +42,11 @@ fn check_0026_places_a_refused_key_on_its_line() -> TestResult {
     let cases = [
         (
             r#""weavecode": 2"#,
-            "`weavecode` 2 is not read: this loom reads weavecode 1, written as \"weavecode\": 1",
+            "`weavecode` 2 is not read: this sto reads weavecode 1, written as \"weavecode\": 1",
         ),
         (
             r#""loom": "x""#,
-            "`loom` is not read: a weave has no name; the host names the loom, with --name or else the weave's file name",
+            "`loom` is not read: a weave has no name; the host names the sto, with --name or else the weave's file name",
         ),
         (
             r#""entries": ["a"]"#,
@@ -96,7 +96,7 @@ fn check_0026_places_every_weavecode_not_read_on_its_line() -> TestResult {
         assert_eq!(
             message,
             format!(
-                "`weavecode` {shown} is not read: this loom reads weavecode 1, written as \"weavecode\": 1"
+                "`weavecode` {shown} is not read: this sto reads weavecode 1, written as \"weavecode\": 1"
             )
         );
     }

@@ -1,4 +1,4 @@
-//! Core types shared across every loom. No domain knowledge here.
+//! Core types shared across every sto. No domain knowledge here.
 
 use serde::{Deserialize, Serialize};
 
@@ -164,13 +164,13 @@ pub enum WayOut {
     Stays,
 }
 
-/// A loom's public declaration — served at `/.well-known/stoe.json`.
+/// A sto's public declaration — served at `/.well-known/stoe.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LoomManifest {
-    /// Human-readable name, e.g. "dev-loom".
+pub struct StoManifest {
+    /// Human-readable name, e.g. "dev-sto".
     pub name: String,
-    /// Unique instance ID, e.g. "dev-loom::dawn-macbook".
+    /// Unique instance ID, e.g. "dev-sto::dawn-macbook".
     pub id: String,
-    /// URL where this loom is reachable.
+    /// URL where this sto is reachable.
     pub endpoint: String,
 }

@@ -16,7 +16,7 @@ use stoe_worker::http::Request;
 
 use support::{Post, Sqlite, carrying, dev};
 
-const ENDPOINT: &str = "https://loom.test";
+const ENDPOINT: &str = "https://sto.test";
 
 /// `request`, carrying `authorization`.
 fn carrying_header(mut request: Request, authorization: &str) -> Request {

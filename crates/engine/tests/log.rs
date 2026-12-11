@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 use stoe_core::{Exited, Transition};
-use stoe_engine::construct::{Loom, LoomParts};
+use stoe_engine::construct::{Sto, StoParts};
 use stoe_engine::define::Weave;
 use stoe_engine::event::{CUT, kept_end};
 use stoe_engine::record::Entry;
@@ -13,11 +13,11 @@ use stoe_engine::serve::{self, Reply, WithLog};
 use stoe_engine::step::Ending;
 use stoe_engine::{Arrival, Command, Ended, Engine, Line, MemoryStore, Reason, Verb};
 
-type Looming = Engine<Value, MemoryStore<Value>>;
+type MemoryEngine = Engine<Value, MemoryStore<Value>>;
 
 /// A change is queued, and goes at once to `checking`, which runs `line`:
 /// passed, it lands; failed, it is queued again.
-fn checking(line: Line) -> Result<Looming, String> {
+fn checking(line: Line) -> Result<MemoryEngine, String> {
     checking_by(
         line,
         &[(Exited::Completed, "landing"), (Exited::Failed, "queued")],
@@ -26,8 +26,8 @@ fn checking(line: Line) -> Result<Looming, String> {
 
 /// As [`checking`], with only the ways out of `checking` in `ways`.
 #[rustfmt::skip]
-fn checking_by(line: Line, ways: &[(Exited, &str)]) -> Result<Looming, String> {
-    let mut parts: LoomParts<Value> = Weave::new()
+fn checking_by(line: Line, ways: &[(Exited, &str)]) -> Result<MemoryEngine, String> {
+    let mut parts: StoParts<Value> = Weave::new()
         .start("queued")
         .state("queued")
             .go("checking")
@@ -44,8 +44,8 @@ fn checking_by(line: Line, ways: &[(Exited, &str)]) -> Result<Looming, String> {
     for (exited, to) in ways {
         parts.table.push(after(*exited, to));
     }
-    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    Ok(Engine::new(loom, MemoryStore::new()))
+    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    Ok(Engine::new(sto, MemoryStore::new()))
 }
 
 /// A way out of `checking` to `to` after its command ended as `exited`.
@@ -62,7 +62,7 @@ fn after(exited: Exited, to: &str) -> Transition<Value> {
 
 /// [`checking`] running `./check`, with a change posted at 10: held as
 /// `1`, in `checking`, its command 1.
-fn posted() -> Result<Looming, String> {
+fn posted() -> Result<MemoryEngine, String> {
     let mut engine = checking("./check".into())?;
     engine
         .step(&[Arrival::handed(json!({ "sha": "abc" }))], &[], 10)
@@ -81,7 +81,7 @@ fn ended(exited: Exited, ending: Ending) -> Ended {
 }
 
 /// The log of the record held as `1`.
-fn log(engine: &Looming) -> Vec<Entry> {
+fn log(engine: &MemoryEngine) -> Vec<Entry> {
     engine
         .store()
         .get("1")
@@ -199,7 +199,7 @@ fn a_command_killed_at_its_limit_is_timed_out_in_the_log() -> Result<(), String>
         .map_err(|error| error.to_string())?
         .moved;
 
-    let reason = |engine: &Looming| log(engine).get(2).map(|entry| entry.reason);
+    let reason = |engine: &MemoryEngine| log(engine).get(2).map(|entry| entry.reason);
     assert_eq!(reason(&failed), Some(Reason::TimedOut));
     assert_eq!(reason(&passed), Some(Reason::Completed));
     let said = |moved: &[stoe_engine::step::Moved]| moved.first().map(|moved| moved.reason);

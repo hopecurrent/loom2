@@ -333,7 +333,7 @@ fn graph_0026_24_5_draws_no_weave_with_faults_in_any_format() -> TestResult {
         assert_eq!(
             String::from_utf8(output.stderr)?,
             format!(
-                "{path}:1:19: the start \"nowhere\" is not a state the loom has\n\
+                "{path}:1:19: the start \"nowhere\" is not a state the sto has\n\
                  {path}:1:1: the table has no rows\n"
             )
         );

@@ -2,7 +2,7 @@
 // container that exists only while it runs.
 //
 // Two Durable Object classes, as for the dev example
-// (crates/worker/wrangler.jsonc): `LoomObject` is the loom, the Rust host
+// (crates/worker/wrangler.jsonc): `StoObject` is the sto, the Rust host
 // in crates/worker, and `CommandObject` is where a command runs, each in a
 // container of its own. The Worker is built in that crate, so `main` and
 // the build point there. This file sits beside the weave because what it
@@ -16,7 +16,7 @@
 //
 // Nothing here names an account, and no secret is here. The token,
 // STOE_TOKEN, is a secret: for `wrangler dev` it is a line of `.dev.vars`
-// beside this file, which is never committed. With none, the loom is open
+// beside this file, which is never committed. With none, the sto is open
 // to anyone, and says so in its log. There is no model key and no git
 // token: `validate` reaches nothing.
 {
@@ -64,10 +64,15 @@
 
   "durable_objects": {
     "bindings": [
-      { "name": "LOOM_OBJECT", "class_name": "LoomObject" },
+      { "name": "STO_OBJECT", "class_name": "StoObject" },
       { "name": "COMMAND_OBJECT", "class_name": "CommandObject" }
     ]
   },
 
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LoomObject", "CommandObject"] }]
+  // v2 (decision 0033): the class `LoomObject` is `StoObject`. A Worker
+  // deployed before it keeps its object's storage under the new class.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["LoomObject", "CommandObject"] },
+    { "tag": "v2", "renamed_classes": [{ "from": "LoomObject", "to": "StoObject" }] }
+  ]
 }

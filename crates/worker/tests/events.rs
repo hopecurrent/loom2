@@ -66,7 +66,7 @@ fn host_with(adapters: &Value, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
 fn every() -> Value {
     json!([{
         "url": "https://hooks.test/events?key=q",
-        "headers": { "X-Key": { "env": "HOOK_KEY" }, "X-Team": "loom" }
+        "headers": { "X-Key": { "env": "HOOK_KEY" }, "X-Team": "sto" }
     }])
 }
 
@@ -144,7 +144,7 @@ fn decision_0025_a_worker_posts_each_of_the_six_events_to_its_address() -> TestR
             post.headers,
             [
                 ("X-Key".to_string(), "k-123".to_string()),
-                ("X-Team".to_string(), "loom".to_string()),
+                ("X-Team".to_string(), "sto".to_string()),
             ]
         );
     }
@@ -189,7 +189,7 @@ fn decision_0025_a_worker_posts_each_of_the_six_events_to_its_address() -> TestR
     assert_eq!(events[5]["data"]["reason"], "Refused");
     assert_eq!(
         events[5]["data"]["message"],
-        "\"nowhere\" is not a state the loom has"
+        "\"nowhere\" is not a state the sto has"
     );
     assert!(host.posts().is_empty(), "each is said once");
     Ok(())
@@ -325,7 +325,7 @@ fn decision_0031_point_2_a_worker_reads_an_adapters_address_from_a_variable() ->
         let line = post.failed(&format!("could not reach {address}"));
         assert_eq!(
             line,
-            "loom: adapter $CLICKHOUSE_URL: an event was not posted: could not reach $CLICKHOUSE_URL"
+            "sto: adapter $CLICKHOUSE_URL: an event was not posted: could not reach $CLICKHOUSE_URL"
         );
     }
 
@@ -422,7 +422,7 @@ fn decision_0025_event_ids_are_unique_across_restarts_of_the_object() -> TestRes
 }
 
 /// **Decision 0025, point 2.** Saying an event changes nothing else: a
-/// loom with an address replies to each request, and moves each record,
+/// sto with an address replies to each request, and moves each record,
 /// as one with none. What becomes of a post is not the host's to know; a
 /// post not made is one line in the log, naming the address up to its
 /// query, and each is given up after ten seconds, as on the laptop.
@@ -451,7 +451,7 @@ fn decision_0025_a_post_stops_nothing_and_a_failed_one_is_one_line() -> TestResu
     let line = posted.failed("the address answered 503: busy");
     assert_eq!(
         line,
-        "loom: adapter https://hooks.test/events: an event was not posted: the address answered 503: busy"
+        "sto: adapter https://hooks.test/events: an event was not posted: the address answered 503: busy"
     );
     assert_eq!(line.lines().count(), 1);
     assert_eq!(POST_LIMIT, Duration::from_secs(10));

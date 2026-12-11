@@ -1,7 +1,7 @@
 //! The dev example: `examples/weaves/dev.sto.json`, under its
 //! threading, `examples/dev.json`.
 //!
-//! **`STOE-take`** / **`STOE-exit`** / **`STOE-stdin`.** `dev` is one loom.
+//! **`STOE-take`** / **`STOE-exit`** / **`STOE-stdin`.** `dev` is one sto.
 //! A piece of work is posted to its start, `queued`, whose `take` is
 //! `work`: the command is handed the record and prints the whole record
 //! back, which takes the record's place. Then `checking` runs `check`,
@@ -23,7 +23,7 @@ use stoe_engine::define::Weave;
 use stoe_server::command::Leaves;
 use stoe_server::host;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::loom::{self, HostConfig, RunningLoom};
+use stoe_server::sto::{self, HostConfig, RunningSto};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -49,7 +49,7 @@ fn threading() -> PathBuf {
 /// The dev example, as `weave` writes it, served on a random
 /// localhost port under the example threading, with `work` and
 /// `check` as the commands for its two states.
-async fn serve(weave: Weave, work: &str, check: &str) -> Result<RunningLoom, Failure> {
+async fn serve(weave: Weave, work: &str, check: &str) -> Result<RunningSto, Failure> {
     // The example threading still reads, and says nothing of where a
     // record is placed.
     host::settle(host::read(&threading())?)?;
@@ -58,7 +58,7 @@ async fn serve(weave: Weave, work: &str, check: &str) -> Result<RunningLoom, Fai
         leaves: Leaves::none().with("work", work).with("check", check),
         ..HostConfig::default()
     };
-    Ok(loom::start_at(("127.0.0.1", 0), parts, MemoryStore::<Value>::new(), config).await?)
+    Ok(sto::start_at(("127.0.0.1", 0), parts, MemoryStore::<Value>::new(), config).await?)
 }
 
 /// A piece of work of ID `id`, posted: its one red test is `login`, and
@@ -71,7 +71,7 @@ fn work_item(id: &str) -> Value {
     record
 }
 
-/// The records the loom at `base` holds, each with its state beside it.
+/// The records the sto at `base` holds, each with its state beside it.
 async fn held(client: &reqwest::Client, base: &str) -> Result<Vec<AsItStands>, Failure> {
     Ok(client
         .get(format!("{base}{HELD_PATH}"))
@@ -104,9 +104,9 @@ where
 /// rest in a state with no command: the state it is in then, and the
 /// record as it stands.
 async fn ended(weave: Weave, work: &str, check: &str) -> Result<(String, Value), Failure> {
-    let loom = serve(weave, work, check).await?;
+    let sto = serve(weave, work, check).await?;
     let client = reqwest::Client::new();
-    let base = loom.base_url().to_string();
+    let base = sto.base_url().to_string();
     let posted = client
         .post(format!("{base}{RECORDS_PATH}"))
         .json(&work_item("w-1"))
@@ -119,7 +119,7 @@ async fn ended(weave: Weave, work: &str, check: &str) -> Result<(String, Value),
         |held| held.len() == 1 && !matches!(held[0].state.as_str(), "queued" | "checking"),
     )
     .await?;
-    loom.shutdown().await;
+    sto.shutdown().await;
     let first = held.into_iter().next().ok_or("nothing held")?;
     Ok((first.state, first.record))
 }

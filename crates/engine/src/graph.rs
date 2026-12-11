@@ -42,10 +42,10 @@ use std::time::Duration;
 use serde_json::Value;
 use stoe_core::{Exited, Expr, Op};
 
-use crate::construct::{ConstructionError, Line, Loom, Verb};
+use crate::construct::{ConstructionError, Line, Sto, Verb};
 use crate::define::{Weave, write_duration};
 
-/// The name and endpoint a loom is built with to be drawn. They are the
+/// The name and endpoint a sto is built with to be drawn. They are the
 /// host's, not the weave's, so these are any that pass, and only the
 /// weave's own faults are found.
 const NAME: &str = "drawn";
@@ -130,23 +130,23 @@ impl Drawing {
     ///
     /// # Errors
     ///
-    /// Every fault building the loom finds, as the host refuses the weave
+    /// Every fault building the sto finds, as the host refuses the weave
     /// for at its start: a weave with faults is not drawn.
     pub fn of(weave: &Weave) -> Result<Self, Vec<ConstructionError>> {
         let mut parts = weave.clone().parts::<Value, ()>(NAME)?;
         parts.manifest.endpoint = ENDPOINT.to_string();
-        let loom = Loom::new(parts)?;
-        let names = loom.states();
+        let sto = Sto::new(parts)?;
+        let names = sto.states();
         let place = |name: &str| names.iter().position(|state| state == name).unwrap_or(0);
 
         let mut read = Vec::new();
         for (from, name) in names.iter().enumerate() {
             let conditions = weave.conditions(name);
-            let mut timeouts = loom
+            let mut timeouts = sto
                 .timeouts()
                 .iter()
                 .filter(|timeout| timeout.state == *name);
-            let rows = loom.table().iter().filter(|row| row.from == *name);
+            let rows = sto.table().iter().filter(|row| row.from == *name);
             for (index, row) in rows.enumerate() {
                 let condition = conditions.get(index).copied().flatten();
                 let label = match row.exited {
@@ -177,7 +177,7 @@ impl Drawing {
 
         // The main path: from the start, each state's last plain way out,
         // until a state is met again.
-        let start = place(loom.start());
+        let start = place(sto.start());
         let mut path = vec![start];
         let mut steps = Vec::new();
         while let Some((index, way)) = path.last().and_then(|at| {
@@ -201,7 +201,7 @@ impl Drawing {
             .filter_map(|old| names.get(*old))
             .map(|name| State {
                 name: name.clone(),
-                command: loom.command(name).map(|command| {
+                command: sto.command(name).map(|command| {
                     let line = match &command.line {
                         Line::String(line) => line.clone(),
                         Line::List(words) => words.join(" "),
@@ -362,7 +362,7 @@ impl Drawing {
 ///
 /// # Errors
 ///
-/// Every fault building the loom finds, as the host refuses the weave for
+/// Every fault building the sto finds, as the host refuses the weave for
 /// at its start: a weave with faults is not drawn.
 pub fn mermaid(weave: &Weave) -> Result<String, Vec<ConstructionError>> {
     Ok(Drawing::of(weave)?.mermaid())

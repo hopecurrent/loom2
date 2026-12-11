@@ -192,7 +192,7 @@ fn check_0026_json_carries_the_warnings() -> TestResult {
                 "column": 60,
                 "path": "/state/a/move/0",
                 "code": "unwritten-state",
-                "message": "state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the loom makes it a state with no way out",
+                "message": "state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the sto makes it a state with no way out",
             }],
         })
     );

@@ -1,19 +1,19 @@
-//! stoe-engine — a loom as one call, `step`, with no input or output inside.
+//! stoe-engine — a sto as one call, `step`, with no input or output inside.
 //!
 //! Depends on `stoe-core`, serde and nothing else, so it builds for
 //! WebAssembly and runs unchanged in a process, in a Durable Object or in a
 //! test. A host keeps the store, has the clock and the network, and calls
 //! [`Engine::step`] (decisions 0012 and 0013).
 //!
-//! - [`define`] and [`construct`]: a loom's weave, and the checks that
-//!   make it a [`Loom`](construct::Loom).
+//! - [`define`] and [`construct`]: a sto's weave, and the checks that
+//!   make it a [`Sto`](construct::Sto).
 //! - [`graph`]: a weave drawn, as Mermaid (decision 0026).
 //! - [`record`]: the strictly pure function that steps one record.
 //! - [`store`]: what the engine asks of the place records are kept, and the
 //!   store kept in memory.
 //! - [`step`]: the engine, a validated weave and a store.
 //! - [`serve`]: what a host replies over HTTP, decided with no HTTP in it.
-//! - [`failure`]: the kinds of failure a loom can meet.
+//! - [`failure`]: the kinds of failure a sto can meet.
 //! - [`host`]: what every host is told, whichever host it is.
 //! - [`event`]: the six events a host says, as CloudEvents.
 //! - [`check`]: every fault the host would refuse a weave for, placed in

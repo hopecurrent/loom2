@@ -1,4 +1,4 @@
-//! `GET /health` on the laptop host: a loom says it is running and what it
+//! `GET /health` on the laptop host: a sto says it is running and what it
 //! is, to anyone, token or none.
 //!
 //! The spec has no requirement id for it yet: these tests cite decision
@@ -31,7 +31,7 @@ const DESK: &str = "{ \"weavecode\": 1, \"start\": \"new\",\n  \"state\": { \"ne
 /// version, and the weave's name and the SHA-256 of its file's bytes. It
 /// is served without the token when one is set, where `GET /held` is not.
 #[tokio::test]
-async fn health_says_the_loom_runs_and_what_it_is() -> TestResult {
+async fn health_says_the_sto_runs_and_what_it_is() -> TestResult {
     let file = std::env::temp_dir().join(format!("stoe-health-{}-desk.json", std::process::id()));
     std::fs::write(&file, DESK)?;
     let file = Scratch(file);
@@ -40,11 +40,11 @@ async fn health_says_the_loom_runs_and_what_it_is() -> TestResult {
     )?;
     let host = host::settle_with(document, |_| Some("s3cret".to_string()))?;
     let name = host::name_of(&file.0);
-    let loom = host.start().await?;
+    let sto = host.start().await?;
     let client = reqwest::Client::new();
 
     let health = client
-        .get(format!("{}/health", loom.base_url()))
+        .get(format!("{}/health", sto.base_url()))
         .send()
         .await?;
     assert_eq!(health.status().as_u16(), 200);
@@ -69,23 +69,23 @@ async fn health_says_the_loom_runs_and_what_it_is() -> TestResult {
     );
 
     let held = client
-        .get(format!("{}/held", loom.base_url()))
+        .get(format!("{}/held", sto.base_url()))
         .send()
         .await?;
     assert_eq!(held.status().as_u16(), 401);
 
-    loom.shutdown().await;
+    sto.shutdown().await;
     Ok(())
 }
 
 /// Decision 0026, point 8: a weave's file is best named `*.sto.json`, and
-/// a loom started from one with no name of its own drops the whole suffix,
+/// a sto started from one with no name of its own drops the whole suffix,
 /// on `GET /health` and in the manifest. The name is a convention: a weave
 /// in a file with any other name is read and served as well, named after
 /// its file as before, or by the name it is given where its file's name is
-/// not a loom's name (`[a-z0-9-]+`).
+/// not a sto's name (`[a-z0-9-]+`).
 #[tokio::test]
-async fn health_names_the_loom_without_sto_json_and_any_name_is_served() -> TestResult {
+async fn health_names_the_sto_without_sto_json_and_any_name_is_served() -> TestResult {
     let stem = format!("stoe-health-{}-named", std::process::id());
     for (file, given, name) in [
         (format!("{stem}.sto.json"), None, stem.as_str()),
@@ -98,10 +98,10 @@ async fn health_names_the_loom_without_sto_json_and_any_name_is_served() -> Test
         let document = Threading::from_json(&json!({ "weave": file.0, "port": 0 }).to_string())?;
         let mut host = host::settle_with(document, |_| None)?;
         host.name = given.map(str::to_string);
-        let loom = host.start().await?;
+        let sto = host.start().await?;
         let client = reqwest::Client::new();
         let health: Value = client
-            .get(format!("{}/health", loom.base_url()))
+            .get(format!("{}/health", sto.base_url()))
             .send()
             .await?
             .json()
@@ -113,7 +113,7 @@ async fn health_names_the_loom_without_sto_json_and_any_name_is_served() -> Test
             "{}",
             file.0.display()
         );
-        loom.shutdown().await;
+        sto.shutdown().await;
     }
     Ok(())
 }

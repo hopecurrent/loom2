@@ -1,4 +1,4 @@
-//! The `sto` binary: read what the host is told, start one loom, and serve
+//! The `sto` binary: read what the host is told, start one sto, and serve
 //! it.
 //!
 //! The binary holds no domain knowledge. What it is told is a threading
@@ -7,15 +7,15 @@
 //! flag given beside a file stands over the file. Nothing is polled, so
 //! `--upstream` and `--poll-ms` are gone.
 //!
-//! A weave alone is enough to start a loom: `sto <weave.json>`.
+//! A weave alone is enough to start a sto: `sto <weave.json>`.
 //! Each effect's command is then the `sh` its run carries or the file
 //! `leaves/<effect>` beside the weave, and a posted record is placed
 //! at the weave's start (`STOE-start`).
 //!
 //! From there [`stoe_server::host`] reads the weave from the file the
-//! document names, and the host in [`stoe_server::loom`] owns the listener, the router, the
+//! document names, and the host in [`stoe_server::sto`] owns the listener, the router, the
 //! manifest this process serves at `/.well-known/stoe.json`, and every call
-//! to the loom's `step`.
+//! to the sto's `step`.
 //!
 //! `sto check <weave>` serves nothing: it prints every fault the host
 //! would refuse the weave for (decision 0026, point 2), then each warning:
@@ -46,11 +46,11 @@ mod lsp;
 #[derive(Debug, Parser)]
 #[command(
     name = "sto",
-    about = "Serve one loom's HTTP surface, or check or draw a weave",
+    about = "Serve one sto's HTTP surface, or check or draw a weave",
     args_conflicts_with_subcommands = true
 )]
 struct Cli {
-    /// What to do in place of serving a loom.
+    /// What to do in place of serving a sto.
     #[command(subcommand)]
     tool: Option<Tool>,
 
@@ -69,7 +69,7 @@ struct Cli {
     #[arg(long = "listen", value_name = "ADDRESS")]
     listen: Option<String>,
 
-    /// The loom's name, which its manifest carries, e.g. dev-loom. The
+    /// The sto's name, which its manifest carries, e.g. dev-sto. The
     /// weave's file name without `.sto.json` or `.json` when it is not
     /// given.
     #[arg(long = "name", value_name = "NAME")]
@@ -89,12 +89,12 @@ struct Cli {
     #[arg(long = "draft", value_name = "WEAVE", hide = true, value_parser = no_draft)]
     _old_draft: Option<String>,
 
-    /// File to keep the loom's records in, so a restart loses none. Without
+    /// File to keep the sto's records in, so a restart loses none. Without
     /// it they are kept in memory.
     #[arg(long = "data", value_name = "FILE")]
     data: Option<PathBuf>,
 
-    /// A command that carries out one of the loom's effects, as
+    /// A command that carries out one of the sto's effects, as
     /// `<effect>=<command>`. The command is run with `sh -c`, is handed the
     /// effect's envelope as JSON on stdin, and prints one JSON object.
     /// Repeatable. Its time limit, and the entry states of what it gives,
@@ -141,7 +141,7 @@ impl Cli {
     }
 }
 
-/// What `sto` does in place of serving a loom: each reads a file and
+/// What `sto` does in place of serving a sto: each reads a file and
 /// prints, and touches no clock and no network (decision 0026, point 4).
 #[derive(Debug, Subcommand)]
 enum Tool {
@@ -196,20 +196,20 @@ enum Tool {
     /// opened or changed in an editor gets every fault `check` finds, as
     /// diagnostics.
     Lsp,
-    /// Serve one page on 127.0.0.1 that shows each loom the threadings
+    /// Serve one page on 127.0.0.1 that shows each sto the threadings
     /// name: its health, whether it runs the weave here, and its drawing
     /// with the records held in each state, asked again every few seconds.
-    /// It asks each loom, with its token, and changes nothing on any.
-    /// What happened it reads from where each loom's adapters wrote it.
+    /// It asks each sto, with its token, and changes nothing on any.
+    /// What happened it reads from where each sto's adapters wrote it.
     Dash {
-        /// Each loom's threading: where it listens, its token's variable,
+        /// Each sto's threading: where it listens, its token's variable,
         /// its weave.
         #[arg(value_name = "THREADING", required = true)]
         threadings: Vec<PathBuf>,
         /// The port to serve the page on.
         #[arg(short = 'p', long = "port", default_value_t = dash::DASH_PORT)]
         port: u16,
-        /// The file each loom's events are read from, over the one its
+        /// The file each sto's events are read from, over the one its
         /// file adapter writes.
         #[arg(long = "events", value_name = "FILE")]
         events: Option<PathBuf>,
@@ -518,16 +518,16 @@ async fn told_to_stop() {
     }
 }
 
-/// Start the loom the threading names, as the document says: the
+/// Start the sto the threading names, as the document says: the
 /// document is the file `--host` gives, with what the other flags say laid
 /// over it, or the flags alone. Then serve until the future `until` makes
-/// resolves, stop the loom, and return what the future resolved to.
+/// resolves, stop the sto, and return what the future resolved to.
 ///
-/// The loom starts its own listener and router, so `run` binds nothing: it
-/// starts the loom, prints where it serves, hands `until` the loom's base
+/// The sto starts its own listener and router, so `run` binds nothing: it
+/// starts the sto, prints where it serves, hands `until` the sto's base
 /// URL, and waits. `main` passes a future that resolves when the process is
 /// told to stop. A test passes one that is ready, or one that talks to the
-/// loom at the URL it was handed: `run` starts the loom and returns without
+/// sto at the URL it was handed: `run` starts the sto and returns without
 /// starting a process or guessing a port.
 #[tokio::main]
 async fn run<F: Future>(
@@ -545,9 +545,9 @@ async fn run<F: Future>(
 
     // Port 0 lets the OS pick one; the manifest then carries the port actually
     // bound, so the endpoint it advertises is true (`STOE-http-manifest`).
-    let loom = host.start().await?;
+    let sto = host.start().await?;
 
-    let leaves = loom.leaves();
+    let leaves = sto.leaves();
     for name in leaves.names() {
         if let Some(leaf) = leaves.of(name) {
             let limit = write_duration(leaf.limit);
@@ -556,12 +556,12 @@ async fn run<F: Future>(
         }
     }
 
-    let manifest = loom.manifest();
-    println!("bound to {}", loom.bound());
-    println!("{} listening on {}", manifest.name, loom.base_url());
+    let manifest = sto.manifest();
+    println!("bound to {}", sto.bound());
+    println!("{} listening on {}", manifest.name, sto.base_url());
 
-    let outcome = until(loom.base_url().to_string()).await;
-    loom.shutdown().await;
+    let outcome = until(sto.base_url().to_string()).await;
+    sto.shutdown().await;
     Ok(outcome)
 }
 

@@ -29,7 +29,7 @@ use crate::construct::{Command, Line, Timeout, Verb};
 use crate::failure::FailureKind;
 use crate::step::Reason;
 
-/// Something that arrived for a loom: a record, and the state it is sent
+/// Something that arrived for a sto: a record, and the state it is sent
 /// to. Nothing of the post it came in reaches the engine (decision
 /// 0019, point 3).
 #[derive(Debug, Clone, PartialEq)]
@@ -37,13 +37,13 @@ pub struct Arrival {
     /// The record that arrived, as it was sent.
     pub record: Value,
     /// **`STOE-side-channel`.** The state its sender named, when it named
-    /// one: the record is placed there, and is refused when the loom has no
+    /// one: the record is placed there, and is refused when the sto has no
     /// such state. `None` places it at the start (**`STOE-start`**).
     pub state: Option<String>,
 }
 
 impl Arrival {
-    /// A record posted to the loom, naming no state.
+    /// A record posted to the sto, naming no state.
     #[must_use]
     pub fn handed(record: Value) -> Self {
         Self {
@@ -52,7 +52,7 @@ impl Arrival {
         }
     }
 
-    /// A record posted to the loom, sent to `state`
+    /// A record posted to the sto, sent to `state`
     /// (`STOE-side-channel`).
     #[must_use]
     pub fn sent(record: Value, state: impl Into<String>) -> Self {
@@ -63,7 +63,7 @@ impl Arrival {
     }
 }
 
-/// A record as a loom holds it: the record, and beside it the loom's own
+/// A record as a sto holds it: the record, and beside it the sto's own
 /// facts of it (decision 0025, point 8): the ID the store handed out for
 /// it, the state it is in, and since when it has been in that state
 /// (decision 0014, point 1). A store keeps it as JSON in this shape,
@@ -184,22 +184,22 @@ impl Entry {
     }
 }
 
-/// What a step reads of a loom's weave: its table, each state's
+/// What a step reads of a sto's weave: its table, each state's
 /// command, its start and its timeouts.
 pub struct Defined<'a, R, P = ()> {
-    /// The transitions the loom allows.
+    /// The transitions the sto allows.
     pub table: &'a [Transition<R, P>],
     /// **`STOE-verb`.** Each state's command, at most one for a state.
     pub commands: &'a [Command],
     /// **`STOE-start`.** The start, where a record sent to no state is
-    /// placed, when the loom has one.
+    /// placed, when the sto has one.
     pub start: Option<&'a str>,
     /// Each timeout of the table.
     pub timeouts: &'a [Timeout],
 }
 
 impl<'a, R, P> Defined<'a, R, P> {
-    /// A loom that is `table`, has no command and no start, and has no
+    /// A sto that is `table`, has no command and no start, and has no
     /// timeout.
     #[must_use]
     pub fn new(table: &'a [Transition<R, P>]) -> Self {
@@ -211,21 +211,21 @@ impl<'a, R, P> Defined<'a, R, P> {
         }
     }
 
-    /// The same loom, its states carrying the commands `commands`.
+    /// The same sto, its states carrying the commands `commands`.
     #[must_use]
     pub fn commanding(mut self, commands: &'a [Command]) -> Self {
         self.commands = commands;
         self
     }
 
-    /// The same loom, with `start` as its start.
+    /// The same sto, with `start` as its start.
     #[must_use]
     pub fn starting(mut self, start: &'a str) -> Self {
         self.start = Some(start);
         self
     }
 
-    /// The same loom, with the timeouts `timeouts`.
+    /// The same sto, with the timeouts `timeouts`.
     #[must_use]
     pub fn timing(mut self, timeouts: &'a [Timeout]) -> Self {
         self.timeouts = timeouts;
@@ -233,8 +233,8 @@ impl<'a, R, P> Defined<'a, R, P> {
     }
 }
 
-/// An arriving record this loom cannot read: it is not a JSON object, or
-/// it is not a record of this loom's type.
+/// An arriving record this sto cannot read: it is not a JSON object, or
+/// it is not a record of this sto's type.
 ///
 /// `FailureKind::Input`: the sender can fix it by sending something else.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -253,11 +253,7 @@ impl Unreadable {
 
 impl fmt::Display for Unreadable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "the record is not one this loom can read: {}",
-            self.cause
-        )
+        write!(f, "the record is not one this sto can read: {}", self.cause)
     }
 }
 
@@ -266,7 +262,7 @@ impl std::error::Error for Unreadable {}
 /// A held record that cannot be written as JSON, so the command of the
 /// state it entered cannot be handed it: its `Serialize` failed.
 ///
-/// `FailureKind::Local`: the loom's own failure, not the sender's.
+/// `FailureKind::Local`: the sto's own failure, not the sender's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unwritable {
     /// The ID of the held record that could not be written.
@@ -388,7 +384,7 @@ pub struct RecordStep<R> {
 /// not served.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Started {
-    /// **`STOE-exit`.** The command's number. The loom hands it out and
+    /// **`STOE-exit`.** The command's number. The sto hands it out and
     /// reads it back: the host only passes it on, in the
     /// [`Ended`](crate::Ended) it reports. How the command ends counts for
     /// the stay that started it, and for no other.
@@ -415,7 +411,7 @@ pub struct Started {
 }
 
 impl Started {
-    /// The command of `state`, when `loom` gives it one, started for the
+    /// The command of `state`, when `sto` gives it one, started for the
     /// stay `held` began when it entered `state`. Its number is 0 until
     /// whoever holds the store gives it one.
     ///
@@ -424,11 +420,11 @@ impl Started {
     /// [`Unwritable`] when `state` has a command and `held`'s record cannot
     /// be written as JSON.
     pub(crate) fn of<R: Serialize, P>(
-        loom: &Defined<'_, R, P>,
+        sto: &Defined<'_, R, P>,
         state: &str,
         held: &Held<R>,
     ) -> Result<Option<Self>, Unwritable> {
-        let Some(command) = loom.commands.iter().find(|command| command.state == state) else {
+        let Some(command) = sto.commands.iter().find(|command| command.state == state) else {
             return Ok(None);
         };
         let record = serde_json::to_value(held.record()).map_err(|error| Unwritable {
@@ -453,15 +449,15 @@ impl Started {
 /// timeout of its state opens, which is its time of entry plus the
 /// timeout's length. A record in a state with no timeout, and no way out
 /// open, needs no look until something arrives for it.
-pub(crate) fn wake_of<R>(loom: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
+pub(crate) fn wake_of<R>(sto: &Defined<'_, R>, held: &Held<R>, now: u64) -> Option<u64> {
     let at = Times::at(now).entered(held.since);
     if matches!(
-        way_out(loom.table, &held.state, held.record(), &(), at),
+        way_out(sto.table, &held.state, held.record(), &(), at),
         WayOut::Open { .. }
     ) {
         return Some(now);
     }
-    loom.timeouts
+    sto.timeouts
         .iter()
         .filter(|timeout| timeout.state == held.state)
         .map(|timeout| held.since.saturating_add(timeout.after))
@@ -493,7 +489,7 @@ pub(crate) fn wake_of<R>(loom: &Defined<'_, R>, held: &Held<R>, now: u64) -> Opt
 /// cannot be written as JSON, so its command cannot be handed it.
 /// Nothing of the step is returned.
 pub fn step_record<R>(
-    loom: &Defined<'_, R>,
+    sto: &Defined<'_, R>,
     held: Held<R>,
     now: u64,
 ) -> Result<RecordStep<R>, Unwritable>
@@ -501,8 +497,8 @@ where
     R: Serialize,
 {
     let at = Times::at(now).entered(held.since);
-    let way = way_out(loom.table, &held.state, held.record(), &(), at);
-    take(loom, held, way, now)
+    let way = way_out(sto.table, &held.state, held.record(), &(), at);
+    take(sto, held, way, now)
 }
 
 /// **`STOE-exit`.** Step one record at the time `now` when its state's
@@ -529,7 +525,7 @@ where
 ///
 /// [`Unwritable`], as for [`step_record`].
 pub fn step_after<R>(
-    loom: &Defined<'_, R>,
+    sto: &Defined<'_, R>,
     held: Held<R>,
     exited: Exited,
     came_back: Option<&Value>,
@@ -540,7 +536,7 @@ where
 {
     let at = Times::at(now).entered(held.since);
     let way = way_out_after(
-        loom.table,
+        sto.table,
         &held.state,
         held.record(),
         exited,
@@ -549,7 +545,7 @@ where
         at,
     );
     let gone = matches!(way, WayOut::Stays);
-    let mut step = take(loom, held, way, now)?;
+    let mut step = take(sto, held, way, now)?;
     step.gone = gone;
     Ok(step)
 }
@@ -557,7 +553,7 @@ where
 /// `held` takes `way` at the time `now`: what [`step_record`] and
 /// [`step_after`] share once the way out is found.
 fn take<R>(
-    loom: &Defined<'_, R>,
+    sto: &Defined<'_, R>,
     mut held: Held<R>,
     way: WayOut,
     now: u64,
@@ -570,7 +566,7 @@ where
     } = way
     else {
         return Ok(RecordStep {
-            wake: wake_of(loom, &held, now),
+            wake: wake_of(sto, &held, now),
             held,
             moved: false,
             reason: None,
@@ -585,9 +581,9 @@ where
     // finds no record.
     held.command = None;
     // Entering a state with a command starts it, for the stay begun here.
-    let started = Started::of(loom, &new_state, &held)?;
+    let started = Started::of(sto, &new_state, &held)?;
     Ok(RecordStep {
-        wake: wake_of(loom, &held, now),
+        wake: wake_of(sto, &held, now),
         held,
         moved: true,
         reason: Some(reason),

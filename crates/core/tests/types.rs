@@ -1,9 +1,9 @@
 //! The wire types: a manifest, as JSON; and the times a guard is handed.
 
-use stoe_core::{LoomManifest, Times};
+use stoe_core::{StoManifest, Times};
 
 // -----------------------------------------------------------------------
-// **`STOE-manifest`.** Every loom MUST serve its manifest with: name, id,
+// **`STOE-manifest`.** Every sto MUST serve its manifest with: name, id,
 // endpoint. It says nothing of producing (`STOE-no-produce`), and has no
 // gate (decision 0019).
 // -----------------------------------------------------------------------
@@ -12,17 +12,17 @@ use stoe_core::{LoomManifest, Times};
 /// required fields, and no `produces`.
 #[test]
 fn stoe_manifest_serializes_all_fields() -> Result<(), Box<dyn std::error::Error>> {
-    let manifest = LoomManifest {
-        name: "dev-loom".into(),
-        id: "dev-loom::m1".into(),
+    let manifest = StoManifest {
+        name: "dev-sto".into(),
+        id: "dev-sto::m1".into(),
         endpoint: "http://localhost:3001".into(),
     };
 
     let json = serde_json::to_string(&manifest)?;
-    let parsed: LoomManifest = serde_json::from_str(&json)?;
+    let parsed: StoManifest = serde_json::from_str(&json)?;
 
-    assert_eq!(parsed.name, "dev-loom");
-    assert_eq!(parsed.id, "dev-loom::m1");
+    assert_eq!(parsed.name, "dev-sto");
+    assert_eq!(parsed.id, "dev-sto::m1");
     assert!(!json.contains("produces"), "{json}");
     assert!(!json.contains("gate"), "{json}");
     assert_eq!(parsed.endpoint, "http://localhost:3001");

@@ -8,8 +8,8 @@
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
   body { margin: 1.5rem; }
   h1 { font-size: 1.2rem; margin: 0 0 1rem; }
-  .loom { border: 1px solid #8884; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
-  .loom h2 { font-size: 1rem; margin: 0 0 .5rem; }
+  .sto { border: 1px solid #8884; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
+  .sto h2 { font-size: 1rem; margin: 0 0 .5rem; }
   .up { color: #1a7f37; } .down { color: #cf222e; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; margin: 0 0 .75rem; }
   dt { opacity: .7; } dd { margin: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
@@ -27,7 +27,7 @@
 </head>
 <body>
 <h1>sto dash <span id="asked"></span></h1>
-<div id="looms"></div>
+<div id="stos"></div>
 <script>
 "use strict";
 const EVERY = {{EVERY}};
@@ -43,7 +43,7 @@ function row(list, term, value, kind) {
   list.append(element("dt", term), element("dd", value, kind));
 }
 
-// The record whose log is open, as { n, id }: the loom's place and the ID.
+// The record whose log is open, as { n, id }: the sto's place and the ID.
 let open = null;
 
 function lasted(ms) {
@@ -110,7 +110,7 @@ function log(which, shown) {
   return box;
 }
 
-// A record's ID as a button that opens its log, or as text when the loom
+// A record's ID as a button that opens its log, or as text when the sto
 // no longer holds it.
 function opener(id, n, held) {
   if (!held) return element("span", id);
@@ -151,15 +151,15 @@ function happened(history, n) {
   return box;
 }
 
-function card(loom, n) {
-  const box = element("section", null, "loom");
-  const health = loom.health || {};
-  const title = element("h2", loom.threading + " ");
+function card(sto, n) {
+  const box = element("section", null, "sto");
+  const health = sto.health || {};
+  const title = element("h2", sto.threading + " ");
   title.append(element("span", health.up ? "up" : "down", health.up ? "up" : "down"));
   box.append(title);
 
   const facts = element("dl");
-  row(facts, "address", loom.address);
+  row(facts, "address", sto.address);
   if (health.up) {
     row(facts, "release", health.release);
     row(facts, "weave", health.name);
@@ -167,7 +167,7 @@ function card(loom, n) {
   } else {
     row(facts, "why", health.reason, "down");
   }
-  const weave = loom.weave || {};
+  const weave = sto.weave || {};
   if (weave.error) {
     row(facts, "weave here", weave.path + ": " + weave.error, "down");
   } else {
@@ -176,21 +176,21 @@ function card(loom, n) {
     if (weave.same === true) row(facts, "deployed", "what is here", "up");
     else if (weave.same === false) row(facts, "deployed", "not what is here", "down");
   }
-  const held = loom.held || {};
+  const held = sto.held || {};
   if (held.error) row(facts, "held", held.error, "down");
   else row(facts, "held", held.total);
   box.append(facts);
 
-  if ((loom.waiting || []).length) {
-    box.append(element("h3", "waiting longest"), waiting(loom.waiting, n));
+  if ((sto.waiting || []).length) {
+    box.append(element("h3", "waiting longest"), waiting(sto.waiting, n));
   }
-  box.append(happened(loom.history || [], n));
+  box.append(happened(sto.history || [], n));
 
-  const drawing = loom.drawing || {};
+  const drawing = sto.drawing || {};
   if (drawing.svg) {
     const frame = element("div", null, "drawing");
     const picture = element("img");
-    picture.alt = "the weave of " + loom.threading;
+    picture.alt = "the weave of " + sto.threading;
     picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(drawing.svg);
     frame.append(picture);
     box.append(frame);
@@ -202,16 +202,16 @@ function card(loom, n) {
 
 async function ask() {
   try {
-    const reply = await fetch("looms", { cache: "no-store" });
-    const looms = await reply.json();
-    const cards = looms.map(card);
+    const reply = await fetch("stos", { cache: "no-store" });
+    const stos = await reply.json();
+    const cards = stos.map(card);
     const which = open;
     if (which && cards[which.n]) {
-      const asked = await fetch("looms/" + which.n + "/records/" + encodeURIComponent(which.id), { cache: "no-store" });
+      const asked = await fetch("stos/" + which.n + "/records/" + encodeURIComponent(which.id), { cache: "no-store" });
       const shown = log(which, await asked.json());
       cards[which.n].insertBefore(shown, cards[which.n].querySelector(".history"));
     }
-    document.getElementById("looms").replaceChildren(...cards);
+    document.getElementById("stos").replaceChildren(...cards);
     document.getElementById("asked").textContent = "asked " + new Date().toLocaleTimeString();
   } catch (error) {
     document.getElementById("asked").textContent = "dash did not answer: " + error;

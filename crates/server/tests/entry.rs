@@ -6,7 +6,7 @@
 //! in is kept beside it (decision 0025, point 8), and a `state` in the record
 //! is a field like any other. Nothing is copied from one record to another.
 //!
-//! These tests place records on a dev loom written here, directly with
+//! These tests place records on a dev sto written here, directly with
 //! `stoe_engine::place` where the state a record is placed in has to be
 //! seen, and through `Engine::step` where what the step then does with it is
 //! the point: a step places what arrived and tries it in the same step.
@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use stoe_core::Expr;
-use stoe_engine::construct::{Loom, LoomParts};
+use stoe_engine::construct::{Sto, StoParts};
 use stoe_engine::define::Weave;
 use stoe_engine::failure::FailureKind;
 use stoe_engine::{Arrival, Engine, Held, MemoryStore, Outcome, place, step_record};
@@ -25,13 +25,13 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 type Dev = Engine<Value, MemoryStore<Value>>;
 
-/// The dev loom: a record sent to no state is placed at its start,
+/// The dev sto: a record sent to no state is placed at its start,
 /// `queued`, and leased from there for thirty minutes; a result returned
 /// green is the candidate, or else is refused. Every time in this file is
 /// well inside a lease.
 #[rustfmt::skip]
-fn dev_loom() -> Result<Loom<Value>, Box<dyn Error>> {
-    let mut parts: LoomParts<Value> = Weave::new()
+fn dev_sto() -> Result<Sto<Value>, Box<dyn Error>> {
+    let mut parts: StoParts<Value> = Weave::new()
         .start("queued")
         .state("queued")
             .go("leased")
@@ -44,18 +44,18 @@ fn dev_loom() -> Result<Loom<Value>, Box<dyn Error>> {
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = "dev::entry-test".to_string();
     parts.manifest.endpoint = "http://dev.test".to_string();
-    Ok(Loom::new(parts).map_err(|errors| format!("{errors:?}"))?)
+    Ok(Sto::new(parts).map_err(|errors| format!("{errors:?}"))?)
 }
 
 /// The record `arrival` is, placed in the state it is sent to, or at the
-/// start of `loom`, and held under `1`, as a store would hold it under the
+/// start of `sto`, and held under `1`, as a store would hold it under the
 /// ID it handed out.
-fn placed(loom: &Loom<Value>, arrival: &Arrival, now: u64) -> Result<Held<Value>, Box<dyn Error>> {
-    let state = arrival.state.as_deref().unwrap_or(loom.start());
+fn placed(sto: &Sto<Value>, arrival: &Arrival, now: u64) -> Result<Held<Value>, Box<dyn Error>> {
+    let state = arrival.state.as_deref().unwrap_or(sto.start());
     Ok(Held::new("1", state, place(&arrival.record)?, now))
 }
 
-/// A work item called `id`, as a sender hands one to the dev loom.
+/// A work item called `id`, as a sender hands one to the dev sto.
 fn work_item(id: &str) -> Value {
     json!({ "id": id, "state": "queued", "kind": "fix", "allowed_paths": ["src/"] })
 }
@@ -67,17 +67,17 @@ fn item(state: &str) -> Result<Value, serde_json::Error> {
     Ok(item)
 }
 
-/// The dev loom holding `wi-1`, leased, under the ID `1`: the first step
+/// The dev sto holding `wi-1`, leased, under the ID `1`: the first step
 /// claimed it.
 fn leased() -> Result<Dev, Box<dyn Error>> {
-    let mut dev = Engine::new(dev_loom()?, MemoryStore::new());
+    let mut dev = Engine::new(dev_sto()?, MemoryStore::new());
     dev.step(&[Arrival::handed(item("queued")?)], &[], 1_000)?;
     assert_eq!(state_of(&dev, "1").as_deref(), Some("leased"));
     Ok(dev)
 }
 
 /// What the runner sends back for the lease of `wi-1`: the whole of its
-/// result, and a state of its own, which no loom reads.
+/// result, and a state of its own, which no sto reads.
 fn work_result() -> Value {
     json!({
         "id": "wi-1",
@@ -87,7 +87,7 @@ fn work_result() -> Value {
     })
 }
 
-/// What the ci loom sends about the candidate the work-result of `wi-1`
+/// What the ci sto sends about the candidate the work-result of `wi-1`
 /// became: a record whose state is `state`.
 fn ci_reply(state: &str) -> Value {
     json!({ "id": "wi-1", "state": state })
@@ -104,10 +104,10 @@ fn state_of(dev: &Dev, id: &str) -> Option<String> {
 /// read: the state it is in is kept beside it.
 #[test]
 fn stoe_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> TestResult {
-    let loom = dev_loom()?;
+    let sto = dev_sto()?;
     let result = Arrival::sent(work_result(), "returned");
 
-    let placed = placed(&loom, &result, 2_500)?;
+    let placed = placed(&sto, &result, 2_500)?;
 
     assert_eq!(placed.record(), &work_result());
     assert_eq!(placed.state, "returned");
@@ -121,11 +121,11 @@ fn stoe_entry_work_result_from_the_runner_is_its_own_record_in_returned() -> Tes
 /// becomes the `candidate`, and is still held under the same ID.
 #[test]
 fn stoe_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
-    let loom = dev_loom()?;
+    let sto = dev_sto()?;
     let result = Arrival::sent(work_result(), "returned");
-    let placed = placed(&loom, &result, 2_500)?;
+    let placed = placed(&sto, &result, 2_500)?;
 
-    let stepped = step_record(&loom.defined(), placed, 3_000)?;
+    let stepped = step_record(&sto.defined(), placed, 3_000)?;
 
     assert!(stepped.moved);
     assert_eq!(stepped.held.state, "candidate");
@@ -139,11 +139,11 @@ fn stoe_entry_returned_work_result_takes_its_own_way_out() -> TestResult {
 /// start, `queued`.
 #[test]
 fn stoe_entry_record_is_placed_where_it_is_sent_whatever_its_sender_wrote() -> TestResult {
-    let loom = dev_loom()?;
+    let sto = dev_sto()?;
     let mut sent = work_item("wi-new");
     sent["state"] = json!("done");
     let arriving = Arrival::handed(sent);
-    let placed = placed(&loom, &arriving, 1_500)?;
+    let placed = placed(&sto, &arriving, 1_500)?;
     assert_eq!(placed.state, "queued");
     Ok(())
 }
@@ -154,15 +154,15 @@ fn stoe_entry_record_is_placed_where_it_is_sent_whatever_its_sender_wrote() -> T
 /// admission and a work item.
 #[test]
 fn stoe_start_record_sent_to_no_state_is_placed_at_the_start_whatever_it_carries() -> TestResult {
-    let loom = dev_loom()?;
-    assert_eq!(loom.start(), "queued");
+    let sto = dev_sto()?;
+    assert_eq!(sto.start(), "queued");
     let arrivals = [
         Arrival::handed(work_result()),
         Arrival::handed(item("queued")?),
         Arrival::handed(ci_reply("admission")),
     ];
     for arrival in &arrivals {
-        let placed = placed(&loom, arrival, 3_000)?;
+        let placed = placed(&sto, arrival, 3_000)?;
         assert_eq!(placed.state, "queued", "{arrival:?}");
     }
 
@@ -181,21 +181,21 @@ fn stoe_start_record_sent_to_no_state_is_placed_at_the_start_whatever_it_carries
 }
 
 /// **`STOE-entry`.** A record sent with no state at all is still a record:
-/// the loom gives it the only state it will have.
+/// the sto gives it the only state it will have.
 #[test]
 fn stoe_entry_record_sent_with_no_state_is_placed() -> TestResult {
-    let loom = dev_loom()?;
+    let sto = dev_sto()?;
     let arriving = Arrival::handed(
         json!({ "id": "wi-bare", "kind": "fix", "red_tests": [], "allowed_paths": [] }),
     );
 
-    let placed = placed(&loom, &arriving, 1_500)?;
+    let placed = placed(&sto, &arriving, 1_500)?;
 
     assert_eq!(placed.state, "queued");
     Ok(())
 }
 
-/// **`STOE-entry`** / **`STOE-weave-reverify`.** A record the loom cannot
+/// **`STOE-entry`** / **`STOE-weave-reverify`.** A record the sto cannot
 /// read is not placed: one that is not an object. It is an input failure.
 /// In a step it is replied to as unreadable and left out,
 /// and does not cost the step the record beside it.
@@ -210,7 +210,7 @@ fn stoe_entry_unreadable_record_is_not_placed() -> TestResult {
     assert!(
         error
             .to_string()
-            .starts_with("the record is not one this loom can read: "),
+            .starts_with("the record is not one this sto can read: "),
         "{error}"
     );
 

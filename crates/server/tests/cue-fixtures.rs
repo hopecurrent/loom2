@@ -1,7 +1,7 @@
 //! The fixtures the CUE schemas in `cue/` are checked against, read by the
-//! loom itself.
+//! sto itself.
 //!
-//! **`STOE-construct`.** `cue/testdata/weave/ok` holds weaves a loom is
+//! **`STOE-construct`.** `cue/testdata/weave/ok` holds weaves a sto is
 //! built from, and `cue/testdata/weave/bad` weaves it refuses, whether when
 //! read or when built. `cue/testdata/threading` holds threadings the
 //! same way (**`STOE-host`**). `cue/check --test` holds the schemas to the
@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use stoe_engine::construct::Loom;
+use stoe_engine::construct::Sto;
 use stoe_engine::define::Weave;
 use stoe_engine::host::Threading;
 
@@ -33,7 +33,7 @@ fn fixtures(kind: &str, verdict: &str) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     Ok(files)
 }
 
-/// Why the loom refuses the weave `json`, or `None` when it builds a loom
+/// Why the sto refuses the weave `json`, or `None` when it builds a sto
 /// from it.
 fn refused(json: &str) -> Option<String> {
     let weave = match Weave::from_json(json) {
@@ -45,10 +45,10 @@ fn refused(json: &str) -> Option<String> {
         Err(errors) => return Some(format!("{errors:?}")),
     };
     "http://localhost:1".clone_into(&mut parts.manifest.endpoint);
-    Loom::new(parts).err().map(|errors| format!("{errors:?}"))
+    Sto::new(parts).err().map(|errors| format!("{errors:?}"))
 }
 
-/// **`STOE-construct`.** Every weave the schema passes, the loom builds.
+/// **`STOE-construct`.** Every weave the schema passes, the sto builds.
 #[test]
 fn stoe_construct_every_cue_ok_weave() -> TestResult {
     for file in fixtures("weave", "ok")? {
@@ -58,7 +58,7 @@ fn stoe_construct_every_cue_ok_weave() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-construct`.** Every weave the schema refuses, the loom refuses.
+/// **`STOE-construct`.** Every weave the schema refuses, the sto refuses.
 #[test]
 fn stoe_construct_refuses_every_cue_bad_weave() -> TestResult {
     for file in fixtures("weave", "bad")? {

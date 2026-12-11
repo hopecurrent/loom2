@@ -144,7 +144,7 @@
         },
         "listen": {
             "type": "string",
-            "description": "The address the loom listens on; left out, loopback."
+            "description": "The address the sto listens on; left out, loopback."
         },
         "log_keep": {
             "type": "string",
@@ -153,7 +153,7 @@
         },
         "port": {
             "type": "integer",
-            "description": "The port the loom serves on.",
+            "description": "The port the sto serves on.",
             "maximum": 65535,
             "minimum": 0
         },

@@ -1,5 +1,5 @@
 #!/bin/sh
-# scripts/build-command-image — build the base image for a loom hosted on a
+# scripts/build-command-image — build the base image for a sto hosted on a
 # Worker.
 #
 # The image is `stoe-command:local`, from containers/command/Dockerfile:

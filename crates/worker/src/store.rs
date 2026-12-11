@@ -1,4 +1,4 @@
-//! `SqlStore`: a loom's store in a Durable Object's SQLite.
+//! `SqlStore`: a sto's store in a Durable Object's SQLite.
 //!
 //! The engine's [`Store`] over three tables, and a fourth the host keeps
 //! beside them. Nothing is kept in memory:
@@ -97,7 +97,7 @@ impl<E> From<serde_json::Error> for SqlStoreError<E> {
     }
 }
 
-/// A loom's records, kept in SQLite.
+/// A sto's records, kept in SQLite.
 #[derive(Debug)]
 pub struct SqlStore<Q, R> {
     sql: Q,

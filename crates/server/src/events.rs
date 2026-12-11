@@ -19,7 +19,7 @@
 //! adapter that fails, is slow, hangs or is not there stops nothing and
 //! moves no record: each failure, and each event dropped because its queue
 //! is full, is one line on stderr. No event is kept: what is in a queue
-//! when the loom stops is lost.
+//! when the sto stops is lost.
 
 use std::fmt;
 use std::sync::Arc;
@@ -109,7 +109,7 @@ pub struct Events {
 impl Events {
     /// Say events of the weave called `source` to each of `adapters`, each
     /// drained by a task of its own until `stopped` says stop. Replies with
-    /// the tasks, for the loom to wait for when it stops.
+    /// the tasks, for the sto to wait for when it stops.
     pub fn start(
         source: &str,
         adapters: Vec<Adapter>,

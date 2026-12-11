@@ -1,4 +1,4 @@
-# The base image for a loom hosted on a Worker.
+# The base image for a sto hosted on a Worker.
 #
 # A Worker has no shell, so it runs each leaf's command in a container
 # started for that one effect. This image holds the one thing such a

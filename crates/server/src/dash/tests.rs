@@ -4,26 +4,26 @@
 
 use super::*;
 
-/// Decision 0026, point 5. A loom is asked where its threading says it
+/// Decision 0026, point 5. A sto is asked where its threading says it
 /// listens; one that listens on every interface is asked on loopback, and
 /// an IPv6 address is written in brackets.
 #[test]
-fn a_loom_is_asked_where_it_listens() {
+fn a_sto_is_asked_where_it_listens() {
     assert_eq!(base_url("127.0.0.1", 3000), "http://127.0.0.1:3000");
     assert_eq!(base_url("0.0.0.0", 3000), "http://127.0.0.1:3000");
     assert_eq!(base_url("::", 80), "http://[::1]:80");
     assert_eq!(base_url("[::]", 80), "http://[::1]:80");
     assert_eq!(base_url("::1", 80), "http://[::1]:80");
     assert_eq!(base_url("[fe80::1]", 80), "http://[fe80::1]:80");
-    assert_eq!(base_url("loom.local", 9), "http://loom.local:9");
+    assert_eq!(base_url("sto.local", 9), "http://sto.local:9");
 }
 
 /// Decision 0026, point 5. From a threading the dashboard learns the
-/// loom's address, as a host settles it when the threading says none, the
+/// sto's address, as a host settles it when the threading says none, the
 /// variable its token is read from, and its weave, beside the threading. A variable that is not
 /// set is said, not read as no token.
 #[test]
-fn a_threading_says_where_the_loom_is_and_its_token() -> Result<(), String> {
+fn a_threading_says_where_the_sto_is_and_its_token() -> Result<(), String> {
     let file = std::env::temp_dir().join(format!("stoe-dash-unit-{}.json", std::process::id()));
     std::fs::write(
         &file,
@@ -51,11 +51,11 @@ fn a_threading_says_where_the_loom_is_and_its_token() -> Result<(), String> {
     Ok(())
 }
 
-/// Item 24.13. The time a loom writes `since` in is read back to the
+/// Item 24.13. The time a sto writes `since` in is read back to the
 /// millisecond, the same time `rfc3339` writes; any other form is not
 /// read.
 #[test]
-fn since_is_read_as_a_loom_writes_it() {
+fn since_is_read_as_a_sto_writes_it() {
     for ms in [0, 1_765_411_352_868, 951_782_400_000, 4_102_444_799_999] {
         assert_eq!(millis_of(&rfc3339(ms)), Some(ms), "{}", rfc3339(ms));
     }
@@ -295,7 +295,7 @@ async fn decision_0031_point_2_the_dashboard_reads_an_address_from_its_variable(
 }
 
 /// Decision 0026, point 6, item 24.14. From the file, the newest events
-/// of the loom's source first, at most [`RECENT`]; a line that is not an
+/// of the sto's source first, at most [`RECENT`]; a line that is not an
 /// event is passed over; a file longer than [`TAIL`] is read from its
 /// end, the line cut there passed over; a file that is not there is said.
 #[test]

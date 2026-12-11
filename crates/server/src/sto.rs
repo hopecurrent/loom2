@@ -1,7 +1,7 @@
-//! A host: a loom's store, the clock, the network, and calls to `step`.
+//! A host: a sto's store, the clock, the network, and calls to `step`.
 //!
-//! [`start`] serves any loom: it is handed the loom's parts, a store and
-//! where the loom's records come from, and knows nothing else about it. This module
+//! [`start`] serves any sto: it is handed the sto's parts, a store and
+//! where the sto's records come from, and knows nothing else about it. This module
 //! names no table, no state and no record type (`STOE-host`). It chooses no
 //! transition and evaluates no guard: every one of those is the engine's
 //! `step`.
@@ -11,7 +11,7 @@
 //! - **A record arrives.** `POST /records` calls `step` with the
 //!   record that is its body, at the time now, and replies with the step's
 //!   outcome: the ID the store handed out, the gate's error, or a record
-//!   the loom cannot read. The record is placed in its entry state
+//!   the sto cannot read. The record is placed in its entry state
 //!   (`STOE-entry`) and takes its first open way out in that same step, so
 //!   it does not wait to move. A post whose `Idempotency-Key` the host
 //!   handed to `step` before is not handed again: it is replied to with
@@ -22,7 +22,7 @@
 //! - **The wake time passes.** Every `step` returns the next time a record
 //!   needs looking at, or none. The host sleeps until the time the last
 //!   step returned and calls `step` with nothing. With no wake time it does
-//!   not call at all: a loom with nothing to do is idle.
+//!   not call at all: a sto with nothing to do is idle.
 //! - **A state's command ends.** The host calls `step` with how it ended,
 //!   by its number: see below.
 //!
@@ -60,7 +60,7 @@
 //! checks that a sender is who it says it is: authenticating senders is
 //! not done here.
 //!
-//! Nothing produced is served. Every record a loom
+//! Nothing produced is served. Every record a sto
 //! holds is served at `GET /held`, whatever type it arrived as, as it
 //! stands now, with its ID and since when it has been in the state the last
 //! step left it in, beside it.
@@ -75,7 +75,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use stoe_core::LoomManifest;
+use stoe_core::StoManifest;
 use stoe_engine::host::Token;
 use stoe_engine::serve::{self, WeaveId, WithLog};
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError};
@@ -94,7 +94,7 @@ use crate::{
 use stoe_engine::event::{Event, LOG_KEEP};
 use stoe_engine::step::Ending;
 use stoe_engine::{
-    construct::{ConstructionError, Loom, LoomParts},
+    construct::{ConstructionError, Sto, StoParts},
     failure::StoreError,
 };
 
@@ -118,7 +118,7 @@ pub struct HostConfig {
     /// None keeps [`LOG_KEEP`].
     pub log_keep: Option<usize>,
     /// The SHA-256 of the weave's bytes as the host was handed them, which
-    /// `GET /health` says; none when it was handed a loom's parts alone.
+    /// `GET /health` says; none when it was handed a sto's parts alone.
     pub weave_sha256: Option<String>,
     /// The image every command is run in, a new container of it for each,
     /// as the threading's `image` names it ([`command`]); none runs each
@@ -166,24 +166,24 @@ pub trait Sent<R>: Served<R> {
 
 impl<R: Clone> Sent<R> for stoe_engine::MemoryStore<R> {}
 
-/// A loom serving its manifest and records, with a host calling its `step`.
+/// A sto serving its manifest and records, with a host calling its `step`.
 ///
-/// The loom runs until it is shut down or dropped: either stops its tasks.
-pub struct RunningLoom {
+/// The sto runs until it is shut down or dropped: either stops its tasks.
+pub struct RunningSto {
     base_url: String,
     bound: SocketAddr,
-    manifest: LoomManifest,
+    manifest: StoManifest,
     /// How many times the host has called `step`.
     steps: Arc<dyn Fn() -> u64 + Send + Sync>,
     /// The leaf for each name a state's command line may be.
     leaves: Leaves,
-    /// Tells every task of this loom to stop, when sent on or dropped.
+    /// Tells every task of this sto to stop, when sent on or dropped.
     stop: watch::Sender<()>,
     tasks: Vec<JoinHandle<()>>,
 }
 
-impl RunningLoom {
-    /// The base URL the loom listens on, with no trailing slash.
+impl RunningSto {
+    /// The base URL the sto listens on, with no trailing slash.
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
@@ -195,8 +195,8 @@ impl RunningLoom {
         self.bound
     }
 
-    /// The manifest the loom serves at `/.well-known/stoe.json`.
-    pub fn manifest(&self) -> &LoomManifest {
+    /// The manifest the sto serves at `/.well-known/stoe.json`.
+    pub fn manifest(&self) -> &StoManifest {
         &self.manifest
     }
 
@@ -206,15 +206,15 @@ impl RunningLoom {
         &self.leaves
     }
 
-    /// How many times the host has called `step` since the loom started.
+    /// How many times the host has called `step` since the sto started.
     ///
-    /// A loom with nothing arriving and no record due is not stepped, so
-    /// this stands still while the loom is idle.
+    /// A sto with nothing arriving and no record due is not stepped, so
+    /// this stands still while the sto is idle.
     pub fn steps(&self) -> u64 {
         (self.steps)()
     }
 
-    /// Stop the loom and wait until it has stopped: no further step runs, and
+    /// Stop the sto and wait until it has stopped: no further step runs, and
     /// the address it served on replies no more.
     pub async fn shutdown(self) {
         // Nothing listens only when every task has already ended.
@@ -226,7 +226,7 @@ impl RunningLoom {
     }
 }
 
-/// Why a loom was not built, as the error a start replies with.
+/// Why a sto was not built, as the error a start replies with.
 #[must_use]
 pub fn refused(errors: &[ConstructionError]) -> std::io::Error {
     let reasons: Vec<String> = errors.iter().map(ToString::to_string).collect();
@@ -246,7 +246,7 @@ fn base_url(listener: &TcpListener) -> Result<String, std::io::Error> {
     Ok(format!("http://{address}"))
 }
 
-/// A loom's engine with its host's side of it: the lock, the wake time the
+/// A sto's engine with its host's side of it: the lock, the wake time the
 /// last step returned, and the count of steps.
 ///
 /// One lock, so at any moment one `step` is writing (`STOE-writer`).
@@ -262,14 +262,14 @@ struct Hosted<R, S> {
     commands: Mutex<HashSet<u64>>,
     /// The folder `leaves/` is looked for in.
     folder: PathBuf,
-    /// Told to stop when the loom is: a command still running is killed.
+    /// Told to stop when the sto is: a command still running is killed.
     stopped: watch::Receiver<()>,
     /// **`STOE-arrival`.** Each `Idempotency-Key` handed to `step`, with the ID
     /// its record was held under, as the store kept them ([`Sent`]).
     sent: Mutex<HashMap<String, String>>,
     /// Where each event is said (decision 0025).
     events: Events,
-    /// The loom's start: where a record sent to no state is placed.
+    /// The sto's start: where a record sent to no state is placed.
     start: String,
     /// How much of the end of one command's stderr is kept, in bytes.
     log_keep: usize,
@@ -362,7 +362,7 @@ where
     /// of its standard error is written to the host's, with its number
     /// (R11). An ending the store could not keep is lost, and the state's
     /// `after` is the record's way out. A command still running when the
-    /// loom stops is killed, and `step` is not told of it.
+    /// sto stops is killed, and `step` is not told of it.
     fn start_command(self: &Arc<Self>, started: Started) {
         let number = started.number;
         let mut commands = self.commands.lock().unwrap_or_else(PoisonError::into_inner);
@@ -487,7 +487,7 @@ where
     /// one (`STOE-side-channel`), at the time now, and reply with the step's
     /// outcome (`STOE-host`).
     ///
-    /// A record this loom cannot read is a shape error, and nothing is held
+    /// A record this sto cannot read is a shape error, and nothing is held
     /// for it. A store that could not write is [`SubmitError::Local`],
     /// replied with 500. A record held is replied with the ID the store
     /// handed out for it.
@@ -581,14 +581,14 @@ where
     })
 }
 
-/// Start the loom `parts` make on `listener`, which is already bound: keep
+/// Start the sto `parts` make on `listener`, which is already bound: keep
 /// its records in `store`, serve its routes over them, and call `step` as the
 /// module says.
 ///
-/// This is the one way a loom is started, whatever its weave. The
+/// This is the one way a sto is started, whatever its weave. The
 /// parts are a weave's, with whatever payloads its author gave them.
-/// Where the loom runs is filled in here: the manifest's
-/// `id` is the loom's name and the address, and its `endpoint` the address.
+/// Where the sto runs is filled in here: the manifest's
+/// `id` is the sto's name and the address, and its `endpoint` the address.
 ///
 /// A store that already holds records is carried on with: what is due is
 /// stepped at once.
@@ -596,13 +596,13 @@ where
 /// # Errors
 ///
 /// An [`std::io::Error`] when the listener has no address, when the parts do
-/// not make a loom, each reason given, or when the store cannot be read.
+/// not make a sto, each reason given, or when the store cannot be read.
 pub fn start<R, S>(
     listener: TcpListener,
-    mut parts: LoomParts<R>,
+    mut parts: StoParts<R>,
     store: S,
     config: HostConfig,
-) -> Result<RunningLoom, std::io::Error>
+) -> Result<RunningSto, std::io::Error>
 where
     R: Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Sent<R> + Send + 'static,
@@ -613,9 +613,9 @@ where
     parts.manifest.endpoint = base_url;
     let folder = config.folder.clone().unwrap_or_default();
     let leaves = config.leaves;
-    let loom = Loom::new(parts).map_err(|errors| refused(&errors))?;
+    let sto = Sto::new(parts).map_err(|errors| refused(&errors))?;
 
-    let manifest = loom.manifest().clone();
+    let manifest = sto.manifest().clone();
     let due = store
         .next_wake()
         .map_err(|error| std::io::Error::other(error.to_string()))?;
@@ -623,12 +623,12 @@ where
     let (stop, _) = watch::channel(());
     let (events, mut tasks) = Events::start(&manifest.name, config.adapters, &stop.subscribe());
     let hosted = Arc::new(Hosted {
-        start: loom.start().to_string(),
+        start: sto.start().to_string(),
         log_keep: config.log_keep.unwrap_or(LOG_KEEP),
         image: config.image,
         variables: config.variables,
         events,
-        engine: Mutex::new(Engine::new(loom, store)),
+        engine: Mutex::new(Engine::new(sto, store)),
         wake: watch::Sender::new(due),
         steps: AtomicU64::new(0),
         leaves: leaves.clone(),
@@ -652,7 +652,7 @@ where
     tasks.push(spawn_server(listener, app, stop.subscribe()));
     tasks.push(spawn_waker(Arc::clone(&hosted), stop.subscribe()));
 
-    Ok(RunningLoom {
+    Ok(RunningSto {
         base_url: manifest.endpoint.clone(),
         bound,
         manifest,
@@ -663,7 +663,7 @@ where
     })
 }
 
-/// Bind `address` and [`start`] the loom `parts` make on it; port 0 picks a
+/// Bind `address` and [`start`] the sto `parts` make on it; port 0 picks a
 /// free port, and the manifest carries the address actually bound.
 ///
 /// # Errors
@@ -671,10 +671,10 @@ where
 /// As [`start`], and when the address cannot be bound.
 pub async fn start_at<R, S>(
     address: impl ToSocketAddrs,
-    parts: LoomParts<R>,
+    parts: StoParts<R>,
     store: S,
     config: HostConfig,
-) -> Result<RunningLoom, std::io::Error>
+) -> Result<RunningSto, std::io::Error>
 where
     R: Serialize + DeserializeOwned + Send + Sync + 'static,
     S: Sent<R> + Send + 'static,

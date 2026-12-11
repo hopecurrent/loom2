@@ -1,7 +1,7 @@
 //! The intake example, `examples/intake`, taken through on the native host.
 //!
 //! **`STOE-verb`** / **`STOE-take`** / **`STOE-query`** / **`STOE-gone`** /
-//! **`STOE-side-channel`.** The loom is started from the example's
+//! **`STOE-side-channel`.** The sto is started from the example's
 //! `intake.sto.json` and a threading that binds each command name to a
 //! stub: a small script that reads the record on its standard input and
 //! prints what its verb needs, with no network and no model. Ideas and
@@ -22,7 +22,7 @@ use stoe_engine::AsItStands;
 use stoe_server::command::Leaves;
 use stoe_server::host;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::loom::RunningLoom;
+use stoe_server::sto::RunningSto;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -151,13 +151,13 @@ esac",
     Ok(())
 }
 
-/// Start the intake loom in `scratch` on a random localhost port: its
+/// Start the intake sto in `scratch` on a random localhost port: its
 /// weave as [`weave`] writes it, and a threading that binds
 /// each command name to its stub.
-async fn start(scratch: &Scratch) -> Result<RunningLoom, Failure> {
+async fn start(scratch: &Scratch) -> Result<RunningSto, Failure> {
     stubs(scratch)?;
-    let loom = scratch.at("intake.sto.json");
-    std::fs::write(&loom, serde_json::to_string(&weave()?)?)?;
+    let sto = scratch.at("intake.sto.json");
+    std::fs::write(&sto, serde_json::to_string(&weave()?)?)?;
     let leaves: serde_json::Map<String, Value> = ["check", "review", "revise", "ruled", "remember"]
         .into_iter()
         .map(|name| {
@@ -166,7 +166,7 @@ async fn start(scratch: &Scratch) -> Result<RunningLoom, Failure> {
         })
         .collect();
     let document = json!({
-        "weave": loom.display().to_string(),
+        "weave": sto.display().to_string(),
         "port": 0,
         "leaves": leaves,
     });
@@ -181,17 +181,17 @@ fn idea(text: &str) -> Value {
     json!({ "text": text })
 }
 
-/// The loom at `base`, and a client to ask it with.
+/// The sto at `base`, and a client to ask it with.
 struct Asking {
     client: reqwest::Client,
     base: String,
 }
 
 impl Asking {
-    fn of(loom: &RunningLoom) -> Self {
+    fn of(sto: &RunningSto) -> Self {
         Self {
             client: reqwest::Client::new(),
-            base: loom.base_url().to_string(),
+            base: sto.base_url().to_string(),
         }
     }
 
@@ -212,7 +212,7 @@ impl Asking {
         Ok(())
     }
 
-    /// Each record the loom holds, by the ID the store handed out: what
+    /// Each record the sto holds, by the ID the store handed out: what
     /// `GET /held` serves.
     async fn held(&self) -> Result<Vec<(String, Value)>, Failure> {
         Ok(self
@@ -223,7 +223,7 @@ impl Asking {
             .collect())
     }
 
-    /// Each record the loom holds, as `GET /held` serves it, by its ID.
+    /// Each record the sto holds, as `GET /held` serves it, by its ID.
     async fn stands(&self) -> Result<Vec<AsItStands>, Failure> {
         let mut held: Vec<AsItStands> = self
             .client
@@ -236,7 +236,7 @@ impl Asking {
         Ok(held)
     }
 
-    /// The state of each record the loom holds, by its ID.
+    /// The state of each record the sto holds, by its ID.
     async fn states(&self) -> Result<Vec<(String, String)>, Failure> {
         Ok(self
             .stands()
@@ -282,8 +282,8 @@ async fn until(done: impl Fn() -> bool) -> TestResult {
 #[tokio::test]
 async fn stoe_verb_intake_accepts_a_clean_idea_and_returns_a_short_one() -> TestResult {
     let scratch = Scratch::new("accepted")?;
-    let loom = start(&scratch).await?;
-    let asking = Asking::of(&loom);
+    let sto = start(&scratch).await?;
+    let asking = Asking::of(&sto);
 
     asking
         .post(&idea("a clean idea of some length"), None)
@@ -294,19 +294,19 @@ async fn stoe_verb_intake_accepts_a_clean_idea_and_returns_a_short_one() -> Test
         .await?;
     assert_eq!(held[0].1["verdict"], "clean");
     assert_eq!(held[1].1.get("verdict"), None, "{:?}", held[1]);
-    loom.shutdown().await;
+    sto.shutdown().await;
     Ok(())
 }
 
 /// **`STOE-take`** / **`STOE-verb`.** An idea `review` comments on is
-/// revised: `revise` prints it again, and the loom keeps what it printed
+/// revised: `revise` prints it again, and the sto keeps what it printed
 /// in place of the idea, which goes back to the start under its own ID,
 /// is reviewed again, and is accepted.
 #[tokio::test]
 async fn stoe_take_intake_revises_an_idea_and_takes_it_back_to_the_start() -> TestResult {
     let scratch = Scratch::new("revised")?;
-    let loom = start(&scratch).await?;
-    let asking = Asking::of(&loom);
+    let sto = start(&scratch).await?;
+    let asking = Asking::of(&sto);
 
     asking.post(&idea("a vague idea"), None).await?;
     let held = asking.settled(&[("1", "accepted")]).await?;
@@ -319,7 +319,7 @@ async fn stoe_take_intake_revises_an_idea_and_takes_it_back_to_the_start() -> Te
         })
     );
     assert_eq!(scratch.lines("revised"), 1);
-    loom.shutdown().await;
+    sto.shutdown().await;
     Ok(())
 }
 
@@ -332,8 +332,8 @@ async fn stoe_take_intake_revises_an_idea_and_takes_it_back_to_the_start() -> Te
 #[tokio::test]
 async fn stoe_query_intake_asks_until_a_ruling_sent_to_ruling_allows_it() -> TestResult {
     let scratch = Scratch::new("ruled")?;
-    let loom = start(&scratch).await?;
-    let asking = Asking::of(&loom);
+    let sto = start(&scratch).await?;
+    let asking = Asking::of(&sto);
 
     asking
         .post(&idea("keep the secret in a file"), None)
@@ -351,7 +351,7 @@ async fn stoe_query_intake_asks_until_a_ruling_sent_to_ruling_allows_it() -> Tes
     assert_eq!(held[0].1.get("allow"), None, "{:?}", held[0]);
     // It asked before the ruling, waited, and asked again after.
     assert!(scratch.lines("asks") >= 2);
-    loom.shutdown().await;
+    sto.shutdown().await;
     Ok(())
 }
 
@@ -361,8 +361,8 @@ async fn stoe_query_intake_asks_until_a_ruling_sent_to_ruling_allows_it() -> Tes
 #[tokio::test]
 async fn stoe_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestResult {
     let scratch = Scratch::new("gone")?;
-    let loom = start(&scratch).await?;
-    let asking = Asking::of(&loom);
+    let sto = start(&scratch).await?;
+    let asking = Asking::of(&sto);
 
     let kept = json!({ "angle": "security", "word": "secret", "allow": false });
     asking.post(&kept, Some("ruling")).await?;
@@ -370,7 +370,7 @@ async fn stoe_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestResu
     asking.post(&unkept, Some("ruling")).await?;
     asking.settled(&[("1", "remembered")]).await?;
     assert_eq!(scratch.lines("rulings"), 1);
-    loom.shutdown().await;
+    sto.shutdown().await;
     Ok(())
 }
 

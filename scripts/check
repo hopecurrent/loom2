@@ -1,7 +1,7 @@
 #!/bin/sh
 # scripts/check — check one piece of work that scripts/work did.
 #
-# The dev loom's host runs this as the `run` of `checking`
+# The dev sto's host runs this as the `run` of `checking`
 # (examples/dev.json binds `check` to it):
 #
 #     sto --host examples/dev.json

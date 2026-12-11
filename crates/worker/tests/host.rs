@@ -23,21 +23,21 @@ use support::{Post, Sqlite, carrying, ci, dev};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const ENDPOINT: &str = "https://loom.test";
+const ENDPOINT: &str = "https://sto.test";
 
-/// The host for the loom `loom`, `dev` or `ci`, over `sql`. The Worker is
-/// told the loom's name.
-fn host_over(loom: &str, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
-    let weave = if loom == "ci" { ci() } else { dev() };
+/// The host for the sto `sto`, `dev` or `ci`, over `sql`. The Worker is
+/// told the sto's name.
+fn host_over(sto: &str, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
+    let weave = if sto == "ci" { ci() } else { dev() };
     let mut config = Config::read(&weave, ENDPOINT);
-    config.name = loom.to_string();
+    config.name = sto.to_string();
     Host::start(&config, sql.clone())
 }
 
-/// A host for `loom` over a database of its own.
-fn host(loom: &str) -> Result<(Host<Sqlite>, Sqlite), Box<dyn Error>> {
+/// A host for `sto` over a database of its own.
+fn host(sto: &str) -> Result<(Host<Sqlite>, Sqlite), Box<dyn Error>> {
     let sql = Sqlite::new()?;
-    Ok((host_over(loom, &sql)?, sql))
+    Ok((host_over(sto, &sql)?, sql))
 }
 
 /// `POST /records` of `post`'s record, with its key.
@@ -85,9 +85,9 @@ fn candidate(id: &str) -> Post {
 // ---------------------------------------------------------------------------
 
 /// **`STOE-http-manifest`.** The manifest is the weave's, with where
-/// the loom runs filled in as the native host fills it in.
+/// the sto runs filled in as the native host fills it in.
 #[test]
-fn stoe_http_manifest_names_the_loom_and_where_it_is() -> TestResult {
+fn stoe_http_manifest_names_the_sto_and_where_it_is() -> TestResult {
     let (mut host, _) = host("dev")?;
 
     let (response, _) = host.fetch(&Request::get("/.well-known/stoe.json"), 0);
@@ -96,9 +96,9 @@ fn stoe_http_manifest_names_the_loom_and_where_it_is() -> TestResult {
     assert_eq!(response.content_type, Some("application/json"));
     let manifest = body(&response)?;
     assert_eq!(manifest["name"], "dev");
-    assert_eq!(manifest["id"], "dev::https://loom.test");
+    assert_eq!(manifest["id"], "dev::https://sto.test");
     assert_eq!(manifest["endpoint"], ENDPOINT);
-    // **`STOE-manifest`.** A loom says nothing of what it consumes.
+    // **`STOE-manifest`.** A sto says nothing of what it consumes.
     assert_eq!(manifest.get("consumes"), None);
     Ok(())
 }
@@ -126,7 +126,7 @@ fn stoe_http_submit_posted_record_is_stepped_and_served() -> TestResult {
 /// **`STOE-http-submit`.** What is wrong with a post is replied to as the
 /// native host replies to it: 400, in words, for a body that is not a JSON
 /// object or an `Idempotency-Key` that is not a Structured Field String
-/// (decision 0025, the standing rule), and 422 for a state the loom does
+/// (decision 0025, the standing rule), and 422 for a state the sto does
 /// not have. A record needs no `type`: a `weather` record is placed at the
 /// start as a work item is (R13).
 #[test]
@@ -174,7 +174,7 @@ fn stoe_http_submit_shape_and_gate_errors() -> TestResult {
     let (refused, _) = host.fetch(&nowhere, 2_000);
     assert_eq!(
         (refused.status, body(&refused)?["error"].clone()),
-        (422, json!("\"nowhere\" is not a state the loom has"))
+        (422, json!("\"nowhere\" is not a state the sto has"))
     );
     assert!(held(&mut host)?.is_empty());
     let weather = carrying(Post::new("x"), json!({ "type": "weather" }));
@@ -212,7 +212,7 @@ fn stoe_arrival_a_post_with_no_key_is_always_new() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-http-held`.** What a loom holds is read whole at `/held`, each
+/// **`STOE-http-held`.** What a sto holds is read whole at `/held`, each
 /// record with its ID, with no `since`; `/held/{type}` is not served.
 /// **`STOE-no-produce`.** Nothing produced is served: `GET /records/x` is
 /// 404.
@@ -330,10 +330,10 @@ fn stoe_step_post_sets_the_alarm_and_the_alarm_moves_the_record() -> TestResult 
     Ok(())
 }
 
-/// **`STOE-step`.** An idle loom has no alarm: none before anything
+/// **`STOE-step`.** An idle sto has no alarm: none before anything
 /// arrives, and none once nothing it holds can move.
 #[test]
-fn stoe_step_idle_loom_leaves_no_alarm_set() -> TestResult {
+fn stoe_step_idle_sto_leaves_no_alarm_set() -> TestResult {
     let (mut host, _) = host("ci")?;
 
     let (_, untouched) = host.fetch(&Request::get("/records/candidate"), 1_000);
@@ -486,7 +486,7 @@ fn stoe_host_that_cannot_start_says_why() -> TestResult {
     // reasons, and both are said.
     let unnamed = Config {
         name: "Not A Name".to_string(),
-        endpoint: "ftp://loom.test".to_string(),
+        endpoint: "ftp://sto.test".to_string(),
         ..config.clone()
     };
     let reasons = reason(&unnamed);
@@ -518,12 +518,12 @@ fn stoe_host_that_cannot_start_says_why() -> TestResult {
 }
 
 /// **`STOE-http-manifest`** / **`STOE-host`.** A weave has no name
-/// (decision 0020). A Worker names the loom it serves after the endpoint
+/// (decision 0020). A Worker names the sto it serves after the endpoint
 /// its configuration gives: the first label of its host, which on
 /// workers.dev is the Worker's name. The manifest carries it, and a name
 /// set on the configuration stands over it.
 #[test]
-fn stoe_host_worker_names_its_loom_after_its_endpoint() -> TestResult {
+fn stoe_host_worker_names_its_sto_after_its_endpoint() -> TestResult {
     assert_eq!(name_of("https://stoe-dev.example.workers.dev"), "stoe-dev");
     assert_eq!(name_of(" https://ci.test/ "), "ci");
     assert_eq!(name_of("http://runner:8787/"), "runner");
@@ -698,7 +698,7 @@ fn stoe_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResul
     assert_eq!(states(&mut host)?, ["queued"]);
     assert_eq!(
         host.log(),
-        [format!("loom: command {number}: first\nlast words")]
+        [format!("sto: command {number}: first\nlast words")]
     );
 
     let others = [
@@ -716,7 +716,7 @@ fn stoe_exit_ending_said_at_the_path_moves_the_record_on_a_worker() -> TestResul
         assert_eq!(states(&mut host)?, ["queued"], "{ended}");
         let log = host.log();
         assert_eq!(log.len(), 1, "{ended}");
-        assert!(log[0].starts_with(&format!("loom: command {number}: ")));
+        assert!(log[0].starts_with(&format!("sto: command {number}: ")));
         assert!(log[0].contains(says), "{}", log[0]);
     }
     Ok(())
@@ -820,7 +820,7 @@ fn stoe_gone_record_is_a_line_in_the_workers_log() -> TestResult {
     assert!(held(&mut host)?.is_empty());
     assert_eq!(
         host.log(),
-        ["loom: a record left \"checking\" for nowhere and is gone"]
+        ["sto: a record left \"checking\" for nowhere and is gone"]
     );
 
     let (again, alarm) = host.fetch(&post(&change("c1"))?, 4_000);

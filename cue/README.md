@@ -3,18 +3,18 @@
 Schemas, written in [CUE](https://cuelang.org), for the two files a person
 writes for Stoe: a **weave** (`weavecode.cue`, `#Weave`) and a **threading**
 (`threading.cue`, `#Threading`). They say what is wrong with a file without
-starting a loom: in an editor, in CI, or for an agent that just wrote one.
+starting a sto: in an editor, in CI, or for an agent that just wrote one.
 
-They mirror the loom's own reader and are not a second authority. The loom
+They mirror the sto's own reader and are not a second authority. The sto
 needs no CUE to run, and the Worker never sees it. Where a schema and the
-loom disagree, the schema is the bug.
+sto disagree, the schema is the bug.
 
 ## Use
 
 ```sh
 cue/check examples/intake/intake.sto.json   # a weave
 cue/check examples/dev.json                 # a threading
-cue/check --strict examples/dev.json        # and the typos the loom accepts
+cue/check --strict examples/dev.json        # and the typos the sto accepts
 cue/check --test                            # the fixtures and the examples
 ```
 
@@ -28,8 +28,8 @@ schema files in place of the folder:
 ## What is checked
 
 `#Weave` holds a weave to what the reader in
-`crates/engine/src/define/document.rs` reads, and to the checks a loom makes
-before it is built (`STOE-construct`), worded as the loom words them:
+`crates/engine/src/define/document.rs` reads, and to the checks a sto makes
+before it is built (`STOE-construct`), worded as the sto words them:
 
 - `"weavecode": 1`, which a weave must say, and `"$schema"`, which it may,
   a string;
@@ -41,17 +41,17 @@ before it is built (`STOE-construct`), worded as the loom words them:
 - no rows; two commands in a state; a way out written after one with no
   condition; `completed` or `failed` in a state with no command; a way out of a
   state with a command that is not `completed`, `failed` or `after`; a start
-  the loom does not have.
+  the sto does not have.
 
 `#Threading` holds a threading to `Threading` in
 `crates/engine/src/host.rs`: its keys, `"$schema"` among them, leaves,
 the token, `log_keep`'s size, adapters and the six event types. It refuses
-`null` under an optional key, which the loom reads as no key.
+`null` under an optional key, which the sto reads as no key.
 
-`--strict` adds two checks the loom does not make, for what is most likely
+`--strict` adds two checks the sto does not make, for what is most likely
 a typo:
 
-- a way out to a state not written under `state` (`#StrictWeave`). The loom
+- a way out to a state not written under `state` (`#StrictWeave`). The sto
   makes such a state, with no way out, and a record that reaches it stays;
 - a leaf in the threading that no state's command names
   (`#WeaveAndThreading`).
@@ -60,15 +60,15 @@ a typo:
 
 `testdata/weave` and `testdata/threading` each hold `ok/` and `bad/` files.
 `cue/check --test` holds the schemas to them, and
-`crates/server/tests/cue-fixtures.rs` holds the loom to the same files.
-`./check` runs both, so it fails if the schemas or the loom stop agreeing
+`crates/server/tests/cue-fixtures.rs` holds the sto to the same files.
+`./check` runs both, so it fails if the schemas or the sto stop agreeing
 with them. A change to what the
-loom reads adds a fixture here, and the schema follows.
+sto reads adds a fixture here, and the schema follows.
 
 The two agree on whether a file is read, not on the words: a refusal by the
-loom and one by CUE may be worded differently, and CUE's own errors for an
+sto and one by CUE may be worded differently, and CUE's own errors for an
 object that fits none of its shapes ("empty disjunction") are less plain
-than the loom's.
+than the sto's.
 
 ## The JSON Schemas, for an editor
 
@@ -119,7 +119,7 @@ nothing set up:
 
 and in a threading, `"$schema":
 "https://raw.githubusercontent.com/hopecurrent/stoe/main/schema/threading.schema.json"`.
-`sto check`, a loom, `cue/check` and the schemas read the key and set it
+`sto check`, a sto, `cue/check` and the schemas read the key and set it
 aside; a `$schema` that is not a string is a fault, and anywhere but the
 top it is a key not known there. The weave's SHA-256 in `/health` is of
 its bytes, so the line changes it.
@@ -142,6 +142,6 @@ Settings, Languages & Frameworks, Schemas and DTDs, JSON Schema Mappings;
 an editor that runs `vscode-json-languageserver`, as Neovim and Helix can,
 takes the same `json.schemas` setting. A weave's file is named
 `<name>.sto.json` (decision 0026, point 8), as every weave under
-`examples/` is, and the loom started from it is called `<name>`. A weave
+`examples/` is, and the sto started from it is called `<name>`. A weave
 named otherwise is still read everywhere: list its name in `fileMatch`.
 A threading's name has no rule: list yours.

@@ -1,4 +1,4 @@
-//! **`STOE-step`.** A loom stepped by hand: an engine, a store in memory and
+//! **`STOE-step`.** A sto stepped by hand: an engine, a store in memory and
 //! a clock the test holds. Nothing here sleeps, polls or listens.
 
 use std::cell::Cell;
@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use stoe_core::{Exited, Transition};
-use stoe_engine::construct::{Loom, LoomParts};
+use stoe_engine::construct::{Sto, StoParts};
 use stoe_engine::define::Weave;
 use stoe_engine::{
     Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Outcome, StepError, Store, Verb,
@@ -46,15 +46,15 @@ fn post() -> Weave {
         .into()
 }
 
-/// The loom [`post`] makes, built and checked. A record sent to no state is
+/// The sto [`post`] makes, built and checked. A record sent to no state is
 /// placed at the start, `sorting`.
-fn loom() -> Result<Loom<Parcel>, String> {
-    Loom::new(post_parts()?).map_err(|errors| format!("{errors:?}"))
+fn sto() -> Result<Sto<Parcel>, String> {
+    Sto::new(post_parts()?).map_err(|errors| format!("{errors:?}"))
 }
 
-/// The parts of [`loom`], before they are built.
-fn post_parts() -> Result<LoomParts<Parcel>, String> {
-    let mut parts: LoomParts<Parcel> = post()
+/// The parts of [`sto`], before they are built.
+fn post_parts() -> Result<StoParts<Parcel>, String> {
+    let mut parts: StoParts<Parcel> = post()
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
@@ -62,7 +62,7 @@ fn post_parts() -> Result<LoomParts<Parcel>, String> {
 }
 
 fn engine() -> Result<Engine<Parcel, MemoryStore<Parcel>>, String> {
-    Ok(Engine::new(loom()?, MemoryStore::new()))
+    Ok(Engine::new(sto()?, MemoryStore::new()))
 }
 
 /// A parcel posted, naming no state: a record of no field. The store
@@ -98,14 +98,14 @@ fn stoe_step_takes_arrivals_and_the_time_and_returns_outcomes_and_wake() -> Test
         stands(engine.store(), "1"),
         Some(("shelved".to_string(), 1_000))
     );
-    assert_eq!(engine.loom().manifest().name, "post");
+    assert_eq!(engine.sto().manifest().name, "post");
     Ok(())
 }
 
 /// **`STOE-timeout`** / **`STOE-step`.** A step with nothing in its hand is
 /// a timer. Before the wake time it moves nothing and returns the same wake
 /// time; at the wake time the record moves, and with every record parked the
-/// loom asks for no wake at all.
+/// sto asks for no wake at all.
 #[test]
 fn stoe_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
     let mut engine = engine()?;
@@ -128,7 +128,7 @@ fn stoe_timeout_timer_step_moves_what_is_due_and_not_before() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-timeout`.** The wake time a loom returns is the earliest among
+/// **`STOE-timeout`.** The wake time a sto returns is the earliest among
 /// its records, each counted from its own time of entry.
 #[test]
 fn stoe_timeout_wake_is_the_earliest_among_the_records() -> TestResult {
@@ -225,12 +225,12 @@ impl Store<Parcel> for Watched {
     }
 }
 
-/// **`STOE-step-record`** / **`STOE-timeout`.** A loom with only parked
+/// **`STOE-step-record`** / **`STOE-timeout`.** A sto with only parked
 /// records returns that it needs no wake, and stepping it reads no record:
 /// the engine asks the store for what is due, and nothing is.
 #[test]
-fn stoe_step_record_parked_loom_needs_no_wake_and_stepping_it_reads_no_record() -> TestResult {
-    let mut engine = Engine::new(loom()?, Watched::default());
+fn stoe_step_record_parked_sto_needs_no_wake_and_stepping_it_reads_no_record() -> TestResult {
+    let mut engine = Engine::new(sto()?, Watched::default());
     let parcels: Vec<Arrival> = (0..100).map(|_| posted()).collect();
     engine.step(&parcels, &[], 1_000)?;
     assert_eq!(engine.step(&[], &[], 1_050)?.wake, None);
@@ -255,7 +255,7 @@ fn stoe_step_record_parked_loom_needs_no_wake_and_stepping_it_reads_no_record() 
 /// all.
 #[test]
 fn stoe_entry_an_arrival_does_not_move_a_held_record() -> TestResult {
-    let mut engine = Engine::new(loom()?, Watched::default());
+    let mut engine = Engine::new(sto()?, Watched::default());
     engine.step(&[posted()], &[], 1_000)?;
     assert_eq!(
         stands(&engine.store().inner, "1"),
@@ -283,7 +283,7 @@ fn stoe_step_store_that_fails_is_the_steps_error() -> TestResult {
         broken: true,
         ..Watched::default()
     };
-    let mut engine = Engine::new(loom()?, broken);
+    let mut engine = Engine::new(sto()?, broken);
 
     let Err(error) = engine.step(&[posted()], &[], 1_000) else {
         return Err("a step over a broken store replied".into());
@@ -312,7 +312,7 @@ impl Serialize for Unprintable {
 #[test]
 fn stoe_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -> TestResult {
     #[rustfmt::skip]
-    let mut parts: LoomParts<Unprintable> = Weave::new()
+    let mut parts: StoParts<Unprintable> = Weave::new()
         .start("sorting")
         .state("sorting")
             .go("shelved")
@@ -323,8 +323,8 @@ fn stoe_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() ->
         .parts("post")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
-    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    let mut engine = Engine::new(loom, MemoryStore::new());
+    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let mut engine = Engine::new(sto, MemoryStore::new());
     let back = Arrival::sent(json!({}), "returned");
     engine.step(&[back], &[], 1_000)?;
     let before = engine.store().get("1").cloned();
@@ -383,7 +383,7 @@ fn stoe_start_a_record_sent_to_no_state_is_placed_at_the_start() -> TestResult {
     let parts = post_parts()?;
     assert_eq!(parts.start, "sorting");
     let mut engine = Engine::new(
-        Loom::new(parts).map_err(|errors| format!("{errors:?}"))?,
+        Sto::new(parts).map_err(|errors| format!("{errors:?}"))?,
         MemoryStore::new(),
     );
 
@@ -420,7 +420,7 @@ fn stoe_start_a_record_sent_to_no_state_is_placed_at_the_start() -> TestResult {
 /// **`STOE-side-channel`** / **`STOE-http-submit`.** A record sent to a
 /// state is placed there, and takes
 /// the first open way out of it as any placed record does; one sent to no
-/// state is placed as before. One sent to a state the loom does not have is
+/// state is placed as before. One sent to a state the sto does not have is
 /// refused with a reason that names the state, and nothing is held for it.
 #[test]
 fn stoe_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult {
@@ -444,11 +444,11 @@ fn stoe_side_channel_an_arrival_sent_to_a_state_is_placed_there() -> TestResult 
             accepted("1"),
             accepted("2"),
             Outcome::Refused {
-                reason: "\"nowhere\" is not a state the loom has".to_string()
+                reason: "\"nowhere\" is not a state the sto has".to_string()
             },
             accepted("3"),
             Outcome::Refused {
-                reason: "\"elsewhere\" is not a state the loom has".to_string()
+                reason: "\"elsewhere\" is not a state the sto has".to_string()
             },
         ]
     );
@@ -521,7 +521,7 @@ fn stoe_ladder_one_transition_for_each_record_in_a_step() -> TestResult {
     Ok(())
 }
 
-/// **`STOE-timeout`.** A record a loom starts with is held as it is, in the
+/// **`STOE-timeout`.** A record a sto starts with is held as it is, in the
 /// state it is given, under an ID the store hands out, and is looked at by
 /// the first step. The store reads and writes as JSON with each
 /// record's time of entry and wake time, so a store written to a file and
@@ -534,7 +534,7 @@ fn stoe_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> Tes
     assert_eq!(store.len(), 1);
     assert_eq!(store.wake("nobody"), None);
 
-    let mut engine = Engine::new(loom()?, store);
+    let mut engine = Engine::new(sto()?, store);
     assert_eq!(engine.step(&[], &[], 4_010)?.wake, Some(4_050));
     assert_eq!(engine.store().wake("1"), Some(4_050));
 
@@ -545,7 +545,7 @@ fn stoe_timeout_store_keeps_time_of_entry_and_wake_through_being_stored() -> Tes
     let reopened: MemoryStore<Parcel> = serde_json::from_slice(&read?)?;
     assert_eq!(stands(&reopened, "1"), Some(("shelved".to_string(), 4_000)));
 
-    let mut engine = Engine::new(loom()?, reopened);
+    let mut engine = Engine::new(sto()?, reopened);
     assert_eq!(engine.step(&[], &[], 4_049)?.wake, Some(4_050));
     assert_eq!(engine.step(&[], &[], 4_050)?.wake, None);
     assert_eq!(
@@ -580,7 +580,7 @@ fn stoe_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
         timeout: false,
     });
     let mut engine = Engine::new(
-        Loom::new(parts).map_err(|e| format!("{e:?}"))?,
+        Sto::new(parts).map_err(|e| format!("{e:?}"))?,
         MemoryStore::new(),
     );
     let first = engine.step(&[posted(), posted()], &[], 1_000)?;
@@ -628,7 +628,7 @@ fn stoe_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
 #[test]
 fn stoe_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending() -> TestResult {
     #[rustfmt::skip]
-    let mut parts: LoomParts<Value> = Weave::new()
+    let mut parts: StoParts<Value> = Weave::new()
         .start("waiting")
         .state("waiting")
             .after(Duration::from_millis(50)).go("checking")
@@ -646,8 +646,8 @@ fn stoe_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending(
         exited: Some(Exited::Completed),
         timeout: false,
     });
-    let loom = Loom::new(parts).map_err(|errors| format!("{errors:?}"))?;
-    let mut engine = Engine::new(loom, MemoryStore::new());
+    let sto = Sto::new(parts).map_err(|errors| format!("{errors:?}"))?;
+    let mut engine = Engine::new(sto, MemoryStore::new());
     let record = |engine: &Engine<Value, MemoryStore<Value>>, id: &str| {
         engine
             .store()
@@ -688,10 +688,10 @@ fn stoe_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending(
 /// and moved, and the field is as it was sent (decision 0025, point 8).
 #[test]
 fn decision_0025_a_posted_state_field_is_an_ordinary_field() -> TestResult {
-    let mut parts: LoomParts<Value> = post().parts("post").map_err(|e| format!("{e:?}"))?;
+    let mut parts: StoParts<Value> = post().parts("post").map_err(|e| format!("{e:?}"))?;
     parts.manifest.endpoint = "http://post.test".to_string();
-    let loom = Loom::new(parts).map_err(|e| format!("{e:?}"))?;
-    let mut engine = Engine::new(loom, MemoryStore::new());
+    let sto = Sto::new(parts).map_err(|e| format!("{e:?}"))?;
+    let mut engine = Engine::new(sto, MemoryStore::new());
     let sent = json!({ "state": "noted", "grams": 3 });
 
     engine.step(&[Arrival::handed(sent.clone())], &[], 1_000)?;

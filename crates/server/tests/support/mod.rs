@@ -1,4 +1,4 @@
-//! A stand-in for a loom's records: it keeps the records a test gives it,
+//! A stand-in for a sto's records: it keeps the records a test gives it,
 //! or that are posted to it, behind [`Records`].
 
 // Each test file uses its own part of this.
@@ -11,7 +11,7 @@ use stoe_engine::AsItStands;
 use stoe_engine::failure::StoreError;
 use stoe_server::http::{Records, SubmitError};
 
-/// The records a stand-in loom keeps, each under its ID, in the order
+/// The records a stand-in sto keeps, each under its ID, in the order
 /// they were kept.
 #[derive(Clone, Default)]
 pub struct StandIn {
@@ -25,7 +25,7 @@ impl StandIn {
         Self::default()
     }
 
-    /// Keep `record` under `id`, as the loom's own effects would.
+    /// Keep `record` under `id`, as the sto's own effects would.
     pub fn hold(&self, id: &str, record: Value) {
         self.records
             .lock()

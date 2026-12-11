@@ -45,7 +45,7 @@ const NOT_REFUSED: &[(&str, &str)] = &[
     ),
     (
         "weave/bad/unknown-start.json",
-        "a start that is no state of the loom",
+        "a start that is no state of the sto",
     ),
     // `error()` beside two optional keys, which the generator leaves out.
     (
