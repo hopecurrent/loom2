@@ -240,7 +240,7 @@ fn lsp_0026_a_closed_document_gets_an_empty_list() -> TestResult {
 fn lsp_0026_an_unknown_request_is_method_not_found() -> TestResult {
     let mut server = Server::start()?;
     server.send(&json!({
-        "jsonrpc": "2.0", "id": 7, "method": "textDocument/hover",
+        "jsonrpc": "2.0", "id": 7, "method": "textDocument/completion",
         "params": { "textDocument": { "uri": URI }, "position": { "line": 0, "character": 0 } }
     }))?;
     let answer = server.read()?;
