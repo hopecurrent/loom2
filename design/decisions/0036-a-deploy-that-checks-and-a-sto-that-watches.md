@@ -1,12 +1,12 @@
 # 0036 — A leaf may be a request; a deploy checks and goes back; a sto watches the others
 
-Date: 2026-12-11. **Proposed, not yet marked decided.** The owner agreed
-to what is under "Agreed in the session" and asked for the briefs ("write
-all briefs."). The owner has not read this file: what is under "Proposed,
-and not seen by the owner" is the writer's, but for point 9, which is
-the owner's, and each point there is to be
-agreed or changed before its item is started. Adds to decisions 0015,
-0017, 0025, 0029 and 0031.
+Date: 2026-12-11. Decided by the owner, in two parts. The owner agreed
+to what is under "Agreed in the session" as it was said. Of what is
+under "Chosen by the writer", shown as a list of open points and asked
+to agree or change each, the owner said: "don't care - pick something
+good. you're good enough." So those points are the writer's choice, made
+on the owner's word, and the owner may change any of them. Adds to
+decisions 0015, 0017, 0025, 0029 and 0031.
 
 ## Context
 
@@ -70,7 +70,7 @@ The owner's words, each on 2026-12-11.
    repository holds the weave, its commands, its tools and its test
    records.
 
-## Proposed, and not seen by the owner
+## Chosen by the writer
 
 8. **A threading's leaf is a command or a request.** A leaf with a `url`
    is a request:
@@ -100,6 +100,9 @@ The owner's words, each on 2026-12-11.
    - The record's log (decision 0024) keeps the answer's status where it
      keeps a command's exit status, and the end of the body, to
      `log_keep`, where it keeps the stderr.
+   - `body`, when written, is any JSON value, and is sent in place of
+     the record. It is for an address that asks for a body of its own
+     shape. A `GET` with a `body` is refused.
    - A leaf with both `command` and `url` is refused when the threading
      is read.
    - The events are the two a command has, `started` and `ended`.
@@ -145,6 +148,16 @@ The owner's words, each on 2026-12-11.
     money or send something has none until it has a record that ends
     without either.
 
+15. **`tell-down` and `tell-back` each write a comment on one GitHub
+    issue that stays open.** The design loop already tells the owner of
+    its stuck records in a GitHub issue (its brief 35), so this adds no
+    new place to look. Each is a request to the issue's comments
+    address, held in a variable, with a `body` of its own:
+    `{ "body": "down" }` and `{ "body": "back" }`, worded for a person.
+    The whole history of a thing is then one issue, and nothing has to
+    be closed. GitHub sends no notice to an account of its own comment,
+    so the token is not the owner's own.
+
 ## Not decided here
 
 - **Watching more than one thing.** A leaf has one address, so one
@@ -163,10 +176,6 @@ The owner's words, each on 2026-12-11.
 - **Asking the third question on a timer.** A record posted every five
   minutes is 288 a day in each sto watched. The count is small; the
   question is only the weaves whose commands cost or send.
-- **Where `tell-down` and `tell-back` report.** Asked of the owner
-  twice in the session and not answered. Item 29.4 waits on it. The
-  design loop already tells the owner of its stuck records in one GitHub
-  issue, labelled `loop-stuck` (its brief 35).
 - **A weave that deploys weaves.** The owner: "a weave for deploying
   weaves is good." `scripts/deploy` is grown first: each step in point
   13 is one state later, with a part of the script as its command.

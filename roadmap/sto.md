@@ -1042,21 +1042,21 @@ runs after 28.5 if both are ready, as both change `sto.rs`.
 
 ## 29. A deploy that checks, and a sto that watches (nine items)
 
-Decision 0036, proposed 2026-12-11 and not yet marked decided: its
-points 8 to 14 are the writer's, and the owner has not read them. No
-item here is started before the owner agrees to the points it builds.
+Decision 0036. Its points 8 to 15 are the writer's choice, made on the
+owner's word ("don't care - pick something good. you're good enough."),
+and the owner may change any of them.
 The owner, 2026-12-11: "immediately needs are deployment scripts and
 health checks", and "i kinda want everything that can be re-used for
 each weave inside stoe".
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
-| [29.1](../design/work/29.1-a-leaf-may-be-a-request.md) | A threading's leaf may be a request: `url`, `method`, `headers`, with one address. Read, refused and in the schema; nothing sends one yet | S | — | — | the owner: decision 0036, point 8 |
+| [29.1](../design/work/29.1-a-leaf-may-be-a-request.md) | A threading's leaf may be a request: `url`, `method`, `headers`, `body`, with one address. Read, refused and in the schema; nothing sends one yet | S | — | — | — |
 | [29.2](../design/work/29.2-a-worker-makes-the-request.md) | A Worker makes a leaf's request itself and starts no container for it | S | — | 29.1, 28.4 | — |
 | [29.3](../design/work/29.3-the-laptop-makes-the-request.md) | The laptop makes a leaf's request itself, also when the threading names an image | S | — | 29.1, 28.5 | — |
-| [29.4](../design/work/29.4-the-health-weave.md) | `examples/health`: a weave that asks the one thing it watches every five minutes and tells when it stays down, with a threading for a Worker | S | — | 29.3 | the owner: where `tell` reports; decision 0036, points 11 and 12 |
-| [29.5](../design/work/29.5-deploy-refuses-a-weave-that-strands-a-record.md) | `scripts/deploy` asks the place's `/held` first, and refuses a weave that has no state a held record is in | S | — | — | the owner: decision 0036, point 13 |
-| [29.6](../design/work/29.6-deploy-posts-records-and-sees-where-they-end.md) | `scripts/deploy` posts each record under `after-deploy/<state>/` and waits until each is held there | S | — | 29.5 | the owner: decision 0036, point 14 |
+| [29.4](../design/work/29.4-the-health-weave.md) | `examples/health`: a weave that asks the one thing it watches every five minutes and tells when it stays down, with a threading for a Worker | S | — | 29.3 | — |
+| [29.5](../design/work/29.5-deploy-refuses-a-weave-that-strands-a-record.md) | `scripts/deploy` asks the place's `/held` first, and refuses a weave that has no state a held record is in | S | — | — | — |
+| [29.6](../design/work/29.6-deploy-posts-records-and-sees-where-they-end.md) | `scripts/deploy` posts each record under `after-deploy/<state>/` and waits until each is held there | S | — | 29.5 | — |
 | [29.7](../design/work/29.7-deploy-goes-back.md) | `scripts/deploy` notes what the place runs, and deploys that again when a check after the deploy fails | S | — | 29.6 | — |
 | [29.8](../design/work/29.8-deploy-says-watch-this.md) | `scripts/deploy` posts `{ "watch": "<name>" }` to the health sto when all checks hold | XS | — | 29.7, 29.4 | — |
 | [29.9](../design/work/29.9-the-documents-say-a-leaf-may-be-a-request.md) | The glossary, `design/hosts.md`, the README and the guides say a leaf may be a request, and what a deploy checks | XS | — | 29.1 to 29.8 | — |
