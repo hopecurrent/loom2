@@ -184,7 +184,7 @@ async fn looms_exit_command_done_in_time_leaves_its_background_alone() {
 
     let done = ran(&command, Duration::from_secs(20)).await;
 
-    assert_eq!(done.exited(), Exited::Passed);
+    assert_eq!(done.exited(), Exited::Completed);
     assert_eq!(done.stdout, b"done\n");
     let started = written(&ids.0).await;
     assert!(alive(&started), "{started:?}");

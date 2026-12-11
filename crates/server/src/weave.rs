@@ -36,7 +36,7 @@
 //! argument, and is never handed to `sh -c`: its first item is looked up
 //! as a line is. It runs the command off to one side, the record as
 //! JSON and nothing else on its standard input, and calls `step` with no
-//! arrival and how command N ended: passed on status 0, failed on any
+//! arrival and how command N ended: completed on status 0, failed on any
 //! other end, a kill at its limit among them, with what it printed. It
 //! never learns which record the command was for: it passes the number
 //! back. The end of the command's standard error is written to the host's

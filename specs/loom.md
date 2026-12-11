@@ -293,7 +293,7 @@ test the exit status and what came back (`LOOM-query`). What a command hands
 back MUST NOT be stored, held in a state, or served: it is never a record.
 
 **`LOOM-exit`.** The ways out after a command are taken by how it ended:
-passed when its exit status is 0, failed for any other. A command that
+completed when its exit status is 0, failed for any other. A command that
 crashed, could not be started, or was still running when its time limit
 passed has a non-zero exit like any other; the engine has no other idea of a
 broken command. An exit MUST count only for the stay that started the
@@ -348,7 +348,7 @@ and the host MUST NOT be told which record the command is for.
 
 **`LOOM-words`.** The language MUST have these words and no other: `start`;
 `state`, `move`, `go`, `when`, `otherwise`, `after`; `run`, `take`, `query`,
-`passed`, `failed`; `field`, a comparison (`eq`, `ne`, `lt`, `le`, `gt`,
+`completed`, `failed`; `field`, a comparison (`eq`, `ne`, `lt`, `le`, `gt`,
 `ge`), `all`, `any`, `not`. It MUST be written as JSON (decision 0020).
 
 **`LOOM-side-channel`.** A sender MAY name the state a record is placed in,

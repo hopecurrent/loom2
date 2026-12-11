@@ -201,8 +201,8 @@ fn after(exited: Exited, row: Transition<Lease>) -> Transition<Lease> {
 #[test]
 fn looms_exit_way_out_never_opens_a_way_out_after_a_command() {
     let table = vec![after(
-        Exited::Passed,
-        row("checking", "passed", None, "landing"),
+        Exited::Completed,
+        row("checking", "completed", None, "landing"),
     )];
 
     assert_eq!(
@@ -215,7 +215,10 @@ fn looms_exit_way_out_never_opens_a_way_out_after_a_command() {
 /// one after it failed to `queued`.
 fn checking() -> Vec<Transition<Lease>> {
     vec![
-        after(Exited::Passed, row("checking", "passed", None, "landing")),
+        after(
+            Exited::Completed,
+            row("checking", "completed", None, "landing"),
+        ),
         after(Exited::Failed, row("checking", "failed", None, "queued")),
     ]
 }
@@ -231,12 +234,12 @@ fn looms_exit_way_out_after_takes_the_way_written_for_how_the_command_ended() {
             &checking(),
             &record.state,
             &record,
-            Exited::Passed,
+            Exited::Completed,
             None,
             &(),
             0
         ),
-        moved("passed", "landing", Opened::Completed)
+        moved("completed", "landing", Opened::Completed)
     );
     assert_eq!(
         way_out_after(
@@ -258,8 +261,8 @@ fn looms_exit_way_out_after_takes_the_way_written_for_how_the_command_ended() {
 fn looms_exit_a_way_out_opens_only_for_the_ending_it_is_written_for() {
     let record = lease("checking", 0);
     let passed = vec![after(
-        Exited::Passed,
-        row("checking", "passed", None, "landing"),
+        Exited::Completed,
+        row("checking", "completed", None, "landing"),
     )];
     let failed = vec![after(
         Exited::Failed,
@@ -287,7 +290,7 @@ fn looms_exit_a_way_out_opens_only_for_the_ending_it_is_written_for() {
             &failed,
             &record.state,
             &record,
-            Exited::Passed,
+            Exited::Completed,
             None,
             &(),
             0
@@ -319,10 +322,13 @@ fn looms_exit_a_way_out_opens_only_for_the_ending_it_is_written_for() {
 fn looms_exit_two_ways_out_after_a_pass_are_tried_in_order() {
     let table = vec![
         after(
-            Exited::Passed,
+            Exited::Completed,
             row("checking", "early", Some(expired()), "lost"),
         ),
-        after(Exited::Passed, row("checking", "passed", None, "landing")),
+        after(
+            Exited::Completed,
+            row("checking", "completed", None, "landing"),
+        ),
     ];
 
     assert_eq!(
@@ -330,19 +336,19 @@ fn looms_exit_two_ways_out_after_a_pass_are_tried_in_order() {
             &table,
             "checking",
             &lease("checking", 100),
-            Exited::Passed,
+            Exited::Completed,
             None,
             &(),
             100
         ),
-        moved("passed", "landing", Opened::Completed)
+        moved("completed", "landing", Opened::Completed)
     );
     assert_eq!(
         way_out_after(
             &table,
             "checking",
             &lease("checking", 100),
-            Exited::Passed,
+            Exited::Completed,
             None,
             &(),
             101
@@ -358,7 +364,10 @@ fn looms_exit_two_ways_out_after_a_pass_are_tried_in_order() {
 fn looms_exit_a_row_written_before_the_way_out_after_a_command_is_taken_first() {
     let table = vec![
         row("checking", "abandon", None, "lost"),
-        after(Exited::Passed, row("checking", "passed", None, "landing")),
+        after(
+            Exited::Completed,
+            row("checking", "completed", None, "landing"),
+        ),
     ];
 
     assert_eq!(
@@ -366,7 +375,7 @@ fn looms_exit_a_row_written_before_the_way_out_after_a_command_is_taken_first() 
             &table,
             "checking",
             &lease("checking", 0),
-            Exited::Passed,
+            Exited::Completed,
             None,
             &(),
             0
@@ -388,10 +397,13 @@ fn looms_query_way_out_after_hands_the_guard_what_came_back() {
     );
     let table = vec![
         after(
-            Exited::Passed,
+            Exited::Completed,
             row("checking", "done", Some(none_open), "done"),
         ),
-        after(Exited::Passed, row("checking", "passed", None, "waiting")),
+        after(
+            Exited::Completed,
+            row("checking", "completed", None, "waiting"),
+        ),
     ];
     let record = lease("checking", 0);
     let none = serde_json::json!({ "open": 0 });
@@ -402,7 +414,7 @@ fn looms_query_way_out_after_hands_the_guard_what_came_back() {
             &table,
             &record.state,
             &record,
-            Exited::Passed,
+            Exited::Completed,
             Some(&none),
             &(),
             0
@@ -414,21 +426,29 @@ fn looms_query_way_out_after_hands_the_guard_what_came_back() {
             &table,
             &record.state,
             &record,
-            Exited::Passed,
+            Exited::Completed,
             Some(&some),
             &(),
             0
         ),
-        moved("passed", "waiting", Opened::Completed)
+        moved("completed", "waiting", Opened::Completed)
     );
     assert_eq!(
-        way_out_after(&table, &record.state, &record, Exited::Passed, None, &(), 0),
-        moved("passed", "waiting", Opened::Completed)
+        way_out_after(
+            &table,
+            &record.state,
+            &record,
+            Exited::Completed,
+            None,
+            &(),
+            0
+        ),
+        moved("completed", "waiting", Opened::Completed)
     );
 }
 
 /// Decision 0025, "A reason is one of": an open way out says why it is
-/// open. A way out after a command that passed is `Completed` (`passed` in
+/// open. A way out after a command that completed is `Completed` (`completed` in
 /// weavecode), one after a failure `Failed`; a timeout is `After`, any
 /// other row with a guard `When`, and a row with none `Otherwise`. A
 /// timeout after a command's ending is still `After`.
@@ -443,7 +463,10 @@ fn decision_0025_an_open_way_out_says_why() {
         row("leased", "start", Some(not(expired())), "running"),
         timeout(row("leased", "timeout", Some(expired()), "lost")),
         timeout(row("checking", "late", Some(expired()), "lost")),
-        after(Exited::Passed, row("checking", "passed", None, "landing")),
+        after(
+            Exited::Completed,
+            row("checking", "completed", None, "landing"),
+        ),
         after(Exited::Failed, row("checking", "failed", None, "queued")),
     ];
     let opened: Vec<Opened> = table.iter().map(Transition::opened).collect();
@@ -477,12 +500,12 @@ fn decision_0025_an_open_way_out_says_why() {
             &table,
             &checking.state,
             &checking,
-            Exited::Passed,
+            Exited::Completed,
             None,
             &(),
             100
         ),
-        moved("passed", "landing", Opened::Completed)
+        moved("completed", "landing", Opened::Completed)
     );
     assert_eq!(
         way_out_after(

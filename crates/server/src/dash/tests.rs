@@ -82,6 +82,7 @@ fn since_is_read_as_a_loom_writes_it() {
 #[test]
 fn the_soonest_after_of_each_state() {
     let draft = r#"{
+      "weavecode": 1,
       "start": "new",
       "state": {
         "new": { "move": [{ "after": "1h", "go": "done" }, { "after": "1m", "go": "done" }] },

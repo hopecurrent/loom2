@@ -62,7 +62,7 @@ pub struct Ended {
     /// other.
     pub number: u64,
     /// How the command ended, as [`serve::exited`](crate::serve::exited)
-    /// reads its exit: passed on status 0, failed on any other end.
+    /// reads its exit: completed on status 0, failed on any other end.
     pub exited: Exited,
     /// What the command printed on its standard output. Read by `take` and
     /// `query` only; it may be empty.
@@ -139,8 +139,8 @@ pub enum Reason {
     Posted,
     /// A record arrived and was refused.
     Refused,
-    /// The state's command passed, and a way out after it was taken.
-    /// Written `passed` in weavecode.
+    /// The state's command completed, and a way out after it was taken.
+    /// Written `completed` in weavecode.
     Completed,
     /// The state's command failed, and a way out after it was taken.
     Failed,
@@ -322,22 +322,22 @@ where
     /// any move does. With `run` and `query` the record is
     /// otherwise as it was.
     ///
-    /// **`LOOM-query`.** With `query`, a command that passed has printed
+    /// **`LOOM-query`.** With `query`, a command that completed has printed
     /// one JSON object ([`Ended::printed`]): what came back. It is handed
     /// to the ways out of the record's state for this one try, so a
     /// condition may read it, and then it is gone: nothing of it is written
     /// to the record, the store or what the step returns, and the next try,
-    /// by the timer or by an arrival, has none. A command that passed and
+    /// by the timer or by an arrival, has none. A command that completed and
     /// printed nothing that reads as one JSON object counts as failed. Of a
     /// command that failed nothing printed is read.
     ///
-    /// **`LOOM-take`.** With `take`, a command that passed has printed the
+    /// **`LOOM-take`.** With `take`, a command that completed has printed the
     /// whole record ([`Ended::printed`]): it is read as an arriving record
     /// is, and replaces the record, which keeps the ID it is held under,
     /// the state it is in and its command's number: what a command prints
     /// cannot move a record (decision 0025, point 8). The ways out are then tried with the record as it now
     /// stands. A
-    /// command that passed and printed nothing that reads as one JSON
+    /// command that completed and printed nothing that reads as one JSON
     /// object did not do what `take` says: it counts as failed, and the
     /// record is as it was. Of a command that failed nothing printed is
     /// read. An ending
@@ -468,7 +468,7 @@ where
             let mut replaced = false;
             // What a `query` brought back, for this one try only.
             let mut brought = None;
-            if exited == Exited::Passed {
+            if exited == Exited::Completed {
                 match verb {
                     Some(Verb::Take) => match taken(&end.printed) {
                         Some(record) => {

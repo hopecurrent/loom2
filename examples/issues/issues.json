@@ -1,10 +1,11 @@
 {
+  "weavecode": 1,
   "start": "posted",
   "state": {
     "posted": {
       "run": "validate",
       "move": [
-        { "passed": "accepted" },
+        { "completed": "accepted" },
         { "failed": "rejected" }
       ]
     },

@@ -386,7 +386,7 @@ fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
 /// draft's own fault is said first.
 #[tokio::test]
 async fn looms_construct_host_refuses_a_draft_naming_faults_of_both_kinds() -> TestResult {
-    let draft = r#"{ "state": { "a": { "move": [{ "failed": "b" }] } } }"#;
+    let draft = r#"{ "weavecode": 1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#;
     let path = std::env::temp_dir().join(format!(
         "loom-construction-{}-both-kinds.json",
         std::process::id()

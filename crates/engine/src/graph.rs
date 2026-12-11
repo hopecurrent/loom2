@@ -7,13 +7,13 @@
 //!
 //! - The start has an edge from `[*]`, and each state with no way out an
 //!   edge to `[*]`.
-//! - Each way out is an edge, labelled as the draft writes it: `passed` or
+//! - Each way out is an edge, labelled as the draft writes it: `completed` or
 //!   `failed`, with `when` and its condition if it has one; `when` and its
 //!   condition, as JSON; `otherwise`; `after` and its time. A way out with
 //!   no condition that is its state's first has no label; one after
 //!   another is `otherwise`, as the definition writes it back.
 //! - A state with a command says its verb and its command under its name,
-//!   `take work`, so a `passed` or `failed` out of it reads as how that
+//!   `take work`, so a `completed` or `failed` out of it reads as how that
 //!   command ended. A string is written as it is, a list as JSON. No state
 //!   is drawn as waiting: a `take` is a command the loom runs (decision
 //!   0028).
@@ -158,7 +158,7 @@ impl Drawing {
                     .and_then(|way| way.get("when"))
                     .map(|condition| format!("when {condition}"));
                 let label = match row.exited {
-                    Some(Exited::Passed) => Some(beside("passed", when)),
+                    Some(Exited::Completed) => Some(beside("completed", when)),
                     Some(Exited::Failed) => Some(beside("failed", when)),
                     None if row.timeout => {
                         let after = timeouts

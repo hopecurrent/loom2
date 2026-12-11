@@ -31,14 +31,15 @@ schema files in place of the folder:
 `crates/engine/src/define/document.rs` reads, and to the checks a loom makes
 before it is built (`LOOM-construct`), worded as the loom words them:
 
+- `"weavecode": 1`, which a draft must say;
 - the keys of the draft, a state and a way out, each refusing a key it does
-  not know;
-- `go`, `otherwise`, `passed`, `failed`, and at most one condition beside;
+  not know, and `passed`, written `completed` since decision 0023;
+- `go`, `otherwise`, `completed`, `failed`, and at most one condition beside;
 - conditions: one key each, comparisons of a field's name and a value;
 - lengths of time, as in `"10m"`; a command as a string or a non-empty list;
 - no rows; two commands in a state; a way out written after one with no
-  condition; `passed` or `failed` in a state with no command; a way out of a
-  state with a command that is not `passed`, `failed` or `after`; a start
+  condition; `completed` or `failed` in a state with no command; a way out of a
+  state with a command that is not `completed`, `failed` or `after`; a start
   the loom does not have.
 
 `#Threading` holds a host document to `HostDocument` in

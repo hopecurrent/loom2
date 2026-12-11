@@ -26,6 +26,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 /// A draft whose records wait an hour at the start: what a test posts is
 /// still where it was put when the dashboard asks.
 const DESK: &str = r#"{
+  "weavecode": 1,
   "start": "new",
   "state": {
     "new": { "move": [{ "after": "1h", "go": "done" }] },
@@ -316,7 +317,10 @@ async fn dash_says_when_the_draft_here_is_not_what_runs() -> TestResult {
     let svg = seen["drawing"]["svg"].as_str().ok_or("no drawing")?;
     assert!(svg.contains("after 2h"), "the draft here is drawn");
 
-    std::fs::write(&desk.draft.0, "{ \"start\": \"nowhere\", \"state\": {} }")?;
+    std::fs::write(
+        &desk.draft.0,
+        "{ \"weavecode\": 1, \"start\": \"nowhere\", \"state\": {} }",
+    )?;
     let seen = &dash.looms().await?[0];
     assert!(seen["drawing"].get("svg").is_none());
     assert!(

@@ -22,10 +22,10 @@ stateDiagram-v2
     queued : take work
     checking : run check
     [*] --> queued
-    queued --> checking: passed
+    queued --> checking: completed
     queued --> failed: failed
     queued --> abandoned: after 30m
-    checking --> done: passed
+    checking --> done: completed
     checking --> rejected: failed
     done --> [*]
     failed --> [*]
@@ -96,6 +96,7 @@ fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> Tes
     let draft = Scratch::holding(
         "faults.json",
         r#"{
+          "weavecode": 1,
           "start": "nowhere",
           "state": { "a": { "move": [{ "go": "b" }, { "otherwise": "c" }] } }
         }"#,
@@ -107,8 +108,8 @@ fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> Tes
     assert_eq!(
         String::from_utf8(output.stderr.clone())?,
         format!(
-            "{name}:3:53: state \"a\": the way out to \"c\" can never be taken, it is written after a way out with no condition\n\
-             {name}:2:11: the start \"nowhere\" is not a state the loom has\n"
+            "{name}:4:53: state \"a\": the way out to \"c\" can never be taken, it is written after a way out with no condition\n\
+             {name}:3:11: the start \"nowhere\" is not a state the loom has\n"
         )
     );
     let checked = Command::new(env!("CARGO_BIN_EXE_loom"))

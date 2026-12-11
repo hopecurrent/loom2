@@ -78,7 +78,7 @@ fn states_of(draft: &Path) -> Result<Vec<String>, Box<dyn Error>> {
                 .map(Vec::as_slice)
                 .unwrap_or_default();
             for way_out in ways_out {
-                for key in ["passed", "failed", "go"] {
+                for key in ["completed", "failed", "go"] {
                     names.extend(way_out[key].as_str().map(String::from));
                 }
             }
@@ -212,7 +212,10 @@ fn check_0026_a_threading_added_later_is_found() -> TestResult {
         "deeper/still/threading.json",
         r#"{ "loom": "b.json", "port": 1 }"#,
     )?;
-    scratch.write("draft.json", r#"{ "start": "a", "state": { "a": {} } }"#)?;
+    scratch.write(
+        "draft.json",
+        r#"{ "weavecode": 1, "start": "a", "state": { "a": {} } }"#,
+    )?;
     scratch.write("not-a-string.json", r#"{ "loom": 3 }"#)?;
     scratch.write("not-json.json", "{")?;
     scratch.write("other.jsonc", r#"{ "loom": "c.json" }"#)?;
@@ -255,7 +258,7 @@ fn check_0026_a_draft_with_a_fault_is_said() -> TestResult {
     let threading = scratch.write("threading.json", r#"{ "loom": "draft.json" }"#)?;
     scratch.write(
         "draft.json",
-        r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#,
+        r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#,
     )?;
 
     let faults = faults_of(&threading)?;
@@ -297,11 +300,11 @@ fn check_0026_the_draft_is_found_beside_and_nowhere_else() -> TestResult {
 /// is not.
 #[test]
 fn check_0026_every_state_is_drawn() {
-    let drawing = "stateDiagram-v2\n    [*] --> queued\n    queued --> done: passed\n    state \"a b\" as _2\n    class held waiting\n";
+    let drawing = "stateDiagram-v2\n    [*] --> queued\n    queued --> done: completed\n    state \"a b\" as _2\n    class held waiting\n";
     assert!(draws(drawing, "queued"));
     assert!(draws(drawing, "done"));
     assert!(draws(drawing, "a b"));
     assert!(draws(drawing, "held"));
-    assert!(!draws(drawing, "passed"), "a label is not a state");
+    assert!(!draws(drawing, "completed"), "a label is not a state");
     assert!(!draws(drawing, "rejected"));
 }

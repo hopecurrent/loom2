@@ -365,9 +365,10 @@ fn looms_command_is_found_on_a_worker_as_on_the_native_host() {
 /// A loom whose start, `checking`, runs `./check`: `landing` when it
 /// passed, `queued` when it failed.
 const CHECKS: &str = r#"{
+    "weavecode": 1,
     "start": "checking",
     "state": {
-        "checking": { "run": "./check", "move": [{ "passed": "landing" }, { "failed": "queued" }] },
+        "checking": { "run": "./check", "move": [{ "completed": "landing" }, { "failed": "queued" }] },
         "landing": {}, "queued": {}
     }
 }"#;

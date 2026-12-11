@@ -367,6 +367,7 @@ impl Drop for Folder {
 
 /// A draft that runs no command, so it starts with no leaf.
 const DRAFT: &str = r#"{
+  "weavecode": 1,
   "start": "new",
   "state": { "new": { "move": [{ "go": "seen" }] }, "seen": {} }
 }"#;

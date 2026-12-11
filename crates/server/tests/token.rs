@@ -38,8 +38,7 @@ impl Drop for Scratch {
 }
 
 /// A loom with no command: what is posted goes to `done`, and stays.
-const DESK: &str =
-    r#"{ "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#;
+const DESK: &str = r#"{ "weavecode": 1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#;
 
 /// A threading for `definition`, on a port the system picks, with `token`
 /// as its `token` when there is one.

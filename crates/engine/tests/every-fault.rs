@@ -33,7 +33,9 @@ fn no_command(row: usize, state: &str, to: &str) -> ConstructionError {
 /// way out of a state with no command, gives both faults, its own first.
 #[test]
 fn looms_construct_a_draft_with_faults_of_two_kinds_says_both() -> Result<(), serde_json::Error> {
-    let draft = Definition::from_json(r#"{ "state": { "a": { "move": [{ "failed": "b" }] } } }"#)?;
+    let draft = Definition::from_json(
+        r#"{ "weavecode": 1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#,
+    )?;
 
     assert_eq!(
         faults(draft),
@@ -43,7 +45,7 @@ fn looms_construct_a_draft_with_faults_of_two_kinds_says_both() -> Result<(), se
 }
 
 /// **`LOOM-construct`.** A start the loom does not have, with a way out
-/// beside a command and a dead `passed` way out: all three are said, the
+/// beside a command and a dead `completed` way out: all three are said, the
 /// draft's own first, then the commands' in the order `Loom::new` says
 /// them.
 #[test]
@@ -52,8 +54,8 @@ fn looms_construct_an_unknown_start_does_not_hide_the_commands_faults() {
         .start("nowhere")
         .state("a")
         .run("./check")
-        .passed("b")
-        .passed("c")
+        .completed("b")
+        .completed("c")
         .state("d")
         .run("./check")
         .when(loom_core::Expr::field("green"))
@@ -68,7 +70,7 @@ fn looms_construct_an_unknown_start_does_not_hide_the_commands_faults() {
             ConstructionError::DeadAfterCommand {
                 row: 1,
                 state: "a".to_string(),
-                exited: Exited::Passed,
+                exited: Exited::Completed,
                 to: "c".to_string(),
             },
             ConstructionError::BesideCommand {

@@ -17,19 +17,20 @@ const URI: &str = "file:///drafts/dev.sto.json";
 /// `checking` runs a command written as a list, `done` is an end, and
 /// `lost` is a state only a way out names.
 const DRAFT: &str = r#"{
+  "weavecode": 1,
   "start": "queued",
   "state": {
     "queued": {
       "take": "work",
       "move": [
-        { "passed": "checking", "when": { "field": "green" } },
+        { "completed": "checking", "when": { "field": "green" } },
         { "failed": "queued" },
         { "after": "30m", "go": "lost" }
       ]
     },
     "checking": {
       "run": ["./check", "--strict"],
-      "move": [{ "passed": "done" }, { "failed": "queued" }]
+      "move": [{ "completed": "done" }, { "failed": "queued" }]
     },
     "done": {}
   }
@@ -326,7 +327,7 @@ fn lsp_0026_hover_says_the_start_its_command_and_ways_out() -> TestResult {
     assert_eq!(
         hover["contents"]["value"],
         "`queued`, the start: runs `take work`.\n\nWays out:\n\
-         \n- passed when `{\"field\":\"green\"}` → `checking`\
+         \n- completed when `{\"field\":\"green\"}` → `checking`\
          \n- failed → `queued`\
          \n- after 30m → `lost`"
     );
@@ -335,7 +336,7 @@ fn lsp_0026_hover_says_the_start_its_command_and_ways_out() -> TestResult {
     assert_eq!(
         checking["result"]["contents"]["value"],
         "`checking`: runs `run [\"./check\",\"--strict\"]`.\n\nWays out:\n\
-         \n- passed → `done`\
+         \n- completed → `done`\
          \n- failed → `queued`"
     );
     assert_eq!(server.stop()?, Some(0));
@@ -371,7 +372,7 @@ fn lsp_0026_hover_says_an_end() -> TestResult {
 /// object.
 #[test]
 fn lsp_0026_hover_says_ways_out_as_written() -> TestResult {
-    let text = r#"{ "start": "a", "state": { "a": { "query": 3, "move": [{ "go": "b" }, { "after": 5, "go": "b" }, { "when": true }, { "otherwise": "b" }] }, "b": 1 } }"#;
+    let text = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "query": 3, "move": [{ "go": "b" }, { "after": 5, "go": "b" }, { "when": true }, { "otherwise": "b" }] }, "b": 1 } }"#;
     let mut server = Server::open(text)?;
     let a = server.ask("textDocument/hover", at(text, "a", 1)?)?;
     assert_eq!(
@@ -397,13 +398,13 @@ fn lsp_0026_hover_says_ways_out_as_written() -> TestResult {
 /// protocol does, in what is asked and what is answered.
 #[test]
 fn positions_count_utf16_units() -> TestResult {
-    // `é😀` is 6 bytes and 3 UTF-16 units; the key's name starts at unit 33.
-    let text = r#"{ "start": "é😀", "state": { "é😀": {} } }"#;
+    // `é😀` is 6 bytes and 3 UTF-16 units; the key's name starts at unit 49.
+    let text = r#"{ "weavecode": 1, "start": "é😀", "state": { "é😀": {} } }"#;
     let mut server = Server::open(text)?;
-    let answer = server.ask("textDocument/definition", (0, 13))?;
+    let answer = server.ask("textDocument/definition", (0, 29))?;
     assert_eq!(
         answer["result"]["range"],
-        json!({ "start": { "line": 0, "character": 30 }, "end": { "line": 0, "character": 33 } })
+        json!({ "start": { "line": 0, "character": 46 }, "end": { "line": 0, "character": 49 } })
     );
     // Past the line's end is the line's end: no name there.
     let past = server.ask("textDocument/definition", (0, 200))?;
@@ -443,7 +444,7 @@ fn lsp_0026_it_reads_the_last_change_and_forgets_a_close() -> TestResult {
 /// is not a draft, names no state.
 #[test]
 fn lsp_0026_no_draft_names_no_state() -> TestResult {
-    for text in [r#"{ "start": "a", "#, r#"["a"]"#] {
+    for text in [r#"{ "weavecode": 1, "start": "a", "#, r#"["a"]"#] {
         let mut server = Server::open(text)?;
         let answer = server.ask("textDocument/hover", at(text, "a", 0)?)?;
         assert_eq!(answer["result"], Value::Null, "{text}: {answer}");
