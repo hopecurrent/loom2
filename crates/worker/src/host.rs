@@ -59,10 +59,10 @@ use std::time::Duration;
 use serde_json::Value;
 use stoe_core::LoomManifest;
 use stoe_engine::construct::Loom;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::event::{CONTENT_TYPE, Event, LOG_KEEP};
-use stoe_engine::host::{Adapter, AdapterTo, CHALLENGE, HostDocument, RETRY_MS, Token, allows};
-use stoe_engine::serve::{self, Draft, Reply, SubmitError};
+use stoe_engine::host::{Adapter, AdapterTo, CHALLENGE, RETRY_MS, Threading, Token, allows};
+use stoe_engine::serve::{self, Reply, SubmitError, WeaveId};
 use stoe_engine::step::Ending;
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, StepError, Stepped, Store};
 
@@ -75,7 +75,7 @@ use crate::store::SqlStore;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     /// The loom's weave, as its JSON document.
-    pub definition: String,
+    pub weave: String,
     /// The loom's name, which its manifest carries. A weave has no
     /// name (decision 0020): [`Config::read`] names the loom after its
     /// endpoint ([`name_of`]).
@@ -100,16 +100,16 @@ pub struct Config {
 impl Config {
     /// What a Worker's variables say.
     ///
-    /// `definition` is the loom's weave, as its JSON document: the
+    /// `weave` is the loom's weave, as its JSON document: the
     /// Worker knows no weave by name, and is handed the one it serves
     /// as data. It is read when the host starts ([`Host::start`]).
     /// `endpoint` is the address the Worker is reached at. A posted record
     /// is placed at the start, or in the state its sender names. The loom
     /// is named after `endpoint` ([`name_of`]).
     #[must_use]
-    pub fn read(definition: &str, endpoint: &str) -> Self {
+    pub fn read(weave: &str, endpoint: &str) -> Self {
         Self {
-            definition: definition.to_string(),
+            weave: weave.to_string(),
             name: name_of(endpoint),
             endpoint: endpoint.trim().trim_end_matches('/').to_string(),
             leaves: Leaves::default(),
@@ -120,7 +120,7 @@ impl Config {
     }
 
     /// What a threading says, for a Worker reached at `endpoint` that
-    /// serves `definition`, the loom's weave as its JSON document: the
+    /// serves `weave`, the loom's weave as its JSON document: the
     /// same threading a native host is started with (`--host`), and
     /// every key of it.
     ///
@@ -143,8 +143,8 @@ impl Config {
     ///
     /// What is wrong with the document; and a header that names a
     /// variable, as none is read here ([`Config::document_in`] reads them).
-    pub fn document(json: &str, definition: &str, endpoint: &str) -> Result<Self, String> {
-        Self::document_in(json, definition, endpoint, |_| None)
+    pub fn document(json: &str, weave: &str, endpoint: &str) -> Result<Self, String> {
+        Self::document_in(json, weave, endpoint, |_| None)
     }
 
     /// [`Config::document`], with each adapter's header that names a
@@ -158,12 +158,12 @@ impl Config {
     /// value in.
     pub fn document_in(
         json: &str,
-        definition: &str,
+        weave: &str,
         endpoint: &str,
         lookup: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
-        let document = HostDocument::from_json(json).map_err(|error| format!("HOST: {error}"))?;
-        let mut config = Self::read(definition, endpoint);
+        let document = Threading::from_json(json).map_err(|error| format!("HOST: {error}"))?;
+        let mut config = Self::read(weave, endpoint);
         config.log_keep = document.log_keep();
         config.leaves = document
             .leaves
@@ -222,7 +222,7 @@ pub struct Host<Q: Sql> {
     token: Option<Token>,
     /// The weave `GET /health` says the loom runs: its name, and the
     /// SHA-256 of the weave as the host was handed it.
-    draft: Draft,
+    weave: WeaveId,
     /// The state's commands to start that have not been asked for yet: one
     /// for each a step started.
     commands: Vec<CommandStart>,
@@ -266,9 +266,8 @@ impl<Q: Sql> Host<Q> {
     /// Every reason the host cannot start: the weave is not one, it
     /// does not make a loom, or the store's tables could not be made.
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
-        let definition =
-            Definition::from_json(&config.definition).map_err(|error| format!("weave: {error}"))?;
-        let mut parts = definition
+        let weave = Weave::from_json(&config.weave).map_err(|error| format!("weave: {error}"))?;
+        let mut parts = weave
             .parts::<Value, ()>(&config.name)
             .map_err(join_reasons)?;
         parts.manifest.id = format!("{}::{}", parts.manifest.name, config.endpoint);
@@ -282,7 +281,7 @@ impl<Q: Sql> Host<Q> {
             armed: None,
             lines: config.leaves.clone(),
             token: config.token.clone(),
-            draft: Draft::of(&config.name, config.definition.as_bytes()),
+            weave: WeaveId::of(&config.name, config.weave.as_bytes()),
             commands: Vec::new(),
             log: Vec::new(),
             addresses: config.adapters.clone(),
@@ -327,7 +326,7 @@ impl<Q: Sql> Host<Q> {
         let response = match route(request) {
             Err(response) => response,
             Ok(Route::Manifest) => Reply::manifest(self.manifest()).into(),
-            Ok(Route::Health) => Response::health(Reply::health(&self.draft)),
+            Ok(Route::Health) => Response::health(Reply::health(&self.weave)),
             Ok(Route::Held) => {
                 // In the store's own words.
                 let held = serve::held(&self.engine).map_err(|error| match error {
@@ -580,7 +579,7 @@ impl<Q: Sql> Host<Q> {
         let (first, count) = self.said.get_or_insert((now, 0));
         let id = format!("{first}-{count}");
         *count += 1;
-        let body = event.to_json(&self.draft.name, &id, now);
+        let body = event.to_json(&self.weave.name, &id, now);
         self.posts.extend(takers.map(|address| Post {
             url: address.url.clone(),
             headers: address.headers.clone(),

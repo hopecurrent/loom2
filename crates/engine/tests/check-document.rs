@@ -10,23 +10,23 @@
 use std::error::Error;
 
 use stoe_engine::check::check;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The one fault `check` finds in `draft`, as `(line, code, message)`.
-fn one_fault(draft: &str) -> Result<(usize, &'static str, String), Box<dyn Error>> {
-    let faults = check(draft);
+/// The one fault `check` finds in `weave`, as `(line, code, message)`.
+fn one_fault(weave: &str) -> Result<(usize, &'static str, String), Box<dyn Error>> {
+    let faults = check(weave);
     let [fault] = faults.as_slice() else {
-        return Err(format!("{draft}: not one fault: {faults:?}").into());
+        return Err(format!("{weave}: not one fault: {faults:?}").into());
     };
     Ok((fault.line, fault.code, fault.message.clone()))
 }
 
-/// The line `Definition::from_json` places its error on, and its message.
-fn read_error(draft: &str) -> Result<(usize, String), Box<dyn Error>> {
-    let Err(error) = Definition::from_json(draft) else {
-        return Err(format!("{draft}: read").into());
+/// The line `Weave::from_json` places its error on, and its message.
+fn read_error(weave: &str) -> Result<(usize, String), Box<dyn Error>> {
+    let Err(error) = Weave::from_json(weave) else {
+        return Err(format!("{weave}: read").into());
     };
     Ok((error.line(), error.to_string()))
 }
@@ -58,16 +58,16 @@ fn check_0026_places_a_refused_key_on_its_line() -> TestResult {
         ),
     ];
     for (key, says) in cases {
-        let draft =
+        let weave =
             format!("{{\n  \"start\": \"a\",\n  \"state\": {{ \"a\": {{}} }},\n  {key}\n}}\n");
 
         assert_eq!(
-            one_fault(&draft)?,
+            one_fault(&weave)?,
             (4, "not-a-weave", says.to_string()),
-            "{draft}"
+            "{weave}"
         );
-        let (line, message) = read_error(&draft)?;
-        assert_eq!(line, 4, "{draft}");
+        let (line, message) = read_error(&weave)?;
+        assert_eq!(line, 4, "{weave}");
         assert!(message.starts_with(says), "{message}");
     }
     Ok(())
@@ -87,12 +87,12 @@ fn check_0026_places_every_weavecode_not_read_on_its_line() -> TestResult {
         ("[1]", "[1]"),
         (r#"{ "v": 1 }"#, r#"{"v":1}"#),
     ] {
-        let draft = format!(
+        let weave = format!(
             "{{\n  \"weavecode\": {value},\n  \"start\": \"a\",\n  \"state\": {{ \"a\": {{}} }}\n}}\n"
         );
 
-        let (line, code, message) = one_fault(&draft)?;
-        assert_eq!((line, code), (2, "not-a-weave"), "{draft}");
+        let (line, code, message) = one_fault(&weave)?;
+        assert_eq!((line, code), (2, "not-a-weave"), "{weave}");
         assert_eq!(
             message,
             format!(
@@ -139,14 +139,14 @@ fn check_0026_places_a_way_out_that_is_not_one_on_its_line() -> TestResult {
             "{{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n  \"state\": {{\n    \"a\": {{ \"run\": \"./x\", \"move\": [\n      {{ \"failed\": \"b\" }},\n      {way}\n    ] }},\n    \"b\": {{}}\n  }}\n}}\n"
         );
 
-        for (draft, line) in [(first, 6), (last, 7)] {
+        for (weave, line) in [(first, 6), (last, 7)] {
             assert_eq!(
-                one_fault(&draft)?,
+                one_fault(&weave)?,
                 (line, "not-a-weave", says.to_string()),
-                "{draft}"
+                "{weave}"
             );
-            let (read, message) = read_error(&draft)?;
-            assert_eq!(read, line, "{draft}");
+            let (read, message) = read_error(&weave)?;
+            assert_eq!(read, line, "{weave}");
             assert!(message.starts_with(says), "{message}");
         }
     }
@@ -157,10 +157,10 @@ fn check_0026_places_a_way_out_that_is_not_one_on_its_line() -> TestResult {
 /// serde reads key by key in their order, is placed on its line too.
 #[test]
 fn check_0026_places_a_way_out_written_as_a_list_on_its_line() -> TestResult {
-    let draft = "{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n  \"state\": {\n    \"a\": { \"move\": [\n      []\n    ] }\n  }\n}\n";
+    let weave = "{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n  \"state\": {\n    \"a\": { \"move\": [\n      []\n    ] }\n  }\n}\n";
 
     assert_eq!(
-        one_fault(draft)?,
+        one_fault(weave)?,
         (
             6,
             "not-a-weave",
@@ -175,13 +175,13 @@ fn check_0026_places_a_way_out_written_as_a_list_on_its_line() -> TestResult {
 /// order, and written back as before.
 #[test]
 fn check_0026_reads_and_writes_good_ways_out_as_before() -> TestResult {
-    let draft = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "run": "./x", "move": [{ "completed": "b" }, { "failed": "a" }, { "after": "1m", "go": "b" }] }, "b": { "move": [{ "when": { "field": "f" }, "go": "a" }, { "otherwise": "b" }] } } }"#;
+    let text = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "run": "./x", "move": [{ "completed": "b" }, { "failed": "a" }, { "after": "1m", "go": "b" }] }, "b": { "move": [{ "when": { "field": "f" }, "go": "a" }, { "otherwise": "b" }] } } }"#;
 
-    let definition = Definition::from_json(draft)?;
-    assert!(check(draft).is_empty(), "{:?}", check(draft));
-    assert_eq!(Definition::from_json(&definition.to_json())?, definition);
+    let weave = Weave::from_json(text)?;
+    assert!(check(text).is_empty(), "{:?}", check(text));
+    assert_eq!(Weave::from_json(&weave.to_json())?, weave);
     assert_eq!(
-        definition.to_json(),
+        weave.to_json(),
         "{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n  \"state\": {\n    \"a\": {\n      \"run\": \"./x\",\n      \"move\": [\n        { \"completed\": \"b\" },\n        { \"failed\": \"a\" },\n        { \"after\": \"1m\", \"go\": \"b\" }\n      ]\n    },\n    \"b\": {\n      \"move\": [{ \"when\": { \"field\": \"f\" }, \"go\": \"a\" }, { \"otherwise\": \"b\" }]\n    }\n  }\n}"
     );
     Ok(())

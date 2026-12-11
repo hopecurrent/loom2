@@ -19,11 +19,11 @@ use serde_json::{Value, json};
 use stoe_core::{Exited, Transition};
 use stoe_engine::AsItStands;
 use stoe_engine::construct::LoomParts;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::{Command, Held, Line, MemoryStore, Served, Store, Verb};
 use stoe_server::command::{Leaf, Leaves, run_line, run_list};
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::weave::{self, HostConfig, RunningLoom, Sent};
+use stoe_server::loom::{self, HostConfig, RunningLoom, Sent};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -39,7 +39,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// run with `run`: it goes to `landing` when the command passed and to
 /// `queued` when it failed.
 fn parts(line: Line) -> Result<LoomParts<Value>, Failure> {
-    let mut parts: LoomParts<Value> = Definition::new()
+    let mut parts: LoomParts<Value> = Weave::new()
         .start("checking")
         .state("checking")
         .state("landing")
@@ -86,10 +86,10 @@ where
         token: None,
         adapters: Vec::new(),
         log_keep: None,
-        draft_sha256: None,
+        weave_sha256: None,
         image: None,
     };
-    Ok(weave::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
+    Ok(loom::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
 }
 
 /// A folder in the temporary directory, of its own in this process,
@@ -230,7 +230,7 @@ async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> Tes
         folder: Some(scratch.0.clone()),
         ..HostConfig::default()
     };
-    let loom = weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), config).await?;
+    let loom = loom::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), config).await?;
     let client = reqwest::Client::new();
     let base = loom.base_url().to_string();
 

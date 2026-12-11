@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
-use stoe_server::host::{self, HostDocument};
-use stoe_server::weave::RunningLoom;
+use stoe_server::host::{self, Threading};
+use stoe_server::loom::RunningLoom;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -65,19 +65,19 @@ impl Drop for Scratch {
 /// threading that says where it is.
 struct Loom {
     running: RunningLoom,
-    _draft: Scratch,
+    _weave: Scratch,
     threading: Scratch,
 }
 
 async fn loom(name: &str) -> Result<Loom, Failure> {
-    let draft = Scratch::holding(&format!("{name}.json"), DESK)?;
+    let weave = Scratch::holding(&format!("{name}.json"), DESK)?;
     let mut document = json!({
-        "weave": draft.0,
+        "weave": weave.0,
         "port": 0,
         "token": { "env": VARIABLE },
         "leaves": { "check": { "command": CHECK } },
     });
-    let host = host::settle_with(HostDocument::from_json(&document.to_string())?, |_| {
+    let host = host::settle_with(Threading::from_json(&document.to_string())?, |_| {
         Some(SECRET.to_string())
     })?;
     let running = host.start().await?;
@@ -85,7 +85,7 @@ async fn loom(name: &str) -> Result<Loom, Failure> {
     let threading = Scratch::holding(&format!("{name}-threading.json"), &document.to_string())?;
     Ok(Loom {
         running,
-        _draft: draft,
+        _weave: weave,
         threading,
     })
 }

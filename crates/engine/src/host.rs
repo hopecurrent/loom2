@@ -1,7 +1,7 @@
 //! What every host is told, whichever host it is.
 //!
 //! **`LOOM-host`.** A native host and a Worker run one engine, and each is
-//! told the same things, in the same threading ([`HostDocument`]):
+//! told the same things, in the same threading ([`Threading`]):
 //! which command a state's line names, how long a command may run, how
 //! long to wait before a store is tried again. They are written here once. What a host does
 //! with them, a process group or a container, a listener or an alarm, is
@@ -232,11 +232,11 @@ impl FromIterator<(String, Leaf)> for Leaves {
 /// added here is added to that list by itself.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct HostDocument {
+pub struct Threading {
     /// The weave: the path of a weave's document. Written in a
     /// document's file, a relative path is read from that file's folder;
     /// given by `--weave`, from the directory the host is started in. A
-    /// document built by [`HostDocument::from_json`] keeps it as written.
+    /// document built by [`Threading::from_json`] keeps it as written.
     #[serde(default)]
     pub weave: Option<String>,
     /// The port to serve on.
@@ -262,7 +262,7 @@ pub struct HostDocument {
     /// How much of the end of one command's stderr is kept, in bytes, in
     /// the record's log and in the events (decision 0025, point 5): a size
     /// such as `"8kb"`. None when it says nothing: [`LOG_KEEP`], as
-    /// [`HostDocument::log_keep`] says.
+    /// [`Threading::log_keep`] says.
     #[serde(default, deserialize_with = "deserialize_size")]
     pub log_keep: Option<usize>,
     /// The image every command of the weave is run in, an image reference
@@ -291,7 +291,7 @@ pub struct HostDocument {
     pub folder: Option<PathBuf>,
 }
 
-impl HostDocument {
+impl Threading {
     /// The document `json` writes.
     ///
     /// # Errors

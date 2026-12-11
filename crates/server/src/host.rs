@@ -70,22 +70,22 @@
 //!
 //! The command line builds this same document from its flags, and a flag
 //! given beside a document stands over what the document says
-//! ([`HostDocument::over`]).
+//! ([`Threading::over`]).
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use stoe_engine::MemoryStore;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::serve::sha256;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
 use crate::command::{self, Leaves};
 use crate::events;
 use crate::journal::Journal;
-use crate::weave::{self, HostConfig, RunningLoom};
-pub use stoe_engine::host::{FromEnv, HostDocument, Token, WrittenLeaf};
+use crate::loom::{self, HostConfig, RunningLoom};
+pub use stoe_engine::host::{FromEnv, Threading, Token, WrittenLeaf};
 
 /// The port a host serves on when it is told none.
 pub const DEFAULT_PORT: u16 = 3000;
@@ -99,13 +99,13 @@ pub const DEFAULT_LISTEN: &str = "127.0.0.1";
 /// # Errors
 ///
 /// An [`io::Error`] that names the file: it could not be read, or it is
-/// not a threading, as [`HostDocument::from_json`] says.
-pub fn read(path: &Path) -> io::Result<HostDocument> {
+/// not a threading, as [`Threading::from_json`] says.
+pub fn read(path: &Path) -> io::Result<Threading> {
     let named = |error: &dyn std::fmt::Display| {
         io::Error::other(format!("threading {}: {error}", path.display()))
     };
     let json = std::fs::read_to_string(path).map_err(|error| named(&error))?;
-    let document = HostDocument::from_json(&json).map_err(|error| named(&error))?;
+    let document = Threading::from_json(&json).map_err(|error| named(&error))?;
     Ok(beside(document, path))
 }
 
@@ -116,7 +116,7 @@ pub fn read(path: &Path) -> io::Result<HostDocument> {
 ///
 /// [`read`] reads a document through this, and so do `sto check --host`
 /// and `sto dash`, so the three find the same weave.
-pub fn beside(mut document: HostDocument, path: &Path) -> HostDocument {
+pub fn beside(mut document: Threading, path: &Path) -> Threading {
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
     document.weave = document
         .weave
@@ -130,7 +130,7 @@ pub fn beside(mut document: HostDocument, path: &Path) -> HostDocument {
 /// # Errors
 ///
 /// The document names no weave: there is nothing to serve.
-pub fn settle(document: HostDocument) -> Result<Host, String> {
+pub fn settle(document: Threading) -> Result<Host, String> {
     settle_with(document, |name| std::env::var(name).ok())
 }
 
@@ -143,7 +143,7 @@ pub fn settle(document: HostDocument) -> Result<Host, String> {
 /// adapter's header, that `lookup`
 /// finds no value in.
 pub fn settle_with(
-    document: HostDocument,
+    document: Threading,
     lookup: impl Fn(&str) -> Option<String>,
 ) -> Result<Host, String> {
     let log_keep = document.log_keep();
@@ -226,7 +226,7 @@ impl Host {
     ///
     /// An [`io::Error`] when the address cannot be bound, when the
     /// weave is not a document that can be read, and
-    /// as [`crate::weave::start`]: the weave is not a loom, an effect
+    /// as [`crate::loom::start`]: the weave is not a loom, an effect
     /// has no leaf, the data file cannot be
     /// opened.
     pub async fn start(self) -> io::Result<RunningLoom> {
@@ -242,7 +242,7 @@ impl Host {
             token: self.token,
             adapters: self.adapters,
             log_keep: Some(self.log_keep),
-            draft_sha256: None,
+            weave_sha256: None,
             image: self.image,
         };
         let path = Path::new(&self.weave);
@@ -271,14 +271,14 @@ pub fn name_of(path: &Path) -> String {
 ///
 /// An [`io::Error`] that names the file: it could not be read, or it is not
 /// a weave's document.
-fn read_definition(path: &Path) -> io::Result<(Definition, String)> {
+fn read_weave(path: &Path) -> io::Result<(Weave, String)> {
     let named = |error: &dyn std::fmt::Display| {
         io::Error::other(format!("weave {}: {error}", path.display()))
     };
     let bytes = std::fs::read(path).map_err(|error| named(&error))?;
     let json = String::from_utf8(bytes).map_err(|error| named(&error))?;
-    let definition = Definition::from_json(&json).map_err(|error| named(&error))?;
-    Ok((definition, sha256(json.as_bytes())))
+    let weave = Weave::from_json(&json).map_err(|error| named(&error))?;
+    Ok((weave, sha256(json.as_bytes())))
 }
 
 /// Start the loom whose weave is the JSON document at `path` on
@@ -307,7 +307,7 @@ fn read_definition(path: &Path) -> io::Result<(Definition, String)> {
 ///
 /// An [`io::Error`] when the weave's document cannot be read or is not
 /// a loom, when a command it names is missing, when the journal cannot be
-/// opened, and as [`weave::start`].
+/// opened, and as [`loom::start`].
 pub fn start_on(
     path: &Path,
     listener: TcpListener,
@@ -325,11 +325,11 @@ fn start_named(
     journal: Option<&Path>,
     mut config: HostConfig,
 ) -> io::Result<RunningLoom> {
-    let (definition, sha256) = read_definition(path)?;
-    let parts = definition
+    let (weave, sha256) = read_weave(path)?;
+    let parts = weave
         .parts::<Value, _>(name)
-        .map_err(|errors| weave::refused(&errors))?;
-    config.draft_sha256 = Some(sha256);
+        .map_err(|errors| loom::refused(&errors))?;
+    config.weave_sha256 = Some(sha256);
     config.folder = path.parent().map(Path::to_path_buf);
     let folder = config.folder.clone().unwrap_or_default();
     let missing = command::missing(&config.leaves, &parts.commands, &folder);
@@ -341,8 +341,8 @@ fn start_named(
         )));
     }
     match journal {
-        Some(file) => weave::start(listener, parts, Journal::open(file)?, config),
-        None => weave::start(listener, parts, MemoryStore::new(), config),
+        Some(file) => loom::start(listener, parts, Journal::open(file)?, config),
+        None => loom::start(listener, parts, MemoryStore::new(), config),
     }
 }
 

@@ -143,14 +143,14 @@ fn looms_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
 /// has no `sha256`.
 #[test]
 fn health_says_the_loom_runs_and_what_it_is() {
-    use stoe_engine::serve::{Draft, HEALTH_PATH, HEALTH_TYPE, Reply, release_id, sha256};
+    use stoe_engine::serve::{HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, release_id, sha256};
 
     // The FIPS 180-2 example: "abc".
     assert_eq!(
         sha256(b"abc"),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
-    let reply = Reply::health(&Draft::of("issues", b"abc"));
+    let reply = Reply::health(&WeaveId::of("issues", b"abc"));
 
     assert_eq!(reply.status, 200);
     assert_eq!(
@@ -165,7 +165,7 @@ fn health_says_the_loom_runs_and_what_it_is() {
     assert_eq!(HEALTH_PATH, "/health");
     assert_eq!(HEALTH_TYPE, "application/health+json");
 
-    let parts_alone = Draft {
+    let parts_alone = WeaveId {
         name: "issues".to_string(),
         sha256: None,
     };

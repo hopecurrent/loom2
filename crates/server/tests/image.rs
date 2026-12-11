@@ -33,15 +33,15 @@ const IMAGE: &str = "stoe-test:local";
 struct Weave(PathBuf);
 
 impl Weave {
-    /// A folder named for `test`, holding `draft` and `leaves/named`, a
+    /// A folder named for `test`, holding `written` as `weave.json` and `leaves/named`, a
     /// command that passes when its record says `"ok":true`.
-    fn new(test: &str, draft: &Value) -> Result<Self, Failure> {
+    fn new(test: &str, written: &Value) -> Result<Self, Failure> {
         let folder = std::env::temp_dir().join(format!("loom-image-{}-{test}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(folder.join("leaves"))?;
         std::fs::create_dir_all(folder.join("bin"))?;
         let weave = Self(folder);
-        std::fs::write(weave.0.join("draft.json"), draft.to_string())?;
+        std::fs::write(weave.0.join("weave.json"), written.to_string())?;
         weave.script("leaves/named", "grep -q '\"ok\":true'")?;
         let docker = format!(
             "line=\n\
@@ -84,7 +84,7 @@ impl Weave {
     /// a free port, with `path` as its `PATH`: the process, and the address
     /// it serves.
     async fn start(&self, more: &Value, path: &str) -> Result<(Child, String), Failure> {
-        let mut threading = json!({ "weave": self.0.join("draft.json"), "port": 0 });
+        let mut threading = json!({ "weave": self.0.join("weave.json"), "port": 0 });
         if let (Some(threading), Some(more)) = (threading.as_object_mut(), more.as_object()) {
             threading.extend(more.clone());
         }
@@ -256,7 +256,7 @@ async fn looms_command_with_an_image_runs_every_command_in_a_container() -> Test
 /// `docker` client is: it has failed.
 #[tokio::test]
 async fn looms_command_in_an_image_past_its_limit_has_its_container_killed() -> TestResult {
-    let draft = json!({
+    let written = json!({
         "weavecode": 1,
         "start": "slow",
         "state": {
@@ -264,7 +264,7 @@ async fn looms_command_in_an_image_past_its_limit_has_its_container_killed() -> 
             "yes": {}, "no": {}
         }
     });
-    let weave = Weave::new("limit", &draft)?;
+    let weave = Weave::new("limit", &written)?;
     let more = json!({
         "image": IMAGE,
         "leaves": { "slow": { "command": "sleep 30", "limit": "1s" } }

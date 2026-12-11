@@ -9,7 +9,7 @@ use std::error::Error;
 
 use stoe_core::{Expr, Op};
 use stoe_engine::construct::ConstructionError;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::graph::mermaid;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -20,9 +20,9 @@ const DEV: &str = include_str!("../../../examples/weaves/dev.json");
 /// The first line of every drawing.
 const HEAD: &str = "stateDiagram-v2\n";
 
-fn drawn(draft: &str) -> Result<String, Box<dyn Error>> {
-    let definition = Definition::from_json(draft)?;
-    mermaid(&definition).map_err(|faults| format!("{faults:?}").into())
+fn drawn(weave: &str) -> Result<String, Box<dyn Error>> {
+    let weave = Weave::from_json(weave)?;
+    mermaid(&weave).map_err(|faults| format!("{faults:?}").into())
 }
 
 /// Decision 0026, item 24.4: the dev example is drawn exactly so. The start
@@ -57,7 +57,7 @@ fn graph_0026_24_4_draws_the_dev_example_exactly() -> TestResult {
 /// `query`, `take` or `run`, and its command (decision 0028).
 #[test]
 fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
-    let draft = r#"{
+    let weave = r#"{
       "weavecode": 1,
       "start": "proposed",
       "state": {
@@ -103,7 +103,7 @@ fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
     shelved --> [*]
 "
     );
-    assert_eq!(drawn(draft)?, expected);
+    assert_eq!(drawn(weave)?, expected);
     Ok(())
 }
 
@@ -112,7 +112,7 @@ fn graph_0026_24_4_labels_each_kind_of_way_out() -> TestResult {
 /// in the order the ways out are written.
 #[test]
 fn graph_0026_24_4_draws_the_start_first_then_the_order_written() -> TestResult {
-    let draft = r#"{
+    let weave = r#"{
       "weavecode": 1,
       "start": "c",
       "state": {
@@ -122,8 +122,8 @@ fn graph_0026_24_4_draws_the_start_first_then_the_order_written() -> TestResult 
     }"#;
     // `c`'s second way out is never taken, so the weave has a fault: the
     // order is shown with a weave that has none.
-    assert!(drawn(draft).is_err());
-    let draft = r#"{
+    assert!(drawn(weave).is_err());
+    let weave = r#"{
       "weavecode": 1,
       "start": "c",
       "state": {
@@ -140,7 +140,7 @@ fn graph_0026_24_4_draws_the_start_first_then_the_order_written() -> TestResult 
     z --> [*]
 "
     );
-    assert_eq!(drawn(draft)?, expected);
+    assert_eq!(drawn(weave)?, expected);
     Ok(())
 }
 
@@ -148,10 +148,10 @@ fn graph_0026_24_4_draws_the_start_first_then_the_order_written() -> TestResult 
 /// weave, and the same for the weave as it is written back.
 #[test]
 fn graph_0026_24_4_is_the_same_every_time() -> TestResult {
-    let definition = Definition::from_json(DEV)?;
-    let first = mermaid(&definition).map_err(|faults| format!("{faults:?}"))?;
-    let again = mermaid(&definition).map_err(|faults| format!("{faults:?}"))?;
-    let written_back = drawn(&definition.to_json())?;
+    let weave = Weave::from_json(DEV)?;
+    let first = mermaid(&weave).map_err(|faults| format!("{faults:?}"))?;
+    let again = mermaid(&weave).map_err(|faults| format!("{faults:?}"))?;
+    let written_back = drawn(&weave.to_json())?;
     assert_eq!(first, again);
     assert_eq!(first, written_back);
     Ok(())
@@ -166,7 +166,7 @@ fn graph_0026_24_4_is_the_same_every_time() -> TestResult {
 /// the character.
 #[test]
 fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
-    let draft = r#"{
+    let weave = r#"{
       "weavecode": 1,
       "start": "in-review",
       "state": {
@@ -198,7 +198,7 @@ fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
     Plain_1 --> [*]
 "
     );
-    assert_eq!(drawn(draft)?, expected);
+    assert_eq!(drawn(weave)?, expected);
     Ok(())
 }
 
@@ -206,7 +206,7 @@ fn graph_0026_24_4_escapes_what_mermaid_would_misread() -> TestResult {
 /// argument, is drawn as the weave writes it, as JSON.
 #[test]
 fn graph_0028_draws_a_command_written_as_a_list_as_json() -> TestResult {
-    let draft = r#"{
+    let weave = r#"{
       "weavecode": 1,
       "start": "checking",
       "state": { "checking": { "run": ["./check", "--strict"], "move": [{ "completed": "done" }] } }
@@ -218,7 +218,7 @@ fn graph_0028_draws_a_command_written_as_a_list_as_json() -> TestResult {
     done --> [*]
 "
     );
-    assert_eq!(drawn(draft)?, expected);
+    assert_eq!(drawn(weave)?, expected);
     Ok(())
 }
 
@@ -227,8 +227,8 @@ fn graph_0028_draws_a_command_written_as_a_list_as_json() -> TestResult {
 /// line.
 #[test]
 fn graph_0026_24_4_keeps_a_name_on_its_line() -> TestResult {
-    let draft = r#"{ "weavecode": 1, "start": "two\nlines", "state": { "two\nlines": { "move": [{ "go": "b" }] } } }"#;
-    let drawing = drawn(draft)?;
+    let weave = r#"{ "weavecode": 1, "start": "two\nlines", "state": { "two\nlines": { "move": [{ "go": "b" }] } } }"#;
+    let drawing = drawn(weave)?;
     assert!(
         drawing.contains("    state \"two#10;lines\" as _0\n"),
         "{drawing}"
@@ -239,8 +239,8 @@ fn graph_0026_24_4_keeps_a_name_on_its_line() -> TestResult {
 /// Decision 0026, item 24.4: a weave with faults is not drawn: every fault
 /// building it finds is said instead, the same the host refuses it for.
 #[test]
-fn graph_0026_24_4_does_not_draw_a_draft_with_faults() -> TestResult {
-    let draft = r#"{
+fn graph_0026_24_4_does_not_draw_a_weave_with_faults() -> TestResult {
+    let weave = r#"{
       "weavecode": 1,
       "start": "nowhere",
       "state": {
@@ -248,8 +248,8 @@ fn graph_0026_24_4_does_not_draw_a_draft_with_faults() -> TestResult {
         "b": { "move": [{ "completed": "a" }] }
       }
     }"#;
-    let definition = Definition::from_json(draft)?;
-    let faults = mermaid(&definition).err().ok_or("drawn")?;
+    let weave = Weave::from_json(weave)?;
+    let faults = mermaid(&weave).err().ok_or("drawn")?;
     assert_eq!(
         faults,
         vec![
@@ -268,10 +268,10 @@ fn graph_0026_24_4_does_not_draw_a_draft_with_faults() -> TestResult {
             },
         ]
     );
-    let draft =
+    let weave =
         r#"{ "weavecode": 1, "start": "b", "state": { "b": { "move": [{ "completed": "a" }] } } }"#;
-    let definition = Definition::from_json(draft)?;
-    let faults = mermaid(&definition).err().ok_or("drawn")?;
+    let weave = Weave::from_json(weave)?;
+    let faults = mermaid(&weave).err().ok_or("drawn")?;
     assert_eq!(
         faults,
         vec![ConstructionError::NoCommand {
@@ -288,13 +288,13 @@ fn graph_0026_24_4_does_not_draw_a_draft_with_faults() -> TestResult {
 /// still drawn, its edge labelled `when` alone.
 #[test]
 fn graph_0026_24_4_labels_a_condition_that_cannot_be_written_when() -> TestResult {
-    let definition: Definition = Definition::new()
+    let weave: Weave = Weave::new()
         .start("a")
         .state("a")
         .when(Expr::compare(Op::Eq, Expr::literal(1), Expr::field("x")))
         .go("b")
         .into();
-    let drawing = mermaid(&definition).map_err(|faults| format!("{faults:?}"))?;
+    let drawing = mermaid(&weave).map_err(|faults| format!("{faults:?}"))?;
     assert!(drawing.contains("    a --> b: when\n"), "{drawing}");
     Ok(())
 }

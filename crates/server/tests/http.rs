@@ -10,11 +10,11 @@ use std::error::Error;
 use axum::http::StatusCode;
 use stoe_core::LoomManifest;
 use stoe_engine::AsItStands;
-use stoe_engine::serve::Draft;
+use stoe_engine::serve::WeaveId;
 use stoe_server::command::Leaves;
 use stoe_server::host;
 use stoe_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
-use stoe_server::weave::HostConfig;
+use stoe_server::loom::HostConfig;
 use support::StandIn;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -46,11 +46,11 @@ impl Drop for Server {
 async fn start(manifest: LoomManifest, records: StandIn) -> Result<Server, Box<dyn Error>> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let address = listener.local_addr()?;
-    let draft = Draft {
+    let weave = WeaveId {
         name: manifest.name.clone(),
         sha256: None,
     };
-    let app = http::router(manifest, records, draft);
+    let app = http::router(manifest, records, weave);
 
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;

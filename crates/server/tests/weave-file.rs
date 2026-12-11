@@ -14,9 +14,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stoe_core::LoomManifest;
 use stoe_engine::AsItStands;
-use stoe_server::host::{self, HostDocument};
+use stoe_server::host::{self, Threading};
 use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use stoe_server::weave::RunningLoom;
+use stoe_server::loom::RunningLoom;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -56,7 +56,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let file = format!("loom-definition-file-{}-{name}", std::process::id());
+        let file = format!("loom-weave-file-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(file);
         let _ = std::fs::remove_file(&path);
         Self(path)
@@ -81,7 +81,7 @@ impl Drop for Scratch {
 
 /// Start what the threading `document` says, on localhost.
 async fn start(document: &Value) -> Result<RunningLoom, Failure> {
-    let host = host::settle(HostDocument::from_json(&document.to_string())?)?;
+    let host = host::settle(Threading::from_json(&document.to_string())?)?;
     Ok(host.start().await?)
 }
 
@@ -137,11 +137,11 @@ async fn wait_for(
 /// and started again from the same data file, the loom still holds all of
 /// them.
 #[tokio::test]
-async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> TestResult {
-    let definition = Scratch::holding("club.json", CLUB)?;
+async fn looms_host_serves_a_loom_from_a_weave_file_with_no_rust_type() -> TestResult {
+    let weave = Scratch::holding("club.json", CLUB)?;
     let data = Scratch::new("club.journal");
     let document = json!({
-        "weave": definition.path(),
+        "weave": weave.path(),
         "port": 0,
         "data": data.path(),
         "leaves": {
@@ -162,7 +162,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         .json()
         .await?;
     // The loom is named after its weave's file, without `.json`.
-    let file = format!("loom-definition-file-{}-club", std::process::id());
+    let file = format!("loom-weave-file-{}-club", std::process::id());
     assert_eq!(manifest.name, file);
 
     // The state a sender writes is not read: every book is proposed. The
@@ -212,7 +212,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
 /// 12), and a way out that can never be taken are each refused, in words
 /// that say which.
 #[tokio::test]
-async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> TestResult {
+async fn looms_construct_weave_file_that_is_not_a_loom_does_not_start() -> TestResult {
     let refused = |document: Value| async move {
         match start(&document).await {
             Ok(_) => "the loom started".to_string(),

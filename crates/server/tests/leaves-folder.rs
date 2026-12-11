@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use stoe_engine::AsItStands;
-use stoe_server::host::{self, HostDocument};
+use stoe_server::host::{self, Threading};
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::weave::RunningLoom;
+use stoe_server::loom::RunningLoom;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -78,8 +78,8 @@ impl Drop for Folder {
 /// file in `folder`; or, with no document, the weave `loom` alone.
 async fn start(document: Option<&Value>, loom: &Path) -> Result<RunningLoom, Failure> {
     let document = match document {
-        Some(document) => HostDocument::from_json(&document.to_string())?,
-        None => HostDocument::default(),
+        Some(document) => Threading::from_json(&document.to_string())?,
+        None => Threading::default(),
     };
     let mut document = document;
     document.weave = Some(loom.to_string_lossy().into_owned());
@@ -124,7 +124,7 @@ async fn asked(url: &str) -> Result<String, Failure> {
 /// it passed, and the question is `green`. With no such file, the loom
 /// does not start: the command is missing.
 #[tokio::test]
-async fn looms_host_a_definition_alone_runs_with_its_leaves_folder() -> TestResult {
+async fn looms_host_a_weave_alone_runs_with_its_leaves_folder() -> TestResult {
     let folder = Folder::new("alone")?;
     folder.leaf("check", "cat > /dev/null; exit 0")?;
     let bare = folder.holding("bare.json", &checker().to_string())?;
@@ -168,14 +168,13 @@ async fn looms_command_a_leaf_with_only_a_limit_keeps_its_limit() -> TestResult 
 /// in. The `check` beside the weave passes, though the
 /// threading's folder has a `leaves/check` that fails.
 #[tokio::test]
-async fn looms_command_definition_finds_its_folder_beside_its_file_not_the_host_document()
--> TestResult {
+async fn looms_command_weave_finds_its_folder_beside_its_file_not_the_threading() -> TestResult {
     let defined = Folder::new("defined")?;
     defined.leaf("check", "exit 0")?;
-    let definition = defined.holding("definition.json", &checker().to_string())?;
+    let weave = defined.holding("weave.json", &checker().to_string())?;
     let hosting = Folder::new("hosting")?;
     hosting.leaf("check", "exit 1")?;
-    let said = json!({ "weave": definition, "port": 0 });
+    let said = json!({ "weave": weave, "port": 0 });
     let document = hosting.holding("host.json", &said.to_string())?;
 
     let host = host::settle(host::read(&document)?)?;
@@ -186,11 +185,11 @@ async fn looms_command_definition_finds_its_folder_beside_its_file_not_the_host_
     Ok(())
 }
 
-/// Why a loom whose weave `definition` writes, in `folder`, with
+/// Why a loom whose weave `weave` writes, in `folder`, with
 /// `document` as its threading, was not started; empty when it
 /// started.
-async fn refusal(folder: &Folder, document: Option<&Value>, definition: &Value) -> String {
-    let Ok(file) = folder.holding("draft.json", &definition.to_string()) else {
+async fn refusal(folder: &Folder, document: Option<&Value>, weave: &Value) -> String {
+    let Ok(file) = folder.holding("weave.json", &weave.to_string()) else {
         return "the weave could not be written".to_string();
     };
     match start(document, &file).await {
@@ -204,9 +203,9 @@ async fn refusal(folder: &Folder, document: Option<&Value>, definition: &Value) 
 
 /// The checker, its command `run` written as `command`.
 fn checking(command: &Value) -> Value {
-    let mut definition = checker();
-    definition["state"]["checking"]["run"] = command.clone();
-    definition
+    let mut weave = checker();
+    weave["state"]["checking"]["run"] = command.clone();
+    weave
 }
 
 /// **`LOOM-command`** (decision 0025, item 23.8). At start the host finds

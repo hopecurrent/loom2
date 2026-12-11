@@ -84,7 +84,7 @@ pub fn release_of(version: &str, commit: Option<&str>) -> String {
 /// What a loom says of the weave it runs: its name, and the SHA-256 of
 /// the weave's bytes as the host was handed them, in lower-case hex.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Draft {
+pub struct WeaveId {
     /// The loom's name, as its manifest says it.
     pub name: String,
     /// The SHA-256 of the weave's bytes; none when the host was handed no
@@ -93,7 +93,7 @@ pub struct Draft {
     pub sha256: Option<String>,
 }
 
-impl Draft {
+impl WeaveId {
     /// The weave called `name` whose bytes are `bytes`.
     #[must_use]
     pub fn of(name: impl Into<String>, bytes: &[u8]) -> Self {
@@ -388,14 +388,14 @@ impl Reply {
     /// `status` `pass`, `releaseId` the build ([`release_id`]), `version`
     /// the weavecode version, and `weave`.
     #[must_use]
-    pub fn health(draft: &Draft) -> Self {
+    pub fn health(weave: &WeaveId) -> Self {
         Self {
             status: 200,
             body: json!({
                 "status": "pass",
                 "releaseId": release_id(),
                 "version": WEAVECODE_VERSION.to_string(),
-                "weave": draft,
+                "weave": weave,
             }),
         }
     }

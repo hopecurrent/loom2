@@ -5,7 +5,7 @@
 //! The spec has no requirement id for the token yet: these tests cite
 //! decision 0025, point 9.
 
-use stoe_engine::host::{CHALLENGE, FromEnv, HostDocument, OPEN_PATH, Token, allows};
+use stoe_engine::host::{CHALLENGE, FromEnv, OPEN_PATH, Threading, Token, allows};
 
 /// The token `secret`, which is not empty.
 fn token(secret: &str) -> Result<Token, String> {
@@ -68,7 +68,7 @@ fn token_set_leaves_get_health_open() -> Result<(), String> {
 /// token is never written out.
 #[test]
 fn token_is_read_from_the_variable_the_threading_names() -> Result<(), String> {
-    let document = HostDocument::from_json(r#"{ "token": { "env": "STOE_TOKEN" } }"#)
+    let document = Threading::from_json(r#"{ "token": { "env": "STOE_TOKEN" } }"#)
         .map_err(|error| error.to_string())?;
     let named = document.token.clone().ok_or("no token named")?;
     assert_eq!(
@@ -92,15 +92,15 @@ fn token_is_read_from_the_variable_the_threading_names() -> Result<(), String> {
     assert_eq!(Token::new(""), None);
 
     // A token written in the threading itself is not one.
-    assert!(HostDocument::from_json(r#"{ "token": "s3cret" }"#).is_err());
-    assert!(HostDocument::from_json(r#"{ "token": { "env": "A", "value": "s3cret" } }"#).is_err());
+    assert!(Threading::from_json(r#"{ "token": "s3cret" }"#).is_err());
+    assert!(Threading::from_json(r#"{ "token": { "env": "A", "value": "s3cret" } }"#).is_err());
 
     // A token named over another stands; one named under none is kept.
-    let other = HostDocument::from_json(r#"{ "token": { "env": "OTHER" } }"#)
+    let other = Threading::from_json(r#"{ "token": { "env": "OTHER" } }"#)
         .map_err(|error| error.to_string())?;
     assert_eq!(other.clone().over(document.clone()).token, other.token);
     assert_eq!(
-        HostDocument::default().over(document.clone()).token,
+        Threading::default().over(document.clone()).token,
         document.token
     );
     Ok(())

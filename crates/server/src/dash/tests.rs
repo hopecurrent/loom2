@@ -27,7 +27,7 @@ fn a_threading_says_where_the_loom_is_and_its_token() -> Result<(), String> {
     let file = std::env::temp_dir().join(format!("loom-dash-unit-{}.json", std::process::id()));
     std::fs::write(
         &file,
-        r#"{ "weave": "a/draft.json", "token": { "env": "DASH_UNIT_TOKEN" } }"#,
+        r#"{ "weave": "a/weave.json", "token": { "env": "DASH_UNIT_TOKEN" } }"#,
     )
     .map_err(|error| error.to_string())?;
     let set = watched(&file, |_| Some("s3cret".to_string()), None);
@@ -38,7 +38,7 @@ fn a_threading_says_where_the_loom_is_and_its_token() -> Result<(), String> {
     assert_eq!(set.named.as_deref(), Some("DASH_UNIT_TOKEN"));
     assert_eq!(set.token, Ok(Some("s3cret".to_string())));
     // Found beside the threading, as a host finds it (item 25.5a).
-    assert_eq!(set.draft, std::env::temp_dir().join("a/draft.json"));
+    assert_eq!(set.weave, std::env::temp_dir().join("a/weave.json"));
     let unset = unset?;
     assert!(
         unset
@@ -81,7 +81,7 @@ fn since_is_read_as_a_loom_writes_it() {
 /// soonest it opens; a weave with faults has none.
 #[test]
 fn the_soonest_after_of_each_state() {
-    let draft = r#"{
+    let weave = r#"{
       "weavecode": 1,
       "start": "new",
       "state": {
@@ -90,7 +90,7 @@ fn the_soonest_after_of_each_state() {
         "kept": {}
       }
     }"#;
-    let afters = afters(draft.as_bytes());
+    let afters = afters(weave.as_bytes());
     assert_eq!(
         afters,
         BTreeMap::from([("new".to_string(), 60_000), ("done".to_string(), 2_000)])
@@ -197,7 +197,7 @@ fn clickhouse_is_known_by_the_table_it_inserts_into() {
 /// listed; ClickHouse, its headers read, a variable not set said.
 #[test]
 fn a_threading_says_where_its_events_are() -> Result<(), String> {
-    let document = stoe_engine::host::HostDocument::from_json(
+    let document = stoe_engine::host::Threading::from_json(
         r#"{ "adapters": [
             { "command": "adapters/append-to-file" },
             { "command": "STOE_EVENTS_FILE=events.jsonl adapters/append-to-file" },

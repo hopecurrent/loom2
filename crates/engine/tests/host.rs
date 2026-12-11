@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use stoe_engine::event::LOG_KEEP;
-use stoe_engine::host::{DEFAULT_LIMIT, HostDocument, Leaf, Leaves, WrittenLeaf};
+use stoe_engine::host::{DEFAULT_LIMIT, Leaf, Leaves, Threading, WrittenLeaf};
 
 /// **`LOOM-leaf`.** The first leaf given for an effect is the one kept,
 /// however it is given, and an effect no leaf was given for has none.
@@ -133,7 +133,7 @@ fn looms_leaf_written_with_no_limit_has_the_default() -> Result<(), serde_json::
 /// a record is placed where it is sent, or at the start. So is a value of
 /// the wrong kind, and a length of time that is not one.
 #[test]
-fn looms_host_document_unknown_keys_are_errors_that_name_them() {
+fn looms_threading_unknown_keys_are_errors_that_name_them() {
     let cases = [
         (
             r#"{ "weave": "dev", "prot": 3000 }"#,
@@ -193,7 +193,7 @@ fn looms_host_document_unknown_keys_are_errors_that_name_them() {
     ];
 
     for (document, says) in cases {
-        let error = HostDocument::from_json(document)
+        let error = Threading::from_json(document)
             .err()
             .map(|error| error.to_string())
             .unwrap_or_default();
@@ -211,14 +211,14 @@ const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapt
 /// A word inside the token's `{ "env": … }` is refused the same way.
 #[test]
 fn looms_host_threading_unknown_word_names_it_and_every_key_read() {
-    let error = HostDocument::from_json(r#"{ "port": 0, "adaptors": [] }"#)
+    let error = Threading::from_json(r#"{ "port": 0, "adaptors": [] }"#)
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
     let says = format!("unknown field `adaptors`, expected one of {KEYS} at line 1");
     assert!(error.starts_with(&says), "{error}");
 
-    let error = HostDocument::from_json(r#"{ "token": { "env": "T", "value": "x" } }"#)
+    let error = Threading::from_json(r#"{ "token": { "env": "T", "value": "x" } }"#)
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
@@ -234,19 +234,19 @@ fn looms_host_threading_unknown_word_names_it_and_every_key_read() {
 /// stands. Anything else is a read error that says which forms are read.
 #[test]
 fn decision_0025_log_keep_is_a_size_and_8kb_unsaid() -> Result<(), serde_json::Error> {
-    let keep = |json: &str| HostDocument::from_json(json).map(|document| document.log_keep());
+    let keep = |json: &str| Threading::from_json(json).map(|document| document.log_keep());
     assert_eq!(keep(r#"{ "log_keep": "8kb" }"#)?, 8 * 1024);
     assert_eq!(keep(r#"{ "log_keep": "512b" }"#)?, 512);
     assert_eq!(keep(r#"{ "log_keep": "1mb" }"#)?, 1024 * 1024);
     assert_eq!(keep("{}")?, LOG_KEEP);
     assert_eq!(LOG_KEEP, 8 * 1024);
 
-    let said = HostDocument::from_json(r#"{ "log_keep": "2kb" }"#)?;
-    assert_eq!(said.clone().over(HostDocument::default()).log_keep(), 2048);
-    assert_eq!(HostDocument::default().over(said).log_keep(), 2048);
+    let said = Threading::from_json(r#"{ "log_keep": "2kb" }"#)?;
+    assert_eq!(said.clone().over(Threading::default()).log_keep(), 2048);
+    assert_eq!(Threading::default().over(said).log_keep(), 2048);
 
     for wrong in [r#""8 KB""#, r#""8""#, r#""kb""#, r#""8gb""#] {
-        let error = HostDocument::from_json(&format!(r#"{{ "log_keep": {wrong} }}"#))
+        let error = Threading::from_json(&format!(r#"{{ "log_keep": {wrong} }}"#))
             .err()
             .map(|error| error.to_string())
             .unwrap_or_default();
@@ -255,6 +255,6 @@ fn decision_0025_log_keep_is_a_size_and_8kb_unsaid() -> Result<(), serde_json::E
             "{wrong}: {error}"
         );
     }
-    assert!(HostDocument::from_json(r#"{ "log_keep": 8192 }"#).is_err());
+    assert!(Threading::from_json(r#"{ "log_keep": 8192 }"#).is_err());
     Ok(())
 }

@@ -188,7 +188,7 @@ impl<R, P> Loom<R, P> {
     /// clock, no socket, no fetch.
     ///
     /// A weave says which states it has and which is the start; see
-    /// [`Definition::parts`](crate::define::Definition::parts).
+    /// [`Weave::parts`](crate::define::Weave::parts).
     ///
     /// # Errors
     ///
@@ -276,7 +276,7 @@ impl<R, P> Loom<R, P> {
 /// **`LOOM-construct`.** Every fault of the table and the commands, in the
 /// order [`Loom::new`] documents: the table's, then the commands', then each
 /// way out beside a command. Everything but the manifest, whose address is
-/// the caller's: [`Definition::parts`](crate::define::Definition::parts)
+/// the caller's: [`Weave::parts`](crate::define::Weave::parts)
 /// runs this too, so a weave with faults of its own says these as well.
 pub(crate) fn check_table_and_commands<R, P>(
     table: &[Transition<R, P>],

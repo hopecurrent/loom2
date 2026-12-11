@@ -429,7 +429,7 @@ fn looms_words_each_comparison_is_written_name_then_value() -> Result<(), serde_
     ] {
         for value in [
             json!(3),
-            json!("draft"),
+            json!("weave"),
             json!(null),
             json!([1, 2]),
             json!({ "a": 1 }),

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use stoe_core::Transition;
 use stoe_engine::construct::{Loom, LoomParts, Timeout};
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::failure::FailureKind;
 use stoe_engine::serve;
 use stoe_engine::{
@@ -41,8 +41,8 @@ fn parcel() -> Parcel {
 /// A parcel is sorted at once, and waits on the shelf: it is held after 50 milliseconds. `sorting` is the
 /// start; a parcel placed in `returned` goes straight through `sorting`.
 #[rustfmt::skip]
-fn post() -> Definition {
-    Definition::new()
+fn post() -> Weave {
+    Weave::new()
         .start("sorting")
         .state("sorting")
             .go("shelved")
@@ -233,7 +233,7 @@ impl Serialize for Unprintable {
 #[test]
 fn looms_verb_record_that_cannot_be_written_is_an_error_not_a_null_record() -> TestResult {
     #[rustfmt::skip]
-    let parts: LoomParts<Unprintable> = Definition::new()
+    let parts: LoomParts<Unprintable> = Weave::new()
         .start("sorting")
         .state("sorting")
             .go("shelved")

@@ -16,8 +16,8 @@ use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
 use stoe_engine::serve::sha256;
-use stoe_server::host::{self, HostDocument};
-use stoe_server::weave::RunningLoom;
+use stoe_server::host::{self, Threading};
+use stoe_server::loom::RunningLoom;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -60,17 +60,17 @@ impl Drop for Scratch {
 /// `guarded`, and the threading that says where it is.
 struct Loom {
     running: RunningLoom,
-    draft: Scratch,
+    weave: Scratch,
     threading: Scratch,
 }
 
 async fn loom(name: &str, guarded: bool) -> Result<Loom, Box<dyn Error + Send + Sync>> {
-    let draft = Scratch::holding(&format!("{name}.json"), DESK)?;
-    let mut document = json!({ "weave": draft.0, "port": 0 });
+    let weave = Scratch::holding(&format!("{name}.json"), DESK)?;
+    let mut document = json!({ "weave": weave.0, "port": 0 });
     if guarded {
         document["token"] = json!({ "env": VARIABLE });
     }
-    let host = host::settle_with(HostDocument::from_json(&document.to_string())?, |_| {
+    let host = host::settle_with(Threading::from_json(&document.to_string())?, |_| {
         Some(SECRET.to_string())
     })?;
     let running = host.start().await?;
@@ -78,7 +78,7 @@ async fn loom(name: &str, guarded: bool) -> Result<Loom, Box<dyn Error + Send + 
     let threading = Scratch::holding(&format!("{name}-threading.json"), &document.to_string())?;
     Ok(Loom {
         running,
-        draft,
+        weave,
         threading,
     })
 }
@@ -249,13 +249,13 @@ async fn dash_shows_health_and_what_each_loom_holds() -> TestResult {
             "up": true,
             "release": stoe_engine::serve::release_id(),
             "version": seen["health"]["version"],
-            "name": host::name_of(&first.draft.0),
+            "name": host::name_of(&first.weave.0),
             "sha256": here,
         })
     );
     assert_eq!(
         seen["weave"],
-        json!({ "path": first.draft.0.display().to_string(), "sha256": here, "same": true })
+        json!({ "path": first.weave.0.display().to_string(), "sha256": here, "same": true })
     );
     assert_eq!(
         seen["held"],
@@ -305,11 +305,11 @@ async fn dash_says_what_a_loom_holds_now() -> TestResult {
 /// one the loom says, and `same` is false. One that cannot be read is
 /// said too, and not drawn.
 #[tokio::test]
-async fn dash_says_when_the_draft_here_is_not_what_runs() -> TestResult {
+async fn dash_says_when_the_weave_here_is_not_what_runs() -> TestResult {
     let desk = loom("changed", false).await?;
     let dash = Dash::start(&[&desk.threading.0], false).await?;
     let changed = DESK.replace("\"1h\"", "\"2h\"");
-    std::fs::write(&desk.draft.0, &changed)?;
+    std::fs::write(&desk.weave.0, &changed)?;
     let seen = &dash.looms().await?[0];
     assert_eq!(seen["health"]["sha256"], json!(sha256(DESK.as_bytes())));
     assert_eq!(seen["weave"]["sha256"], json!(sha256(changed.as_bytes())));
@@ -318,7 +318,7 @@ async fn dash_says_when_the_draft_here_is_not_what_runs() -> TestResult {
     assert!(svg.contains("after 2h"), "the weave here is drawn");
 
     std::fs::write(
-        &desk.draft.0,
+        &desk.weave.0,
         "{ \"weavecode\": 1, \"start\": \"nowhere\", \"state\": {} }",
     )?;
     let seen = &dash.looms().await?[0];
@@ -330,7 +330,7 @@ async fn dash_says_when_the_draft_here_is_not_what_runs() -> TestResult {
             .is_empty()
     );
 
-    std::fs::remove_file(&desk.draft.0)?;
+    std::fs::remove_file(&desk.weave.0)?;
     let seen = &dash.looms().await?[0];
     assert!(seen["weave"]["error"].is_string(), "{seen}");
     assert!(seen["drawing"]["faults"].is_array());
@@ -345,10 +345,10 @@ async fn dash_says_when_the_draft_here_is_not_what_runs() -> TestResult {
 /// folder, `dash` finds the weave a threading names beside the threading,
 /// as the host does, and says the loom runs what is here.
 #[tokio::test]
-async fn dash_finds_the_draft_beside_the_threading() -> TestResult {
+async fn dash_finds_the_weave_beside_the_threading() -> TestResult {
     let desk = loom("beside", false).await?;
     let name = desk
-        .draft
+        .weave
         .0
         .file_name()
         .ok_or("the weave has no name")?
@@ -359,7 +359,7 @@ async fn dash_finds_the_draft_beside_the_threading() -> TestResult {
 
     let dash = Dash::start(&[&threading.0], false).await?;
     let seen = &dash.looms().await?[0];
-    assert_eq!(seen["weave"]["path"], json!(desk.draft.0), "{seen}");
+    assert_eq!(seen["weave"]["path"], json!(desk.weave.0), "{seen}");
     assert_eq!(seen["weave"]["same"], json!(true), "{seen}");
 
     dash.stop().await?;
@@ -373,8 +373,8 @@ async fn dash_finds_the_draft_beside_the_threading() -> TestResult {
 #[tokio::test]
 async fn a_loom_that_does_not_answer_is_shown_down() -> TestResult {
     let up = loom("up", false).await?;
-    let draft = Scratch::holding("gone.json", DESK)?;
-    let gone = json!({ "weave": draft.0, "port": closed_port().await? });
+    let weave = Scratch::holding("gone.json", DESK)?;
+    let gone = json!({ "weave": weave.0, "port": closed_port().await? });
     let gone = Scratch::holding("gone-threading.json", &gone.to_string())?;
     let dash = Dash::start(&[&gone.0, &up.threading.0], false).await?;
 
@@ -445,8 +445,8 @@ async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
         asked.clone(),
     )
     .await?;
-    let draft = Scratch::holding("asked.json", DESK)?;
-    let threading = json!({ "weave": draft.0, "port": port, "listen": "0.0.0.0", "token": { "env": VARIABLE } });
+    let weave = Scratch::holding("asked.json", DESK)?;
+    let threading = json!({ "weave": weave.0, "port": port, "listen": "0.0.0.0", "token": { "env": VARIABLE } });
     let threading = Scratch::holding("asked-threading.json", &threading.to_string())?;
     let dash = Dash::start(&[&threading.0], true).await?;
 
@@ -485,7 +485,7 @@ async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
 /// asked without it.
 #[tokio::test]
 async fn answers_that_are_not_a_looms_are_said() -> TestResult {
-    let draft = Scratch::holding("odd.json", DESK)?;
+    let weave = Scratch::holding("odd.json", DESK)?;
     let answers = [
         ((503, String::new()), (401, String::new()), "503", "401"),
         (
@@ -505,7 +505,7 @@ async fn answers_that_are_not_a_looms_are_said() -> TestResult {
     let mut expected = Vec::new();
     for (at, (health, held, down, unread)) in answers.into_iter().enumerate() {
         let port = made_up(health, held, Asked::default()).await?;
-        let threading = json!({ "weave": draft.0, "port": port });
+        let threading = json!({ "weave": weave.0, "port": port });
         threadings.push(Scratch::holding(
             &format!("odd-{at}.json"),
             &threading.to_string(),
@@ -518,7 +518,7 @@ async fn answers_that_are_not_a_looms_are_said() -> TestResult {
         Asked::default(),
     )
     .await?;
-    let guarded = json!({ "weave": draft.0, "port": port, "token": { "env": VARIABLE } });
+    let guarded = json!({ "weave": weave.0, "port": port, "token": { "env": VARIABLE } });
     threadings.push(Scratch::holding("odd-guarded.json", &guarded.to_string())?);
     let paths: Vec<&PathBuf> = threadings.iter().map(|scratch| &scratch.0).collect();
     let dash = Dash::start(&paths, false).await?;
@@ -573,10 +573,10 @@ async fn a_threading_that_cannot_be_read_refuses_the_start() -> TestResult {
 async fn a_port_in_use_refuses_the_start() -> TestResult {
     let taken = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = taken.local_addr()?.port();
-    let draft = Scratch::holding("taken.json", DESK)?;
+    let weave = Scratch::holding("taken.json", DESK)?;
     let threading = Scratch::holding(
         "taken-threading.json",
-        &json!({ "weave": draft.0 }).to_string(),
+        &json!({ "weave": weave.0 }).to_string(),
     )?;
     let output = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("dash")

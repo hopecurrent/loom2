@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use stoe_core::{Exited, Expr, Guard, Op, Times, Transition, all};
 use stoe_engine::construct::{ConstructionError, Loom, LoomParts, Timeout};
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::failure::FailureKind;
 use stoe_engine::{
     Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Started, Store, Verb, serve,
@@ -17,8 +17,8 @@ use stoe_engine::{
 /// A record is queued, and goes at once to `checking`, which has no way out
 /// of its own: the tests give it its command and its ways out by hand.
 #[rustfmt::skip]
-fn checks() -> Definition {
-    Definition::new()
+fn checks() -> Weave {
+    Weave::new()
         .start("queued")
         .state("queued")
             .go("checking")
@@ -86,7 +86,7 @@ fn looms_verb_a_state_given_one_command_builds() -> Result<(), String> {
 /// completed row to `landing`, a failed row to `queued`, and a timeout.
 #[test]
 fn looms_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(), String> {
-    let definition = Definition::from_json(
+    let weave = Weave::from_json(
         r#"{
           "weavecode": 1,
           "start": "checking",
@@ -103,7 +103,7 @@ fn looms_construct_the_json_form_builds_a_command_and_its_ways_out() -> Result<(
         }"#,
     )
     .map_err(|error| error.to_string())?;
-    let mut parts: LoomParts<Value> = definition
+    let mut parts: LoomParts<Value> = weave
         .parts("checks")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://checks.test".to_string();
