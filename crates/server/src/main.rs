@@ -127,6 +127,15 @@ enum Tool {
         /// The draft's file, or `-` to read the draft from stdin.
         #[arg(value_name = "DRAFT")]
         draft: String,
+        /// Print one JSON object whatever is found: `{"draft": <file>,
+        /// "faults": [...]}`, each fault `{"line", "column", "path",
+        /// "code", "message"}`; `path` is a JSON Pointer (RFC 6901) to what
+        /// the fault is about, `code` a stable kebab-case name of its kind
+        /// (`dead-way-out`, `unknown-start`, ...). A draft that cannot be
+        /// read is `{"draft": <file>, "error": <reason>}`. The exit
+        /// statuses are the same.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -136,9 +145,10 @@ enum Tool {
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
     match cli.tool.take() {
-        Some(Tool::Check { draft }) => {
+        Some(Tool::Check { draft, json }) => {
             let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
-            ExitCode::from(check(&draft, std::io::stdin(), &mut out, &mut err))
+            let stdin = std::io::stdin();
+            ExitCode::from(check(&draft, json, stdin, &mut out, &mut err))
         }
         None => match run(cli, |_| told_to_stop()) {
             Ok(()) => ExitCode::SUCCESS,
@@ -154,8 +164,15 @@ fn main() -> ExitCode {
 /// print each fault [`loom_engine::check::check`] finds to `out`, the file
 /// first. The status is 0 with no fault and 1 with any; a draft that
 /// cannot be read is 2, with the reason on `err`: "has faults" and "could
-/// not be checked" are not the same answer.
-fn check(draft: &str, stdin: impl Read, out: &mut impl Write, err: &mut impl Write) -> u8 {
+/// not be checked" are not the same answer. With `json`, one object is
+/// printed to `out` whatever is found, the reason included.
+fn check(
+    draft: &str,
+    json: bool,
+    stdin: impl Read,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> u8 {
     let text = if draft == "-" {
         std::io::read_to_string(stdin)
     } else {
@@ -163,6 +180,12 @@ fn check(draft: &str, stdin: impl Read, out: &mut impl Write, err: &mut impl Wri
     };
     let text = match text {
         Ok(text) => text,
+        Err(error) if json => {
+            let unread = serde_json::json!({ "draft": draft, "error": error.to_string() });
+            // A reader that has gone is not a fault of the draft.
+            let _ = writeln!(out, "{unread}");
+            return 2;
+        }
         Err(error) => {
             // Nowhere is left to say that stderr could not be written.
             let _ = writeln!(err, "loom: {draft}: {error}");
@@ -170,6 +193,11 @@ fn check(draft: &str, stdin: impl Read, out: &mut impl Write, err: &mut impl Wri
         }
     };
     let faults = loom_engine::check::check(&text);
+    if json {
+        let checked = serde_json::json!({ "draft": draft, "faults": faults });
+        let _ = writeln!(out, "{checked}");
+        return u8::from(!faults.is_empty());
+    }
     for fault in &faults {
         // A reader that has gone, as `head` goes, is not a fault of the draft.
         let _ = writeln!(out, "{draft}:{fault}");
