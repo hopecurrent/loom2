@@ -20,7 +20,7 @@ fn a_loom_is_asked_where_it_listens() {
 
 /// Decision 0026, point 5. From a threading the dashboard learns the
 /// loom's address, as a host settles it when the threading says none, the
-/// variable its token is read from, and its draft. A variable that is not
+/// variable its token is read from, and its draft, beside the threading. A variable that is not
 /// set is said, not read as no token.
 #[test]
 fn a_threading_says_where_the_loom_is_and_its_token() -> Result<(), String> {
@@ -30,14 +30,15 @@ fn a_threading_says_where_the_loom_is_and_its_token() -> Result<(), String> {
         r#"{ "loom": "a/draft.json", "token": { "env": "DASH_UNIT_TOKEN" } }"#,
     )
     .map_err(|error| error.to_string())?;
-    let set = watched(&file, |_| Some("s3cret".to_string()));
-    let unset = watched(&file, |_| None);
+    let set = watched(&file, |_| Some("s3cret".to_string()), None);
+    let unset = watched(&file, |_| None, None);
     let _ = std::fs::remove_file(&file);
     let set = set?;
     assert_eq!(set.base, "http://127.0.0.1:3000");
     assert_eq!(set.named.as_deref(), Some("DASH_UNIT_TOKEN"));
     assert_eq!(set.token, Ok(Some("s3cret".to_string())));
-    assert_eq!(set.draft, PathBuf::from("a/draft.json"));
+    // Found beside the threading, as a host finds it (item 25.5a).
+    assert_eq!(set.draft, std::env::temp_dir().join("a/draft.json"));
     let unset = unset?;
     assert!(
         unset
@@ -136,5 +137,160 @@ fn the_longest_waiting_come_first() {
             waited_ms: None,
             due: None,
         }]
+    );
+}
+
+/// Decision 0026, point 6, item 24.14. A command line runs the file
+/// adapter when its program is `append-to-file`; the file is
+/// `STOE_EVENTS_FILE` as the line sets it before the program, quoted or
+/// not, else `events.jsonl`. Any other command keeps no file the
+/// dashboard reads.
+#[test]
+fn the_file_adapter_is_known_by_its_command_line() {
+    assert_eq!(
+        file_of("adapters/append-to-file").as_deref(),
+        Some("events.jsonl")
+    );
+    assert_eq!(
+        file_of("STOE_EVENTS_FILE=/var/stoe/e.jsonl adapters/append-to-file").as_deref(),
+        Some("/var/stoe/e.jsonl")
+    );
+    assert_eq!(
+        file_of("env A=1 STOE_EVENTS_FILE='kept.jsonl' /opt/append-to-file").as_deref(),
+        Some("kept.jsonl")
+    );
+    assert_eq!(
+        file_of(r#"STOE_EVENTS_FILE="x.jsonl" "adapters/append-to-file""#).as_deref(),
+        Some("x.jsonl")
+    );
+    assert_eq!(file_of("adapters/send-to-slack"), None);
+    assert_eq!(file_of("STOE_EVENTS_FILE=x.jsonl"), None);
+    assert_eq!(file_of(""), None);
+}
+
+/// Decision 0026, point 6, item 24.14. An address is ClickHouse's when it
+/// inserts into `stoe_events`; it is asked at its scheme, host and port,
+/// with no path, query or user. Any other address keeps nothing the
+/// dashboard reads.
+#[test]
+fn clickhouse_is_known_by_the_table_it_inserts_into() {
+    let base = clickhouse_of(
+        "https://u:p@abc.clickhouse.cloud:8443/x?query=INSERT%20INTO%20stoe_events%20FORMAT%20JSONEachRow&async_insert=1#f",
+    );
+    assert_eq!(
+        base.map(|base| base.to_string()).as_deref(),
+        Some("https://abc.clickhouse.cloud:8443/")
+    );
+    assert_eq!(clickhouse_of("https://hooks.example/post"), None);
+    assert_eq!(
+        clickhouse_of("https://h/?query=INSERT%20INTO%20other"),
+        None
+    );
+    assert_eq!(clickhouse_of("not an address"), None);
+    assert!(NEWEST.contains(&format!("LIMIT {RECENT} ")), "{NEWEST}");
+}
+
+/// Decision 0026, point 6, item 24.14. Of a threading's adapters, those
+/// the dashboard reads, each once: the file beside the threading, unless
+/// `--events` names another, which is read even when no file adapter is
+/// listed; ClickHouse, its headers read, a variable not set said.
+#[test]
+fn a_threading_says_where_its_events_are() -> Result<(), String> {
+    let document = loom_engine::host::HostDocument::from_json(
+        r#"{ "adapters": [
+            { "command": "adapters/append-to-file" },
+            { "command": "STOE_EVENTS_FILE=events.jsonl adapters/append-to-file" },
+            { "command": "STOE_EVENTS_FILE=/abs/e.jsonl adapters/append-to-file" },
+            { "command": "notify" },
+            { "url": "https://hook.example/" },
+            { "url": "http://ch:8123/?query=INSERT%20INTO%20stoe_events", "headers": {
+                "X-ClickHouse-User": "reader", "X-ClickHouse-Key": { "env": "KEY" } } }
+        ] }"#,
+    )
+    .map_err(|error| error.to_string())?;
+    let folder = Path::new("here");
+    let base =
+        clickhouse_of("http://ch:8123/?query=INSERT%20INTO%20stoe_events").ok_or("no base")?;
+    assert_eq!(
+        kept(&document.adapters, folder, None, |_| Some("k".to_string())),
+        [
+            Kept::File(PathBuf::from("here/events.jsonl")),
+            Kept::File(PathBuf::from("/abs/e.jsonl")),
+            Kept::ClickHouse {
+                base: base.clone(),
+                headers: Ok(vec![
+                    ("X-ClickHouse-Key".to_string(), "k".to_string()),
+                    ("X-ClickHouse-User".to_string(), "reader".to_string()),
+                ]),
+            },
+        ]
+    );
+    let over = Path::new("over.jsonl");
+    let told = kept(&document.adapters, folder, Some(over), |_| None);
+    assert_eq!(told.len(), 2);
+    assert_eq!(told[0], Kept::File(over.to_path_buf()));
+    assert!(
+        matches!(&told[1], Kept::ClickHouse { headers: Err(error), .. } if error.contains("KEY")),
+        "{told:?}"
+    );
+    assert_eq!(
+        kept(&[], folder, Some(over), |_| None),
+        [Kept::File(over.to_path_buf())]
+    );
+    assert_eq!(kept(&[], folder, None, |_| None), []);
+    Ok(())
+}
+
+/// Decision 0026, point 6, item 24.14. From the file, the newest events
+/// of the loom's source first, at most [`RECENT`]; a line that is not an
+/// event is passed over; a file longer than [`TAIL`] is read from its
+/// end, the line cut there passed over; a file that is not there is said.
+#[test]
+fn the_newest_events_are_read_from_the_end_of_the_file() -> Result<(), String> {
+    let path = std::env::temp_dir().join(format!("loom-dash-unit-events-{}", std::process::id()));
+    let event = |n: usize, source: &str| {
+        serde_json::json!({ "id": n.to_string(), "source": source, "type": "t",
+            "time": format!("{n}"), "subject": "s", "data": { "to": "x", "exit": null } })
+        .to_string()
+    };
+    let mut text = "a line that is no event\n".to_string();
+    for n in 0..30 {
+        text.push_str(&event(n, "mine"));
+        text.push('\n');
+        text.push_str(&event(n, "theirs"));
+        text.push('\n');
+    }
+    std::fs::write(&path, &text).map_err(|error| error.to_string())?;
+    let read = from_file(&path, "mine");
+    let long = "x".repeat(usize::try_from(TAIL).map_err(|error| error.to_string())?);
+    std::fs::write(
+        &path,
+        format!("{}\n{}\n", event(0, &long), event(1, "mine")),
+    )
+    .map_err(|error| error.to_string())?;
+    let tail = from_file(&path, "mine");
+    let _ = std::fs::remove_file(&path);
+    let read = read?;
+    assert_eq!(read.len(), RECENT);
+    assert_eq!(read[0]["id"], "29");
+    assert_eq!(read[RECENT - 1]["id"], "10");
+    assert_eq!(read[0]["data"], serde_json::json!({ "to": "x" }));
+    assert_eq!(tail?.len(), 1);
+    let gone = from_file(&path, "mine").err().unwrap_or_default();
+    assert!(gone.starts_with(&path.display().to_string()), "{gone}");
+    Ok(())
+}
+
+/// Decision 0026, point 6, item 24.14. An event is told the page with its
+/// ID, type, time, subject and `data`, no field of it `null`, and `data`
+/// written as a string read as JSON.
+#[test]
+fn an_event_is_shaped_for_the_page() {
+    let row = serde_json::json!({ "id": "1", "type": "t", "subject": "r", "ms": 5,
+        "data": "{\"exit\":1,\"stderr\":null}" });
+    assert_eq!(
+        shaped(&row, serde_json::json!("then")),
+        serde_json::json!({ "id": "1", "type": "t", "time": "then", "subject": "r",
+            "data": { "exit": 1 } })
     );
 }

@@ -180,6 +180,7 @@ enum Tool {
     /// name: its health, whether it runs the draft here, and its drawing
     /// with the records held in each state, asked again every few seconds.
     /// It asks each loom, with its token, and changes nothing on any.
+    /// What happened it reads from where each loom's adapters wrote it.
     Dash {
         /// Each loom's threading: where it listens, its token's variable,
         /// its draft.
@@ -188,6 +189,10 @@ enum Tool {
         /// The port to serve the page on.
         #[arg(short = 'p', long = "port", default_value_t = dash::DASH_PORT)]
         port: u16,
+        /// The file each loom's events are read from, over the one its
+        /// file adapter writes.
+        #[arg(long = "events", value_name = "FILE")]
+        events: Option<PathBuf>,
     },
 }
 
@@ -218,7 +223,11 @@ fn main() -> ExitCode {
         }
         Some(Tool::Graph { draft, format }) => draw(&draft, format),
         Some(Tool::Lsp) => lsp::run(),
-        Some(Tool::Dash { threadings, port }) => dash::serve(&threadings, port),
+        Some(Tool::Dash {
+            threadings,
+            port,
+            events,
+        }) => dash::serve(&threadings, port, events.as_deref()),
         None => match run(cli, |_| told_to_stop()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -288,7 +297,8 @@ fn print_said(out: &mut impl Write, shown: &str, faults: &[Fault], warnings: &[F
 }
 
 /// `loom check --host <threading>`: check the draft the threading names,
-/// as [`check`] does, then each command the host's start would refuse it
+/// found beside the threading as a host finds it ([`host::beside`]), as
+/// [`check`] does, then each command the host's start would refuse it
 /// for ([`command::unfound`]), each said at its state's command key, code
 /// `missing-command`. A threading that does not parse, or names no draft,
 /// is a fault of the threading's own file. The draft's warnings follow,
@@ -343,7 +353,9 @@ fn faults_of_threading(threading: &Path) -> Said {
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
     };
     let text = read(threading).map_err(|error| (None, error))?;
-    let (draft, leaves) = match HostDocument::from_json(&text) {
+    // The draft is found beside the threading, as the host finds it.
+    let document = HostDocument::from_json(&text).map(|document| host::beside(document, threading));
+    let (draft, leaves) = match document {
         Ok(HostDocument {
             loom: Some(loom),
             leaves,

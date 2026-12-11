@@ -24,8 +24,15 @@
 //! records held in each state as a line of its own under the state's
 //! command (decision 0028); it is laid out as SVG inside the binary, as
 //! `loom graph --format svg` lays it out.
+//!
+//! What happened is read from where the loom's adapters wrote it, never
+//! from the loom (decision 0023, point 3; decision 0026, point 6; item
+//! 24.14): the file `adapters/append-to-file` appends to, and ClickHouse's
+//! `stoe_events` (`adapters/clickhouse.sql`), asked with the adapter's own
+//! headers. Neither an adapter's address nor its headers reach the page.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Seek, SeekFrom};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -40,6 +47,7 @@ use axum::routing::get;
 use loom_engine::define::Definition;
 use loom_engine::event::rfc3339;
 use loom_engine::graph::Drawing;
+use loom_engine::host::{Adapter, AdapterTo};
 use loom_engine::serve::sha256;
 use loom_server::host::{self, DEFAULT_LISTEN, DEFAULT_PORT};
 use serde::Serialize;
@@ -54,6 +62,20 @@ pub(crate) const EVERY_SECONDS: u64 = 3;
 
 /// How many of a loom's records, those waiting longest, are shown.
 pub(crate) const LONGEST: usize = 5;
+
+/// How many of a loom's events, the newest, are shown from each adapter.
+pub(crate) const RECENT: usize = 20;
+
+/// How much of the end of an events file is read, in bytes: more than
+/// [`RECENT`] events, each with its stderr kept whole at the most a host
+/// keeps by default.
+const TAIL: u64 = 1 << 20;
+
+/// What ClickHouse is asked: the newest events of one source, its time in
+/// milliseconds, one JSON object a line. `{source:String}` is a query
+/// parameter, sent apart from the query, never written into it.
+const NEWEST: &str = "SELECT id, type, toUnixTimestamp64Milli(time) AS ms, subject, data \
+FROM stoe_events WHERE source = {source:String} ORDER BY time DESC LIMIT 20 FORMAT JSONEachRow";
 
 /// How long a loom is waited for before it is shown as down.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -74,9 +96,26 @@ struct Watched {
     /// The token: `None` for a loom with none, the reason when the variable
     /// the threading names is not set.
     token: Result<Option<String>, String>,
-    /// The draft's file on this machine, read from where `dash` runs, as a
-    /// host reads it.
+    /// The draft's file on this machine, found beside the threading as a
+    /// host finds it ([`host::beside`]).
     draft: PathBuf,
+    /// Where its adapters keep what happened, those the dashboard can read,
+    /// in the order the threading lists them.
+    kept: Vec<Kept>,
+}
+
+/// Where an adapter keeps a loom's events, as the dashboard reads them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Kept {
+    /// The file `adapters/append-to-file` appends to.
+    File(PathBuf),
+    /// ClickHouse, at `base`: the adapter's address with no path, query or
+    /// user. Asked with the adapter's headers, each variable read, or why
+    /// one could not be.
+    ClickHouse {
+        base: reqwest::Url,
+        headers: Result<Vec<(String, String)>, String>,
+    },
 }
 
 /// What the dashboard and every request it serves share.
@@ -110,6 +149,26 @@ struct Seen {
     /// The draft drawn as SVG with the counts in it: `svg`, or the
     /// `faults` it was not drawn for.
     drawing: Value,
+    /// What happened, from each adapter the dashboard can read, in the
+    /// order the threading lists them: empty when there is none.
+    history: Vec<History>,
+}
+
+/// What one adapter says happened to a loom, as `GET /looms` says it.
+#[derive(Debug, Serialize, PartialEq)]
+struct History {
+    /// `file` or `clickhouse`.
+    adapter: &'static str,
+    /// The file's path; `ClickHouse` for ClickHouse, whose address is not
+    /// said.
+    at: String,
+    /// The [`RECENT`] newest events of the loom, the newest first: each
+    /// `id`, `type`, `time`, `subject`, `data`, and `held`, whether the
+    /// loom holds the record now.
+    events: Vec<Value>,
+    /// Why the events could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 
 /// One record of those waiting longest, as `GET /looms` says it.
@@ -132,15 +191,17 @@ struct Waiting {
     due: Option<String>,
 }
 
-/// `loom dash <threading>… [--port N]`: learn each loom from its
-/// threading, serve the page on `127.0.0.1:<port>`, and stop when the
-/// process is told to. A threading that cannot be read, or names no
-/// draft, refuses the start, with the reason on stderr, and exits 1.
-pub(crate) fn serve(threadings: &[PathBuf], port: u16) -> ExitCode {
+/// `loom dash <threading>… [--port N] [--events FILE]`: learn each loom
+/// from its threading, serve the page on `127.0.0.1:<port>`, and stop when
+/// the process is told to. `events`, when given, is the file each loom's
+/// events are read from, over what its threading says. A threading that
+/// cannot be read, or names no draft, refuses the start, with the reason
+/// on stderr, and exits 1.
+pub(crate) fn serve(threadings: &[PathBuf], port: u16, events: Option<&Path>) -> ExitCode {
     let lookup = |name: &str| std::env::var(name).ok();
     let looms: Result<Vec<Watched>, String> = threadings
         .iter()
-        .map(|threading| watched(threading, lookup))
+        .map(|threading| watched(threading, lookup, events))
         .collect();
     match looms.and_then(|looms| listen(looms, port)) {
         Ok(()) => ExitCode::SUCCESS,
@@ -184,9 +245,16 @@ async fn listen(looms: Vec<Watched>, port: u16) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// The loom the threading at `path` says, its token read by `lookup`.
-fn watched(path: &Path, lookup: impl Fn(&str) -> Option<String>) -> Result<Watched, String> {
+/// The loom the threading at `path` says, its token and its adapters'
+/// headers read by `lookup`; its events read from `events` when given.
+fn watched(
+    path: &Path,
+    lookup: impl Fn(&str) -> Option<String>,
+    events: Option<&Path>,
+) -> Result<Watched, String> {
     let document = host::read(path).map_err(|error| error.to_string())?;
+    let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    let kept = kept(&document.adapters, &folder, events, &lookup);
     let Some(draft) = document.loom else {
         return Err(format!(
             "{}: the threading names no draft (\"loom\")",
@@ -208,7 +276,90 @@ fn watched(path: &Path, lookup: impl Fn(&str) -> Option<String>) -> Result<Watch
         named,
         token,
         draft: PathBuf::from(draft),
+        kept,
     })
+}
+
+/// Where `adapters`, listed in a threading in `folder`, keep the events,
+/// those the dashboard can read, each once: a file adapter's file, over
+/// which `events` stands when given, and ClickHouse. With `events` given
+/// and no file adapter listed, the file is read all the same.
+fn kept(
+    adapters: &[Adapter],
+    folder: &Path,
+    events: Option<&Path>,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Vec<Kept> {
+    let mut kept = Vec::new();
+    for adapter in adapters {
+        let one = match &adapter.to {
+            AdapterTo::Command(line) => file_of(line).map(|file| {
+                Kept::File(events.map_or_else(|| folder.join(file), Path::to_path_buf))
+            }),
+            AdapterTo::Url { url, .. } => clickhouse_of(url).map(|base| Kept::ClickHouse {
+                base,
+                headers: adapter.headers(&lookup),
+            }),
+        };
+        if let Some(one) = one.filter(|one| !kept.contains(one)) {
+            kept.push(one);
+        }
+    }
+    if let Some(events) = events
+        && !kept.iter().any(|one| matches!(one, Kept::File(_)))
+    {
+        kept.insert(0, Kept::File(events.to_path_buf()));
+    }
+    kept
+}
+
+/// The file the command line `line` appends events to, when it runs
+/// `adapters/append-to-file`: `STOE_EVENTS_FILE` as the line sets it before
+/// the command, else `events.jsonl`. None for any other command. The line
+/// is read as words split at spaces, an assignment's value unquoted.
+fn file_of(line: &str) -> Option<String> {
+    let mut file = "events.jsonl".to_string();
+    let mut words = line.split_whitespace().skip_while(|word| *word == "env");
+    loop {
+        let word = words.next()?;
+        match word.split_once('=') {
+            Some((name, value)) if !name.is_empty() && !name.contains('/') => {
+                if name == "STOE_EVENTS_FILE" {
+                    file = unquoted(value).to_string();
+                }
+            }
+            _ => {
+                let program = unquoted(word);
+                return (Path::new(program).file_name()? == "append-to-file").then_some(file);
+            }
+        }
+    }
+}
+
+/// `word` without the quotes around it, when it has a pair.
+fn unquoted(word: &str) -> &str {
+    ['\'', '"']
+        .iter()
+        .find_map(|quote| word.strip_prefix(*quote)?.strip_suffix(*quote))
+        .unwrap_or(word)
+}
+
+/// The address ClickHouse is asked at, when `url` is where events are
+/// inserted into `stoe_events`: its scheme, host and port, nothing else.
+fn clickhouse_of(url: &str) -> Option<reqwest::Url> {
+    let mut base = reqwest::Url::parse(url).ok()?;
+    let inserts = base
+        .query_pairs()
+        .any(|(name, value)| name == "query" && value.to_ascii_lowercase().contains("stoe_events"));
+    if !inserts {
+        return None;
+    }
+    base.set_query(None);
+    base.set_fragment(None);
+    base.set_path("/");
+    base.set_username("").ok()?;
+    base.set_password(None).ok()?;
+    Some(base)
 }
 
 /// The address a loom listening on `listen` and `port` is asked at: one
@@ -286,6 +437,19 @@ async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
         Ok(bytes) => drawn(bytes, held.get("states")),
         Err(error) => serde_json::json!({ "faults": [error.to_string()] }),
     };
+    let source = health
+        .get("name")
+        .and_then(Value::as_str)
+        .map_or_else(|| host::name_of(&loom.draft), str::to_string);
+    let holds: BTreeSet<&str> = records
+        .iter()
+        .flatten()
+        .filter_map(|record| record.get("id").and_then(Value::as_str))
+        .collect();
+    let mut history = Vec::with_capacity(loom.kept.len());
+    for kept in &loom.kept {
+        history.push(happened(client, kept, &source, &holds).await);
+    }
     Seen {
         threading: loom.threading.clone(),
         address: loom.base.clone(),
@@ -295,7 +459,145 @@ async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
         held,
         waiting,
         drawing,
+        history,
     }
+}
+
+/// What `kept` says happened to the loom whose events' `source` is
+/// `source`: its [`RECENT`] newest events, the newest first, each marked
+/// `held` when its record's ID is among `holds`.
+async fn happened(
+    client: &reqwest::Client,
+    kept: &Kept,
+    source: &str,
+    holds: &BTreeSet<&str>,
+) -> History {
+    let (adapter, at, events) = match kept {
+        Kept::File(path) => ("file", path.display().to_string(), from_file(path, source)),
+        Kept::ClickHouse { base, headers } => (
+            "clickhouse",
+            "ClickHouse".to_string(),
+            from_clickhouse(client, base, headers, source).await,
+        ),
+    };
+    let (events, error) = match events {
+        Ok(events) => (events, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
+    let events = events
+        .into_iter()
+        .map(|mut event| {
+            let held = event
+                .get("subject")
+                .and_then(Value::as_str)
+                .is_some_and(|id| holds.contains(id));
+            if let Some(fields) = event.as_object_mut() {
+                fields.insert("held".to_string(), Value::Bool(held));
+            }
+            event
+        })
+        .collect();
+    History {
+        adapter,
+        at,
+        events,
+        error,
+    }
+}
+
+/// The [`RECENT`] newest events of `source` in the JSON Lines file at
+/// `path`, as `adapters/append-to-file` writes it, oldest first: the
+/// newest first, each in [`shaped`]. Only its last [`TAIL`] bytes are
+/// read; a line that is not an event is passed over.
+fn from_file(path: &Path, source: &str) -> Result<Vec<Value>, String> {
+    let said = |error: std::io::Error| format!("{}: {error}", path.display());
+    let mut file = std::fs::File::open(path).map_err(said)?;
+    let length = file.metadata().map_err(said)?.len();
+    let from = length.saturating_sub(TAIL);
+    file.seek(SeekFrom::Start(from)).map_err(said)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(said)?;
+    let text = String::from_utf8_lossy(&bytes);
+    // A tail that starts inside a line starts after it.
+    let skip = usize::from(from > 0);
+    Ok(text
+        .lines()
+        .skip(skip)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|event| event.get("source").and_then(Value::as_str) == Some(source))
+        .take(RECENT)
+        .map(|event| {
+            let time = event.get("time").cloned().unwrap_or(Value::Null);
+            shaped(&event, time)
+        })
+        .collect())
+}
+
+/// The [`RECENT`] newest events of `source` in ClickHouse at `base`,
+/// asked with `headers`, the newest first, each in [`shaped`]. Neither the
+/// address nor a header is in what is said when it fails.
+async fn from_clickhouse(
+    client: &reqwest::Client,
+    base: &reqwest::Url,
+    headers: &Result<Vec<(String, String)>, String>,
+    source: &str,
+) -> Result<Vec<Value>, String> {
+    let headers = headers.as_ref().map_err(Clone::clone)?;
+    let mut url = base.clone();
+    url.query_pairs_mut()
+        .append_pair("query", NEWEST)
+        .append_pair("param_source", source)
+        .append_pair("output_format_json_quote_64bit_integers", "0");
+    let mut request = client.get(url);
+    for (name, value) in headers {
+        request = request.header(name, value);
+    }
+    let failed = |error: reqwest::Error| format!("ClickHouse: {}", said(&error.without_url()));
+    let reply = request.send().await.map_err(failed)?;
+    let status = reply.status();
+    let body = reply.text().await.map_err(failed)?;
+    if !status.is_success() {
+        let reason: String = body.trim().chars().take(300).collect();
+        return Err(format!("ClickHouse answered {status}: {reason}"));
+    }
+    Ok(body
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .map(|row| {
+            let ms = row.get("ms").and_then(|ms| {
+                ms.as_u64()
+                    .or_else(|| ms.as_str().and_then(|ms| ms.parse().ok()))
+            });
+            shaped(
+                &row,
+                ms.map_or(Value::Null, |ms| Value::String(rfc3339(ms))),
+            )
+        })
+        .collect())
+}
+
+/// One event as the page is told it: its `id`, `type`, `subject`, `time`
+/// as given, and `data` with no field that is `null`; `data` written as a
+/// string of JSON is read.
+fn shaped(event: &Value, time: Value) -> Value {
+    let field = |name: &str| event.get(name).cloned().unwrap_or(Value::Null);
+    let mut data = field("data");
+    if let Some(text) = data.as_str() {
+        data = serde_json::from_str(text).unwrap_or(data);
+    }
+    if let Some(fields) = data.as_object_mut() {
+        fields.retain(|_, value| !value.is_null());
+    }
+    serde_json::json!({
+        "id": field("id"),
+        "type": field("type"),
+        "time": time,
+        "subject": field("subject"),
+        "data": data,
+    })
 }
 
 /// What the loom's `GET /health` says: `up` and what it runs, or `up`

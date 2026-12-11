@@ -1,5 +1,5 @@
 {
-  "loom": "examples/definitions/dev.json",
+  "loom": "definitions/dev.json",
   "port": 3000,
   "data": "dev.journal",
   "leaves": {

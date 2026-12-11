@@ -67,17 +67,20 @@ fn image_is_here(test: &str) -> bool {
     here
 }
 
-/// The example's threading, settled, serving its own draft on a random
+/// The example's threading, settled, serving the draft beside it on a random
 /// localhost port.
 fn threading() -> Result<host::Host, Failure> {
     let mut settled = host::settle(host::read(&example().join("threading.json"))?)?;
-    assert_eq!(settled.loom, "examples/issues/issues.json");
+    // **`LOOM-host`.** The draft is found beside the threading.
+    assert_eq!(
+        settled.loom,
+        example().join("issues.json").display().to_string()
+    );
     assert_eq!(settled.image.as_deref(), Some(IMAGE));
     assert!(
         settled.leaves.of("validate").is_none(),
         "validate is found in the leaves folder, not named in the threading"
     );
-    settled.loom = example().join("issues.json").display().to_string();
     settled.port = 0;
     Ok(settled)
 }
