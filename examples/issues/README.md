@@ -15,8 +15,12 @@ breaks, and leaves the issue as it was posted.
   `validate` in `leaves/`, beside the draft.
 - `leaves/validate` — the check.
 - `Dockerfile` — the image every command of the draft runs in, on a laptop
-  as on a Worker (decision 0029). It holds `jq` and `leaves/validate`;
-  nothing is installed on the machine but Docker.
+  as on a Worker (decision 0029). It holds `jq` at a written version,
+  `leaves/validate`, the draft and `threading.fly.json`; nothing is
+  installed on the machine but Docker.
+- `threading.fly.json` and `fly.toml` — the same draft on Fly.io, in one
+  image with the host (`containers/host/Dockerfile`), its journal on a
+  volume at `/data` and its token the secret `STOE_TOKEN`.
 
 Build the image once, and again when `leaves/validate` or the
 `Dockerfile` changes, from the root of the repository:
@@ -84,3 +88,11 @@ end of a command's stderr is kept is the threading's `log_keep`, 8 KB when
 it says nothing; an entry that was cut says `"cut": true`. An ID nothing is
 held under is answered 404, `{"error":"no record is held under \"7\""}`.
 `GET /held` lists the issues without their logs.
+
+## On Fly.io
+
+`scripts/test-fly-image` builds the image for `linux/amd64` and runs it as
+Fly.io would, with a volume at `/data` and `STOE_TOKEN` set: it needs
+Docker and no Fly.io account. A real deploy follows the comments in
+`fly.toml`: the app's name, a volume, `fly secrets set STOE_TOKEN=…`, the
+image pushed to Fly.io's registry, and `fly deploy --ha=false`.

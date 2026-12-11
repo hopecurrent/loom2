@@ -10,12 +10,21 @@
 #
 # examples/issues/wrangler.jsonc names this file; `wrangler dev` builds it
 # with this directory as the build context.
+#
+# It is also what the Fly.io image starts from (containers/host/Dockerfile):
+# that image adds the host, which reads the draft and the threading from
+# /work. The entry stays loom-command, the Worker's; the Fly.io image
+# names its own.
 FROM loom-command:local
 
+# jq at a written version (decision 0029, point 1): Debian bookworm's.
+# When Debian replaces it, this build fails, and the version is changed
+# here on purpose.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends jq \
+    && apt-get install -y --no-install-recommends jq=1.6-2.1+deb12u3 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --chmod=755 leaves/validate /work/leaves/validate
+COPY issues.json threading.fly.json /work/
 
 WORKDIR /work
