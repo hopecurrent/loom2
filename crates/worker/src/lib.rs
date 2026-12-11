@@ -14,6 +14,8 @@
 //! - [`leaf`]: an effect carried out in a container that exists only while
 //!   the work runs, with the container left to whoever has one.
 //! - [`git`]: what such a container may ask of the git host.
+//! - [`out`]: the other ways out of such a container, the ones the
+//!   deployment names.
 //! - `object`: the Durable Object and the Worker's fetch handler, which
 //!   hand the Worker's request, storage, alarm and clock to the
 //!   modules above. It is the only part built for WebAssembly alone, and
@@ -23,6 +25,7 @@ pub mod git;
 pub mod host;
 pub mod http;
 pub mod leaf;
+pub mod out;
 pub mod sql;
 pub mod store;
 

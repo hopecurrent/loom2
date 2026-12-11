@@ -14,7 +14,9 @@
 //
 //   - what a command's ending comes to, and that it is taken once
 //     (crates/worker/src/leaf.rs, crates/worker/src/host.rs);
-//   - which requests to the git host are allowed (crates/worker/src/git.rs).
+//   - which requests to the git host are allowed (crates/worker/src/git.rs);
+//   - where a request to a way out the deployment names goes on to, and
+//     with what key (crates/worker/src/out.rs).
 //
 // What is here is the platform's API, called in order. The first two
 // classes are any Worker host's, and know no loom:
@@ -39,9 +41,13 @@
 //   GitHost        The git host: a fetch of the repository the lease names
 //                  or a push to its work/ branches goes on with the
 //                  repository token added; anything else is refused.
+//   WayOut         The ways out the deployment names in WAYS_OUT (decision
+//                  0031, point 3): a request to an origin that exists only
+//                  inside the container goes on to the address a secret
+//                  holds, with the key another secret holds as its bearer.
 //
-// The container holds neither the key nor the token, and reaches no other
-// address.
+// The container holds neither the keys nor the token nor those addresses,
+// and reaches no other address.
 
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import * as loom from "../build/index.js";
@@ -306,6 +312,16 @@ async function egress(container, out, env, record) {
     const props = { repository: String(record?.repository ?? "") };
     await intercept(container, env.GIT_ORIGIN, out.GitHost({ props }));
   }
+  // Throws, and so stops the start, when WAYS_OUT cannot be read.
+  for (const at of loom.WayOutRule.origins(waysOut(env))) {
+    await intercept(container, at, out.WayOut({ props: {} }));
+  }
+}
+
+// WAYS_OUT as text: written as a string of JSON, or as JSON itself.
+function waysOut(env) {
+  const written = env.WAYS_OUT ?? "";
+  return typeof written === "string" ? written : JSON.stringify(written);
 }
 
 // The same request, to go on with `authorization` as its credential. A
@@ -352,5 +368,27 @@ export class GitHost extends WorkerEntrypoint {
       : request.url;
     const token = btoa(`x-access-token:${this.env.GIT_TOKEN}`);
     return authorized(request, `Basic ${token}`, to, body);
+  }
+}
+
+export class WayOut extends WorkerEntrypoint {
+  async fetch(request) {
+    // A secret is a string; anything else is not set.
+    const secret = (name) => (typeof this.env[name] === "string" ? this.env[name] : undefined);
+    const way = JSON.parse(loom.WayOutRule.onward(waysOut(this.env), request.url, secret));
+    if (way.status) {
+      return said(way.status, way.reason);
+    }
+    // What the container sent as its credential, and its host, are not
+    // sent on: the key replaces the one, the address the other.
+    const headers = new Headers(request.headers);
+    headers.delete("host");
+    headers.set("authorization", way.authorization);
+    return fetch(way.url, {
+      method: request.method,
+      headers,
+      body: request.body,
+      redirect: "manual",
+    });
   }
 }

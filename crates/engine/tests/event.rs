@@ -156,6 +156,53 @@ fn read(adapters: &str) -> Result<Threading, String> {
     .map_err(|error| error.to_string())
 }
 
+/// Decision 0031, point 2. An adapter's `url` is a string, or
+/// `{ "env": "NAME" }`, read as a header's value is read; one not set is
+/// said by its name. An adapter is called by its variable, never by the
+/// address it holds; one written out is called by its address up to its
+/// query, as before.
+#[test]
+fn decision_0031_point_2_an_adapters_address_may_be_read_from_a_variable() -> TestResult {
+    let document = read(
+        r#"[
+          { "url": { "env": "CLICKHOUSE_URL" } },
+          { "url": "https://example.com/in?key=q" },
+          { "command": "adapters/append-to-file" }
+        ]"#,
+    )?;
+    let [named, written, command] = document.adapters.as_slice() else {
+        return Err(format!("{:?}", document.adapters).into());
+    };
+    let address = "https://ch.example.com:8443/?query=INSERT";
+    let lookup = |name: &str| (name == "CLICKHOUSE_URL").then(|| address.to_string());
+    assert_eq!(named.url(lookup)?, Some(address.to_string()));
+    assert_eq!(named.label(), "$CLICKHOUSE_URL");
+    assert!(named.hides_its_address());
+    assert_eq!(
+        named.url(|_| None),
+        Err(
+            "the environment variable CLICKHOUSE_URL is not set, and the address is read from it"
+                .to_string()
+        )
+    );
+    assert!(named.url(|_| Some(String::new())).is_err());
+    assert_eq!(
+        written.url(|_| None)?,
+        Some("https://example.com/in?key=q".to_string())
+    );
+    assert_eq!(written.label(), "https://example.com/in");
+    assert!(!written.hides_its_address());
+    assert_eq!(command.url(|_| None)?, None);
+    assert_eq!(command.label(), "adapters/append-to-file");
+    assert!(!command.hides_its_address());
+    let refused = read(r#"[{ "url": 3 }]"#).err().unwrap_or_default();
+    assert!(
+        refused.contains(r#"an adapter's "url" is a string, or { "env": "NAME" }"#),
+        "{refused}"
+    );
+    Ok(())
+}
+
 /// Decision 0025, point 2. A threading's `adapters` are commands and
 /// addresses, each taking every type or those its `events` names; an
 /// address's headers are values or variables. A document laid over
