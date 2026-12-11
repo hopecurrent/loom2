@@ -76,6 +76,28 @@ answer:
   repository), not by a release.
 - **68 findings are `open`** in `quality/findings.md`.
 
+**The owner's answers, 2026-12-11** (given in the weaves' session; to be
+written as one decision in `design/decisions/` by the session that cuts
+the release, with the next free number):
+
+1. What is shipped: "Tag and notes only". Nothing is built.
+2. The number: `v0.1.0`, as `Cargo.toml` says. The owner did not object;
+   confirm it in the decision.
+3. What the release promises: not decided yet. "we will see what it
+   promises after release candidate is done."
+4. What it waits for: "wait for both", sections 28 and 29.
+5. A real deploy first: yes, on both. "let's deploy on cloudflare and
+   fly.io and run/test with endpoints, models, etc. full suite. not that
+   we've got a suite". And the order: "don't do it yet we'll first cut a
+   release candidate, then do that stuff".
+
+So the order is: sections 28 and 29 land; the documents are made true; a
+release candidate is tagged (`v0.1.0-rc.1`); on the candidate, a deploy to
+Fly.io and to Cloudflare and real runs against endpoints and models, by a
+suite that does not exist yet and is part of this work; the owner says
+what the release promises; then `v0.1.0`. No deploy and no real run is to
+be started before the candidate is tagged.
+
 ## What must be settled before the tag
 
 **Open pull requests**, read 2026-12-11 with `gh pr list --state open`:
