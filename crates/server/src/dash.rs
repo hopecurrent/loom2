@@ -9,10 +9,15 @@
 //!   network: it asks `GET /looms` of the dashboard every
 //!   [`EVERY_SECONDS`] seconds and draws what comes back.
 //! - `GET /looms` — what each loom says now, one object a loom, in the
-//!   order the threadings were given ([`Seen`]).
+//!   order the threadings were given ([`Seen`]), the records that have
+//!   waited longest in their state among it (item 24.13).
+//! - `GET /looms/{n}/records/{id}` — the record held under `id` by the
+//!   `n`th loom, counted from 0, with its log, as that loom's
+//!   `GET /records/{id}` serves it (decision 0025, point 7; item 24.13).
 //!
 //! For each loom the dashboard asks `GET /health` and `GET /held`, with
-//! the loom's token, and nothing else: it changes nothing on any loom, and
+//! the loom's token, and, when a record's log is asked for,
+//! `GET /records/{id}`; nothing else: it changes nothing on any loom, and
 //! no token reaches the page. A loom that does not answer is shown as
 //! down, and the others are shown as ever. The drawing is the engine's
 //! ([`Drawing`]), of the draft's file on this machine, with the number of
@@ -25,13 +30,15 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::Router;
-use axum::extract::State;
-use axum::response::{Html, Json};
+use axum::extract::{Path as Asked, State};
+use axum::http::StatusCode;
+use axum::response::{Html, IntoResponse, Json, Response};
 use axum::routing::get;
 use loom_engine::define::Definition;
+use loom_engine::event::rfc3339;
 use loom_engine::graph::Drawing;
 use loom_engine::serve::sha256;
 use loom_server::host::{self, DEFAULT_LISTEN, DEFAULT_PORT};
@@ -44,6 +51,9 @@ pub(crate) const DASH_PORT: u16 = 3001;
 
 /// How often the page asks again, in seconds.
 pub(crate) const EVERY_SECONDS: u64 = 3;
+
+/// How many of a loom's records, those waiting longest, are shown.
+pub(crate) const LONGEST: usize = 5;
 
 /// How long a loom is waited for before it is shown as down.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -94,9 +104,32 @@ struct Seen {
     /// What `GET /held` says, counted: `states`, each state's count,
     /// `total`; or `error`.
     held: Value,
+    /// The [`LONGEST`] records that have been in their state longest, the
+    /// longest first: empty when `held` is an error.
+    waiting: Vec<Waiting>,
     /// The draft drawn as SVG with the counts in it: `svg`, or the
     /// `faults` it was not drawn for.
     drawing: Value,
+}
+
+/// One record of those waiting longest, as `GET /looms` says it.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+struct Waiting {
+    /// The ID the record is held under.
+    id: String,
+    /// The state it is in.
+    state: String,
+    /// Since when, as the loom says it.
+    since: String,
+    /// How long it has been in the state, in milliseconds, by this
+    /// machine's clock; none when `since` cannot be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    waited_ms: Option<u64>,
+    /// When the state's `after` way out opens for it, written as `since`
+    /// is: the soonest, when the state has more than one; none when it has
+    /// none, in the draft here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    due: Option<String>,
 }
 
 /// `loom dash <threading>… [--port N]`: learn each loom from its
@@ -134,6 +167,7 @@ async fn listen(looms: Vec<Watched>, port: u16) -> Result<(), String> {
     let app = Router::new()
         .route("/", get(page))
         .route("/looms", get(looms_now))
+        .route("/looms/{n}/records/{id}", get(record_log))
         .with_state(dash);
     let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .await
@@ -219,8 +253,17 @@ async fn looms_now(State(dash): State<Arc<Dash>>) -> Json<Vec<Seen>> {
 /// One loom as it is now: its health, its draft here, what it holds, and
 /// the drawing with the counts in it.
 async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
-    let (health, held) = tokio::join!(health(client, loom), held(client, loom));
+    let (health, records) = tokio::join!(health(client, loom), held(client, loom));
     let text = std::fs::read(&loom.draft);
+    let held = match &records {
+        Ok(records) => counted(records),
+        Err(error) => serde_json::json!({ "error": error }),
+    };
+    let waiting = match (&records, &text) {
+        (Ok(records), Ok(bytes)) => longest(records, &afters(bytes), now_ms()),
+        (Ok(records), Err(_)) => longest(records, &BTreeMap::new(), now_ms()),
+        (Err(_), _) => Vec::new(),
+    };
     let draft = match &text {
         Ok(bytes) => {
             let here = sha256(bytes);
@@ -250,6 +293,7 @@ async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
         health,
         draft,
         held,
+        waiting,
         drawing,
     }
 }
@@ -282,35 +326,186 @@ async fn health(client: &reqwest::Client, loom: &Watched) -> Value {
     })
 }
 
-/// What the loom's `GET /held` says, counted by state: `states` and
-/// `total`, or `error`. Asked with the token, when the loom has one.
-async fn held(client: &reqwest::Client, loom: &Watched) -> Value {
-    let failed = |error: String| serde_json::json!({ "error": error });
-    let token = match &loom.token {
-        Ok(token) => token,
-        Err(reason) => return failed(reason.clone()),
-    };
+/// What the loom's `GET /held` says: each record held, or why not.
+/// Asked with the token, when the loom has one.
+async fn held(client: &reqwest::Client, loom: &Watched) -> Result<Vec<Value>, String> {
+    let token = loom.token.as_ref().map_err(Clone::clone)?;
     let mut request = client.get(format!("{}/held", loom.base));
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }
     let reply = match request.send().await {
         Ok(reply) => reply,
-        Err(error) => return failed(said(&error)),
+        Err(error) => return Err(said(&error)),
     };
     let status = reply.status();
     if !status.is_success() {
-        return failed(format!("GET /held answered {status}"));
+        return Err(format!("GET /held answered {status}"));
     }
-    let Ok(records) = reply.json::<Vec<Value>>().await else {
-        return failed("GET /held answered with what is not a list".to_string());
-    };
+    reply
+        .json::<Vec<Value>>()
+        .await
+        .map_err(|_| "GET /held answered with what is not a list".to_string())
+}
+
+/// The records `GET /held` said, counted by state: `states` and `total`.
+fn counted(records: &[Value]) -> Value {
     let mut states: BTreeMap<String, usize> = BTreeMap::new();
-    for record in &records {
+    for record in records {
         let state = record.get("state").and_then(Value::as_str).unwrap_or("");
         *states.entry(state.to_string()).or_default() += 1;
     }
     serde_json::json!({ "states": states, "total": records.len() })
+}
+
+/// The [`LONGEST`] of `records` that have been in their state longest,
+/// the longest first, each with how long by `now` and, where its state
+/// has a time in `afters`, when that way out opens. `since` is written
+/// in one form, so the earliest sorts first as text.
+fn longest(records: &[Value], afters: &BTreeMap<String, u64>, now: u64) -> Vec<Waiting> {
+    let text = |record: &Value, key: &str| {
+        record
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let mut waiting: Vec<Waiting> = records
+        .iter()
+        .map(|record| {
+            let (state, since) = (text(record, "state"), text(record, "since"));
+            let at = millis_of(&since);
+            Waiting {
+                id: text(record, "id"),
+                waited_ms: at.map(|at| now.saturating_sub(at)),
+                due: at
+                    .zip(afters.get(&state))
+                    .map(|(at, after)| rfc3339(at.saturating_add(*after))),
+                state,
+                since,
+            }
+        })
+        .collect();
+    waiting.sort_by(|one, other| one.since.cmp(&other.since));
+    waiting.truncate(LONGEST);
+    waiting
+}
+
+/// For each state of the draft whose bytes are `bytes` that has an
+/// `after` way out, the soonest it opens, in milliseconds. None for a
+/// draft with faults: its drawing says them.
+fn afters(bytes: &[u8]) -> BTreeMap<String, u64> {
+    let mut afters = BTreeMap::new();
+    let parts = Definition::from_json(&String::from_utf8_lossy(bytes))
+        .ok()
+        .and_then(|definition| definition.parts::<Value, ()>("dash").ok());
+    for timeout in parts.map(|parts| parts.timeouts).unwrap_or_default() {
+        afters
+            .entry(timeout.state)
+            .and_modify(|soonest: &mut u64| *soonest = (*soonest).min(timeout.after))
+            .or_insert(timeout.after);
+    }
+    afters
+}
+
+/// Now, in milliseconds since 1970 began, by this machine's clock.
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
+/// The time `since` says, as a loom writes it (`2026-12-10T23:22:32.868Z`),
+/// in milliseconds since 1970 began; none for any other form.
+fn millis_of(since: &str) -> Option<u64> {
+    let bytes = since.as_bytes();
+    let shape = bytes.len() == 24
+        && bytes.iter().enumerate().all(|(at, byte)| match at {
+            4 | 7 => *byte == b'-',
+            10 => *byte == b'T',
+            13 | 16 => *byte == b':',
+            19 => *byte == b'.',
+            23 => *byte == b'Z',
+            _ => byte.is_ascii_digit(),
+        });
+    if !shape {
+        return None;
+    }
+    let number = |from: usize, to: usize| since.get(from..to)?.parse::<u64>().ok();
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    // Days from a civil date, after Howard Hinnant's `days_from_civil`,
+    // for dates on or after 1970-01-01.
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year / 400;
+    let of_era = year - era * 400;
+    let shifted_month = if month > 2 { month - 3 } else { month + 9 };
+    let of_year = (153 * shifted_month + 2) / 5 + day - 1;
+    let of_era_days = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
+    let days = (era * 146_097 + of_era_days).checked_sub(719_468)?;
+    let of_day = number(11, 13)? * 3_600_000
+        + number(14, 16)? * 60_000
+        + number(17, 19)? * 1_000
+        + number(20, 23)?;
+    Some(days * 86_400_000 + of_day)
+}
+
+/// `GET /looms/{n}/records/{id}`: what the `n`th loom's
+/// `GET /records/{id}` answers, with its token, its status kept: the
+/// record with its log, or why not. 404 for a loom the dashboard does not
+/// watch; 502, with `error`, when the loom does not answer, or answers
+/// what is not JSON, or its token's variable is not set.
+async fn record_log(
+    State(dash): State<Arc<Dash>>,
+    Asked((n, id)): Asked<(usize, String)>,
+) -> Response {
+    let failed = |status: StatusCode, error: String| {
+        (status, Json(serde_json::json!({ "error": error }))).into_response()
+    };
+    let Some(loom) = dash.looms.get(n) else {
+        return failed(StatusCode::NOT_FOUND, format!("dash watches no loom {n}"));
+    };
+    let token = match &loom.token {
+        Ok(token) => token,
+        Err(reason) => return failed(StatusCode::BAD_GATEWAY, reason.clone()),
+    };
+    // The ID is one segment of the loom's path, never a way out of it.
+    if id == "." || id == ".." {
+        return failed(
+            StatusCode::NOT_FOUND,
+            format!("no record is held under {id}"),
+        );
+    }
+    let Ok(mut url) = reqwest::Url::parse(&loom.base) else {
+        // Uncovered: `base_url` writes only addresses that parse.
+        return failed(
+            StatusCode::BAD_GATEWAY,
+            format!("{} is no address", loom.base),
+        );
+    };
+    if let Ok(mut path) = url.path_segments_mut() {
+        path.pop_if_empty().push("records").push(&id);
+    }
+    let mut request = dash.client.get(url);
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    let reply = match request.send().await {
+        Ok(reply) => reply,
+        Err(error) => return failed(StatusCode::BAD_GATEWAY, said(&error)),
+    };
+    let status = StatusCode::from_u16(reply.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    match reply.json::<Value>().await {
+        Ok(body) => (status, Json(body)).into_response(),
+        Err(_) => failed(
+            StatusCode::BAD_GATEWAY,
+            format!("GET /records/{id} answered {status} with what is not JSON"),
+        ),
+    }
 }
 
 /// `error` with each error under it, as `a: b: c`: reqwest's own says
