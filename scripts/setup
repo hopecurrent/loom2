@@ -5,6 +5,8 @@
 #
 #   scripts/setup           install what is missing, then say what is here
 #   scripts/setup --check   install nothing; only say what is here
+#   scripts/setup cue       install only cue, as below, and say its version:
+#                           what CI runs, for schema/make --check in ./check
 #
 # It ends by printing each tool with its version, and exits 1 naming any
 # tool still missing. It asks no question and edits no shell profile.
@@ -16,7 +18,9 @@
 #                                 llvm-tools-preview, wasm32-unknown-unknown),
 #                                 and cargo-llvm-cov
 #   cargo nextest run             cargo-nextest (AGENTS.md's inner loop)
-#   cue/check                     cue v0.18
+#   cue/check, schema/make        cue v0.18 (./check runs schema/make --check;
+#                                 its validator, the jsonschema crate, is a
+#                                 dev-dependency, pinned in Cargo.lock)
 #   scripts/build-command-image   docker, with buildx
 #   wrangler dev                  wrangler 4.173.1, on Node
 #   scripts/work, scripts/check   jq (the dev loom's commands, on a laptop)
@@ -54,11 +58,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root" || exit 1
 
 check_only=
+only_cue=
 case "${1:-}" in
 "") ;;
 --check) check_only=1 ;;
+cue) only_cue=1 ;;
 *)
-	echo "usage: scripts/setup [--check]" >&2
+	echo "usage: scripts/setup [--check], or scripts/setup cue" >&2
 	exit 2
 	;;
 esac
@@ -134,20 +140,8 @@ install_linux() {
 		say "installing cargo-llvm-cov $LLVM_COV_VERSION, from crates.io"
 		cargo install --locked "cargo-llvm-cov@$LLVM_COV_VERSION" || say "cargo-llvm-cov failed to install"
 	fi
+	install_cue_linux
 	scratch=$(mktemp -d) || return
-	if ! cue_ok; then
-		base="https://github.com/cue-lang/cue/releases/download/$CUE_VERSION"
-		file="cue_${CUE_VERSION}_linux_${arch}.tar.gz"
-		eval "digest=\${CUE_SHA256_$arch:-}"
-		if fetch "$base/$file" "$scratch/$file" &&
-			(cd "$scratch" && echo "$digest  $file" | sha256sum -c -) >/dev/null &&
-			tar -xzf "$scratch/$file" -C "$scratch" cue; then
-			install -m 755 "$scratch/cue" "$HOME/.local/bin/cue"
-			say "installed cue $CUE_VERSION in ~/.local/bin, from github.com/cue-lang/cue"
-		else
-			say "cue did not install"
-		fi
-	fi
 	if ! have jq; then
 		base="https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION"
 		file="jq-linux-$arch"
@@ -162,6 +156,26 @@ install_linux() {
 	rm -rf "$scratch"
 	node_ok || say "Node $NODE_LEAST or later is not installed: install it with your distribution's package manager, or from nodejs.org"
 	have docker || say "docker is not installed: install Docker Engine and its buildx plugin with your distribution's package manager"
+}
+
+# cue $CUE_VERSION, from its GitHub release, checked by SHA-256.
+install_cue_linux() {
+	cue_ok && return
+	mkdir -p "$HOME/.local/bin"
+	local scratch
+	scratch=$(mktemp -d) || return
+	base="https://github.com/cue-lang/cue/releases/download/$CUE_VERSION"
+	file="cue_${CUE_VERSION}_linux_${arch}.tar.gz"
+	eval "digest=\${CUE_SHA256_$arch:-}"
+	if fetch "$base/$file" "$scratch/$file" &&
+		(cd "$scratch" && echo "$digest  $file" | sha256sum -c -) >/dev/null &&
+		tar -xzf "$scratch/$file" -C "$scratch" cue; then
+		install -m 755 "$scratch/cue" "$HOME/.local/bin/cue"
+		say "installed cue $CUE_VERSION in ~/.local/bin, from github.com/cue-lang/cue"
+	else
+		say "cue did not install"
+	fi
+	rm -rf "$scratch"
 }
 
 # The toolchain rust-toolchain.toml names, with its components and target.
@@ -288,6 +302,19 @@ report() {
 }
 
 user_path=${PATH#"$extra_path:"}
+
+if [ -n "$only_cue" ]; then
+	case "$os" in
+	Darwin) have brew && { cue_ok || brew install cue; } ;;
+	Linux) install_cue_linux ;;
+	esac
+	if cue_ok; then
+		row cue "$(cue version | head -n 1)"
+		exit 0
+	fi
+	row cue "MISSING, or not v0.18"
+	exit 1
+fi
 
 if [ -z "$check_only" ]; then
 	case "$os" in

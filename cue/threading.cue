@@ -15,8 +15,10 @@ import (
 
 #Threading: close({
 	// The weave, as a path.
-	weave?:  string
-	port?:   int & >=0 & <=65535
+	weave?: string
+	// The port the loom serves on.
+	port?: int & >=0 & <=65535
+	// The address the loom listens on; left out, loopback.
 	listen?: string
 	// Where the records are kept across a restart.
 	data?: string
@@ -24,6 +26,10 @@ import (
 	leaves?: [string]: #Leaf
 	// The bearer token, read from the environment.
 	token?: #FromEnv
+	// How much of the end of one command's stderr is kept, in the
+	// record's log and in the events (decision 0025, point 5): a whole
+	// number and b, kb or mb, as in "8kb"; 8kb when left out.
+	log_keep?: =~"^[0-9]+(b|kb|mb)$"
 	// Where the events go (decision 0023).
 	adapters?: [...#Adapter]
 	// The image every command runs in, as `docker run` takes it (decision
@@ -40,22 +46,32 @@ import (
 // #Leaf is a command and how long it may run. With no command, the
 // command is the file leaves/<name>, or the line itself.
 #Leaf: close({
+	// The command line the leaf runs.
 	command?: string
-	limit?:   #Duration
+	// How long the command may run, as in "10m".
+	limit?: #Duration
 })
 
 // #FromEnv is a secret, or an address held as a secret is (decision 0031,
 // point 2), read from the environment variable it names.
-#FromEnv: close({env: string})
+#FromEnv: close({
+	// The name of the environment variable.
+	env: string
+})
 
 // #Adapter is a command handed each event, or an address each event is
 // posted to; `events` names the kinds it takes, all of them when left out.
 #Adapter: close({
+	// The command line each event is handed to, on its stdin.
 	command: string
+	// The kinds of event the adapter takes; all six when left out.
 	events?: [...#EventType]
 }) | close({
+	// The address each event is posted to, or the variable that holds it.
 	url: string | #FromEnv
+	// Each header's value, or the variable that holds it.
 	headers?: [string]: string | #FromEnv
+	// The kinds of event the adapter takes; all six when left out.
 	events?: [...#EventType]
 })
 
