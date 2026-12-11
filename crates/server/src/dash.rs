@@ -110,10 +110,11 @@ enum Kept {
     /// The file `adapters/append-to-file` appends to.
     File(PathBuf),
     /// ClickHouse, at `base`: the adapter's address with no path, query or
-    /// user. Asked with the adapter's headers, each variable read, or why
-    /// one could not be.
+    /// user, or why it could not be read from the variable that holds it
+    /// (decision 0031, point 2). Asked with the adapter's headers, each
+    /// variable read, or why one could not be.
     ClickHouse {
-        base: reqwest::Url,
+        base: Result<reqwest::Url, String>,
         headers: Result<Vec<(String, String)>, String>,
     },
 }
@@ -296,10 +297,19 @@ fn kept(
             AdapterTo::Command(line) => file_of(line).map(|file| {
                 Kept::File(events.map_or_else(|| folder.join(file), Path::to_path_buf))
             }),
-            AdapterTo::Url { url, .. } => clickhouse_of(url).map(|base| Kept::ClickHouse {
-                base,
-                headers: adapter.headers(&lookup),
-            }),
+            AdapterTo::Url { .. } => match adapter.url(&lookup) {
+                Ok(url) => url
+                    .as_deref()
+                    .and_then(clickhouse_of)
+                    .map(|base| Kept::ClickHouse {
+                        base: Ok(base),
+                        headers: adapter.headers(&lookup),
+                    }),
+                Err(why) => Some(Kept::ClickHouse {
+                    base: Err(format!("adapter {}: {why}", adapter.label())),
+                    headers: adapter.headers(&lookup),
+                }),
+            },
         };
         if let Some(one) = one.filter(|one| !kept.contains(one)) {
             kept.push(one);
@@ -541,12 +551,12 @@ fn from_file(path: &Path, source: &str) -> Result<Vec<Value>, String> {
 /// address nor a header is in what is said when it fails.
 async fn from_clickhouse(
     client: &reqwest::Client,
-    base: &reqwest::Url,
+    base: &Result<reqwest::Url, String>,
     headers: &Result<Vec<(String, String)>, String>,
     source: &str,
 ) -> Result<Vec<Value>, String> {
+    let mut url = base.as_ref().map_err(Clone::clone)?.clone();
     let headers = headers.as_ref().map_err(Clone::clone)?;
-    let mut url = base.clone();
     url.query_pairs_mut()
         .append_pair("query", NEWEST)
         .append_pair("param_source", source)

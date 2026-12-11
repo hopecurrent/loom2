@@ -284,6 +284,61 @@ fn decision_0025_a_header_reads_a_worker_secret_and_one_not_set_stops_the_start(
     Ok(())
 }
 
+/// **Decision 0031, point 2.** An adapter whose `url` is
+/// `{ "env": "NAME" }` posts each event to the address the Worker's secret
+/// or variable of that name holds; one not set stops the start, naming the
+/// variable, as a header's does. The address is said nowhere: not in a
+/// post's `Debug`, not in the line for a post that failed, not in an error.
+#[test]
+fn decision_0031_point_2_a_worker_reads_an_adapters_address_from_a_variable() -> TestResult {
+    let address = "https://ch.example.com:8443/?query=INSERT%20INTO%20stoe_events";
+    let lookup = |name: &str| match name {
+        "CLICKHOUSE_URL" => Some(address.to_string()),
+        other => secrets(other),
+    };
+    let threading = json!({
+        "adapters": [{
+            "url": { "env": "CLICKHOUSE_URL" },
+            "headers": { "X-Key": { "env": "HOOK_KEY" } }
+        }]
+    })
+    .to_string();
+    let config = Config::document_in(&threading, &changes(), ENDPOINT, lookup)?;
+    assert_eq!(config.adapters[0].url(), address);
+    let shown = format!("{:?}", config.adapters);
+    assert!(shown.contains("$CLICKHOUSE_URL"), "{shown}");
+    assert!(!shown.contains("ch.example.com"), "{shown}");
+
+    let mut host = Host::start(&config, Sqlite::new()?)?;
+    assert_eq!(
+        status(host.fetch(&post("c1", json!({ "green": true }))?, 2_000)),
+        201
+    );
+    let posts = host.posts();
+    assert!(!posts.is_empty());
+    for post in &posts {
+        assert_eq!(post.url, address);
+        assert_eq!(post.read_from.as_deref(), Some("CLICKHOUSE_URL"));
+        assert_eq!(post.headers, [("X-Key".to_string(), "k-123".to_string())]);
+        let shown = format!("{post:?}");
+        assert!(!shown.contains("ch.example.com"), "{shown}");
+        let line = post.failed(&format!("could not reach {address}"));
+        assert_eq!(
+            line,
+            "loom: adapter $CLICKHOUSE_URL: an event was not posted: could not reach $CLICKHOUSE_URL"
+        );
+    }
+
+    let error = Config::document_in(&threading, &changes(), ENDPOINT, secrets)
+        .err()
+        .unwrap_or_default();
+    assert_eq!(
+        error,
+        "HOST: the adapter $CLICKHOUSE_URL: the environment variable CLICKHOUSE_URL is not set, and the address is read from it"
+    );
+    Ok(())
+}
+
 /// **Decision 0025.** A command that ran past its limit ends with
 /// `TimedOut`, and why it has no exit; its record's move says `TimedOut`
 /// where the step says `Failed`, as on the laptop.
@@ -389,6 +444,7 @@ fn decision_0025_a_post_stops_nothing_and_a_failed_one_is_one_line() -> TestResu
 
     let posted = Post {
         url: "https://hooks.test/events?key=secret".to_string(),
+        read_from: None,
         headers: Vec::new(),
         body: "{}".to_string(),
     };

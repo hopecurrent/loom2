@@ -422,10 +422,14 @@ impl FromEnv {
 /// { "command": "adapters/append-to-file" }
 /// { "url": "https://…", "headers": { "X-Key": { "env": "KEY" } },
 ///   "events": ["stoelzl.record.moved"] }
+/// { "url": { "env": "CLICKHOUSE_URL" } }
 /// ```
 ///
 /// An adapter is a `command` or a `url`, never both and never neither; only
 /// a `url` has `headers`; `events`, when written, names types of the six.
+/// A `url` is the address, or the variable that holds it (decision 0031,
+/// point 2): an address read from a variable is never said, its variable's
+/// name is ([`Adapter::label`]).
 /// Anything else is an error in words when the threading is read.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "WrittenAdapter")]
@@ -443,8 +447,8 @@ pub enum AdapterTo {
     Command(String),
     /// An address each event is posted to, with these headers.
     Url {
-        /// The address.
-        url: String,
+        /// The address, or the variable that holds it.
+        url: UrlValue,
         /// Each header's name, and its value or the variable that holds it.
         headers: BTreeMap<String, HeaderValue>,
     },
@@ -460,7 +464,70 @@ pub enum HeaderValue {
     Env(FromEnv),
 }
 
+/// An adapter's address as a threading writes it: the address, or the
+/// environment variable that holds it, `{ "env": "NAME" }` (decision 0031,
+/// point 2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UrlValue {
+    /// The address, written in the threading.
+    Text(String),
+    /// The variable that holds the address.
+    Env(FromEnv),
+}
+
 impl Adapter {
+    /// What a host calls the adapter when it says one: its command line;
+    /// an address written out, up to its query, which may be long or hold
+    /// a key; an address read from a variable, the variable's name, as
+    /// `$NAME`, and never the address (decision 0031, point 2).
+    #[must_use]
+    pub fn label(&self) -> String {
+        match &self.to {
+            AdapterTo::Command(line) => line.clone(),
+            AdapterTo::Url {
+                url: UrlValue::Text(url),
+                ..
+            } => url.split('?').next().unwrap_or(url).to_string(),
+            AdapterTo::Url {
+                url: UrlValue::Env(env),
+                ..
+            } => format!("${}", env.env),
+        }
+    }
+
+    /// Whether the address is read from a variable, and so is never said.
+    #[must_use]
+    pub const fn hides_its_address(&self) -> bool {
+        matches!(
+            self.to,
+            AdapterTo::Url {
+                url: UrlValue::Env(_),
+                ..
+            }
+        )
+    }
+
+    /// The address events are posted to, a variable read by `lookup`, as
+    /// a header's is; none for a command.
+    ///
+    /// # Errors
+    ///
+    /// The address names a variable `lookup` finds no value in, or one
+    /// set to nothing: an address named and not there is never posted to.
+    pub fn url(&self, lookup: impl Fn(&str) -> Option<String>) -> Result<Option<String>, String> {
+        match &self.to {
+            AdapterTo::Command(_) => Ok(None),
+            AdapterTo::Url {
+                url: UrlValue::Text(url),
+                ..
+            } => Ok(Some(url.clone())),
+            AdapterTo::Url {
+                url: UrlValue::Env(env),
+                ..
+            } => env.value(lookup, "the address").map(Some),
+        }
+    }
+
     /// Whether the adapter takes events of `kind`.
     #[must_use]
     pub fn takes(&self, kind: Kind) -> bool {
@@ -502,7 +569,7 @@ struct WrittenAdapter {
     #[serde(default)]
     command: Option<String>,
     #[serde(default)]
-    url: Option<String>,
+    url: Option<serde_json::Value>,
     #[serde(default)]
     headers: Option<BTreeMap<String, serde_json::Value>>,
     #[serde(default)]
@@ -528,7 +595,7 @@ impl TryFrom<WrittenAdapter> for Adapter {
             }
             (Some(command), None) => AdapterTo::Command(command),
             (None, Some(url)) => AdapterTo::Url {
-                url,
+                url: address(url)?,
                 headers: written
                     .headers
                     .unwrap_or_default()
@@ -554,6 +621,19 @@ fn kind_of(name: &str) -> Result<Kind, String> {
             types.join(", ")
         )
     })
+}
+
+/// An adapter's `url` as it is written: a string, or `{ "env": "NAME" }`.
+fn address(value: serde_json::Value) -> Result<UrlValue, String> {
+    if let serde_json::Value::String(text) = value {
+        return Ok(UrlValue::Text(text));
+    }
+    serde_json::from_value(value)
+        .map(UrlValue::Env)
+        .map_err(|_| {
+            "an adapter's \"url\" is a string, or { \"env\": \"NAME\" } for an address held as a secret is"
+                .to_string()
+        })
 }
 
 /// The header `name`'s value as it is written: a string, or

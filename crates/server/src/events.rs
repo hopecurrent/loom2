@@ -10,7 +10,8 @@
 //!   the event, one line of JSON, on its stdin;
 //! - **an address** is posted the event with
 //!   `Content-Type: application/cloudevents+json` and the adapter's
-//!   headers.
+//!   headers. An address read from a variable (decision 0031, point 2) is
+//!   never said: a line on stderr names the variable in its place.
 //!
 //! Saying an event never blocks, delays or fails a step or a request: each
 //! adapter has a queue of its own, [`QUEUE`] events long, drained in order
@@ -43,30 +44,36 @@ pub const SEND_LIMIT: Duration = Duration::from_secs(10);
 /// adapter's queue is full is dropped, with one line on stderr.
 pub const QUEUE: usize = 1024;
 
-/// An adapter as the host sends to it: as the threading wrote it, with each
-/// header's value read. Its `Debug` names no header's value, as one may be
-/// a secret.
+/// An adapter as the host sends to it: as the threading wrote it, with its
+/// address and each header's value read. Its `Debug` names no header's
+/// value, as one may be a secret, and no address read from a variable.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Adapter {
     written: Written,
+    url: Option<String>,
     headers: Vec<(String, String)>,
 }
 
 impl Adapter {
-    /// `written`, each header that names a variable read by `lookup`.
+    /// `written`, its address and each header that names a variable read
+    /// by `lookup`.
     ///
     /// # Errors
     ///
-    /// A header names a variable `lookup` finds no value in, said with the
-    /// adapter it is in.
+    /// The address or a header names a variable `lookup` finds no value
+    /// in, said with the adapter it is in.
     pub fn settle(
         written: Written,
         lookup: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
-        let headers = written
-            .headers(lookup)
-            .map_err(|error| format!("adapter {}: {error}", label(&written)))?;
-        Ok(Self { written, headers })
+        let said = |error: String| format!("adapter {}: {error}", written.label());
+        let url = written.url(&lookup).map_err(said)?;
+        let headers = written.headers(&lookup).map_err(said)?;
+        Ok(Self {
+            written,
+            url,
+            headers,
+        })
     }
 }
 
@@ -75,19 +82,10 @@ impl fmt::Debug for Adapter {
         let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
         formatter
             .debug_struct("Adapter")
-            .field("to", &label(&self.written))
+            .field("to", &self.written.label())
             .field("events", &self.written.events)
             .field("headers", &names)
             .finish()
-    }
-}
-
-/// What an adapter is called on stderr: its command line, or its address
-/// up to its query, which may be long.
-fn label(written: &Written) -> String {
-    match &written.to {
-        AdapterTo::Command(command) => command.clone(),
-        AdapterTo::Url { url, .. } => url.split('?').next().unwrap_or(url).to_string(),
     }
 }
 
@@ -157,7 +155,7 @@ impl Events {
             {
                 eprintln!(
                     "sto: adapter {}: its queue is full, and an event {} is dropped",
-                    label(&queue.written),
+                    queue.written.label(),
                     event.kind.type_name()
                 );
             }
@@ -220,11 +218,13 @@ impl Events {
 enum Target {
     /// A command line, run with `sh -c`.
     Command(String),
-    /// An address, posted to with these headers.
+    /// An address, posted to with these headers. `hidden` when it was
+    /// read from a variable: no failure says it then.
     Post {
         client: reqwest::Client,
         url: String,
         headers: Vec<(String, String)>,
+        hidden: bool,
     },
 }
 
@@ -236,15 +236,19 @@ async fn drain(
     mut receiver: mpsc::Receiver<Arc<str>>,
     mut stopped: watch::Receiver<()>,
 ) {
-    let name = label(&adapter.written);
-    let target = match adapter.written.to {
-        AdapterTo::Command(line) => Target::Command(line),
-        AdapterTo::Url { url, .. } => {
+    let name = adapter.written.label();
+    let hidden = adapter.written.hides_its_address();
+    let target = match (adapter.written.to, adapter.url) {
+        (AdapterTo::Command(line), _) => Target::Command(line),
+        // A settled adapter that posts has its address read: `settle` says so.
+        (AdapterTo::Url { .. }, None) => return,
+        (AdapterTo::Url { .. }, Some(url)) => {
             match reqwest::Client::builder().timeout(SEND_LIMIT).build() {
                 Ok(client) => Target::Post {
                     client,
                     url,
                     headers: adapter.headers,
+                    hidden,
                 },
                 // Only a system with no TLS roots to load comes here.
                 Err(error) => {
@@ -289,6 +293,7 @@ async fn send(target: &Target, json: &str) -> Result<(), String> {
             client,
             url,
             headers,
+            hidden,
         } => {
             let mut request = client
                 .post(url)
@@ -297,7 +302,13 @@ async fn send(target: &Target, json: &str) -> Result<(), String> {
             for (name, value) in headers {
                 request = request.header(name, value);
             }
-            let response = request.send().await.map_err(|error| error.to_string())?;
+            let response = request.send().await.map_err(|error| {
+                if *hidden {
+                    error.without_url().to_string()
+                } else {
+                    error.to_string()
+                }
+            })?;
             let status = response.status();
             if status.is_success() {
                 return Ok(());

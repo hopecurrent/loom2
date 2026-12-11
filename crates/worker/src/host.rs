@@ -61,7 +61,9 @@ use stoe_core::LoomManifest;
 use stoe_engine::construct::Loom;
 use stoe_engine::define::Definition;
 use stoe_engine::event::{CONTENT_TYPE, Event, LOG_KEEP};
-use stoe_engine::host::{Adapter, AdapterTo, CHALLENGE, HostDocument, RETRY_MS, Token, allows};
+use stoe_engine::host::{
+    Adapter, AdapterTo, CHALLENGE, HostDocument, RETRY_MS, Token, UrlValue, allows,
+};
 use stoe_engine::serve::{self, Draft, Reply, SubmitError};
 use stoe_engine::step::Ending;
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, StepError, Stepped, Store};
@@ -583,6 +585,7 @@ impl<Q: Sql> Host<Q> {
         let body = event.to_json(&self.draft.name, &id, now);
         self.posts.extend(takers.map(|address| Post {
             url: address.url.clone(),
+            read_from: address.read_from(),
             headers: address.headers.clone(),
             body: body.clone(),
         }));
@@ -670,7 +673,8 @@ pub const POST_LIMIT: Duration = Duration::from_secs(10);
 
 /// **Decision 0025, point 2.** An adapter as a Worker posts to it: an
 /// address, the kinds it takes, and each header's value read. Its `Debug`
-/// names no header's value, as one may be a secret.
+/// names no header's value, as one may be a secret, and no address read
+/// from a variable (decision 0031, point 2).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Address {
     written: Adapter,
@@ -679,29 +683,26 @@ pub struct Address {
 }
 
 impl Address {
-    /// `written`, each of its headers that names a variable read by
-    /// `lookup`.
+    /// `written`, its address and each of its headers that names a
+    /// variable read by `lookup`.
     ///
     /// # Errors
     ///
-    /// `written` names a command: a Worker has no shell to run one. Or a
-    /// header names a variable `lookup` finds no value in.
+    /// `written` names a command: a Worker has no shell to run one. Or its
+    /// address or a header names a variable `lookup` finds no value in.
     pub fn settle(
         written: Adapter,
         lookup: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
-        let url = match &written.to {
-            AdapterTo::Url { url, .. } => url.clone(),
-            AdapterTo::Command(line) => {
-                return Err(format!(
-                    "the adapter {line:?} is a command, and a Worker has no shell to run one: \
-                     an adapter of a Worker is a \"url\""
-                ));
-            }
-        };
-        let headers = written
-            .headers(lookup)
-            .map_err(|error| format!("the adapter {}: {error}", label(&url)))?;
+        if let AdapterTo::Command(line) = &written.to {
+            return Err(format!(
+                "the adapter {line:?} is a command, and a Worker has no shell to run one: \
+                 an adapter of a Worker is a \"url\""
+            ));
+        }
+        let said = |error: String| format!("the adapter {}: {error}", written.label());
+        let url = written.url(&lookup).map_err(said)?.unwrap_or_default();
+        let headers = written.headers(&lookup).map_err(said)?;
         Ok(Self {
             written,
             url,
@@ -714,6 +715,17 @@ impl Address {
     pub fn url(&self) -> &str {
         &self.url
     }
+
+    /// The variable the address was read from, when it was.
+    fn read_from(&self) -> Option<String> {
+        match &self.written.to {
+            AdapterTo::Url {
+                url: UrlValue::Env(env),
+                ..
+            } => Some(env.env.clone()),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Debug for Address {
@@ -721,7 +733,7 @@ impl fmt::Debug for Address {
         let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
         formatter
             .debug_struct("Address")
-            .field("url", &label(&self.url))
+            .field("url", &self.written.label())
             .field("events", &self.written.events)
             .field("headers", &names)
             .finish()
@@ -735,6 +747,9 @@ impl fmt::Debug for Address {
 pub struct Post {
     /// The address.
     pub url: String,
+    /// The variable the address was read from, when it was (decision
+    /// 0031, point 2): the address is never said then, `$NAME` is.
+    pub read_from: Option<String>,
     /// The adapter's headers, each value read.
     pub headers: Vec<(String, String)>,
     /// The event: one CloudEvent, as JSON.
@@ -747,13 +762,26 @@ impl Post {
 
     /// The line the Worker writes to its log for this post, which was not
     /// made: `why`. The address is named up to its query, which may be
-    /// long or hold a key.
+    /// long or hold a key; one read from a variable is named by the
+    /// variable, and is in no part of the line.
     #[must_use]
     pub fn failed(&self, why: &str) -> String {
+        let why = match &self.read_from {
+            Some(_) => why.replace(&self.url, &self.label()),
+            None => why.to_string(),
+        };
         format!(
             "loom: adapter {}: an event was not posted: {why}",
-            label(&self.url)
+            self.label()
         )
+    }
+
+    /// What the post's adapter is called: its address up to its query, or
+    /// `$NAME`, the variable it was read from.
+    fn label(&self) -> String {
+        self.read_from
+            .as_ref()
+            .map_or_else(|| label(&self.url), |name| format!("${name}"))
     }
 }
 
@@ -762,7 +790,7 @@ impl fmt::Debug for Post {
         let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
         formatter
             .debug_struct("Post")
-            .field("url", &label(&self.url))
+            .field("url", &self.label())
             .field("headers", &names)
             .field("body", &self.body)
             .finish()
