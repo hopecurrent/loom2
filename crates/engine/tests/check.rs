@@ -1,0 +1,232 @@
+//! `check`: every fault the host would refuse a draft for, each placed in
+//! the draft's text (decision 0026, point 2; plan item 24.1).
+//!
+//! The check is a function of the text, with no IO, so a language server
+//! can call it in its own process. It adds no rule of its own: its faults
+//! are the ones reading and building the draft return.
+
+use std::error::Error;
+
+use loom_engine::check::{Fault, check};
+use loom_engine::construct::Loom;
+use loom_engine::define::Definition;
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// The dev example, as the host reads it.
+const DEV: &str = include_str!("../../../examples/definitions/dev.json");
+
+/// Each fault as `check` says it: `<line>:<column>: <message>`.
+fn said(draft: &str) -> Vec<String> {
+    check(draft).iter().map(ToString::to_string).collect()
+}
+
+/// Each fault's place, as `(line, column, path)`.
+fn placed(draft: &str) -> Vec<(usize, usize, String)> {
+    check(draft)
+        .into_iter()
+        .map(|fault| (fault.line, fault.column, fault.path))
+        .collect()
+}
+
+/// Decision 0026, item 24.1: a draft with no fault has none. The dev
+/// example is one.
+#[test]
+fn check_0026_finds_no_fault_in_the_dev_example() {
+    assert_eq!(check(DEV), Vec::<Fault>::new());
+}
+
+/// Decision 0026, item 24.1: a draft that does not parse is one fault, at
+/// serde's own line and column, its message serde's without the place.
+#[test]
+fn check_0026_places_a_draft_that_does_not_parse_where_serde_does() -> TestResult {
+    let draft = "{\n  \"start\": \"a\"\n  \"state\": {}\n}\n";
+    let Err(serde) = Definition::from_json(draft) else {
+        return Err("the draft parsed".into());
+    };
+
+    assert_eq!(
+        placed(draft),
+        [(serde.line(), serde.column(), String::new())]
+    );
+    assert_eq!(said(draft), ["3:3: expected `,` or `}`"]);
+    Ok(())
+}
+
+/// Decision 0026, item 24.1: a key the document does not know is a fault
+/// of reading it, as the host's, said in serde's words.
+#[test]
+fn check_0026_says_an_unknown_key_as_reading_does() {
+    let draft = "{ \"start\": \"a\", \"stat\": {} }";
+
+    assert_eq!(
+        said(draft),
+        [
+            "1:22: unknown field `stat`, expected one of `weavecode`, `loom`, `start`, `entries`, `state`, `states`"
+        ]
+    );
+}
+
+/// Decision 0026, item 24.1: every fault building the draft returns is
+/// said, not the first, each with the message the host would refuse it
+/// with.
+#[test]
+fn check_0026_says_every_fault_building_returns() -> TestResult {
+    let draft = r#"{
+  "start": "a",
+  "state": {
+    "a": {
+      "run": "./x",
+      "move": [
+        { "passed": "b" },
+        { "passed": "c" },
+        { "go": "d" }
+      ]
+    },
+    "b": { "move": [{ "failed": "a" }] }
+  }
+}"#;
+    let mut parts = Definition::from_json(draft)?
+        .parts::<(), ()>("draft")
+        .map_err(|errors| format!("{errors:?}"))?;
+    parts.manifest.endpoint = "http://127.0.0.1".to_string();
+    let host: Vec<String> = Loom::new(parts)
+        .err()
+        .unwrap_or_default()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let messages: Vec<String> = check(draft).into_iter().map(|f| f.message).collect();
+
+    assert_eq!(host.len(), 3);
+    assert_eq!(messages, host);
+    Ok(())
+}
+
+/// Decision 0026, item 24.1: a way out's fault is placed at its entry
+/// under `move`, and its path is the JSON Pointer to that entry.
+#[test]
+fn check_0026_places_a_way_outs_fault_at_its_entry() {
+    let draft = r#"{
+  "start": "a",
+  "state": {
+    "a": {
+      "run": "./x",
+      "move": [
+        { "passed": "b" },
+        { "passed": "c" },
+        { "go": "d" }
+      ]
+    },
+    "b": { "move": [{ "failed": "a" }] }
+  }
+}"#;
+
+    assert_eq!(
+        placed(draft),
+        [
+            (12, 21, "/state/b/move/0".to_string()),
+            (8, 9, "/state/a/move/1".to_string()),
+            (9, 9, "/state/a/move/2".to_string()),
+        ]
+    );
+}
+
+/// Decision 0026, item 24.1: a way out written after one with no
+/// condition is placed at its own entry, not at the first that goes to
+/// the same state. Numbers, `true` and `null` written before it are
+/// stepped over.
+#[test]
+fn check_0026_places_a_dead_way_out_at_the_one_that_is_dead() {
+    let draft = r#"{"weavecode": 1, "start": "a", "state": {"a": {"move": [
+  { "when": { "eq": ["size", 3] }, "go": "b" },
+  { "when": { "eq": ["open", true] }, "go": "b" },
+  { "when": { "eq": ["gone", null] }, "go": "b" },
+  { "go": "c" },
+  { "when": { "field": "y" }, "go": "b" }
+]}}}"#;
+
+    assert_eq!(
+        said(draft),
+        [
+            "6:3: state \"a\": the way out to \"b\" can never be taken, it is written after a way out with no condition"
+        ]
+    );
+    assert_eq!(placed(draft)[0].2, "/state/a/move/4");
+}
+
+/// Decision 0026, item 24.1: a way out with an empty field is placed at
+/// its entry, in a state named by the empty string too.
+#[test]
+fn check_0026_places_an_empty_field_at_its_entry() {
+    let draft = "{\"start\": \"\\u0061\", \"state\": {\"a\": {\"move\": [{\"go\": \"\"}]}}}";
+
+    assert_eq!(placed(draft), [(1, 46, "/state/a/move/0".to_string())]);
+}
+
+/// Decision 0026, item 24.1: a state's fault is placed at that state's
+/// key under `state`. A state written twice, each with a command, has two.
+#[test]
+fn check_0026_places_a_states_fault_at_its_key() {
+    let draft = r#"{
+  "start": "a",
+  "state": {
+    "a": { "run": "./x", "move": [{ "passed": "b" }] },
+    "a": { "run": "./y" }
+  }
+}"#;
+
+    assert_eq!(
+        said(draft),
+        [
+            "4:5: state \"a\" has more than one command; a state has at most one, and two commands are two states"
+        ]
+    );
+    assert_eq!(placed(draft)[0].2, "/state/a");
+}
+
+/// Decision 0026, item 24.1: the start's fault is placed at `start`.
+#[test]
+fn check_0026_places_the_starts_fault_at_start() {
+    let unknown =
+        "{\n  \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } },\n  \"start\": \"z\"\n}";
+    let empty = "{ \"start\": \"\", \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } } }";
+
+    assert_eq!(
+        said(unknown),
+        ["3:3: the start \"z\" is not a state the loom has"]
+    );
+    assert_eq!(placed(unknown)[0].2, "/start");
+    assert_eq!(said(empty), ["1:3: the definition names no start"]);
+}
+
+/// Decision 0026, item 24.1: a fault that names no place is at 1:1, with
+/// the path of the whole draft: no start written, and no way out at all.
+#[test]
+fn check_0026_places_a_fault_that_names_no_place_at_the_top() {
+    let no_start = "\n\n{ \"state\": { \"a\": { \"move\": [{ \"go\": \"b\" }] } } }";
+    let no_way_out = "{ \"start\": \"a\", \"state\": { \"a\": {} } }";
+
+    assert_eq!(placed(no_start), [(1, 1, String::new())]);
+    assert_eq!(said(no_way_out), ["1:1: the table has no rows"]);
+}
+
+/// Decision 0026, item 24.1: a key is found by what it says, escapes
+/// read, and a pointer escapes `~` and `/` as RFC 6901 says.
+#[test]
+fn check_0026_finds_a_key_written_with_escapes() {
+    let draft = r#"{"start": "a/b~", "state": {"a\/b~": {"move": [{"go": "c"}, {"go": "d"}]}}}"#;
+
+    assert_eq!(placed(draft), [(1, 61, "/state/a~1b~0/move/1".to_string())]);
+}
+
+/// Decision 0026, item 24.1: a column counts the bytes of its line, as
+/// serde's does, and the first is 1.
+#[test]
+fn check_0026_counts_a_column_in_bytes_as_serde_does() {
+    let draft =
+        "{\"start\": \"é\", \"state\": {\"é\": {\"move\": [{\"go\": \"x\"}, {\"go\": \"y\"}]}}}";
+
+    assert_eq!(said(draft).len(), 1);
+    assert_eq!(placed(draft)[0].1, 56);
+}

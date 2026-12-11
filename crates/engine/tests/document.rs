@@ -193,6 +193,7 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
         errors,
         [
             ConstructionError::DeadWayOut {
+                row: 1,
                 state: "queued".to_string(),
                 to: "lost".to_string(),
             },
@@ -710,6 +711,7 @@ fn looms_exit_dead_way_out_after_a_command_is_for_loom_new() -> TestResult {
     assert_eq!(
         faults,
         [ConstructionError::DeadAfterCommand {
+            row: 1,
             state: "a".to_string(),
             exited: Exited::Passed,
             to: "c".to_string(),
