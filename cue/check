@@ -18,6 +18,8 @@
 # is the bug.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
+# cue is handed the schema files, not their folder: cue v0.18 refuses a folder
+# outside the one it is run in as a non-canonical import path.
 cue=${CUE:-cue}
 command -v "$cue" >/dev/null 2>&1 || {
 	echo "cue/check: no \`cue\` on the PATH; install it from cuelang.org, or set CUE" >&2
@@ -34,16 +36,16 @@ is_draft() {
 check() {
 	file=$1
 	if is_draft "$file"; then
-		"$cue" vet -d "$draft" "$here" "$file"
+		"$cue" vet -d "$draft" "$here"/weavecode.cue "$here"/threading.cue "$file"
 		return
 	fi
-	"$cue" vet -d '#Threading' "$here" "$file" || return 1
+	"$cue" vet -d '#Threading' "$here"/weavecode.cue "$here"/threading.cue "$file" || return 1
 	[ -n "$strict" ] || return 0
 	loom=$("$cue" export -e loom --out text "$file" 2>/dev/null) || return 0
 	for path in "$(dirname "$file")/$loom" "$loom"; do
 		if [ -f "$path" ]; then
 			printf '{"draft":%s,"threading":%s}' "$(cat "$path")" "$(cat "$file")" |
-				"$cue" vet -d '#DraftAndThreading' "$here" json: - ||
+				"$cue" vet -d '#DraftAndThreading' "$here"/weavecode.cue "$here"/threading.cue json: - ||
 				{ echo "  (in $file with its draft $path)" >&2; return 1; }
 			return 0
 		fi
@@ -56,11 +58,11 @@ if [ "${1:-}" = --test ]; then
 		dir=${kind%%:*}
 		def=${kind#*:}
 		for file in "$here/testdata/$dir/ok"/*.json; do
-			"$cue" vet -d "$def" "$here" "$file" >/dev/null 2>&1 ||
+			"$cue" vet -d "$def" "$here"/weavecode.cue "$here"/threading.cue "$file" >/dev/null 2>&1 ||
 				{ echo "refused, and the loom reads it: $file"; failed=1; }
 		done
 		for file in "$here/testdata/$dir/bad"/*.json; do
-			"$cue" vet -d "$def" "$here" "$file" >/dev/null 2>&1 &&
+			"$cue" vet -d "$def" "$here"/weavecode.cue "$here"/threading.cue "$file" >/dev/null 2>&1 &&
 				{ echo "passed, and the loom refuses it: $file"; failed=1; }
 		done
 	done
