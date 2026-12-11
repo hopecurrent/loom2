@@ -17,8 +17,8 @@
 //!   handed to `step` before is not handed again: it is replied to with
 //!   the ID its
 //!   record was held under, also when that record is gone
-//!   (**`STOE-arrival`**, R16). The host keeps those IDs in its store
-//!   ([`Sent`]), each in one write with the step that held its record.
+//!   (**`STOE-arrival`**, R16). The store keeps those IDs ([`Keep`]),
+//!   each in one write with the step that held its record.
 //! - **The wake time passes.** Every `step` returns the next time a record
 //!   needs looking at, or none. The host sleeps until the time the last
 //!   step returned and calls `step` with nothing. With no wake time it does
@@ -65,7 +65,6 @@
 //! stands now, with its ID and since when it has been in the state the last
 //! step left it in, beside it.
 
-use std::collections::HashMap;
 use std::collections::HashSet;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -96,6 +95,7 @@ use stoe_engine::{
     construct::{ConstructionError, Sto, StoParts},
     failure::StoreError,
 };
+use stoe_host::Keep;
 use stoe_host::event::{self, Event, LOG_KEEP};
 
 /// What a host is told when it starts.
@@ -131,40 +131,6 @@ pub struct HostConfig {
 }
 
 pub use stoe_host::serve::{AsItStands, Served};
-
-/// **`STOE-arrival`.** What a host's store keeps of the posts the host
-/// handed to `step` (R16): each one's `Idempotency-Key`, with the ID the store handed out
-/// for its record, a record that is gone included. A sender that tries
-/// again does not make two records.
-///
-/// What a store does not keep, the host keeps in memory for as long as it
-/// runs: that is all a store in memory does.
-pub trait Sent<R>: Served<R> {
-    /// Each `Idempotency-Key` kept, with the ID its record was held under, as the
-    /// store read them when it was opened.
-    fn sent(&self) -> Vec<(String, String)> {
-        Vec::new()
-    }
-
-    /// Hold what the store is handed from here on, until
-    /// [`Sent::write_held`]: the host calls it before each step.
-    fn hold(&mut self) {}
-
-    /// Write what was held since [`Sent::hold`], with, when `sent` is
-    /// some, that the post whose key it names was handed to `step` and its
-    /// record held under the ID beside it, as one write: a store killed in
-    /// it keeps all of it or none (`STOE-arrival`).
-    ///
-    /// # Errors
-    ///
-    /// When the store could not keep it.
-    fn write_held(&mut self, sent: Option<(&str, &str)>) -> Result<(), Self::Error> {
-        let _ = sent;
-        Ok(())
-    }
-}
-
-impl<R: Clone> Sent<R> for stoe_engine::MemoryStore<R> {}
 
 /// A sto serving its manifest and records, with a host calling its `step`.
 ///
@@ -264,9 +230,6 @@ struct Hosted<R, S> {
     folder: PathBuf,
     /// Told to stop when the sto is: a command still running is killed.
     stopped: watch::Receiver<()>,
-    /// **`STOE-arrival`.** Each `Idempotency-Key` handed to `step`, with the ID
-    /// its record was held under, as the store kept them ([`Sent`]).
-    sent: Mutex<HashMap<String, String>>,
     /// Where each event is said (decision 0025).
     events: Events,
     /// The sto's start: where a record sent to no state is placed.
@@ -282,15 +245,21 @@ struct Hosted<R, S> {
 impl<R, S> Hosted<R, S>
 where
     R: Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Sent<R> + Send + 'static,
+    S: Keep<R> + Send + 'static,
 {
     /// Call `step` with `arrivals`, and how each command in `ended` ended,
-    /// at the time now, have the store write what the step did as one
-    /// write, with `key` when it is the `Idempotency-Key` of an arrival held,
-    /// keep the wake time it returns, start each command it
-    /// started, write one line to standard error for each record that is
-    /// gone, with the state it left (`STOE-gone`), and return its result for
-    /// each arrival.
+    /// at the time now, have the store keep what the step did as one
+    /// write, with `key` when it is the `Idempotency-Key` of an arrival held
+    /// ([`Keep::one_write`]), keep the wake time it returns, start each
+    /// command it started, write one line to standard error for each record
+    /// that is gone, with the state it left (`STOE-gone`), and return its
+    /// result for each arrival.
+    ///
+    /// **`STOE-arrival`.** A post whose `key` was handed to `step` before
+    /// is not handed again: its result is the ID its record was held under,
+    /// whether or not that record is held still, and nothing is stepped or
+    /// said. The key is looked up under the lock the step is taken under,
+    /// so the same key posted twice at once is stepped once.
     ///
     /// What the step did is said as events (decision 0025): each arrival
     /// posted or refused, each move, each record gone and each command
@@ -301,11 +270,10 @@ where
     /// # Errors
     ///
     /// The step's error, as words: the store could not keep what it did,
-    /// or a record that moved cannot be written as JSON. What the step
-    /// saved before its error is written. The host then
-    /// calls again in a second. Nothing else is done with it here: how a
-    /// command ended, handed in with a step that failed, is not kept, and is
-    /// lost ([`Self::start_command`]).
+    /// or a record that moved cannot be written as JSON. Nothing the step
+    /// wrote is kept. The host then calls again in a second. Nothing else
+    /// is done with it here: how a command ended, handed in with a step
+    /// that failed, is not kept, and is lost ([`Self::start_command`]).
     fn step(
         self: &Arc<Self>,
         arrivals: &[Arrival],
@@ -316,21 +284,19 @@ where
             // A poisoned lock is taken anyway: a step changes the store only
             // through the store, which keeps itself whole.
             let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(key) = key {
+                match engine.store().sent(key) {
+                    Ok(Some(held)) => return Ok(vec![Outcome::Accepted(held)]),
+                    Ok(None) => {}
+                    Err(error) => return Err(format!("record store: {error}")),
+                }
+            }
             self.steps.fetch_add(1, Ordering::Relaxed);
-            engine.store_mut().hold();
-            let stepped = engine.step(arrivals, ended, unix_ms());
-            let sent = match (&stepped, key) {
-                (Ok(stepped), Some(key)) => match stepped.outcomes.first() {
-                    Some(Outcome::Accepted(held)) => Some((key, held.as_str())),
-                    _ => None,
-                },
-                _ => None,
-            };
-            let written = engine.store_mut().write_held(sent);
-            match (stepped, written) {
-                (Err(error), _) => Err(error.to_string()),
-                (Ok(_), Err(error)) => Err(format!("record store: {error}")),
-                (Ok(stepped), Ok(())) => Ok(stepped),
+            let now = unix_ms();
+            match S::one_write(&mut engine, key, |engine| engine.step(arrivals, ended, now)) {
+                Ok(Ok(stepped)) => Ok(stepped),
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(error) => Err(format!("record store: {error}")),
             }
         };
         match stepped {
@@ -477,7 +443,7 @@ fn store_error<E: std::fmt::Display>(error: StepError<E>) -> StoreError {
 impl<R, S> Records for Arc<Hosted<R, S>>
 where
     R: Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Sent<R> + Send + 'static,
+    S: Keep<R> + Send + 'static,
 {
     fn held(&self) -> Result<Vec<AsItStands>, StoreError> {
         let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
@@ -511,12 +477,6 @@ where
         key: Option<String>,
         state: Option<&str>,
     ) -> Result<String, SubmitError> {
-        // Held across the step, so the same key posted twice at once is
-        // stepped once.
-        let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(held) = key.as_ref().and_then(|key| sent.get(key)) {
-            return Ok(held.clone());
-        }
         let arrival = match state {
             Some(state) => Arrival::sent(record, state),
             None => Arrival::handed(record),
@@ -524,11 +484,7 @@ where
         let result = self
             .step(&[arrival], &[], key.as_deref())
             .map(|results| results.into_iter().next());
-        let held = serve::verdict(result)?;
-        if let Some(key) = key {
-            sent.insert(key, held.clone());
-        }
-        Ok(held)
+        serve::verdict(result)
     }
 }
 
@@ -560,7 +516,7 @@ fn spawn_server(
 fn spawn_waker<R, S>(hosted: Arc<Hosted<R, S>>, mut stopped: watch::Receiver<()>) -> JoinHandle<()>
 where
     R: Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Sent<R> + Send + 'static,
+    S: Keep<R> + Send + 'static,
 {
     let mut wake = hosted.wake.subscribe();
 
@@ -613,7 +569,7 @@ pub fn start<R, S>(
 ) -> Result<RunningSto, std::io::Error>
 where
     R: Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Sent<R> + Send + 'static,
+    S: Keep<R> + Send + 'static,
 {
     let bound = listener.local_addr()?;
     let base_url = base_url(&listener)?;
@@ -627,7 +583,6 @@ where
     let due = store
         .next_wake()
         .map_err(|error| std::io::Error::other(error.to_string()))?;
-    let sent = store.sent();
     let (stop, _) = watch::channel(());
     let (events, mut tasks) = Events::start(&manifest.name, config.adapters, &stop.subscribe());
     let hosted = Arc::new(Hosted {
@@ -643,7 +598,6 @@ where
         commands: Mutex::new(HashSet::new()),
         folder,
         stopped: stop.subscribe(),
-        sent: Mutex::new(sent.into_iter().collect()),
     });
 
     let app = http::guarded(
@@ -685,7 +639,7 @@ pub async fn start_at<R, S>(
 ) -> Result<RunningSto, std::io::Error>
 where
     R: Serialize + DeserializeOwned + Send + Sync + 'static,
-    S: Sent<R> + Send + 'static,
+    S: Keep<R> + Send + 'static,
 {
     start(TcpListener::bind(address).await?, parts, store, config)
 }
