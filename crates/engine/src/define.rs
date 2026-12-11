@@ -396,13 +396,15 @@ impl Definition {
         // written after it in that state is ever reached. Which way out
         // after a command is never reached is `Loom::new`'s to say.
         let mut closed: Vec<&str> = Vec::new();
-        for way in self
+        for (row, way) in self
             .ways
             .iter()
-            .filter(|way| way.condition.exited().is_none())
+            .enumerate()
+            .filter(|(_, way)| way.condition.exited().is_none())
         {
             if closed.contains(&way.from.as_str()) {
                 errors.push(ConstructionError::DeadWayOut {
+                    row,
                     state: way.from.clone(),
                     to: way.to.clone(),
                 });

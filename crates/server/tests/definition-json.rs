@@ -101,6 +101,7 @@ fn looms_construct_dev_document_with_a_dead_way_out_is_refused() -> TestResult {
     assert_eq!(
         errors,
         [ConstructionError::DeadWayOut {
+            row: 6,
             state: "done".to_string(),
             to: "lost".to_string(),
         }]

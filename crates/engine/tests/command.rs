@@ -172,6 +172,7 @@ fn looms_verb_a_state_given_two_commands_is_refused() -> Result<(), String> {
 #[test]
 fn looms_verb_a_way_out_after_no_command_is_refused() -> Result<(), String> {
     let mut parts = parts()?;
+    let row = parts.table.len();
     parts
         .table
         .push(after(Exited::Passed, "checking", "landing"));
@@ -181,6 +182,7 @@ fn looms_verb_a_way_out_after_no_command_is_refused() -> Result<(), String> {
     assert_eq!(
         faults,
         [ConstructionError::NoCommand {
+            row,
             state: "checking".to_string(),
             to: "landing".to_string(),
         }]
@@ -199,6 +201,7 @@ fn looms_verb_a_way_out_after_no_command_is_refused() -> Result<(), String> {
 #[test]
 fn looms_construct_command_faults_follow_the_table_faults() -> Result<(), String> {
     let mut parts = parts()?;
+    let failed = parts.table.len();
     parts.table.push(after(Exited::Failed, "queued", "landing"));
     parts.table.push(Transition {
         event: String::new(),
@@ -228,6 +231,7 @@ fn looms_construct_command_faults_follow_the_table_faults() -> Result<(), String
                 state: "checking".to_string()
             },
             ConstructionError::NoCommand {
+                row: failed,
                 state: "queued".to_string(),
                 to: "landing".to_string(),
             },
@@ -899,6 +903,7 @@ fn looms_exit_a_guarded_way_out_after_a_command_then_an_unguarded_one_builds() -
 #[test]
 fn looms_exit_a_way_out_after_an_unguarded_one_of_the_same_ending_is_refused() -> Result<(), String>
 {
+    let base = parts()?.table.len();
     let parts = checked_by(vec![
         after(Exited::Passed, "checking", "landing"),
         after(Exited::Failed, "checking", "queued"),
@@ -912,11 +917,13 @@ fn looms_exit_a_way_out_after_an_unguarded_one_of_the_same_ending_is_refused() -
         faults,
         [
             ConstructionError::DeadAfterCommand {
+                row: base + 2,
                 state: "checking".to_string(),
                 exited: Exited::Passed,
                 to: "queued".to_string(),
             },
             ConstructionError::DeadAfterCommand {
+                row: base + 3,
                 state: "checking".to_string(),
                 exited: Exited::Failed,
                 to: "landing".to_string(),
@@ -946,6 +953,7 @@ fn looms_exit_a_way_out_after_an_unguarded_one_of_the_same_ending_is_refused() -
 /// the way out.
 #[test]
 fn looms_exit_a_way_out_beside_a_command_is_refused() -> Result<(), String> {
+    let base = parts()?.table.len();
     let parts = checked_by(vec![
         after(Exited::Passed, "checking", "landing"),
         Transition {
@@ -964,10 +972,12 @@ fn looms_exit_a_way_out_beside_a_command_is_refused() -> Result<(), String> {
         faults,
         [
             ConstructionError::BesideCommand {
+                row: base + 1,
                 state: "checking".to_string(),
                 to: "queued".to_string(),
             },
             ConstructionError::BesideCommand {
+                row: base + 2,
                 state: "checking".to_string(),
                 to: "landing".to_string(),
             },
@@ -1005,6 +1015,7 @@ fn looms_exit_a_state_with_a_command_and_a_timeout_builds() -> Result<(), String
     let mut alone = checked_by(vec![after(Exited::Passed, "checking", "landing")])?;
     alone.timeouts.push(timeout.clone());
     let mut twice = checked_by(vec![beside(), beside()])?;
+    let first = parts()?.table.len();
     twice.timeouts.push(timeout);
 
     assert_eq!(faults(written), []);
@@ -1012,6 +1023,7 @@ fn looms_exit_a_state_with_a_command_and_a_timeout_builds() -> Result<(), String
     assert_eq!(
         faults(twice),
         [ConstructionError::BesideCommand {
+            row: first,
             state: "checking".to_string(),
             to: "queued".to_string(),
         }]

@@ -1,0 +1,312 @@
+//! Check — every fault the host would refuse a draft for, each placed in
+//! the draft's text (decision 0026, point 2).
+//!
+//! [`check`] is a function of the text: it reads the draft as the host
+//! does, with [`Definition::from_json`], builds it as the host does, with
+//! [`Definition::parts`] and [`Loom::new`], and says what they return. It
+//! adds no rule of its own. A draft that does not parse is one fault, at
+//! serde's own line and column; a draft that parses has every
+//! [`ConstructionError`] building it returns, each placed at the key it is
+//! about.
+//!
+//! A draft names no loom and no address (decision 0020): those are the
+//! host's. The check builds the draft under a name and an address that
+//! pass, so a fault it says is the draft's.
+//!
+//! No IO, so a language server calls it in its own process.
+
+use std::fmt;
+
+use crate::construct::{ConstructionError, Loom};
+use crate::define::Definition;
+
+/// The name a draft is built under: one [`Loom::new`] takes.
+const NAME: &str = "draft";
+
+/// The address a draft is built at: one [`Loom::new`] takes.
+const ADDRESS: &str = "http://127.0.0.1";
+
+/// One fault in a draft, and where in its text it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fault {
+    /// The line, counted from 1.
+    pub line: usize,
+    /// The column, counted from 1 in bytes, as serde counts it.
+    pub column: usize,
+    /// A JSON Pointer (RFC 6901) to what the fault is about: empty for the
+    /// whole draft.
+    pub path: String,
+    /// What is wrong, in the words the host refuses the draft with.
+    pub message: String,
+}
+
+impl fmt::Display for Fault {
+    /// `<line>:<column>: <message>`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}: {}", self.line, self.column, self.message)
+    }
+}
+
+/// Every fault the host would refuse `draft` for at its start, in the
+/// order the host finds them; none when it would start it.
+///
+/// A draft that does not parse is one fault, placed where serde stopped.
+/// Otherwise each fault that building it returns, all of them, placed at
+/// the key it is about: a way out's at its entry under `move`, a state's
+/// at its key under `state`, the start's at `start`. A fault that names no
+/// place is at 1:1.
+#[must_use]
+pub fn check(draft: &str) -> Vec<Fault> {
+    let definition = match Definition::from_json(draft) {
+        Ok(definition) => definition,
+        Err(error) => return vec![unread(&error)],
+    };
+    let errors = match definition.parts::<serde_json::Value, ()>(NAME) {
+        Ok(mut parts) => {
+            parts.manifest.endpoint = ADDRESS.to_string();
+            Loom::new(parts).err().unwrap_or_default()
+        }
+        Err(errors) => errors,
+    };
+    let tree = Reader::new(draft).value();
+    errors
+        .iter()
+        .map(|error| {
+            let (at, path) = tree
+                .as_ref()
+                .and_then(|tree| about(tree, error))
+                .unwrap_or_default();
+            let (line, column) = line_and_column(draft, at);
+            Fault {
+                line,
+                column,
+                path: pointer(&path),
+                message: error.to_string(),
+            }
+        })
+        .collect()
+}
+
+/// The fault of a draft that does not parse: serde's message, at serde's
+/// place, which its message no longer says.
+fn unread(error: &serde_json::Error) -> Fault {
+    let (line, column) = (error.line(), error.column());
+    let message = error.to_string();
+    let place = format!(" at line {line} column {column}");
+    Fault {
+        line: line.max(1),
+        column: column.max(1),
+        path: String::new(),
+        message: message.strip_suffix(&place).unwrap_or(&message).to_string(),
+    }
+}
+
+/// Where in the draft `error` is, as a byte offset and the keys and
+/// indices that lead there; `None` when it names no place.
+fn about(tree: &Node, error: &ConstructionError) -> Option<(usize, Vec<String>)> {
+    match error {
+        ConstructionError::NoStart | ConstructionError::UnknownStart { .. } => tree
+            .member("start")
+            .map(|start| (start.at, vec!["start".to_string()])),
+        ConstructionError::TwoCommands { state } => tree
+            .member("state")?
+            .value
+            .member(state)
+            .map(|named| (named.at, vec!["state".to_string(), state.clone()])),
+        ConstructionError::EmptyField { row, .. }
+        | ConstructionError::DeadRow { row, .. }
+        | ConstructionError::DeadWayOut { row, .. }
+        | ConstructionError::NoCommand { row, .. }
+        | ConstructionError::DeadAfterCommand { row, .. }
+        | ConstructionError::BesideCommand { row, .. } => way_out(tree, *row),
+        ConstructionError::EmptyTable
+        | ConstructionError::InvalidName { .. }
+        | ConstructionError::InvalidEndpoint { .. } => None,
+    }
+}
+
+/// The entry under `move` that is the table's row `row`: the rows are the
+/// ways out in the order written, state by state (`Definition::parts`).
+fn way_out(tree: &Node, row: usize) -> Option<(usize, Vec<String>)> {
+    let states = tree.member("state")?.value.members();
+    states
+        .iter()
+        .flat_map(|state| {
+            let ways = state
+                .value
+                .member("move")
+                .map_or(&[][..], |ways| ways.value.items());
+            ways.iter().enumerate().map(move |(index, way)| {
+                let path = [state.key.as_str(), "move", &index.to_string()].map(str::to_string);
+                (way.at, [vec!["state".to_string()], path.to_vec()].concat())
+            })
+        })
+        .nth(row)
+}
+
+/// The line and column of the byte at `at`, each counted from 1.
+fn line_and_column(text: &str, at: usize) -> (usize, usize) {
+    let before = text.as_bytes().get(..at).unwrap_or_default();
+    let line = before.iter().filter(|byte| **byte == b'\n').count() + 1;
+    let start = before
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |newline| newline + 1);
+    (line, at - start + 1)
+}
+
+/// `path` as a JSON Pointer: each step after a `/`, `~` written `~0` and
+/// `/` written `~1` (RFC 6901).
+fn pointer(path: &[String]) -> String {
+    path.iter()
+        .map(|step| format!("/{}", step.replace('~', "~0").replace('/', "~1")))
+        .collect()
+}
+
+/// A JSON value, with where it is in the text.
+struct Node {
+    /// The offset of its first byte.
+    at: usize,
+    kind: Kind,
+}
+
+/// What a [`Node`] is: only objects and lists are looked into.
+enum Kind {
+    Object(Vec<Member>),
+    List(Vec<Node>),
+    Leaf,
+}
+
+/// One key of an object and its value.
+struct Member {
+    /// The key, its escapes read.
+    key: String,
+    /// The offset of the key's opening quote.
+    at: usize,
+    value: Node,
+}
+
+impl Node {
+    /// The members, when this is an object.
+    fn members(&self) -> &[Member] {
+        match &self.kind {
+            Kind::Object(members) => members,
+            // Not covered: only the root and `state` are asked, and serde
+            // has read each as an object before a fault is placed.
+            Kind::List(_) | Kind::Leaf => &[],
+        }
+    }
+
+    /// The items, when this is a list.
+    fn items(&self) -> &[Node] {
+        match &self.kind {
+            Kind::List(items) => items,
+            // Not covered: only `move` is asked, and serde has read each
+            // `move` as a list before a fault is placed.
+            Kind::Object(_) | Kind::Leaf => &[],
+        }
+    }
+
+    /// The first member under `key`, when this is an object that has one.
+    fn member(&self, key: &str) -> Option<&Member> {
+        self.members().iter().find(|member| member.key == key)
+    }
+}
+
+/// Reads JSON that serde has already read, keeping where each value and
+/// key is. It is handed only text that parsed, so it checks nothing; what
+/// it cannot read is `None`, and the fault is then placed at 1:1.
+struct Reader<'a> {
+    text: &'a str,
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn new(text: &'a str) -> Self {
+        Self { text, at: 0 }
+    }
+
+    fn byte(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+
+    fn blank(&mut self) {
+        while matches!(self.byte(), Some(b' ' | b'\n' | b'\r' | b'\t')) {
+            self.at += 1;
+        }
+    }
+
+    fn value(&mut self) -> Option<Node> {
+        self.blank();
+        let at = self.at;
+        let kind = match self.byte()? {
+            b'{' => Kind::Object(self.members()?),
+            b'[' => Kind::List(self.items()?),
+            b'"' => self.string().map(|_| Kind::Leaf)?,
+            _ => {
+                while !matches!(
+                    self.byte(),
+                    None | Some(b',' | b']' | b'}' | b' ' | b'\n' | b'\r' | b'\t')
+                ) {
+                    self.at += 1;
+                }
+                Kind::Leaf
+            }
+        };
+        // A value is never empty: one that is would be read again forever.
+        (self.at > at).then_some(Node { at, kind })
+    }
+
+    fn members(&mut self) -> Option<Vec<Member>> {
+        let mut members = Vec::new();
+        self.at += 1;
+        loop {
+            self.blank();
+            match self.byte()? {
+                b'}' => break,
+                b',' => self.at += 1,
+                _ => {
+                    let at = self.at;
+                    let key = serde_json::from_str(self.string()?).ok()?;
+                    self.blank();
+                    // The colon.
+                    self.at += 1;
+                    let value = self.value()?;
+                    members.push(Member { key, at, value });
+                }
+            }
+        }
+        self.at += 1;
+        Some(members)
+    }
+
+    fn items(&mut self) -> Option<Vec<Node>> {
+        let mut items = Vec::new();
+        self.at += 1;
+        loop {
+            self.blank();
+            match self.byte()? {
+                b']' => break,
+                b',' => self.at += 1,
+                _ => items.push(self.value()?),
+            }
+        }
+        self.at += 1;
+        Some(items)
+    }
+
+    /// A string, its quotes and escapes as written.
+    fn string(&mut self) -> Option<&'a str> {
+        let start = self.at;
+        self.at += 1;
+        loop {
+            match self.byte()? {
+                b'\\' => self.at += 2,
+                b'"' => break,
+                _ => self.at += 1,
+            }
+        }
+        self.at += 1;
+        self.text.get(start..self.at)
+    }
+}

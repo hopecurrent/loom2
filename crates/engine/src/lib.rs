@@ -15,7 +15,10 @@
 //! - [`failure`]: the kinds of failure a loom can meet.
 //! - [`host`]: what every host is told, whichever host it is.
 //! - [`event`]: the six events a host says, as CloudEvents.
+//! - [`check`]: every fault the host would refuse a draft for, placed in
+//!   its text.
 
+pub mod check;
 pub mod construct;
 pub mod define;
 pub mod event;

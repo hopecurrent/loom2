@@ -183,11 +183,13 @@ fn looms_construct_manifest_reasons_name_what_is_wrong() {
 fn looms_construct_command_reasons_name_what_is_wrong() {
     let errors = [
         ConstructionError::DeadAfterCommand {
+            row: 1,
             state: "checking".to_string(),
             exited: Exited::Failed,
             to: "landing".to_string(),
         },
         ConstructionError::BesideCommand {
+            row: 2,
             state: "checking".to_string(),
             to: "landing".to_string(),
         },

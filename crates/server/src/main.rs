@@ -16,13 +16,17 @@
 //! document names, and the host in [`loom_server::weave`] owns the listener, the router, the
 //! manifest this process serves at `/.well-known/loom.json`, and every call
 //! to the loom's `step`.
+//!
+//! `loom check <draft>` serves nothing: it prints every fault the host
+//! would refuse the draft for (decision 0026, point 2).
 
 use std::error::Error;
 use std::future::Future;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use loom_engine::define::write_duration;
 use loom_server::command;
 use loom_server::host::{self, HostDocument, WrittenLeaf};
@@ -30,8 +34,16 @@ use tokio::signal::unix::{SignalKind, signal};
 
 /// The command line.
 #[derive(Debug, Parser)]
-#[command(name = "loom", about = "Serve one loom's HTTP surface")]
+#[command(
+    name = "loom",
+    about = "Serve one loom's HTTP surface",
+    args_conflicts_with_subcommands = true
+)]
 struct Cli {
+    /// What to do in place of serving a loom.
+    #[command(subcommand)]
+    tool: Option<Tool>,
+
     /// A host document: one JSON file that says everything the flags below
     /// say, and what no flag says: each leaf's time limit. A flag given too
     /// stands over it.
@@ -103,16 +115,66 @@ impl Cli {
     }
 }
 
-/// Parse the CLI, then run the server. Nothing else lives here, so [`run`] is
-/// the whole binary and can be called in-process by a test.
+/// What `loom` does in place of serving a loom: each reads a file and
+/// prints, and touches no clock and no network (decision 0026, point 4).
+#[derive(Debug, Subcommand)]
+enum Tool {
+    /// Print every fault the host would refuse a draft for at its start,
+    /// one a line, as `<file>:<line>:<column>: <message>`. Exits 0 when
+    /// there is none, 1 when there is any, and 2 when the draft cannot be
+    /// read.
+    Check {
+        /// The draft's file, or `-` to read the draft from stdin.
+        #[arg(value_name = "DRAFT")]
+        draft: String,
+    },
+}
+
+/// Parse the CLI, then run the tool it names, or else the server. Nothing
+/// else lives here, so [`check`] and [`run`] are the whole binary and can
+/// be called in-process by a test.
 fn main() -> ExitCode {
-    match run(Cli::parse(), |_| told_to_stop()) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("loom: {error}");
-            ExitCode::FAILURE
+    let mut cli = Cli::parse();
+    match cli.tool.take() {
+        Some(Tool::Check { draft }) => {
+            let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+            ExitCode::from(check(&draft, std::io::stdin(), &mut out, &mut err))
         }
+        None => match run(cli, |_| told_to_stop()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("loom: {error}");
+                ExitCode::FAILURE
+            }
+        },
     }
+}
+
+/// `loom check <draft>`: read the draft, from `stdin` when it is `-`, and
+/// print each fault [`loom_engine::check::check`] finds to `out`, the file
+/// first. The status is 0 with no fault and 1 with any; a draft that
+/// cannot be read is 2, with the reason on `err`: "has faults" and "could
+/// not be checked" are not the same answer.
+fn check(draft: &str, stdin: impl Read, out: &mut impl Write, err: &mut impl Write) -> u8 {
+    let text = if draft == "-" {
+        std::io::read_to_string(stdin)
+    } else {
+        std::fs::read_to_string(draft)
+    };
+    let text = match text {
+        Ok(text) => text,
+        Err(error) => {
+            // Nowhere is left to say that stderr could not be written.
+            let _ = writeln!(err, "loom: {draft}: {error}");
+            return 2;
+        }
+    };
+    let faults = loom_engine::check::check(&text);
+    for fault in &faults {
+        // A reader that has gone, as `head` goes, is not a fault of the draft.
+        let _ = writeln!(out, "{draft}:{fault}");
+    }
+    u8::from(!faults.is_empty())
 }
 
 /// Resolves when the process is told to stop: an interrupt, as Ctrl-C

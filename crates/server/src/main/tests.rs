@@ -36,6 +36,7 @@ fn leaves() -> Vec<(String, String)> {
 
 fn cli(loom: Option<&str>) -> Cli {
     Cli {
+        tool: None,
         host: None,
         port: Some(0),
         listen: None,
@@ -397,4 +398,71 @@ fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(),
     })??;
     assert_eq!(replied, (201, vec!["1".to_string()]));
     Ok(())
+}
+
+/// Decision 0026, item 24.1: `loom check <draft>` is a subcommand beside
+/// serving: it parses to `check`, a definition alone still parses as the
+/// definition to serve, and a serving flag is not given with `check`.
+#[test]
+fn check_0026_is_a_subcommand_beside_serving() -> Result<(), Failure> {
+    let checked = Cli::try_parse_from(["loom", "check", "draft.json"])?;
+    assert!(
+        matches!(&checked.tool, Some(Tool::Check { draft }) if draft == "draft.json"),
+        "{checked:?}"
+    );
+    assert!(matches!(
+        Cli::try_parse_from(["loom", "check", "-"])?.tool,
+        Some(Tool::Check { draft }) if draft == "-"
+    ));
+
+    let served = Cli::try_parse_from(["loom", "looms/club.json"])?;
+    assert!(served.tool.is_none());
+    assert_eq!(served.definition.as_deref(), Some("looms/club.json"));
+
+    assert!(Cli::try_parse_from(["loom", "--port", "3000", "check", "draft.json"]).is_err());
+    assert!(Cli::try_parse_from(["loom", "check"]).is_err());
+    Ok(())
+}
+
+/// What `check` printed to stdout and stderr, and the status it returned.
+fn checked(draft: &str, stdin: &str) -> (u8, String, String) {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let status = check(draft, stdin.as_bytes(), &mut out, &mut err);
+    let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
+    (status, text(out), text(err))
+}
+
+/// Decision 0026, item 24.1: the dev example has no fault: nothing is
+/// printed and the status is 0.
+#[test]
+fn check_0026_the_dev_example_has_no_fault() {
+    assert_eq!(checked(DEV, ""), (0, String::new(), String::new()));
+}
+
+/// Decision 0026, item 24.1: each fault is one line, the file it is in
+/// first, and the status is 1; `-` is the draft on stdin, and is the file
+/// the faults are said of.
+#[test]
+fn check_0026_prints_each_fault_of_the_file_it_read() {
+    let draft = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }, { "go": "d" }] } } }"#;
+    let dead = |column: usize, to: &str| {
+        format!(
+            "-:1:{column}: state \"a\": the way out to \"{to}\" can never be taken, it is written after a way out with no condition\n"
+        )
+    };
+
+    assert_eq!(
+        checked("-", draft),
+        (1, dead(59, "c") + &dead(74, "d"), String::new())
+    );
+}
+
+/// Decision 0026, item 24.1: a draft that cannot be read is status 2, with
+/// the reason on stderr and nothing on stdout.
+#[test]
+fn check_0026_a_draft_that_cannot_be_read_is_status_2() {
+    let (status, out, err) = checked("no/such/draft.json", "");
+
+    assert_eq!((status, out.as_str()), (2, ""));
+    assert!(err.starts_with("loom: no/such/draft.json: "), "{err}");
 }
