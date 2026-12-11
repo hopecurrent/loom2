@@ -15,6 +15,11 @@ breaks, and leaves the issue as it was posted.
   draft.
 - `leaves/validate` — the check. It needs `jq`, and says so when it is not
   installed.
+- `Dockerfile` — the weave's image: `jq` at a written version, the draft,
+  `leaves/` and `threading.fly.json` at `/work`.
+- `threading.fly.json` and `fly.toml` — the same draft on Fly.io, in one
+  image with the host (`containers/host/Dockerfile`), its journal on a
+  volume at `/data` and its token the secret `STOE_TOKEN`.
 
 From the root of the repository:
 
@@ -68,3 +73,11 @@ end of a command's stderr is kept is the threading's `log_keep`, 8 KB when
 it says nothing; an entry that was cut says `"cut": true`. An ID nothing is
 held under is answered 404, `{"error":"no record is held under \"7\""}`.
 `GET /held` lists the issues without their logs.
+
+## On Fly.io
+
+`scripts/test-fly-image` builds the image for `linux/amd64` and runs it as
+Fly.io would, with a volume at `/data` and `STOE_TOKEN` set: it needs
+Docker and no Fly.io account. A real deploy follows the comments in
+`fly.toml`: the app's name, a volume, `fly secrets set STOE_TOKEN=…`, the
+image pushed to Fly.io's registry, and `fly deploy --ha=false`.

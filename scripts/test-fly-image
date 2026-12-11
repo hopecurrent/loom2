@@ -1,0 +1,190 @@
+#!/bin/sh
+# scripts/test-fly-image — run the Fly.io image on this machine the way
+# Fly.io would, and check what plan item 23.22 says it does (decision 0029,
+# point 3). It needs no Fly.io account.
+#
+# It builds three images for linux/amd64, what a Fly.io machine runs:
+#   loom-command:local     the base (scripts/build-command-image)
+#   stoe-issues:local      the weave's tools and draft (examples/issues)
+#   stoe-issues-fly:local  the host in the weave's image
+#                          (containers/host/Dockerfile)
+# then runs the last with a named volume at /data, STOE_TOKEN set and port
+# 8080 published, as fly.toml says, and checks:
+#   - the image is linux/amd64
+#   - GET /health, with no token: 200, application/health+json, "pass"
+#   - GET /held with no token: 401
+#   - an issue posted with the token and an Idempotency-Key is held in
+#     `accepted`, a bad one in `rejected`: `validate` ran with the image's jq
+#   - a new container on the same volume holds both in their states, and
+#     the same posts again place nothing
+# Every container and the volume it makes are removed when it ends.
+#
+# ./check does not run it: building on an Apple chip is emulated and slow.
+#
+# env     STOE_TEST_TIMEOUT  Seconds to wait for the host, and for an issue
+#                            to be validated (default: 120).
+#
+# exit    0 when every check holds; 1 at the first that does not.
+#
+# needs   docker, with buildx. curl when the machine has it; else curl
+#         runs in the image under test, as jq does.
+set -eu
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+platform=linux/amd64
+base=loom-command:local
+weave=stoe-issues:local
+image=stoe-issues-fly:local
+run=stoe-fly-test-$$
+name=$run
+volume=$run
+timeout=${STOE_TEST_TIMEOUT:-120}
+# A token made for this run only; it is never written to a file.
+STOE_TOKEN=test-$$-$(date +%s)
+export STOE_TOKEN
+
+container=""
+cleanup() {
+    if [ -n "$container" ]; then
+        docker rm -f "$container" >/dev/null 2>&1 || true
+    fi
+    docker volume rm -f "$volume" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+
+fail() {
+    echo "FAIL: $*" >&2
+    if [ -n "$container" ]; then
+        echo "--- the host's log:" >&2
+        docker logs "$container" >&2 2>&1 || true
+    fi
+    exit 1
+}
+pass() { echo "ok: $*"; }
+
+# jq is the image's own: the machine needs none.
+jq_in() { docker run --rm -i --platform "$platform" --entrypoint jq "$image" "$@"; }
+
+# http METHOD PATH [curl args…] — prints the status, the content type and
+# the body, one per line, the body last.
+http() {
+    method=$1 path=$2
+    shift 2
+    if command -v curl >/dev/null 2>&1; then
+        curl -sS -X "$method" -w '\n%{http_code}\n%{content_type}\n' "$@" \
+            "http://127.0.0.1:$port$path"
+    else
+        docker run --rm --platform "$platform" --network "container:$container" \
+            --entrypoint curl "$image" \
+            -sS -X "$method" -w '\n%{http_code}\n%{content_type}\n' "$@" \
+            "http://127.0.0.1:8080$path"
+    fi | awk '{ line[NR] = $0 } END { print line[NR-1]; print line[NR]; for (i = 1; i < NR-1; i++) print line[i] }'
+}
+status_of() { sed -n 1p; }
+type_of() { sed -n 2p; }
+body_of() { sed '1,2d'; }
+
+start() {
+    container=$(docker run -d --platform "$platform" --name "$name-$1" \
+        -v "$volume:/data" -e STOE_TOKEN -p 127.0.0.1::8080 "$image")
+    port=$(docker port "$container" 8080/tcp | sed -n 's/.*://p' | head -n 1)
+    [ -n "$port" ] || fail "port 8080 is not published"
+    waited=0
+    until [ "$(http GET /health | status_of)" = 200 ]; do
+        waited=$((waited + 1))
+        [ "$waited" -lt "$timeout" ] || fail "the host did not answer /health in ${timeout}s"
+        sleep 1
+    done
+}
+
+stop() {
+    docker stop "$container" >/dev/null
+    docker rm "$container" >/dev/null
+    container=""
+}
+
+state_of() { # state_of ID — the state the record is held in, from /held
+    http GET /held -H "Authorization: Bearer $STOE_TOKEN" | body_of \
+        | jq_in -r --arg id "$1" '.[] | select(.id == $id) | .state'
+}
+
+held_count() {
+    http GET /held -H "Authorization: Bearer $STOE_TOKEN" | body_of | jq_in 'length'
+}
+
+post() { # post KEY BODY — prints the status and the body
+    http POST /records -H "Authorization: Bearer $STOE_TOKEN" \
+        -H 'content-type: application/json' -H "Idempotency-Key: \"$1\"" -d "$2"
+}
+
+good='{"title":"The login page is slow","body":"It takes ten seconds to load.","labels":["bug"]}'
+bad='{"title":"","labels":"bug"}'
+
+echo "== building $base, $weave and $image for $platform"
+LOOM_COMMAND_IMAGE=$base "$here/scripts/build-command-image"
+docker build --platform "$platform" -t "$weave" "$here/examples/issues"
+docker build --platform "$platform" --build-arg "WEAVE=$weave" \
+    -f "$here/containers/host/Dockerfile" -t "$image" "$here"
+
+arch=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")
+[ "$arch" = "$platform" ] || fail "the image is $arch, not $platform"
+pass "docker image inspect says $arch"
+size=$(docker image inspect --format '{{.Size}}' "$image")
+echo "   the image is $size bytes"
+
+echo "== running $image with the volume $volume at /data"
+docker volume create "$volume" >/dev/null
+start first
+
+reply=$(http GET /health)
+[ "$(echo "$reply" | status_of)" = 200 ] || fail "GET /health: $reply"
+[ "$(echo "$reply" | type_of)" = application/health+json ] \
+    || fail "GET /health is $(echo "$reply" | type_of)"
+[ "$(echo "$reply" | body_of | jq_in -r .status)" = pass ] || fail "GET /health: $reply"
+pass "GET /health with no token: 200 application/health+json, status pass"
+
+reply=$(http GET /held)
+[ "$(echo "$reply" | status_of)" = 401 ] || fail "GET /held with no token: $reply"
+pass "GET /held with no token: 401"
+
+reply=$(post issue-good "$good")
+[ "$(echo "$reply" | status_of)" = 201 ] || fail "the good issue: $reply"
+good_id=$(echo "$reply" | body_of | jq_in -r .id)
+reply=$(post issue-bad "$bad")
+[ "$(echo "$reply" | status_of)" = 201 ] || fail "the bad issue: $reply"
+bad_id=$(echo "$reply" | body_of | jq_in -r .id)
+
+waited=0
+until [ "$(state_of "$good_id")" = accepted ] && [ "$(state_of "$bad_id")" = rejected ]; do
+    waited=$((waited + 1))
+    [ "$waited" -lt "$timeout" ] || fail "issue $good_id is $(state_of "$good_id"), issue $bad_id is $(state_of "$bad_id")"
+    sleep 1
+done
+pass "issue $good_id is held in accepted, issue $bad_id in rejected"
+
+log=$(http GET "/records/$bad_id" -H "Authorization: Bearer $STOE_TOKEN" | body_of \
+    | jq_in -r '.log[] | select(.command == "validate") | .stderr')
+case $log in
+*"title: empty"*) pass "validate ran with the image's jq: $(echo "$log" | tr '\n' ';')" ;;
+*) fail "validate's stderr on issue $bad_id: $log" ;;
+esac
+
+echo "== a new container on the same volume"
+stop
+start second
+
+[ "$(state_of "$good_id")" = accepted ] || fail "after the restart issue $good_id is $(state_of "$good_id")"
+[ "$(state_of "$bad_id")" = rejected ] || fail "after the restart issue $bad_id is $(state_of "$bad_id")"
+pass "after the restart issue $good_id is still accepted, issue $bad_id still rejected"
+
+again_good=$(post issue-good "$good" | body_of | jq_in -r .id)
+again_bad=$(post issue-bad "$bad" | body_of | jq_in -r .id)
+[ "$again_good" = "$good_id" ] && [ "$again_bad" = "$bad_id" ] \
+    || fail "the same posts again were answered $again_good and $again_bad"
+count=$(held_count)
+[ "$count" = 2 ] || fail "after the same posts again $count issues are held"
+pass "the same posts again are answered $again_good and $again_bad, and 2 issues are held"
+
+stop
+echo "all checks hold; the container and the volume are removed"
