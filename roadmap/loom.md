@@ -938,6 +938,7 @@ section 23 serves.
 | [24.15](../design/work/24.15-a-file-may-name-its-schema.md) | A weave and a threading may say `"$schema"`, read and set aside by every reader, the CUE and the schemas (decision 0032, finding 115) | XS | done, #244 | 24.7 | — |
 | [24.16](../design/work/24.16-check-runs-the-cues-tests.md) | `./check` runs `cue/check --test`, so the CUE is held to its fixtures and the examples on every commit (finding 110) | XS | done, #245 | 24.7 | — |
 | [24.17](../design/work/24.17-graph-draws-a-weave-a-person-can-read.md) | `sto graph` draws a weave a person can read: short labels, never JSON; the dead ends reached only by `failed` folded into one box (`--all` draws them); top to bottom, the main path first; `dash` follows (the owner, 2026-12-11); the SVG's width is finding 116 | S | done, #241 | 24.4, 24.5, 24.12 | — |
+| [24.18](../design/work/24.18-graph-draws-every-state.md) | `sto graph` draws every state and every way out, in every format: nothing is folded and there is no `--all` (the owner, 2026-12-11: "don't leave anything out yet. less not more."); top to bottom, the main path first and, in DOT, weighted; the SVG's width and where it puts the main path are finding 116 | S | done, #248 | 24.17 | — |
 
 ## 25. What the first runs found (nine items)
 

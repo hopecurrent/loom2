@@ -177,12 +177,13 @@ enum Tool {
         json: bool,
     },
     /// Print a weave as Mermaid's stateDiagram-v2, or as `--format` says,
-    /// and exit 0: top to bottom, the main path first, short labels, and
-    /// the dead ends reached only by `failed` listed in one box with no
-    /// arrow, unless `--all`. A weave with faults is not drawn: its faults are printed
-    /// on stderr as `check` prints them, `<weave>:<line>:<column>:
-    /// <message>`, and it exits 1; one that cannot be read exits 2. Its
-    /// warnings are not printed and do not stop the drawing.
+    /// and exit 0: every state and every way out, top to bottom, the main
+    /// path first, short labels. Nothing is left out, so there is no
+    /// `--all`: it is refused as any unknown flag is. A weave with faults
+    /// is not drawn: its faults are printed on stderr as `check` prints
+    /// them, `<weave>:<line>:<column>: <message>`, and it exits 1; one that
+    /// cannot be read exits 2. Its warnings are not printed and do not
+    /// stop the drawing.
     Graph {
         /// The weave's file, or `-` to read the weave from stdin.
         #[arg(value_name = "WEAVE")]
@@ -190,10 +191,6 @@ enum Tool {
         /// What the drawing is written in.
         #[arg(long, value_enum, default_value_t = Format::Mermaid)]
         format: Format,
-        /// Draw every state with its arrows: no dead end reached only by
-        /// `failed` is folded into one box.
-        #[arg(long)]
-        all: bool,
     },
     /// Serve the Language Server Protocol on stdin and stdout: each weave
     /// opened or changed in an editor gets every fault `check` finds, as
@@ -244,7 +241,7 @@ fn main() -> ExitCode {
                 None => check(&weave.unwrap_or_default(), json, stdin, &mut out, &mut err),
             })
         }
-        Some(Tool::Graph { weave, format, all }) => draw(&weave, format, all),
+        Some(Tool::Graph { weave, format }) => draw(&weave, format),
         Some(Tool::Lsp) => lsp::run(),
         Some(Tool::Dash {
             threadings,
@@ -424,14 +421,14 @@ fn faults_of_threading(threading: &Path) -> Said {
     Ok((Some(weave), faults, warnings))
 }
 
-/// `sto graph <weave>`: print the weave in `format` and exit 0, its dead
-/// ends reached only by `failed` folded into one box unless `all`. A weave
-/// with faults, or that is not one, prints each fault on stderr as
-/// [`check`] prints it on stdout, `<weave>:<line>:<column>: <message>`, the
-/// weave `-` when read from stdin, and exits 1; its warnings are not
-/// printed and do not stop the drawing. One that cannot be read exits 2,
-/// for "has faults" and "could not be read" are not the same answer.
-fn draw(weave: &str, format: Format, all: bool) -> ExitCode {
+/// `sto graph <weave>`: print the weave in `format` and exit 0, every
+/// state and every way out drawn. A weave with faults, or that is not one,
+/// prints each fault on stderr as [`check`] prints it on stdout,
+/// `<weave>:<line>:<column>: <message>`, the weave `-` when read from
+/// stdin, and exits 1; its warnings are not printed and do not stop the
+/// drawing. One that cannot be read exits 2, for "has faults" and "could
+/// not be read" are not the same answer.
+fn draw(weave: &str, format: Format) -> ExitCode {
     let text = if weave == "-" {
         std::io::read_to_string(std::io::stdin())
     } else {
@@ -452,32 +449,19 @@ fn draw(weave: &str, format: Format, all: bool) -> ExitCode {
     let drawn = Weave::from_json(&text)
         .ok()
         .and_then(|weave| Drawing::of(&weave).ok())
-        .map(|drawing| {
-            let drawing = if all { drawing.unfolded() } else { drawing };
-            match format {
-                Format::Mermaid => drawing.mermaid(),
-                Format::Dot | Format::Svg => drawing.dot(),
-            }
+        .map(|drawing| match format {
+            Format::Mermaid => Ok(drawing.mermaid()),
+            Format::Dot => Ok(drawing.dot()),
+            Format::Svg => svg(&drawing.dot()),
         });
-    let drawing = match (drawn, format) {
-        (Some(dot), Format::Svg) => svg(&dot),
-        (Some(drawing), Format::Mermaid | Format::Dot) => Ok(drawing),
+    let Some(Ok(drawing)) = drawn else {
         // Uncovered: `check` read and built the weave as these do, and
-        // found no fault.
-        (None, _) => Err("the weave could not be drawn".to_string()),
+        // found no fault; and `svg`'s fault is not reached by a weave.
+        eprintln!("{weave}: the weave could not be drawn");
+        return ExitCode::FAILURE;
     };
-    match drawing {
-        Ok(drawing) => {
-            print!("{drawing}");
-            ExitCode::SUCCESS
-        }
-        // Uncovered: neither `svg`'s fault nor the one above is reached
-        // by a weave.
-        Err(fault) => {
-            eprintln!("{weave}: {fault}");
-            ExitCode::FAILURE
-        }
-    }
+    print!("{drawing}");
+    ExitCode::SUCCESS
 }
 
 /// The DOT `dot` laid out and drawn as SVG by `layout-rs`, inside the

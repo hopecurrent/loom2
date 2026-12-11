@@ -1,6 +1,6 @@
-//! Decision 0026, items 24.4 and 24.17: a weave is drawn as Mermaid's
-//! `stateDiagram-v2`, read from the weave and never written back, to be
-//! read by a person.
+//! Decision 0026, items 24.4, 24.17 and 24.18: a weave is drawn as
+//! Mermaid's `stateDiagram-v2`, read from the weave and never written
+//! back, to be read by a person, every state and every way out.
 //!
 //! No spec id names the drawing yet; each test names the decision and the
 //! item. The drawing is made in the engine, as a function of the weave, with
@@ -33,12 +33,6 @@ fn drawn(weave: &str) -> Result<String, Box<dyn Error>> {
     mermaid(&weave).map_err(|faults| format!("{faults:?}").into())
 }
 
-fn drawn_all(weave: &str) -> Result<String, Box<dyn Error>> {
-    let weave = Weave::from_json(weave)?;
-    let drawing = Drawing::of(&weave).map_err(|faults| format!("{faults:?}"))?;
-    Ok(drawing.unfolded().mermaid())
-}
-
 /// The label of the one way out of a weave whose start `a` goes to `b`
 /// when `condition` holds, and to `c` otherwise.
 fn label_of(condition: &str) -> Result<String, Box<dyn Error>> {
@@ -64,11 +58,12 @@ fn labels(drawing: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Decision 0026, item 24.17: the design loop's weave is drawn exactly so,
-/// its three dead ends reached only by `failed` folded into one box, the
-/// main path first, every label short.
+/// Decision 0026, items 24.17 and 24.18: the design loop's weave is drawn
+/// exactly so: every state and every way out, the three dead ends and the
+/// 13 ways out on failure to them among them, the main path first, every
+/// label short.
 #[test]
-fn graph_0026_24_17_draws_the_design_loop_folded() -> TestResult {
+fn graph_0026_24_18_draws_the_design_loop_whole() -> TestResult {
     assert_eq!(
         drawn(DESIGN_LOOP)?,
         include_str!("fixtures/design-loop.mmd")
@@ -76,19 +71,8 @@ fn graph_0026_24_17_draws_the_design_loop_folded() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.17: drawn with nothing folded, every way out is an
-/// arrow, with the same short labels.
-#[test]
-fn graph_0026_24_17_draws_the_design_loop_whole() -> TestResult {
-    assert_eq!(
-        drawn_all(DESIGN_LOOP)?,
-        include_str!("fixtures/design-loop.all.mmd")
-    );
-    Ok(())
-}
-
-/// Decision 0026, item 24.17: no label of the folded drawing of the design
-/// loop is JSON or holds an escape, and none is longer than 30 characters.
+/// Decision 0026, item 24.17: no label of the drawing of the design loop
+/// is JSON or holds an escape, and none is longer than 30 characters.
 #[test]
 fn graph_0026_24_17_no_label_is_json() -> TestResult {
     let drawing = drawn(DESIGN_LOOP)?;
@@ -385,12 +369,12 @@ fn graph_0026_24_17_draws_the_main_path_first() -> TestResult {
     Ok(())
 }
 
-/// Item 24.17: a dead end reached only by `failed` is folded into one box
-/// listing every such state; a dead end any other way out reaches is drawn,
-/// and so is a state whose only way out goes to a folded one, `c`. With nothing
-/// folded, each is drawn with its arrows.
+/// Item 24.18: every state is drawn and every way out is an arrow: a dead
+/// end reached only by `failed`, `broken`, a state nothing reaches whose
+/// only way out is `failed`, `c`, and a start that is itself a dead end.
+/// Nothing is listed in a box of its own.
 #[test]
-fn graph_0026_24_17_folds_the_dead_ends_reached_only_by_failure() -> TestResult {
+fn graph_0026_24_18_draws_every_state_and_every_way_out() -> TestResult {
     let weave = r#"{
       "weavecode": 1,
       "start": "a",
@@ -402,41 +386,69 @@ fn graph_0026_24_17_folds_the_dead_ends_reached_only_by_failure() -> TestResult 
       }
     }"#;
     let expected = format!(
-        "{HEAD}    state \"failed → broken\" as _folded
-    a : x
+        "{HEAD}    a : x
     b : y
     c : z
     d : w
     [*] --> a
     a --> b
     b --> done
+    a --> broken: failed
     b --> lost: failed
+    c --> broken: failed
     d --> lost
+    d --> broken: failed
     done --> [*]
+    broken --> [*]
     lost --> [*]
 "
     );
     assert_eq!(drawn(weave)?, expected);
-    let all = drawn_all(weave)?;
-    assert!(!all.contains("_folded"), "{all}");
-    assert!(all.contains("    a --> broken: failed\n"), "{all}");
-    assert!(all.contains("    broken --> [*]\n"), "{all}");
 
-    Ok(())
-}
-
-/// Item 24.17: the start is never folded, even with nothing but `failed` to
-/// it and no way out.
-#[test]
-fn graph_0026_24_17_never_folds_the_start() -> TestResult {
     let weave = r#"{
       "weavecode": 1,
       "start": "a",
       "state": { "a": {}, "b": { "run": "x", "move": [{ "failed": "a" }] } }
     }"#;
-    let drawing = drawn(weave)?;
-    assert!(!drawing.contains("_folded"), "{drawing}");
-    assert!(drawing.contains("    b --> a: failed\n"), "{drawing}");
+    let expected = format!(
+        "{HEAD}    b : x
+    [*] --> a
+    b --> a: failed
+    a --> [*]
+"
+    );
+    assert_eq!(drawn(weave)?, expected);
+    Ok(())
+}
+
+/// Item 24.18: the drawing says which of its edges are the main path's:
+/// the first of them, one fewer than the states the path goes through.
+#[test]
+fn graph_0026_24_18_says_which_edges_are_the_main_path() -> TestResult {
+    let weave = Weave::from_json(DESIGN_LOOP)?;
+    let drawing = Drawing::of(&weave).map_err(|faults| format!("{faults:?}"))?;
+    assert_eq!(drawing.main, 8);
+    let path: Vec<&str> = drawing
+        .edges
+        .iter()
+        .take(drawing.main)
+        .filter_map(|edge| drawing.states.get(edge.to))
+        .map(|state| state.name.as_str())
+        .collect();
+    assert_eq!(
+        path,
+        [
+            "reading-issue",
+            "reading-guidelines",
+            "reading-code",
+            "clean",
+            "awaiting-ci",
+            "escaped",
+            "keeping-escape",
+            "reported"
+        ]
+    );
+    assert_eq!(drawing.states.len(), 22);
     Ok(())
 }
 
