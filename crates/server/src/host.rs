@@ -58,7 +58,8 @@
 //!
 //! **The loom's name.** A weave has no name (decision 0020). The loom
 //! is named where it is started: `--name`, or else the weave's file
-//! name without `.json` ([`name_of`]). The manifest carries it.
+//! name without `.sto.json` or `.json` ([`name_of`]). The manifest
+//! carries it.
 //!
 //! A key the document does not know is an error, here and in a leaf.
 //!
@@ -259,15 +260,20 @@ impl Host {
 }
 
 /// The name of a loom started from the weave at `path` with no name
-/// of its own: the file's name without `.json`, so
-/// `examples/weaves/dev.json` is `dev`.
+/// of its own: the file's name without `.sto.json` (decision 0026, point
+/// 8), or else without `.json`, so `examples/weaves/dev.sto.json` and
+/// `weaves/dev.json` are both `dev`. A file with any other name is the
+/// loom's name as it is.
 #[must_use]
 pub fn name_of(path: &Path) -> String {
     let file = path
         .file_name()
         .map(|file| file.to_string_lossy().into_owned())
         .unwrap_or_default();
-    file.strip_suffix(".json").unwrap_or(&file).to_string()
+    file.strip_suffix(".sto.json")
+        .or_else(|| file.strip_suffix(".json"))
+        .unwrap_or(&file)
+        .to_string()
 }
 
 /// The weave written in the JSON document at `path`, and the SHA-256

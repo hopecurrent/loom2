@@ -203,7 +203,8 @@ async fn manifest_at(url: String) -> Result<stoe_core::LoomManifest, Failure> {
 /// **`STOE-http-manifest`** / **`STOE-host`.** A weave has no name
 /// (decision 0020): the loom is named where it is started. Started with
 /// `--name`, its manifest carries that name; started without, its
-/// weave's file name without `.json`.
+/// weave's file name without `.sto.json` (decision 0026, point 8) or
+/// `.json`.
 #[test]
 fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Failure> {
     let cat = ["--run", "work=cat", "--run", "check=cat"];
@@ -220,8 +221,11 @@ fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Fail
     assert_eq!(unnamed.name, None);
     let served = run(unnamed, manifest_at)??;
     assert_eq!(served.name, "dev");
+    assert_eq!(host::name_of(Path::new("weaves/club.sto.json")), "club");
     assert_eq!(host::name_of(Path::new("weaves/club.json")), "club");
     assert_eq!(host::name_of(Path::new("weaves/club")), "club");
+    assert_eq!(host::name_of(Path::new("weaves/club.sto")), "club.sto");
+    assert_eq!(host::name_of(Path::new("club.weave")), "club.weave");
     Ok(())
 }
 
