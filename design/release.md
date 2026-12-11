@@ -2,98 +2,143 @@
 
 Written 2026-12-11, for the session that cuts it. The owner asked for it:
 "get ready to cut a release. write a report on what needs to be done and
-the steps." Nothing here is decided but where it says so. Read `AGENTS.md`
-and `design/handoff.md` first.
+the steps." Brought up to date the same evening, after the owner's word
+below, against `main` at `352a12d` and the pull requests open then.
+Nothing here is decided but where it says so. Read `AGENTS.md` and
+`design/handoff.md` first. The draft notes are
+`design/releases/v0.1.0.md`.
+
+## What the owner has decided
+
+The owner, 2026-12-11:
+
+- "get ready to cut a release"
+- "I think we're ready for a release cut now. the release will start doing deployments, etc off main and see what needs to be brought back in"
+
+Read as:
+
+- **What a release is, this time.** A point on `main` that real
+  deployments are made from. Its purpose is to deploy, and to find what
+  must be brought back into `main`.
+- **It does not wait for every open finding.** The notes list what is
+  known not to work, and the deploys made from the release find the rest.
+- **A real deploy comes after the tag, not before** (the old question 5).
+  The deploys are what the release is for.
+- The writer reads "ready for a release cut now" as: the cut does not
+  wait for 28.6, 28.7 or section 29. That is a reading of the owner's
+  words, not a word of the owner's, and the owner may correct it.
+
+None of this is yet a decision in `design/decisions/`. Step 1 below
+writes it as one.
+
+## What is still open for the owner
+
+The five questions of the first writing are three now. The owner's word
+above settles what is in and what waits (4) and whether a real deploy
+comes first (5).
+
+1. **The number and the name.** `0.1.0` is what the workspace
+   `Cargo.toml` says, and the notes use it. Proposed, not decided.
+2. **What is shipped.** A tag and notes only; or also the `sto` binary
+   (which platforms); or also the images (`containers/host`,
+   `containers/command`) in a registry. Not decided. The writer's view
+   for a first release: a tag and notes, and nothing built, since each
+   weave builds Stoe from source and pins it by commit.
+3. **The moment of the cut**: which commit, and whether `main` is held
+   still while it is cut. Not decided.
+
+And one that the first writing asked and the owner's word does not
+answer:
+
+4. **What the release promises.** Whether weavecode 1, the threading's
+   keys, the six events and the `stoe_events` table are held steady from
+   here, or may still change without a new number. With a release whose
+   purpose is to find what must change, the writer's view is that they
+   may change, and the notes should say so.
 
 ## Where Stoe stands, read on 2026-12-11
 
-- **Stoe has never been released.** No tag, no GitHub release, no published
-  image or binary. `Cargo.toml` says `0.1.0` and `publish = false`.
+- **Stoe has never been released.** No tag, no GitHub release, no
+  published image or binary. `Cargo.toml` says `0.1.0` and
+  `publish = false`.
 - **The repository is public.**
 - **The pipeline has one job**, `check` (`.github/workflows/check.yml`).
-  Nothing builds a binary or an image for anyone else, and nothing runs on
-  a tag.
-- **No one has said what a release of Stoe is.** No decision names what is
-  shipped, how it is numbered, or what must be true first.
+  Nothing builds a binary or an image for anyone else, and nothing runs
+  on a tag.
 - **Nothing is deployed.** Every proof so far is on a laptop: `./check`,
-  `wrangler dev`, Docker. Plan item 13.8 (the first deployed sto) is open.
-  No ClickHouse Cloud service and no clickhouse-loom server exist yet.
-- **Main moves fast, and mostly unread.** 166 commits since 2026-12-09,
-  nearly all merged by their builder on a green check with no second
-  reader.
-- **The weave pins Stoe by commit** (`versions` in
-  `hopecurrent/weave-design-loop`), not by a release.
-
-## What the owner has to decide first
-
-1. **What is shipped.** A tag and notes only; or also the `sto` binary
-   (which platforms); or also the images (`containers/host`,
-   `containers/command`) in a registry. Recommended for a first release: a
-   tag, notes, and nothing built, since the one user pins by commit.
-2. **The number.** `v0.1.0` matches `Cargo.toml`.
-3. **What the release promises.** Whether weavecode 1, the threading's
-   keys, the six events and the `stoe_events` table are held steady from
-   here, or may still change without a new number.
-4. **What is in and what waits.** Sections 27 and 28 of the plan, and the
-   proposed section 29 (#270), are open. Say which the release waits for.
-5. **Whether a release needs a real deploy first** (13.8), or a laptop
-   proof is enough for `0.1.0`.
+  `wrangler dev`, Docker. Plan item 13.8 (the first deployed sto) is
+  open. No ClickHouse Cloud service and no clickhouse-loom server exist
+  yet.
+- **Main moves fast, and unread.** 172 commits since 2026-12-09. None of
+  the 241 merged pull requests carries a review on GitHub; most were
+  merged by their builder on a green check.
+- **The weaves pin Stoe by commit** (`versions` in each weave
+  repository), not by a release.
+- **68 findings are `open`** in `quality/findings.md`.
 
 ## What must be settled before the tag
 
-**Open pull requests** (as of writing):
+**Open pull requests**, read 2026-12-11 with `gh pr list --state open`:
 
 | | what | note |
 |---|---|---|
-| #263 | the ClickHouse table as dbmate migrations | waits for the owner's yes |
-| for #269 | the ClickHouse adapter's own setup script | being built; stacks on #263; not to be merged by its builder |
-| #270 | decision 0036, briefs 29.1 to 29.9 | another session's; the decision is marked decided since this was written, its points 8 to 15 chosen by the writer on the owner's word |
-| #247 | a proposed rule on security choices, a draft | **its number, 0033, is taken on main**: give it the next free one before it merges |
+| #263 | the ClickHouse table as dbmate migrations | waits for the owner's yes. Its check is green, but it is in conflict with `main` and must be brought up to date. It appends a finding: give it the next free number |
+| #273 | the ClickHouse adapter's own setup script (closes issue #269) | stacks on #263, so it merges after it. Not to be merged by its builder: it makes a database user and hands out a key, so someone else reads it first. **Its decision 0036 and plan item 29.1 are taken on `main`** by #270 (a deploy that checks, a leaf that is a request), and the finding it adds is numbered 126, also taken: give each the next free number before it merges |
+| #247 | a proposed rule on security choices, a draft | not to be merged until the owner decides it. **Its number, 0033, is taken on `main`**; the next free one is 0037, or later if #273 takes it first |
+
+#270 (decision 0036, briefs 29.1 to 29.9) merged after the first
+writing.
 
 **Security, before anything public is called a release:**
 
 - Issue #246: four open points on a Worker's `WAYS_OUT` (any path goes on
   with the key; plain `http://` is taken; a redirect shows the address; a
   path prefix may not hold). Fix, or say in the notes that they stand.
+  The draft notes say they stand.
 - The changes at a boundary that merged unread. At least these want a
   second reader: `crates/worker/src/out.rs`, `crates/worker/src/git.rs`,
   `crates/worker/runner/index.js`, where a token or key is read
   (`crates/host`, `crates/server/src/command.rs`), `scripts/deploy`.
 - A search of the whole tree for an address of one of the owner's servers
-  or a secret (decision 0031). The repository is public.
+  or a secret (decision 0031). The repository is public. Not done.
 
-**The documents say what is true:**
+**The documents say what is true.** The documents pull request of
+2026-12-11 (`docs: the documents for the first release`) brings
+`roadmap/sto.md` ("Where we are", and the rows of items merged since),
+`design/handoff.md`, `README.md` and this file up to date, and writes the
+draft notes. What it leaves:
 
-- `roadmap/sto.md`, "Where we are", is dated 2026-12-09 and speaks of
-  looms and definitions. Rows of items that are merged still read as not
-  done (seen: 23.18, 23.23a to 23.23e, 23.24, 24.7); check each against
-  `git log`.
-- `design/handoff.md` is from 2026-12-10.
-- `README.md` has no word on how someone outside installs or runs a
-  released Stoe.
-- `quality/findings.md`: 69 rows are `open`. Go through them: each is
-  fixed, waits with a plan item named, or is listed in the notes as known.
-  Findings 118 and 128 are each a test that fails on timing, 128 about
-  one run in three; a release's check should not be a coin toss.
+- `quality/findings.md`: 68 rows are `open`. Go through them: each is
+  fixed, waits with a plan item named, or is listed in the notes as
+  known. Some name an item that has since merged (69, 71, 80, 83, 88,
+  103) and may be settled; some name README sentences the rewrite
+  removed (57, 64, 65, 68, 73, 78, 109). The notes name those a deployer
+  would meet.
+- Finding 118 is a test that fails on timing; `./check` is then run
+  again. Finding 128, the other, was fixed by 28.5 (#276).
+- `AGENTS.md`, "Build and check", gives
+  `cargo run --bin sto -- --weave examples/weaves/dev.sto.json`, which
+  refuses to start (finding 73). `design/hosts.md`, `guides/`,
+  `specs/sto.md` and `design/seams/core.md` still describe an older sto
+  (findings 57, 68, 76, 77; plan item 22.26).
 - The repository's description on GitHub still reads "A loom checks one
   thing. Several looms together move work from start to finish." "Loom"
   is retired (decision 0033), and the description is the first thing a
   visitor to a public repository reads.
 
 **The host is still being moved.** Section 28 writes the host once.
-On main, read 2026-12-11 after #276: 28.1 to 28.5 are merged, so the
-Worker and the laptop both run the one host. 28.6 (an ending and an
-address read once) and 28.7 (every place passes one contract) are open.
-Until 28.7 nothing holds the two places to the same behaviour but their
-own tests. Cut after 28.7.
+28.1 to 28.5 are merged, so the Worker and the laptop both run the one
+host. 28.6 (an ending and an address read once), 28.7 (every place
+passes one contract) and 28.8 (the documents) are open. Until 28.7
+nothing holds the two places to the same behaviour but their own tests.
+The first writing said "cut after 28.7"; the owner's word above is read
+as not waiting for it.
 
 **What the org's spec says of a release.** `spec/` is pinned at
 `e5c4b11`. These of its rules name a release or a repository that ships,
 read from `spec/WORKING.md` and `spec/README.md` on 2026-12-11 and held
 against main. Whether each binds Stoe, which is installed on no device,
-is the owner's to say; none is made up here. The part added below by
-the weaves' session lists five of these; this table adds three more and
-what main holds for each.
+is the owner's to say; none is made up here.
 
 | rule | what it asks | main today |
 |---|---|---|
@@ -107,47 +152,49 @@ what main holds for each.
 | `git-install-from-build-artifact` | an install is a copy of a build, never a checkout | a weave's pipeline checks Stoe out at a commit and builds it; "Not yet checked", and the spec says the owner has not confirmed the reading |
 
 The last three matter only if something is built for the release
-(decision 1 above). The first three are small and hold whatever is
+(question 2 above). The first three are small and hold whatever is
 shipped.
 
-**Section 29 and the release** (decision 0036, #270; the design loop's
-brief 42). The owner, 2026-12-11: "immediately needs are deployment
-scripts and health checks". None of it is built. What bears on a
-release:
+**Section 29 and the release** (decision 0036; the design loop's brief
+42). The owner, 2026-12-11: "immediately needs are deployment scripts and
+health checks". None of it is built. What bears on a release:
 
 - `scripts/deploy` has never been run against a real account (item
-  23.18, "Only a real account proves"). If the release waits for a real
-  deploy (decision 5 above), that deploy is its first use.
+  23.18, "Only a real account proves"). The first deploy made from the
+  release is its first use.
 - Items 29.5 to 29.7 make that deploy check itself: it refuses a weave
   that strands a held record, posts records after and sees where each
   ends, and puts back what ran before when a check fails. They wait on
   nothing in section 28 and can be built now. With them, `scripts/deploy`
   needs the sto's token in its environment; today it only checks the
   place has one.
-- Items 29.1 to 29.4, a leaf that is a request and the health weave,
-  wait on 28.4 and 28.5. They are not needed to tag.
+- Items 29.1 to 29.4, a leaf that is a request and the health weave, are
+  not needed to tag. 29.2 waited on 28.4 and 29.3 on 28.5; both are
+  merged.
 - The design loop has no record that ends with no model called and
   nothing sent, so its deploy can ask only whether the right weave is
   served and answers, until its brief 42 is built.
-- Whether the release waits for any of section 29 is decision 4 above.
-  The writer's view: 29.5 to 29.7 before the first real deploy, the rest
-  after the tag.
+- The writer's view, from the first writing: 29.5 to 29.7 before the
+  first real deploy, the rest after the tag. Read against the owner's
+  word, the tag does not wait for them; the first deploy may.
 
 **The check is green on the commit that is tagged**, on main, in the
 pipeline, with `cue/check --test` in it.
 
 ## The steps, once the above is settled
 
-1. The owner's decisions go in one decision in `design/decisions/`.
+1. The owner's decisions go in one decision in `design/decisions/`: the
+   words above, and the answers to the open questions.
 2. Land or close each open pull request. Stop new merges to main while the
    release is cut.
 3. Bring the plan, the handoff and the README up to date in one documents
-   pull request.
-4. Write the notes: `CHANGELOG.md`, or `design/releases/v0.1.0.md`. Say
-   what Stoe is, what a weave and a threading are at this version, where
-   it runs (a laptop, Fly.io, a Cloudflare Worker) and how far each was
-   proved, the adapters (a file, ClickHouse), what is known not to work,
-   and the open findings.
+   pull request. Done in the documents pull request of 2026-12-11, once it
+   merges; do it again for whatever merges after it.
+4. Write the notes: `design/releases/v0.1.0.md`, a draft as of
+   2026-12-11. Say what Stoe is, what a weave and a threading are at this
+   version, where it runs and how far each was proved, the adapters, what
+   is known not to work, and the open findings. Read it again against
+   `main` on the day of the cut, and take "a draft" out of its top.
 5. If the number changes, change `version` in the workspace `Cargo.toml`
    and let `Cargo.lock` follow; one pull request.
 6. On the merged commit, with a green check: an annotated tag,
@@ -157,7 +204,7 @@ pipeline, with `cue/check --test` in it.
 8. Only if the owner chose to ship a binary or images: that needs a
    release job in the pipeline first, since nothing is built by hand and
    amd64 is built only there. It is its own plan item, not a step here.
-9. After: the weave's `versions` names the tag in place of a commit, and
+9. After: each weave's `versions` names the tag in place of a commit, and
    `hopecurrent/infra` reads Stoe's adapter files at the tag, not at
    `main`.
 
@@ -170,9 +217,9 @@ pipeline, with `cue/check --test` in it.
   `GITHUB_SHA` or `WORKERS_CI_COMMIT_SHA` as the build saw it. A weave's
   pipeline builds Stoe itself, so there `GITHUB_SHA` is the weave's
   commit, not Stoe's: a deployed sto would say `0.1.0+` and a commit of
-  another repository. Read, not run. If so, every build between two
-  releases also says `0.1.0`, and only the wrong commit tells them
-  apart.
+  another repository. A laptop build says `0.1.0` alone (seen
+  2026-12-11). Every build between two releases also says `0.1.0`, and
+  only the wrong commit tells them apart.
 - How far Fly.io and Cloudflare deploys work for real: no deploy has been
   made.
 
@@ -188,18 +235,7 @@ script, `scripts/release`, written first as its own plan item: it refuses
 unless the checkout is `main` with nothing changed, the check is green,
 the version has no tag yet and the notes have that version's entry; it
 asks before it pushes the tag and makes the release; `--dry-run` changes
-nothing.
-
-**The org spec has rules for a release** (`hopecurrent/spec`, README), and
-none is met yet. Decide with the first decision which hold for `0.1.0`:
-
-| rule | what it asks |
-|---|---|
-| `git-protected-branches` | the server protects `main` and `release` |
-| `test-end-to-end-marked-release-only` | the slow, whole-program tests carry a mark and run at release |
-| `git-install-from-build-artifact` | an install is a build's output, never a checkout |
-| `git-code-signed-release` | the build machine signs each release |
-| `git-sbom` | a build writes its list of dependencies, SPDX or CycloneDX |
+nothing. It is not written yet.
 
 **Never proven, by the reports of the workers that built them:**
 
@@ -211,16 +247,18 @@ none is met yet. Decide with the first decision which hold for `0.1.0`:
 - `scripts/deploy` has made dry runs only. `scripts/test-fly-image`
   passed on arm64; the host image has not been run on amd64.
 - Mermaid and DOT from `sto graph` have never been rendered by their own
-  tools. The SVG of the design loop's weave is 2,797 px wide with its
-  main path in the middle (finding 116).
+  tools. The SVG of the design loop's weave is far wider than it is tall
+  (finding 116).
 - Nothing in `./check` fails on a retired word in prose, so "loom" or
   "draft" can come back unseen.
 
-**Findings a first reader would hit:** 15 (the sto listens on `0.0.0.0`);
-46 and 69 (a Worker's tables are never altered once made, so a second
-release cannot move the first's data); 57, 64, 65, 68, 73, 78 and 109
-(the README says things no longer so); 105 (CI installs its own tools and
-does not call `scripts/setup`); 118 and 128 (tests that fail on timing).
+**Findings a first reader would hit:** 46 and 69 (a Worker's tables are
+never altered once made, so a second release cannot move the first's
+data); 57, 64, 65, 68, 73, 78 and 109 (the README said things no longer
+so; rewritten by the documents pull request of 2026-12-11); 105 (CI
+installs its own tools and does not call `scripts/setup`); 118 (a test
+that fails on timing). Finding 15 (the sto listened on `0.0.0.0`) was
+fixed by #92: a sto listens on loopback unless told.
 
 **There are four weave repositories, not one**, each pinning Stoe by
 commit in `versions` and in a `$schema` URL, and each building Stoe from
@@ -241,7 +279,11 @@ a release should mean "one weave ran for real on it", a release candidate
 The report is one session's, written 2026-12-11. Two more sessions were
 asked the same thing the same day, found it here and added to it in
 place of writing another. The session that built the weaves wrote the
-part above this one. The session that wrote decision 0036 added: "The host is still being moved", "What the org's spec says of
-a release", the line on the repository's description, what `release_id`
-reads, "Section 29 and the release", and the numbers of the two findings that fail on timing (118 and
-128; 125 is a stale sentence in `AGENTS.md`).
+part headed "Added the same day". The session that wrote decision 0036
+added: "The host is still being moved", "What the org's spec says of a
+release", the line on the repository's description, what `release_id`
+reads, "Section 29 and the release", and the numbers of the findings
+that fail on timing. The documents session of the evening of 2026-12-11
+added the owner's word and "What the owner has decided", cut the five
+questions to what is open, read the pull requests and the plan again,
+and merged the two tables of the spec's rules into one.
