@@ -8,8 +8,9 @@
 //! same request gets the same status from every host (decision 0035, point
 //! 4): a path the sto does not serve is 404, a method a path does not take
 //! is 405, a post that is not JSON is 415, JSON that does not parse is
-//! 400. Those replies carry a line of text, not JSON: the words for what is
-//! wrong, and after the colon the JSON reader's own words for where.
+//! 400, and so is a record ID that is not UTF-8 once its escapes are read.
+//! Those replies carry a line of text, not JSON: the words for what is
+//! wrong, and after the colon where.
 
 use crate::Reply;
 use crate::serve::{HEALTH_PATH, HEALTH_TYPE, HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
@@ -207,9 +208,7 @@ pub fn route(request: &Request) -> Result<Route, Response> {
         .filter(|id| !id.is_empty() && !id.contains('/'))
     {
         return if reading {
-            Ok(Route::Record {
-                id: percent_decode(id),
-            })
+            read_id(id).map(|id| Route::Record { id })
         } else {
             Err(Response::empty(405, Some("GET,HEAD")))
         };
@@ -260,9 +259,29 @@ fn read_state(query: Option<&str>) -> Option<String> {
         .next_back()
 }
 
+/// The record ID a path names, its `%XX` escapes read. One that is not
+/// UTF-8 once they are read is not understood: 400, in words, as the
+/// owner chose (2026-12-11).
+fn read_id(segment: &str) -> Result<String, Response> {
+    String::from_utf8(unescaped(segment)).map_err(|_| {
+        Response::text(
+            400,
+            format!(
+                "Failed to read the record ID in the path: {segment} is not UTF-8 once its escapes are read"
+            ),
+        )
+    })
+}
+
 /// A path segment with its `%XX` escapes read. An escape that is not one,
 /// or bytes that are not UTF-8, are left as they were sent.
 fn percent_decode(segment: &str) -> String {
+    String::from_utf8(unescaped(segment)).unwrap_or_else(|_| segment.to_string())
+}
+
+/// The bytes of a segment with its `%XX` escapes read. An escape that is
+/// not one is left as it was sent.
+fn unescaped(segment: &str) -> Vec<u8> {
     let bytes = segment.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
@@ -282,5 +301,5 @@ fn percent_decode(segment: &str) -> String {
             }
         }
     }
-    String::from_utf8(out).unwrap_or_else(|_| segment.to_string())
+    out
 }
