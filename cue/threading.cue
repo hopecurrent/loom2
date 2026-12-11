@@ -26,6 +26,10 @@ import (
 	token?: #FromEnv
 	// Where the events go (decision 0023).
 	adapters?: [...#Adapter]
+	// The image every command runs in, as `docker run` takes it (decision
+	// 0029): on a laptop, a new container of it for each command. The
+	// Worker reads it and uses the image its wrangler.jsonc names.
+	image?: string
 })
 
 // #Leaf is a command and how long it may run. With no command, the

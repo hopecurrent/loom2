@@ -114,6 +114,7 @@ impl Cli {
             token: None,
             adapters: Vec::new(),
             log_keep: None,
+            image: None,
             folder: None,
         }
     }
