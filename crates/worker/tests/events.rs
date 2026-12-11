@@ -259,7 +259,10 @@ fn decision_0025_a_header_reads_a_worker_secret_and_one_not_set_stops_the_start(
     assert!(shown.contains("X-Key"), "{shown}");
     assert!(!shown.contains("k-123"), "{shown}");
     assert!(!shown.contains("key=q"), "{shown}");
-    assert_eq!(config.adapters[0].url(), "https://hooks.test/events?key=q");
+    assert_eq!(
+        config.adapters[0].url(),
+        Some("https://hooks.test/events?key=q")
+    );
 
     let unset = json!({
         "adapters": [{ "url": "https://hooks.test/", "headers": { "X-Key": { "env": "NOT_SET" } } }]
@@ -269,7 +272,7 @@ fn decision_0025_a_header_reads_a_worker_secret_and_one_not_set_stops_the_start(
         .err()
         .unwrap_or_default();
     assert!(
-        error.starts_with("HOST: the adapter https://hooks.test/"),
+        error.starts_with("HOST: adapter https://hooks.test/"),
         "{error}"
     );
     assert!(error.contains("NOT_SET is not set"), "{error}");
@@ -304,7 +307,7 @@ fn decision_0031_point_2_a_worker_reads_an_adapters_address_from_a_variable() ->
     })
     .to_string();
     let config = Config::document_in(&threading, &changes(), ENDPOINT, lookup)?;
-    assert_eq!(config.adapters[0].url(), address);
+    assert_eq!(config.adapters[0].url(), Some(address));
     let shown = format!("{:?}", config.adapters);
     assert!(shown.contains("$CLICKHOUSE_URL"), "{shown}");
     assert!(!shown.contains("ch.example.com"), "{shown}");
@@ -334,7 +337,7 @@ fn decision_0031_point_2_a_worker_reads_an_adapters_address_from_a_variable() ->
         .unwrap_or_default();
     assert_eq!(
         error,
-        "HOST: the adapter $CLICKHOUSE_URL: the environment variable CLICKHOUSE_URL is not set, and the address is read from it"
+        "HOST: adapter $CLICKHOUSE_URL: the environment variable CLICKHOUSE_URL is not set, and the address is read from it"
     );
     Ok(())
 }

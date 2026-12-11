@@ -15,7 +15,7 @@
 //! - **The events** (decision 0025, points 1 and 2). A threading's
 //!   `adapters` are read when the host starts. A Worker has no shell, so it
 //!   takes only an address: an adapter that names a `command` stops the
-//!   start, in words ([`Address::settle`]): the refusal is the Worker's,
+//!   start, in words ([`address`]): the refusal is the Worker's,
 //!   not the host's (decision 0035, point 3). For each event the host says
 //!   and each address that takes it there is one [`Post`]
 //!   ([`Host::posts`]). The Worker posts each off to one side: a post that
@@ -34,7 +34,7 @@ use stoe_host::event::{self, CONTENT_TYPE, LOG_KEEP};
 use stoe_host::host::{self as shared, Told};
 use stoe_host::request::Response;
 use stoe_host::serve::WeaveId;
-use stoe_host::threading::{Adapter, AdapterTo, Threading, Token, UrlValue};
+use stoe_host::threading::{Adapter, AdapterTo, Settled, Threading, Token};
 
 use crate::leaf::{CommandStart, Finished, Leaves};
 use crate::sql::Sql;
@@ -59,7 +59,7 @@ pub struct Config {
     pub token: Option<Token>,
     /// The addresses each event is posted to: the threading's `adapters`,
     /// each header's value read.
-    pub adapters: Vec<Address>,
+    pub adapters: Vec<Settled>,
     /// How much of the end of one command's stderr is kept, in bytes, in
     /// the record's log and in the events: the threading's `log_keep`,
     /// [`LOG_KEEP`] when it says none.
@@ -160,7 +160,7 @@ impl Config {
         config.adapters = document
             .adapters
             .into_iter()
-            .map(|written| Address::settle(written, &lookup))
+            .map(|written| address(written, &lookup))
             .collect::<Result<_, _>>()
             .map_err(|error| format!("HOST: {error}"))?;
         Ok(config)
@@ -209,7 +209,7 @@ pub struct Host<Q: Sql> {
     lines: Leaves,
     /// Where each event is posted, in the order the threading lists its
     /// adapters: the host names them by that place.
-    addresses: Vec<Address>,
+    addresses: Vec<Settled>,
 }
 
 impl<Q: Sql> Host<Q> {
@@ -238,7 +238,7 @@ impl<Q: Sql> Host<Q> {
             adapters: config
                 .adapters
                 .iter()
-                .map(|address| address.written.clone())
+                .map(|address| address.written().clone())
                 .collect(),
             log_keep: config.log_keep,
         };
@@ -308,10 +308,13 @@ impl<Q: Sql> Host<Q> {
         let mut posts = Vec::new();
         for delivery in self.host.deliveries() {
             for address in delivery.to.iter().filter_map(|at| self.addresses.get(*at)) {
+                // A Worker's adapter is an address: `address` refuses a
+                // command when the Worker starts.
+                let Some(url) = address.url() else { continue };
                 posts.push(Post {
-                    url: address.url.clone(),
-                    read_from: address.read_from(),
-                    headers: address.headers.clone(),
+                    url: url.to_string(),
+                    read_from: address.read_from().map(str::to_string),
+                    headers: address.headers().to_vec(),
                     body: delivery.body.clone(),
                 });
             }
@@ -338,73 +341,21 @@ impl<Q: Sql> DerefMut for Host<Q> {
 /// is given up, and that is one line in the Worker's log.
 pub const POST_LIMIT: Duration = Duration::from_secs(10);
 
-/// **Decision 0025, point 2.** An adapter as a Worker posts to it: an
-/// address, the kinds it takes, and each header's value read. Its `Debug`
-/// names no header's value, as one may be a secret, and no address read
-/// from a variable (decision 0031, point 2).
-#[derive(Clone, PartialEq, Eq)]
-pub struct Address {
-    written: Adapter,
-    url: String,
-    headers: Vec<(String, String)>,
-}
-
-impl Address {
-    /// `written`, its address and each of its headers that names a
-    /// variable read by `lookup`.
-    ///
-    /// # Errors
-    ///
-    /// `written` names a command: a Worker has no shell to run one. Or its
-    /// address or a header names a variable `lookup` finds no value in.
-    pub fn settle(
-        written: Adapter,
-        lookup: impl Fn(&str) -> Option<String>,
-    ) -> Result<Self, String> {
-        if let AdapterTo::Command(line) = &written.to {
-            return Err(format!(
-                "the adapter {line:?} is a command, and a Worker has no shell to run one: \
-                 an adapter of a Worker is a \"url\""
-            ));
-        }
-        let said = |error: String| format!("the adapter {}: {error}", written.label());
-        let url = written.url(&lookup).map_err(said)?.unwrap_or_default();
-        let headers = written.headers(&lookup).map_err(said)?;
-        Ok(Self {
-            written,
-            url,
-            headers,
-        })
+/// **Decision 0025, point 2.** An adapter as a Worker posts to it:
+/// `written` settled as every host settles one ([`Adapter::settle`]).
+///
+/// # Errors
+///
+/// `written` names a command: a Worker has no shell to run one. Or its
+/// address or a header names a variable `lookup` finds no value in.
+fn address(written: Adapter, lookup: impl Fn(&str) -> Option<String>) -> Result<Settled, String> {
+    if let AdapterTo::Command(line) = &written.to {
+        return Err(format!(
+            "the adapter {line:?} is a command, and a Worker has no shell to run one: \
+             an adapter of a Worker is a \"url\""
+        ));
     }
-
-    /// The address.
-    #[must_use]
-    pub fn url(&self) -> &str {
-        &self.url
-    }
-
-    /// The variable the address was read from, when it was.
-    fn read_from(&self) -> Option<String> {
-        match &self.written.to {
-            AdapterTo::Url {
-                url: UrlValue::Env(env),
-                ..
-            } => Some(env.env.clone()),
-            _ => None,
-        }
-    }
-}
-
-impl fmt::Debug for Address {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
-        formatter
-            .debug_struct("Address")
-            .field("url", &self.written.label())
-            .field("events", &self.written.events)
-            .field("headers", &names)
-            .finish()
-    }
+    written.settle(lookup)
 }
 
 /// One event to post to one address: `POST`, with
