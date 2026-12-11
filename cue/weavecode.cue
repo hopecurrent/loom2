@@ -8,8 +8,8 @@
 // crates/engine/src/construct.rs (`Loom::new`). The fixtures in
 // cue/testdata are read by both, so the two cannot drift unseen.
 //
-//   cue vet -d '#Draft'       cue/ examples/intake/intake.json
-//   cue vet -d '#StrictDraft' cue/ examples/intake/intake.json
+//   cue vet -d '#Weave'       cue/ examples/intake/intake.json
+//   cue vet -d '#StrictWeave' cue/ examples/intake/intake.json
 //
 // Or cue/check, which picks the weave for each file.
 package stoe
@@ -32,8 +32,8 @@ import (
 // program and each argument, never empty (decision 0020, point 7).
 #Line: string | [string, ...string]
 
-// #Draft is a weave as the loom reads it.
-#Draft: {
+// #Weave is a weave as the loom reads it.
+#Weave: {
 	// The weavecode version, required; only 1 is read (decision 0025, point 12).
 	weavecode!: 1
 	// LOOM-start. The state a record that comes in is placed in.
@@ -103,7 +103,7 @@ import (
 		error(strings.Join(_faults, "\n"))
 	}
 
-	// Set by #StrictDraft.
+	// Set by #StrictWeave.
 	_strict: *false | bool
 	_named: [for s, _ in state {s}]
 	_typos: [
@@ -119,11 +119,11 @@ import (
 	}
 }
 
-// #StrictDraft is a #Draft that also says no to what the loom accepts but
+// #StrictWeave is a #Weave that also says no to what the loom accepts but
 // is most likely a typo: a way out to a state the weave never writes under
 // `state`. The loom makes such a state, with no way out, and a record that
 // reaches it waits there for ever. Not a rule of the loom; ask for it.
-#StrictDraft: #Draft & {_strict: true}
+#StrictWeave: #Weave & {_strict: true}
 
 _verbs: ["run", "take", "query"]
 

@@ -159,7 +159,7 @@ fn health_says_the_loom_runs_and_what_it_is() {
             "status": "pass",
             "releaseId": release_id(),
             "version": "1",
-            "draft": { "name": "issues", "sha256": sha256(b"abc") },
+            "weave": { "name": "issues", "sha256": sha256(b"abc") },
         })
     );
     assert_eq!(HEALTH_PATH, "/health");
@@ -170,7 +170,7 @@ fn health_says_the_loom_runs_and_what_it_is() {
         sha256: None,
     };
     assert_eq!(
-        Reply::health(&parts_alone).body["draft"],
+        Reply::health(&parts_alone).body["weave"],
         serde_json::json!({ "name": "issues" })
     );
 }

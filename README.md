@@ -78,7 +78,7 @@ happened".
 scripts/setup                # once on a new machine: installs what is missing, says what is here
 cargo test --workspace       # every test
 cargo clippy --workspace --all-targets -- -D warnings
-cargo run --bin sto -- --draft examples/definitions/dev.json --port 3000   # /.well-known/loom.json
+cargo run --bin sto -- --weave examples/weaves/dev.json --port 3000   # /.well-known/loom.json
 ```
 
 ## Run it yourself
@@ -86,7 +86,7 @@ cargo run --bin sto -- --draft examples/definitions/dev.json --port 3000   # /.w
 Three looms on one machine do a piece of work from start to finish: `dev`
 hands the work out and gates what comes back, `runner` has the work done,
 and `ci` admits the result. They are examples, not part of the host: each
-is a weave file under [`examples/definitions/`](examples/definitions)
+is a weave file under [`examples/weaves/`](examples/weaves)
 and has a threading under [`examples/`](examples), and one command
 starts it. Start each in its own
 terminal, from this directory:
@@ -102,7 +102,7 @@ runner's:
 
 ```json
 {
-  "draft": "examples/definitions/runner.json",
+  "weave": "examples/weaves/runner.json",
   "port": 3002,
   "upstreams": {
     "http://127.0.0.1:3000": { "lease": "queued" }
@@ -120,7 +120,7 @@ runner's:
 }
 ```
 
-`draft` names the weave: the path of a weave written as JSON. No
+`weave` names the weave: the path of a weave written as JSON. No
 host knows a weave by name, so a loom is always started from its
 file. `data` is the file its records are kept in, and `leaves`
 binds each effect the weave names to the command that carries it out,
@@ -177,7 +177,7 @@ port can post a record, and so have a command run. `--listen 0.0.0.0`
 listens on every interface; the container image passes it, because a
 container's loopback is not reachable from outside the container.
 
-Some flags say one of these things too (`--draft`, `--port`, `--listen`,
+Some flags say one of these things too (`--weave`, `--port`, `--listen`,
 `--data`, `--poll-ms`, `--run`), and a flag given beside `--host` stands over the
 document: `--port 4002` moves this runner and changes nothing else. No
 flag binds a source to an entry state, or lists whom to notify: that is
@@ -245,7 +245,7 @@ again, and the runner starts that second lease as new work. A lease
 shorter than the work takes would start the work a second time beside
 itself, so keep the lease at least as long as the leaf's `limit`; it is
 the `after` on `leased`, and the `lease_expiry`, in
-[`examples/definitions/dev.json`](examples/definitions/dev.json). If your
+[`examples/weaves/dev.json`](examples/weaves/dev.json). If your
 agent hangs, the leaf's `limit` ends it: after ten minutes
 the host kills the command and everything it started, and the runner hears
 that the work failed because it ran out of time. A leaf that writes no
@@ -353,7 +353,7 @@ by side.
 ## A loom is data
 
 The three looms above are each one JSON document under
-[`examples/definitions/`](examples/definitions), and nothing of them is
+[`examples/weaves/`](examples/weaves), and nothing of them is
 written in Rust: its
 states, each with its ways out in order, its entry states, what it
 consumes, and what it produces. This is the ci loom, whole:
@@ -389,10 +389,10 @@ consumes, and what it produces. This is the ci loom, whole:
 ```
 
 A host serves any weave file the same way: put its path in the
-threading, `"draft": "examples/definitions/ci.json"`, or give it to
-`--draft`. Nothing is compiled for it, and no Rust type describes its
+threading, `"weave": "examples/weaves/ci.json"`, or give it to
+`--weave`. Nothing is compiled for it, and no Rust type describes its
 record: the record is the JSON that arrived. A name that is not a file is
-not a weave: `sto --draft dev` stops with `sto: weave dev: No
+not a weave: `sto --weave dev` stops with `sto: weave dev: No
 such file or directory (os error 2)`.
 
 A way out that has something done says so with `run`: the effect, and the
@@ -426,7 +426,7 @@ tries each record that is due against its table and takes the one
 transition whose rule passes; nothing else has to say what to try next.
 
 That is the whole specification: a loom's weave is a document, as
-the examples in `examples/definitions/` are; `way_out()` in
+the examples in `examples/weaves/` are; `way_out()` in
 `crates/core/src/walk.rs` takes a record's first open way out;
 `crates/engine/src/step.rs` moves the records; and the host that serves
 any weave and calls `step` is `crates/server/src/weave.rs`, and on

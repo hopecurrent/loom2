@@ -285,7 +285,7 @@ pub fn unread(error: &serde_json::Error) -> Fault {
     // `Io` is not reached: the weave is read from a string.
     let code = match error.classify() {
         Category::Syntax | Category::Eof => "not-json",
-        Category::Data | Category::Io => "not-a-draft",
+        Category::Data | Category::Io => "not-a-weave",
     };
     Fault {
         line: line.max(1),

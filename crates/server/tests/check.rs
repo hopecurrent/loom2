@@ -14,7 +14,7 @@ use std::process::{Command, Output, Stdio};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, by its path from this crate's directory.
-const DEV: &str = "../../examples/definitions/dev.json";
+const DEV: &str = "../../examples/weaves/dev.json";
 
 /// A weave with two faults: a completed way out after one with no condition,
 /// and a way out beside a command.
@@ -217,7 +217,7 @@ fn check_0026_host_says_the_drafts_warnings() -> TestResult {
     let file = draft.path();
     let threading = Draft::holding(
         "unwritten-threading.json",
-        &serde_json::json!({ "draft": file }).to_string(),
+        &serde_json::json!({ "weave": file }).to_string(),
     )?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_sto"))

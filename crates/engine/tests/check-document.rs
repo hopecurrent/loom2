@@ -33,7 +33,7 @@ fn read_error(draft: &str) -> Result<(usize, String), Box<dyn Error>> {
 
 /// Decision 0026, point 2, item 25.3: a fault of a key at the top of the
 /// weave is placed on that key's line, in its own words, the code
-/// `not-a-draft`; the host's error says the same line. The key is written
+/// `not-a-weave`; the host's error says the same line. The key is written
 /// last, before the `}` on a line of its own, and is still placed on its
 /// own line. The weave says no `"weavecode": 1`: the key is refused where
 /// it is read, before a weave without it is.
@@ -63,7 +63,7 @@ fn check_0026_places_a_refused_key_on_its_line() -> TestResult {
 
         assert_eq!(
             one_fault(&draft)?,
-            (4, "not-a-draft", says.to_string()),
+            (4, "not-a-weave", says.to_string()),
             "{draft}"
         );
         let (line, message) = read_error(&draft)?;
@@ -92,7 +92,7 @@ fn check_0026_places_every_weavecode_not_read_on_its_line() -> TestResult {
         );
 
         let (line, code, message) = one_fault(&draft)?;
-        assert_eq!((line, code), (2, "not-a-draft"), "{draft}");
+        assert_eq!((line, code), (2, "not-a-weave"), "{draft}");
         assert_eq!(
             message,
             format!(
@@ -142,7 +142,7 @@ fn check_0026_places_a_way_out_that_is_not_one_on_its_line() -> TestResult {
         for (draft, line) in [(first, 6), (last, 7)] {
             assert_eq!(
                 one_fault(&draft)?,
-                (line, "not-a-draft", says.to_string()),
+                (line, "not-a-weave", says.to_string()),
                 "{draft}"
             );
             let (read, message) = read_error(&draft)?;
@@ -163,7 +163,7 @@ fn check_0026_places_a_way_out_written_as_a_list_on_its_line() -> TestResult {
         one_fault(draft)?,
         (
             6,
-            "not-a-draft",
+            "not-a-weave",
             "state \"a\": a way out has no `go`, the state it goes to".to_string()
         )
     );

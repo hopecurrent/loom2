@@ -27,7 +27,7 @@ fn a_threading_says_where_the_loom_is_and_its_token() -> Result<(), String> {
     let file = std::env::temp_dir().join(format!("loom-dash-unit-{}.json", std::process::id()));
     std::fs::write(
         &file,
-        r#"{ "draft": "a/draft.json", "token": { "env": "DASH_UNIT_TOKEN" } }"#,
+        r#"{ "weave": "a/draft.json", "token": { "env": "DASH_UNIT_TOKEN" } }"#,
     )
     .map_err(|error| error.to_string())?;
     let set = watched(&file, |_| Some("s3cret".to_string()), None);

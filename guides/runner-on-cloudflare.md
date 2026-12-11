@@ -7,7 +7,7 @@
 > [`crates/worker/wrangler.jsonc`](../crates/worker/wrangler.jsonc) sets it
 > up. The runner's threading, its weave and its Worker
 > configuration (`examples/runner.json`,
-> `examples/definitions/runner.json`, `crates/worker/wrangler.runner.jsonc`),
+> `examples/weaves/runner.json`, `crates/worker/wrangler.runner.jsonc`),
 > which the rest of this guide names, are gone with it. This guide is
 > rewritten for `dev` in plan item 22.26; until then, read what follows
 > for how a container is reached and what it costs, and not for the steps.
@@ -113,12 +113,12 @@ After `scripts/build-command-image`, this in `crates/worker` runs the
 Worker and its containers on your machine, with docker and no
 Cloudflare account. The Worker knows no weave by name: it is handed
 the runner's, the file
-`examples/definitions/runner.json`,
+`examples/weaves/runner.json`,
 as the variable `DEFINITION`.
 
 ```bash
 npx wrangler dev --config wrangler.runner.jsonc \
-  --var "DEFINITION:$(cat ../../examples/definitions/runner.json)"
+  --var "DEFINITION:$(cat ../../examples/weaves/runner.json)"
 ```
 
 The first start builds the runner's image, which takes a few minutes.
@@ -153,7 +153,7 @@ GIT_TOKEN=your repository token
 
    ```bash
    npx wrangler deploy --config wrangler.runner.jsonc \
-     --var "DEFINITION:$(cat ../../examples/definitions/runner.json)"
+     --var "DEFINITION:$(cat ../../examples/weaves/runner.json)"
    ```
 
    Hand it each time you deploy: a deploy without `DEFINITION` leaves a

@@ -14,7 +14,7 @@ use stoe_engine::define::Definition;
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, as the host reads it.
-const DEV: &str = include_str!("../../../examples/definitions/dev.json");
+const DEV: &str = include_str!("../../../examples/weaves/dev.json");
 
 /// Each fault as `check` says it: `<line>:<column>: <message>`.
 fn said(draft: &str) -> Vec<String> {

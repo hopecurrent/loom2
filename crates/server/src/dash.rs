@@ -139,7 +139,7 @@ struct Seen {
     health: Value,
     /// The weave's file on this machine: its `path`, its `sha256`, and
     /// `same`, whether the loom says it runs those bytes; or `error`.
-    draft: Value,
+    weave: Value,
     /// What `GET /held` says, counted: `states`, each state's count,
     /// `total`; or `error`.
     held: Value,
@@ -255,9 +255,9 @@ fn watched(
     let document = host::read(path).map_err(|error| error.to_string())?;
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let kept = kept(&document.adapters, &folder, events, &lookup);
-    let Some(draft) = document.draft else {
+    let Some(draft) = document.weave else {
         return Err(format!(
-            "{}: the threading names no weave (\"draft\")",
+            "{}: the threading names no weave (\"weave\")",
             path.display()
         ));
     };
@@ -455,7 +455,7 @@ async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
         address: loom.base.clone(),
         token: loom.named.clone(),
         health,
-        draft,
+        weave: draft,
         held,
         waiting,
         drawing,
@@ -618,13 +618,13 @@ async fn health(client: &reqwest::Client, loom: &Watched) -> Value {
     if body.get("status").and_then(Value::as_str) != Some("pass") {
         return down(format!("GET /health says {body}"));
     }
-    let draft = body.get("draft");
+    let weave = body.get("weave");
     serde_json::json!({
         "up": true,
         "release": body.get("releaseId"),
         "version": body.get("version"),
-        "name": draft.and_then(|draft| draft.get("name")),
-        "sha256": draft.and_then(|draft| draft.get("sha256")),
+        "name": weave.and_then(|weave| weave.get("name")),
+        "sha256": weave.and_then(|weave| weave.get("sha256")),
     })
 }
 

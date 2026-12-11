@@ -175,7 +175,7 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
     let kept = scratch.0.join("events.jsonl");
     let (url, heard) = listener().await?;
     let threading = json!({
-        "draft": draft,
+        "weave": draft,
         "port": 0,
         "leaves": { "work": { "command": WORK, "limit": "1s" } },
         "adapters": [
@@ -378,7 +378,7 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
     let (url, _) = listener().await?;
     let refusing = url.replace("/events?from=loom", "/refuse");
     let threading = json!({
-        "draft": draft,
+        "weave": draft,
         "port": 0,
         "adapters": [
             { "command": "echo nope >&2; exit 3", "events": ["stoelzl.record.posted"] },
@@ -440,7 +440,7 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
 #[test]
 fn events_a_header_whose_variable_is_not_set_stops_the_start() -> TestResult {
     let threading = json!({
-        "draft": "desk.json",
+        "weave": "desk.json",
         "adapters": [{ "url": "https://example.test/in?q=1", "headers": { "X-Key": { "env": "NOT_SET" }, "X-Open": "o" } }]
     });
     let document = HostDocument::from_json(&threading.to_string())?;
