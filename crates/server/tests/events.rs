@@ -19,8 +19,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use serde_json::{Value, json};
 use stoe_host::threading::Threading;
-use stoe_server::host;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
+use stoe_server::threading;
 use tokio::net::TcpListener;
 use tokio::process::Command;
 
@@ -198,7 +198,7 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
         ]
     });
     let document = Threading::from_json(&threading.to_string())?;
-    let host = host::settle_with(document, |name| {
+    let host = threading::settle_with(document, |name| {
         (name == "EVENTS_KEY").then(|| "k3y".to_string())
     })?;
     let sto = host.start().await?;
@@ -444,14 +444,14 @@ fn events_a_header_whose_variable_is_not_set_stops_the_start() -> TestResult {
         "adapters": [{ "url": "https://example.test/in?q=1", "headers": { "X-Key": { "env": "NOT_SET" }, "X-Open": "o" } }]
     });
     let document = Threading::from_json(&threading.to_string())?;
-    let refused = host::settle_with(document.clone(), |_| None)
+    let refused = threading::settle_with(document.clone(), |_| None)
         .err()
         .ok_or("it started")?;
     assert_eq!(
         refused,
         "adapter https://example.test/in: the environment variable NOT_SET is not set, and the header X-Key is read from it"
     );
-    let settled = host::settle_with(document, |_| Some("s3cret".to_string()))?;
+    let settled = threading::settle_with(document, |_| Some("s3cret".to_string()))?;
     let shown = format!("{:?}", settled.adapters);
     assert!(
         shown.contains("X-Key") && !shown.contains("s3cret"),
@@ -569,14 +569,14 @@ fn decision_0031_point_2_an_address_whose_variable_is_not_set_stops_the_start() 
         "adapters": [{ "url": { "env": "STOE_TEST_NOT_SET_URL" } }]
     });
     let document = Threading::from_json(&threading.to_string())?;
-    let refused = host::settle_with(document.clone(), |_| None)
+    let refused = threading::settle_with(document.clone(), |_| None)
         .err()
         .ok_or("it started")?;
     assert_eq!(
         refused,
         "adapter $STOE_TEST_NOT_SET_URL: the environment variable STOE_TEST_NOT_SET_URL is not set, and the address is read from it"
     );
-    let settled = host::settle_with(document, |_| {
+    let settled = threading::settle_with(document, |_| {
         Some("https://ch.example.com/?query=x".to_string())
     })?;
     let shown = format!("{:?}", settled.adapters);

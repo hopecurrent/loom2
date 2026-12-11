@@ -21,9 +21,9 @@ use stoe_engine::MemoryStore;
 use stoe_engine::define::Weave;
 use stoe_host::AsItStands;
 use stoe_server::command::Leaves;
-use stoe_server::host;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
 use stoe_server::sto::{self, HostConfig, RunningSto};
+use stoe_server::threading;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -52,7 +52,7 @@ fn threading() -> PathBuf {
 async fn serve(weave: Weave, work: &str, check: &str) -> Result<RunningSto, Failure> {
     // The example threading still reads, and says nothing of where a
     // record is placed.
-    host::settle(host::read(&threading())?)?;
+    threading::settle(threading::read(&threading())?)?;
     let parts = weave.parts("dev").map_err(|errors| format!("{errors:?}"))?;
     let config = HostConfig {
         leaves: Leaves::none().with("work", work).with("check", check),

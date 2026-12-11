@@ -11,7 +11,7 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 use stoe_host::serve::sha256;
-use stoe_server::host;
+use stoe_server::threading;
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
@@ -131,8 +131,8 @@ fn decision_0032_graph_draws_a_weave_that_says_its_schema() -> TestResult {
 #[tokio::test]
 async fn decision_0032_the_laptop_host_starts_and_hashes_the_bytes() -> TestResult {
     let folder = Folder::new("host", &weave())?;
-    let document = host::read(&folder.file("threading.json"))?;
-    let sto = host::settle(document)?.start().await?;
+    let document = threading::read(&folder.file("threading.json"))?;
+    let sto = threading::settle(document)?.start().await?;
 
     let health: Value = reqwest::get(format!("{}/health", sto.base_url()))
         .await?

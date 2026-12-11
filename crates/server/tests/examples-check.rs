@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
-use stoe_server::host;
+use stoe_server::threading;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -48,10 +48,10 @@ fn threadings(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
 }
 
 /// The weave `threading` names, found as the host finds it: a relative
-/// `weave` beside the threading (`host::read`, item 25.5a), and nowhere
+/// `weave` beside the threading (`threading::read`, item 25.5a), and nowhere
 /// else. One not there is said.
 fn weave_of(threading: &Path) -> Result<PathBuf, Box<dyn Error>> {
-    let document = host::read(threading)?;
+    let document = threading::read(threading)?;
     let named = document.weave.ok_or("no sto named")?;
     let weave = PathBuf::from(&named);
     if weave.is_file() {

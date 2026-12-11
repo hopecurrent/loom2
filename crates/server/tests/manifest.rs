@@ -13,9 +13,9 @@ use std::error::Error;
 use stoe_core::StoManifest;
 use stoe_server::{
     command::Leaves,
-    host,
     http::MANIFEST_PATH,
     sto::{HostConfig, RunningSto},
+    threading,
 };
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
@@ -29,7 +29,7 @@ async fn start(name: &str) -> Result<RunningSto, std::io::Error> {
         leaves: Leaves::none().with("work", "cat").with("check", "cat"),
         ..HostConfig::default()
     };
-    host::start_at(&example::path(name), ("127.0.0.1", 0), None, config).await
+    threading::start_at(&example::path(name), ("127.0.0.1", 0), None, config).await
 }
 
 /// `GET /.well-known/stoe.json` from a running sto.
