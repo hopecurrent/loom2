@@ -309,7 +309,6 @@ cases![
     stoe_timeout_a_wait_that_ends,
     stoe_timeout_a_wake_the_store_could_not_keep,
     decision_0035_an_ending_the_store_could_not_keep,
-    #[ignore = "finding 130: the Worker says a never-started ending the store did not keep only once"]
     decision_0035_a_never_started_ending_the_store_could_not_keep,
     decision_0035_a_refused_post_the_store_could_not_keep,
 ];

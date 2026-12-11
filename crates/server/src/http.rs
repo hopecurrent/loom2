@@ -6,8 +6,10 @@
 //! axum here reads a request's bytes into a [`request::Request`], hands it
 //! to the host ([`Fetch`]), and sends back the [`request::Response`] it
 //! gets. A body is read only when the host reads one ([`Fetch::reads_body`]),
-//! a post of JSON to `/records`, to [`BODY_LIMIT`]: over it, the request is
-//! answered 413 here, the laptop's own limit, and the host is not asked.
+//! a post of JSON to `/records`, and no further than the host's limit
+//! ([`request::BODY_LIMIT`]): a body with more is not read past it, and is
+//! answered with the host's own reply to it ([`request::Response::too_large`]),
+//! the reply every place gives (finding 129).
 
 use std::sync::Arc;
 
@@ -25,10 +27,6 @@ use axum::{
 use stoe_host::request;
 use stoe_host::serve;
 use stoe_host::threading::CHALLENGE;
-
-/// The most a request's body may be, in bytes: axum's own limit, which the
-/// laptop has always held a post to. A post of JSON over it is 413.
-const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
 pub use stoe_host::serve::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
 
@@ -53,12 +51,11 @@ async fn answer(State(host): State<Arc<dyn Fetch>>, request: Request) -> Respons
     let (parts, body) = request.into_parts();
     let mut read = read(&parts, Vec::new());
     if host.reads_body(&read) {
-        match to_bytes(body, BODY_LIMIT).await {
+        match to_bytes(body, request::BODY_LIMIT).await {
             Ok(body) => read.body = body.to_vec(),
-            Err(error) => {
-                let refused = format!("Failed to buffer the request body: {error}");
-                return send(request::Response::text(413, refused));
-            }
+            // Past the limit, or a body that stopped arriving: the rest is
+            // not read, and nothing is handed to the host.
+            Err(_) => return send(request::Response::too_large()),
         }
     }
     send(host.fetch(&read))
