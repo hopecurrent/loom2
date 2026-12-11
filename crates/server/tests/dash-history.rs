@@ -16,8 +16,8 @@ use axum::http::{HeaderMap, StatusCode};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
-use stoe_server::host::{self, Threading};
 use stoe_server::sto::RunningSto;
+use stoe_server::threading::{self, Threading};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -91,7 +91,7 @@ async fn sto(
         "leaves": { "check": { "command": CHECK } },
         "adapters": adapters,
     });
-    let mut host = host::settle_with(Threading::from_json(&document.to_string())?, |_| {
+    let mut host = threading::settle_with(Threading::from_json(&document.to_string())?, |_| {
         Some(SECRET.to_string())
     })?;
     host.name = name.map(str::to_string);

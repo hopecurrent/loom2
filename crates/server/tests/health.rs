@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use stoe_host::serve::{release_id, sha256};
-use stoe_server::host::{self, Threading};
+use stoe_server::threading::{self, Threading};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
@@ -38,8 +38,8 @@ async fn health_says_the_sto_runs_and_what_it_is() -> TestResult {
     let document = Threading::from_json(
         &json!({ "weave": file.0, "port": 0, "token": { "env": "STOE_TOKEN" } }).to_string(),
     )?;
-    let host = host::settle_with(document, |_| Some("s3cret".to_string()))?;
-    let name = host::name_of(&file.0);
+    let host = threading::settle_with(document, |_| Some("s3cret".to_string()))?;
+    let name = threading::name_of(&file.0);
     let sto = host.start().await?;
     let client = reqwest::Client::new();
 
@@ -96,7 +96,7 @@ async fn health_names_the_sto_without_sto_json_and_any_name_is_served() -> TestR
         let file = Scratch(std::env::temp_dir().join(file));
         std::fs::write(&file.0, DESK)?;
         let document = Threading::from_json(&json!({ "weave": file.0, "port": 0 }).to_string())?;
-        let mut host = host::settle_with(document, |_| None)?;
+        let mut host = threading::settle_with(document, |_| None)?;
         host.name = given.map(str::to_string);
         let sto = host.start().await?;
         let client = reqwest::Client::new();

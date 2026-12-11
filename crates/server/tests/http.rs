@@ -12,9 +12,9 @@ use stoe_core::StoManifest;
 use stoe_host::AsItStands;
 use stoe_host::serve::WeaveId;
 use stoe_server::command::Leaves;
-use stoe_server::host;
 use stoe_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
 use stoe_server::sto::HostConfig;
+use stoe_server::threading;
 use support::StandIn;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -295,7 +295,7 @@ async fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
             .with("check", "sleep 600"),
         ..HostConfig::default()
     };
-    let sto = host::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
+    let sto = threading::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
     let client = reqwest::Client::new();
     let post = |query: &str, id: &str| {
         client
@@ -361,7 +361,7 @@ async fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> TestRe
             .with("check", "sleep 600"),
         ..HostConfig::default()
     };
-    let sto = host::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
+    let sto = threading::start_at(&example::path("dev"), ("127.0.0.1", 0), None, config).await?;
     let client = reqwest::Client::new();
     let base = sto.base_url();
     let mut typed = work_item("wi-typed");

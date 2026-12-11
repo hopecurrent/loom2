@@ -10,7 +10,7 @@
 
 pub mod command;
 pub mod events;
-pub mod host;
 pub mod http;
 pub mod journal;
 pub mod sto;
+pub mod threading;

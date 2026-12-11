@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use stoe_host::AsItStands;
-use stoe_server::host::{self, Threading};
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
 use stoe_server::sto::RunningSto;
+use stoe_server::threading::{self, Threading};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -84,7 +84,7 @@ async fn start(document: Option<&Value>, sto: &Path) -> Result<RunningSto, Failu
     let mut document = document;
     document.weave = Some(sto.to_string_lossy().into_owned());
     document.port = Some(0);
-    Ok(host::settle(document)?.start().await?)
+    Ok(threading::settle(document)?.start().await?)
 }
 
 /// Post a question to the sto at `url`, and wait until it has left
@@ -177,7 +177,7 @@ async fn stoe_command_weave_finds_its_folder_beside_its_file_not_the_threading()
     let said = json!({ "weave": weave, "port": 0 });
     let document = hosting.holding("host.json", &said.to_string())?;
 
-    let host = host::settle(host::read(&document)?)?;
+    let host = threading::settle(threading::read(&document)?)?;
     let sto = host.start().await?;
 
     assert_eq!(asked(sto.base_url()).await?, "green");

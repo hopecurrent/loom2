@@ -16,8 +16,8 @@ use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
 use stoe_host::serve::sha256;
-use stoe_server::host::{self, Threading};
 use stoe_server::sto::RunningSto;
+use stoe_server::threading::{self, Threading};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -70,7 +70,7 @@ async fn sto(name: &str, guarded: bool) -> Result<Sto, Box<dyn Error + Send + Sy
     if guarded {
         document["token"] = json!({ "env": VARIABLE });
     }
-    let host = host::settle_with(Threading::from_json(&document.to_string())?, |_| {
+    let host = threading::settle_with(Threading::from_json(&document.to_string())?, |_| {
         Some(SECRET.to_string())
     })?;
     let running = host.start().await?;
@@ -259,7 +259,7 @@ async fn dash_shows_health_and_what_each_sto_holds() -> TestResult {
             "up": true,
             "release": stoe_host::serve::release_id(),
             "version": seen["health"]["version"],
-            "name": host::name_of(&first.weave.0),
+            "name": threading::name_of(&first.weave.0),
             "sha256": here,
         })
     );
@@ -616,7 +616,7 @@ async fn dash_reads_a_threading_and_a_weave_that_say_their_schema() -> TestResul
         "weave": weave.0,
         "port": 0,
     });
-    let running = host::settle(Threading::from_json(&document.to_string())?)?
+    let running = threading::settle(Threading::from_json(&document.to_string())?)?
         .start()
         .await?;
     document["port"] = json!(running.bound().port());

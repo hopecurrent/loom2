@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use stoe_engine::{Line, Started, Verb};
-use stoe_server::host::{self, Threading};
+use stoe_server::threading::{self, Threading};
 use stoe_worker::host::{Config, Host};
 use stoe_worker::http::Request;
 use stoe_worker::leaf::{
@@ -83,7 +83,7 @@ const EVERY_KEY: &str = r#"{
 /// `check`, with its limit.
 #[test]
 fn stoe_host_one_threading_is_read_by_both_hosts() -> TestResult {
-    let dev = host::settle(Threading::from_json(DEV)?)?;
+    let dev = threading::settle(Threading::from_json(DEV)?)?;
     let config = Config::document(DEV, DEV_WEAVE, ENDPOINT)?;
     for name in ["work", "check"] {
         let (theirs, ours) = (dev.leaves.of(name), config.leaves.of(name));
@@ -93,7 +93,7 @@ fn stoe_host_one_threading_is_read_by_both_hosts() -> TestResult {
     }
     assert!(Host::start(&config, Sqlite::new()?).is_ok());
 
-    let native = host::settle(Threading::from_json(EVERY_KEY)?)?;
+    let native = threading::settle(Threading::from_json(EVERY_KEY)?)?;
     let config = Config::document(EVERY_KEY, DEV_WEAVE, ENDPOINT)?;
 
     assert!(native.weave.ends_with("dev.sto.json"));

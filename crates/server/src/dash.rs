@@ -51,7 +51,7 @@ use stoe_engine::define::Weave;
 use stoe_host::event::rfc3339;
 use stoe_host::serve::sha256;
 use stoe_host::threading::{Adapter, AdapterTo};
-use stoe_server::host::{self, DEFAULT_LISTEN, DEFAULT_PORT};
+use stoe_server::threading::{self, DEFAULT_LISTEN, DEFAULT_PORT};
 use stoe_tools::graph::Drawing;
 
 /// The port the dashboard serves on when it is told none: the one after a
@@ -98,7 +98,7 @@ struct Watched {
     /// the threading names is not set.
     token: Result<Option<String>, String>,
     /// The weave's file on this machine, found beside the threading as a
-    /// host finds it ([`host::beside`]).
+    /// host finds it ([`threading::beside`]).
     weave: PathBuf,
     /// Where its adapters keep what happened, those the dashboard can read,
     /// in the order the threading lists them.
@@ -256,7 +256,7 @@ fn watched(
     lookup: impl Fn(&str) -> Option<String>,
     events: Option<&Path>,
 ) -> Result<Watched, String> {
-    let document = host::read(path).map_err(|error| error.to_string())?;
+    let document = threading::read(path).map_err(|error| error.to_string())?;
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let kept = kept(&document.adapters, &folder, events, &lookup);
     let Some(weave) = document.weave else {
@@ -453,7 +453,7 @@ async fn see(client: &reqwest::Client, sto: &Watched) -> Seen {
     let source = health
         .get("name")
         .and_then(Value::as_str)
-        .map_or_else(|| host::name_of(&sto.weave), str::to_string);
+        .map_or_else(|| threading::name_of(&sto.weave), str::to_string);
     let holds: BTreeSet<&str> = records
         .iter()
         .flatten()
