@@ -9,7 +9,8 @@ six types.
 | file | what it is |
 |---|---|
 | `append-to-file` | a command: appends each event as one line of a file |
-| `clickhouse.sql` | the table `stoe_events`, for the address below |
+| `clickhouse/migrations/` | the table `stoe_events`, for the address below, as the changes that make it, in order |
+| `clickhouse/schema.sql` | what those changes leave in the database, written by dbmate, never by hand |
 | `examples.jsonl` | six example events, one of each type |
 
 ## A file
@@ -25,8 +26,31 @@ loaded into ClickHouse later with one `curl --data-binary @events.jsonl`.
 
 ## ClickHouse Cloud
 
-Once, in the service's SQL console: run `adapters/clickhouse.sql`. Then, in
-the threading:
+### The table
+
+`clickhouse/migrations/` is what the table is: each file is one change, in
+the order of its name, and a file that is on main is never changed. What
+comes next is a new file. [dbmate](https://github.com/amacneil/dbmate)
+applies the files the database has not seen and records each in the table
+`schema_migrations`:
+
+```sh
+DATABASE_URL='clickhouse+https://USER:PASSWORD@HOST:8443/default' \
+  docker run --rm -e DATABASE_URL -v "$PWD/adapters/clickhouse:/db" \
+  ghcr.io/amacneil/dbmate:2.39.0 --no-dump-schema up
+```
+
+`clickhouse/schema.sql` is what the files leave behind, as ClickHouse says
+it. After a new migration, write it again with `dbmate dump` against a
+database the files were applied to, and commit both. A database made in the
+SQL console by running `schema.sql` whole is one dbmate takes as up to date.
+
+ClickHouse does not undo a change that failed halfway: keep each migration
+to one statement.
+
+### The threading
+
+Then, in the threading:
 
 ```json
 "adapters": [

@@ -1,4 +1,4 @@
--- adapters/clickhouse.sql — the table Stoe's events are posted into.
+-- The table Stoe's events are posted into: the first migration.
 --
 -- One row is one event: a CloudEvent, version 1.0, as JSON (decision 0025,
 -- "Read without asking"). The event is inserted as it is, with
@@ -11,8 +11,11 @@
 -- NULL.
 --
 -- Needs ClickHouse 25.3 or later, where the JSON type is production ready.
--- ClickHouse Cloud is. Run it once, as a user that may create tables.
+-- ClickHouse Cloud is. dbmate applies it (adapters/README.md, "The table").
+-- A migration that is on main is never changed: what comes next is a new file.
 
+
+-- migrate:up
 CREATE TABLE IF NOT EXISTS stoe_events
 (
     -- The CloudEvents attributes Stoe sends.
@@ -41,3 +44,6 @@ CREATE TABLE IF NOT EXISTS stoe_events
 )
 ENGINE = MergeTree
 ORDER BY (source, subject, time);
+
+-- migrate:down
+DROP TABLE IF EXISTS stoe_events;
