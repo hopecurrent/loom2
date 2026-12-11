@@ -16,14 +16,14 @@ use std::{
 
 use serde_json::{Value, json};
 use stoe_engine::construct::{Loom, LoomParts};
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::record::Entry;
 use stoe_engine::{Arrival, AsItStands, Engine, Outcome, Store};
 use stoe_server::{
     host,
     http::{HELD_PATH, RECORDS_PATH},
     journal::Journal,
-    weave::{HostConfig, Sent},
+    loom::{HostConfig, Sent},
 };
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -70,8 +70,8 @@ type Dev = Engine<Value, Journal<Value>>;
 /// A dev loom: a work item is placed at the start, `queued`, and leased
 /// from there; a lease that runs out, after thirty minutes, puts it back in
 /// the queue.
-fn leasing() -> Definition {
-    Definition::new()
+fn leasing() -> Weave {
+    Weave::new()
         .start("queued")
         .state("queued")
         .go("leased")
@@ -387,9 +387,9 @@ async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestRes
     let file = JournalFile::new("restart");
     let client = reqwest::Client::new();
     // The loom is named after its weave's file.
-    let definition = JournalFile::called(&format!("loom-journal-{}-dev.json", std::process::id()));
-    fs::write(definition.path(), leasing().to_json())?;
-    let dev = definition.path().to_path_buf();
+    let weave = JournalFile::called(&format!("loom-journal-{}-dev.json", std::process::id()));
+    fs::write(weave.path(), leasing().to_json())?;
+    let dev = weave.path().to_path_buf();
     let start = || {
         host::start_at(
             &dev,

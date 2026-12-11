@@ -19,7 +19,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use stoe_core::Expr;
 use stoe_engine::construct::{Loom, LoomParts};
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::{Arrival, Engine, MemoryStore, Outcome, Stepped};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -33,8 +33,8 @@ const LEASE: Duration = Duration::from_secs(30 * 60);
 /// it back in the queue; a returned result that is green is the candidate,
 /// or else is refused. `checking` has no way out.
 #[rustfmt::skip]
-fn dev() -> Definition {
-    Definition::new()
+fn dev() -> Weave {
+    Weave::new()
         .start("queued")
         .state("queued")
             .go("leased")
@@ -50,8 +50,8 @@ fn dev() -> Definition {
 /// The ci loom: a candidate in `testing` whose merge, type and lint checks
 /// are all green is admitted, or else is rejected.
 #[rustfmt::skip]
-fn ci() -> Definition {
-    Definition::new()
+fn ci() -> Weave {
+    Weave::new()
         .start("queued")
         .state("queued")
             .go("testing")
@@ -71,12 +71,10 @@ fn lease_ms() -> u64 {
     u64::try_from(LEASE.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// The loom `definition` makes, built and checked. A record sent to no
+/// The loom `weave` makes, built and checked. A record sent to no
 /// state is placed at the start: in the dev loom, `queued`.
-fn loom<R: Serialize + 'static>(definition: Definition) -> Result<Loom<R>, String> {
-    let mut parts: LoomParts<R> = definition
-        .parts("dev")
-        .map_err(|errors| format!("{errors:?}"))?;
+fn loom<R: Serialize + 'static>(weave: Weave) -> Result<Loom<R>, String> {
+    let mut parts: LoomParts<R> = weave.parts("dev").map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.id = format!("{}::stepped-test", parts.manifest.name);
     parts.manifest.endpoint = "http://loom.test".to_string();
     Loom::new(parts).map_err(|errors| format!("{errors:?}"))

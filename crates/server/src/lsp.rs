@@ -124,10 +124,9 @@ fn answer(documents: &Documents, request: Request) -> Response {
                 .clone()
                 .extract::<GotoDefinitionParams>(GotoDefinition::METHOD)
             {
-                Ok((_, params)) => Response::new_ok(
-                    id,
-                    definition(documents, &params.text_document_position_params),
-                ),
+                Ok((_, params)) => {
+                    Response::new_ok(id, weave(documents, &params.text_document_position_params))
+                }
                 Err(error) => invalid(error),
             }
         }
@@ -196,10 +195,7 @@ fn named<'a>(
 }
 
 /// Go to definition: the key under `state` of the state named at `at`.
-fn definition(
-    documents: &Documents,
-    at: &TextDocumentPositionParams,
-) -> Option<GotoDefinitionResponse> {
+fn weave(documents: &Documents, at: &TextDocumentPositionParams) -> Option<GotoDefinitionResponse> {
     named(documents, at).and_then(|(text, here, all)| {
         all.into_iter()
             .find(|naming| naming.place == Place::Key && naming.state == here.state)
@@ -256,8 +252,8 @@ fn hover(documents: &Documents, at: &TextDocumentPositionParams) -> Option<Hover
 /// command or that it has none, and each way out, as the weave writes it,
 /// or that it is an end.
 fn what(text: &str, name: &str, all: &[Naming]) -> String {
-    let draft: Value = serde_json::from_str(text).unwrap_or_default();
-    let state = draft.get("state").and_then(|states| states.get(name));
+    let weave: Value = serde_json::from_str(text).unwrap_or_default();
+    let state = weave.get("state").and_then(|states| states.get(name));
     let mut said = format!("`{name}`");
     if all
         .iter()

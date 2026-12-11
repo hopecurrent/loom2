@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use stoe_engine::host::HostDocument;
+use stoe_engine::host::Threading;
 use stoe_server::host;
 use stoe_server::http::RECORDS_PATH;
 
@@ -37,7 +37,7 @@ impl Drop for Scratch {
 
 /// A record posted goes from `new` to `work`; completed is `done`, failed
 /// `failed`.
-const DRAFT: &str = r#"{
+const WEAVE: &str = r#"{
   "weavecode": 1,
   "start": "new",
   "state": {
@@ -70,11 +70,11 @@ fn append_to_file() -> PathBuf {
 #[tokio::test]
 async fn a_record_keeps_its_log_on_the_laptop() -> TestResult {
     let scratch = Scratch::new("log")?;
-    let draft = scratch.0.join("desk.json");
-    std::fs::write(&draft, DRAFT)?;
+    let weave = scratch.0.join("desk.json");
+    std::fs::write(&weave, WEAVE)?;
     let kept = scratch.0.join("events.jsonl");
     let threading = json!({
-        "weave": draft,
+        "weave": weave,
         "port": 0,
         "token": { "env": "LOG_TOKEN" },
         "log_keep": "8b",
@@ -88,7 +88,7 @@ async fn a_record_keeps_its_log_on_the_laptop() -> TestResult {
             "events": ["stoelzl.command.ended", "stoelzl.record.moved"]
         }]
     });
-    let document = HostDocument::from_json(&threading.to_string())?;
+    let document = Threading::from_json(&threading.to_string())?;
     let host = host::settle_with(document, |name| {
         (name == "LOG_TOKEN").then(|| "t0ken".to_string())
     })?;

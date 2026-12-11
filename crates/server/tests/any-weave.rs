@@ -3,7 +3,7 @@
 //! **`LOOM-host`** / **`LOOM-construct`.** The loom here is none of the
 //! examples: its record type and its weave are written in this
 //! file, and nothing outside this file knows them. It is started by the same
-//! `weave::start_at` every loom is started by, with a store and no upstream,
+//! `loom::start_at` every loom is started by, with a store and no upstream,
 //! and it is posted to and read over real HTTP. No engine file and no host
 //! file was changed to serve it.
 
@@ -18,10 +18,10 @@ use serde_json::{Value, json};
 use stoe_core::LoomManifest;
 use stoe_engine::AsItStands;
 use stoe_engine::construct::LoomParts;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::{Held, MemoryStore, Store};
 use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use stoe_server::weave::{self, HostConfig, RunningLoom, Sent, Served};
+use stoe_server::loom::{self, HostConfig, RunningLoom, Sent, Served};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -44,8 +44,8 @@ struct Parcel {
 /// A parcel is shelved at once, waits on the shelf, and is then held for
 /// collection.
 #[rustfmt::skip]
-fn post() -> Definition {
-    Definition::new()
+fn post() -> Weave {
+    Weave::new()
         .start("sorting")
         .state("sorting")
             .go("shelved")
@@ -67,7 +67,7 @@ where
     S: Sent<Parcel> + Send + 'static,
 {
     let config = HostConfig::default();
-    Ok(weave::start_at(("127.0.0.1", 0), post_parts()?, store, config).await?)
+    Ok(loom::start_at(("127.0.0.1", 0), post_parts()?, store, config).await?)
 }
 
 /// A parcel of `grams`, posted with the `Idempotency-Key` `id`.
@@ -291,7 +291,7 @@ async fn looms_host_post_the_store_cannot_keep_is_not_replied_201() -> TestResul
 async fn looms_host_does_not_start_what_is_not_a_loom() -> TestResult {
     let mut parts = post_parts()?;
     parts.manifest.name = "Not A Name".to_string();
-    let started = weave::start_at(
+    let started = loom::start_at(
         ("127.0.0.1", 0),
         parts,
         MemoryStore::new(),

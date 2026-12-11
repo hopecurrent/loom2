@@ -28,8 +28,8 @@ const ENDPOINT: &str = "https://loom.test";
 /// The host for the loom `loom`, `dev` or `ci`, over `sql`. The Worker is
 /// told the loom's name.
 fn host_over(loom: &str, sql: &Sqlite) -> Result<Host<Sqlite>, String> {
-    let definition = if loom == "ci" { ci() } else { dev() };
-    let mut config = Config::read(&definition, ENDPOINT);
+    let weave = if loom == "ci" { ci() } else { dev() };
+    let mut config = Config::read(&weave, ENDPOINT);
     config.name = loom.to_string();
     Host::start(&config, sql.clone())
 }
@@ -449,7 +449,7 @@ fn looms_host_post_whose_sent_row_fails_keeps_nothing_of_its_step() -> TestResul
 fn looms_host_config_reads_the_workers_variables() -> TestResult {
     let config = Config::read(&ci(), " https://ci.test/ ");
 
-    assert!(config.definition.contains("\"admitted\""));
+    assert!(config.weave.contains("\"admitted\""));
     assert_eq!(config.name, "ci");
     assert_eq!(config.endpoint, "https://ci.test");
     assert!(Host::start(&config, Sqlite::new()?).is_ok());
@@ -479,7 +479,7 @@ fn looms_host_that_cannot_start_says_why() -> TestResult {
     let config = Config::read(&dev(), ENDPOINT);
 
     let not_json = Config {
-        definition: "{".to_string(),
+        weave: "{".to_string(),
         ..config.clone()
     };
     // A name that is not one and an endpoint that is not one are two
@@ -501,8 +501,7 @@ fn looms_host_that_cannot_start_says_why() -> TestResult {
     // A weave that does not say its weavecode is not started (decision
     // 0025, point 12).
     let unversioned = Config {
-        definition: r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }] } } }"#
-            .to_string(),
+        weave: r#"{ "start": "a", "state": { "a": { "move": [{ "go": "b" }] } } }"#.to_string(),
         ..config.clone()
     };
     assert!(
@@ -624,7 +623,7 @@ fn looms_verb_start_with_a_command_is_a_container_start_on_a_worker() -> TestRes
 /// line, its limit, and the file `leaves/<line>` for the container to look
 /// for. A list is told as a list.
 #[test]
-fn looms_command_host_documents_leaf_is_the_containers_command_on_a_worker() -> TestResult {
+fn looms_command_threadings_leaf_is_the_containers_command_on_a_worker() -> TestResult {
     let leaves = json!({ "check": { "command": "scripts/check", "limit": "5m" } });
     let mut host = checking_over(&json!("check"), &leaves, &Sqlite::new()?)?;
     host.fetch(&post(&change("c1"))?, 2_000);
@@ -783,9 +782,9 @@ fn looms_host_ending_the_store_could_not_keep_is_said_again_on_a_worker() -> Tes
 /// `step`: a `take` that passed replaces the record with it.
 #[test]
 fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> TestResult {
-    let definition = checks(&json!("./size")).replace("\"run\"", "\"take\"");
+    let weave = checks(&json!("./size")).replace("\"run\"", "\"take\"");
     let document = json!({});
-    let config = Config::document(&document.to_string(), &definition, ENDPOINT)?;
+    let config = Config::document(&document.to_string(), &weave, ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     host.fetch(&post(&change("c1"))?, 2_000);
     let number = host.commands().remove(0).number;
@@ -808,10 +807,10 @@ fn looms_take_what_the_container_printed_replaces_the_record_on_a_worker() -> Te
 /// another record, under another ID.
 #[test]
 fn looms_gone_record_is_a_line_in_the_workers_log() -> TestResult {
-    let mut definition: Value = serde_json::from_str(&checks(&json!("./check")))?;
-    definition["state"]["checking"]["move"] = json!([{ "completed": "landing" }]);
+    let mut weave: Value = serde_json::from_str(&checks(&json!("./check")))?;
+    weave["state"]["checking"]["move"] = json!([{ "completed": "landing" }]);
     let document = json!({});
-    let config = Config::document(&document.to_string(), &definition.to_string(), ENDPOINT)?;
+    let config = Config::document(&document.to_string(), &weave.to_string(), ENDPOINT)?;
     let mut host = Host::start(&config, Sqlite::new()?)?;
     host.fetch(&post(&change("c1"))?, 2_000);
     let number = host.commands().remove(0).number;

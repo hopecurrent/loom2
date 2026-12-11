@@ -18,10 +18,10 @@ use serde_json::{Value, json};
 use stoe_engine::AsItStands;
 use stoe_engine::MemoryStore;
 use stoe_engine::construct::LoomParts;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_server::command::Leaves;
 use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use stoe_server::weave::{self, HostConfig, RunningLoom};
+use stoe_server::loom::{self, HostConfig, RunningLoom};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -33,7 +33,7 @@ const CONFIG: HostConfig = HostConfig {
     token: None,
     adapters: Vec::new(),
     log_keep: None,
-    draft_sha256: None,
+    weave_sha256: None,
     image: None,
 };
 
@@ -52,7 +52,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// start, `queued`, and leased from there; a lease that runs out, after
 /// thirty minutes, puts it back in the queue.
 async fn dev(config: HostConfig) -> Result<RunningLoom, Failure> {
-    let parts: LoomParts<Value> = Definition::new()
+    let parts: LoomParts<Value> = Weave::new()
         .start("queued")
         .state("queued")
         .go("leased")
@@ -62,7 +62,7 @@ async fn dev(config: HostConfig) -> Result<RunningLoom, Failure> {
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     let store = MemoryStore::new();
-    Ok(weave::start_at(("127.0.0.1", 0), parts, store, config).await?)
+    Ok(loom::start_at(("127.0.0.1", 0), parts, store, config).await?)
 }
 
 /// A work item whose record is in `state`, with nothing red.

@@ -19,11 +19,11 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stoe_engine::AsItStands;
 use stoe_engine::MemoryStore;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_server::command::Leaves;
 use stoe_server::host;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::weave::{self, HostConfig, RunningLoom};
+use stoe_server::loom::{self, HostConfig, RunningLoom};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -42,25 +42,23 @@ const GREEN_WORK: &str =
 const CHECK_SEES_THE_WORK: &str = r#"grep -q '"branch":"work/w-1"'"#;
 
 /// The path of the example threading.
-fn host_document() -> PathBuf {
+fn threading() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/dev.json")
 }
 
-/// The dev example, as `definition` writes it, served on a random
+/// The dev example, as `weave` writes it, served on a random
 /// localhost port under the example threading, with `work` and
 /// `check` as the commands for its two states.
-async fn serve(definition: Definition, work: &str, check: &str) -> Result<RunningLoom, Failure> {
+async fn serve(weave: Weave, work: &str, check: &str) -> Result<RunningLoom, Failure> {
     // The example threading still reads, and says nothing of where a
     // record is placed.
-    host::settle(host::read(&host_document())?)?;
-    let parts = definition
-        .parts("dev")
-        .map_err(|errors| format!("{errors:?}"))?;
+    host::settle(host::read(&threading())?)?;
+    let parts = weave.parts("dev").map_err(|errors| format!("{errors:?}"))?;
     let config = HostConfig {
         leaves: Leaves::none().with("work", work).with("check", check),
         ..HostConfig::default()
     };
-    Ok(weave::start_at(("127.0.0.1", 0), parts, MemoryStore::<Value>::new(), config).await?)
+    Ok(loom::start_at(("127.0.0.1", 0), parts, MemoryStore::<Value>::new(), config).await?)
 }
 
 /// A piece of work of ID `id`, posted: its one red test is `login`, and
@@ -101,16 +99,12 @@ where
     Err("it never came to pass".into())
 }
 
-/// Post one piece of work to the dev example as `definition` writes it,
+/// Post one piece of work to the dev example as `weave` writes it,
 /// with `work` and `check` as its commands, and wait for it to come to
 /// rest in a state with no command: the state it is in then, and the
 /// record as it stands.
-async fn ended(
-    definition: Definition,
-    work: &str,
-    check: &str,
-) -> Result<(String, Value), Failure> {
-    let loom = serve(definition, work, check).await?;
+async fn ended(weave: Weave, work: &str, check: &str) -> Result<(String, Value), Failure> {
+    let loom = serve(weave, work, check).await?;
     let client = reqwest::Client::new();
     let base = loom.base_url().to_string();
     let posted = client
@@ -132,7 +126,7 @@ async fn ended(
 
 /// [`ended`], for the dev example as its file writes it.
 async fn ended_in_dev(work: &str, check: &str) -> Result<(String, Value), Failure> {
-    ended(example::definition("dev")?, work, check).await
+    ended(example::weave("dev")?, work, check).await
 }
 
 /// **`LOOM-take`** / **`LOOM-stdin`** / **`LOOM-exit`.** A `work` that
@@ -194,8 +188,8 @@ async fn looms_take_dev_work_that_prints_nothing_readable_has_failed() -> TestRe
 /// shown to nothing.
 #[tokio::test]
 async fn looms_timeout_dev_work_that_runs_too_long_is_abandoned() -> TestResult {
-    let definition = example::definition_with("dev", Duration::from_millis(50))?;
-    let (state, _) = ended(definition, "cat >/dev/null; sleep 600", "exit 0").await?;
+    let weave = example::weave_with("dev", Duration::from_millis(50))?;
+    let (state, _) = ended(weave, "cat >/dev/null; sleep 600", "exit 0").await?;
     assert_eq!(state, "abandoned");
     Ok(())
 }

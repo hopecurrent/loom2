@@ -34,7 +34,7 @@ use std::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use stoe_engine::{Held, MemoryStore, Store};
 
-use crate::weave::{Sent, Served};
+use crate::loom::{Sent, Served};
 
 /// One line of the file: what one call to the store was handed.
 #[derive(Deserialize)]

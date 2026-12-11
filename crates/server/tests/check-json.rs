@@ -19,9 +19,9 @@ type TestResult = Result<(), Box<dyn Error>>;
 const DEV: &str = "../../examples/weaves/dev.json";
 
 /// `sto check --json <weave>`, with `stdin` handed to it.
-fn check(draft: &str, stdin: &str) -> std::io::Result<Output> {
+fn check(weave: &str, stdin: &str) -> std::io::Result<Output> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_sto"))
-        .args(["check", "--json", draft])
+        .args(["check", "--json", weave])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -33,16 +33,16 @@ fn check(draft: &str, stdin: &str) -> std::io::Result<Output> {
 }
 
 /// The status, stdout read as one JSON value, and stderr.
-fn checked(draft: &str, stdin: &str) -> Result<(Option<i32>, Value, String), Box<dyn Error>> {
-    let output = check(draft, stdin)?;
+fn checked(weave: &str, stdin: &str) -> Result<(Option<i32>, Value, String), Box<dyn Error>> {
+    let output = check(weave, stdin)?;
     let out: Value = serde_json::from_slice(&output.stdout)?;
     let err = String::from_utf8_lossy(&output.stderr).into_owned();
     Ok((output.status.code(), out, err))
 }
 
-/// The `code` of each fault `--json` prints for `draft` on stdin.
-fn codes(draft: &str) -> Result<Vec<String>, Box<dyn Error>> {
-    let (_, out, _) = checked("-", draft)?;
+/// The `code` of each fault `--json` prints for `weave` on stdin.
+fn codes(weave: &str) -> Result<Vec<String>, Box<dyn Error>> {
+    let (_, out, _) = checked("-", weave)?;
     let faults = out["faults"].as_array().ok_or("no faults list")?;
     Ok(faults
         .iter()
@@ -53,7 +53,7 @@ fn codes(draft: &str) -> Result<Vec<String>, Box<dyn Error>> {
 /// Decision 0026, item 24.2: a weave with no fault is one object with an
 /// empty list, and exits 0.
 #[test]
-fn check_0026_json_a_draft_with_no_fault_is_an_empty_list() -> TestResult {
+fn check_0026_json_a_weave_with_no_fault_is_an_empty_list() -> TestResult {
     let (status, out, err) = checked(DEV, "")?;
 
     assert_eq!(status, Some(0));
@@ -66,8 +66,8 @@ fn check_0026_json_a_draft_with_no_fault_is_an_empty_list() -> TestResult {
 /// code and message, the weave named once, and the status is 1.
 #[test]
 fn check_0026_json_says_each_fault_as_data() -> TestResult {
-    let draft = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
-    let (status, out, err) = checked("-", draft)?;
+    let weave = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
+    let (status, out, err) = checked("-", weave)?;
 
     assert_eq!(status, Some(1));
     assert_eq!(
@@ -92,8 +92,8 @@ fn check_0026_json_says_each_fault_as_data() -> TestResult {
 /// however many faults there are.
 #[test]
 fn check_0026_json_prints_one_object_on_one_line() -> TestResult {
-    let draft = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }, { "go": "d" }] } } }"#;
-    let output = check("-", draft)?;
+    let weave = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }, { "go": "d" }] } } }"#;
+    let output = check("-", weave)?;
     let out = String::from_utf8(output.stdout)?;
 
     assert_eq!(out.lines().count(), 1);
@@ -105,11 +105,11 @@ fn check_0026_json_prints_one_object_on_one_line() -> TestResult {
 /// Decision 0026, item 24.2: a weave that cannot be read is
 /// `{"weave", "error"}` and exits 2.
 #[test]
-fn check_0026_json_a_draft_that_cannot_be_read_is_an_error_and_exits_2() -> TestResult {
-    let (status, out, err) = checked("no/such/draft.json", "")?;
+fn check_0026_json_a_weave_that_cannot_be_read_is_an_error_and_exits_2() -> TestResult {
+    let (status, out, err) = checked("no/such/weave.json", "")?;
 
     assert_eq!(status, Some(2));
-    assert_eq!(out["weave"], "no/such/draft.json");
+    assert_eq!(out["weave"], "no/such/weave.json");
     assert!(
         out["error"].as_str().is_some_and(|e| !e.is_empty()),
         "{out}"
@@ -166,8 +166,8 @@ fn check_0026_json_names_each_kind_of_fault() -> TestResult {
             "beside-command",
         ),
     ];
-    for (draft, code) in cases {
-        assert_eq!(codes(draft)?, [code], "{draft}");
+    for (weave, code) in cases {
+        assert_eq!(codes(weave)?, [code], "{weave}");
     }
     Ok(())
 }
@@ -177,9 +177,9 @@ fn check_0026_json_names_each_kind_of_fault() -> TestResult {
 /// alone has none and exits 0.
 #[test]
 fn check_0026_json_carries_the_warnings() -> TestResult {
-    let draft =
+    let weave =
         r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }] } } }"#;
-    let (status, out, err) = checked("-", draft)?;
+    let (status, out, err) = checked("-", weave)?;
 
     assert_eq!(status, Some(0));
     assert_eq!(

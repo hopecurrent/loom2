@@ -22,7 +22,7 @@ use stoe_engine::AsItStands;
 use stoe_server::command::Leaves;
 use stoe_server::host;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::weave::RunningLoom;
+use stoe_server::loom::RunningLoom;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -86,7 +86,7 @@ impl Drop for Scratch {
 
 /// The example's weave, with `waiting` asking again after [`AGAIN`]
 /// where the file says an hour.
-fn definition() -> Result<Value, Failure> {
+fn weave() -> Result<Value, Failure> {
     let json = std::fs::read_to_string(example().join("intake.json"))?;
     let mut document: Value = serde_json::from_str(&json)?;
     let again = &mut document["state"]["waiting"]["move"][0]["after"];
@@ -152,12 +152,12 @@ esac",
 }
 
 /// Start the intake loom in `scratch` on a random localhost port: its
-/// weave as [`definition`] writes it, and a threading that binds
+/// weave as [`weave`] writes it, and a threading that binds
 /// each command name to its stub.
 async fn start(scratch: &Scratch) -> Result<RunningLoom, Failure> {
     stubs(scratch)?;
     let loom = scratch.at("intake.json");
-    std::fs::write(&loom, serde_json::to_string(&definition()?)?)?;
+    std::fs::write(&loom, serde_json::to_string(&weave()?)?)?;
     let leaves: serde_json::Map<String, Value> = ["check", "review", "revise", "ruled", "remember"]
         .into_iter()
         .map(|name| {
@@ -378,7 +378,7 @@ async fn looms_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestRes
 /// for `ruling`: it names the weave, found beside it (`LOOM-host`),
 /// and each command is the file of its name in `leaves/` beside that.
 #[test]
-fn looms_side_channel_intake_host_document_declares_nothing() -> TestResult {
+fn looms_side_channel_intake_threading_declares_nothing() -> TestResult {
     let settled = host::settle(host::read(&example().join("host.json"))?)?;
     assert_eq!(
         settled.weave,

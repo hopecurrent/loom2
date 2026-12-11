@@ -72,7 +72,7 @@ fn reasons<R>(parts: LoomParts<R>) -> Result<Vec<ConstructionError>, &'static st
 /// timeout, a command in each of its two states with one, and no effect.
 #[test]
 fn looms_construct_dev_example_constructs() -> TestResult {
-    let mut parts = example::definition("dev")?
+    let mut parts = example::weave("dev")?
         .parts::<Value, ()>("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
@@ -385,19 +385,19 @@ fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
 /// `failed` way out leaves a state with no command (finding 81). The
 /// weave's own fault is said first.
 #[tokio::test]
-async fn looms_construct_host_refuses_a_draft_naming_faults_of_both_kinds() -> TestResult {
-    let draft = r#"{ "weavecode": 1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#;
+async fn looms_construct_host_refuses_a_weave_naming_faults_of_both_kinds() -> TestResult {
+    let weave = r#"{ "weavecode": 1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#;
     let path = std::env::temp_dir().join(format!(
         "loom-construction-{}-both-kinds.json",
         std::process::id()
     ));
-    std::fs::write(&path, draft)?;
+    std::fs::write(&path, weave)?;
 
     let started = stoe_server::host::start_at(
         &path,
         ("127.0.0.1", 0),
         None,
-        stoe_server::weave::HostConfig::default(),
+        stoe_server::loom::HostConfig::default(),
     )
     .await;
     let _ = std::fs::remove_file(&path);

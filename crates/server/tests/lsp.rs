@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The document every test opens.
-const URI: &str = "file:///drafts/two.sto.json";
+const URI: &str = "file:///weaves/two.sto.json";
 
 /// A state `a` whose second way out can never be taken: one fault, the
 /// entry `{ "go": "c" }` at byte column 59 of the one line.
@@ -139,7 +139,7 @@ impl Server {
 /// that fault as a diagnostic: its range from the fault's line and column
 /// to the end of the line, its code, its message, severity error.
 #[test]
-fn lsp_0026_an_opened_draft_with_a_fault_gets_it_as_a_diagnostic() -> TestResult {
+fn lsp_0026_an_opened_weave_with_a_fault_gets_it_as_a_diagnostic() -> TestResult {
     let mut server = Server::start()?;
     let published = server.open(DEAD)?;
     let end = DEAD.len();
@@ -186,7 +186,7 @@ fn lsp_0026_a_change_to_no_fault_clears_the_faults() -> TestResult {
 /// Decision 0026, point 7; item 24.8: a weave that does not parse is a
 /// fault too, placed where `sto check` places it.
 #[test]
-fn lsp_0026_a_draft_that_does_not_parse_is_a_diagnostic() -> TestResult {
+fn lsp_0026_a_weave_that_does_not_parse_is_a_diagnostic() -> TestResult {
     let mut server = Server::start()?;
     let published = server.open("{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n  oops\n}")?;
     let diagnostic = &published["diagnostics"][0];
@@ -210,11 +210,11 @@ fn lsp_0026_a_draft_that_does_not_parse_is_a_diagnostic() -> TestResult {
 #[test]
 fn lsp_0026_a_position_counts_utf16_units_not_bytes() -> TestResult {
     let mut server = Server::start()?;
-    let draft = r#"{ "weavecode": 1, "start": "é", "state": { "é": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
-    let published = server.open(draft)?;
+    let weave = r#"{ "weavecode": 1, "start": "é", "state": { "é": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
+    let published = server.open(weave)?;
     let range = &published["diagnostics"][0]["range"];
     assert_eq!(range["start"], json!({ "line": 0, "character": 74 }));
-    assert_eq!(range["end"]["character"], draft.chars().count());
+    assert_eq!(range["end"]["character"], weave.chars().count());
     server.stop()?;
     Ok(())
 }
@@ -316,8 +316,8 @@ fn lsp_0026_an_editor_gone_before_initialize_exits_1() -> TestResult {
 #[test]
 fn lsp_0026_a_warning_is_a_diagnostic_of_severity_2() -> TestResult {
     let mut server = Server::start()?;
-    let draft = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "a" }, { "go": "b" }] } } }"#;
-    let published = server.open(draft)?;
+    let weave = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "a" }, { "go": "b" }] } } }"#;
+    let published = server.open(weave)?;
     let said: Vec<(Value, Value, Value)> = published["diagnostics"]
         .as_array()
         .map(Vec::as_slice)

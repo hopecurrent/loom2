@@ -57,8 +57,8 @@ fn alive(id: i32) -> bool {
 /// and kills the command it was running: nothing the host started outlives
 /// it.
 #[tokio::test]
-async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestResult {
-    let definition = Scratch::holding(
+async fn looms_host_binary_runs_a_threading_and_stops_when_told() -> TestResult {
+    let weave = Scratch::holding(
         "desk.json",
         r#"{
             "weavecode": 1,
@@ -73,7 +73,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
     // The command starts a sleep and waits for it, for longer than any test.
     let command = format!("sleep 60 & echo $! >>{}; wait", ids.0.display());
     let document = json!({
-        "weave": definition.0,
+        "weave": weave.0,
         "port": 0,
         "leaves": { "ask": { "command": command, "limit": "5m" } }
     });
@@ -95,7 +95,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
         }
         said.push(line);
     };
-    assert!(said.contains(&format!("sto: {}", definition.0.display())));
+    assert!(said.contains(&format!("sto: {}", weave.0.display())));
     assert!(
         said.iter()
             .any(|line| line.starts_with("leaf ask runs, for 5m at most: sleep 60")),
@@ -183,15 +183,15 @@ async fn looms_host_binary_refuses_a_document_with_an_unknown_key() -> TestResul
 /// change is `green`, or failed, and it is `red`. Run as a user would run
 /// it, as a process.
 #[tokio::test]
-async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResult {
+async fn looms_host_binary_runs_a_weave_and_its_leaves_folder() -> TestResult {
     use std::os::unix::fs::PermissionsExt;
 
     let folder = std::env::temp_dir().join(format!("loom-binary-{}-alone", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(folder.join("leaves"))?;
-    let definition = folder.join("check.json");
+    let weave = folder.join("check.json");
     std::fs::write(
-        &definition,
+        &weave,
         json!({
             "weavecode": 1,
             "start": "checking",
@@ -210,7 +210,7 @@ async fn looms_host_binary_runs_a_definition_and_its_leaves_folder() -> TestResu
     std::fs::set_permissions(&check, std::fs::Permissions::from_mode(0o755))?;
 
     let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
-        .arg(&definition)
+        .arg(&weave)
         .args(["--port", "0"])
         .stdout(Stdio::piped())
         .kill_on_drop(true)

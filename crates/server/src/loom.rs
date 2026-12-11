@@ -77,7 +77,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use stoe_core::LoomManifest;
 use stoe_engine::host::Token;
-use stoe_engine::serve::{self, Draft, WithLog};
+use stoe_engine::serve::{self, WeaveId, WithLog};
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, Started, StepError};
 use tokio::{
     net::{TcpListener, ToSocketAddrs},
@@ -119,7 +119,7 @@ pub struct HostConfig {
     pub log_keep: Option<usize>,
     /// The SHA-256 of the weave's bytes as the host was handed them, which
     /// `GET /health` says; none when it was handed a loom's parts alone.
-    pub draft_sha256: Option<String>,
+    pub weave_sha256: Option<String>,
     /// The image every command is run in, a new container of it for each,
     /// as the threading's `image` names it ([`command`]); none runs each
     /// command on the machine itself.
@@ -635,9 +635,9 @@ where
         http::router(
             manifest.clone(),
             Arc::clone(&hosted),
-            Draft {
+            WeaveId {
                 name: manifest.name.clone(),
-                sha256: config.draft_sha256,
+                sha256: config.weave_sha256,
             },
         ),
         config.token,

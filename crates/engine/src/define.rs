@@ -6,9 +6,9 @@
 //! taken. The order in which the states are written means nothing.
 //!
 //! ```
-//! use stoe_engine::define::{Definition, minutes};
+//! use stoe_engine::define::{Weave, minutes};
 //!
-//! let definition = Definition::new()
+//! let weave = Weave::new()
 //!     .start("queued")
 //!     .state("queued")
 //!         .go("leased")
@@ -19,7 +19,7 @@
 //!         .after(minutes(1)).go("lost")
 //!     .state("returned")
 //!         .go("candidate");
-//! # let _ = definition;
+//! # let _ = weave;
 //! ```
 //!
 //! A condition is a [`stoe_core::Expr`]. `when(e)` is `e`; a way out with no
@@ -32,10 +32,10 @@
 //! writes them, one call for each key (**`LOOM-verb`**, **`LOOM-exit`**):
 //!
 //! ```
-//! use stoe_engine::define::{Definition, minutes};
+//! use stoe_engine::define::{Weave, minutes};
 //! use stoe_core::Expr;
 //!
-//! let definition = Definition::new()
+//! let weave = Weave::new()
 //!     .start("checking")
 //!     .state("checking")
 //!         .run("./check")
@@ -43,7 +43,7 @@
 //!         .completed("queued")
 //!         .failed("queued")
 //!         .after(minutes(30)).go("queued");
-//! # let _ = definition;
+//! # let _ = weave;
 //! ```
 //!
 //! Decision 0011: a timeout is one more way out. `after(d)` is the condition
@@ -61,19 +61,19 @@
 //! is placed at the start. So one weave runs unchanged wherever its
 //! records come from (**`LOOM-entry`**).
 //!
-//! [`Definition::parts`] yields what [`Loom::new`](crate::construct::Loom::new) validates, or every reason
+//! [`Weave::parts`] yields what [`Loom::new`](crate::construct::Loom::new) validates, or every reason
 //! the weave cannot be a loom (**`LOOM-construct`**).
 //!
 //! A weave has no name (decision 0020): nothing in it refers to one.
-//! The loom is named where it is started, and [`Definition::parts`] is
+//! The loom is named where it is started, and [`Weave::parts`] is
 //! handed that name.
 //!
 //! # A weave is data
 //!
 //! Decision 0003: the builder above and one JSON document are two spellings
-//! of one thing. [`Definition::to_json`] writes the document and
-//! [`Definition::from_json`] reads it; a weave read is the weave
-//! that was built, and goes through the same [`Definition::parts`] and
+//! of one thing. [`Weave::to_json`] writes the document and
+//! [`Weave::from_json`] reads it; a weave read is the weave
+//! that was built, and goes through the same [`Weave::parts`] and
 //! [`Loom::new`](crate::construct::Loom::new), with the same errors. The document is written by state,
 //! in the builder's words:
 //!
@@ -240,11 +240,11 @@ impl WayOut {
 /// A loom's weave, being written: its start, its states and the ways
 /// out of each.
 ///
-/// Nothing is checked while it is written. [`Definition::parts`] checks it
+/// Nothing is checked while it is written. [`Weave::parts`] checks it
 /// and yields the parts [`Loom::new`](crate::construct::Loom::new) validates.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(try_from = "document::Document", into = "document::Document")]
-pub struct Definition {
+pub struct Weave {
     /// **`LOOM-start`.** The start; empty until it is named.
     start: String,
     states: Vec<String>,
@@ -253,9 +253,9 @@ pub struct Definition {
     commands: Vec<Command>,
 }
 
-impl Definition {
+impl Weave {
     /// Begin a weave. It has no name: the loom is named where it is
-    /// started, and [`Definition::parts`] is handed the name.
+    /// started, and [`Weave::parts`] is handed the name.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -265,7 +265,7 @@ impl Definition {
     /// [module](self) for the document.
     ///
     /// Reading checks only that the document is one. Whether the weave
-    /// is a loom is for [`Definition::parts`] and [`Loom::new`](crate::construct::Loom::new) to say, as
+    /// is a loom is for [`Weave::parts`] and [`Loom::new`](crate::construct::Loom::new) to say, as
     /// it is for a weave built in Rust.
     ///
     /// # Errors
@@ -304,10 +304,7 @@ impl Definition {
     pub fn state(mut self, name: impl Into<String>) -> State<false> {
         let name = name.into();
         self.states.push(name.clone());
-        State {
-            definition: self,
-            name,
-        }
+        State { weave: self, name }
     }
 
     /// **`LOOM-construct`.** The parts [`Loom::new`](crate::construct::Loom::new) validates, for the loom
@@ -416,7 +413,7 @@ impl Definition {
 
     /// Each way out whose state it goes to is not a key under `state`, as
     /// `(row, from, to)`, in the order written: its row as
-    /// [`Definition::parts`] numbers them, the state it leaves and the state
+    /// [`Weave::parts`] numbers them, the state it leaves and the state
     /// it goes to. The start is no exception. Such a state is made a state
     /// with no way out, which the host does not refuse: `check` warns of it.
     /// A way out to no state, `""`, is not listed: that is a fault already.
@@ -449,7 +446,7 @@ impl Definition {
     }
 
     /// Every fault but having no start, in the order
-    /// [`Definition::parts`] documents.
+    /// [`Weave::parts`] documents.
     fn faults(&self) -> Vec<ConstructionError> {
         let mut errors = Vec::new();
 
@@ -486,14 +483,14 @@ impl Definition {
     }
 }
 
-/// A state of a [`Definition`], open: each way out written here leaves it.
+/// A state of a [`Weave`], open: each way out written here leaves it.
 ///
 /// `WRITTEN` says whether a way out has been written, after which the
-/// state's command can no longer be. Everything a [`Definition`] offers is
+/// state's command can no longer be. Everything a [`Weave`] offers is
 /// offered here too, and closes the state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State<const WRITTEN: bool> {
-    definition: Definition,
+    weave: Weave,
     name: String,
 }
 
@@ -557,37 +554,37 @@ impl<const WRITTEN: bool> State<WRITTEN> {
 
     fn conditioned(self, condition: Condition) -> Conditioned {
         Conditioned {
-            definition: self.definition,
+            weave: self.weave,
             state: self.name,
             condition,
         }
     }
 
-    /// Close this state and name the start; see [`Definition::start`].
+    /// Close this state and name the start; see [`Weave::start`].
     #[must_use]
-    pub fn start(self, state: impl Into<String>) -> Definition {
-        self.definition.start(state)
+    pub fn start(self, state: impl Into<String>) -> Weave {
+        self.weave.start(state)
     }
 
     /// Close this state and open the state `name`; see
-    /// [`Definition::state`].
+    /// [`Weave::state`].
     #[must_use]
     pub fn state(self, name: impl Into<String>) -> State<false> {
-        self.definition.state(name)
+        self.weave.state(name)
     }
 
     /// Close this state and yield the weave's parts; see
-    /// [`Definition::parts`].
+    /// [`Weave::parts`].
     ///
     /// # Errors
     ///
-    /// Every fault in the weave, as [`Definition::parts`] says.
+    /// Every fault in the weave, as [`Weave::parts`] says.
     pub fn parts<R, P>(self, name: &str) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
         P: 'static,
     {
-        self.definition.parts(name)
+        self.weave.parts(name)
     }
 }
 
@@ -617,7 +614,7 @@ impl State<false> {
     }
 
     fn command(mut self, verb: Verb, line: Line) -> Self {
-        self.definition.commands.push(Command {
+        self.weave.commands.push(Command {
             state: self.name.clone(),
             verb,
             line,
@@ -634,10 +631,10 @@ impl<const N: usize> From<[&str; N]> for Line {
     }
 }
 
-impl<const WRITTEN: bool> From<State<WRITTEN>> for Definition {
+impl<const WRITTEN: bool> From<State<WRITTEN>> for Weave {
     /// Close the state: the weave, with every way out written so far.
     fn from(state: State<WRITTEN>) -> Self {
-        state.definition
+        state.weave
     }
 }
 
@@ -660,7 +657,7 @@ impl Exit {
         if let Some(WayOut {
             condition: Condition::Exit(_, guard),
             ..
-        }) = self.state.definition.ways.last_mut()
+        }) = self.state.weave.ways.last_mut()
         {
             *guard = Some(condition);
         }
@@ -686,17 +683,17 @@ impl Exit {
     }
 
     /// Close this state and open the state `name`; see
-    /// [`Definition::state`].
+    /// [`Weave::state`].
     #[must_use]
     pub fn state(self, name: impl Into<String>) -> State<false> {
         self.state.state(name)
     }
 }
 
-impl From<Exit> for Definition {
+impl From<Exit> for Weave {
     /// Close the state: the weave, with every way out written so far.
     fn from(exit: Exit) -> Self {
-        exit.state.definition
+        exit.state.weave
     }
 }
 
@@ -704,7 +701,7 @@ impl From<Exit> for Definition {
 /// been written, and [`go`](Conditioned::go) says where to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conditioned {
-    definition: Definition,
+    weave: Weave,
     state: String,
     condition: Condition,
 }
@@ -714,13 +711,13 @@ impl Conditioned {
     /// opened: going to it is enough to make it one.
     #[must_use]
     pub fn go(mut self, target: impl Into<String>) -> State<true> {
-        self.definition.ways.push(WayOut {
+        self.weave.ways.push(WayOut {
             from: self.state.clone(),
             condition: self.condition,
             to: target.into(),
         });
         State {
-            definition: self.definition,
+            weave: self.weave,
             name: self.state,
         }
     }

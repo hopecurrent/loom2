@@ -12,7 +12,7 @@ use std::error::Error;
 
 use serde_json::{Value, json};
 use stoe_core::Expr;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::host::Token;
 use stoe_worker::host::{Config, Host};
 use stoe_worker::http::Request;
@@ -27,8 +27,8 @@ const ENDPOINT: &str = "https://changes.example.workers.dev";
 /// A change runs `./check`: completed is `landed`, failed `parked`.
 #[rustfmt::skip]
 fn changes() -> String {
-    Definition::from(
-        Definition::new()
+    Weave::from(
+        Weave::new()
             .start("posted")
             .state("posted")
                 .when(Expr::field("green")).go("checking")

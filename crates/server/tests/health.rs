@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use stoe_engine::serve::{release_id, sha256};
-use stoe_server::host::{self, HostDocument};
+use stoe_server::host::{self, Threading};
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
@@ -35,7 +35,7 @@ async fn health_says_the_loom_runs_and_what_it_is() -> TestResult {
     let file = std::env::temp_dir().join(format!("loom-health-{}-desk.json", std::process::id()));
     std::fs::write(&file, DESK)?;
     let file = Scratch(file);
-    let document = HostDocument::from_json(
+    let document = Threading::from_json(
         &json!({ "weave": file.0, "port": 0, "token": { "env": "STOE_TOKEN" } }).to_string(),
     )?;
     let host = host::settle_with(document, |_| Some("s3cret".to_string()))?;
