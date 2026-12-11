@@ -1,0 +1,51 @@
+# The issues draft on Fly.io (decision 0029, point 3): one machine runs
+# one image, the host and the weave's tools together, built from
+# containers/host/Dockerfile. Its journal is one file on one volume, so
+# there is one machine.
+#
+# Nothing here names an account, and no secret is here. The token is the
+# owner's, set once for the app and seen by the host as STOE_TOKEN:
+#
+#   fly secrets set STOE_TOKEN=…
+#
+# Keys as https://docs.fly.io/reference/configuration writes them.
+
+# The app's name: change it to your own. It is also the image's name in
+# Fly.io's registry, below.
+app = "stoe-issues-change-me"
+
+# The image is built and pushed before a deploy, never by it:
+#   fly auth docker
+#   docker tag stoe-issues-fly:local registry.fly.io/stoe-issues-change-me:latest
+#   docker push registry.fly.io/stoe-issues-change-me:latest
+# and deployed as one machine, which `fly deploy` makes two of unless told:
+#   fly deploy --ha=false
+[build]
+  image = "registry.fly.io/stoe-issues-change-me:latest"
+
+# The journal, /data/issues.journal (threading.fly.json). A volume is
+# attached to one machine: create it once, `fly volumes create stoe_data`,
+# in the app's region.
+[[mounts]]
+  source = "stoe_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # The machine is kept running: the journal is on it, and a command it
+  # has started is not cut off by a stop.
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  # GET /health is answered 200 with no token. Checks do not follow a
+  # redirect, and HTTPS is forced, so the check says it came as HTTPS.
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/health"
+    [http_service.checks.headers]
+      X-Forwarded-Proto = "https"
