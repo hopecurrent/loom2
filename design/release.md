@@ -86,8 +86,8 @@ answer:
 
 #270 (decision 0036, briefs 29.1 to 29.9) merged after the first
 writing; #263 and #273 (the ClickHouse table as dbmate migrations, and
-its setup script) and #278 (this file's last rewrite) later the same
-evening.
+its setup script), #278 (this file's last rewrite) and #281 (28.9) later
+the same evening.
 
 **Security, before anything public is called a release:**
 
@@ -117,7 +117,7 @@ draft notes. What it leaves:
 - Finding 118 is a test that fails on timing; `./check` is then run
   again. Finding 128 was fixed by 28.5 (#276) for two of its requests,
   but the post of 3 MiB of JSON in the same test still fails now and then
-  with a reset (finding 138).
+  with a reset (finding 139).
 - `AGENTS.md` gives `cargo run --bin sto -- --host examples/dev.json`
   since 28.8, which starts (the `AGENTS.md` half of finding 73).
   `design/hosts.md` says the host and the places as they are since 28.8;
@@ -129,26 +129,22 @@ draft notes. What it leaves:
 - `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps` fails on `stoe-server`
   (links to private items in `command.rs` and `http.rs`, an unresolved
   `events` in `sto.rs`) and on `stoe-worker` (`host.rs`); `./check` does
-  not run it (finding 136). If the notes point at the API documents, fix
+  not run it (finding 137). If the notes point at the API documents, fix
   it first.
 
 **The host is written once** (section 28, decision 0035). Read on `main`
-late on 2026-12-11: 28.1 to 28.7 are merged (#264 to #268, #276, #277,
-#279), and 28.8 (#280) says it in the documents. The laptop and the
-Worker each run `stoe_host::host::Host`, and every place passes one
-contract of 16 cases (`crates/host/tests/support/contract.rs`), but for
-two, which run ignored:
+late on 2026-12-11: section 28 is done, 28.1 to 28.9 (#264 to #268,
+#276, #277, #279, #280, #281). The laptop and the Worker each run
+`stoe_host::host::Host`, and every place passes all 16 cases of one
+contract (`crates/host/tests/support/contract.rs`). The two places
+differed in two of them until 28.9 settled both: a post over 2 MiB, which
+the laptop alone answered 413 (finding 129), and a never-started
+command's ending the store could not keep, which a Worker did not say
+again (finding 130).
 
-- **Finding 129.** The laptop answers a post over 2 MiB 413 before the
-  host is asked; the host and the Worker read it as any other post.
-- **Finding 130.** A Worker hands the host a never-started command's
-  ending once: when the store could not keep it, it is not said again, and
-  the record waits for its `after`.
-
-Item 28.9 is fixing both, being built as this is written. The owner's
-word above is read as a cut that does not wait for it. The writer of this
-part would wait for 28.9, a small item, so that the notes need not say the
-two places differ; if the cut comes first, the notes name 129 and 130.
+What stands: the host remembers an ending it could not keep in memory, to
+say again at a wake a second on. A Durable Object evicted before that
+wake loses it, unless its container says it again (finding 136).
 
 `./check` also fails, since 28.1, when more code in `crates/*/src` is
 written twice than `quality/duplicates.md` allows. It does not see the
@@ -166,9 +162,11 @@ place:
 - A step that fails keeps nothing it wrote; the laptop kept what it saved
   before the error, a Worker what its statements wrote before the one that
   failed (28.3).
-- An ending the store could not keep is said again a second later, until
-  it is kept; the laptop lost it (28.5, decision 0035). Not yet so for a
-  never-started command on a Worker (finding 130).
+- An ending the store could not keep is said again by the host a second
+  later, until it is kept; the laptop lost it, and a Worker relied on its
+  container to say it again (28.5, 28.9, decision 0035).
+- A post with a body over 2 MiB is 413 on every place, in the host's
+  words; a Worker read it as any other post (28.9).
 - `refused` is said even when the write of the post's step fails; the
   laptop said nothing (28.5).
 - An event's ID is `<ms>-<n>`, the time of the first event said and a
@@ -303,7 +301,7 @@ nothing. It is not written yet.
 never altered once made, so a second release cannot move the first's
 data); 57, 64, 65, 68, 73, 78 and 109 (the README said things no longer
 so; rewritten by the documents pull request of 2026-12-11); 105 (CI
-installs its own tools and does not call `scripts/setup`); 118 and 138
+installs its own tools and does not call `scripts/setup`); 118 and 139
 (tests that fail on timing). Finding 15 (the sto listened on `0.0.0.0`) was
 fixed by #92: a sto listens on loopback unless told.
 
@@ -335,6 +333,6 @@ added the owner's word and "What the owner has decided", cut the five
 questions to what is open, read the pull requests and the plan again,
 and merged the two tables of the spec's rules into one. The session that
 built 28.8 rewrote "The host is still being moved" as "The host is
-written once", with what section 28 changed and its two open
-differences, and added the pull requests merged after, finding 138,
+written once", with what section 28 changed and the two differences
+28.9 settled, and added the pull requests merged after, finding 139,
 `cargo doc`, and the repository's description as it now reads.

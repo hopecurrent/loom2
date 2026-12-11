@@ -42,7 +42,7 @@ A place is an adapter. It does five things and decides nothing:
 | | the laptop, and Fly.io (`crates/server`) | a Worker (`crates/worker`) |
 |---|---|---|
 | the adapter | `sto.rs`: the host behind one lock | `host.rs`: the host over SQLite, its results said as a Worker's; `object.rs` carries them out |
-| **listen**: hand each request to the host, send its reply | axum, one fallback for every path (`http.rs`); a post over 2 MiB is 413 before the host is asked (finding 129) | the Durable Object's `fetch` (`object.rs`) |
+| **listen**: hand each request to the host, send its reply | axum, one fallback for every path (`http.rs`), reading a body no further than the host's `request::BODY_LIMIT` | the Durable Object's `fetch` (`object.rs`) |
 | **keep**: the store, behind `stoe_host::keep::Keep`, a post's key and its step as one write | the journal (`journal.rs`), else the engine's store in memory | SQLite (`store.rs`), each step one transaction |
 | **run**: start a command it is handed, and say how it ended | a process with `sh -c`, or `docker run` of the threading's image (`command.rs`) | a container object for each command (`leaf.rs`), which says its ending back to the object |
 | **deliver**: hand an event to an adapter of the threading | a bounded queue for each adapter, a command or an address (`events.rs`) | a post to each address, through `ctx.waitUntil` (`object.rs`); an adapter that names a command stops the start |
@@ -51,8 +51,12 @@ A place is an adapter. It does five things and decides nothing:
 Read once, for both: the request (`crates/host/src/request.rs`), an
 adapter of the threading with its address and headers
 (`threading::Settled`), a state's command (`Leaves::found`), an ending
-(`host::Ran`). An ending the store could not keep is said again after
-`threading::RETRY_MS`, a second, until it is kept.
+(`host::Ran`), and the limit on a body (`request::BODY_LIMIT`, 413 past
+it). An ending the store could not keep the host says again itself, at
+the wake it asks for a second on, until it is kept: a place hands each
+ending in once. The host remembers it in memory only, so a place that may
+stop before that wake, as a Durable Object may be evicted, loses it
+(finding 136); a Worker's container says it again on a 503 as well.
 
 What a place cannot do, it says when it starts (decision 0035, point 3):
 a Worker has no shell, so an adapter that names a command stops its start.
@@ -67,10 +71,10 @@ runs every case: `crates/host/tests/contract.rs` (the host alone, with a
 clock that moves only when a case says), `crates/server/tests/contract.rs`
 (the laptop, over real HTTP, time and processes) and
 `crates/worker/tests/contract.rs` (the Worker's host over SQLite in
-memory). Two cases run ignored today, each naming the finding it waits on:
-a post over 2 MiB on the laptop (finding 129) and a never-started ending
-the store could not keep on the Worker (finding 130). Item 28.9 is fixing
-both.
+memory). Every place passes all 16 since 28.9 (#281), which settled the
+two the contract first found: a post over 2 MiB, which the laptop alone
+answered 413 (finding 129), and a never-started ending the store could
+not keep, which a Worker did not say again (finding 130).
 
 `./check` counts the code in `crates/*/src` written twice, and fails when
 the count is above `quality/duplicates.md`. It does not see the same logic
@@ -95,13 +99,16 @@ none of the host:
    store in memory. A new store is added to
    `crates/worker/tests/store-contract.rs`.
 3. **listen.** Read each request into `stoe_host::request::Request`,
-   reading the body only when `Host::reads_body` says, hand it to
+   reading the body only when `Host::reads_body` says and no further
+   than `request::BODY_LIMIT` (past it, send `Response::too_large`, the
+   host's reply), hand it to
    `Host::fetch` with the time, and send the `Response` back as it is.
    Match on no path and pick no status.
 4. **run.** For each `Started` of `Host::commands`, find its command with
    `Leaves::found`, run it with the record on its standard input, and
-   hand how it ended to `Host::command_ended` as a `host::Ran`. When that
-   is an `Err`, say it again after `RETRY_MS`.
+   hand how it ended to `Host::command_ended` as a `host::Ran`, once: one
+   the store could not keep the host says again itself. A place that may
+   stop before the host's next wake says it again too.
 5. **deliver.** Hand the `body` of each `Delivery` to each adapter its
    `to` names. Never wait for one; an adapter that fails stops nothing.
 6. **wake.** Call `Host::alarm` at the time `fetch`, `command_ended` or

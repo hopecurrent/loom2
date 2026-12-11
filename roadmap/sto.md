@@ -1021,7 +1021,7 @@ the workspace's `Cargo.toml`, `crates/engine/src/lib.rs` and
 second rebases. 27.5 and 27.6 both change `crates/server`: run 27.5
 first.
 
-## 28. One host, written once (eight items)
+## 28. One host, written once (nine items)
 
 Decision 0035. The owner, 2026-12-11: "we deploy to many
 places like cloudflare and fly.io, ssh would be another shape, etc.
@@ -1037,6 +1037,7 @@ duplication must be minimized as much as possible for q/a to pass."
 | [28.6](../design/work/28.6-an-ending-and-an-address-once.md) | An ending and an adapter's address are each read once (findings 120 to 122) | S | done, #277 | 28.4 | — |
 | [28.7](../design/work/28.7-every-place-passes-one-contract.md) | Every place passes one contract: one list of cases, run against the host and each adapter | S | done, #279 | 28.5 | — |
 | [28.8](../design/work/28.8-the-documents-say-how-a-place-is-added.md) | The documents say what an adapter does and how a place is added | XS | done, #280 | 28.1 to 28.7 | — |
+| [28.9](../design/work/28.9-the-places-agree-where-the-contract-found-they-did-not.md) | The two places agree where the contract found they did not (findings 129 and 130) | S | done, #281 | 28.7 | — |
 
 **Parallel.** 28.1, 28.2 and 28.3 can run side by side: 28.1 touches no
 source, and 28.2 and 28.3 share only `crates/host/src/lib.rs` and a few

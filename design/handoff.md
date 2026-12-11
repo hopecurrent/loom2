@@ -17,7 +17,7 @@ For the first release, what is decided, what is open and the steps:
 
 ## Section 28, 2026-12-11, late: the host is one
 
-Decision 0035, plan section 28 (#264 to #268, #276, #277, #279, #280).
+Decision 0035, plan section 28 (#264 to #268, #276, #277, #279 to #281).
 Before it, the laptop (`crates/server/src/sto.rs`) and the
 Worker (`crates/worker/src/host.rs`) were each a host of about 700 lines:
 one host written twice. Now:
@@ -37,10 +37,11 @@ one host written twice. Now:
   asks of a store (`stoe_host::keep::Keep`), an adapter of the threading
   (`threading::Settled`), a state's command (`Leaves::found`).
 - **One contract**: 16 cases in `crates/host/tests/support/contract.rs`,
-  run against the host, the laptop and the Worker. Two differences it
-  found run ignored, findings 129 (a post over 2 MiB is 413 on the laptop
-  only) and 130 (a Worker does not say again a never-started ending the
-  store could not keep); item 28.9 is fixing both.
+  run against the host, the laptop and the Worker, and every place passes
+  all of them. The two differences it found, findings 129 (a post over
+  2 MiB was 413 on the laptop only) and 130 (a Worker did not say again a
+  never-started ending the store could not keep), were settled by 28.9:
+  the limit is the host's, and the host says an unkept ending again itself.
 - **`./check` counts what is written twice** (`scripts/duplicates`,
   jscpd pinned by `scripts/setup`) and fails above `quality/duplicates.md`.
   It does not see the same logic in another shape (finding 127): the
@@ -109,8 +110,7 @@ What a host does, on a laptop and on a Worker alike unless said:
 
 - **One host, written once** (decision 0035). The Worker runs the host
   in `stoe-host` (28.4, #268), and so does the laptop (28.5, #276). 28.6
-  to 28.8 merged after (#277, #279, #280): see "Section 28" above. 28.9
-  is open.
+  to 28.9 merged after (#277, #279, #280, #281): see "Section 28" above.
 - `POST /records` takes the record itself, any JSON object. The post's
   own ID is the `Idempotency-Key` header, a quoted string; the same key
   again gets the same reply and places nothing (23.19).
