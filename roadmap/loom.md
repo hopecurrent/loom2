@@ -926,6 +926,32 @@ section 23 serves.
 | [24.13](../design/work/24.13-dash-a-records-log.md) | `sto dash` shows a record's log, and the records waiting longest | XS | — | 23.7, 24.12 | — |
 | [24.14](../design/work/24.14-dash-what-happened.md) | `sto dash` shows what happened, from the file adapter's file and from ClickHouse | S | — | 23.11, 24.12 | — |
 
+## 25. What the first runs found (nine items)
+
+From findings 80 to 88, written by the first runs of `check`, `graph`,
+the CUE schemas and the design loop's weave, and from the org spec's
+change of 2026-12-10. Each is S or smaller. 25.2 waits on the owner.
+`check` says a warning where decision 0026 does not settle that the host
+should refuse; whether the host refuses a way out to a state the draft
+does not write is the owner's (25.1).
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [25.1](../design/work/25.1-check-says-a-state-the-draft-does-not-write.md) | `check` warns of a way out to a state the draft does not write; the host still starts (finding 80) | S | — | 24.3, 24.8 | — |
+| [25.2](../design/work/25.2-every-fault-at-once.md) | A draft with faults of two kinds says both, at start and in `check` (finding 81) | S | — | — | the owner: should the host report every fault at once? |
+| [25.3](../design/work/25.3-a-document-fault-has-its-place.md) | A fault in a draft's document is placed at its line and column (finding 82) | S | — | — | — |
+| [25.4](../design/work/25.4-graph-says-faults-as-check-does.md) | `graph` says a draft's faults as `check` says them, on stderr (finding 83) | XS | — | 25.1 | — |
+| [25.5a](../design/work/25.5a-the-host-finds-a-threadings-draft-beside-it.md) | The host finds a threading's draft from the threading's folder (finding 85) | S | — | — | — |
+| [25.5b](../design/work/25.5b-the-checks-find-a-threadings-draft-beside-it.md) | `check --host`, `cue/check` and the examples' test find it the same way (finding 85) | XS | — | 25.5a, 25.6, 24.3 | — |
+| [25.6](../design/work/25.6-cue-check-from-any-folder.md) | `cue/check` runs from any folder (finding 86) | XS | — | — | — |
+| [25.7](../design/work/25.7-check-says-a-state-only-a-post-reaches.md) | `check` warns of a state only a post can reach (finding 88) | XS | — | 25.1 | — |
+| [25.8](../design/work/25.8-the-spec-pinned-after-its-change.md) | The spec submodule is pinned after its change of 2026-12-10, and what its new rules ask of Stoe's documents is written as findings | S | — | — | — |
+
+**Parallel.** 25.3, 25.5a, 25.6 and 25.8 share no file and can run now,
+side by side. 25.1 starts when 24.3 and 24.8 are on `main`; then 25.4 and
+25.7 run side by side. 25.5b touches `main.rs` as 25.1 and 25.4 do: run
+it apart from them. 25.2 touches `define.rs` as 25.1 and 25.7 do.
+
 ## Dependency graph
 
 ```

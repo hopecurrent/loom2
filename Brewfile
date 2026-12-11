@@ -9,7 +9,7 @@ brew "rustup"          # keg-only: cargo is in $(brew --prefix rustup)/bin
 brew "cargo-nextest"   # the inner loop in AGENTS.md
 brew "cargo-llvm-cov"  # ./check's tests and coverage
 brew "cue"             # cue/check
-brew "jq"              # the issues example's validate, scripts/work, scripts/check
+brew "jq"              # scripts/work and scripts/check, the dev loom's commands
 brew "node"            # wrangler runs on it
 brew "docker"          # the docker client, for scripts/build-command-image and wrangler dev
 brew "docker-buildx"   # docker build --platform linux/amd64

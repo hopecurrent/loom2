@@ -130,6 +130,15 @@ Before the next wave:
 Still waiting from before: 22.35 (the split of the engine; the count is
 dropped), 22.25 (the spec), 22.26 (the docs).
 
+Section 25, "What the first runs found" (findings 80 to 88 and the
+spec's change of 2026-12-10), each brief S or smaller: `check` warns of a
+way out to a state not written (25.1) and of a state only a post reaches
+(25.7); every fault at once (25.2, **waits on the owner**: question 2
+below); document faults placed (25.3); `graph` says faults as `check`
+does (25.4); a threading's draft found beside it (25.5a, 25.5b);
+`cue/check` from any folder (25.6); the spec pin moved (25.8). 25.3,
+25.5a, 25.6 and 25.8 can start now; 25.1 after 24.3 and 24.8.
+
 ## The CUE schemas (#181, on `main`)
 
 Another session, asked by the owner, wrote schemas in CUE

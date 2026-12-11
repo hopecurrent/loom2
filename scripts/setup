@@ -18,9 +18,8 @@
 #   cargo nextest run             cargo-nextest (AGENTS.md's inner loop)
 #   cue/check                     cue v0.18
 #   scripts/build-command-image   docker, with buildx
-#   wrangler dev                  wrangler 4.173.1, on Node; and jq, which the
-#                                 issues example's `validate` calls on the
-#                                 laptop host
+#   wrangler dev                  wrangler 4.173.1, on Node
+#   scripts/work, scripts/check   jq (the dev loom's commands, on a laptop)
 #
 # Where each comes from:
 #

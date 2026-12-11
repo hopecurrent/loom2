@@ -29,7 +29,9 @@ const TWO_FAULTS: &str = r#"{
         { "go": "abandoned" }
       ]
     },
-    "checking": {}
+    "checking": {},
+    "done": {},
+    "abandoned": {}
   }
 }
 "#;
@@ -152,5 +154,73 @@ fn check_0026_dash_reads_the_draft_from_stdin() -> TestResult {
     assert_eq!(lines.len(), 2);
     assert!(lines[0].starts_with("-:8:9: "), "{lines:?}");
     assert!(lines[1].starts_with("-:9:9: "), "{lines:?}");
+    Ok(())
+}
+
+/// A draft whose way out goes to `acepted`, which it does not write under
+/// `state`: no fault, one warning.
+const UNWRITTEN: &str = r#"{
+  "start": "new",
+  "state": {
+    "new": { "move": [{ "after": "1d", "go": "accepted" }, { "go": "acepted" }] },
+    "accepted": {}
+  }
+}
+"#;
+
+/// The warning [`UNWRITTEN`] has, said of `file`.
+fn unwritten(file: &str) -> String {
+    format!(
+        "{file}:4:60: warning: state \"new\": the way out to \"acepted\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out\n"
+    )
+}
+
+/// Decision 0026, item 25.1: a draft with warnings and no fault prints
+/// each warning, as `<file>:<line>:<column>: warning: <message>`, and
+/// exits 0: the host starts it.
+#[test]
+fn check_0026_a_draft_with_warnings_alone_prints_them_and_exits_0() -> TestResult {
+    let output = check("-", UNWRITTEN)?;
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), unwritten("-"));
+    assert_eq!(text(&output.stderr), "");
+    Ok(())
+}
+
+/// Decision 0026, item 25.1: a draft with a fault and a warning prints the
+/// fault, then the warning, and exits 1.
+#[test]
+fn check_0026_a_draft_with_a_fault_and_a_warning_prints_both_and_exits_1() -> TestResult {
+    let draft = r#"{ "start": "a", "state": { "a": { "move": [{ "go": "a" }, { "go": "b" }] } } }"#;
+    let output = check("-", draft)?;
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        text(&output.stdout),
+        "-:1:59: state \"a\": the way out to \"b\" can never be taken, it is written after a way out with no condition\n\
+         -:1:59: warning: state \"a\": the way out to \"b\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out\n"
+    );
+    Ok(())
+}
+
+/// Decision 0026, item 25.1: `check --host` says the warnings of the draft
+/// the threading names, as `check` says them, and exits 0 on them alone.
+#[test]
+fn check_0026_host_says_the_drafts_warnings() -> TestResult {
+    let draft = Draft::holding("unwritten.json", UNWRITTEN)?;
+    let file = draft.path();
+    let threading = Draft::holding(
+        "unwritten-threading.json",
+        &serde_json::json!({ "loom": file }).to_string(),
+    )?;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_loom"))
+        .args(["check", "--host", &threading.path()])
+        .output()?;
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), unwritten(&file));
+    assert_eq!(text(&output.stderr), "");
     Ok(())
 }

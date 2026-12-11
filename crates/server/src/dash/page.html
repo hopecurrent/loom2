@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>loom dash</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 1.5rem; }
+  h1 { font-size: 1.2rem; margin: 0 0 1rem; }
+  .loom { border: 1px solid #8884; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
+  .loom h2 { font-size: 1rem; margin: 0 0 .5rem; }
+  .up { color: #1a7f37; } .down { color: #cf222e; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; margin: 0 0 .75rem; }
+  dt { opacity: .7; } dd { margin: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+  .drawing { background: #fff; border-radius: 4px; padding: .5rem; display: inline-block; max-width: 100%; }
+  .drawing img { max-width: 100%; }
+  .faults { color: #cf222e; white-space: pre-wrap; font-family: ui-monospace, monospace; }
+  #asked { opacity: .7; font-size: .85rem; }
+  h3 { font-size: .9rem; margin: .75rem 0 .3rem; }
+  table { border-collapse: collapse; margin-bottom: .75rem; font-size: .9rem; }
+  td, th { text-align: left; padding: .15rem .6rem .15rem 0; vertical-align: top; }
+  th { opacity: .7; font-weight: normal; }
+  button.record { font: inherit; font-family: ui-monospace, monospace; cursor: pointer; }
+  .log pre { margin: 0; white-space: pre-wrap; font-size: .85rem; }
+</style>
+</head>
+<body>
+<h1>loom dash <span id="asked"></span></h1>
+<div id="looms"></div>
+<script>
+"use strict";
+const EVERY = {{EVERY}};
+
+function element(tag, text, kind) {
+  const made = document.createElement(tag);
+  if (text !== undefined && text !== null) made.textContent = String(text);
+  if (kind) made.className = kind;
+  return made;
+}
+
+function row(list, term, value, kind) {
+  list.append(element("dt", term), element("dd", value, kind));
+}
+
+// The record whose log is open, as { n, id }: the loom's place and the ID.
+let open = null;
+
+function lasted(ms) {
+  const seconds = Math.floor(ms / 1000);
+  const [d, h, m, s] = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24,
+    Math.floor(seconds / 60) % 60, seconds % 60];
+  if (d) return d + "d " + h + "h";
+  if (h) return h + "h " + m + "m";
+  if (m) return m + "m " + s + "s";
+  return s + "s";
+}
+
+function waiting(records, n) {
+  const table = element("table");
+  const head = element("tr");
+  for (const name of ["record", "state", "waiting", "taken at"]) head.append(element("th", name));
+  table.append(head);
+  for (const record of records) {
+    const line = element("tr");
+    const cell = element("td");
+    cell.append(opener(record.id, n, true));
+    line.append(cell, element("td", record.state),
+      element("td", record.waited_ms === undefined ? record.since : lasted(record.waited_ms)));
+    if (record.due === undefined) line.append(element("td", "no time set"));
+    else {
+      const left = Date.parse(record.due) - Date.now();
+      line.append(element("td", new Date(record.due).toLocaleString() +
+        (left > 0 ? " (in " + lasted(left) + ")" : " (due)")));
+    }
+    table.append(line);
+  }
+  return table;
+}
+
+function log(which, shown) {
+  const box = element("div", null, "log");
+  const title = element("h3", "log of " + which.id + " ");
+  const shut = element("button", "close");
+  shut.addEventListener("click", () => { open = null; ask(); });
+  title.append(shut);
+  box.append(title);
+  if (shown.error !== undefined || typeof shown !== "object" || !Array.isArray(shown.log)) {
+    box.append(element("div", shown.error !== undefined ? shown.error : JSON.stringify(shown), "faults"));
+    return box;
+  }
+  const facts = element("dl");
+  row(facts, "state", shown.state);
+  row(facts, "since", shown.since);
+  box.append(facts);
+  const table = element("table");
+  const head = element("tr");
+  for (const name of ["at", "from", "to", "reason", "command", "exit", "stderr"]) head.append(element("th", name));
+  table.append(head);
+  for (const entry of shown.log) {
+    const line = element("tr");
+    line.append(element("td", entry.at), element("td", entry.from), element("td", entry.to),
+      element("td", entry.reason), element("td", entry.command), element("td", entry.exit));
+    const said = element("td");
+    if (entry.stderr !== undefined) said.append(element("pre", (entry.cut ? "…" : "") + entry.stderr));
+    line.append(said);
+    table.append(line);
+  }
+  box.append(table);
+  return box;
+}
+
+// A record's ID as a button that opens its log, or as text when the loom
+// no longer holds it.
+function opener(id, n, held) {
+  if (!held) return element("span", id);
+  const opens = element("button", id, "record");
+  opens.title = "open the log of " + id;
+  opens.addEventListener("click", () => { open = { n, id }; ask(); });
+  return opens;
+}
+
+// What happened, from each adapter dash reads: the newest event first.
+function happened(history, n) {
+  const box = element("div", null, "history");
+  if (!history.length) {
+    box.append(element("p", "what happened: no adapter dash reads (append-to-file or ClickHouse)"));
+    return box;
+  }
+  for (const kept of history) {
+    box.append(element("h3", "what happened, from " + kept.at));
+    if (kept.error !== undefined) { box.append(element("div", kept.error, "down")); continue; }
+    if (!kept.events.length) { box.append(element("p", "nothing yet")); continue; }
+    const table = element("table");
+    const head = element("tr");
+    for (const name of ["at", "record", "event", "from", "to", "reason", "command", "exit", "message"]) head.append(element("th", name));
+    table.append(head);
+    for (const event of kept.events) {
+      const data = event.data || {};
+      const line = element("tr");
+      const record = element("td");
+      record.append(opener(event.subject, n, event.held));
+      line.append(element("td", event.time), record,
+        element("td", String(event.type || "").replace(/^stoelzl\./, "")),
+        element("td", data.from), element("td", data.to), element("td", data.reason),
+        element("td", data.command), element("td", data.exit), element("td", data.message));
+      table.append(line);
+    }
+    box.append(table);
+  }
+  return box;
+}
+
+function card(loom, n) {
+  const box = element("section", null, "loom");
+  const health = loom.health || {};
+  const title = element("h2", loom.threading + " ");
+  title.append(element("span", health.up ? "up" : "down", health.up ? "up" : "down"));
+  box.append(title);
+
+  const facts = element("dl");
+  row(facts, "address", loom.address);
+  if (health.up) {
+    row(facts, "release", health.release);
+    row(facts, "draft", health.name);
+    row(facts, "sha256 there", health.sha256);
+  } else {
+    row(facts, "why", health.reason, "down");
+  }
+  const draft = loom.draft || {};
+  if (draft.error) {
+    row(facts, "draft here", draft.path + ": " + draft.error, "down");
+  } else {
+    row(facts, "draft here", draft.path);
+    row(facts, "sha256 here", draft.sha256);
+    if (draft.same === true) row(facts, "deployed", "what is here", "up");
+    else if (draft.same === false) row(facts, "deployed", "not what is here", "down");
+  }
+  const held = loom.held || {};
+  if (held.error) row(facts, "held", held.error, "down");
+  else row(facts, "held", held.total);
+  box.append(facts);
+
+  if ((loom.waiting || []).length) {
+    box.append(element("h3", "waiting longest"), waiting(loom.waiting, n));
+  }
+  box.append(happened(loom.history || [], n));
+
+  const drawing = loom.drawing || {};
+  if (drawing.svg) {
+    const frame = element("div", null, "drawing");
+    const picture = element("img");
+    picture.alt = "the draft of " + loom.threading;
+    picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(drawing.svg);
+    frame.append(picture);
+    box.append(frame);
+  } else {
+    box.append(element("div", (drawing.faults || []).join("\n"), "faults"));
+  }
+  return box;
+}
+
+async function ask() {
+  try {
+    const reply = await fetch("looms", { cache: "no-store" });
+    const looms = await reply.json();
+    const cards = looms.map(card);
+    const which = open;
+    if (which && cards[which.n]) {
+      const asked = await fetch("looms/" + which.n + "/records/" + encodeURIComponent(which.id), { cache: "no-store" });
+      const shown = log(which, await asked.json());
+      cards[which.n].insertBefore(shown, cards[which.n].querySelector(".history"));
+    }
+    document.getElementById("looms").replaceChildren(...cards);
+    document.getElementById("asked").textContent = "asked " + new Date().toLocaleTimeString();
+  } catch (error) {
+    document.getElementById("asked").textContent = "dash did not answer: " + error;
+  }
+}
+
+ask();
+setInterval(ask, EVERY);
+</script>
+</body>
+</html>

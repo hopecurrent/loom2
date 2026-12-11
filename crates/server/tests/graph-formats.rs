@@ -93,13 +93,19 @@ impl Drop for Scratch {
     }
 }
 
-/// `loom graph <args>`, its stdin `input`, with `PATH` emptied when
-/// `alone`, so no program outside the binary can be found.
+/// `loom graph <args>`, its stdin `input`, with the environment emptied
+/// when `alone`, so no program outside the binary can be found. Only
+/// `LLVM_PROFILE_FILE` is kept, when set: the coverage runtime reads it, not
+/// `loom`, and without it an instrumented binary writes its profile into the
+/// crate's folder instead of under `target/` (finding 89).
 fn graph(args: &[&str], input: &str, alone: bool) -> std::io::Result<Output> {
     let mut command = Command::new(env!("CARGO_BIN_EXE_loom"));
     command.arg("graph").args(args);
     if alone {
         command.env_clear();
+        if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+            command.env("LLVM_PROFILE_FILE", profile);
+        }
     }
     let mut process = command
         .stdin(Stdio::piped())
@@ -317,7 +323,10 @@ fn graph_0026_24_5_draws_no_draft_with_faults_in_any_format() -> TestResult {
         assert!(output.stdout.is_empty());
         assert_eq!(
             String::from_utf8(output.stderr)?,
-            format!("{path}: the start \"nowhere\" is not a state the loom has\n")
+            format!(
+                "{path}: the start \"nowhere\" is not a state the loom has\n\
+                 {path}: the table has no rows\n"
+            )
         );
     }
     Ok(())

@@ -256,6 +256,11 @@ fn graph_0026_24_4_does_not_draw_a_draft_with_faults() -> TestResult {
             ConstructionError::UnknownStart {
                 state: "nowhere".to_string(),
             },
+            ConstructionError::NoCommand {
+                row: 2,
+                state: "b".to_string(),
+                to: "a".to_string(),
+            },
         ]
     );
     let draft = r#"{ "start": "b", "state": { "b": { "move": [{ "passed": "a" }] } } }"#;
