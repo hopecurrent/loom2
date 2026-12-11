@@ -96,7 +96,7 @@ use stoe_engine::{
     construct::{ConstructionError, Sto, StoParts},
     failure::StoreError,
 };
-use stoe_host::event::{Event, LOG_KEEP};
+use stoe_host::event::{self, Event, LOG_KEEP};
 
 /// What a host is told when it starts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -293,7 +293,8 @@ where
     /// each arrival.
     ///
     /// What the step did is said as events (decision 0025): each arrival
-    /// posted or refused, each move and each record gone.
+    /// posted or refused, each move, each record gone and each command
+    /// started.
     ///
     /// This is the only place the host calls `step`.
     ///
@@ -341,8 +342,8 @@ where
                 }
                 // `STOE-gone`: nothing of a record that is gone is kept,
                 // and this line is all that is said of it.
-                for gone in stepped.gone {
-                    eprintln!("sto: a record left {:?} for nowhere and is gone", gone.from);
+                for gone in &stepped.gone {
+                    eprintln!("{}", event::gone_line(gone));
                 }
                 Ok(stepped.outcomes)
             }
@@ -359,6 +360,7 @@ where
     /// off to one side, with its record as JSON on its standard input, and
     /// call `step` with how it ended, by its number.
     ///
+    /// Its event `started` is said with the step's ([`Event::stepped`]).
     /// A command whose number is running already starts nothing. The end
     /// of its standard error is written to the host's, with its number
     /// (R11). An ending the store could not keep is lost, and the state's
@@ -376,7 +378,6 @@ where
         let id = started.id;
         let from = started.state.clone();
         let written = started.line.clone();
-        self.events.say(&Event::started(&id, &from, &written));
         let inside = self.image.is_some();
         let (line, limit) = match started.line {
             Line::String(line) => {
@@ -441,8 +442,14 @@ where
                 .stderr(&ran.stderr, hosted.log_keep),
                 Err(_) => none,
             };
-            let told = Event::ended(&id, &from, &written, took);
-            hosted.events.ended(told, &ran, &ending);
+            // Ended by a signal: no exit status, and the words say which.
+            let message = match &ran.exit {
+                Ok(status) => status.code().is_none().then(|| status.to_string()),
+                Err(why) => Some(why.clone()),
+            };
+            hosted
+                .events
+                .say(&Event::ending(&id, &from, &written, took, &ending, message));
             let ended = Ended {
                 number,
                 exited: ran.exited(),
