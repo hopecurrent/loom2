@@ -1,4 +1,10 @@
-# Loom — the one plan
+# Stoe — the one plan
+
+2026-12-11: this file was `roadmap/loom.md` until item 23.26, and the
+program that runs is a **sto** (decision 0033). Sections 1 to 22, "Where
+we are" and the rows of items already built are as written, in the words
+of their day: "loom", "loomcode", "definition", "host document" there are
+not rewritten.
 
 Draft, 2026-12-08. This file replaces `a-working-loom.md`,
 `construction-and-errors.md`, and `coverage.md`. None of them is wrong; this one
@@ -555,13 +561,13 @@ removes; 22.21 deletes it.
 | # | item | size | state | blocks | waits on |
 |---|---|---|---|---|---|
 | [22.1](../design/work/22.1-the-owner-decides.md) | **the owner decides** the three questions below; the decisions are written as a decision, and each brief that waits on one is brought up to date. Q1 and Q2 are decided (decision 0020); Q3 is open | L | in part | — | — |
-| [22.2](../design/work/22.2-the-spec-says-what-0018-settles.md) | `specs/loom.md` says what decision 0018 settles in no one's spelling | XS | done | — | — |
+| [22.2](../design/work/22.2-the-spec-says-what-0018-settles.md) | `specs/sto.md` says what decision 0018 settles in no one's spelling | XS | done | — | — |
 | [22.3](../design/work/22.3-a-way-out-after-a-command.md) | core: a way out may open only when a command passed, or only when it failed; `way_out_after` is handed how a command ended | S | done | — | — |
 | [22.4](../design/work/22.4-a-state-carries-one-command.md) | engine: a state has at most one command, with its verb and its line; building refuses a second, and a passed or failed way out in a state with none | S | done | 22.3 | — |
 | [22.5](../design/work/22.5-entering-a-state-starts-its-command.md) | engine: a record that enters a state with a command, by a move or by being placed, makes `step` return the command for the host to start | S | done | 22.4 | — |
 | [22.6](../design/work/22.6-step-is-told-how-a-command-ended.md) | engine: `step` is told how each command it started ended; `run` leaves the record as it was; one reading of an exit for both hosts | S | done | 22.5 | — |
 | 22.27 | dev, ci and runner are examples, not built in: no host knows a definition by name (owner, 2026-12-09) | S | done, #105 | — | — |
-| [22.28](../design/work/22.28-the-spec-says-what-0019-settles.md) | `specs/loom.md` says what decision 0019 settles in no one's spelling: a record stands alone, the engine assumes only `state`, a command is known by a number the loom hands out, nothing is produced | XS | done | — | — |
+| [22.28](../design/work/22.28-the-spec-says-what-0019-settles.md) | `specs/sto.md` says what decision 0019 settles in no one's spelling: a record stands alone, the engine assumes only `state`, a command is known by a number the loom hands out, nothing is produced | XS | done | — | — |
 | [22.7](../design/work/22.7-a-command-is-known-by-a-number.md) | engine: a command is known by a number the loom hands out. `Started` and `Ended` carry the number and no record ID; the stay named by a record's ID and entry time goes; the store finds a record by its command's number | S | done, #116 | 22.6 | — |
 | [22.10](../design/work/22.10-what-stands-beside-a-command.md) | engine: a condition may follow `passed` or `failed`, and the passed ways out are a ladder, as are the failed ones; only `after` stands beside them; building refuses the rest | S | done, #120 | 22.4 | — |
 | [22.8](../design/work/22.8-take-replaces-on-exit-zero.md) | engine: `take` replaces the record with what its command printed, on exit 0 only | S | done, #121 | 22.7 | — |
@@ -591,7 +597,7 @@ removes; 22.21 deletes it.
 | [22.24](../design/work/22.24-records-from-before.md) | a store saved before §22 is not read: the README says to remove it before upgrading | XS | done, #151 | 22.34 | — |
 | [22.35](../design/work/22.35-the-engine-is-measured-and-split.md) | the language, the build checks, serving and the host document are split from the engine as internal modules, as Q3 says. The count and the size test are dropped (the owner, 2026-12-10) | M | — | 22.24 | Q3 |
 | [22.39](../design/work/22.39-what-internal-means-for-the-rules.md) | what follows from the Rust being internal for the repository's own rules (`AGENTS.md`, the workspace lints): the owner kept `missing_docs` and relaxed the other three rules as proposed | S | done, #152 | — | — |
-| [22.25](../design/work/22.25-the-spec-says-the-rest.md) | `specs/loom.md`: the ids the decisions settle are written as built, and the ids of results, inputs, record types and the loom-to-loom parts are removed | S | — | 22.39 | — |
+| [22.25](../design/work/22.25-the-spec-says-the-rest.md) | `specs/sto.md`: the ids the decisions settle are written as built, and the ids of results, inputs, record types and the loom-to-loom parts are removed | S | — | 22.39 | — |
 | [22.26](../design/work/22.26-the-docs-say-what-was-built.md) | `README.md`, `design/glossary.md`, `design/seams/`, `design/hosts.md`, `guides/` and `AGENTS.md` say what was built | S | — | 22.25 | — |
 
 ### 22.1 — The owner decides
@@ -838,7 +844,7 @@ item.
 | the Rust calls for tests, mirroring the JSON form | 22.13 |
 | both hosts | 22.15, 22.16, 22.18 |
 | the examples | 22.19, 22.20 |
-| `specs/loom.md` | 22.2 (done), 22.28, 22.25 |
+| `specs/sto.md` | 22.2 (done), 22.28, 22.25 |
 | README, glossary, seams, `design/hosts.md`, guides, `AGENTS.md` | 22.26 |
 | the engine measured, and the parts around it split | 22.35 |
 | the Rust is internal: what the repository's own rules relax | 22.39 |
@@ -866,7 +872,7 @@ up `dev`, `ci` and `runner` as three looms (`weave-e2e.rs`, `ci-e2e.rs`,
 `runner-e2e.rs`, and the weave in the Worker's `native.rs`) go earlier, in
 22.19, with those examples.
 
-## 23. Before the first deploy (twenty-five items)
+## 23. Before the first deploy (twenty-six items)
 
 Decisions 0022 to 0025, and 0029 for where a weave's tools live and where Stoe runs. The owner, 2026-12-10: "we are close to deploy",
 and "make issues - all xs or s. parallelize as much as possible". The
@@ -874,6 +880,8 @@ names in the code stay as they are until 23.15 to 23.17, which run last
 and alone, so that the items before them can be built side by side. Decision 0030
 retired "draft"; 23.23 renames what still says it, and what still says
 "loom" for the project, in five parts that run one after another, alone.
+Decision 0033 retired "loom" for the program that runs; 23.26 says "sto"
+in the documents and in the names 23.23 kept.
 
 | item | what | size | state | after | waits on |
 |---|---|---|---|---|---|
@@ -905,8 +913,9 @@ retired "draft"; 23.23 renames what still says it, and what still says
 | [23.23c](../design/work/23.23c-the-requirement-ids-say-stoe.md) | The requirement ids are `STOE-*`, and the tests that cite them say so | S | — | 23.23b | — |
 | [23.23d](../design/work/23.23d-the-images-and-scripts-say-stoe.md) | The images are `stoe-*:local`, the scripts' variables `STOE_*`, and a local image is built for the machine's own platform (finding 99) | S | — | 23.23c | — |
 | [23.23e](../design/work/23.23e-the-worker-and-the-manifest-say-stoe.md) | The Workers are `stoe-*`, the weave is the variable `WEAVE`, the manifest is at `/.well-known/stoe.json` | XS | — | 23.23d | — |
-| [23.24](../design/work/23.24-a-weaves-file-ends-in-sto-json.md) | A weave's file ends in `.sto.json`, and a loom's name drops it (decision 0026) | S | — | 23.23e | — |
+| [23.24](../design/work/23.24-a-weaves-file-ends-in-sto-json.md) | A weave's file ends in `.sto.json`, and a sto's name drops it (decision 0026) | S | — | 23.23e | — |
 | [23.25](../design/work/23.25-setup-installs-what-deploy-runs.md) | `scripts/setup` installs every tool `scripts/deploy` runs, each at a pinned version: flyctl from its own release, checked by SHA-256 (finding 112) | XS | done, #242 | 23.18, 23.20 | — |
+| [23.26](../design/work/23.26-a-sto-not-a-loom.md) | The program that runs is a sto, not a loom (decision 0033; the owner, 2026-12-11: "change it these places too", and the word: "sto"). Two parts, side by side: the documents, with `specs/sto.md` and `roadmap/sto.md`; and the names 23.23 kept: `Sto`, `StoParts`, `StoManifest`, `StoObject` and `STO_OBJECT`, the binding `STO`, the dash's `/stos`, the Worker's `sto: ` | S and S | — | 23.23e | — |
 
 Not before the first deploy: `retry`, a comment in a draft,
 written limits, watching, labels (`design/what-stoe-learns.md`), and
@@ -1053,7 +1062,7 @@ while the owner decides; 22.28 shares no file with the others.
 
 Multi-tenancy, metrics, tracing, retry backoff, a database adapter, a plugin
 ABI. (Checking who sent a record was here; it is 18.2 now, because a deployed
-loom needs it.) Each is real; none is on the path from "gates nothing" to "gates
+sto needs it.) Each is real; none is on the path from "gates nothing" to "gates
 what it is given, and remembers, and a commit cannot land untested". Adding one
 means a line here saying which box it unblocks.
 

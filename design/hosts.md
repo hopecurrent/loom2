@@ -1,14 +1,14 @@
-# Where a loom runs
+# Where a sto runs
 
 A weave, and a threading when there is one, are the same in every
 place below. What differs is the host: what calls `step`, keeps the records,
-and runs a leaf's command (decisions 0012, 0013, 0015). On a machine a loom
+and runs a leaf's command (decisions 0012, 0013, 0015). On a machine a sto
 with no upstreams needs no threading: `sto <weave.json>` starts it,
 and a posted record enters the weave's entry state when it names one
 (decision 0017, point 2). With several entry states, a threading says
 which.
 
-| | the binary on a machine | loom inside a container | a Worker on Cloudflare |
+| | the binary on a machine | sto inside a container | a Worker on Cloudflare |
 |---|---|---|---|
 | you write | a weave, your commands, a threading when needed | the same, and a Dockerfile | a weave, a threading, your commands, a Dockerfile, deployment config |
 | you start it with | `sto dev.json`, or `sto --host runner.json` | `docker run my-image dev.json` | `wrangler deploy --var WEAVE:…`, once, handed the weave as data |
@@ -58,8 +58,8 @@ A Worker:
    only the allowed hosts and adds the model key or the repository token.
 6. When the command ends, the entry sends its output and how it ended to the
    container object, at an address that exists only inside the container.
-7. The container object hands that to the loom's object and destroys the
-   container. The loom's object makes it the same result's record, or
+7. The container object hands that to the sto's object and destroys the
+   container. The sto's object makes it the same result's record, or
    `<effect>-failed`, and calls `step` with it. An ending is taken once.
 8. If the alarm fires first, the container object destroys the container and
    hands over "out of time" the same way, and `step` is called with
@@ -67,14 +67,14 @@ A Worker:
 
 On a Worker the container class and the rules for what may leave the
 container are a small piece of JavaScript, because the Rust library for
-Workers cannot yet declare them. The loom's host is Rust, as everywhere.
+Workers cannot yet declare them. The sto's host is Rust, as everywhere.
 
 ## Choosing
 
-- **Loom inside a container** is the least to set up. It has to stay up to be
+- **Sto inside a container** is the least to set up. It has to stay up to be
   given work, it forgets its records when it stops, and its secrets are
   inside.
 - **A Worker** costs nothing when idle and keeps secrets out. It is the most
   to set up: a base image and a deployment config.
 - **The binary** is what runs on your own machine, and is the same code as
-  loom inside a container.
+  sto inside a container.
