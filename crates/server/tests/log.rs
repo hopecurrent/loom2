@@ -9,10 +9,10 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use loom_engine::host::HostDocument;
-use loom_server::host;
-use loom_server::http::RECORDS_PATH;
 use serde_json::{Value, json};
+use stoe_engine::host::HostDocument;
+use stoe_server::host;
+use stoe_server::http::RECORDS_PATH;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -74,7 +74,7 @@ async fn a_record_keeps_its_log_on_the_laptop() -> TestResult {
     std::fs::write(&draft, DRAFT)?;
     let kept = scratch.0.join("events.jsonl");
     let threading = json!({
-        "loom": draft,
+        "draft": draft,
         "port": 0,
         "token": { "env": "LOG_TOKEN" },
         "log_keep": "8b",

@@ -1,4 +1,4 @@
-//! loom-core — the pure engine: types, the way out, guard combinators and expressions.
+//! stoe-core — the pure engine: types, the way out, guard combinators and expressions.
 
 mod expr;
 mod guard;

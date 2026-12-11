@@ -14,13 +14,13 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::Expr;
-use loom_engine::construct::{Loom, LoomParts};
-use loom_engine::define::Definition;
-use loom_engine::{Arrival, Engine, MemoryStore, Outcome, Stepped};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use stoe_core::Expr;
+use stoe_engine::construct::{Loom, LoomParts};
+use stoe_engine::define::Definition;
+use stoe_engine::{Arrival, Engine, MemoryStore, Outcome, Stepped};
 
 type TestResult = Result<(), Box<dyn Error>>;
 

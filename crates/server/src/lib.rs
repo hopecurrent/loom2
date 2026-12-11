@@ -1,6 +1,6 @@
-//! loom-server — a host and the HTTP adapter.
+//! stoe-server — a host and the HTTP adapter.
 //!
-//! Depends on `loom-core` for its types, and on `loom-engine` for a loom
+//! Depends on `stoe-core` for its types, and on `stoe-engine` for a loom
 //! built from a definition and its one call, `step`. Adds the IO layer: the
 //! host that keeps a loom's store and calls `step`
 //! (`LOOM-host`), the axum HTTP adapter (manifest, poll, submit), the

@@ -7,12 +7,12 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Exited, Expr, Op, Times, WayOut, way_out};
-use loom_engine::construct::{ConstructionError, Loom, LoomParts};
-use loom_engine::define::{Definition, days, minutes, read_duration, write_duration};
-use loom_engine::{Command, Line, Verb};
 use serde::Serialize;
 use serde_json::{Value, json};
+use stoe_core::{Exited, Expr, Op, Times, WayOut, way_out};
+use stoe_engine::construct::{ConstructionError, Loom, LoomParts};
+use stoe_engine::define::{Definition, days, minutes, read_duration, write_duration};
+use stoe_engine::{Command, Line, Verb};
 
 type TestResult = Result<(), Box<dyn Error>>;
 

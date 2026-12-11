@@ -7,10 +7,10 @@
 
 use std::error::Error;
 
-use loom_core::{Expr, Op};
-use loom_engine::construct::ConstructionError;
-use loom_engine::define::Definition;
-use loom_engine::graph::mermaid;
+use stoe_core::{Expr, Op};
+use stoe_engine::construct::ConstructionError;
+use stoe_engine::define::Definition;
+use stoe_engine::graph::mermaid;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

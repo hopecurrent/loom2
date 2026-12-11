@@ -13,7 +13,7 @@
 //! |---|---|---|
 //! | `DEFINITION` | the loom's definition, as JSON: an object in the Worker's configuration, or the text of one, as `wrangler deploy --var` hands it over | no request is replied to |
 //! | `ENDPOINT` | the address the Worker is reached at | no request is replied to |
-//! | `HOST` | a host document, as JSON: the one a native host is started with. It is the only way to say `leaves` and `adapters`. Its `loom` is not read: the definition is `DEFINITION` | no leaf is given, and no event is posted |
+//! | `HOST` | a host document, as JSON: the one a native host is started with. It is the only way to say `leaves` and `adapters`. Its `draft` is not read: the definition is `DEFINITION` | no leaf is given, and no event is posted |
 //!
 //! **An event** (decision 0025, points 1 and 2). An adapter of `HOST` is an
 //! address: one that names a command stops the start, as a Worker has no
@@ -54,8 +54,8 @@ use worker::{
     durable_object, event,
 };
 
-use loom_engine::host::Token;
-use loom_engine::serve;
+use stoe_engine::host::Token;
+use stoe_engine::serve;
 
 use crate::git;
 use crate::host::{Alarm, Config, Host, POST_LIMIT, Post};

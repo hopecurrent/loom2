@@ -33,7 +33,7 @@ docker build --platform linux/amd64 -t stoe-issues:local examples/issues
 Then, from the root:
 
 ```sh
-cargo run --bin loom -- --host examples/issues/threading.json
+cargo run --bin sto -- --host examples/issues/threading.json
 ```
 
 Because the threading names `"image": "stoe-issues:local"`, the host runs
@@ -67,7 +67,7 @@ issue beside its state:
 The host prints what `validate` said of the second issue on its own stderr:
 
 ```text
-loom: command 2: title: empty
+sto: command 2: title: empty
 body: missing
 labels: not an array
 ```

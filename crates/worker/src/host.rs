@@ -45,7 +45,7 @@
 //! **The events** (decision 0025, points 1 and 2). A threading's
 //! `adapters` are read when the host starts. A Worker has no shell, so it
 //! takes only an address: an adapter that names a `command` stops the
-//! start, in words. Each of the six events ([`loom_engine::event`]) is
+//! start, in words. Each of the six events ([`stoe_engine::event`]) is
 //! written as a CloudEvent, as on the laptop, and for every address that
 //! takes its type the host says one [`Post`] ([`Host::posts`]). The Worker
 //! posts each off to one side: a post that fails or is slow stops nothing,
@@ -56,15 +56,15 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
-use loom_core::LoomManifest;
-use loom_engine::construct::Loom;
-use loom_engine::define::Definition;
-use loom_engine::event::{CONTENT_TYPE, Event, LOG_KEEP};
-use loom_engine::host::{Adapter, AdapterTo, CHALLENGE, HostDocument, RETRY_MS, Token, allows};
-use loom_engine::serve::{self, Draft, Reply, SubmitError};
-use loom_engine::step::Ending;
-use loom_engine::{Arrival, Ended, Engine, Line, Outcome, StepError, Stepped, Store};
 use serde_json::Value;
+use stoe_core::LoomManifest;
+use stoe_engine::construct::Loom;
+use stoe_engine::define::Definition;
+use stoe_engine::event::{CONTENT_TYPE, Event, LOG_KEEP};
+use stoe_engine::host::{Adapter, AdapterTo, CHALLENGE, HostDocument, RETRY_MS, Token, allows};
+use stoe_engine::serve::{self, Draft, Reply, SubmitError};
+use stoe_engine::step::Ending;
+use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, StepError, Stepped, Store};
 
 use crate::http::{Request, Response, Route, route};
 use crate::leaf::{self, CommandStart, Finished, Leaves};
@@ -132,7 +132,7 @@ impl Config {
     /// }
     /// ```
     ///
-    /// `loom`, `port`, `listen`, `data` and `token` are read and not used:
+    /// `draft`, `port`, `listen`, `data` and `token` are read and not used:
     /// a Worker's token is its secret `STOE_TOKEN`, and a Worker
     /// is handed its definition as data, is reached at its own address, and
     /// keeps its records in its object's storage. A state's command is run in a container

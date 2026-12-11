@@ -7,10 +7,10 @@
 use std::error::Error;
 use std::path::PathBuf;
 
-use loom_engine::event::{CUT, Event, Kind, LOG_KEEP, kept_end, rfc3339};
-use loom_engine::host::{Adapter, AdapterTo, HostDocument};
-use loom_engine::{Gone, Line, Moved, Reason};
 use serde_json::Value;
+use stoe_engine::event::{CUT, Event, Kind, LOG_KEEP, kept_end, rfc3339};
+use stoe_engine::host::{Adapter, AdapterTo, HostDocument};
+use stoe_engine::{Gone, Line, Moved, Reason};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -151,7 +151,7 @@ fn decision_0025_kinds_are_named_by_their_type() {
 /// The document `adapters` writes, or the error reading it gives.
 fn read(adapters: &str) -> Result<HostDocument, String> {
     HostDocument::from_json(&format!(
-        r#"{{ "loom": "a.json", "adapters": {adapters} }}"#
+        r#"{{ "draft": "a.json", "adapters": {adapters} }}"#
     ))
     .map_err(|error| error.to_string())
 }

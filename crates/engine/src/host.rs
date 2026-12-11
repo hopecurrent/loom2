@@ -8,6 +8,7 @@
 //! the host's own.
 
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -232,12 +233,12 @@ impl FromIterator<(String, Leaf)> for Leaves {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostDocument {
-    /// The definition: the path of a definition's document. Written in a
+    /// The draft: the path of a draft's document. Written in a
     /// document's file, a relative path is read from that file's folder;
-    /// given by `--loom`, from the directory the host is started in. A
+    /// given by `--draft`, from the directory the host is started in. A
     /// document built by [`HostDocument::from_json`] keeps it as written.
     #[serde(default)]
-    pub loom: Option<String>,
+    pub draft: Option<String>,
     /// The port to serve on.
     #[serde(default)]
     pub port: Option<u16>,
@@ -272,6 +273,11 @@ pub struct HostDocument {
     /// its `wrangler.jsonc` names.
     #[serde(default)]
     pub image: Option<String>,
+    /// The key the draft was named under before the sweep of names
+    /// (decision 0025, point 13): known, so that it is refused in words.
+    /// A document that is read never holds it.
+    #[serde(default, rename = "loom", deserialize_with = "no_loom")]
+    pub old_loom: Option<Infallible>,
     /// The directory the document is read from: the directory of its
     /// file, or, for a document not read from a file, the working
     /// directory, an empty path. None when there is no document, only the
@@ -312,7 +318,7 @@ impl HostDocument {
             leaves.insert(name, leaf);
         }
         Self {
-            loom: self.loom.or(under.loom),
+            draft: self.draft.or(under.draft),
             port: self.port.or(under.port),
             listen: self.listen.or(under.listen),
             data: self.data.or(under.data),
@@ -325,6 +331,7 @@ impl HostDocument {
             },
             log_keep: self.log_keep.or(under.log_keep),
             image: self.image.or(under.image),
+            old_loom: None,
             folder: self.folder.or(under.folder),
         }
     }
@@ -335,6 +342,15 @@ impl HostDocument {
     pub fn log_keep(&self) -> usize {
         self.log_keep.unwrap_or(LOG_KEEP)
     }
+}
+
+/// The value under `loom`, refused: the key is `draft` now.
+fn no_loom<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Infallible>, D::Error> {
+    let written = serde_json::Value::deserialize(deserializer)?;
+    let draft = written.as_str().unwrap_or("<draft>.json");
+    Err(serde::de::Error::custom(format!(
+        "`loom` is not read: a threading names its draft with `draft`, as in \"draft\": {draft:?}"
+    )))
 }
 
 /// A secret, named where a threading needs one: the environment variable

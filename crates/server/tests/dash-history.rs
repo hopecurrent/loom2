@@ -1,4 +1,4 @@
-//! Decision 0026, point 6, item 24.14: `loom dash` shows what happened to
+//! Decision 0026, point 6, item 24.14: `sto dash` shows what happened to
 //! each loom, read from where its adapters wrote the events, never from the
 //! loom (decision 0023, point 3): the file `adapters/append-to-file`
 //! appends to, and ClickHouse's `stoe_events`. Run as a user runs it, as a
@@ -13,11 +13,11 @@ use std::time::{Duration, Instant};
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use loom_server::host::{self, HostDocument};
-use loom_server::weave::RunningLoom;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
+use stoe_server::host::{self, HostDocument};
+use stoe_server::weave::RunningLoom;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -85,7 +85,7 @@ async fn loom(
 ) -> Result<(RunningLoom, PathBuf), Failure> {
     let draft = scratch.write("desk.json", DESK)?;
     let mut document = json!({
-        "loom": draft,
+        "draft": draft,
         "port": 0,
         "token": { "env": VARIABLE },
         "leaves": { "check": { "command": CHECK } },
@@ -109,22 +109,22 @@ async fn away(scratch: &Scratch, adapters: &Value) -> Result<PathBuf, Failure> {
     drop(listener);
     Ok(scratch.write(
         "threading.json",
-        &json!({ "loom": scratch.0.join("desk.json"), "port": port, "adapters": adapters })
+        &json!({ "draft": scratch.0.join("desk.json"), "port": port, "adapters": adapters })
             .to_string(),
     )?)
 }
 
-/// `loom dash`, running, and the address it serves on.
+/// `sto dash`, running, and the address it serves on.
 struct Dash {
     process: Child,
     url: String,
 }
 
 impl Dash {
-    /// `loom dash` started with `threadings` and `more`, the variables of
+    /// `sto dash` started with `threadings` and `more`, the variables of
     /// the token and of ClickHouse's key set.
     async fn start(threadings: &[&PathBuf], more: &[&str]) -> Result<Self, Failure> {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_loom"))
+        let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
             .arg("dash")
             .args(threadings)
             .args(["--port", "0"])

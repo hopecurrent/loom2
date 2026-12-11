@@ -4,7 +4,7 @@
 #
 #   cue/check FILE...            each file: a draft if it has `state` or
 #                                `start`, else a threading. A threading
-#                                whose `loom` names a draft found beside
+#                                whose `draft` names a draft found beside
 #                                it, as the host finds it, is checked
 #                                with it.
 #   cue/check --strict FILE...   also say no to what the loom accepts but
@@ -42,12 +42,12 @@ check() {
 	fi
 	"$cue" vet -d '#Threading' "$here"/weavecode.cue "$here"/threading.cue "$file" || return 1
 	[ -n "$strict" ] || return 0
-	loom=$("$cue" export -e loom --out text "$file" 2>/dev/null) || return 0
-	# The draft is looked for as the host looks: a relative `loom` beside the
+	draft_at=$("$cue" export -e draft --out text "$file" 2>/dev/null) || return 0
+	# The draft is looked for as the host looks: a relative `draft` beside the
 	# threading, an absolute one as written, and nowhere else.
-	case $loom in
-	/*) path=$loom ;;
-	*) path=$(dirname "$file")/$loom ;;
+	case $draft_at in
+	/*) path=$draft_at ;;
+	*) path=$(dirname "$file")/$draft_at ;;
 	esac
 	[ -f "$path" ] || return 0
 	printf '{"draft":%s,"threading":%s}' "$(cat "$path")" "$(cat "$file")" |

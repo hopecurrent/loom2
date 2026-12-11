@@ -3,15 +3,15 @@
 //! record and served with it at `GET /records/{id}`, and not at
 //! `GET /held`.
 
-use loom_core::{Exited, Transition};
-use loom_engine::construct::{Loom, LoomParts};
-use loom_engine::define::Definition;
-use loom_engine::event::{CUT, kept_end};
-use loom_engine::record::Entry;
-use loom_engine::serve::{self, Reply, WithLog};
-use loom_engine::step::Ending;
-use loom_engine::{Arrival, Command, Ended, Engine, Line, MemoryStore, Reason, Verb};
 use serde_json::{Value, json};
+use stoe_core::{Exited, Transition};
+use stoe_engine::construct::{Loom, LoomParts};
+use stoe_engine::define::Definition;
+use stoe_engine::event::{CUT, kept_end};
+use stoe_engine::record::Entry;
+use stoe_engine::serve::{self, Reply, WithLog};
+use stoe_engine::step::Ending;
+use stoe_engine::{Arrival, Command, Ended, Engine, Line, MemoryStore, Reason, Verb};
 
 type Looming = Engine<Value, MemoryStore<Value>>;
 
@@ -202,7 +202,7 @@ fn a_command_killed_at_its_limit_is_timed_out_in_the_log() -> Result<(), String>
     let reason = |engine: &Looming| log(engine).get(2).map(|entry| entry.reason);
     assert_eq!(reason(&failed), Some(Reason::TimedOut));
     assert_eq!(reason(&passed), Some(Reason::Completed));
-    let said = |moved: &[loom_engine::step::Moved]| moved.first().map(|moved| moved.reason);
+    let said = |moved: &[stoe_engine::step::Moved]| moved.first().map(|moved| moved.reason);
     assert_eq!(said(&failed_moved), Some(Reason::TimedOut));
     assert_eq!(said(&passed_moved), Some(Reason::Completed));
     Ok(())

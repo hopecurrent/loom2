@@ -1,4 +1,4 @@
-//! Decision 0026, item 24.5: `loom graph --format dot` prints the draft as
+//! Decision 0026, item 24.5: `sto graph --format dot` prints the draft as
 //! Graphviz DOT and `--format svg` as SVG, each drawing what Mermaid draws
 //! (decision 0028: each state's command under its name, no colours);
 //! `--format mermaid` is the default. Run as a user runs it, as a process.
@@ -95,13 +95,13 @@ impl Drop for Scratch {
     }
 }
 
-/// `loom graph <args>`, its stdin `input`, with the environment emptied
+/// `sto graph <args>`, its stdin `input`, with the environment emptied
 /// when `alone`, so no program outside the binary can be found. Only
 /// `LLVM_PROFILE_FILE` is kept, when set: the coverage runtime reads it, not
-/// `loom`, and without it an instrumented binary writes its profile into the
+/// `sto`, and without it an instrumented binary writes its profile into the
 /// crate's folder instead of under `target/` (finding 89).
 fn graph(args: &[&str], input: &str, alone: bool) -> std::io::Result<Output> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_loom"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
     command.arg("graph").args(args);
     if alone {
         command.env_clear();
@@ -120,7 +120,7 @@ fn graph(args: &[&str], input: &str, alone: bool) -> std::io::Result<Output> {
     process.wait_with_output()
 }
 
-/// What `loom graph <args>` prints, when it exits 0 with nothing on
+/// What `sto graph <args>` prints, when it exits 0 with nothing on
 /// stderr.
 fn drawn(args: &[&str], input: &str) -> Result<String, Box<dyn Error>> {
     let output = graph(args, input, false)?;
@@ -312,7 +312,7 @@ fn graph_0026_24_5_makes_svg_with_no_program_outside_it() -> TestResult {
 
 /// Decision 0026, items 24.5 and 25.4: a draft with faults is drawn in no
 /// format: each fault is printed on stderr at its line and column, as
-/// `loom check` prints it, and it exits 1, as for Mermaid.
+/// `sto check` prints it, and it exits 1, as for Mermaid.
 #[test]
 fn graph_0026_24_5_draws_no_draft_with_faults_in_any_format() -> TestResult {
     let draft = Scratch::holding(
@@ -335,7 +335,7 @@ fn graph_0026_24_5_draws_no_draft_with_faults_in_any_format() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.5: a format `loom graph` does not draw is
+/// Decision 0026, item 24.5: a format `sto graph` does not draw is
 /// refused before any draft is read, with the formats it does draw.
 #[test]
 fn graph_0026_24_5_refuses_a_format_it_does_not_draw() -> TestResult {

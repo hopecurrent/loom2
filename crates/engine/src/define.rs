@@ -6,7 +6,7 @@
 //! taken. The order in which the states are written means nothing.
 //!
 //! ```
-//! use loom_engine::define::{Definition, minutes};
+//! use stoe_engine::define::{Definition, minutes};
 //!
 //! let definition = Definition::new()
 //!     .start("queued")
@@ -22,7 +22,7 @@
 //! # let _ = definition;
 //! ```
 //!
-//! A condition is a [`loom_core::Expr`]. `when(e)` is `e`; a way out with no
+//! A condition is a [`stoe_core::Expr`]. `when(e)` is `e`; a way out with no
 //! condition has no guard, and
 //! `otherwise(state)` is exactly that, written so the last rung reads as
 //! one. A way out written after an unconditioned one could never be taken,
@@ -32,8 +32,8 @@
 //! writes them, one call for each key (**`LOOM-verb`**, **`LOOM-exit`**):
 //!
 //! ```
-//! use loom_engine::define::{Definition, minutes};
-//! use loom_core::Expr;
+//! use stoe_engine::define::{Definition, minutes};
+//! use stoe_core::Expr;
 //!
 //! let definition = Definition::new()
 //!     .start("checking")
@@ -104,7 +104,7 @@
 //!   none is written `{}`. A way out has `go`, the state it goes to, and at
 //!   most one of `when` and `after`, or else it is `otherwise`, which holds
 //!   the state it goes to in place of `go` (decision 0021). `when` holds an
-//!   expression, written as [`loom_core::Expr`] documents. A way out with no
+//!   expression, written as [`stoe_core::Expr`] documents. A way out with no
 //!   condition is the same as `otherwise`.
 //! - A state may have one command, a key of the state beside `move`:
 //!   `run`, `take` or `query` (decision 0020, points 4 and 7). It holds a
@@ -147,8 +147,8 @@
 
 use std::time::Duration;
 
-use loom_core::{Exited, Expr, Guard, LoomManifest, Times, Transition};
 use serde::{Deserialize, Serialize};
+use stoe_core::{Exited, Expr, Guard, LoomManifest, Times, Transition};
 
 use crate::construct::{
     Command, ConstructionError, Line, LoomParts, Timeout, Verb, check_table_and_commands,

@@ -1,6 +1,6 @@
-//! loom-engine — a loom as one call, `step`, with no input or output inside.
+//! stoe-engine — a loom as one call, `step`, with no input or output inside.
 //!
-//! Depends on `loom-core`, serde and nothing else, so it builds for
+//! Depends on `stoe-core`, serde and nothing else, so it builds for
 //! WebAssembly and runs unchanged in a process, in a Durable Object or in a
 //! test. A host keeps the store, has the clock and the network, and calls
 //! [`Engine::step`] (decisions 0012 and 0013).

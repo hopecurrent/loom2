@@ -13,14 +13,14 @@ use std::cell::RefCell;
 use std::error::Error;
 use std::time::Duration;
 
-use loom_engine::{Line, Started, Verb};
-use loom_server::host::{self, HostDocument};
-use loom_worker::host::{Config, Host};
-use loom_worker::http::Request;
-use loom_worker::leaf::{
+use serde_json::{Value, json};
+use stoe_engine::{Line, Started, Verb};
+use stoe_server::host::{self, HostDocument};
+use stoe_worker::host::{Config, Host};
+use stoe_worker::http::Request;
+use stoe_worker::leaf::{
     self, CommandStart, Containers, DEFAULT_LIMIT, Ended, Finished, Leaf, RESULTS_PATH,
 };
-use serde_json::{Value, json};
 
 use support::{Post, Sqlite, carrying};
 
@@ -66,7 +66,7 @@ impl Containers for StandIn {
 /// A host document with every key a host document has, and a leaf with
 /// every key a leaf has.
 const EVERY_KEY: &str = r#"{
-    "loom": "../../examples/definitions/dev.json",
+    "draft": "../../examples/definitions/dev.json",
     "port": 3002,
     "listen": "0.0.0.0",
     "data": "dev.journal",
@@ -96,7 +96,7 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
     let native = host::settle(HostDocument::from_json(EVERY_KEY)?)?;
     let config = Config::document(EVERY_KEY, DEV_DEFINITION, ENDPOINT)?;
 
-    assert!(native.loom.ends_with("dev.json"));
+    assert!(native.draft.ends_with("dev.json"));
     assert_eq!(
         config.leaves.names().collect::<Vec<_>>(),
         native.leaves.names().collect::<Vec<_>>()
@@ -153,7 +153,7 @@ fn looms_host_worker_configuration_holds_a_host_document() -> TestResult {
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
 const KEYS: &str =
-    "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`";
+    "`draft`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). A Worker reads a threading
 /// with a word it does not have as an error, as the laptop host does: the
@@ -180,24 +180,24 @@ fn looms_host_threading_with_an_unknown_word_is_refused_on_both_hosts() {
 /// `done`, `failed` or `results`, which are gone, a length of time that is
 /// not one. A Worker's
 /// error names its `HOST` variable. A Worker does not read the document's
-/// `loom`: a definition handed to it that is not one has nothing to serve.
+/// `draft`: a definition handed to it that is not one has nothing to serve.
 #[test]
 fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     for (wrong, says_this) in [
         (
-            json!({ "loom": "dev", "container": "agent" }),
+            json!({ "draft": "dev", "container": "agent" }),
             "unknown field",
         ),
         (
-            json!({ "loom": "dev", "posted": { "work-item": "queued" } }),
-            "unknown field `posted`, expected one of `loom`, `port`, `listen`, `data`, `leaves`",
+            json!({ "draft": "dev", "posted": { "work-item": "queued" } }),
+            "unknown field `posted`, expected one of `draft`, `port`, `listen`, `data`, `leaves`",
         ),
         (
-            json!({ "loom": "dev", "leaves": { "work": { "container": "C" } } }),
+            json!({ "draft": "dev", "leaves": { "work": { "container": "C" } } }),
             "unknown field",
         ),
         (
-            json!({ "loom": "dev", "leaves": { "work": { "command": "c", "limit": "soon" } } }),
+            json!({ "draft": "dev", "leaves": { "work": { "command": "c", "limit": "soon" } } }),
             "soon",
         ),
     ] {
@@ -209,10 +209,20 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
         assert!(error.starts_with("HOST: "), "{wrong}: {error}");
         assert!(error.contains(says_this), "{wrong}: {error}");
     }
+    // Item 23.16: `loom`, the key the draft was named under, is refused
+    // on a Worker too, in the native host's words.
+    let old = json!({ "loom": "dev" }).to_string();
+    let error = Config::document(&old, DEV_DEFINITION, ENDPOINT)
+        .err()
+        .unwrap_or_default();
+    assert!(
+        error.starts_with("HOST: `loom` is not read: a threading names its draft with `draft`"),
+        "{error}"
+    );
     // Decision 0029: `image` is read, and a Worker does nothing with it.
-    let image = json!({ "loom": "dev", "image": "stoe-issues:local" }).to_string();
+    let image = json!({ "draft": "dev", "image": "stoe-issues:local" }).to_string();
     assert!(Config::document(&image, DEV_DEFINITION, ENDPOINT).is_ok());
-    // The document's `loom` is not read on a Worker: it is handed its
+    // The document's `draft` is not read on a Worker: it is handed its
     // definition as data, and one that is not a definition has nothing to
     // serve.
     let config = Config::document("{}", "weaver", ENDPOINT)?;
@@ -221,7 +231,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
         .unwrap_or_default();
     assert!(error.starts_with("definition: "), "{error}");
     let error = Config::document(
-        r#"{ "loom": "dev", "leaves": { "work": { "limit": "soon" } } }"#,
+        r#"{ "draft": "dev", "leaves": { "work": { "limit": "soon" } } }"#,
         DEV_DEFINITION,
         ENDPOINT,
     );
@@ -229,7 +239,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
 
     for retired in ["done", "failed", "results"] {
         let wrong =
-            json!({ "loom": "dev", "leaves": { "work": { "command": "c", retired: "reported" } } })
+            json!({ "draft": "dev", "leaves": { "work": { "command": "c", retired: "reported" } } })
                 .to_string();
         let error = Config::document(&wrong, DEV_DEFINITION, ENDPOINT)
             .err()

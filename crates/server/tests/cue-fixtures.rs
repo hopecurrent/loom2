@@ -11,10 +11,10 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use loom_engine::construct::Loom;
-use loom_engine::define::Definition;
-use loom_engine::host::HostDocument;
 use serde_json::Value;
+use stoe_engine::construct::Loom;
+use stoe_engine::define::Definition;
+use stoe_engine::host::HostDocument;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

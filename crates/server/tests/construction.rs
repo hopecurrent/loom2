@@ -6,12 +6,12 @@
 
 use std::error::Error;
 
-use loom_core::{Exited, LoomManifest, Transition};
-use loom_engine::{
+use serde_json::Value;
+use stoe_core::{Exited, LoomManifest, Transition};
+use stoe_engine::{
     construct::{ConstructionError, Loom, LoomParts},
     failure::FailureKind,
 };
-use serde_json::Value;
 
 mod example;
 
@@ -393,11 +393,11 @@ async fn looms_construct_host_refuses_a_draft_naming_faults_of_both_kinds() -> T
     ));
     std::fs::write(&path, draft)?;
 
-    let started = loom_server::host::start_at(
+    let started = stoe_server::host::start_at(
         &path,
         ("127.0.0.1", 0),
         None,
-        loom_server::weave::HostConfig::default(),
+        stoe_server::weave::HostConfig::default(),
     )
     .await;
     let _ = std::fs::remove_file(&path);

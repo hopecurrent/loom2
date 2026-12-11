@@ -18,7 +18,7 @@
 ARG WEAVE
 
 # ---- builder ---------------------------------------------------------------
-# A static `loom` for musl, as the root Dockerfile builds it, so it runs in
+# A static `sto` for musl, as the root Dockerfile builds it, so it runs in
 # the weave's image whatever libc that has. The builder runs on the
 # machine's own platform and builds for the target's with zig as the C
 # compiler and linker: compiling the C crates (aws-lc-sys) under emulation
@@ -45,13 +45,13 @@ RUN case "$TARGETARCH" in \
         *) echo "no musl target for $TARGETARCH" >&2; exit 1 ;; \
     esac \
     && rustup target add "$target" \
-    && cargo zigbuild --release --locked --bin loom --target "$target" \
-    && cp "target/$target/release/loom" /loom
+    && cargo zigbuild --release --locked --bin sto --target "$target" \
+    && cp "target/$target/release/sto" /sto
 
 # ---- runtime ---------------------------------------------------------------
 FROM ${WEAVE}
 
-COPY --from=builder /loom /usr/local/bin/loom
+COPY --from=builder /sto /usr/local/bin/sto
 
 # A path in the threading is read from the directory the host is started
 # in: the draft and leaves/ are here.
@@ -64,4 +64,4 @@ EXPOSE 8080
 
 # Exec form: PID 1 is the host itself. It replaces the weave's entry,
 # loom-command, which is the Worker's.
-ENTRYPOINT ["/usr/local/bin/loom", "--host", "/work/threading.fly.json"]
+ENTRYPOINT ["/usr/local/bin/sto", "--host", "/work/threading.fly.json"]

@@ -1,4 +1,4 @@
-//! Decision 0026, point 5, item 24.12: `loom dash <threading>… [--port N]`
+//! Decision 0026, point 5, item 24.12: `sto dash <threading>… [--port N]`
 //! serves one page on `127.0.0.1` that shows each loom's health and what
 //! it holds. Run as a user runs it, as a process, beside looms started
 //! here; no spec id names the dashboard yet, so each test names the
@@ -12,12 +12,12 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::routing::get;
-use loom_engine::serve::sha256;
-use loom_server::host::{self, HostDocument};
-use loom_server::weave::RunningLoom;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
+use stoe_engine::serve::sha256;
+use stoe_server::host::{self, HostDocument};
+use stoe_server::weave::RunningLoom;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -66,7 +66,7 @@ struct Loom {
 
 async fn loom(name: &str, guarded: bool) -> Result<Loom, Box<dyn Error + Send + Sync>> {
     let draft = Scratch::holding(&format!("{name}.json"), DESK)?;
-    let mut document = json!({ "loom": draft.0, "port": 0 });
+    let mut document = json!({ "draft": draft.0, "port": 0 });
     if guarded {
         document["token"] = json!({ "env": VARIABLE });
     }
@@ -83,7 +83,7 @@ async fn loom(name: &str, guarded: bool) -> Result<Loom, Box<dyn Error + Send + 
     })
 }
 
-/// `loom dash`, running, and the address it serves on.
+/// `sto dash`, running, and the address it serves on.
 struct Dash {
     process: Child,
     url: String,
@@ -91,13 +91,13 @@ struct Dash {
 }
 
 impl Dash {
-    /// `loom dash` started with `threadings` on a port the system picks,
+    /// `sto dash` started with `threadings` on a port the system picks,
     /// with the token's variable set when `token` is.
     async fn start(
         threadings: &[&PathBuf],
         token: bool,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_loom"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
         command
             .arg("dash")
             .args(threadings)
@@ -167,7 +167,7 @@ async fn closed_port() -> std::io::Result<u16> {
     listener.local_addr().map(|address| address.port())
 }
 
-/// Decision 0026, point 5. `loom dash` serves one page, on `127.0.0.1`
+/// Decision 0026, point 5. `sto dash` serves one page, on `127.0.0.1`
 /// and nowhere else, built into the binary: it loads nothing from the
 /// network, asks the dashboard's own `looms` and asks again every three
 /// seconds. It says where it serves and where each loom is.
@@ -247,7 +247,7 @@ async fn dash_shows_health_and_what_each_loom_holds() -> TestResult {
         seen["health"],
         json!({
             "up": true,
-            "release": loom_engine::serve::release_id(),
+            "release": stoe_engine::serve::release_id(),
             "version": seen["health"]["version"],
             "name": host::name_of(&first.draft.0),
             "sha256": here,
@@ -353,7 +353,7 @@ async fn dash_finds_the_draft_beside_the_threading() -> TestResult {
         .file_name()
         .ok_or("the draft has no name")?
         .to_string_lossy();
-    let document = json!({ "loom": name, "port": desk.running.bound().port() });
+    let document = json!({ "draft": name, "port": desk.running.bound().port() });
     let threading = Scratch::holding("beside-relative.json", &document.to_string())?;
     assert_ne!(std::env::current_dir()?, std::env::temp_dir());
 
@@ -374,7 +374,7 @@ async fn dash_finds_the_draft_beside_the_threading() -> TestResult {
 async fn a_loom_that_does_not_answer_is_shown_down() -> TestResult {
     let up = loom("up", false).await?;
     let draft = Scratch::holding("gone.json", DESK)?;
-    let gone = json!({ "loom": draft.0, "port": closed_port().await? });
+    let gone = json!({ "draft": draft.0, "port": closed_port().await? });
     let gone = Scratch::holding("gone-threading.json", &gone.to_string())?;
     let dash = Dash::start(&[&gone.0, &up.threading.0], false).await?;
 
@@ -446,8 +446,7 @@ async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
     )
     .await?;
     let draft = Scratch::holding("asked.json", DESK)?;
-    let threading =
-        json!({ "loom": draft.0, "port": port, "listen": "0.0.0.0", "token": { "env": VARIABLE } });
+    let threading = json!({ "draft": draft.0, "port": port, "listen": "0.0.0.0", "token": { "env": VARIABLE } });
     let threading = Scratch::holding("asked-threading.json", &threading.to_string())?;
     let dash = Dash::start(&[&threading.0], true).await?;
 
@@ -506,7 +505,7 @@ async fn answers_that_are_not_a_looms_are_said() -> TestResult {
     let mut expected = Vec::new();
     for (at, (health, held, down, unread)) in answers.into_iter().enumerate() {
         let port = made_up(health, held, Asked::default()).await?;
-        let threading = json!({ "loom": draft.0, "port": port });
+        let threading = json!({ "draft": draft.0, "port": port });
         threadings.push(Scratch::holding(
             &format!("odd-{at}.json"),
             &threading.to_string(),
@@ -519,7 +518,7 @@ async fn answers_that_are_not_a_looms_are_said() -> TestResult {
         Asked::default(),
     )
     .await?;
-    let guarded = json!({ "loom": draft.0, "port": port, "token": { "env": VARIABLE } });
+    let guarded = json!({ "draft": draft.0, "port": port, "token": { "env": VARIABLE } });
     threadings.push(Scratch::holding("odd-guarded.json", &guarded.to_string())?);
     let paths: Vec<&PathBuf> = threadings.iter().map(|scratch| &scratch.0).collect();
     let dash = Dash::start(&paths, false).await?;
@@ -543,7 +542,7 @@ async fn answers_that_are_not_a_looms_are_said() -> TestResult {
 }
 
 /// Decision 0026, point 5. A threading that cannot be read, or that
-/// names no draft, refuses the start: `loom dash` exits 1 and says why.
+/// names no draft, refuses the start: `sto dash` exits 1 and says why.
 /// One with no threading is refused by the command line.
 #[tokio::test]
 async fn a_threading_that_cannot_be_read_refuses_the_start() -> TestResult {
@@ -551,7 +550,7 @@ async fn a_threading_that_cannot_be_read_refuses_the_start() -> TestResult {
         std::env::temp_dir().join(format!("loom-dash-{}-missing.json", std::process::id()));
     let nameless = Scratch::holding("nameless.json", "{ \"port\": 3000 }")?;
     for threading in [&missing, &nameless.0] {
-        let output = Command::new(env!("CARGO_BIN_EXE_loom"))
+        let output = Command::new(env!("CARGO_BIN_EXE_sto"))
             .arg("dash")
             .arg(threading)
             .output()
@@ -560,7 +559,7 @@ async fn a_threading_that_cannot_be_read_refuses_the_start() -> TestResult {
         let said = String::from_utf8(output.stderr)?;
         assert!(said.contains(&threading.display().to_string()), "{said}");
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let output = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("dash")
         .output()
         .await?;
@@ -577,9 +576,9 @@ async fn a_port_in_use_refuses_the_start() -> TestResult {
     let draft = Scratch::holding("taken.json", DESK)?;
     let threading = Scratch::holding(
         "taken-threading.json",
-        &json!({ "loom": draft.0 }).to_string(),
+        &json!({ "draft": draft.0 }).to_string(),
     )?;
-    let output = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let output = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("dash")
         .arg(&threading.0)
         .args(["--port", &port.to_string()])

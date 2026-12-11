@@ -6,11 +6,11 @@
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::{Exited, Expr};
-use loom_engine::construct::Loom;
-use loom_engine::define::Definition;
-use loom_engine::{Arrival, Ended, Engine, Gone, MemoryStore, Moved, Reason, Started, Verb};
 use serde_json::{Value, json};
+use stoe_core::{Exited, Expr};
+use stoe_engine::construct::Loom;
+use stoe_engine::define::Definition;
+use stoe_engine::{Arrival, Ended, Engine, Gone, MemoryStore, Moved, Reason, Started, Verb};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -58,7 +58,7 @@ fn ended(number: u64, exited: Exited) -> Ended {
         number,
         exited,
         printed: Vec::new(),
-        ending: loom_engine::step::Ending::default(),
+        ending: stoe_engine::step::Ending::default(),
     }
 }
 

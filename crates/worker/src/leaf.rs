@@ -2,7 +2,7 @@
 //! container.
 //!
 //! **`LOOM-host`.** A leaf is what it is on the native host, written the
-//! same way (`loom-server`'s `command`): a command line and a time limit.
+//! same way (`stoe-server`'s `command`): a command line and a time limit.
 //!
 //! ```json
 //! { "check": { "command": "scripts/check", "limit": "10m" } }
@@ -54,11 +54,11 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::time::Duration;
 
-use loom_core::Exited;
-use loom_engine::serve::{self, Exit, STDERR_TAIL, command_not_started};
-use loom_engine::{Line, Started};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use stoe_core::Exited;
+use stoe_engine::serve::{self, Exit, STDERR_TAIL, command_not_started};
+use stoe_engine::{Line, Started};
 
 /// Where a container object says how its command ended: a path of the
 /// host's own Durable Object. The Worker's fetch handler replies to it with 404
@@ -69,7 +69,7 @@ pub const RESULTS_PATH: &str = "/results";
 /// Which image those containers are is the deployment's to say.
 pub const CONTAINERS: &str = "COMMAND_OBJECT";
 
-pub use loom_engine::host::{DEFAULT_LIMIT, Leaf, Leaves};
+pub use stoe_engine::host::{DEFAULT_LIMIT, Leaf, Leaves};
 
 /// **`LOOM-verb`.** A state's command to run in a container: one for each
 /// [`Started`] a step returns.

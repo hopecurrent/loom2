@@ -45,7 +45,7 @@
     "ENDPOINT": "https://loom-dev.example.workers.dev",
 
     // The host document: the one a native host is started with, key for
-    // key (examples/dev.json). Its `loom` is not read here: the definition
+    // key (examples/dev.json). Its `draft` is not read here: the definition
     // is DEFINITION. A posted work item is placed at the start. Each
     // command is found by its name, as anywhere: here it is run in a
     // container, in the image's working directory. Keep the limit of

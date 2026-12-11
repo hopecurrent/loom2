@@ -1,6 +1,6 @@
 //! Every example draft is checked and drawn (decision 0026; plan item 24.6).
 //!
-//! For every threading under `examples/` (a JSON file with a `loom` key),
+//! For every threading under `examples/` (a JSON file with a `draft` key),
 //! the binary's `check --json` runs on the draft it names and must say no
 //! fault, and `graph` runs on it and must exit 0 and draw every state.
 //! `./check` runs every test, so it now fails on an example draft with a
@@ -11,8 +11,8 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use loom_server::host;
 use serde_json::Value;
+use stoe_server::host;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -22,7 +22,7 @@ fn root() -> PathBuf {
 }
 
 /// Every threading under `folder`, at any depth, in a stable order: each
-/// `.json` file that is an object with a `loom` key naming a string.
+/// `.json` file that is an object with a `draft` key naming a string.
 fn threadings(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let mut found = Vec::new();
     let mut entries: Vec<PathBuf> = std::fs::read_dir(folder)?
@@ -38,7 +38,7 @@ fn threadings(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
         {
             let text = std::fs::read_to_string(&path)?;
             let names_a_loom = serde_json::from_str::<Value>(&text)
-                .is_ok_and(|value| value.get("loom").is_some_and(Value::is_string));
+                .is_ok_and(|value| value.get("draft").is_some_and(Value::is_string));
             if names_a_loom {
                 found.push(path);
             }
@@ -48,11 +48,11 @@ fn threadings(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
 }
 
 /// The draft `threading` names, found as the host finds it: a relative
-/// `loom` beside the threading (`host::read`, item 25.5a), and nowhere
+/// `draft` beside the threading (`host::read`, item 25.5a), and nowhere
 /// else. One not there is said.
 fn draft_of(threading: &Path) -> Result<PathBuf, Box<dyn Error>> {
     let document = host::read(threading)?;
-    let named = document.loom.ok_or("no loom named")?;
+    let named = document.draft.ok_or("no loom named")?;
     let draft = PathBuf::from(&named);
     if draft.is_file() {
         Ok(draft)
@@ -115,7 +115,7 @@ fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let at = draft.display();
     let mut faults = Vec::new();
 
-    let checked = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let checked = Command::new(env!("CARGO_BIN_EXE_sto"))
         .args(["check", "--json"])
         .arg(&draft)
         .output()?;
@@ -134,7 +134,7 @@ fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
         faults.push(format!("{at}: check says {fault}"));
     }
 
-    let drawn = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let drawn = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("graph")
         .arg(&draft)
         .output()?;
@@ -203,22 +203,22 @@ fn check_0026_every_example_draft_is_checked_and_drawn() -> TestResult {
 
 /// Decision 0026, item 24.6: the threadings are found by walking the
 /// folder, at any depth, so one added later is found; a JSON file with no
-/// `loom` key, and a file that is not JSON, are not threadings.
+/// `draft` key, and a file that is not JSON, are not threadings.
 #[test]
 fn check_0026_a_threading_added_later_is_found() -> TestResult {
     let scratch = Scratch::new("found")?;
-    let top = scratch.write("top.json", r#"{ "loom": "a.json" }"#)?;
+    let top = scratch.write("top.json", r#"{ "draft": "a.json" }"#)?;
     let deep = scratch.write(
         "deeper/still/threading.json",
-        r#"{ "loom": "b.json", "port": 1 }"#,
+        r#"{ "draft": "b.json", "port": 1 }"#,
     )?;
     scratch.write(
         "draft.json",
         r#"{ "weavecode": 1, "start": "a", "state": { "a": {} } }"#,
     )?;
-    scratch.write("not-a-string.json", r#"{ "loom": 3 }"#)?;
+    scratch.write("not-a-string.json", r#"{ "draft": 3 }"#)?;
     scratch.write("not-json.json", "{")?;
-    scratch.write("other.jsonc", r#"{ "loom": "c.json" }"#)?;
+    scratch.write("other.jsonc", r#"{ "draft": "c.json" }"#)?;
 
     let mut expected = vec![top, deep];
     expected.sort();
@@ -255,7 +255,7 @@ fn check_0026_the_examples_threadings_are_found() -> TestResult {
 #[test]
 fn check_0026_a_draft_with_a_fault_is_said() -> TestResult {
     let scratch = Scratch::new("fault")?;
-    let threading = scratch.write("threading.json", r#"{ "loom": "draft.json" }"#)?;
+    let threading = scratch.write("threading.json", r#"{ "draft": "draft.json" }"#)?;
     scratch.write(
         "draft.json",
         r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#,
@@ -276,9 +276,9 @@ fn check_0026_a_draft_with_a_fault_is_said() -> TestResult {
 #[test]
 fn check_0026_the_draft_is_found_beside_and_nowhere_else() -> TestResult {
     let scratch = Scratch::new("draft")?;
-    let beside = scratch.write("deeper/beside.json", r#"{ "loom": "b.json" }"#)?;
-    let from_root = scratch.write("deeper/root.json", r#"{ "loom": "drafts/a.json" }"#)?;
-    let missing = scratch.write("deeper/missing.json", r#"{ "loom": "c.json" }"#)?;
+    let beside = scratch.write("deeper/beside.json", r#"{ "draft": "b.json" }"#)?;
+    let from_root = scratch.write("deeper/root.json", r#"{ "draft": "drafts/a.json" }"#)?;
+    let missing = scratch.write("deeper/missing.json", r#"{ "draft": "c.json" }"#)?;
     let a = scratch.write("drafts/a.json", "{}")?;
     scratch.write("deeper/b.json", "{}")?;
 

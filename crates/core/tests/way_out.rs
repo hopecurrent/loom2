@@ -2,7 +2,7 @@
 //! without anything naming an event. The rows out of one state are a ladder,
 //! and the order in which states are written decides nothing.
 
-use loom_core::{Exited, Guard, Opened, Times, Transition, WayOut, not, way_out, way_out_after};
+use stoe_core::{Exited, Guard, Opened, Times, Transition, WayOut, not, way_out, way_out_after};
 
 /// A record with one number a guard can read, and beside it the state it
 /// is held in: the state is handed to `way_out()`, not read from the record

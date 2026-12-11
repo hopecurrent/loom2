@@ -9,8 +9,8 @@
 
 use std::error::Error;
 
-use loom_engine::check::check;
-use loom_engine::define::Definition;
+use stoe_engine::check::check;
+use stoe_engine::define::Definition;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

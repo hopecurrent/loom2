@@ -1,4 +1,4 @@
-//! `loom check <draft>`, run as a process (decision 0026, point 2; plan
+//! `sto check <draft>`, run as a process (decision 0026, point 2; plan
 //! item 24.1).
 //!
 //! It prints every fault the host would refuse the draft for at start, one
@@ -59,9 +59,9 @@ impl Drop for Draft {
     }
 }
 
-/// `loom check <draft>`, with `stdin` handed to it.
+/// `sto check <draft>`, with `stdin` handed to it.
 fn check(draft: &str, stdin: &str) -> std::io::Result<Output> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sto"))
         .args(["check", draft])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -139,7 +139,7 @@ fn check_0026_a_draft_that_cannot_be_read_exits_2_with_the_reason() -> TestResul
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(text(&output.stdout), "");
     let said = text(&output.stderr);
-    assert!(said.starts_with("loom: no/such/draft.json: "), "{said}");
+    assert!(said.starts_with("sto: no/such/draft.json: "), "{said}");
     assert!(said.contains("No such file or directory"), "{said}");
     Ok(())
 }
@@ -217,10 +217,10 @@ fn check_0026_host_says_the_drafts_warnings() -> TestResult {
     let file = draft.path();
     let threading = Draft::holding(
         "unwritten-threading.json",
-        &serde_json::json!({ "loom": file }).to_string(),
+        &serde_json::json!({ "draft": file }).to_string(),
     )?;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let output = Command::new(env!("CARGO_BIN_EXE_sto"))
         .args(["check", "--host", &threading.path()])
         .output()?;
 

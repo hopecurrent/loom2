@@ -7,9 +7,9 @@
 
 use std::error::Error;
 
-use loom_engine::check::{Fault, Place, check, namings, warnings};
-use loom_engine::construct::Loom;
-use loom_engine::define::Definition;
+use stoe_engine::check::{Fault, Place, check, namings, warnings};
+use stoe_engine::construct::Loom;
+use stoe_engine::define::Definition;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

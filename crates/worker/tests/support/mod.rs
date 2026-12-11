@@ -8,12 +8,12 @@ use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::rc::Rc;
 
-use loom_engine::define::{Definition, minutes};
-use loom_worker::http::Request;
-use loom_worker::sql::{Sql, SqlValue};
 use rusqlite::types::{Value as Bound, ValueRef};
 use rusqlite::{Connection, params_from_iter};
 use serde_json::Value;
+use stoe_engine::define::{Definition, minutes};
+use stoe_worker::http::Request;
+use stoe_worker::sql::{Sql, SqlValue};
 
 /// The document of a dev loom, written here: what a Worker is handed as
 /// its `DEFINITION`. A work item is placed at the start, `queued`, and
@@ -39,7 +39,7 @@ pub fn dev() -> String {
 /// green, or else rejected.
 #[must_use]
 pub fn ci() -> String {
-    let green = |check: &str| loom_core::Expr::field(check);
+    let green = |check: &str| stoe_core::Expr::field(check);
     Definition::from(
         Definition::new()
             .start("queued")

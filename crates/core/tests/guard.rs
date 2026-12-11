@@ -1,6 +1,6 @@
 //! The guard combinators: `all`, `any` and `not`.
 
-use loom_core::{Guard, Times, all, any, not};
+use stoe_core::{Guard, Times, all, any, not};
 
 fn pass<R, P>(
     _r: &R,

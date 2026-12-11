@@ -31,8 +31,8 @@ use std::{
     path::Path,
 };
 
-use loom_engine::{Held, MemoryStore, Store};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use stoe_engine::{Held, MemoryStore, Store};
 
 use crate::weave::{Sent, Served};
 

@@ -6,7 +6,7 @@
 //!
 //! ```json
 //! {
-//!   "loom": "definitions/dev.json",
+//!   "draft": "definitions/dev.json",
 //!   "port": 3000,
 //!   "listen": "127.0.0.1",
 //!   "data": "dev.journal",
@@ -19,14 +19,14 @@
 //!
 //! | key | what it says | when it is left out |
 //! |---|---|---|
-//! | `loom` | the definition: the path of a definition's JSON document, read from the document's own folder when it is relative ([`beside`]) | the host does not start |
+//! | `draft` | the definition: the path of a definition's JSON document, read from the document's own folder when it is relative ([`beside`]) | the host does not start |
 //! | `port` | the port to serve on; 0 lets the system pick one | [`DEFAULT_PORT`] |
 //! | `listen` | the address of the interface to listen on; `0.0.0.0` is every interface | [`DEFAULT_LISTEN`], loopback |
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
 //! | `leaves` | for each effect the host carries out, its leaf | no effect is carried out |
 //! | `token` | `{ "env": "NAME" }`: the variable holding the token every request but `GET /health` carries | the host is open, and says so on stderr |
 //! | `adapters` | who is told each event: `{ "command": … }` or `{ "url": …, "headers": … }`, each with an optional `events` list ([`crate::events`]) | no event is said |
-//! | `log_keep` | how much of the end of one command's stderr is kept, in the record's log and in the events: a whole number and `b`, `kb` or `mb`, as in `"8kb"` | 8 KB ([`loom_engine::event::LOG_KEEP`]) |
+//! | `log_keep` | how much of the end of one command's stderr is kept, in the record's log and in the events: a whole number and `b`, `kb` or `mb`, as in `"8kb"` | 8 KB ([`stoe_engine::event::LOG_KEEP`]) |
 //! | `image` | the image every command of the draft is run in, as `docker run` takes it: each command runs in a new container of it ([`crate::command`]) | each command runs on the machine itself |
 //!
 //! **`LOOM-entry`.** A definition names its start, and this document says
@@ -46,14 +46,14 @@
 //! a leaf has.
 //!
 //! A length of time is a whole number and a unit, `ms`, `s`, `m`, `h` or
-//! `d`. A relative `loom` in a document's file is read from that file's
+//! `d`. A relative `draft` in a document's file is read from that file's
 //! folder, wherever the host is started, as the definition's `leaves/`
 //! folder is found beside the definition; an absolute one is as written.
-//! `--loom`, or a definition given as the one argument, is read from the
+//! `--draft`, or a definition given as the one argument, is read from the
 //! directory the host is started in, as any path typed on a command line
 //! is. Every other path, `data` among them, is read from the directory the
 //! host is started in, and a command is run there. No host knows a
-//! definition by name: `loom` is always a file.
+//! definition by name: `draft` is always a file.
 //!
 //! **The loom's name.** A definition has no name (decision 0020). The loom
 //! is named where it is started: `--name`, or else the definition's file
@@ -75,17 +75,17 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use loom_engine::MemoryStore;
-use loom_engine::define::Definition;
-use loom_engine::serve::sha256;
 use serde_json::Value;
+use stoe_engine::MemoryStore;
+use stoe_engine::define::Definition;
+use stoe_engine::serve::sha256;
 use tokio::net::{TcpListener, ToSocketAddrs};
 
 use crate::command::{self, Leaves};
 use crate::events;
 use crate::journal::Journal;
 use crate::weave::{self, HostConfig, RunningLoom};
-pub use loom_engine::host::{FromEnv, HostDocument, Token, WrittenLeaf};
+pub use stoe_engine::host::{FromEnv, HostDocument, Token, WrittenLeaf};
 
 /// The port a host serves on when it is told none.
 pub const DEFAULT_PORT: u16 = 3000;
@@ -110,17 +110,17 @@ pub fn read(path: &Path) -> io::Result<HostDocument> {
 }
 
 /// `document`, as read from the file at `path`: its folder is the file's,
-/// and a relative `loom` is that folder joined to it, so the definition is
+/// and a relative `draft` is that folder joined to it, so the definition is
 /// found beside the document wherever the host is started. An absolute
-/// `loom` is kept as written.
+/// `draft` is kept as written.
 ///
-/// [`read`] reads a document through this, and so do `loom check --host`
-/// and `loom dash`, so the three find the same definition.
+/// [`read`] reads a document through this, and so do `sto check --host`
+/// and `sto dash`, so the three find the same definition.
 pub fn beside(mut document: HostDocument, path: &Path) -> HostDocument {
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    document.loom = document
-        .loom
-        .map(|loom| folder.join(loom).to_string_lossy().into_owned());
+    document.draft = document
+        .draft
+        .map(|draft| folder.join(draft).to_string_lossy().into_owned());
     document.folder = Some(folder);
     document
 }
@@ -129,7 +129,7 @@ pub fn beside(mut document: HostDocument, path: &Path) -> HostDocument {
 ///
 /// # Errors
 ///
-/// The document names no loom: there is nothing to serve.
+/// The document names no draft: there is nothing to serve.
 pub fn settle(document: HostDocument) -> Result<Host, String> {
     settle_with(document, |name| std::env::var(name).ok())
 }
@@ -157,9 +157,9 @@ pub fn settle_with(
         .into_iter()
         .map(|written| events::Adapter::settle(written, &lookup))
         .collect::<Result<_, _>>()?;
-    let Some(loom) = document.loom else {
+    let Some(draft) = document.draft else {
         return Err(
-            "no loom selected: say which with \"loom\" in a host document or with --loom, the path of a definition"
+            "no draft selected: say which with \"draft\" in a host document or with --draft, the path of a definition"
                 .to_string(),
         );
     };
@@ -168,7 +168,7 @@ pub fn settle_with(
         .into_iter()
         .map(|(effect, written)| (effect, written.leaf()));
     Ok(Host {
-        loom,
+        draft,
         name: None,
         port: document.port.unwrap_or(DEFAULT_PORT),
         listen: document
@@ -187,8 +187,8 @@ pub fn settle_with(
 /// Everything a host is told, settled: nothing is left to fill in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Host {
-    /// The definition: the path of a definition's document.
-    pub loom: String,
+    /// The draft: the path of a draft's document.
+    pub draft: String,
     /// The loom's name, as `--name` gives it; none names it after its
     /// definition's file ([`name_of`]).
     pub name: Option<String>,
@@ -232,7 +232,7 @@ impl Host {
     pub async fn start(self) -> io::Result<RunningLoom> {
         if self.token.is_none() {
             eprintln!(
-                "loom: no token is set: this loom is open, and serves anyone who can reach {}:{}",
+                "sto: no token is set: this loom is open, and serves anyone who can reach {}:{}",
                 self.listen, self.port
             );
         }
@@ -245,7 +245,7 @@ impl Host {
             draft_sha256: None,
             image: self.image,
         };
-        let path = Path::new(&self.loom);
+        let path = Path::new(&self.draft);
         let name = self.name.unwrap_or_else(|| name_of(path));
         let listener = TcpListener::bind((self.listen.as_str(), self.port)).await?;
         start_named(path, &name, listener, self.data.as_deref(), config)

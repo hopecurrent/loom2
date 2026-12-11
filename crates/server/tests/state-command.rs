@@ -15,15 +15,15 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use loom_core::{Exited, Transition};
-use loom_engine::AsItStands;
-use loom_engine::construct::LoomParts;
-use loom_engine::define::Definition;
-use loom_engine::{Command, Held, Line, MemoryStore, Served, Store, Verb};
-use loom_server::command::{Leaf, Leaves, run_line, run_list};
-use loom_server::http::{HELD_PATH, RECORDS_PATH};
-use loom_server::weave::{self, HostConfig, RunningLoom, Sent};
 use serde_json::{Value, json};
+use stoe_core::{Exited, Transition};
+use stoe_engine::AsItStands;
+use stoe_engine::construct::LoomParts;
+use stoe_engine::define::Definition;
+use stoe_engine::{Command, Held, Line, MemoryStore, Served, Store, Verb};
+use stoe_server::command::{Leaf, Leaves, run_line, run_list};
+use stoe_server::http::{HELD_PATH, RECORDS_PATH};
+use stoe_server::weave::{self, HostConfig, RunningLoom, Sent};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;

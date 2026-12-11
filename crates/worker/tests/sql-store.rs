@@ -7,11 +7,11 @@ mod support;
 
 use std::error::Error;
 
-use loom_engine::record::Entry;
-use loom_engine::{Held, Served, Store};
-use loom_worker::sql::{MAX_INTEGER, Sql, SqlValue};
-use loom_worker::store::{SCHEMA, SqlStore, SqlStoreError};
 use serde_json::{Value, json};
+use stoe_engine::record::Entry;
+use stoe_engine::{Held, Served, Store};
+use stoe_worker::sql::{MAX_INTEGER, Sql, SqlValue};
+use stoe_worker::store::{SCHEMA, SqlStore, SqlStoreError};
 
 use support::Sqlite;
 

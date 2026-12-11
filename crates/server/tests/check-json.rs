@@ -1,4 +1,4 @@
-//! `loom check --json <draft>`, run as a process (decision 0026, point 2;
+//! `sto check --json <draft>`, run as a process (decision 0026, point 2;
 //! plan item 24.2).
 //!
 //! It prints one JSON object whatever it finds, `{"draft", "faults"}`,
@@ -18,9 +18,9 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// The dev example, by its path from this crate's directory.
 const DEV: &str = "../../examples/definitions/dev.json";
 
-/// `loom check --json <draft>`, with `stdin` handed to it.
+/// `sto check --json <draft>`, with `stdin` handed to it.
 fn check(draft: &str, stdin: &str) -> std::io::Result<Output> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sto"))
         .args(["check", "--json", draft])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

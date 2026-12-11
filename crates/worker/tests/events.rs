@@ -11,13 +11,13 @@ mod support;
 use std::error::Error;
 use std::time::Duration;
 
-use loom_core::Expr;
-use loom_engine::define::Definition;
-use loom_engine::event::{CONTENT_TYPE, Kind};
-use loom_worker::host::{Config, Host, POST_LIMIT, Post};
-use loom_worker::http::{Request, Response};
-use loom_worker::leaf::{Ended, Finished};
 use serde_json::{Value, json};
+use stoe_core::Expr;
+use stoe_engine::define::Definition;
+use stoe_engine::event::{CONTENT_TYPE, Kind};
+use stoe_worker::host::{Config, Host, POST_LIMIT, Post};
+use stoe_worker::http::{Request, Response};
+use stoe_worker::leaf::{Ended, Finished};
 
 use support::{Sqlite, carrying};
 

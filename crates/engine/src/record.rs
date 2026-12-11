@@ -20,10 +20,10 @@
 
 use std::fmt;
 
-use loom_core::{Exited, Opened, Times, Transition, WayOut, way_out, way_out_after};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use stoe_core::{Exited, Opened, Times, Transition, WayOut, way_out, way_out_after};
 
 use crate::construct::{Command, Line, Timeout, Verb};
 use crate::failure::FailureKind;

@@ -1,4 +1,4 @@
-//! `loom lsp` goes to a state, renames one, and says on hover what one
+//! `sto lsp` goes to a state, renames one, and says on hover what one
 //! does, driven through its own stdio as an editor drives it (decision
 //! 0026, point 7; plan item 24.9).
 
@@ -36,7 +36,7 @@ const DRAFT: &str = r#"{
   }
 }"#;
 
-/// `loom lsp` as a child, spoken to over its stdin and stdout.
+/// `sto lsp` as a child, spoken to over its stdin and stdout.
 struct Server {
     child: Child,
     input: ChildStdin,
@@ -47,9 +47,9 @@ struct Server {
 }
 
 impl Server {
-    /// Start `loom lsp`, initialize it, and open `text` at [`URI`].
+    /// Start `sto lsp`, initialize it, and open `text` at [`URI`].
     fn open(text: &str) -> Result<Self, Box<dyn Error>> {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_loom"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_sto"))
             .arg("lsp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

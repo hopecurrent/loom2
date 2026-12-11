@@ -17,10 +17,10 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
-use loom_engine::host::HostDocument;
-use loom_server::host;
-use loom_server::http::{HELD_PATH, RECORDS_PATH};
 use serde_json::{Value, json};
+use stoe_engine::host::HostDocument;
+use stoe_server::host;
+use stoe_server::http::{HELD_PATH, RECORDS_PATH};
 use tokio::net::TcpListener;
 use tokio::process::Command;
 
@@ -175,7 +175,7 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
     let kept = scratch.0.join("events.jsonl");
     let (url, heard) = listener().await?;
     let threading = json!({
-        "loom": draft,
+        "draft": draft,
         "port": 0,
         "leaves": { "work": { "command": WORK, "limit": "1s" } },
         "adapters": [
@@ -378,7 +378,7 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
     let (url, _) = listener().await?;
     let refusing = url.replace("/events?from=loom", "/refuse");
     let threading = json!({
-        "loom": draft,
+        "draft": draft,
         "port": 0,
         "adapters": [
             { "command": "echo nope >&2; exit 3", "events": ["stoelzl.record.posted"] },
@@ -386,7 +386,7 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
         ]
     });
     let threading = scratch.write("host.json", &threading.to_string())?;
-    let mut process = Command::new(env!("CARGO_BIN_EXE_loom"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("--host")
         .arg(&threading)
         .stdout(Stdio::piped())
@@ -412,13 +412,13 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let failures: Vec<&str> = stderr
         .lines()
-        .filter(|line| line.starts_with("loom: adapter "))
+        .filter(|line| line.starts_with("sto: adapter "))
         .collect();
     let refused = format!(
-        "loom: adapter {}: an event was not sent: the address answered 500 Internal Server Error: no table",
+        "sto: adapter {}: an event was not sent: the address answered 500 Internal Server Error: no table",
         refusing.trim_end_matches('/')
     );
-    let exited = "loom: adapter echo nope >&2; exit 3: an event was not sent: exit status: 3: nope";
+    let exited = "sto: adapter echo nope >&2; exit 3: an event was not sent: exit status: 3: nope";
     assert_eq!(failures.len(), 4, "{stderr}");
     assert_eq!(
         failures.iter().filter(|line| **line == refused).count(),
@@ -440,7 +440,7 @@ async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
 #[test]
 fn events_a_header_whose_variable_is_not_set_stops_the_start() -> TestResult {
     let threading = json!({
-        "loom": "desk.json",
+        "draft": "desk.json",
         "adapters": [{ "url": "https://example.test/in?q=1", "headers": { "X-Key": { "env": "NOT_SET" }, "X-Open": "o" } }]
     });
     let document = HostDocument::from_json(&threading.to_string())?;

@@ -19,8 +19,8 @@ expect_used = "deny"
 panic = "deny"
 
 [workspace.dependencies]
-loom-core = { path = "crates/core" }
-loom-engine = { path = "crates/engine" }
+stoe-core = { path = "crates/core" }
+stoe-engine = { path = "crates/engine" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = { version = "0.10", default-features = false }

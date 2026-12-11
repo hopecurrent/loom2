@@ -1,5 +1,5 @@
 //! The dashboard's own tests: how a threading is read, reached in-process.
-//! What `loom dash` serves is tested through the binary, in
+//! What `sto dash` serves is tested through the binary, in
 //! `crates/server/tests/dash.rs`.
 
 use super::*;
@@ -27,7 +27,7 @@ fn a_threading_says_where_the_loom_is_and_its_token() -> Result<(), String> {
     let file = std::env::temp_dir().join(format!("loom-dash-unit-{}.json", std::process::id()));
     std::fs::write(
         &file,
-        r#"{ "loom": "a/draft.json", "token": { "env": "DASH_UNIT_TOKEN" } }"#,
+        r#"{ "draft": "a/draft.json", "token": { "env": "DASH_UNIT_TOKEN" } }"#,
     )
     .map_err(|error| error.to_string())?;
     let set = watched(&file, |_| Some("s3cret".to_string()), None);
@@ -197,7 +197,7 @@ fn clickhouse_is_known_by_the_table_it_inserts_into() {
 /// listed; ClickHouse, its headers read, a variable not set said.
 #[test]
 fn a_threading_says_where_its_events_are() -> Result<(), String> {
-    let document = loom_engine::host::HostDocument::from_json(
+    let document = stoe_engine::host::HostDocument::from_json(
         r#"{ "adapters": [
             { "command": "adapters/append-to-file" },
             { "command": "STOE_EVENTS_FILE=events.jsonl adapters/append-to-file" },

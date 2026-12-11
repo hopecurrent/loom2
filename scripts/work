@@ -4,7 +4,7 @@
 # The dev loom's host runs this as the `take` of its start, `queued`
 # (examples/dev.json binds `work` to it):
 #
-#     loom --host examples/dev.json
+#     sto --host examples/dev.json
 #
 # This is the outside part. It clones the repository, hands a checkout to
 # scripts/work-inside, which runs your agent and the tests, and afterwards

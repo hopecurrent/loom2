@@ -1,9 +1,9 @@
 //! The host says each event to its adapters (decision 0025, points 1 and
 //! 2).
 //!
-//! A threading lists adapters ([`loom_engine::host::Adapter`]). Each event
+//! A threading lists adapters ([`stoe_engine::host::Adapter`]). Each event
 //! a step makes, and each command started and ended, is written as a
-//! CloudEvent ([`loom_engine::event`]) and handed to every adapter that
+//! CloudEvent ([`stoe_engine::event`]) and handed to every adapter that
 //! takes its type:
 //!
 //! - **a command** is run with `sh -c` in the directory the host runs in,
@@ -25,10 +25,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use loom_engine::event::{CONTENT_TYPE, Event};
-use loom_engine::host::{Adapter as Written, AdapterTo};
-use loom_engine::step::Ending;
-use loom_engine::{Arrival, Outcome, Stepped};
+use stoe_engine::event::{CONTENT_TYPE, Event};
+use stoe_engine::host::{Adapter as Written, AdapterTo};
+use stoe_engine::step::Ending;
+use stoe_engine::{Arrival, Outcome, Stepped};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
@@ -156,7 +156,7 @@ impl Events {
                 queue.sender.try_send(Arc::clone(&json))
             {
                 eprintln!(
-                    "loom: adapter {}: its queue is full, and an event {} is dropped",
+                    "sto: adapter {}: its queue is full, and an event {} is dropped",
                     label(&queue.written),
                     event.kind.type_name()
                 );
@@ -248,7 +248,7 @@ async fn drain(
                 },
                 // Only a system with no TLS roots to load comes here.
                 Err(error) => {
-                    eprintln!("loom: adapter {name}: no event can be posted: {error}");
+                    eprintln!("sto: adapter {name}: no event can be posted: {error}");
                     return;
                 }
             }
@@ -266,7 +266,7 @@ async fn drain(
         match sent {
             None => break,
             Some(Ok(())) => {}
-            Some(Err(why)) => eprintln!("loom: adapter {name}: an event was not sent: {why}"),
+            Some(Err(why)) => eprintln!("sto: adapter {name}: an event was not sent: {why}"),
         }
     }
 }

@@ -14,17 +14,17 @@ use std::{
     time::Duration,
 };
 
-use loom_engine::construct::{Loom, LoomParts};
-use loom_engine::define::Definition;
-use loom_engine::record::Entry;
-use loom_engine::{Arrival, AsItStands, Engine, Outcome, Store};
-use loom_server::{
+use serde_json::{Value, json};
+use stoe_engine::construct::{Loom, LoomParts};
+use stoe_engine::define::Definition;
+use stoe_engine::record::Entry;
+use stoe_engine::{Arrival, AsItStands, Engine, Outcome, Store};
+use stoe_server::{
     host,
     http::{HELD_PATH, RECORDS_PATH},
     journal::Journal,
     weave::{HostConfig, Sent},
 };
-use serde_json::{Value, json};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
