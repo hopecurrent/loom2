@@ -3,12 +3,12 @@
 //!
 //! **`STOE-verb`** / **`STOE-exit`** / **`STOE-command`.** A step returns
 //! each command it started, with its number. The host finds the command for
-//! its line ([`found`]): the threading's leaf of that
+//! its line (`found`): the threading's leaf of that
 //! name, else the file `leaves/<line>` beside the weave, else the line
 //! itself, run with `sh -c`. A list is the program and each argument, and
 //! is never handed to a shell. A host started from a weave's file
 //! checks first that each command found as a file is there and can be run
-//! ([`missing`]): a name in no leaf and no folder is not run as a line, it
+//! (`missing`): a name in no leaf and no folder is not run as a line, it
 //! refuses the start. The command is handed the record as JSON on
 //! its standard input, and how it ended goes back to `step` by its number,
 //! with what it printed ([`Ran`]): completed on status 0, failed on any other
@@ -26,13 +26,13 @@
 //!
 //! **In the weave's image** (decision 0029, points 1 and 2). When the
 //! threading names an `image`, every command of the weave is run in a new
-//! container of it ([`Container`]): the program is `docker`, found on the
+//! container of it (`Container`): the program is `docker`, found on the
 //! `PATH`, and the command is
 //! `docker run --rm -i --name stoe-<the host's pid>-<the command's number>
 //! --entrypoint "" <image>` followed by what is run without one, `sh -c
 //! <line>` or the list. A name found in the `leaves/` folder is named
 //! `leaves/<name>`, relative to the image's working directory, as on a
-//! Worker: the image holds the file. [`missing`] still looks in the folder
+//! Worker: the image holds the file. `missing` still looks in the folder
 //! beside the weave, which the image is built from. At the limit, or when
 //! the host stops, `docker kill <name>` is run before the process group is
 //! killed, so no container is left running. A `docker` that cannot be
@@ -127,7 +127,7 @@ impl fmt::Display for Missing {
 }
 
 /// **`STOE-command`.** Each of `commands` that cannot be run, found as
-/// [`found`] finds it, before any is started: what a
+/// `found` finds it, before any is started: what a
 /// host's start and `sto check --host` both ask.
 ///
 /// A command that is a name, a line or a list's first item, and that the
