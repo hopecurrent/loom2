@@ -21,7 +21,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stoe_engine::AsItStands;
+use stoe_host::AsItStands;
 use stoe_server::host;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
 use stoe_server::sto::RunningSto;

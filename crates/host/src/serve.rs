@@ -32,9 +32,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use stoe_core::{Exited, StoManifest};
 
-use crate::record::{Entry, Held, Unwritable};
-use crate::step::{Engine, Outcome, Reason, StepError};
-use crate::store::{MemoryStore, Store};
+use stoe_engine::record::{Entry, Held, Unwritable};
+use stoe_engine::step::{Engine, Outcome, Reason, StepError};
+use stoe_engine::store::{MemoryStore, Store};
 
 /// Where a sto serves its manifest (`STOE-http-manifest`).
 pub const MANIFEST_PATH: &str = "/.well-known/stoe.json";
@@ -151,7 +151,7 @@ pub fn exited(exit: Option<Exit<'_>>) -> Exited {
 pub fn command_out_of_time(limit: Duration) -> String {
     format!(
         "the command ran out of time: it was still running after its limit of {}, and was killed",
-        crate::define::write_duration(limit)
+        stoe_engine::define::write_duration(limit)
     )
 }
 
@@ -267,7 +267,7 @@ pub struct WithLog {
 }
 
 /// One entry of a record's log as it is served: an
-/// [`Entry`](crate::record::Entry) with its time written as
+/// [`Entry`] with its time written as
 /// [`AsItStands::since`] is, a field that does not apply left out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogEntry {

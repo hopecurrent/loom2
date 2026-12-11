@@ -9,7 +9,7 @@ mod support;
 use std::error::Error;
 
 use serde_json::json;
-use stoe_engine::AsItStands;
+use stoe_host::AsItStands;
 use stoe_host::threading::Token;
 use stoe_worker::host::{Config, Host};
 use stoe_worker::http::Request;

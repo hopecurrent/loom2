@@ -15,7 +15,7 @@ use axum::routing::get;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
-use stoe_engine::serve::sha256;
+use stoe_host::serve::sha256;
 use stoe_server::host::{self, Threading};
 use stoe_server::sto::RunningSto;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -257,7 +257,7 @@ async fn dash_shows_health_and_what_each_sto_holds() -> TestResult {
         seen["health"],
         json!({
             "up": true,
-            "release": stoe_engine::serve::release_id(),
+            "release": stoe_host::serve::release_id(),
             "version": seen["health"]["version"],
             "name": host::name_of(&first.weave.0),
             "sha256": here,

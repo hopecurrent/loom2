@@ -40,7 +40,8 @@ use std::marker::PhantomData;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use stoe_engine::{Held, Served, Store};
+use stoe_engine::{Held, Store};
+use stoe_host::Served;
 
 use crate::sql::{Sql, SqlValue};
 
