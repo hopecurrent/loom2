@@ -1,9 +1,9 @@
-//! Decision 0026, items 24.5 and 24.17: `sto graph --format dot` prints the
-//! weave as Graphviz DOT and `--format svg` as SVG, each drawing what
-//! Mermaid draws (decision 0028: each state's command under its name, no
-//! colours; item 24.17: short labels, the dead ends reached only by
-//! `failed` folded into one box, top to bottom); `--format mermaid` is the
-//! default. Run as a user runs it, as a process.
+//! Decision 0026, items 24.5, 24.17 and 24.18: `sto graph --format dot`
+//! prints the weave as Graphviz DOT and `--format svg` as SVG, each drawing
+//! what Mermaid draws (decision 0028: each state's command under its name,
+//! no colours; item 24.17: short labels, top to bottom; item 24.18: every
+//! state and every way out, the main path's edges weighted in DOT);
+//! `--format mermaid` is the default. Run as a user runs it, as a process.
 //!
 //! No spec id names the drawing yet; each test names the decision and the
 //! item.
@@ -143,12 +143,12 @@ fn graph_0026_24_5_draws_mermaid_unless_asked_otherwise() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, items 24.5 and 24.17: `--format dot` prints the dev
-/// example as DOT, exactly: top to bottom, the same states, edges and
-/// labels as Mermaid, the start from a point and each end to a double
-/// circle, what each state runs on the line under its name (decision 0028),
-/// and the dead ends reached only by `failed` listed in one box, one a
-/// line, with no edge to them.
+/// Decision 0026, items 24.5, 24.17 and 24.18: `--format dot` prints the
+/// dev example as DOT, exactly: top to bottom, the same states, edges and
+/// labels as Mermaid, the dead ends reached only by `failed` among them,
+/// the start from a point and each end to a double circle, what each state
+/// runs on the line under its name (decision 0028), and each edge of the
+/// main path with `weight=10`, so Graphviz keeps it straight.
 #[test]
 fn graph_0026_24_5_prints_the_dev_example_as_dot() -> TestResult {
     let expected = format!(
@@ -156,14 +156,19 @@ fn graph_0026_24_5_prints_the_dev_example_as_dot() -> TestResult {
     s0 [label=\"queued\\ntake work\"];
     s1 [label=\"checking\\ncheck\"];
     s2 [label=\"done\"];
+    s3 [label=\"failed\"];
     s4 [label=\"abandoned\"];
-    folded [label=\"failed →\\nfailed\\nrejected\"];
+    s5 [label=\"rejected\"];
     start -> s0;
-    s0 -> s1;
-    s1 -> s2;
+    s0 -> s1 [weight=10];
+    s1 -> s2 [weight=10];
+    s0 -> s3 [label=\"failed\"];
     s0 -> s4 [label=\"after 30m\"];
+    s1 -> s5 [label=\"failed\"];
     s2 -> end;
+    s3 -> end;
     s4 -> end;
+    s5 -> end;
 }}
 "
     );
@@ -224,7 +229,7 @@ fn graph_0026_24_5_quotes_what_dot_would_misread() -> TestResult {
     s2 [label=\"say \\\"no\\\"; a\\\\b <&>\"];
     s3 [label=\"two\\nlines and nul\"];
     start -> s0;
-    s0 -> s1;
+    s0 -> s1 [weight=10];
     s0 -> s2 [label=\"failed\"];
     s2 -> s1 [label=\"50% <b>#1</b> & `x`:\\nok\"];
     s2 -> s3;
@@ -240,7 +245,7 @@ fn graph_0026_24_5_quotes_what_dot_would_misread() -> TestResult {
 
 /// Decision 0026, items 24.5 and 24.17: `--format svg` prints well-formed
 /// XML, an `svg` element, that names every state of the dev example, the
-/// folded among them, and labels every edge that has a label.
+/// dead ends among them, and labels every edge that has a label.
 #[test]
 fn graph_0026_24_5_prints_the_dev_example_as_svg() -> TestResult {
     let svg = drawn(&["--format", "svg", DEV], "")?;
@@ -251,7 +256,6 @@ fn graph_0026_24_5_prints_the_dev_example_as_svg() -> TestResult {
         "checking",
         "check",
         "done",
-        "failed →",
         "failed",
         "abandoned",
         "rejected",
@@ -353,31 +357,23 @@ fn size_of(svg: &str) -> Result<(f64, f64), Box<dyn Error>> {
     Ok((number("width")?, number("height")?))
 }
 
-/// Item 24.17: folded, the design loop's weave is drawn as SVG under 2,000
-/// pixels wide (5,767 before, every way out an arrow) and no taller than
-/// 1,400; drawn with nothing folded it is wider. The 1,400 pixels wide the
-/// owner was promised is not reached: the brief says why.
+/// Items 24.17 and 24.18: the design loop's weave, every state and every
+/// way out drawn, is an SVG under 3,000 pixels wide (5,767 before 24.17)
+/// and no taller than 1,400, and names each of its 22 states. The 1,400
+/// pixels wide 24.17 aimed at is not reached: finding 116 says why.
 #[test]
-fn graph_0026_24_17_draws_the_design_loop_as_svg_within_bounds() -> TestResult {
-    let (width, height) = size_of(&drawn(&["--format", "svg", DESIGN_LOOP], "")?)?;
-    assert!(width < 2000.0, "{width} wide");
+fn graph_0026_24_18_draws_the_design_loop_as_svg_within_bounds() -> TestResult {
+    let svg = drawn(&["--format", "svg", DESIGN_LOOP], "")?;
+    let (width, height) = size_of(&svg)?;
+    assert!(width < 3000.0, "{width} wide");
     assert!(height <= 1400.0, "{height} high");
-    let (all, _) = size_of(&drawn(&["--format", "svg", "--all", DESIGN_LOOP], "")?)?;
-    assert!(
-        all > width,
-        "{all} wide with nothing folded, {width} folded"
-    );
-    Ok(())
-}
-
-/// Item 24.17: `--all` draws every state with its arrows, in DOT as in
-/// Mermaid: no box of folded states.
-#[test]
-fn graph_0026_24_17_draws_everything_with_all() -> TestResult {
-    let dot = drawn(&["--format", "dot", "--all", DEV], "")?;
-    assert!(!dot.contains("folded"), "{dot}");
-    assert!(dot.contains("    s0 -> s3 [label=\"failed\"];\n"), "{dot}");
-    assert!(dot.contains("    s3 [label=\"failed\"];\n"), "{dot}");
+    let weave: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(DESIGN_LOOP)?)?;
+    let states = weave["state"].as_object().ok_or("no states")?;
+    assert_eq!(states.len(), 22);
+    let texts = well_formed(&svg)?;
+    for name in states.keys() {
+        assert!(texts.contains(name), "{name} is not drawn: {texts:?}");
+    }
     Ok(())
 }
 

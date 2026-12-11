@@ -135,7 +135,7 @@ fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     }
 
     let drawn = Command::new(env!("CARGO_BIN_EXE_sto"))
-        .args(["graph", "--all"])
+        .arg("graph")
         .arg(&weave)
         .output()?;
     if drawn.status.code() != Some(0) {

@@ -1,6 +1,5 @@
 stateDiagram-v2
     direction TB
-    state "failed → returned, broken" as _folded
     posted : check
     reviewing : take review
     revising : take revise
@@ -9,10 +8,12 @@ stateDiagram-v2
     [*] --> posted
     posted --> reviewing
     reviewing --> revising
+    posted --> returned: failed
     reviewing --> accepted: clean
     reviewing --> declined: settled
     reviewing --> asking: conflict
     reviewing --> spent: comments and round at least 3
+    reviewing --> broken: failed
     revising --> posted
     revising --> spent: failed
     asking --> accepted: allow
@@ -22,5 +23,7 @@ stateDiagram-v2
     ruling --> remembered
     accepted --> [*]
     declined --> [*]
+    returned --> [*]
     spent --> [*]
+    broken --> [*]
     remembered --> [*]

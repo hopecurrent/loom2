@@ -348,18 +348,18 @@ fn an_event_is_shaped_for_the_page() {
     );
 }
 
-/// Item 24.17. The dashboard draws the weave folded, as `sto graph` does:
-/// a dead end reached only by `failed` gets no arrow and is listed in one
-/// box, with the number held in it beside its name; every other state has
-/// its count on a line of its own.
+/// Item 24.18. The dashboard draws every state, as `sto graph` does: a dead
+/// end reached only by `failed` has its box and its arrow, and the number
+/// held in it on a line of its own, as every other state has.
 #[test]
-fn a_folded_state_shows_its_count_beside_its_name() {
+fn a_dead_end_shows_its_count_as_any_state_does() {
     let weave = br#"{ "weavecode": 1, "start": "a", "state": {
         "a": { "run": "x", "move": [{ "completed": "done" }, { "failed": "broken" }] }
     } }"#;
     let drawn = drawn(weave, Some(&serde_json::json!({ "broken": 2, "a": 1 })));
     let svg = drawn["svg"].as_str().unwrap_or_default();
-    for line in ["failed →", "broken (2 held)", "1 held", "0 held", "done"] {
+    for line in ["broken", "2 held", "1 held", "0 held", "done", "failed"] {
         assert!(svg.contains(line), "{line} is not drawn: {svg}");
     }
+    assert!(!svg.contains("failed →"), "{svg}");
 }
