@@ -934,7 +934,7 @@ section 23 serves.
 | [24.12](../design/work/24.12-dash-health-and-held.md) | `sto dash`, given threadings, shows each loom's health and what it holds, as the drawing with a count in each state | S | done, #205 | 23.3, 23.6, 24.4 | — |
 | [24.13](../design/work/24.13-dash-a-records-log.md) | `sto dash` shows a record's log, and the records waiting longest | XS | done, #212 | 23.7, 24.12 | — |
 | [24.14](../design/work/24.14-dash-what-happened.md) | `sto dash` shows what happened, from the file adapter's file and from ClickHouse | S | done, #215 | 23.11, 24.12 | — |
-| [24.15](../design/work/24.15-graph-draws-a-weave-a-person-can-read.md) | `sto graph` draws a weave a person can read: short labels, never JSON; the dead ends reached only by `failed` folded into one box (`--all` draws them); top to bottom, the main path first; `dash` follows (the owner, 2026-12-11) | S | — | 24.4, 24.5, 24.12 | — |
+| [24.15](../design/work/24.15-graph-draws-a-weave-a-person-can-read.md) | `sto graph` draws a weave a person can read: short labels, never JSON; the dead ends reached only by `failed` folded into one box (`--all` draws them); top to bottom, the main path first; `dash` follows (the owner, 2026-12-11); the SVG's width is finding 115 | S | done, #241 | 24.4, 24.5, 24.12 | — |
 
 ## 25. What the first runs found (nine items)
 
