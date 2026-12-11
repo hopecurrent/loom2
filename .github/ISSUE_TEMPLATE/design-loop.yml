@@ -1,0 +1,49 @@
+# Copied from hopecurrent/weave-design-loop's github/issue-form.yml at 31910ec; it must stay the same as that file.
+# github/issue-form.yml — the issue form an issue to the design loop is
+# made with, in GitHub's issue form syntax:
+# https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms
+#
+# Brief 17b copies it, as it is, to Stoe's
+# .github/ISSUE_TEMPLATE/design-loop.yml. GitHub writes each answer into
+# the issue's body under a `### <label>` heading, and github/issue-record
+# reads "Size" and "Touches" from there: a label changed here must be
+# changed there too.
+name: Design loop issue
+description: One piece of work, XS or S, for the design loop to check before a coding agent takes it.
+body:
+  - type: textarea
+    id: what-is-asked
+    attributes:
+      label: What is asked
+      description: >-
+        What the work must do, in sentences with MUST, MUST NOT, SHOULD,
+        SHOULD NOT or MAY in capitals, such as "The status command MUST
+        print each work item's size." One thing only.
+    validations:
+      required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: >-
+        One list line for each thing that is true when the work is done,
+        each one something a person can see or run.
+    validations:
+      required: true
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      description: The loop takes only XS or S. Split anything larger into more than one issue.
+      options:
+        - XS
+        - S
+    validations:
+      required: true
+  - type: textarea
+    id: touches
+    attributes:
+      label: Touches
+      description: The files and folders the work changes, one a line.
+    validations:
+      required: true

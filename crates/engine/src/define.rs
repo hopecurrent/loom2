@@ -423,6 +423,25 @@ impl Definition {
             .collect()
     }
 
+    /// Each state written under `state` that is not the start and that no
+    /// way out of another state goes to, in the order written. A way out of
+    /// a state to itself does not bring a record in, so it does not count.
+    /// Only a post that names such a state places a record there
+    /// (`LOOM-side-channel`): `check` warns of it, for it may be meant.
+    pub(crate) fn reached_only_by_a_post(&self) -> Vec<&str> {
+        self.states
+            .iter()
+            .filter(|state| **state != self.start)
+            .filter(|state| {
+                !self
+                    .ways
+                    .iter()
+                    .any(|way| way.to == **state && way.from != **state)
+            })
+            .map(String::as_str)
+            .collect()
+    }
+
     /// Every fault but having no start, in the order
     /// [`Definition::parts`] documents.
     fn faults(&self) -> Vec<ConstructionError> {
