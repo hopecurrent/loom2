@@ -1,6 +1,6 @@
 //! Running looms step their records, over real HTTP.
 //!
-//! **`LOOM-host`** / **`LOOM-http-submit`** / **`LOOM-entry`.** `POST
+//! **`STOE-host`** / **`STOE-http-submit`** / **`STOE-entry`.** `POST
 //! /records` calls `step` with the record and replies with the step's
 //! result: the record is placed in its entry state and takes its first open
 //! way out in that same step. Later steps move it on. A loom serves each
@@ -18,10 +18,10 @@ use serde_json::{Value, json};
 use stoe_engine::AsItStands;
 use stoe_engine::MemoryStore;
 use stoe_engine::construct::LoomParts;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_server::command::Leaves;
 use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use stoe_server::weave::{self, HostConfig, RunningLoom};
+use stoe_server::loom::{self, HostConfig, RunningLoom};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -33,7 +33,7 @@ const CONFIG: HostConfig = HostConfig {
     token: None,
     adapters: Vec::new(),
     log_keep: None,
-    draft_sha256: None,
+    weave_sha256: None,
     image: None,
 };
 
@@ -52,7 +52,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// start, `queued`, and leased from there; a lease that runs out, after
 /// thirty minutes, puts it back in the queue.
 async fn dev(config: HostConfig) -> Result<RunningLoom, Failure> {
-    let parts: LoomParts<Value> = Definition::new()
+    let parts: LoomParts<Value> = Weave::new()
         .start("queued")
         .state("queued")
         .go("leased")
@@ -62,7 +62,7 @@ async fn dev(config: HostConfig) -> Result<RunningLoom, Failure> {
         .parts("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     let store = MemoryStore::new();
-    Ok(weave::start_at(("127.0.0.1", 0), parts, store, config).await?)
+    Ok(loom::start_at(("127.0.0.1", 0), parts, store, config).await?)
 }
 
 /// A work item whose record is in `state`, with nothing red.
@@ -113,11 +113,11 @@ fn unix_ms() -> Result<u64, Failure> {
 /// has left `queued` by the way out open there.
 const CLAIMED: [&str; 1] = ["leased"];
 
-/// **`LOOM-http-submit`** / **`LOOM-host`.** `POST /records` on the dev loom
+/// **`STOE-http-submit`** / **`STOE-host`.** `POST /records` on the dev loom
 /// is one call to `step`: by the time it replies, the work item has been
 /// placed in `queued` and has taken the one way out open there.
 #[tokio::test]
-async fn looms_http_submit_steps_the_work_item_before_it_replies() -> TestResult {
+async fn stoe_http_submit_steps_the_work_item_before_it_replies() -> TestResult {
     let loom = dev(CONFIG).await?;
     let client = reqwest::Client::new();
 
@@ -130,7 +130,7 @@ async fn looms_http_submit_steps_the_work_item_before_it_replies() -> TestResult
     Ok(())
 }
 
-/// **`LOOM-ladder`.** After the dev loom's steps have run, a posted work
+/// **`STOE-ladder`.** After the dev loom's steps have run, a posted work
 /// item has moved by the one row open from each state it was in, and by
 /// nothing else: `queued`, `leased`, never out of that order, and it
 /// entered `leased` when it was claimed.
@@ -138,7 +138,7 @@ async fn looms_http_submit_steps_the_work_item_before_it_replies() -> TestResult
 /// The item stops at `leased`, and that is expected: no step takes it
 /// further while its lease stands.
 #[tokio::test]
-async fn looms_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further() -> TestResult {
+async fn stoe_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further() -> TestResult {
     const ORDER: [&str; 2] = ["queued", "leased"];
     let loom = dev(CONFIG).await?;
     let client = reqwest::Client::new();
@@ -179,12 +179,12 @@ async fn looms_ladder_dev_steps_take_a_posted_work_item_to_leased_and_no_further
     Ok(())
 }
 
-/// **`LOOM-arrival`** / **`LOOM-http-submit`.** The same `Idempotency-Key`
+/// **`STOE-arrival`** / **`STOE-http-submit`.** The same `Idempotency-Key`
 /// posted twice is held once: the host hands it to `step` once, and
 /// replies to both with the ID the store handed out (R16). Two keys are two
 /// records, under two IDs, and a post with no key is always new.
 #[tokio::test]
-async fn looms_arrival_same_key_twice_is_held_once_and_no_key_is_new() -> TestResult {
+async fn stoe_arrival_same_key_twice_is_held_once_and_no_key_is_new() -> TestResult {
     let loom = dev(CONFIG).await?;
     let client = reqwest::Client::new();
 
@@ -213,12 +213,12 @@ async fn looms_arrival_same_key_twice_is_held_once_and_no_key_is_new() -> TestRe
     Ok(())
 }
 
-/// **`LOOM-entry`.** The state a sender wrote is not read. A fresh work item
+/// **`STOE-entry`.** The state a sender wrote is not read. A fresh work item
 /// posted with `"state": "done"` is placed in `queued`, and one posted with
 /// no state at all is too: each is claimed from there, as only a queued work
 /// item is, and neither is served as `done`.
 #[tokio::test]
-async fn looms_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestResult {
+async fn stoe_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestResult {
     let loom = dev(CONFIG).await?;
     let client = reqwest::Client::new();
     let says_done = json!({
@@ -254,11 +254,11 @@ async fn looms_entry_posted_work_item_saying_done_is_placed_in_queued() -> TestR
     Ok(())
 }
 
-/// **`LOOM-http-submit`.** A body that is not a JSON object is not a
+/// **`STOE-http-submit`.** A body that is not a JSON object is not a
 /// record: a shape error, 400, said in words, and nothing is held for it
 /// (decision 0025, the standing rule).
 #[tokio::test]
-async fn looms_http_submit_a_body_not_an_object_replies_400_in_words() -> TestResult {
+async fn stoe_http_submit_a_body_not_an_object_replies_400_in_words() -> TestResult {
     let loom = dev(CONFIG).await?;
     let client = reqwest::Client::new();
 
@@ -291,13 +291,13 @@ async fn stops_replying(client: &reqwest::Client, base: &str) -> bool {
     false
 }
 
-/// **`LOOM-host`.** An idle loom is not stepped. A loom with
+/// **`STOE-host`.** An idle loom is not stepped. A loom with
 /// nothing posted makes no call to `step` over a quiet second. A posted work
 /// item brings one: the post, which claims it. Then the next wake time is
 /// the end of the lease, and over another quiet second the host calls
 /// nothing.
 #[tokio::test]
-async fn looms_host_idle_loom_makes_no_step_calls() -> TestResult {
+async fn stoe_host_idle_loom_makes_no_step_calls() -> TestResult {
     const QUIET: Duration = Duration::from_secs(1);
     let loom = dev(CONFIG).await?;
     let client = reqwest::Client::new();
@@ -330,12 +330,12 @@ async fn looms_host_idle_loom_makes_no_step_calls() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** The host's tasks belong to the running loom and are
+/// **`STOE-host`.** The host's tasks belong to the running loom and are
 /// stopped by the loom's shutdown: `shutdown` returns once they and the
 /// server have ended, and the address replies no more. A loom that is
 /// dropped stops the same way.
 #[tokio::test]
-async fn looms_host_shutdown_stops_the_stepping_and_the_server() -> TestResult {
+async fn stoe_host_shutdown_stops_the_stepping_and_the_server() -> TestResult {
     let client = reqwest::Client::new();
 
     let loom = dev(CONFIG).await?;
@@ -380,13 +380,13 @@ async fn served_entry(client: &reqwest::Client, base: &str) -> Result<(String, u
     ))
 }
 
-/// **`LOOM-host`** / **`LOOM-http-held`.** A held record is served with
+/// **`STOE-host`** / **`STOE-http-held`.** A held record is served with
 /// `since` beside it, in RFC 3339: the time it entered the state it is in,
 /// so a person can see how long it has waited (decision 0025, point 8). It is never earlier than the post that brought the record; once
 /// steps have moved the record, the time is that of the step that last did,
 /// and then it stands, however often the record is polled.
 #[tokio::test]
-async fn looms_host_served_record_says_when_it_entered_its_state() -> TestResult {
+async fn stoe_host_served_record_says_when_it_entered_its_state() -> TestResult {
     let client = reqwest::Client::new();
 
     let still = dev(CONFIG).await?;

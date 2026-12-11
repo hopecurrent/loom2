@@ -2,7 +2,7 @@
 //! four parts, and nothing else is a word of it. The words are those of
 //! decision 0020, point 10, written as decision 0021 says.
 //!
-//! **`LOOM-words`** / **`LOOM-guard`** / **`LOOM-construct`.** Weavecode is
+//! **`STOE-words`** / **`STOE-guard`** / **`STOE-construct`.** Weavecode is
 //! written as JSON, the only form a host reads; the Rust calls in
 //! `stoe_engine::define` mirror it, for tests. A weave that uses every
 //! word, written with the Rust calls, is the same weave read from
@@ -16,7 +16,7 @@ use std::error::Error;
 use serde_json::Value;
 use stoe_core::{Expr, Op};
 use stoe_engine::construct::{Loom, LoomParts};
-use stoe_engine::define::{Definition, minutes};
+use stoe_engine::define::{Weave, minutes};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -39,11 +39,8 @@ const WORDS: [(&str, &[&str]); 4] = [
 /// Each word, and the Rust calls that write it. `move` is the list of ways
 /// out a state holds: every call on an open state writes into it.
 const CALLS: [(&str, &[&str]); 22] = [
-    ("start", &["Definition::start", "State::start"]),
-    (
-        "state",
-        &["Definition::state", "State::state", "Exit::state"],
-    ),
+    ("start", &["Weave::start", "State::start"]),
+    ("state", &["Weave::state", "State::state", "Exit::state"]),
     ("move", &["State"]),
     ("go", &["Conditioned::go", "State::go"]),
     ("when", &["State::when", "Exit::when"]),
@@ -94,7 +91,7 @@ fn compare(op: Op, left: &str, right: impl Into<Value>) -> Expr {
 
 /// A weave that uses every word, written with the Rust calls.
 #[rustfmt::skip]
-fn every_word() -> Definition {
+fn every_word() -> Weave {
     let ruled = Expr::compare(Op::Eq, Expr::field("ruling"), Expr::literal("yes"))
         .and(Expr::negate(compare(Op::Eq, "kind", "draft")))
         .and(Expr::Any(vec![
@@ -103,7 +100,7 @@ fn every_word() -> Definition {
             compare(Op::Le, "size", Value::Null),
             compare(Op::Gt, "size", 1),
         ]));
-    Definition::new()
+    Weave::new()
         .start("received")
         .state("received")
             .run("./validate --strict")
@@ -210,7 +207,7 @@ fn keys(value: &Value, found: &mut BTreeSet<String>) {
 /// The keys the reader says it reads, when `json` has one it does not:
 /// the list its error gives.
 fn listed(json: &str) -> Result<Vec<String>, String> {
-    let error = Definition::from_json(json)
+    let error = Weave::from_json(json)
         .err()
         .map(|error| error.to_string())
         .ok_or_else(|| format!("{json} was read"))?;
@@ -228,22 +225,22 @@ fn listed(json: &str) -> Result<Vec<String>, String> {
 
 /// Whether a weave that writes `json` is read.
 fn read(json: &str) -> bool {
-    Definition::from_json(json).is_ok()
+    Weave::from_json(json).is_ok()
 }
 
-/// **`LOOM-words`** / **`LOOM-construct`.** A weave that uses every
+/// **`STOE-words`** / **`STOE-construct`.** A weave that uses every
 /// word, written with the Rust calls, is equal to the same weave read
 /// from JSON, is written back the same, and builds.
 #[test]
-fn looms_words_every_word_written_in_rust_is_the_json_form() -> TestResult {
+fn stoe_words_every_word_written_in_rust_is_the_json_form() -> TestResult {
     let built = every_word();
-    let read = Definition::from_json(EVERY_WORD)?;
+    let read = Weave::from_json(EVERY_WORD)?;
     assert_eq!(read, built);
     assert_eq!(
         serde_json::from_str::<Value>(&built.to_json())?,
         every_word_json()?
     );
-    assert_eq!(Definition::from_json(&built.to_json())?, built);
+    assert_eq!(Weave::from_json(&built.to_json())?, built);
 
     let mut parts: LoomParts<Value> = built
         .parts("language")
@@ -254,11 +251,11 @@ fn looms_words_every_word_written_in_rust_is_the_json_form() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-words`** / **`LOOM-guard`.** The weave that uses every word
+/// **`STOE-words`** / **`STOE-guard`.** The weave that uses every word
 /// writes exactly the words, and `weavecode` at the top: no key of its JSON
 /// is anything else, and every word is one of its keys.
 #[test]
-fn looms_words_the_json_form_writes_exactly_the_words() -> TestResult {
+fn stoe_words_the_json_form_writes_exactly_the_words() -> TestResult {
     let mut found = BTreeSet::new();
     keys(&every_word_json()?, &mut found);
     // The version line at the top is written, and is not a word of the
@@ -270,12 +267,12 @@ fn looms_words_the_json_form_writes_exactly_the_words() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-words`** / **`LOOM-guard`.** The keys the reader reads, at each
+/// **`STOE-words`** / **`STOE-guard`.** The keys the reader reads, at each
 /// place a key is written, are exactly the words, and `weavecode` at the
 /// top, which says the version and is no word. A key it knows only to
 /// refuse, as written before decision 0018, 0020 or 0023, is not read.
 #[test]
-fn looms_words_the_reader_reads_exactly_the_words() -> TestResult {
+fn stoe_words_the_reader_reads_exactly_the_words() -> TestResult {
     let places = [
         r#"{ "weavecode": 1, "start": "a", "x": 1 }"#,
         r#"{ "weavecode": 1, "start": "a", "state": { "a": { "x": 1 } } }"#,
@@ -326,19 +323,19 @@ fn looms_words_the_reader_reads_exactly_the_words() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-words`.** The Rust calls are the same words: each word has a
+/// **`STOE-words`.** The Rust calls are the same words: each word has a
 /// call, and each call listed is for a word.
 #[test]
-fn looms_words_the_rust_calls_are_the_words() {
+fn stoe_words_the_rust_calls_are_the_words() {
     let called: BTreeSet<&str> = CALLS.iter().map(|(word, _)| *word).collect();
     assert_eq!(called, words());
     assert!(CALLS.iter().all(|(_, calls)| !calls.is_empty()));
 }
 
-/// **`LOOM-words`** / **`LOOM-guard`.** A word the language no longer has
+/// **`STOE-words`** / **`STOE-guard`.** A word the language no longer has
 /// is not read, wherever it would be written.
 #[test]
-fn looms_words_a_word_set_aside_is_not_read() {
+fn stoe_words_a_word_set_aside_is_not_read() {
     for word in NOT_WORDS {
         let places = [
             format!(r#"{{ "weavecode": 1, "start": "a", "{word}": "x" }}"#),

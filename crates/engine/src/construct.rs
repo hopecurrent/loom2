@@ -1,6 +1,6 @@
 //! Construction — a loom that cannot be one is not built.
 //!
-//! **`LOOM-construct`.** A loom MUST NOT start when its table, manifest, or
+//! **`STOE-construct`.** A loom MUST NOT start when its table, manifest, or
 //! effect set is internally inconsistent. It MUST report every inconsistency.
 //!
 //! Each way a weave can be wrong is one [`ConstructionError`] variant,
@@ -27,7 +27,7 @@ pub struct LoomParts<R, P = ()> {
     pub manifest: LoomManifest,
     /// The transitions the loom allows, in order; first match wins.
     pub table: Vec<Transition<R, P>>,
-    /// **`LOOM-start`.** The start: the state a record that comes in is
+    /// **`STOE-start`.** The start: the state a record that comes in is
     /// placed in when nothing places it elsewhere (decision 0018, point 2).
     pub start: String,
     /// Every state the loom has, each once: the start, each state the
@@ -37,7 +37,7 @@ pub struct LoomParts<R, P = ()> {
     /// before a way out of it opens. A step returns its next wake time from
     /// these.
     pub timeouts: Vec<Timeout>,
-    /// Each state's command, at most one for a state (`LOOM-verb`).
+    /// Each state's command, at most one for a state (`STOE-verb`).
     pub commands: Vec<Command>,
 }
 
@@ -52,7 +52,7 @@ impl<R, P> LoomParts<R, P> {
     }
 }
 
-/// **`LOOM-verb`.** How a state's command is run: the three verbs differ only
+/// **`STOE-verb`.** How a state's command is run: the three verbs differ only
 /// in what is done with what comes back. What comes back is never a record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -60,15 +60,15 @@ pub enum Verb {
     /// ended.
     Run,
     /// The record is replaced by what the command printed, on exit status 0
-    /// only (`LOOM-take`); the ways out may test how the command ended and
+    /// only (`STOE-take`); the ways out may test how the command ended and
     /// the new record.
     Take,
     /// The record is left as it was; the ways out may test how the command
-    /// ended and what it printed, for one try only (`LOOM-query`).
+    /// ended and what it printed, for one try only (`STOE-query`).
     Query,
 }
 
-/// **`LOOM-verb`.** A state's command: the state it is run in, its verb, and
+/// **`STOE-verb`.** A state's command: the state it is run in, its verb, and
 /// its line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
@@ -81,7 +81,7 @@ pub struct Command {
     pub line: Line,
 }
 
-/// **`LOOM-verb`.** A command as the weave writes it (decision 0020,
+/// **`STOE-verb`.** A command as the weave writes it (decision 0020,
 /// point 7): a string, the line to run, or a list, the program and each
 /// argument. Written in a document as itself: `"./check --strict"` or
 /// `["./check", "--strict"]`.
@@ -178,17 +178,17 @@ pub struct Loom<R, P = ()> {
 impl<R, P> Loom<R, P> {
     /// Build a loom from its parts, or say every reason it cannot be built.
     ///
-    /// **`LOOM-construct`.** Every fault is reported, not only the first:
+    /// **`STOE-construct`.** Every fault is reported, not only the first:
     /// table faults in row order, then each state given more than one
     /// command, then each way out after a command out of a state with none
-    /// (`LOOM-verb`), then each way out after a command that can never be
-    /// taken (`LOOM-exit`), in row order, then each way out of a state with
+    /// (`STOE-verb`), then each way out after a command that can never be
+    /// taken (`STOE-exit`), in row order, then each way out of a state with
     /// a command that is neither after it nor its timeout, in row order,
     /// then the manifest's name and endpoint. Construction does no IO: no
     /// clock, no socket, no fetch.
     ///
     /// A weave says which states it has and which is the start; see
-    /// [`Definition::parts`](crate::define::Definition::parts).
+    /// [`Weave::parts`](crate::define::Weave::parts).
     ///
     /// # Errors
     ///
@@ -231,7 +231,7 @@ impl<R, P> Loom<R, P> {
         &self.table
     }
 
-    /// **`LOOM-start`.** The start: where a record that comes in is placed
+    /// **`STOE-start`.** The start: where a record that comes in is placed
     /// when nothing places it elsewhere.
     #[must_use]
     pub fn start(&self) -> &str {
@@ -251,13 +251,13 @@ impl<R, P> Loom<R, P> {
         &self.timeouts
     }
 
-    /// **`LOOM-verb`.** Each state's command, at most one for a state.
+    /// **`STOE-verb`.** Each state's command, at most one for a state.
     #[must_use]
     pub fn commands(&self) -> &[Command] {
         &self.commands
     }
 
-    /// **`LOOM-verb`.** The command of `state`, when it has one.
+    /// **`STOE-verb`.** The command of `state`, when it has one.
     #[must_use]
     pub fn command(&self, state: &str) -> Option<&Command> {
         self.commands.iter().find(|command| command.state == state)
@@ -273,10 +273,10 @@ impl<R, P> Loom<R, P> {
     }
 }
 
-/// **`LOOM-construct`.** Every fault of the table and the commands, in the
+/// **`STOE-construct`.** Every fault of the table and the commands, in the
 /// order [`Loom::new`] documents: the table's, then the commands', then each
 /// way out beside a command. Everything but the manifest, whose address is
-/// the caller's: [`Definition::parts`](crate::define::Definition::parts)
+/// the caller's: [`Weave::parts`](crate::define::Weave::parts)
 /// runs this too, so a weave with faults of its own says these as well.
 pub(crate) fn check_table_and_commands<R, P>(
     table: &[Transition<R, P>],
@@ -336,7 +336,7 @@ fn winning_row<R, P>(table: &[Transition<R, P>], row: usize) -> Option<usize> {
     })
 }
 
-/// **`LOOM-verb`.** Add the commands' faults to `errors`: each state given
+/// **`STOE-verb`.** Add the commands' faults to `errors`: each state given
 /// more than one command, once, in the order first named; then each way out
 /// after a command out of a state that has none, in row order; then each way
 /// out after a command that can never be taken, in row order.
@@ -375,7 +375,7 @@ fn check_commands<R, P>(
         }
     }
 
-    // **`LOOM-exit`.** The completed ways out of a state are a ladder, and so
+    // **`STOE-exit`.** The completed ways out of a state are a ladder, and so
     // are the failed ones (decision 0008): one written after a way out of
     // the same ending with no condition is never reached.
     for (index, row) in table.iter().enumerate() {
@@ -397,7 +397,7 @@ fn check_commands<R, P>(
     }
 }
 
-/// **`LOOM-exit`.** Add to `errors`, in row order, each way out of a state
+/// **`STOE-exit`.** Add to `errors`, in row order, each way out of a state
 /// with a command that is not after the command and is not its timeout:
 /// only `completed`, `failed` and `after` may leave such a state (decision
 /// 0021), for any other could take the record away before its command ends.
@@ -497,7 +497,7 @@ pub enum ConstructionError {
         /// The endpoint, as the manifest gives it.
         endpoint: String,
     },
-    /// **`LOOM-start`.** The weave names no start, so a record that
+    /// **`STOE-start`.** The weave names no start, so a record that
     /// comes in has nowhere to be placed.
     NoStart,
     /// A way out is written after a way out of the same state that has no
@@ -511,19 +511,19 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
-    /// **`LOOM-start`.** The start is a state the loom does not have: the
+    /// **`STOE-start`.** The start is a state the loom does not have: the
     /// weave never opens it and no way out leads to it.
     UnknownStart {
         /// The start, as the weave gives it.
         state: String,
     },
-    /// **`LOOM-verb`.** A state is given more than one command. A state has
+    /// **`STOE-verb`.** A state is given more than one command. A state has
     /// at most one: two commands are two states.
     TwoCommands {
         /// The state given more than one command.
         state: String,
     },
-    /// **`LOOM-verb`.** A way out after a command leaves a state that has no
+    /// **`STOE-verb`.** A way out after a command leaves a state that has no
     /// command, so there is nothing for it to be after.
     NoCommand {
         /// The way out's index in the table: its row.
@@ -533,7 +533,7 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
-    /// **`LOOM-exit`.** A way out after a command is written after one of
+    /// **`STOE-exit`.** A way out after a command is written after one of
     /// the same ending, out of the same state, that has no condition. The
     /// completed ways out are a ladder, as are the failed ones, and the
     /// unconditioned one is always open, so this one can never be taken
@@ -548,7 +548,7 @@ pub enum ConstructionError {
         /// The state the way out goes to.
         to: String,
     },
-    /// **`LOOM-exit`.** A way out of a state with a command is not after
+    /// **`STOE-exit`.** A way out of a state with a command is not after
     /// the command, and is not the state's timeout. Only `completed`, `failed`
     /// and `after` may leave a state with a command: any other could take
     /// the record away before its command ends.

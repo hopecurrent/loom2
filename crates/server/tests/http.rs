@@ -1,6 +1,6 @@
 //! The HTTP surface a loom is served on: its manifest, submitting and
-//! holding, over a real listener on port 0 (`LOOM-http-manifest`,
-//! `LOOM-http-held`, `LOOM-http-submit`).
+//! holding, over a real listener on port 0 (`STOE-http-manifest`,
+//! `STOE-http-held`, `STOE-http-submit`).
 
 mod example;
 mod support;
@@ -10,11 +10,11 @@ use std::error::Error;
 use axum::http::StatusCode;
 use stoe_core::LoomManifest;
 use stoe_engine::AsItStands;
-use stoe_engine::serve::Draft;
+use stoe_engine::serve::WeaveId;
 use stoe_server::command::Leaves;
 use stoe_server::host;
 use stoe_server::http::{self, HELD_PATH, MANIFEST_PATH, RECORDS_PATH, SubmitError};
-use stoe_server::weave::HostConfig;
+use stoe_server::loom::HostConfig;
 use support::StandIn;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -46,11 +46,11 @@ impl Drop for Server {
 async fn start(manifest: LoomManifest, records: StandIn) -> Result<Server, Box<dyn Error>> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let address = listener.local_addr()?;
-    let draft = Draft {
+    let weave = WeaveId {
         name: manifest.name.clone(),
         sha256: None,
     };
-    let app = http::router(manifest, records, draft);
+    let app = http::router(manifest, records, weave);
 
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
@@ -63,12 +63,12 @@ async fn start(manifest: LoomManifest, records: StandIn) -> Result<Server, Box<d
 }
 
 // -----------------------------------------------------------------------
-// **`LOOM-manifest`** / **`LOOM-http-manifest`.** `GET
+// **`STOE-manifest`** / **`STOE-http-manifest`.** `GET
 // /.well-known/loom.json` returns the manifest with name, id and endpoint.
 // -----------------------------------------------------------------------
 
 #[tokio::test]
-async fn loom_http_manifest_returns_200_with_every_manifest_field() -> TestResult {
+async fn stoe_http_manifest_returns_200_with_every_manifest_field() -> TestResult {
     let expected = sample_manifest();
     let server = start(expected.clone(), StandIn::new()).await?;
 
@@ -86,10 +86,10 @@ async fn loom_http_manifest_returns_200_with_every_manifest_field() -> TestResul
     Ok(())
 }
 
-/// **`LOOM-http-held`.** `GET /held` replies to a poisoned store with 500
+/// **`STOE-http-held`.** `GET /held` replies to a poisoned store with 500
 /// and the JSON error body a refused submit gets.
 #[tokio::test]
-async fn looms_http_held_poisoned_store_replies_500() -> TestResult {
+async fn stoe_http_held_poisoned_store_replies_500() -> TestResult {
     let records = StandIn::new();
     records.poison();
 
@@ -110,13 +110,13 @@ async fn looms_http_held_poisoned_store_replies_500() -> TestResult {
 }
 
 // -----------------------------------------------------------------------
-// **`LOOM-http-submit`.** `POST /records` ingests the record that is its
+// **`STOE-http-submit`.** `POST /records` ingests the record that is its
 // body, replies 201 with its ID, and keeps only one copy of a post whose
-// `Idempotency-Key` it was sent before (`LOOM-arrival`).
+// `Idempotency-Key` it was sent before (`STOE-arrival`).
 // -----------------------------------------------------------------------
 
 #[tokio::test]
-async fn loom_http_submit_returns_201_and_duplicate_id_is_idempotent() -> TestResult {
+async fn stoe_http_submit_returns_201_and_duplicate_id_is_idempotent() -> TestResult {
     let records = StandIn::new();
     let server = start(sample_manifest(), records.clone()).await?;
     let client = reqwest::Client::new();
@@ -149,7 +149,7 @@ async fn loom_http_submit_returns_201_and_duplicate_id_is_idempotent() -> TestRe
 /// A store of records alone holds no record in a state: what it keeps it
 /// does not hold.
 #[tokio::test]
-async fn loom_http_plain_store_holds_nothing() -> TestResult {
+async fn stoe_http_plain_store_holds_nothing() -> TestResult {
     let records = StandIn::new();
     records.hold("known", serde_json::json!({ "id": "known" }));
 
@@ -166,12 +166,12 @@ async fn loom_http_plain_store_holds_nothing() -> TestResult {
 }
 
 // -----------------------------------------------------------------------
-// **`LOOM-http-submit`.** A shape error replies with 400 and says what is
+// **`STOE-http-submit`.** A shape error replies with 400 and says what is
 // wrong.
 // -----------------------------------------------------------------------
 
 #[test]
-fn loom_http_submit_shape_error_is_400_and_says_what_is_wrong() {
+fn stoe_http_submit_shape_error_is_400_and_says_what_is_wrong() {
     let error = SubmitError::Shape {
         message: "invalid record".into(),
     };
@@ -181,12 +181,12 @@ fn loom_http_submit_shape_error_is_400_and_says_what_is_wrong() {
 }
 
 // -----------------------------------------------------------------------
-// **`LOOM-http-submit`.** A gate error replies with 422 and carries the gate's
+// **`STOE-http-submit`.** A gate error replies with 422 and carries the gate's
 // message.
 // -----------------------------------------------------------------------
 
 #[test]
-fn loom_http_submit_gate_error_is_422_and_carries_the_message() {
+fn stoe_http_submit_gate_error_is_422_and_carries_the_message() {
     let error = SubmitError::Gate {
         message: "tests are red".into(),
     };
@@ -195,7 +195,7 @@ fn loom_http_submit_gate_error_is_422_and_carries_the_message() {
     assert_eq!(error.to_string(), "tests are red");
 }
 
-// **`LOOM-http-submit`.** A body that is not a JSON object, or an
+// **`STOE-http-submit`.** A body that is not a JSON object, or an
 // `Idempotency-Key` that is not a Structured Field String, is refused as
 // malformed: 400, and the body says what is wrong in words. The gate is
 // never asked (decision 0025, the standing rule).
@@ -226,10 +226,10 @@ async fn assert_shape_refusal(body: &str, key: Option<&str>, said: &str) -> Test
     Ok(())
 }
 
-/// **`LOOM-http-submit`.** A body that is not a JSON object is refused,
+/// **`STOE-http-submit`.** A body that is not a JSON object is refused,
 /// in words.
 #[tokio::test]
-async fn loom_http_submit_a_body_not_an_object_replies_400_in_words() -> TestResult {
+async fn stoe_http_submit_a_body_not_an_object_replies_400_in_words() -> TestResult {
     let said = "the body is the record, and a record is a JSON object, not";
     for (body, kind) in [
         ("7", "a number"),
@@ -243,10 +243,10 @@ async fn loom_http_submit_a_body_not_an_object_replies_400_in_words() -> TestRes
     Ok(())
 }
 
-/// **`LOOM-arrival`.** An `Idempotency-Key` that is not a Structured Field
+/// **`STOE-arrival`.** An `Idempotency-Key` that is not a Structured Field
 /// String is refused, in words: the weave makes it one.
 #[tokio::test]
-async fn loom_http_submit_a_key_not_a_string_replies_400_in_words() -> TestResult {
+async fn stoe_http_submit_a_key_not_a_string_replies_400_in_words() -> TestResult {
     let said =
         r#"Idempotency-Key is a string in double quotes, as Idempotency-Key: "8e03978e", not"#;
     for key in ["ev-001", r#""ev-001"#, r#""a\b""#, "\"a\tb\""] {
@@ -260,7 +260,7 @@ async fn loom_http_submit_a_key_not_a_string_replies_400_in_words() -> TestResul
 // -----------------------------------------------------------------------
 
 #[tokio::test]
-async fn loom_http_unknown_path_returns_404() -> TestResult {
+async fn stoe_http_unknown_path_returns_404() -> TestResult {
     let server = start(sample_manifest(), StandIn::new()).await?;
     let response = reqwest::Client::new()
         .get(format!("{}/not-a-loom-path", server.base))
@@ -272,7 +272,7 @@ async fn loom_http_unknown_path_returns_404() -> TestResult {
 }
 
 // -----------------------------------------------------------------------
-// **`LOOM-side-channel`** / **`LOOM-http-submit`.** A sender names the
+// **`STOE-side-channel`** / **`STOE-http-submit`.** A sender names the
 // state a record is placed in with `?state=`.
 // -----------------------------------------------------------------------
 
@@ -281,14 +281,14 @@ fn work_item(id: &str) -> serde_json::Value {
     example::work_item(id, "fix", &["weave-login"], &[])
 }
 
-/// **`LOOM-side-channel`** / **`LOOM-http-submit`.** On the native host, a
+/// **`STOE-side-channel`** / **`STOE-http-submit`.** On the native host, a
 /// post with `?state=` lands in that state, its value percent-decoded; a
 /// post with none lands at the start; a post to a state the loom does not
 /// have is 422, names the state, and nothing is held for it. The dev
 /// example's two commands here run until the loom stops, so a record placed
 /// where one runs stays there.
 #[tokio::test]
-async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
+async fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
     let config = HostConfig {
         leaves: Leaves::none()
             .with("work", "sleep 600")
@@ -346,15 +346,15 @@ async fn looms_side_channel_a_post_lands_in_the_state_it_names() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-start`** / **`LOOM-http-held`.** On the
+/// **`STOE-entry`** / **`STOE-start`** / **`STOE-http-held`.** On the
 /// native host a post needs no `type`, and its type is not read: a record
 /// posted with none, or with one the loom was never told of, is placed at
 /// the start as a work item is (R13). `GET /held` serves every record the
 /// loom holds, each as it stands, with its ID and its state;
-/// `GET /held/{anything}` is 404. **`LOOM-no-produce`.** Nothing produced
+/// `GET /held/{anything}` is 404. **`STOE-no-produce`.** Nothing produced
 /// is served: `GET /records/{anything}` is 404 too.
 #[tokio::test]
-async fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> TestResult {
+async fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> TestResult {
     let config = HostConfig {
         leaves: Leaves::none()
             .with("work", "sleep 600")

@@ -3,7 +3,7 @@
 //! The document is written by state, in the builder's words, not as the
 //! table the engine walks: see the [parent module](super) for what it looks
 //! like. This module is the shape serde reads and writes, and the two
-//! conversions between it and a [`Definition`].
+//! conversions between it and a [`Weave`].
 
 use std::fmt;
 use std::time::Duration;
@@ -14,7 +14,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use stoe_core::{Exited, Expr};
 
-use super::{Condition, Definition, WayOut};
+use super::{Condition, WayOut, Weave};
 use crate::construct::{Command, Line, Verb};
 
 /// The units a length of time is written in, longest first, each with its
@@ -107,7 +107,7 @@ pub(super) struct Document {
         deserialize_with = "no_loom"
     )]
     _loom: Option<IgnoredAny>,
-    /// **`LOOM-start`.** The start, at the top of the document.
+    /// **`STOE-start`.** The start, at the top of the document.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     start: String,
     /// The key the entry states were written under before decision 0020:
@@ -265,7 +265,7 @@ struct Body {
     ways: Vec<WayOut>,
 }
 
-/// **`LOOM-verb`.** The key `verb` is written under.
+/// **`STOE-verb`.** The key `verb` is written under.
 fn word(verb: Verb) -> &'static str {
     match verb {
         Verb::Run => "run",
@@ -640,23 +640,23 @@ impl<'de> Deserialize<'de> for GoesTo {
     }
 }
 
-impl From<Definition> for Document {
-    /// The document of `definition`: each state once, where it was first
+impl From<Weave> for Document {
+    /// The document of `weave`: each state once, where it was first
     /// opened, with every way out of it in the order written.
-    fn from(definition: Definition) -> Self {
+    fn from(weave: Weave) -> Self {
         let mut states: Vec<(String, Body)> = Vec::new();
-        for state in &definition.states {
+        for state in &weave.states {
             if !states.iter().any(|(name, _)| name == state) {
                 states.push((state.clone(), Body::default()));
             }
         }
-        for way in &definition.ways {
+        for way in &weave.ways {
             // The builder writes a way out only from a state it has opened.
             if let Some((_, body)) = states.iter_mut().find(|(name, _)| *name == way.from) {
                 body.ways.push(way.clone());
             }
         }
-        for command in definition.commands {
+        for command in weave.commands {
             // A command is read only into a state the document opens; the
             // first one given a state is written.
             if let Some((_, body)) = states.iter_mut().find(|(name, _)| *name == command.state) {
@@ -667,7 +667,7 @@ impl From<Definition> for Document {
         Self {
             weavecode: WEAVECODE.last().copied(),
             _loom: None,
-            start: definition.start,
+            start: weave.start,
             _entries: None,
             state: States(states),
             _states: None,
@@ -675,8 +675,8 @@ impl From<Definition> for Document {
     }
 }
 
-/// Serde reads a [`Definition`] through this.
-impl TryFrom<Document> for Definition {
+/// Serde reads a [`Weave`] through this.
+impl TryFrom<Document> for Weave {
     type Error = &'static str;
 
     /// The weave `document` writes. Every fault of the document but
@@ -688,22 +688,22 @@ impl TryFrom<Document> for Definition {
         if document.weavecode.is_none() {
             return Err(NO_WEAVECODE);
         }
-        let mut definition = Self {
+        let mut weave = Self {
             start: document.start,
             ..Self::default()
         };
         for (state, body) in document.state.0 {
-            definition.ways.extend(body.ways);
+            weave.ways.extend(body.ways);
             if let Some((verb, line)) = body.command {
-                definition.commands.push(Command {
+                weave.commands.push(Command {
                     state: state.clone(),
                     verb,
                     line,
                 });
             }
-            definition.states.push(state);
+            weave.states.push(state);
         }
-        Ok(definition)
+        Ok(weave)
     }
 }
 

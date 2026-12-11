@@ -2,7 +2,7 @@
 //!
 //! [`Host`] is everything the Worker does for a loom that is not a Worker
 //! type. It is handed a weave, as data, and a database; it names no
-//! table, no state and no record type (`LOOM-host`). It chooses no
+//! table, no state and no record type (`STOE-host`). It chooses no
 //! transition and evaluates no guard: every one of those is the engine's
 //! `step`. A record is the JSON that arrived.
 //!
@@ -14,14 +14,14 @@
 //!   `Idempotency-Key` was handed to `step` before is not handed again: it
 //!   is replied to with the
 //!   ID its record was held under, also when that record is gone
-//!   (**`LOOM-arrival`**, R16). The store keeps those IDs in a table of
+//!   (**`STOE-arrival`**, R16). The store keeps those IDs in a table of
 //!   their own.
 //! - **The alarm fires.** [`Host::alarm`] calls `step` with nothing: that
 //!   is a timer.
 //! - **A state's command ends.** [`Host::finished`]: see below.
 //!
-//! **`LOOM-entry`.** The weave names its start, and what the host is
-//! told says nothing of where a record is placed. **`LOOM-start`.** A
+//! **`STOE-entry`.** The weave names its start, and what the host is
+//! told says nothing of where a record is placed. **`STOE-start`.** A
 //! record sent to no state is placed at the start, as on the native host
 //! (decision 0020, point 8). No upstream is polled (decision 0019).
 //!
@@ -32,7 +32,7 @@
 //! decides the wake time, so a host that was stopped at any moment sets the
 //! right alarm on the next request.
 //!
-//! **A state's command** (`LOOM-verb`, `LOOM-exit`). A step also returns
+//! **A state's command** (`STOE-verb`, `STOE-exit`). A step also returns
 //! the commands it started, each with its number. The host says which to
 //! start ([`Host::commands`]), each found in the threading's leaves
 //! (R8), and the Worker tells a container object for each, named by the
@@ -59,12 +59,12 @@ use std::time::Duration;
 use serde_json::Value;
 use stoe_core::LoomManifest;
 use stoe_engine::construct::Loom;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::event::{CONTENT_TYPE, Event, LOG_KEEP};
 use stoe_engine::host::{
-    Adapter, AdapterTo, CHALLENGE, HostDocument, RETRY_MS, Token, UrlValue, allows,
+    Adapter, AdapterTo, CHALLENGE, RETRY_MS, Threading, Token, UrlValue, allows,
 };
-use stoe_engine::serve::{self, Draft, Reply, SubmitError};
+use stoe_engine::serve::{self, Reply, SubmitError, WeaveId};
 use stoe_engine::step::Ending;
 use stoe_engine::{Arrival, Ended, Engine, Line, Outcome, StepError, Stepped, Store};
 
@@ -77,7 +77,7 @@ use crate::store::SqlStore;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     /// The loom's weave, as its JSON document.
-    pub definition: String,
+    pub weave: String,
     /// The loom's name, which its manifest carries. A weave has no
     /// name (decision 0020): [`Config::read`] names the loom after its
     /// endpoint ([`name_of`]).
@@ -102,16 +102,16 @@ pub struct Config {
 impl Config {
     /// What a Worker's variables say.
     ///
-    /// `definition` is the loom's weave, as its JSON document: the
+    /// `weave` is the loom's weave, as its JSON document: the
     /// Worker knows no weave by name, and is handed the one it serves
     /// as data. It is read when the host starts ([`Host::start`]).
     /// `endpoint` is the address the Worker is reached at. A posted record
     /// is placed at the start, or in the state its sender names. The loom
     /// is named after `endpoint` ([`name_of`]).
     #[must_use]
-    pub fn read(definition: &str, endpoint: &str) -> Self {
+    pub fn read(weave: &str, endpoint: &str) -> Self {
         Self {
-            definition: definition.to_string(),
+            weave: weave.to_string(),
             name: name_of(endpoint),
             endpoint: endpoint.trim().trim_end_matches('/').to_string(),
             leaves: Leaves::default(),
@@ -122,7 +122,7 @@ impl Config {
     }
 
     /// What a threading says, for a Worker reached at `endpoint` that
-    /// serves `definition`, the loom's weave as its JSON document: the
+    /// serves `weave`, the loom's weave as its JSON document: the
     /// same threading a native host is started with (`--host`), and
     /// every key of it.
     ///
@@ -145,8 +145,8 @@ impl Config {
     ///
     /// What is wrong with the document; and a header that names a
     /// variable, as none is read here ([`Config::document_in`] reads them).
-    pub fn document(json: &str, definition: &str, endpoint: &str) -> Result<Self, String> {
-        Self::document_in(json, definition, endpoint, |_| None)
+    pub fn document(json: &str, weave: &str, endpoint: &str) -> Result<Self, String> {
+        Self::document_in(json, weave, endpoint, |_| None)
     }
 
     /// [`Config::document`], with each adapter's header that names a
@@ -160,12 +160,12 @@ impl Config {
     /// value in.
     pub fn document_in(
         json: &str,
-        definition: &str,
+        weave: &str,
         endpoint: &str,
         lookup: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
-        let document = HostDocument::from_json(json).map_err(|error| format!("HOST: {error}"))?;
-        let mut config = Self::read(definition, endpoint);
+        let document = Threading::from_json(json).map_err(|error| format!("HOST: {error}"))?;
+        let mut config = Self::read(weave, endpoint);
         config.log_keep = document.log_keep();
         config.leaves = document
             .leaves
@@ -224,7 +224,7 @@ pub struct Host<Q: Sql> {
     token: Option<Token>,
     /// The weave `GET /health` says the loom runs: its name, and the
     /// SHA-256 of the weave as the host was handed it.
-    draft: Draft,
+    weave: WeaveId,
     /// The state's commands to start that have not been asked for yet: one
     /// for each a step started.
     commands: Vec<CommandStart>,
@@ -268,9 +268,8 @@ impl<Q: Sql> Host<Q> {
     /// Every reason the host cannot start: the weave is not one, it
     /// does not make a loom, or the store's tables could not be made.
     pub fn start(config: &Config, sql: Q) -> Result<Self, String> {
-        let definition =
-            Definition::from_json(&config.definition).map_err(|error| format!("weave: {error}"))?;
-        let mut parts = definition
+        let weave = Weave::from_json(&config.weave).map_err(|error| format!("weave: {error}"))?;
+        let mut parts = weave
             .parts::<Value, ()>(&config.name)
             .map_err(join_reasons)?;
         parts.manifest.id = format!("{}::{}", parts.manifest.name, config.endpoint);
@@ -284,7 +283,7 @@ impl<Q: Sql> Host<Q> {
             armed: None,
             lines: config.leaves.clone(),
             token: config.token.clone(),
-            draft: Draft::of(&config.name, config.definition.as_bytes()),
+            weave: WeaveId::of(&config.name, config.weave.as_bytes()),
             commands: Vec::new(),
             log: Vec::new(),
             addresses: config.adapters.clone(),
@@ -329,7 +328,7 @@ impl<Q: Sql> Host<Q> {
         let response = match route(request) {
             Err(response) => response,
             Ok(Route::Manifest) => Reply::manifest(self.manifest()).into(),
-            Ok(Route::Health) => Response::health(Reply::health(&self.draft)),
+            Ok(Route::Health) => Response::health(Reply::health(&self.weave)),
             Ok(Route::Held) => {
                 // In the store's own words.
                 let held = serve::held(&self.engine).map_err(|error| match error {
@@ -359,7 +358,7 @@ impl<Q: Sql> Host<Q> {
     /// at `now`, sent to `state` when the sender named one, and say
     /// the ID the store handed out for it, or why it was refused.
     ///
-    /// **`LOOM-arrival`.** A post whose `Idempotency-Key` was handed to
+    /// **`STOE-arrival`.** A post whose `Idempotency-Key` was handed to
     /// `step` before is not handed again: the reply is the ID its record was
     /// held under, whether or not that record is held still. The key is kept
     /// with the step's saves, once the record is held; a post that was
@@ -460,7 +459,7 @@ impl<Q: Sql> Host<Q> {
         (response, self.sooner(now))
     }
 
-    /// **`LOOM-exit`.** Call `step` with no arrival and how command
+    /// **`STOE-exit`.** Call `step` with no arrival and how command
     /// `number` ended (R10), and write the end of its standard error, or
     /// why it has no exit, to the log with its number (R11). The error is
     /// the status to reply with, and why: the store could not keep it.
@@ -543,7 +542,7 @@ impl<Q: Sql> Host<Q> {
         wanted.map_or(Alarm::None, Alarm::At)
     }
 
-    /// **`LOOM-verb`.** The state's commands to start now: one for each a
+    /// **`STOE-verb`.** The state's commands to start now: one for each a
     /// step has started since this was last asked. The Worker tells a
     /// container object for each, named by its number.
     pub fn commands(&mut self) -> Vec<CommandStart> {
@@ -552,7 +551,7 @@ impl<Q: Sql> Host<Q> {
 
     /// The lines for the Worker's log since this was last asked: the end of
     /// a state's command's standard error, with its number (R11), and one
-    /// for each record that is gone, with the state it left (`LOOM-gone`).
+    /// for each record that is gone, with the state it left (`STOE-gone`).
     /// Nothing of either is kept.
     pub fn log(&mut self) -> Vec<String> {
         std::mem::take(&mut self.log)
@@ -582,7 +581,7 @@ impl<Q: Sql> Host<Q> {
         let (first, count) = self.said.get_or_insert((now, 0));
         let id = format!("{first}-{count}");
         *count += 1;
-        let body = event.to_json(&self.draft.name, &id, now);
+        let body = event.to_json(&self.weave.name, &id, now);
         self.posts.extend(takers.map(|address| Post {
             url: address.url.clone(),
             read_from: address.read_from(),
@@ -592,7 +591,7 @@ impl<Q: Sql> Host<Q> {
     }
 
     /// What a step did: a [`CommandStart`] for each command it started, found in the threading's leaves (R8), and a
-    /// line for the log for each record that is gone (`LOOM-gone`), as the
+    /// line for the log for each record that is gone (`STOE-gone`), as the
     /// native host writes it.
     ///
     /// Each move, each record gone and each command started is said as an

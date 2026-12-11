@@ -1,6 +1,6 @@
 //! `Journal`: what a loom held before a restart, it holds after it.
 //!
-//! **`LOOM-host`** / **`LOOM-step`.** The first tests step a dev loom, written
+//! **`STOE-host`** / **`STOE-step`.** The first tests step a dev loom, written
 //! here, by hand over a journal, drop it, which is all a restart is to a store with
 //! no shutdown step, and open the same file again. The file is written to
 //! directly where a test needs the state a killed process leaves behind.
@@ -16,14 +16,14 @@ use std::{
 
 use serde_json::{Value, json};
 use stoe_engine::construct::{Loom, LoomParts};
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::record::Entry;
 use stoe_engine::{Arrival, AsItStands, Engine, Outcome, Store};
 use stoe_server::{
     host,
     http::{HELD_PATH, RECORDS_PATH},
     journal::Journal,
-    weave::{HostConfig, Sent},
+    loom::{HostConfig, Sent},
 };
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -35,7 +35,7 @@ struct JournalFile(PathBuf);
 impl JournalFile {
     /// A path no other test uses: the process ID and the test's own `name`.
     fn new(name: &str) -> Self {
-        Self::called(&format!("loom-journal-{}-{name}.jsonl", std::process::id()))
+        Self::called(&format!("stoe-journal-{}-{name}.jsonl", std::process::id()))
     }
 
     /// The file `file` in the temporary directory, which need not be a
@@ -70,8 +70,8 @@ type Dev = Engine<Value, Journal<Value>>;
 /// A dev loom: a work item is placed at the start, `queued`, and leased
 /// from there; a lease that runs out, after thirty minutes, puts it back in
 /// the queue.
-fn leasing() -> Definition {
-    Definition::new()
+fn leasing() -> Weave {
+    Weave::new()
         .start("queued")
         .state("queued")
         .go("leased")
@@ -107,12 +107,12 @@ fn stands(dev: &Dev, id: &str) -> Option<(String, u64)> {
     Some((held.state.clone(), held.since))
 }
 
-/// **`LOOM-host`.** A loom stepped over a journal and opened again holds
+/// **`STOE-host`.** A loom stepped over a journal and opened again holds
 /// what it held: each record in its state with the time it entered it, and
 /// the next wake time. The steps after the restart carry on from there, and
-/// an ID handed out before it is not handed out again (`LOOM-arrival`).
+/// an ID handed out before it is not handed out again (`STOE-arrival`).
 #[test]
-fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult {
+fn stoe_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let file = JournalFile::new("holds");
 
@@ -147,11 +147,11 @@ fn looms_host_journal_holds_after_a_restart_what_it_held_before() -> TestResult 
     Ok(())
 }
 
-/// **`LOOM-host`.** A process killed after a record was saved as it was
+/// **`STOE-host`.** A process killed after a record was saved as it was
 /// placed, and before its move was saved, finds the record as it was
 /// placed, due at once: the next step moves it, and nothing is lost.
 #[test]
-fn looms_host_journal_killed_before_a_move_is_saved_steps_the_record_again() -> TestResult {
+fn stoe_host_journal_killed_before_a_move_is_saved_steps_the_record_again() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let file = JournalFile::new("between");
 
@@ -176,11 +176,11 @@ fn looms_host_journal_killed_before_a_move_is_saved_steps_the_record_again() -> 
     Ok(())
 }
 
-/// **`LOOM-host`.** A tail with no newline is a write a kill cut short, in a
+/// **`STOE-host`.** A tail with no newline is a write a kill cut short, in a
 /// step that was never replied to: the journal opens without it, cuts it from
 /// the file, and carries on.
 #[test]
-fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
+fn stoe_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let file = JournalFile::new("torn");
 
@@ -203,12 +203,12 @@ fn looms_host_journal_opens_without_a_line_a_kill_cut_short() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-arrival`** / **`LOOM-host`.** A step's writes held and written
+/// **`STOE-arrival`** / **`STOE-host`.** A step's writes held and written
 /// with the key of the post its record arrived in are one line: a file cut at any
 /// byte of that line holds the record and the key, or neither,
 /// and what was before it. A cut line is dropped on opening.
 #[test]
-fn looms_arrival_journal_cut_anywhere_holds_the_record_and_its_envelope_or_neither() -> TestResult {
+fn stoe_arrival_journal_cut_anywhere_holds_the_record_and_its_envelope_or_neither() -> TestResult {
     const T: u64 = 1_700_000_000_000;
     let file = JournalFile::new("one-write");
 
@@ -242,13 +242,13 @@ fn looms_arrival_journal_cut_anywhere_holds_the_record_and_its_envelope_or_neith
     Ok(())
 }
 
-/// **`LOOM-host`.** A whole line that is not one the journal wrote is
+/// **`STOE-host`.** A whole line that is not one the journal wrote is
 /// damage, not a crash: the journal does not open, and says which line. A
-/// path that is not a file does not open either. **`LOOM-no-produce`.** A
+/// path that is not a file does not open either. **`STOE-no-produce`.** A
 /// line of what a step produced is a store saved before (R12): it is not
 /// read either, nor is a record saved with the envelope it arrived in.
 #[test]
-fn looms_host_journal_does_not_guess_past_a_damaged_line() -> TestResult {
+fn stoe_host_journal_does_not_guess_past_a_damaged_line() -> TestResult {
     let file = JournalFile::new("damaged");
     fs::write(file.path(), "\"Numbered\"\nnot a line\n")?;
 
@@ -275,12 +275,12 @@ fn looms_host_journal_does_not_guess_past_a_damaged_line() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** A journal saved before `since` was kept beside the
+/// **`STOE-host`.** A journal saved before `since` was kept beside the
 /// record, when a record's time of entry was written as `entered_at`, is
 /// not read: it does not open, and says which line (decision 0025, point
 /// 8; as 22.24). One saved with `since` opens, and holds the time.
 #[test]
-fn looms_host_journal_saved_before_since_is_not_read() -> TestResult {
+fn stoe_host_journal_saved_before_since_is_not_read() -> TestResult {
     let file = JournalFile::new("before-since");
     let before = r#"{"Saved":[{"id":"1","record":{"state":"queued"},"entered_at":5},null]}"#;
     fs::write(file.path(), format!("\"Identified\"\n{before}\n"))?;
@@ -297,13 +297,13 @@ fn looms_host_journal_saved_before_since_is_not_read() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** A journal saved before a record's state was kept beside
+/// **`STOE-host`.** A journal saved before a record's state was kept beside
 /// it, when the state was a field of the record, is not read: it does not
 /// open, and says which line (decision 0025, point 8; as 22.24). One saved
 /// with `state` beside the record opens, and holds it there, a `state` in
 /// the record a field like any other.
 #[test]
-fn looms_host_journal_saved_before_state_is_not_read() -> TestResult {
+fn stoe_host_journal_saved_before_state_is_not_read() -> TestResult {
     let file = JournalFile::new("before-state");
     let before = r#"{"Saved":[{"id":"1","since":5,"record":{"state":"queued"}},null]}"#;
     fs::write(file.path(), format!("\"Identified\"\n{before}\n"))?;
@@ -324,12 +324,12 @@ fn looms_host_journal_saved_before_state_is_not_read() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** A journal saved before a record's log was kept beside
+/// **`STOE-host`.** A journal saved before a record's log was kept beside
 /// it is not read: it does not open, and says which line (decisions 0024
 /// and 0025, point 8; as 22.24). One saved with `log` opens, and holds each
 /// entry.
 #[test]
-fn looms_host_journal_saved_before_log_is_not_read() -> TestResult {
+fn stoe_host_journal_saved_before_log_is_not_read() -> TestResult {
     let file = JournalFile::new("before-log");
     let before = r#"{"Saved":[{"id":"1","state":"queued","since":5,"record":{}},null]}"#;
     fs::write(file.path(), format!("\"Identified\"\n{before}\n"))?;
@@ -376,20 +376,20 @@ async fn leased(client: &reqwest::Client, base: &str) -> Result<AsItStands, Fail
     Err("the work item was never leased".into())
 }
 
-/// **`LOOM-host`** / **`LOOM-http-submit`.** A loom started with a journal,
+/// **`STOE-host`** / **`STOE-http-submit`.** A loom started with a journal,
 /// stopped and started again from the same file loses nothing it replied
 /// 201 for: the work item is served as it stood, under the ID the reply
-/// gave, and the same post again changes nothing (**`LOOM-arrival`**: the
+/// gave, and the same post again changes nothing (**`STOE-arrival`**: the
 /// journal keeps the post's key). A loom that starts with a record
 /// already due steps it without being asked.
 #[tokio::test]
-async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestResult {
+async fn stoe_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestResult {
     let file = JournalFile::new("restart");
     let client = reqwest::Client::new();
     // The loom is named after its weave's file.
-    let definition = JournalFile::called(&format!("loom-journal-{}-dev.json", std::process::id()));
-    fs::write(definition.path(), leasing().to_json())?;
-    let dev = definition.path().to_path_buf();
+    let weave = JournalFile::called(&format!("stoe-journal-{}-dev.json", std::process::id()));
+    fs::write(weave.path(), leasing().to_json())?;
+    let dev = weave.path().to_path_buf();
     let start = || {
         host::start_at(
             &dev,
@@ -411,7 +411,7 @@ async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestRes
     assert_eq!(reply, json!({ "id": "1" }));
     // Stopped the moment the post is replied to: the work item is claimed.
     first.shutdown().await;
-    // `LOOM-arrival`: the record and its post's key are one line.
+    // `STOE-arrival`: the record and its post's key are one line.
     let journal = fs::read_to_string(file.path())?;
     let line = journal.lines().next().ok_or("the journal is empty")?;
     assert!(line.starts_with(r#"{"Step":["#), "{line}");

@@ -50,12 +50,12 @@ fn threadings(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
 /// The weave `threading` names, found as the host finds it: a relative
 /// `weave` beside the threading (`host::read`, item 25.5a), and nowhere
 /// else. One not there is said.
-fn draft_of(threading: &Path) -> Result<PathBuf, Box<dyn Error>> {
+fn weave_of(threading: &Path) -> Result<PathBuf, Box<dyn Error>> {
     let document = host::read(threading)?;
     let named = document.weave.ok_or("no loom named")?;
-    let draft = PathBuf::from(&named);
-    if draft.is_file() {
-        Ok(draft)
+    let weave = PathBuf::from(&named);
+    if weave.is_file() {
+        Ok(weave)
     } else {
         Err(format!("{}: the weave {named:?} is not found", threading.display()).into())
     }
@@ -63,8 +63,8 @@ fn draft_of(threading: &Path) -> Result<PathBuf, Box<dyn Error>> {
 
 /// Every name a weave gives a state: the start, each key under `state`,
 /// and each state a way out goes to.
-fn states_of(draft: &Path) -> Result<Vec<String>, Box<dyn Error>> {
-    let value: Value = serde_json::from_str(&std::fs::read_to_string(draft)?)?;
+fn states_of(weave: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+    let value: Value = serde_json::from_str(&std::fs::read_to_string(weave)?)?;
     let mut names: Vec<String> = value["start"]
         .as_str()
         .map(String::from)
@@ -111,13 +111,13 @@ fn draws(drawing: &str, name: &str) -> bool {
 /// `check --json` says, a `graph` that does not exit 0, and each state the
 /// drawing leaves out. Empty when nothing is.
 fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
-    let draft = draft_of(threading)?;
-    let at = draft.display();
+    let weave = weave_of(threading)?;
+    let at = weave.display();
     let mut faults = Vec::new();
 
     let checked = Command::new(env!("CARGO_BIN_EXE_sto"))
         .args(["check", "--json"])
-        .arg(&draft)
+        .arg(&weave)
         .output()?;
     let said: Value = serde_json::from_slice(&checked.stdout)?;
     if checked.status.code() != Some(0) {
@@ -136,7 +136,7 @@ fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
 
     let drawn = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("graph")
-        .arg(&draft)
+        .arg(&weave)
         .output()?;
     if drawn.status.code() != Some(0) {
         faults.push(format!(
@@ -146,7 +146,7 @@ fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
         ));
     } else {
         let drawing = String::from_utf8(drawn.stdout)?;
-        for state in states_of(&draft)? {
+        for state in states_of(&weave)? {
             if !draws(&drawing, &state) {
                 faults.push(format!("{at}: graph does not draw the state {state:?}"));
             }
@@ -162,7 +162,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> std::io::Result<Self> {
         let folder =
-            std::env::temp_dir().join(format!("loom-examples-check-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("stoe-examples-check-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
         Ok(Self(folder))
     }
@@ -187,7 +187,7 @@ impl Drop for Scratch {
 /// names says no fault to `check --json`, and `graph` exits 0 on it and
 /// draws every state.
 #[test]
-fn check_0026_every_example_draft_is_checked_and_drawn() -> TestResult {
+fn check_0026_every_example_weave_is_checked_and_drawn() -> TestResult {
     let root = root();
     let found = threadings(&root.join("examples"))?;
     assert!(!found.is_empty(), "no threading under examples/");
@@ -213,7 +213,7 @@ fn check_0026_a_threading_added_later_is_found() -> TestResult {
         r#"{ "weave": "b.json", "port": 1 }"#,
     )?;
     scratch.write(
-        "draft.json",
+        "weave.json",
         r#"{ "weavecode": 1, "start": "a", "state": { "a": {} } }"#,
     )?;
     scratch.write("not-a-string.json", r#"{ "weave": 3 }"#)?;
@@ -244,7 +244,7 @@ fn check_0026_the_examples_threadings_are_found() -> TestResult {
         );
     }
     for threading in &found {
-        draft_of(threading)?;
+        weave_of(threading)?;
     }
     Ok(())
 }
@@ -253,11 +253,11 @@ fn check_0026_the_examples_threadings_are_found() -> TestResult {
 /// fails on an example weave that has one: its fault from `check --json`
 /// and `graph` not exiting 0.
 #[test]
-fn check_0026_a_draft_with_a_fault_is_said() -> TestResult {
+fn check_0026_a_weave_with_a_fault_is_said() -> TestResult {
     let scratch = Scratch::new("fault")?;
-    let threading = scratch.write("threading.json", r#"{ "weave": "draft.json" }"#)?;
+    let threading = scratch.write("threading.json", r#"{ "weave": "weave.json" }"#)?;
     scratch.write(
-        "draft.json",
+        "weave.json",
         r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#,
     )?;
 
@@ -274,18 +274,18 @@ fn check_0026_a_draft_with_a_fault_is_said() -> TestResult {
 /// looked for beside the threading, as the host looks, and nowhere else:
 /// one named from the root, or not there, is said.
 #[test]
-fn check_0026_the_draft_is_found_beside_and_nowhere_else() -> TestResult {
-    let scratch = Scratch::new("draft")?;
+fn check_0026_the_weave_is_found_beside_and_nowhere_else() -> TestResult {
+    let scratch = Scratch::new("weave")?;
     let beside = scratch.write("deeper/beside.json", r#"{ "weave": "b.json" }"#)?;
-    let from_root = scratch.write("deeper/root.json", r#"{ "weave": "drafts/a.json" }"#)?;
+    let from_root = scratch.write("deeper/root.json", r#"{ "weave": "weaves/a.json" }"#)?;
     let missing = scratch.write("deeper/missing.json", r#"{ "weave": "c.json" }"#)?;
-    let a = scratch.write("drafts/a.json", "{}")?;
+    let a = scratch.write("weaves/a.json", "{}")?;
     scratch.write("deeper/b.json", "{}")?;
 
-    assert_eq!(draft_of(&beside)?, scratch.0.join("deeper/b.json"));
+    assert_eq!(weave_of(&beside)?, scratch.0.join("deeper/b.json"));
     assert!(a.is_file());
-    for (threading, named) in [(&from_root, "drafts/a.json"), (&missing, "c.json")] {
-        let said = draft_of(threading).err().map(|error| error.to_string());
+    for (threading, named) in [(&from_root, "weaves/a.json"), (&missing, "c.json")] {
+        let said = weave_of(threading).err().map(|error| error.to_string());
         assert!(
             said.as_deref()
                 .is_some_and(|said| said.contains("is not found") && said.contains(named)),

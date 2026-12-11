@@ -39,22 +39,22 @@ fn leaves() -> Vec<(String, String)> {
         .to_vec()
 }
 
-fn cli(draft: Option<&str>) -> Cli {
+fn cli(weave: Option<&str>) -> Cli {
     Cli {
         tool: None,
         host: None,
         port: Some(0),
         listen: None,
         name: None,
-        weave: draft.map(str::to_string),
+        weave: weave.map(str::to_string),
         data: None,
         run: leaves(),
-        definition: None,
+        weave_alone: None,
         _old_draft: None,
     }
 }
 
-/// **`LOOM-construct`.** A loom is not built without a weave: with
+/// **`STOE-construct`.** A loom is not built without a weave: with
 /// no `--weave` the binary refuses before it starts a loom. The ready
 /// shutdown future means a run that did proceed would return here, so
 /// `Err` is the flag being absent, not the server failing.
@@ -63,7 +63,7 @@ fn run_refuses_without_a_loom() {
     assert!(run(cli(None), |_| async {}).is_err());
 }
 
-/// **`LOOM-construct`.** `run` starts and serves the dev example without a
+/// **`STOE-construct`.** `run` starts and serves the dev example without a
 /// process, given the path of its file. A ready shutdown future lets it return
 /// instead of serving forever, so the binary's whole body is reachable
 /// from a test.
@@ -72,7 +72,7 @@ fn run_accepts_the_dev_loom() {
     assert!(run(cli(Some(DEV)), |_| async {}).is_ok());
 }
 
-/// **`LOOM-construct`.** `--weave` takes the path of a weave's file,
+/// **`STOE-construct`.** `--weave` takes the path of a weave's file,
 /// so any word parses. A weave given alone is `--weave` too, and
 /// the two are not given together; `--loom`, its name before 23.16, is not
 /// a flag, and `--draft`, its name before 23.23, is a read error that
@@ -82,20 +82,20 @@ fn run_accepts_the_dev_loom() {
 #[test]
 fn cli_reads_its_flags() {
     assert!(Cli::try_parse_from(["sto", "--weave", "dev"]).is_ok());
-    assert!(Cli::try_parse_from(["sto", "--weave", "looms/club.json"]).is_ok());
-    let alone = Cli::try_parse_from(["sto", "looms/club.json"]).map(|cli| cli.document());
+    assert!(Cli::try_parse_from(["sto", "--weave", "weaves/club.json"]).is_ok());
+    let alone = Cli::try_parse_from(["sto", "weaves/club.json"]).map(|cli| cli.document());
     assert_eq!(
         alone.ok().and_then(|document| document.weave).as_deref(),
-        Some("looms/club.json")
+        Some("weaves/club.json")
     );
-    assert!(Cli::try_parse_from(["sto", "--weave", "dev", "looms/club.json"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "--weave", "dev", "weaves/club.json"]).is_err());
     assert!(Cli::try_parse_from(["sto", "--table", "dev"]).is_err());
     assert!(Cli::try_parse_from(["sto", "--weave", "dev", "--tick-ms", "5"]).is_err());
     assert!(Cli::try_parse_from(["sto", "--weave", "dev", "--poll-ms", "250"]).is_err());
     // Item 23.16: the flag spells the threading's key, which is `weave`.
     assert!(Cli::try_parse_from(["sto", "--loom", "dev"]).is_err());
     // Item 23.23a: `--draft` is told what to write.
-    let old = Cli::try_parse_from(["sto", "--draft", "looms/club.json"])
+    let old = Cli::try_parse_from(["sto", "--draft", "weaves/club.json"])
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
@@ -105,7 +105,7 @@ fn cli_reads_its_flags() {
     );
 }
 
-/// **`LOOM-construct`.** A `--weave` that is not a weave's document
+/// **`STOE-construct`.** A `--weave` that is not a weave's document
 /// is refused by `run`, which starts no loom with no weave behind
 /// it. No name is known: `--weave dev` is the file `dev`, and the error
 /// names the file it could not read.
@@ -121,13 +121,13 @@ fn run_refuses_an_unknown_loom() {
     }
 }
 
-/// **`LOOM-host`.** The flags build the threading they spell: a flag
+/// **`STOE-host`.** The flags build the threading they spell: a flag
 /// that was not given says nothing, so the document's own word, or the
 /// default, stands.
 #[test]
-fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
+fn flags_build_the_threading_they_spell() -> Result<(), Failure> {
     let nothing = Cli::try_parse_from(["sto"])?;
-    assert_eq!(nothing.document(), HostDocument::default());
+    assert_eq!(nothing.document(), Threading::default());
 
     let all = Cli::try_parse_from([
         "sto",
@@ -142,7 +142,7 @@ fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
         "--run",
         "work=scripts/work",
     ])?;
-    let mut written = HostDocument::from_json(
+    let mut written = Threading::from_json(
         r#"{
             "weave": "../../examples/weaves/dev.json",
             "port": 3000,
@@ -155,17 +155,17 @@ fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
     written.folder = None;
     assert_eq!(all.document(), written);
 
-    // **`LOOM-entry`.** No flag binds a source to an entry state.
+    // **`STOE-entry`.** No flag binds a source to an entry state.
     assert!(Cli::try_parse_from(["sto", "--upstream", "http://127.0.0.1:1"]).is_err());
     Ok(())
 }
 
-/// **`LOOM-host`.** `--listen` names the address to listen on, and
+/// **`STOE-host`.** `--listen` names the address to listen on, and
 /// stands over a document's `listen`; with neither, the host listens on
 /// loopback.
 #[test]
 fn listen_flag_stands_over_the_documents_listen() -> Result<(), Failure> {
-    let document = HostDocument::from_json(
+    let document = Threading::from_json(
         r#"{ "weave": "../../examples/weaves/dev.json", "listen": "127.0.0.1" }"#,
     )?;
     let flags = Cli::try_parse_from(["sto", "--listen", "0.0.0.0"])?.document();
@@ -181,7 +181,7 @@ struct Written(PathBuf);
 
 impl Written {
     fn new(name: &str, json: &str) -> std::io::Result<Self> {
-        let file = format!("loom-main-{}-{name}.json", std::process::id());
+        let file = format!("stoe-main-{}-{name}.json", std::process::id());
         let path = std::env::temp_dir().join(file);
         std::fs::write(&path, json)?;
         Ok(Self(path))
@@ -200,7 +200,7 @@ async fn manifest_at(url: String) -> Result<stoe_core::LoomManifest, Failure> {
     Ok(reqwest::get(format!("{url}{path}")).await?.json().await?)
 }
 
-/// **`LOOM-http-manifest`** / **`LOOM-host`.** A weave has no name
+/// **`STOE-http-manifest`** / **`STOE-host`.** A weave has no name
 /// (decision 0020): the loom is named where it is started. Started with
 /// `--name`, its manifest carries that name; started without, its
 /// weave's file name without `.json`.
@@ -220,12 +220,12 @@ fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Fail
     assert_eq!(unnamed.name, None);
     let served = run(unnamed, manifest_at)??;
     assert_eq!(served.name, "dev");
-    assert_eq!(host::name_of(Path::new("looms/club.json")), "club");
-    assert_eq!(host::name_of(Path::new("looms/club")), "club");
+    assert_eq!(host::name_of(Path::new("weaves/club.json")), "club");
+    assert_eq!(host::name_of(Path::new("weaves/club")), "club");
     Ok(())
 }
 
-/// **`LOOM-host`.** `--host` names a threading, and the binary runs
+/// **`STOE-host`.** `--host` names a threading, and the binary runs
 /// what it says with no other flag: here the dev loom, with the leaf for
 /// the command of its start. A flag given beside the document stands over
 /// it: `--weave` with the intake example's file serves the intake loom from
@@ -273,7 +273,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
-    assert!(error.contains("loom-main-"), "{error}");
+    assert!(error.contains("stoe-main-"), "{error}");
     assert!(error.contains("unknown field `prot`"), "{error}");
 
     let mut absent = cli(Some(DEV));
@@ -286,7 +286,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
     Ok(())
 }
 
-/// **`LOOM-effects`.** `--run` gives the host the command for an effect,
+/// **`STOE-effects`.** `--run` gives the host the command for an effect,
 /// and may be given more than once; one with no `=` is rejected at parse
 /// time. The dev example's start takes `work`, and the loom starts with
 /// the command the flag gives for it.
@@ -314,7 +314,7 @@ fn run_flag_gives_the_host_the_command_for_its_effect() {
     assert!(run(with_command, |_| async {}).is_ok());
 }
 
-/// **`LOOM-host`.** The binary serves until it is told to stop, and a
+/// **`STOE-host`.** The binary serves until it is told to stop, and a
 /// request to terminate is that: the future `main` waits on resolves
 /// when one arrives. The request is sent to this process, which hears
 /// it and carries on.
@@ -365,13 +365,13 @@ async fn work_items(url: String) -> Result<Vec<String>, Failure> {
     Ok(held.into_iter().map(|held| held.id).collect())
 }
 
-/// **`LOOM-host`.** `--data` names the file the loom keeps its records
+/// **`STOE-host`.** `--data` names the file the loom keeps its records
 /// in. A loom started with it, posted three records and stopped has
 /// written the file; started again with the same flag it serves the
 /// three. Without the flag, the second loom would hold nothing.
 #[test]
 fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> {
-    let file = std::env::temp_dir().join(format!("loom-main-{}.jsonl", std::process::id()));
+    let file = std::env::temp_dir().join(format!("stoe-main-{}.jsonl", std::process::id()));
     let _ = std::fs::remove_file(&file);
     let document = Written::new(
         "data",
@@ -401,10 +401,10 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     Ok(())
 }
 
-/// **`LOOM-start`.** With no threading the loom starts, and a posted
+/// **`STOE-start`.** With no threading the loom starts, and a posted
 /// record is placed at the start.
 #[test]
-fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(), Failure> {
+fn run_places_a_posted_record_at_the_start_with_no_threading() -> Result<(), Failure> {
     let replied = run(cli(Some(DEV)), |url| async move {
         let sent = work_item("wi-unbound");
         let posted = reqwest::Client::new()
@@ -424,29 +424,29 @@ fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(),
 /// weave to serve, and a serving flag is not given with `check`.
 #[test]
 fn check_0026_is_a_subcommand_beside_serving() -> Result<(), Failure> {
-    let checked = Cli::try_parse_from(["sto", "check", "draft.json"])?;
+    let checked = Cli::try_parse_from(["sto", "check", "weave.json"])?;
     assert!(
-        matches!(&checked.tool, Some(Tool::Check { draft: Some(draft), host: None, json: false }) if draft == "draft.json"),
+        matches!(&checked.tool, Some(Tool::Check { weave: Some(weave), host: None, json: false }) if weave == "weave.json"),
         "{checked:?}"
     );
     assert!(matches!(
         Cli::try_parse_from(["sto", "check", "-"])?.tool,
-        Some(Tool::Check { draft: Some(draft), host: None, .. }) if draft == "-"
+        Some(Tool::Check { weave: Some(weave), host: None, .. }) if weave == "-"
     ));
 
-    let served = Cli::try_parse_from(["sto", "looms/club.json"])?;
+    let served = Cli::try_parse_from(["sto", "weaves/club.json"])?;
     assert!(served.tool.is_none());
-    assert_eq!(served.definition.as_deref(), Some("looms/club.json"));
+    assert_eq!(served.weave_alone.as_deref(), Some("weaves/club.json"));
 
-    assert!(Cli::try_parse_from(["sto", "--port", "3000", "check", "draft.json"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "--port", "3000", "check", "weave.json"]).is_err());
     assert!(Cli::try_parse_from(["sto", "check"]).is_err());
     Ok(())
 }
 
 /// What `check` printed to stdout and stderr, and the status it returned.
-fn checked(draft: &str, stdin: &str) -> (u8, String, String) {
+fn checked(weave: &str, stdin: &str) -> (u8, String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let status = check(draft, false, stdin.as_bytes(), &mut out, &mut err);
+    let status = check(weave, false, stdin.as_bytes(), &mut out, &mut err);
     let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
     (status, text(out), text(err))
 }
@@ -463,7 +463,7 @@ fn check_0026_the_dev_example_has_no_fault() {
 /// the faults are said of.
 #[test]
 fn check_0026_prints_each_fault_of_the_file_it_read() {
-    let draft = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }, { "go": "d" }] }, "b": {}, "c": {}, "d": {} } }"#;
+    let weave = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }, { "go": "d" }] }, "b": {}, "c": {}, "d": {} } }"#;
     let dead = |column: usize, to: &str| {
         format!(
             "-:1:{column}: state \"a\": the way out to \"{to}\" can never be taken, it is written after a way out with no condition\n"
@@ -471,7 +471,7 @@ fn check_0026_prints_each_fault_of_the_file_it_read() {
     };
 
     assert_eq!(
-        checked("-", draft),
+        checked("-", weave),
         (1, dead(75, "c") + &dead(90, "d"), String::new())
     );
 }
@@ -479,9 +479,9 @@ fn check_0026_prints_each_fault_of_the_file_it_read() {
 /// Decision 0026, item 24.1: a weave that cannot be read is status 2, with
 /// the reason on stderr and nothing on stdout.
 #[test]
-fn check_0026_a_draft_that_cannot_be_read_is_status_2() {
-    let (status, out, err) = checked("no/such/draft.json", "");
+fn check_0026_a_weave_that_cannot_be_read_is_status_2() {
+    let (status, out, err) = checked("no/such/weave.json", "");
 
     assert_eq!((status, out.as_str()), (2, ""));
-    assert!(err.starts_with("sto: no/such/draft.json: "), "{err}");
+    assert!(err.starts_with("sto: no/such/weave.json: "), "{err}");
 }

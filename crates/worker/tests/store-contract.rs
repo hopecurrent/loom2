@@ -1,6 +1,6 @@
 //! What the engine asks of a store, asked of every store there is.
 //!
-//! **`LOOM-step-record`** / **`LOOM-host`.** The engine's `Store` says what
+//! **`STOE-step-record`** / **`STOE-host`.** The engine's `Store` says what
 //! each call returns, and `Served` what `GET /held` reads. The store in memory,
 //! the journal in a file and the store in SQLite are held to the same words
 //! here, call by call, so a loom is the same loom whichever keeps it.
@@ -45,7 +45,7 @@ fn empty_store_holds_nothing<S: Served<Value>>(store: &S) -> Result<(), S::Error
     Ok(())
 }
 
-/// **`LOOM-arrival`.** A record saved is held under its ID, whole; saved
+/// **`STOE-arrival`.** A record saved is held under its ID, whole; saved
 /// again it takes the place of the one held, and keeps its place in
 /// the order records are served.
 fn saved_record_is_held_and_replaced<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
@@ -99,12 +99,12 @@ fn every_record_held_is_served<S: Served<Value>>(store: &mut S) -> Result<(), S:
     store.save(held("l1", 150, "shelved"), None)?;
     store.save(held("p2", 200, "shelved"), Some(1))?;
 
-    // **`LOOM-http-held`.** Every record held is served.
+    // **`STOE-http-held`.** Every record held is served.
     assert_eq!(ids(&store.every_held()?), ["p1", "l1", "p2"]);
     Ok(())
 }
 
-/// **`LOOM-exit`.** Each number a store hands out is new. A record saved
+/// **`STOE-exit`.** Each number a store hands out is new. A record saved
 /// with a number is found by it, as it was last saved; saved again with
 /// another, or with none, it is found by that one only. A number no record
 /// holds finds nothing.
@@ -145,7 +145,7 @@ fn a_command_is_found_by_its_number<S: Served<Value>>(store: &mut S) -> Result<(
     Ok(())
 }
 
-/// **`LOOM-exit`** / **`LOOM-arrival`.** A store opened again keeps each
+/// **`STOE-exit`** / **`STOE-arrival`.** A store opened again keeps each
 /// record's number, finds the record by it, and hands out no number and no
 /// ID it handed out before, also one no record was saved with.
 fn numbers_are_kept_across_a_reopen<S: Served<Value>>(
@@ -177,7 +177,7 @@ where
     Ok(())
 }
 
-/// **`LOOM-gone`.** A record let go is not held: it is due nothing, wakes
+/// **`STOE-gone`.** A record let go is not held: it is due nothing, wakes
 /// for nothing, its command's number finds nothing, and it is not served. The records beside it are
 /// held as they were. Letting go a record that is not held changes nothing.
 fn forgotten_record_is_gone<S: Served<Value>>(store: &mut S) -> Result<(), S::Error> {
@@ -199,7 +199,7 @@ fn forgotten_record_is_gone<S: Served<Value>>(store: &mut S) -> Result<(), S::Er
     Ok(())
 }
 
-/// **`LOOM-gone`.** A store opened again keeps a record let go gone, and
+/// **`STOE-gone`.** A store opened again keeps a record let go gone, and
 /// holds the record beside it.
 fn gone_is_kept_across_a_reopen<S: Served<Value>>(
     before: &mut S,
@@ -242,14 +242,14 @@ where
 }
 
 #[test]
-fn looms_step_record_store_in_memory_keeps_the_contract() -> TestResult {
+fn stoe_step_record_store_in_memory_keeps_the_contract() -> TestResult {
     contract(|| Ok(MemoryStore::<Value>::new()))
 }
 
-/// **`LOOM-exit`.** The store in memory, written as JSON and read back, is
+/// **`STOE-exit`.** The store in memory, written as JSON and read back, is
 /// opened again.
 #[test]
-fn looms_exit_store_in_memory_keeps_numbers_across_a_reopen() -> TestResult {
+fn stoe_exit_store_in_memory_keeps_numbers_across_a_reopen() -> TestResult {
     numbers_are_kept_across_a_reopen(&mut MemoryStore::<Value>::new(), |before| {
         Ok(serde_json::from_str(&serde_json::to_string(before)?)?)
     })
@@ -265,7 +265,7 @@ struct Files(Vec<PathBuf>);
 impl Files {
     fn next(&mut self) -> PathBuf {
         let name = format!(
-            "loom-store-contract-{}-{}.jsonl",
+            "stoe-store-contract-{}-{}.jsonl",
             std::process::id(),
             NAMED.fetch_add(1, Ordering::Relaxed)
         );
@@ -285,54 +285,54 @@ impl Drop for Files {
 }
 
 #[test]
-fn looms_step_record_journal_keeps_the_contract() -> TestResult {
+fn stoe_step_record_journal_keeps_the_contract() -> TestResult {
     let mut files = Files(Vec::new());
     contract(|| Ok(Journal::<Value>::open(files.next())?))
 }
 
 #[test]
-fn looms_step_record_store_in_sqlite_keeps_the_contract() -> TestResult {
+fn stoe_step_record_store_in_sqlite_keeps_the_contract() -> TestResult {
     contract(|| Ok(SqlStore::<Sqlite, Value>::open(Sqlite::new()?)?))
 }
 
-/// **`LOOM-exit`.** The journal opened again over the same file.
+/// **`STOE-exit`.** The journal opened again over the same file.
 #[test]
-fn looms_exit_journal_keeps_numbers_across_a_reopen() -> TestResult {
+fn stoe_exit_journal_keeps_numbers_across_a_reopen() -> TestResult {
     let mut files = Files(Vec::new());
     let path = files.next();
     let mut before = Journal::<Value>::open(&path)?;
     numbers_are_kept_across_a_reopen(&mut before, |_| Ok(Journal::open(&path)?))
 }
 
-/// **`LOOM-exit`.** The SQLite store opened again over the same database.
+/// **`STOE-exit`.** The SQLite store opened again over the same database.
 #[test]
-fn looms_exit_store_in_sqlite_keeps_numbers_across_a_reopen() -> TestResult {
+fn stoe_exit_store_in_sqlite_keeps_numbers_across_a_reopen() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before = SqlStore::<Sqlite, Value>::open(sql.clone())?;
     numbers_are_kept_across_a_reopen(&mut before, |_| Ok(SqlStore::open(sql)?))
 }
 
-/// **`LOOM-gone`.** The store in memory, written as JSON and read back,
+/// **`STOE-gone`.** The store in memory, written as JSON and read back,
 /// keeps a record let go gone.
 #[test]
-fn looms_gone_store_in_memory_keeps_it_gone_across_a_reopen() -> TestResult {
+fn stoe_gone_store_in_memory_keeps_it_gone_across_a_reopen() -> TestResult {
     gone_is_kept_across_a_reopen(&mut MemoryStore::<Value>::new(), |before| {
         Ok(serde_json::from_str(&serde_json::to_string(before)?)?)
     })
 }
 
-/// **`LOOM-gone`.** The journal opened again over the same file.
+/// **`STOE-gone`.** The journal opened again over the same file.
 #[test]
-fn looms_gone_journal_keeps_it_gone_across_a_reopen() -> TestResult {
+fn stoe_gone_journal_keeps_it_gone_across_a_reopen() -> TestResult {
     let mut files = Files(Vec::new());
     let path = files.next();
     let mut before = Journal::<Value>::open(&path)?;
     gone_is_kept_across_a_reopen(&mut before, |_| Ok(Journal::open(&path)?))
 }
 
-/// **`LOOM-gone`.** The SQLite store opened again over the same database.
+/// **`STOE-gone`.** The SQLite store opened again over the same database.
 #[test]
-fn looms_gone_store_in_sqlite_keeps_it_gone_across_a_reopen() -> TestResult {
+fn stoe_gone_store_in_sqlite_keeps_it_gone_across_a_reopen() -> TestResult {
     let sql = Sqlite::new()?;
     let mut before = SqlStore::<Sqlite, Value>::open(sql.clone())?;
     gone_is_kept_across_a_reopen(&mut before, |_| Ok(SqlStore::open(sql)?))

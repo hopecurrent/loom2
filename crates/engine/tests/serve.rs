@@ -1,6 +1,6 @@
 //! What a sender is told of the step that took its record.
 //!
-//! **`LOOM-http-submit`.** A store that could not keep the record is the
+//! **`STOE-http-submit`.** A store that could not keep the record is the
 //! loom's own failure, replied with 500; a record the gate refused is still
 //! the sender's, replied with 422.
 
@@ -21,10 +21,10 @@ impl fmt::Display for Full {
     }
 }
 
-/// **`LOOM-http-submit`.** A step whose store failed is
+/// **`STOE-http-submit`.** A step whose store failed is
 /// [`SubmitError::Local`], replied with 500 and the store's own words.
 #[test]
-fn looms_http_submit_a_store_that_cannot_write_is_a_local_failure() {
+fn stoe_http_submit_a_store_that_cannot_write_is_a_local_failure() {
     let error = verdict::<StepError<Full>>(Err(StepError::Store(Full)));
 
     assert_eq!(
@@ -41,9 +41,9 @@ fn looms_http_submit_a_store_that_cannot_write_is_a_local_failure() {
     );
 }
 
-/// **`LOOM-http-submit`.** A refusal is still a gate error, replied with 422.
+/// **`STOE-http-submit`.** A refusal is still a gate error, replied with 422.
 #[test]
-fn looms_http_submit_a_refusal_is_still_a_gate_error() {
+fn stoe_http_submit_a_refusal_is_still_a_gate_error() {
     let error = verdict::<Full>(Ok(Some(Outcome::Refused {
         reason: "no room".to_string(),
     })));
@@ -57,21 +57,21 @@ fn looms_http_submit_a_refusal_is_still_a_gate_error() {
     assert_eq!(Reply::submitted(&error).status, 422);
 }
 
-/// **`LOOM-http-submit`.** A sender is never told a record is held when
+/// **`STOE-http-submit`.** A sender is never told a record is held when
 /// the step gave no outcome for it: that is the loom's own failure, 500.
 #[test]
-fn looms_http_submit_no_outcome_is_a_local_failure() {
+fn stoe_http_submit_no_outcome_is_a_local_failure() {
     let error = verdict::<Full>(Ok(None));
 
     assert!(matches!(error, Err(SubmitError::Local { .. })), "{error:?}");
     assert_eq!(Reply::submitted(&error).status, 500);
 }
 
-/// **`LOOM-exit`.** One reading of an exit for both hosts: status 0 is
+/// **`STOE-exit`.** One reading of an exit for both hosts: status 0 is
 /// passed; any other status, a kill, and a command that could not be
 /// started or did not end in time are failed.
 #[test]
-fn looms_exit_status_zero_passes_and_every_other_end_fails() {
+fn stoe_exit_status_zero_passes_and_every_other_end_fails() {
     assert_eq!(exited(Some(Exit::Status(0))), Exited::Completed);
     for status in [1, 2, -1] {
         assert_eq!(exited(Some(Exit::Status(status))), Exited::Failed);
@@ -83,13 +83,13 @@ fn looms_exit_status_zero_passes_and_every_other_end_fails() {
     assert_eq!(exited(None), Exited::Failed);
 }
 
-/// **`LOOM-http-held`.** A held record is served as `{"id", "state",
+/// **`STOE-http-held`.** A held record is served as `{"id", "state",
 /// "since", "record"}`: the state it is in and since when sit beside the
 /// record, `since` written as RFC 3339 in UTC to the millisecond (decision
 /// 0025, point 8). The record is served as it is held: it has no `state`
 /// unless its sender wrote one, and one its sender wrote is served as sent.
 #[test]
-fn looms_http_held_state_and_since_are_served_beside_the_record() -> Result<(), String> {
+fn stoe_http_held_state_and_since_are_served_beside_the_record() -> Result<(), String> {
     let held = Held::new("7", "shelved", json!({ "grams": 250 }), 1_765_359_000_000);
     let posted = Held::new("8", "shelved", json!({ "state": "held" }), 0);
 
@@ -112,13 +112,13 @@ fn looms_http_held_state_and_since_are_served_beside_the_record() -> Result<(), 
     Ok(())
 }
 
-/// **`LOOM-http-held`.** `since` is written as JavaScript's
+/// **`STOE-http-held`.** `since` is written as JavaScript's
 /// `Date.toISOString` writes it, across leap days, the end of a year and a
 /// century; a time past the year 9999, which RFC 3339 cannot write and no
 /// clock gives, is written as the last moment of that year (decision 0025,
 /// point 8).
 #[test]
-fn looms_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
+fn stoe_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
     let cases = [
         (0, "1970-01-01T00:00:00.000Z"),
         (951_825_599_999, "2000-02-29T11:59:59.999Z"),
@@ -143,14 +143,14 @@ fn looms_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
 /// has no `sha256`.
 #[test]
 fn health_says_the_loom_runs_and_what_it_is() {
-    use stoe_engine::serve::{Draft, HEALTH_PATH, HEALTH_TYPE, Reply, release_id, sha256};
+    use stoe_engine::serve::{HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, release_id, sha256};
 
     // The FIPS 180-2 example: "abc".
     assert_eq!(
         sha256(b"abc"),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
-    let reply = Reply::health(&Draft::of("issues", b"abc"));
+    let reply = Reply::health(&WeaveId::of("issues", b"abc"));
 
     assert_eq!(reply.status, 200);
     assert_eq!(
@@ -165,7 +165,7 @@ fn health_says_the_loom_runs_and_what_it_is() {
     assert_eq!(HEALTH_PATH, "/health");
     assert_eq!(HEALTH_TYPE, "application/health+json");
 
-    let parts_alone = Draft {
+    let parts_alone = WeaveId {
         name: "issues".to_string(),
         sha256: None,
     };

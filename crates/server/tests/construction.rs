@@ -1,7 +1,7 @@
 //! Construction: every way a loom cannot be built is a distinct reason, and
 //! every reason is a construction failure.
 //!
-//! **`LOOM-construct`.** A loom MUST NOT start when its table, manifest, or
+//! **`STOE-construct`.** A loom MUST NOT start when its table, manifest, or
 //! effect set is internally inconsistent, and MUST report every inconsistency.
 
 use std::error::Error;
@@ -68,11 +68,11 @@ fn reasons<R>(parts: LoomParts<R>) -> Result<Vec<ConstructionError>, &'static st
     }
 }
 
-/// **`LOOM-construct`.** The dev example makes a loom: five ways out, one
+/// **`STOE-construct`.** The dev example makes a loom: five ways out, one
 /// timeout, a command in each of its two states with one, and no effect.
 #[test]
-fn looms_construct_dev_example_constructs() -> TestResult {
-    let mut parts = example::definition("dev")?
+fn stoe_construct_dev_example_constructs() -> TestResult {
+    let mut parts = example::weave("dev")?
         .parts::<Value, ()>("dev")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
@@ -91,10 +91,10 @@ fn looms_construct_dev_example_constructs() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** Every table fault is reported, in row order, not
+/// **`STOE-construct`.** Every table fault is reported, in row order, not
 /// only the first one found.
 #[test]
-fn looms_construct_table_faults_are_all_reported_in_row_order() -> TestResult {
+fn stoe_construct_table_faults_are_all_reported_in_row_order() -> TestResult {
     let table = vec![
         row("", "claim", "leased"),
         row("queued", "claim", "leased"),
@@ -119,19 +119,19 @@ fn looms_construct_table_faults_are_all_reported_in_row_order() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A table with no rows makes no loom.
+/// **`STOE-construct`.** A table with no rows makes no loom.
 #[test]
-fn looms_construct_empty_table_is_refused() -> TestResult {
+fn stoe_construct_empty_table_is_refused() -> TestResult {
     let table: Vec<Transition<Ticket>> = Vec::new();
 
     assert_eq!(reasons(parts(table))?, vec![ConstructionError::EmptyTable]);
     Ok(())
 }
 
-/// **`LOOM-construct`.** Manifest faults are all reported, after the
+/// **`STOE-construct`.** Manifest faults are all reported, after the
 /// table's: name, then endpoint.
 #[test]
-fn looms_construct_manifest_faults_are_all_reported() -> TestResult {
+fn stoe_construct_manifest_faults_are_all_reported() -> TestResult {
     let mut parts = parts(vec![row("queued", "claim", "leased")]);
     parts.manifest.name = "Dev Loom".to_string();
     parts.manifest.endpoint = "http://127.0.0.1:3000/".to_string();
@@ -150,10 +150,10 @@ fn looms_construct_manifest_faults_are_all_reported() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A manifest fault is a construction failure, and
+/// **`STOE-construct`.** A manifest fault is a construction failure, and
 /// its reason names what made it wrong.
 #[test]
-fn looms_construct_manifest_reasons_name_what_is_wrong() {
+fn stoe_construct_manifest_reasons_name_what_is_wrong() {
     let errors = [
         (
             ConstructionError::InvalidName {
@@ -176,11 +176,11 @@ fn looms_construct_manifest_reasons_name_what_is_wrong() {
     }
 }
 
-/// **`LOOM-construct`** / **`LOOM-exit`.** A way out after a command that
+/// **`STOE-construct`** / **`STOE-exit`.** A way out after a command that
 /// can never be taken, and a way out beside a command, are construction
 /// failures, and each reason names the state and the way out.
 #[test]
-fn looms_construct_command_reasons_name_what_is_wrong() {
+fn stoe_construct_command_reasons_name_what_is_wrong() {
     let errors = [
         ConstructionError::DeadAfterCommand {
             row: 1,
@@ -205,19 +205,19 @@ fn looms_construct_command_reasons_name_what_is_wrong() {
     }
 }
 
-/// **`LOOM-construct`.** An empty table is a construction failure.
+/// **`STOE-construct`.** An empty table is a construction failure.
 #[test]
-fn looms_construct_empty_table_is_construction() {
+fn stoe_construct_empty_table_is_construction() {
     assert_eq!(
         ConstructionError::EmptyTable.kind(),
         FailureKind::Construction
     );
 }
 
-/// **`LOOM-construct`.** An empty `from`, `event` or `to` is a construction
+/// **`STOE-construct`.** An empty `from`, `event` or `to` is a construction
 /// failure.
 #[test]
-fn looms_construct_empty_field_is_construction() {
+fn stoe_construct_empty_field_is_construction() {
     let error = ConstructionError::EmptyField {
         row: 0,
         field: "from",
@@ -225,17 +225,17 @@ fn looms_construct_empty_field_is_construction() {
     assert_eq!(error.kind(), FailureKind::Construction);
 }
 
-/// **`LOOM-construct`.** A dead row is a construction failure.
+/// **`STOE-construct`.** A dead row is a construction failure.
 #[test]
-fn looms_construct_dead_row_is_construction() {
+fn stoe_construct_dead_row_is_construction() {
     let error = ConstructionError::DeadRow { row: 1, first: 0 };
     assert_eq!(error.kind(), FailureKind::Construction);
 }
 
-/// **`LOOM-construct`.** A table fault's reason names what made it wrong: the
+/// **`STOE-construct`.** A table fault's reason names what made it wrong: the
 /// row, and the field where there is one.
 #[test]
-fn looms_construct_table_reasons_name_what_is_wrong() {
+fn stoe_construct_table_reasons_name_what_is_wrong() {
     assert!(!ConstructionError::EmptyTable.to_string().is_empty());
 
     let empty = ConstructionError::EmptyField {
@@ -254,10 +254,10 @@ fn sound() -> LoomParts<Ticket> {
     parts(vec![row("queued", "claim", "leased")])
 }
 
-/// **`LOOM-construct`.** An empty `from`, `event` or `to` is refused, naming
+/// **`STOE-construct`.** An empty `from`, `event` or `to` is refused, naming
 /// the row and the field.
 #[test]
-fn looms_construct_empty_field_is_refused() -> TestResult {
+fn stoe_construct_empty_field_is_refused() -> TestResult {
     let table = vec![
         row("", "claim", "leased"),
         row("leased", "", "running"),
@@ -285,10 +285,10 @@ fn looms_construct_empty_field_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A second unguarded row with the same `from` and
+/// **`STOE-construct`.** A second unguarded row with the same `from` and
 /// `event` can never match, and is refused, naming the row that wins.
 #[test]
-fn looms_construct_dead_row_is_refused() -> TestResult {
+fn stoe_construct_dead_row_is_refused() -> TestResult {
     let table = vec![
         row("queued", "claim", "leased"),
         row("leased", "start", "running"),
@@ -302,10 +302,10 @@ fn looms_construct_dead_row_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** Rows that share a `from` and `event` are not dead
+/// **`STOE-construct`.** Rows that share a `from` and `event` are not dead
 /// when a guard chooses between them.
 #[test]
-fn looms_construct_guarded_rows_are_not_dead() {
+fn stoe_construct_guarded_rows_are_not_dead() {
     let mut guarded = row("queued", "claim", "lost");
     guarded.guard = Some(Box::new(|_ticket, _came_back, _params, _now| None));
     let table = vec![row("queued", "claim", "leased"), guarded];
@@ -313,10 +313,10 @@ fn looms_construct_guarded_rows_are_not_dead() {
     assert!(Loom::new(parts(table)).is_ok());
 }
 
-/// **`LOOM-construct`.** A manifest name that is empty, or is not
+/// **`STOE-construct`.** A manifest name that is empty, or is not
 /// `[a-z0-9-]+`, is refused.
 #[test]
-fn looms_construct_invalid_name_is_refused() -> TestResult {
+fn stoe_construct_invalid_name_is_refused() -> TestResult {
     for name in ["", "Dev-Loom", "dev loom", "dev_loom"] {
         let mut parts = sound();
         parts.manifest.name = name.to_string();
@@ -331,10 +331,10 @@ fn looms_construct_invalid_name_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A manifest endpoint that is not http(s), or ends in
+/// **`STOE-construct`.** A manifest endpoint that is not http(s), or ends in
 /// `/`, is refused; an https endpoint is sound.
 #[test]
-fn looms_construct_invalid_endpoint_is_refused() -> TestResult {
+fn stoe_construct_invalid_endpoint_is_refused() -> TestResult {
     for endpoint in ["", "ftp://loom.example", "https://loom.example/"] {
         let mut parts = sound();
         parts.manifest.endpoint = endpoint.to_string();
@@ -353,11 +353,11 @@ fn looms_construct_invalid_endpoint_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** Three faults, in the table, the manifest's name
+/// **`STOE-construct`.** Three faults, in the table, the manifest's name
 /// and its endpoint, are all three reported, in that order: construction
 /// does not stop at the first.
 #[test]
-fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
+fn stoe_construct_three_faults_are_all_reported_in_order() -> TestResult {
     let mut parts = parts(vec![row("queued", "claim", "")]);
     parts.manifest.name = "Dev Loom".to_string();
     parts.manifest.endpoint = "ftp://loom.test".to_string();
@@ -380,24 +380,24 @@ fn looms_construct_three_faults_are_all_reported_in_order() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** The laptop host, started with a weave that has
+/// **`STOE-construct`.** The laptop host, started with a weave that has
 /// faults of two kinds, is refused naming both: it names no start, and a
 /// `failed` way out leaves a state with no command (finding 81). The
 /// weave's own fault is said first.
 #[tokio::test]
-async fn looms_construct_host_refuses_a_draft_naming_faults_of_both_kinds() -> TestResult {
-    let draft = r#"{ "weavecode": 1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#;
+async fn stoe_construct_host_refuses_a_weave_naming_faults_of_both_kinds() -> TestResult {
+    let weave = r#"{ "weavecode": 1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#;
     let path = std::env::temp_dir().join(format!(
-        "loom-construction-{}-both-kinds.json",
+        "stoe-construction-{}-both-kinds.json",
         std::process::id()
     ));
-    std::fs::write(&path, draft)?;
+    std::fs::write(&path, weave)?;
 
     let started = stoe_server::host::start_at(
         &path,
         ("127.0.0.1", 0),
         None,
-        stoe_server::weave::HostConfig::default(),
+        stoe_server::loom::HostConfig::default(),
     )
     .await;
     let _ = std::fs::remove_file(&path);

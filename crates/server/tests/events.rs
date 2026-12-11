@@ -18,7 +18,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use serde_json::{Value, json};
-use stoe_engine::host::HostDocument;
+use stoe_engine::host::Threading;
 use stoe_server::host;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
 use tokio::net::TcpListener;
@@ -32,7 +32,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!("loom-events-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("stoe-events-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
         Ok(Self(path))
@@ -55,7 +55,7 @@ impl Drop for Scratch {
 /// or runs out of time by what the record says; completed is `done`, failed
 /// `failed`. A record sent to `limbo` runs the same command, and has no way
 /// out when it fails: it is gone.
-const DRAFT: &str = r#"{
+const WEAVE: &str = r#"{
   "weavecode": 1,
   "start": "new",
   "state": {
@@ -171,11 +171,11 @@ fn last_move<'a>(events: &'a [Value], subject: &str) -> Result<&'a Value, Failur
 #[tokio::test]
 async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing() -> TestResult {
     let scratch = Scratch::new("all")?;
-    let draft = scratch.write("desk.json", DRAFT)?;
+    let weave = scratch.write("desk.json", WEAVE)?;
     let kept = scratch.0.join("events.jsonl");
     let (url, heard) = listener().await?;
     let threading = json!({
-        "weave": draft,
+        "weave": weave,
         "port": 0,
         "leaves": { "work": { "command": WORK, "limit": "1s" } },
         "adapters": [
@@ -197,7 +197,7 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
             }
         ]
     });
-    let document = HostDocument::from_json(&threading.to_string())?;
+    let document = Threading::from_json(&threading.to_string())?;
     let host = host::settle_with(document, |name| {
         (name == "EVENTS_KEY").then(|| "k3y".to_string())
     })?;
@@ -371,14 +371,14 @@ async fn events_reach_each_adapter_that_takes_them_and_a_bad_one_stops_nothing()
 #[tokio::test]
 async fn events_an_adapter_that_fails_is_one_line_on_stderr() -> TestResult {
     let scratch = Scratch::new("stderr")?;
-    let draft = scratch.write(
+    let weave = scratch.write(
         "plain.json",
         r#"{ "weavecode": 1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
     )?;
     let (url, _) = listener().await?;
     let refusing = url.replace("/events?from=loom", "/refuse");
     let threading = json!({
-        "weave": draft,
+        "weave": weave,
         "port": 0,
         "adapters": [
             { "command": "echo nope >&2; exit 3", "events": ["stoelzl.record.posted"] },
@@ -443,7 +443,7 @@ fn events_a_header_whose_variable_is_not_set_stops_the_start() -> TestResult {
         "weave": "desk.json",
         "adapters": [{ "url": "https://example.test/in?q=1", "headers": { "X-Key": { "env": "NOT_SET" }, "X-Open": "o" } }]
     });
-    let document = HostDocument::from_json(&threading.to_string())?;
+    let document = Threading::from_json(&threading.to_string())?;
     let refused = host::settle_with(document.clone(), |_| None)
         .err()
         .ok_or("it started")?;
@@ -568,7 +568,7 @@ fn decision_0031_point_2_an_address_whose_variable_is_not_set_stops_the_start() 
         "weave": "desk.json",
         "adapters": [{ "url": { "env": "STOE_TEST_NOT_SET_URL" } }]
     });
-    let document = HostDocument::from_json(&threading.to_string())?;
+    let document = Threading::from_json(&threading.to_string())?;
     let refused = host::settle_with(document.clone(), |_| None)
         .err()
         .ok_or("it started")?;
@@ -610,10 +610,10 @@ fn decision_0031_point_2_the_schema_takes_an_address_from_a_variable() -> TestRe
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let ok = root.join("cue/testdata/threading/ok/adapter-url-from-env.json");
     let bad = root.join("cue/testdata/threading/bad/adapter-url-number.json");
-    let read = HostDocument::from_json(&std::fs::read_to_string(&ok)?)?;
+    let read = Threading::from_json(&std::fs::read_to_string(&ok)?)?;
     assert_eq!(read.adapters.len(), 1);
     assert_eq!(read.adapters[0].label(), "$CLICKHOUSE_URL");
-    assert!(HostDocument::from_json(&std::fs::read_to_string(&bad)?).is_err());
+    assert!(Threading::from_json(&std::fs::read_to_string(&bad)?).is_err());
     let cue = std::env::var("CUE").unwrap_or_else(|_| "cue".to_string());
     if std::process::Command::new(&cue)
         .arg("version")

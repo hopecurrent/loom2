@@ -22,81 +22,81 @@ tests the invariants below name, beside the others.
 
 ## Invariants
 
-1. **`LOOM-guard` — `None` opens a row and `Some(reason)` closes it.** A
+1. **`STOE-guard` — `None` opens a row and `Some(reason)` closes it.** A
    row from the record's state whose guard returns `None` is open, and
    `way_out` returns `WayOut::Open` to the row's `to`; a guard returning
    `Some(reason)` closes the row, and when no row from the state is open the
    record stays (`WayOut::Stays`). Tests, in `crates/core/tests/way_out.rs`:
-   `looms_ladder_way_out_guards_choose_between_rows_of_one_state` and
-   `looms_ladder_way_out_stays_when_no_row_is_open`.
+   `stoe_ladder_way_out_guards_choose_between_rows_of_one_state` and
+   `stoe_ladder_way_out_stays_when_no_row_is_open`.
 
-2. **`LOOM-guard` — no guard is always open.** A row with `guard: None` is
+2. **`STOE-guard` — no guard is always open.** A row with `guard: None` is
    open without any predicate being called. Test:
-   `looms_ladder_way_out_moves_by_the_one_open_row` in
+   `stoe_ladder_way_out_moves_by_the_one_open_row` in
    `crates/core/tests/way_out.rs`.
 
-3. **`LOOM-guard-all` — `all` short-circuits on the first error.** `all`
+3. **`STOE-guard-all` — `all` short-circuits on the first error.** `all`
    returns the first `Some(reason)`; the loop returns immediately at the first
    error (`guard.rs`), so later guards are not called. It returns
    `None` when every guard returns `None`; an empty list returns `None`.
    Tests, in `crates/core/tests/guard.rs`:
-   `looms_guard_all_errors_on_first_failure` (`[error_a,
+   `stoe_guard_all_errors_on_first_failure` (`[error_a,
    error_b]` returns `Some("a")`; the test asserts which reason wins, not the
    call count),
-   `looms_guard_all_passes_when_all_pass`,
-   `looms_guard_all_errors_when_one_fails`, and
-   `looms_guard_all_empty_passes` (4 tests).
+   `stoe_guard_all_passes_when_all_pass`,
+   `stoe_guard_all_errors_when_one_fails`, and
+   `stoe_guard_all_empty_passes` (4 tests).
 
-4. **`LOOM-guard-any` — `any` passes on the first pass.** `any` returns `None`
+4. **`STOE-guard-any` — `any` passes on the first pass.** `any` returns `None`
    as soon as one guard returns `None` (`guard.rs`); if every guard
    errors, it returns the last error reason; an empty list returns
    `Some("no guard passed")` (`guard.rs`). Tests, in
    `crates/core/tests/guard.rs`:
-   `looms_guard_any_passes_when_one_passes`,
-   `looms_guard_any_short_circuits_on_first_pass`,
-   `looms_guard_any_errors_when_all_error`, and
-   `looms_guard_any_empty_errors` (4 tests; the empty-list test
+   `stoe_guard_any_passes_when_one_passes`,
+   `stoe_guard_any_short_circuits_on_first_pass`,
+   `stoe_guard_any_errors_when_all_error`, and
+   `stoe_guard_any_empty_errors` (4 tests; the empty-list test
    asserts only `is_some()`, not the message).
 
-5. **`LOOM-guard-not` — `not` inverts both outcomes.** `not(pass)` returns
+5. **`STOE-guard-not` — `not` inverts both outcomes.** `not(pass)` returns
    `Some("guard passed (negated)")` (message at `guard.rs`; the test asserts
    only `is_some()`); `not(error)` returns `None`; `not(not(pass))` returns
    `None`, because the inner negation yields `Some` and the outer maps `Some` to
    `None`. Tests, in `crates/core/tests/guard.rs`:
-   `looms_guard_not_inverts_pass_to_error`,
-   `looms_guard_not_inverts_error_to_pass`, and
-   `looms_guard_not_not_passes_when_original_passes` (3 tests).
+   `stoe_guard_not_inverts_pass_to_error`,
+   `stoe_guard_not_inverts_error_to_pass`, and
+   `stoe_guard_not_not_passes_when_original_passes` (3 tests).
 
-6. **`LOOM-effects` — effect names keep their order.** For an open row,
+6. **`STOE-effects` — effect names keep their order.** For an open row,
    `WayOut::Open::effects` is a copy of the row's `effects`, in the same
-   order. Test: `looms_ladder_way_out_moves_by_the_one_open_row` in
+   order. Test: `stoe_ladder_way_out_moves_by_the_one_open_row` in
    `crates/core/tests/way_out.rs` (the row's `["write"]` comes back).
 
-   Core's part of `LOOM-effects` stops at ordering and returning the names.
+   Core's part of `STOE-effects` stops at ordering and returning the names.
    `step` in `stoe-engine` returns each as an envelope produced, and a host
    carries it out (decision 0013); both are non-goals here.
 
-7. **`LOOM-envelope-fields` — all seven required fields are present; six
+7. **`STOE-envelope-fields` — all seven required fields are present; six
     survive JSON.** `Envelope` declares `id`, `envelope_type`,
     `schema_version`, `produced_by`, `produced_at`, `depends_on`, and `record`
     as non-`Option` fields, and an eighth, `input`, as an optional one (on an
     effect's envelope, the fields of the record that opened its way out) (`types.rs`).
     In `crates/core/tests/types.rs`,
-    `looms_envelope_round_trips_through_json` constructs all seven
+    `stoe_envelope_round_trips_through_json` constructs all seven
     and asserts that `id`, `envelope_type`, `schema_version`, `produced_by`,
     `produced_at`, and `depends_on` are unchanged after serialize/deserialize;
     it does not assert the round-tripped `record`.
-    `looms_envelope_uses_wire_field_names` decodes JSON member
+    `stoe_envelope_uses_wire_field_names` decodes JSON member
     names `type`, `schemaVersion`, `producedBy`, `producedAt`, and `dependsOn`
     into the renamed Rust fields (`#[serde(rename = ...)]` at `types.rs`)
     and asserts four of them (`envelope_type`, `produced_by`,
     `schema_version`, `produced_at`). Both tests are required for this
     invariant: the first fixes the field set, the second fixes the wire names.
 
-8. **`LOOM-manifest` — all manifest fields survive JSON.** A
+8. **`STOE-manifest` — all manifest fields survive JSON.** A
     `LoomManifest` constructed with `name`, `id`, `consumes`, `produces`,
     `gate`, and `endpoint` serializes and deserializes with all six values
-    unchanged. Test: `looms_manifest_serializes_all_fields` in
+    unchanged. Test: `stoe_manifest_serializes_all_fields` in
     `crates/core/tests/types.rs`.
 
 ## Illegal states
@@ -141,7 +141,7 @@ classes for detection):
 
 | Class | Symptom | Where/how it is detected | Evidence |
 |---|---|---|---|
-| Guard error | The row is closed: `way_out` tries the next row from the record's state, and returns `WayOut::Stays` when none is open. The guard's reason is not returned | The caller sees the record stay; `looms_ladder_way_out_stays_when_no_row_is_open` | `crates/core/src/walk.rs` |
+| Guard error | The row is closed: `way_out` tries the next row from the record's state, and returns `WayOut::Stays` when none is open. The guard's reason is not returned | The caller sees the record stay; `stoe_ladder_way_out_stays_when_no_row_is_open` | `crates/core/src/walk.rs` |
 | No row from the state | `WayOut::Stays`, which is not an error | The caller sees the record stay | `crates/core/src/walk.rs` |
 | State typo / dead end | `way_out` may return `Open` to a state no row leaves, where the record then stays | Core has no graph validator; construction in `stoe-engine` checks the table | `crates/core/src/types.rs`, `crates/core/src/walk.rs` |
 | Row shadowing | An earlier open row from the same state is taken and a later one is unreachable while it is open; the result looks like a valid transition | Detected only by asserting the intended target; the ladder tests prove first-open behaviour, not that the row order is correct | `crates/core/src/walk.rs` |
@@ -168,19 +168,19 @@ classes for detection):
 - **Network and HTTP.** Core has no socket, client, or server (`grep -rn
   "std::net" crates/core/src` returns nothing); `LoomManifest::endpoint` is a
   string, not a listener. Serving `/.well-known/loom.json` and the HTTP
-  endpoints is server work (`LOOM-http-*`). Evidence: `cargo tree -p
+  endpoints is server work (`STOE-http-*`). Evidence: `cargo tree -p
   stoe-core --edges normal --depth 1` lists exactly `serde` and `serde_json`.
 - **Effect application.** Core orders and returns effect names. `step` in
   `stoe-engine` returns each as an envelope produced, and a host carries it out
   (decision 0013).
 - **`step`.** Core does not place arrivals, keep records, poll upstreams or
   decide when to wake: that is `stoe-engine`'s `step` and the hosts'.
-- **Envelope production, polling, and ingestion.** `LOOM-envelope-poll`'s
-  timestamp filter, `LOOM-http-submit`, and duplicate-ID idempotence are server
+- **Envelope production, polling, and ingestion.** `STOE-envelope-poll`'s
+  timestamp filter, `STOE-http-submit`, and duplicate-ID idempotence are server
   behavior; core only defines the envelope shape.
 - **Manifest serving and weave discovery.** Core serializes `LoomManifest`; it
   does not serve it, register looms, discover peers, or reverify upstream
-  records (`LOOM-weave-*`).
+  records (`STOE-weave-*`).
 - **Transition-table validation.** Core does not check that `to`/`from` names
   exist, that rows are reachable, that states have exits, or that effects are
   known. Construction in `stoe-engine` does. See the "does not prevent" list
@@ -202,13 +202,13 @@ combinators', `types` the envelope's and the manifest's.
 
 | # | Invariant | Exact command | Expected |
 |---|---|---|---|
-| C1 | `LOOM-guard` `None` opens, `Some` closes | `cargo test -p stoe-core --test way_out -- looms_ladder_way_out_guards_choose looms_ladder_way_out_stays` | 2 passed |
-| C2 | `LOOM-guard` no guard is open, and `LOOM-effects` | `cargo test -p stoe-core --test way_out looms_ladder_way_out_moves_by_the_one_open_row` | 1 passed |
-| C3 | `LOOM-guard-all` short-circuits | `cargo test -p stoe-core --test guard looms_guard_all` | 4 passed |
-| C4 | `LOOM-guard-any` passes on first pass | `cargo test -p stoe-core --test guard looms_guard_any` | 4 passed |
-| C5 | `LOOM-guard-not` inverts | `cargo test -p stoe-core --test guard looms_guard_not` | 3 passed |
-| C6 | `LOOM-envelope-fields` round trip and wire names | `cargo test -p stoe-core --test types looms_envelope` | 2 passed |
-| C7 | `LOOM-manifest` round trip | `cargo test -p stoe-core --test types looms_manifest` | 1 passed |
+| C1 | `STOE-guard` `None` opens, `Some` closes | `cargo test -p stoe-core --test way_out -- stoe_ladder_way_out_guards_choose stoe_ladder_way_out_stays` | 2 passed |
+| C2 | `STOE-guard` no guard is open, and `STOE-effects` | `cargo test -p stoe-core --test way_out stoe_ladder_way_out_moves_by_the_one_open_row` | 1 passed |
+| C3 | `STOE-guard-all` short-circuits | `cargo test -p stoe-core --test guard stoe_guard_all` | 4 passed |
+| C4 | `STOE-guard-any` passes on first pass | `cargo test -p stoe-core --test guard stoe_guard_any` | 4 passed |
+| C5 | `STOE-guard-not` inverts | `cargo test -p stoe-core --test guard stoe_guard_not` | 3 passed |
+| C6 | `STOE-envelope-fields` round trip and wire names | `cargo test -p stoe-core --test types stoe_envelope` | 2 passed |
+| C7 | `STOE-manifest` round trip | `cargo test -p stoe-core --test types stoe_manifest` | 1 passed |
 
 Core has no tests inside its source files: `cargo test -p stoe-core --tests`
 runs all of them (`types` 3, `guard` 11, `way_out` 8, `expr` 28,

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use stoe_core::Expr;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::event::{CONTENT_TYPE, Kind};
 use stoe_worker::host::{Config, Host, POST_LIMIT, Post};
 use stoe_worker::http::{Request, Response};
@@ -30,8 +30,8 @@ const ENDPOINT: &str = "https://changes.example.workers.dev";
 /// change is let go; a failure parks it.
 #[rustfmt::skip]
 fn changes() -> String {
-    Definition::from(
-        Definition::new()
+    Weave::from(
+        Weave::new()
             .start("posted")
             .state("posted")
                 .when(Expr::field("green")).go("checking")

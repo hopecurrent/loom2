@@ -1,6 +1,6 @@
 //! What a request asks, read with no Worker type in reach.
 //!
-//! **`LOOM-http-manifest`**, **`LOOM-http-held`**, **`LOOM-http-submit`.**
+//! **`STOE-http-manifest`**, **`STOE-http-held`**, **`STOE-http-submit`.**
 //! The replies to these requests are compared with the native host's in
 //! `native.rs`; here are the corners of reading one.
 
@@ -23,13 +23,13 @@ fn status(routed: Result<Route, Response>) -> Option<u16> {
     routed.err().map(|response| response.status)
 }
 
-/// **`LOOM-no-produce`.** Nothing produced is served: a path under
+/// **`STOE-no-produce`.** Nothing produced is served: a path under
 /// `/records/` deeper than one segment is a path the loom does not serve,
 /// whatever the method or the query. **Decision 0025, point 7.** One
 /// segment is a record's ID, percent-decoded, read with `GET` or `HEAD`
 /// only: whether a record is held under it is the host's to say.
 #[test]
-fn looms_no_produce_records_by_type_is_not_served() {
+fn stoe_no_produce_records_by_type_is_not_served() {
     for target in [
         "/records/lease/w1",
         "/records/lease/w1?since=42",
@@ -45,11 +45,11 @@ fn looms_no_produce_records_by_type_is_not_served() {
     assert_eq!(status(route(&put)), Some(405));
 }
 
-/// **`LOOM-http-held`.** What a loom holds is read whole, at `/held`, and
+/// **`STOE-http-held`.** What a loom holds is read whole, at `/held`, and
 /// with no `since`: a query string is not read. `/held/{anything}` is a
 /// path the loom does not serve: there is no record type to ask by.
 #[test]
-fn looms_http_held_is_every_record_and_not_by_type() {
+fn stoe_http_held_is_every_record_and_not_by_type() {
     assert_eq!(get("/held"), Ok(Route::Held));
     assert_eq!(get("/held?since=42"), Ok(Route::Held));
     assert_eq!(status(get("/held/")), Some(404));
@@ -59,7 +59,7 @@ fn looms_http_held_is_every_record_and_not_by_type() {
 }
 
 #[test]
-fn looms_http_manifest_and_held_take_head_as_get() {
+fn stoe_http_manifest_and_held_take_head_as_get() {
     let head = |path: &str| {
         let mut request = Request::get(path);
         request.method = "HEAD".to_string();
@@ -77,7 +77,7 @@ fn looms_http_manifest_and_held_take_head_as_get() {
 }
 
 #[test]
-fn looms_http_submit_reads_json_of_any_json_kind() -> Result<(), serde_json::Error> {
+fn stoe_http_submit_reads_json_of_any_json_kind() -> Result<(), serde_json::Error> {
     let posted = Post::new("w1");
     let typed = |content_type: Option<&str>| {
         let mut request = posted.request();
@@ -100,7 +100,7 @@ fn looms_http_submit_reads_json_of_any_json_kind() -> Result<(), serde_json::Err
 }
 
 #[test]
-fn looms_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
+fn stoe_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
     let allowed = |method: &str, path: &str| {
         let mut request = Request::get(path);
         request.method = method.to_string();
@@ -127,12 +127,12 @@ fn looms_http_method_a_path_does_not_take_is_405_and_says_which_it_does() {
     );
 }
 
-/// **`LOOM-side-channel`** / **`LOOM-http-submit`.** The state a post
+/// **`STOE-side-channel`** / **`STOE-http-submit`.** The state a post
 /// names is read from its query string, as the native host reads one:
 /// percent-decoded, `+` a space, the last of two, and none when it names
 /// none.
 #[test]
-fn looms_side_channel_a_post_names_its_state_in_the_query() -> Result<(), serde_json::Error> {
+fn stoe_side_channel_a_post_names_its_state_in_the_query() -> Result<(), serde_json::Error> {
     let posted = Post::new("w1");
     let sent = |query: Option<&str>| {
         let mut request = posted.request();
@@ -162,13 +162,13 @@ fn looms_side_channel_a_post_names_its_state_in_the_query() -> Result<(), serde_
 /// `DEFINITION`.
 const DEV: &str = include_str!("../../../examples/weaves/dev.json");
 
-/// **`LOOM-side-channel`** / **`LOOM-http-submit`.** On the Worker, a post
+/// **`STOE-side-channel`** / **`STOE-http-submit`.** On the Worker, a post
 /// with `?state=` lands in that state; a post with none lands at the
 /// start; a post to a state the loom does not have is 422, names the
 /// state, and nothing is held for it. A record placed where the dev
 /// example runs a command stays there until the command is said to end.
 #[test]
-fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn Error>> {
+fn stoe_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn Error>> {
     let config = Config::read(DEV, "https://loom.test");
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let mut post = |query: &str, id: &str| {
@@ -217,14 +217,14 @@ fn looms_side_channel_a_post_lands_in_the_state_it_names() -> Result<(), Box<dyn
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-start`** / **`LOOM-http-held`.** On the
+/// **`STOE-entry`** / **`STOE-start`** / **`STOE-http-held`.** On the
 /// Worker a post needs no `type`, and its type is not read: a record
 /// posted with none, or with one the loom was never told of, is placed at
 /// the start as a work item is (R13). `GET /held` serves every record the
 /// loom holds, each as it stands, with its ID and its state;
 /// `GET /held/{anything}` is 404.
 #[test]
-fn looms_http_held_serves_every_record_and_a_post_needs_no_type() -> Result<(), Box<dyn Error>> {
+fn stoe_http_held_serves_every_record_and_a_post_needs_no_type() -> Result<(), Box<dyn Error>> {
     let config = Config::read(DEV, "https://loom.test");
     let mut host = Host::start(&config, Sqlite::new()?)?;
     let mut held_as = Vec::new();

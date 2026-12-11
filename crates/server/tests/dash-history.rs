@@ -16,8 +16,8 @@ use axum::http::{HeaderMap, StatusCode};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
-use stoe_server::host::{self, HostDocument};
-use stoe_server::weave::RunningLoom;
+use stoe_server::host::{self, Threading};
+use stoe_server::loom::RunningLoom;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -52,7 +52,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> std::io::Result<Self> {
         let path =
-            std::env::temp_dir().join(format!("loom-dash-history-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("stoe-dash-history-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&path)?;
         Ok(Self(path))
     }
@@ -83,15 +83,15 @@ async fn loom(
     adapters: &Value,
     name: Option<&str>,
 ) -> Result<(RunningLoom, PathBuf), Failure> {
-    let draft = scratch.write("desk.json", DESK)?;
+    let weave = scratch.write("desk.json", DESK)?;
     let mut document = json!({
-        "weave": draft,
+        "weave": weave,
         "port": 0,
         "token": { "env": VARIABLE },
         "leaves": { "check": { "command": CHECK } },
         "adapters": adapters,
     });
-    let mut host = host::settle_with(HostDocument::from_json(&document.to_string())?, |_| {
+    let mut host = host::settle_with(Threading::from_json(&document.to_string())?, |_| {
         Some(SECRET.to_string())
     })?;
     host.name = name.map(str::to_string);

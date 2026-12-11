@@ -29,7 +29,7 @@ schema files in place of the folder:
 
 `#Weave` holds a weave to what the reader in
 `crates/engine/src/define/document.rs` reads, and to the checks a loom makes
-before it is built (`LOOM-construct`), worded as the loom words them:
+before it is built (`STOE-construct`), worded as the loom words them:
 
 - `"weavecode": 1`, which a weave must say;
 - the keys of the weave, a state and a way out, each refusing a key it does

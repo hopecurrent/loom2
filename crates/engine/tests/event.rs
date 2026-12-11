@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use stoe_engine::event::{CUT, Event, Kind, LOG_KEEP, kept_end, rfc3339};
-use stoe_engine::host::{Adapter, AdapterTo, HostDocument};
+use stoe_engine::host::{Adapter, AdapterTo, Threading};
 use stoe_engine::{Gone, Line, Moved, Reason};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -149,8 +149,8 @@ fn decision_0025_kinds_are_named_by_their_type() {
 }
 
 /// The document `adapters` writes, or the error reading it gives.
-fn read(adapters: &str) -> Result<HostDocument, String> {
-    HostDocument::from_json(&format!(
+fn read(adapters: &str) -> Result<Threading, String> {
+    Threading::from_json(&format!(
         r#"{{ "weave": "a.json", "adapters": {adapters} }}"#
     ))
     .map_err(|error| error.to_string())
@@ -242,7 +242,7 @@ fn decision_0025_adapters_are_read_from_the_threading() -> TestResult {
         )
     );
 
-    let flags = HostDocument::default();
+    let flags = Threading::default();
     assert_eq!(
         flags.clone().over(document.clone()).adapters,
         document.adapters
