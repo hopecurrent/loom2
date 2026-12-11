@@ -255,9 +255,9 @@ fn watched(
     let document = host::read(path).map_err(|error| error.to_string())?;
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let kept = kept(&document.adapters, &folder, events, &lookup);
-    let Some(draft) = document.loom else {
+    let Some(draft) = document.draft else {
         return Err(format!(
-            "{}: the threading names no draft (\"loom\")",
+            "{}: the threading names no draft (\"draft\")",
             path.display()
         ));
     };

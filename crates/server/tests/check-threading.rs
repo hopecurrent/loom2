@@ -70,7 +70,7 @@ impl Folder {
     }
 
     /// `sto <args>`, run in this folder.
-    fn loom(&self, args: &[&str]) -> std::io::Result<Output> {
+    fn sto(&self, args: &[&str]) -> std::io::Result<Output> {
         Command::new(env!("CARGO_BIN_EXE_sto"))
             .args(args)
             .current_dir(&self.0)
@@ -101,9 +101,9 @@ fn text(bytes: &[u8]) -> String {
 fn check_0026_says_each_command_it_cannot_find_at_its_key() -> TestResult {
     let folder = Folder::new("missing")?;
     folder.write("looms/draft.json", DRAFT)?;
-    folder.write("threading.json", r#"{ "loom": "looms/draft.json" }"#)?;
+    folder.write("threading.json", r#"{ "draft": "looms/draft.json" }"#)?;
 
-    let output = folder.loom(&["check", "--host", "threading.json"])?;
+    let output = folder.sto(&["check", "--host", "threading.json"])?;
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
@@ -123,9 +123,9 @@ fn check_0026_says_each_command_it_cannot_find_at_its_key() -> TestResult {
 fn check_0026_finds_the_draft_beside_the_threading_from_another_folder() -> TestResult {
     let folder = Folder::new("beside")?;
     folder.write("wdl/draft.json", DRAFT)?;
-    folder.write("wdl/threading.json", r#"{ "loom": "draft.json" }"#)?;
+    folder.write("wdl/threading.json", r#"{ "draft": "draft.json" }"#)?;
 
-    let output = folder.loom(&["check", "--host", "wdl/threading.json"])?;
+    let output = folder.sto(&["check", "--host", "wdl/threading.json"])?;
 
     assert_eq!(
         text(&output.stdout),
@@ -150,10 +150,10 @@ fn check_0026_says_why_a_command_found_cannot_run() -> TestResult {
     std::fs::create_dir_all(folder.path().join("bin/ask"))?;
     folder.write(
         "threading.json",
-        r#"{ "loom": "looms/draft.json", "leaves": { "check": { "command": "nowhere --at-all" } } }"#,
+        r#"{ "draft": "looms/draft.json", "leaves": { "check": { "command": "nowhere --at-all" } } }"#,
     )?;
 
-    let output = folder.loom(&["check", "--host", "threading.json"])?;
+    let output = folder.sto(&["check", "--host", "threading.json"])?;
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
@@ -165,7 +165,7 @@ fn check_0026_says_why_a_command_found_cannot_run() -> TestResult {
     folder.script("looms/leaves/work")?;
     std::fs::remove_dir(folder.path().join("bin/ask"))?;
     folder.script("bin/ask")?;
-    let output = folder.loom(&["check", "--host", "threading.json"])?;
+    let output = folder.sto(&["check", "--host", "threading.json"])?;
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(text(&output.stdout), "");
@@ -182,11 +182,11 @@ fn check_0026_says_what_the_host_refuses_to_start_with() -> TestResult {
     folder.script("bin/ask")?;
     folder.write(
         "threading.json",
-        r#"{ "loom": "looms/draft.json", "port": 0 }"#,
+        r#"{ "draft": "looms/draft.json", "port": 0 }"#,
     )?;
 
-    let checked = folder.loom(&["check", "--host", "threading.json"])?;
-    let started = folder.loom(&["--host", "threading.json"])?;
+    let checked = folder.sto(&["check", "--host", "threading.json"])?;
+    let started = folder.sto(&["--host", "threading.json"])?;
 
     let said = "state \"checking\": command \"check\": looms/leaves/check: there is no such file";
     assert_eq!(
@@ -208,10 +208,10 @@ fn check_0026_checks_the_draft_the_threading_names() -> TestResult {
         "draft.json",
         r#"{ "weavecode": 1, "start": "nowhere", "state": { "done": {} } }"#,
     )?;
-    folder.write("threading.json", r#"{ "loom": "draft.json" }"#)?;
+    folder.write("threading.json", r#"{ "draft": "draft.json" }"#)?;
 
-    let threaded = folder.loom(&["check", "--host", "threading.json"])?;
-    let alone = folder.loom(&["check", "draft.json"])?;
+    let threaded = folder.sto(&["check", "--host", "threading.json"])?;
+    let alone = folder.sto(&["check", "draft.json"])?;
 
     assert_eq!(threaded.status.code(), Some(1));
     assert!(text(&threaded.stdout).starts_with("draft.json:1:19: "));
@@ -227,14 +227,14 @@ fn check_0026_a_faulty_threading_is_said_in_its_own_file() -> TestResult {
     let folder = Folder::new("threading")?;
     folder.write(
         "unknown.json",
-        "{\n  \"loom\": \"d.json\",\n  \"lom\": 1\n}\n",
+        "{\n  \"draft\": \"d.json\",\n  \"lom\": 1\n}\n",
     )?;
-    folder.write("broken.json", "{\n  \"loom\": \"d.json\",\n}\n")?;
+    folder.write("broken.json", "{\n  \"draft\": \"d.json\",\n}\n")?;
     folder.write("none.json", "{}\n")?;
 
-    let unknown = folder.loom(&["check", "--host", "unknown.json"])?;
-    let broken = folder.loom(&["check", "--host", "broken.json"])?;
-    let none = folder.loom(&["check", "--host", "none.json"])?;
+    let unknown = folder.sto(&["check", "--host", "unknown.json"])?;
+    let broken = folder.sto(&["check", "--host", "broken.json"])?;
+    let none = folder.sto(&["check", "--host", "none.json"])?;
 
     assert_eq!(unknown.status.code(), Some(1));
     let said = text(&unknown.stdout);
@@ -247,7 +247,7 @@ fn check_0026_a_faulty_threading_is_said_in_its_own_file() -> TestResult {
     assert_eq!(none.status.code(), Some(1));
     assert_eq!(
         text(&none.stdout),
-        "none.json:1:1: the threading names no draft: say which with \"loom\"\n"
+        "none.json:1:1: the threading names no draft: say which with \"draft\"\n"
     );
     Ok(())
 }
@@ -258,10 +258,10 @@ fn check_0026_a_faulty_threading_is_said_in_its_own_file() -> TestResult {
 #[test]
 fn check_0026_a_threading_or_draft_that_cannot_be_read_exits_2() -> TestResult {
     let folder = Folder::new("unread")?;
-    folder.write("threading.json", r#"{ "loom": "no/such.json" }"#)?;
+    folder.write("threading.json", r#"{ "draft": "no/such.json" }"#)?;
 
-    let no_threading = folder.loom(&["check", "--host", "nothing.json"])?;
-    let no_draft = folder.loom(&["check", "--host", "threading.json"])?;
+    let no_threading = folder.sto(&["check", "--host", "nothing.json"])?;
+    let no_draft = folder.sto(&["check", "--host", "threading.json"])?;
 
     assert_eq!(no_threading.status.code(), Some(2));
     assert_eq!(text(&no_threading.stdout), "");
@@ -278,7 +278,7 @@ fn check_0026_a_threading_or_draft_that_cannot_be_read_exits_2() -> TestResult {
 fn check_0026_a_draft_and_a_threading_together_are_refused() -> TestResult {
     let folder = Folder::new("both")?;
 
-    let output = folder.loom(&["check", "draft.json", "--host", "threading.json"])?;
+    let output = folder.sto(&["check", "draft.json", "--host", "threading.json"])?;
 
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output.stderr).contains("cannot be used with"));
@@ -295,12 +295,12 @@ fn check_0026_json_says_a_missing_command_as_a_fault() -> TestResult {
     folder.write("looms/draft.json", DRAFT)?;
     folder.script("looms/leaves/work")?;
     folder.script("bin/ask")?;
-    folder.write("threading.json", r#"{ "loom": "looms/draft.json" }"#)?;
+    folder.write("threading.json", r#"{ "draft": "looms/draft.json" }"#)?;
     folder.write("none.json", "{}")?;
 
-    let missing = folder.loom(&["check", "--json", "--host", "threading.json"])?;
-    let none = folder.loom(&["check", "--json", "--host", "none.json"])?;
-    let unread = folder.loom(&["check", "--json", "--host", "nothing.json"])?;
+    let missing = folder.sto(&["check", "--json", "--host", "threading.json"])?;
+    let none = folder.sto(&["check", "--json", "--host", "none.json"])?;
+    let unread = folder.sto(&["check", "--json", "--host", "nothing.json"])?;
 
     assert_eq!(missing.status.code(), Some(1));
     let said: serde_json::Value = serde_json::from_slice(&missing.stdout)?;

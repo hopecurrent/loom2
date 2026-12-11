@@ -78,7 +78,7 @@ happened".
 scripts/setup                # once on a new machine: installs what is missing, says what is here
 cargo test --workspace       # every test
 cargo clippy --workspace --all-targets -- -D warnings
-cargo run --bin sto -- --loom examples/definitions/dev.json --port 3000   # /.well-known/loom.json
+cargo run --bin sto -- --draft examples/definitions/dev.json --port 3000   # /.well-known/loom.json
 ```
 
 ## Run it yourself
@@ -102,7 +102,7 @@ runner's:
 
 ```json
 {
-  "loom": "examples/definitions/runner.json",
+  "draft": "examples/definitions/runner.json",
   "port": 3002,
   "upstreams": {
     "http://127.0.0.1:3000": { "lease": "queued" }
@@ -120,7 +120,7 @@ runner's:
 }
 ```
 
-`loom` is the definition: the path of a definition written as JSON. No
+`draft` is the definition: the path of a definition written as JSON. No
 host knows a definition by name, so a loom is always started from its
 file. `data` is the file its records are kept in, and `leaves`
 binds each effect the definition names to the command that carries it out,
@@ -177,7 +177,7 @@ port can post a record, and so have a command run. `--listen 0.0.0.0`
 listens on every interface; the container image passes it, because a
 container's loopback is not reachable from outside the container.
 
-Some flags say one of these things too (`--loom`, `--port`, `--listen`,
+Some flags say one of these things too (`--draft`, `--port`, `--listen`,
 `--data`, `--poll-ms`, `--run`), and a flag given beside `--host` stands over the
 document: `--port 4002` moves this runner and changes nothing else. No
 flag binds a source to an entry state, or lists whom to notify: that is
@@ -389,10 +389,10 @@ consumes, and what it produces. This is the ci loom, whole:
 ```
 
 A host serves any definition file the same way: put its path in the host
-document, `"loom": "examples/definitions/ci.json"`, or give it to
-`--loom`. Nothing is compiled for it, and no Rust type describes its
+document, `"draft": "examples/definitions/ci.json"`, or give it to
+`--draft`. Nothing is compiled for it, and no Rust type describes its
 record: the record is the JSON that arrived. A name that is not a file is
-not a definition: `sto --loom dev` stops with `sto: definition dev: No
+not a definition: `sto --draft dev` stops with `sto: definition dev: No
 such file or directory (os error 2)`.
 
 A way out that has something done says so with `run`: the effect, and the

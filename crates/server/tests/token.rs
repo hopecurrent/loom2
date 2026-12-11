@@ -1,4 +1,4 @@
-//! The one shared token, on the laptop host: the `loom` binary run as a
+//! The one shared token, on the laptop host: the `sto` binary run as a
 //! process, told by a threading which variable holds its token, and talked
 //! to over HTTP.
 //!
@@ -43,7 +43,7 @@ const DESK: &str = r#"{ "weavecode": 1, "start": "new", "state": { "new": { "mov
 /// A threading for `definition`, on a port the system picks, with `token`
 /// as its `token` when there is one.
 fn threading(name: &str, definition: &Scratch, token: Option<Value>) -> std::io::Result<Scratch> {
-    let mut document = json!({ "loom": definition.0, "port": 0 });
+    let mut document = json!({ "draft": definition.0, "port": 0 });
     if let Some(token) = token {
         document["token"] = token;
     }

@@ -3,7 +3,7 @@
 //! **`LOOM-host`.** Which definition, the port, the address to listen on, the data file,
 //! and the leaf for each name a state's command line may be are all said in one place, as data. The document is read,
 //! laid over another, and settled; one test starts the binary, to see where
-//! `--loom` is read from.
+//! `--draft` is read from.
 
 use std::error::Error;
 use std::ffi::OsStr;
@@ -20,7 +20,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// A document that says everything a document can.
 const WHOLE: &str = r#"{
-  "loom": "../../examples/definitions/dev.json",
+  "draft": "../../examples/definitions/dev.json",
   "port": 3002,
   "listen": "127.0.0.1",
   "data": "runner.journal",
@@ -39,7 +39,7 @@ const WHOLE: &str = r#"{
 fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     let host = host::settle(HostDocument::from_json(WHOLE)?)?;
 
-    assert_eq!(host.loom, "../../examples/definitions/dev.json");
+    assert_eq!(host.draft, "../../examples/definitions/dev.json");
     assert_eq!(host.port, 3002);
     assert_eq!(host.listen, "127.0.0.1");
     assert_eq!(host.data, Some(PathBuf::from("runner.journal")));
@@ -62,13 +62,13 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
 #[test]
 fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
     let host = host::settle(HostDocument::from_json(
-        r#"{ "loom": "../../examples/definitions/dev.json" }"#,
+        r#"{ "draft": "../../examples/definitions/dev.json" }"#,
     )?)?;
 
     assert_eq!(
         host,
         Host {
-            loom: "../../examples/definitions/dev.json".to_string(),
+            draft: "../../examples/definitions/dev.json".to_string(),
             name: None,
             port: DEFAULT_PORT,
             listen: DEFAULT_LISTEN.to_string(),
@@ -86,8 +86,8 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
     let error = host::settle(HostDocument::from_json("{}")?)
         .err()
         .unwrap_or_default();
-    assert!(error.contains("no loom selected"), "{error}");
-    assert!(error.contains("--loom"), "{error}");
+    assert!(error.contains("no draft selected"), "{error}");
+    assert!(error.contains("--draft"), "{error}");
     Ok(())
 }
 
@@ -108,7 +108,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     assert_eq!(file.clone().over(HostDocument::default()), file);
 
     let flags = HostDocument {
-        loom: Some("../../examples/definitions/dev.json".to_string()),
+        draft: Some("../../examples/definitions/dev.json".to_string()),
         port: Some(0),
         listen: Some("0.0.0.0".to_string()),
         data: Some(PathBuf::from("other.journal")),
@@ -124,12 +124,13 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         adapters: Vec::new(),
         log_keep: None,
         image: Some("other:local".to_string()),
+        old_loom: None,
         folder: None,
     };
     let both = flags.over(file.clone());
 
     assert_eq!(
-        both.loom.as_deref(),
+        both.draft.as_deref(),
         Some("../../examples/definitions/dev.json")
     );
     assert_eq!(both.port, Some(0));
@@ -160,7 +161,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     let host = host::settle(port_only.over(file.clone()))?;
     assert_eq!(host.port, 4002);
     assert_eq!(host.image.as_deref(), Some("stoe-dev:local"));
-    assert_eq!(host.loom, "../../examples/definitions/dev.json");
+    assert_eq!(host.draft, "../../examples/definitions/dev.json");
     Ok(())
 }
 
@@ -183,8 +184,8 @@ fn looms_host_document_is_read_from_a_file() -> TestResult {
 
     let mut written = HostDocument::from_json(WHOLE)?;
     written.folder = Some(std::env::temp_dir());
-    // The relative `loom` is found beside the file (`LOOM-host`).
-    written.loom = Some(
+    // The relative `draft` is found beside the file (`LOOM-host`).
+    written.draft = Some(
         std::env::temp_dir()
             .join("../../examples/definitions/dev.json")
             .display()
@@ -233,7 +234,7 @@ async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
     let host = host::settle(example("dev")?)?;
     let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     assert_eq!(
-        host.loom,
+        host.draft,
         examples.join("definitions/dev.json").display().to_string()
     );
     assert_eq!(host.port, 3000);
@@ -263,7 +264,7 @@ async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
 #[tokio::test]
 async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
     let host = host::settle(HostDocument::from_json(
-        r#"{ "loom": "../../examples/definitions/dev.json", "port": 0,
+        r#"{ "draft": "../../examples/definitions/dev.json", "port": 0,
              "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
     )?)?;
     let loom = host.start().await?;
@@ -279,13 +280,13 @@ async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
 #[tokio::test]
 async fn looms_host_listens_on_loopback_unless_told() -> TestResult {
     let untold = host::settle(HostDocument::from_json(
-        r#"{ "loom": "../../examples/definitions/dev.json" }"#,
+        r#"{ "draft": "../../examples/definitions/dev.json" }"#,
     )?)?;
     assert_eq!(untold.listen, "127.0.0.1");
     assert_eq!(DEFAULT_LISTEN, "127.0.0.1");
 
     let told = host::settle(HostDocument::from_json(
-        r#"{ "loom": "../../examples/definitions/dev.json", "port": 0, "listen": "0.0.0.0",
+        r#"{ "draft": "../../examples/definitions/dev.json", "port": 0, "listen": "0.0.0.0",
              "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
     )?)?;
     assert_eq!(told.listen, "0.0.0.0");
@@ -295,12 +296,12 @@ async fn looms_host_listens_on_loopback_unless_told() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** No host knows a definition by name: `"loom": "dev"` is
+/// **`LOOM-host`.** No host knows a definition by name: `"draft": "dev"` is
 /// the path of a file, and with no file there the host does not start. The
 /// error names the file it could not read.
 #[tokio::test]
 async fn looms_host_definition_is_always_a_file() -> TestResult {
-    let host = host::settle(HostDocument::from_json(r#"{ "loom": "dev", "port": 0 }"#)?)?;
+    let host = host::settle(HostDocument::from_json(r#"{ "draft": "dev", "port": 0 }"#)?)?;
     let error = host
         .start()
         .await
@@ -314,7 +315,7 @@ async fn looms_host_definition_is_always_a_file() -> TestResult {
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
 const KEYS: &str =
-    "`loom`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`";
+    "`draft`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). The laptop host reads a
 /// threading with a word it does not have as an error, and starts
@@ -323,7 +324,7 @@ const KEYS: &str =
 #[test]
 fn looms_host_threading_with_an_unknown_word_is_refused() -> TestResult {
     let path = std::env::temp_dir().join(format!("loom-threading-{}.json", std::process::id()));
-    let threading = r#"{ "loom": "../../examples/definitions/dev.json", "log_kept": "8kb" }"#;
+    let threading = r#"{ "draft": "../../examples/definitions/dev.json", "log_kept": "8kb" }"#;
     std::fs::write(&path, threading)?;
     let read = host::read(&path);
     std::fs::remove_file(&path)?;
@@ -336,6 +337,38 @@ fn looms_host_threading_with_an_unknown_word_is_refused() -> TestResult {
     let says = format!("unknown field `log_kept`, expected one of {KEYS} at line 1");
     assert!(error.starts_with(&named), "{error}");
     assert!(error.contains(&says), "{error}");
+    Ok(())
+}
+
+/// **`LOOM-host`** (decision 0025, point 13; item 23.16). A threading
+/// names its draft with `draft`. The key `loom`, which named it before, is
+/// a read error that says so, at its line and column, and the host starts
+/// nothing; `draft` with the same path is read.
+#[test]
+fn looms_host_threading_that_says_loom_is_told_to_say_draft() -> TestResult {
+    let path = std::env::temp_dir().join(format!("loom-old-key-{}.json", std::process::id()));
+    std::fs::write(&path, "{\n  \"loom\": \"beside.json\",\n  \"port\": 0\n}\n")?;
+    let read = host::read(&path);
+    std::fs::remove_file(&path)?;
+
+    let error = read
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    let says = "`loom` is not read: a threading names its draft with `draft`, as in \"draft\": \"beside.json\" at line 2";
+    assert!(error.contains(says), "{error}");
+
+    let not_a_path = HostDocument::from_json(r#"{ "loom": 3 }"#)
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(
+        not_a_path.contains("with `draft`, as in \"draft\": \"<draft>.json\""),
+        "{not_a_path}"
+    );
+
+    let draft = HostDocument::from_json(r#"{ "draft": "beside.json" }"#)?;
+    assert_eq!(draft.draft.as_deref(), Some("beside.json"));
     Ok(())
 }
 
@@ -372,7 +405,7 @@ const DRAFT: &str = r#"{
   "state": { "new": { "move": [{ "go": "seen" }] }, "seen": {} }
 }"#;
 
-/// **`LOOM-host`** (item 25.5a). A relative `loom` in a threading's file
+/// **`LOOM-host`** (item 25.5a). A relative `draft` in a threading's file
 /// is read from the threading's folder: read and started from another
 /// folder, here this crate's, a threading that names its draft beside it
 /// starts that draft.
@@ -380,22 +413,22 @@ const DRAFT: &str = r#"{
 async fn looms_host_threading_finds_its_draft_beside_it_from_another_folder() -> TestResult {
     let folder = Folder::new("beside")?;
     let draft = folder.holding("beside.json", DRAFT)?;
-    let threading = folder.holding("threading.json", r#"{ "loom": "beside.json", "port": 0 }"#)?;
+    let threading = folder.holding("threading.json", r#"{ "draft": "beside.json", "port": 0 }"#)?;
     assert_ne!(std::env::current_dir()?, folder.0);
 
     let host = host::settle(host::read(&threading)?)?;
-    assert_eq!(host.loom, draft.display().to_string());
+    assert_eq!(host.draft, draft.display().to_string());
     let loom = host.start().await?;
     assert_eq!(loom.manifest().name, "beside");
     loom.shutdown().await;
 
-    // A threading not read from a file keeps its `loom` as written.
-    let written = HostDocument::from_json(r#"{ "loom": "beside.json" }"#)?;
-    assert_eq!(written.loom.as_deref(), Some("beside.json"));
+    // A threading not read from a file keeps its `draft` as written.
+    let written = HostDocument::from_json(r#"{ "draft": "beside.json" }"#)?;
+    assert_eq!(written.draft.as_deref(), Some("beside.json"));
     Ok(())
 }
 
-/// **`LOOM-host`** (item 25.5a). An absolute `loom` in a threading's file
+/// **`LOOM-host`** (item 25.5a). An absolute `draft` in a threading's file
 /// is read as written, not from the threading's folder.
 #[tokio::test]
 async fn looms_host_threading_with_an_absolute_draft_reads_it_as_written() -> TestResult {
@@ -404,11 +437,11 @@ async fn looms_host_threading_with_an_absolute_draft_reads_it_as_written() -> Te
     let draft = drafts.holding("elsewhere.json", DRAFT)?;
     let threading = threadings.holding(
         "threading.json",
-        &serde_json::json!({ "loom": draft, "port": 0 }).to_string(),
+        &serde_json::json!({ "draft": draft, "port": 0 }).to_string(),
     )?;
 
     let host = host::settle(host::read(&threading)?)?;
-    assert_eq!(host.loom, draft.display().to_string());
+    assert_eq!(host.draft, draft.display().to_string());
     let loom = host.start().await?;
     assert_eq!(loom.manifest().name, "elsewhere");
     loom.shutdown().await;
@@ -450,7 +483,7 @@ async fn said_before_listening(
 }
 
 /// **`LOOM-host`** (item 25.5a). The binary started in another folder
-/// finds the draft beside the threading `--host` names; and `--loom`
+/// finds the draft beside the threading `--host` names; and `--draft`
 /// given beside `--host` is read from the folder the host is started in,
 /// as any path typed on a command line is, and stands over the file's.
 #[tokio::test]
@@ -459,7 +492,7 @@ async fn looms_host_loom_flag_is_read_from_where_the_host_starts() -> TestResult
     let here = Folder::new("flag-here")?;
     let beside = threadings.holding("beside.json", DRAFT)?;
     let threading =
-        threadings.holding("threading.json", r#"{ "loom": "beside.json", "port": 0 }"#)?;
+        threadings.holding("threading.json", r#"{ "draft": "beside.json", "port": 0 }"#)?;
     here.holding("typed.json", DRAFT)?;
 
     let found = said_before_listening(&here.0, &["--host".as_ref(), threading.as_os_str()]).await?;
@@ -473,7 +506,7 @@ async fn looms_host_loom_flag_is_read_from_where_the_host_starts() -> TestResult
         &[
             "--host".as_ref(),
             threading.as_os_str(),
-            "--loom".as_ref(),
+            "--draft".as_ref(),
             "typed.json".as_ref(),
         ],
     )

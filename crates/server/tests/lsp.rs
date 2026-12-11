@@ -155,7 +155,7 @@ fn lsp_0026_an_opened_draft_with_a_fault_gets_it_as_a_diagnostic() -> TestResult
                 },
                 "severity": 1,
                 "code": "dead-way-out",
-                "source": "loom",
+                "source": "sto",
                 "message": "state \"a\": the way out to \"c\" can never be taken, it is written after a way out with no condition"
             }]
         })

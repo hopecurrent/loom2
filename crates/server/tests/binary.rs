@@ -73,7 +73,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
     // The command starts a sleep and waits for it, for longer than any test.
     let command = format!("sleep 60 & echo $! >>{}; wait", ids.0.display());
     let document = json!({
-        "loom": definition.0,
+        "draft": definition.0,
         "port": 0,
         "leaves": { "ask": { "command": command, "limit": "5m" } }
     });
@@ -160,7 +160,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
 /// does not know. Nothing is served.
 #[tokio::test]
 async fn looms_host_binary_refuses_a_document_with_an_unknown_key() -> TestResult {
-    let document = Scratch::holding("wrong.json", r#"{ "loom": "dev", "leafs": {} }"#)?;
+    let document = Scratch::holding("wrong.json", r#"{ "draft": "dev", "leafs": {} }"#)?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("--host")

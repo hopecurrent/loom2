@@ -72,7 +72,7 @@ struct Loom {
 async fn loom(name: &str) -> Result<Loom, Failure> {
     let draft = Scratch::holding(&format!("{name}.json"), DESK)?;
     let mut document = json!({
-        "loom": draft.0,
+        "draft": draft.0,
         "port": 0,
         "token": { "env": VARIABLE },
         "leaves": { "check": { "command": CHECK } },
@@ -259,7 +259,7 @@ async fn a_record_opens_its_log() -> TestResult {
     checked(&desk.running).await?;
     let away = Scratch::holding(
         "away-threading.json",
-        &json!({ "loom": "away.json", "port": closed_port().await?, "token": { "env": VARIABLE } })
+        &json!({ "draft": "away.json", "port": closed_port().await?, "token": { "env": VARIABLE } })
             .to_string(),
     )?;
     let dash = Dash::start(&[&desk.threading.0, &away.0], true).await?;
@@ -356,7 +356,7 @@ async fn a_log_that_is_not_json_is_said() -> TestResult {
     let serving = tokio::spawn(async move { axum::serve(listener, app).await });
     let threading = Scratch::holding(
         "odd-threading.json",
-        &json!({ "loom": "odd.json", "port": port }).to_string(),
+        &json!({ "draft": "odd.json", "port": port }).to_string(),
     )?;
     let dash = Dash::start(&[&threading.0], false).await?;
     let (status, said) = dash.get("/looms/0/records/1").await?;

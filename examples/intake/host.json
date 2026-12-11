@@ -1,5 +1,5 @@
 {
-  "loom": "intake.json",
+  "draft": "intake.json",
   "port": 4250,
   "data": "intake.journal"
 }

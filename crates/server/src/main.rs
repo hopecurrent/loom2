@@ -76,11 +76,11 @@ struct Cli {
 
     /// The definition to serve: the path of a definition's JSON document, as
     /// `examples/definitions/dev.json`.
-    #[arg(long = "loom", value_name = "DEFINITION")]
-    loom: Option<String>,
+    #[arg(long = "draft", value_name = "DEFINITION")]
+    draft: Option<String>,
 
-    /// The definition to serve, as `--loom` gives it: `sto looms/club.json`.
-    #[arg(value_name = "DEFINITION", conflicts_with = "loom")]
+    /// The definition to serve, as `--draft` gives it: `sto looms/club.json`.
+    #[arg(value_name = "DEFINITION", conflicts_with = "draft")]
     definition: Option<String>,
 
     /// File to keep the loom's records in, so a restart loses none. Without
@@ -102,7 +102,7 @@ impl Cli {
     /// not given says nothing.
     fn document(&self) -> HostDocument {
         HostDocument {
-            loom: self.loom.clone().or_else(|| self.definition.clone()),
+            draft: self.draft.clone().or_else(|| self.definition.clone()),
             port: self.port,
             listen: self.listen.clone(),
             data: self.data.clone(),
@@ -121,6 +121,7 @@ impl Cli {
             adapters: Vec::new(),
             log_keep: None,
             image: None,
+            old_loom: None,
             folder: None,
         }
     }
@@ -359,12 +360,12 @@ fn faults_of_threading(threading: &Path) -> Said {
     let document = HostDocument::from_json(&text).map(|document| host::beside(document, threading));
     let (draft, leaves) = match document {
         Ok(HostDocument {
-            loom: Some(loom),
+            draft: Some(draft),
             leaves,
             ..
-        }) => (loom, leaves),
+        }) => (draft, leaves),
         Ok(_) => {
-            let message = "the threading names no draft: say which with \"loom\"".to_string();
+            let message = "the threading names no draft: say which with \"draft\"".to_string();
             let fault = stoe_engine::check::at(&text, &[], "no-draft", message);
             return Ok((None, vec![fault], Vec::new()));
         }
@@ -532,7 +533,7 @@ async fn run<F: Future>(
     };
     let mut host = host::settle(document)?;
     host.name.clone_from(&cli.name);
-    println!("sto: {}", host.loom);
+    println!("sto: {}", host.draft);
 
     // Port 0 lets the OS pick one; the manifest then carries the port actually
     // bound, so the endpoint it advertises is true (`LOOM-http-manifest`).

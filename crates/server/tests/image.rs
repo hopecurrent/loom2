@@ -84,7 +84,7 @@ impl Weave {
     /// a free port, with `path` as its `PATH`: the process, and the address
     /// it serves.
     async fn start(&self, more: &Value, path: &str) -> Result<(Child, String), Failure> {
-        let mut threading = json!({ "loom": self.0.join("draft.json"), "port": 0 });
+        let mut threading = json!({ "draft": self.0.join("draft.json"), "port": 0 });
         if let (Some(threading), Some(more)) = (threading.as_object_mut(), more.as_object()) {
             threading.extend(more.clone());
         }

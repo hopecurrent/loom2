@@ -166,7 +166,7 @@ async fn start(scratch: &Scratch) -> Result<RunningLoom, Failure> {
         })
         .collect();
     let document = json!({
-        "loom": loom.display().to_string(),
+        "draft": loom.display().to_string(),
         "port": 0,
         "leaves": leaves,
     });
@@ -381,7 +381,7 @@ async fn looms_gone_intake_lets_go_of_a_ruling_remember_cannot_keep() -> TestRes
 fn looms_side_channel_intake_host_document_declares_nothing() -> TestResult {
     let settled = host::settle(host::read(&example().join("host.json"))?)?;
     assert_eq!(
-        settled.loom,
+        settled.draft,
         example().join("intake.json").display().to_string()
     );
     assert_eq!(settled.leaves, Leaves::none());

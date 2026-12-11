@@ -410,7 +410,7 @@ fn diagnostic(text: &str, fault: &Fault, severity: DiagnosticSeverity) -> Diagno
         range: Range::new(start, end),
         severity: Some(severity),
         code: Some(NumberOrString::String(fault.code.to_string())),
-        source: Some("loom".to_string()),
+        source: Some("sto".to_string()),
         message: fault.message.clone(),
         ..Diagnostic::default()
     }

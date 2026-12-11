@@ -73,7 +73,7 @@ fn threading() -> Result<host::Host, Failure> {
     let mut settled = host::settle(host::read(&example().join("threading.json"))?)?;
     // **`LOOM-host`.** The draft is found beside the threading.
     assert_eq!(
-        settled.loom,
+        settled.draft,
         example().join("issues.json").display().to_string()
     );
     assert_eq!(settled.image.as_deref(), Some(IMAGE));

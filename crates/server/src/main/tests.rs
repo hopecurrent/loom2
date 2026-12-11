@@ -39,14 +39,14 @@ fn leaves() -> Vec<(String, String)> {
         .to_vec()
 }
 
-fn cli(loom: Option<&str>) -> Cli {
+fn cli(draft: Option<&str>) -> Cli {
     Cli {
         tool: None,
         host: None,
         port: Some(0),
         listen: None,
         name: None,
-        loom: loom.map(str::to_string),
+        draft: draft.map(str::to_string),
         data: None,
         run: leaves(),
         definition: None,
@@ -54,7 +54,7 @@ fn cli(loom: Option<&str>) -> Cli {
 }
 
 /// **`LOOM-construct`.** A loom is not built without a definition: with
-/// no `--loom` the binary refuses before it starts a loom. The ready
+/// no `--draft` the binary refuses before it starts a loom. The ready
 /// shutdown future means a run that did proceed would return here, so
 /// `Err` is the flag being absent, not the server failing.
 #[test]
@@ -71,29 +71,32 @@ fn run_accepts_the_dev_loom() {
     assert!(run(cli(Some(DEV)), |_| async {}).is_ok());
 }
 
-/// **`LOOM-construct`.** `--loom` takes the path of a definition's file,
-/// so any word parses. A definition given alone is `--loom` too, and
-/// the two are not given together. The flags of the fixed tick are gone: `--table` and
+/// **`LOOM-construct`.** `--draft` takes the path of a definition's file,
+/// so any word parses. A definition given alone is `--draft` too, and
+/// the two are not given together; `--loom`, its name before, is not a
+/// flag. The flags of the fixed tick are gone: `--table` and
 /// `--tick-ms` are not flags, and nothing is polled, so `--poll-ms` is not
 /// one either.
 #[test]
 fn cli_reads_its_flags() {
-    assert!(Cli::try_parse_from(["loom", "--loom", "dev"]).is_ok());
-    assert!(Cli::try_parse_from(["loom", "--loom", "looms/club.json"]).is_ok());
-    let alone = Cli::try_parse_from(["loom", "looms/club.json"]).map(|cli| cli.document());
+    assert!(Cli::try_parse_from(["sto", "--draft", "dev"]).is_ok());
+    assert!(Cli::try_parse_from(["sto", "--draft", "looms/club.json"]).is_ok());
+    let alone = Cli::try_parse_from(["sto", "looms/club.json"]).map(|cli| cli.document());
     assert_eq!(
-        alone.ok().and_then(|document| document.loom).as_deref(),
+        alone.ok().and_then(|document| document.draft).as_deref(),
         Some("looms/club.json")
     );
-    assert!(Cli::try_parse_from(["loom", "--loom", "dev", "looms/club.json"]).is_err());
-    assert!(Cli::try_parse_from(["loom", "--table", "dev"]).is_err());
-    assert!(Cli::try_parse_from(["loom", "--loom", "dev", "--tick-ms", "5"]).is_err());
-    assert!(Cli::try_parse_from(["loom", "--loom", "dev", "--poll-ms", "250"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "--draft", "dev", "looms/club.json"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "--table", "dev"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "--draft", "dev", "--tick-ms", "5"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "--draft", "dev", "--poll-ms", "250"]).is_err());
+    // Item 23.16: the flag spells the threading's key, which is `draft`.
+    assert!(Cli::try_parse_from(["sto", "--loom", "dev"]).is_err());
 }
 
-/// **`LOOM-construct`.** A `--loom` that is not a definition's document
+/// **`LOOM-construct`.** A `--draft` that is not a definition's document
 /// is refused by `run`, which starts no loom with no definition behind
-/// it. No name is known: `--loom dev` is the file `dev`, and the error
+/// it. No name is known: `--draft dev` is the file `dev`, and the error
 /// names the file it could not read.
 #[test]
 fn run_refuses_an_unknown_loom() {
@@ -115,12 +118,12 @@ fn run_refuses_an_unknown_loom() {
 /// default, stands.
 #[test]
 fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
-    let nothing = Cli::try_parse_from(["loom"])?;
+    let nothing = Cli::try_parse_from(["sto"])?;
     assert_eq!(nothing.document(), HostDocument::default());
 
     let all = Cli::try_parse_from([
-        "loom",
-        "--loom",
+        "sto",
+        "--draft",
         DEV,
         "--port",
         "3000",
@@ -133,7 +136,7 @@ fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
     ])?;
     let mut written = HostDocument::from_json(
         r#"{
-            "loom": "../../examples/definitions/dev.json",
+            "draft": "../../examples/definitions/dev.json",
             "port": 3000,
             "listen": "0.0.0.0",
             "data": "dev.journal",
@@ -145,7 +148,7 @@ fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
     assert_eq!(all.document(), written);
 
     // **`LOOM-entry`.** No flag binds a source to an entry state.
-    assert!(Cli::try_parse_from(["loom", "--upstream", "http://127.0.0.1:1"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "--upstream", "http://127.0.0.1:1"]).is_err());
     Ok(())
 }
 
@@ -155,12 +158,12 @@ fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
 #[test]
 fn listen_flag_stands_over_the_documents_listen() -> Result<(), Failure> {
     let document = HostDocument::from_json(
-        r#"{ "loom": "../../examples/definitions/dev.json", "listen": "127.0.0.1" }"#,
+        r#"{ "draft": "../../examples/definitions/dev.json", "listen": "127.0.0.1" }"#,
     )?;
-    let flags = Cli::try_parse_from(["loom", "--listen", "0.0.0.0"])?.document();
+    let flags = Cli::try_parse_from(["sto", "--listen", "0.0.0.0"])?.document();
     assert_eq!(host::settle(flags.over(document))?.listen, "0.0.0.0");
 
-    let untold = Cli::try_parse_from(["loom", "--loom", DEV])?.document();
+    let untold = Cli::try_parse_from(["sto", "--draft", DEV])?.document();
     assert_eq!(host::settle(untold)?.listen, "127.0.0.1");
     Ok(())
 }
@@ -197,7 +200,7 @@ async fn manifest_at(url: String) -> Result<stoe_core::LoomManifest, Failure> {
 fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Failure> {
     let cat = ["--run", "work=cat", "--run", "check=cat"];
     let named = Cli::try_parse_from(
-        ["loom", "--port", "0", "--name", "intake-desk", DEV]
+        ["sto", "--port", "0", "--name", "intake-desk", DEV]
             .iter()
             .chain(&cat),
     )?;
@@ -205,7 +208,7 @@ fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Fail
     assert_eq!(served.name, "intake-desk");
     assert!(served.id.starts_with("intake-desk::"), "{}", served.id);
 
-    let unnamed = Cli::try_parse_from(["loom", "--port", "0", DEV].iter().chain(&cat))?;
+    let unnamed = Cli::try_parse_from(["sto", "--port", "0", DEV].iter().chain(&cat))?;
     assert_eq!(unnamed.name, None);
     let served = run(unnamed, manifest_at)??;
     assert_eq!(served.name, "dev");
@@ -217,7 +220,7 @@ fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Fail
 /// **`LOOM-host`.** `--host` names a host document, and the binary runs
 /// what it says with no other flag: here the dev loom, with the leaf for
 /// the command of its start. A flag given beside the document stands over
-/// it: `--loom` with the intake example's file serves the intake loom from
+/// it: `--draft` with the intake example's file serves the intake loom from
 /// the same document. A document with a
 /// key it does not know is refused, and the error names the file and the
 /// key; so is a file that is not there.
@@ -228,7 +231,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
     let document = Written::new(
         "dev",
         &serde_json::json!({
-            "loom": DEV_ABSOLUTE,
+            "draft": DEV_ABSOLUTE,
             "port": 0,
             "leaves": {
                 "work": { "command": "cat", "limit": "10m" },
@@ -239,7 +242,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
     )?;
     let from_file = |more: &[&str]| {
         let file = document.0.to_string_lossy().into_owned();
-        let mut arguments = vec!["loom", "--host", file.as_str()];
+        let mut arguments = vec!["sto", "--host", file.as_str()];
         arguments.extend(more);
         Cli::try_parse_from(arguments)
     };
@@ -249,12 +252,12 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
 
     // The intake loom has no command `work`, and a leaf for one it does
     // not name is no fault.
-    let overridden = run(from_file(&["--loom", INTAKE])?, manifest_at)??;
+    let overridden = run(from_file(&["--draft", INTAKE])?, manifest_at)??;
     assert_eq!(overridden.name, "intake");
 
     let misspelt = Written::new(
         "misspelt",
-        r#"{ "loom": "../../examples/definitions/dev.json", "prot": 3000 }"#,
+        r#"{ "draft": "../../examples/definitions/dev.json", "prot": 3000 }"#,
     )?;
     let mut wrong = cli(None);
     wrong.host = Some(misspelt.0.clone());
@@ -282,8 +285,8 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
 #[test]
 fn run_flag_gives_the_host_the_command_for_its_effect() {
     let parsed = Cli::try_parse_from([
-        "loom",
-        "--loom",
+        "sto",
+        "--draft",
         DEV,
         "--run",
         "work=scripts/work",
@@ -293,7 +296,7 @@ fn run_flag_gives_the_host_the_command_for_its_effect() {
     let expected = [("work", "scripts/work"), ("tell", "mail -s done")]
         .map(|(effect, command)| (effect.to_string(), command.to_string()));
     assert_eq!(parsed.map(|cli| cli.run).ok(), Some(expected.to_vec()));
-    assert!(Cli::try_parse_from(["loom", "--loom", DEV, "--run", "work"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "--draft", DEV, "--run", "work"]).is_err());
 
     let mut with_command = cli(Some(DEV));
     with_command.run = vec![("work".to_string(), "cat".to_string())];
@@ -364,7 +367,7 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     let _ = std::fs::remove_file(&file);
     let document = Written::new(
         "data",
-        &serde_json::json!({ "loom": DEV_ABSOLUTE }).to_string(),
+        &serde_json::json!({ "draft": DEV_ABSOLUTE }).to_string(),
     )?;
     let hosted = || {
         let mut cli = cli(None);
@@ -413,22 +416,22 @@ fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(),
 /// definition to serve, and a serving flag is not given with `check`.
 #[test]
 fn check_0026_is_a_subcommand_beside_serving() -> Result<(), Failure> {
-    let checked = Cli::try_parse_from(["loom", "check", "draft.json"])?;
+    let checked = Cli::try_parse_from(["sto", "check", "draft.json"])?;
     assert!(
         matches!(&checked.tool, Some(Tool::Check { draft: Some(draft), host: None, json: false }) if draft == "draft.json"),
         "{checked:?}"
     );
     assert!(matches!(
-        Cli::try_parse_from(["loom", "check", "-"])?.tool,
+        Cli::try_parse_from(["sto", "check", "-"])?.tool,
         Some(Tool::Check { draft: Some(draft), host: None, .. }) if draft == "-"
     ));
 
-    let served = Cli::try_parse_from(["loom", "looms/club.json"])?;
+    let served = Cli::try_parse_from(["sto", "looms/club.json"])?;
     assert!(served.tool.is_none());
     assert_eq!(served.definition.as_deref(), Some("looms/club.json"));
 
-    assert!(Cli::try_parse_from(["loom", "--port", "3000", "check", "draft.json"]).is_err());
-    assert!(Cli::try_parse_from(["loom", "check"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "--port", "3000", "check", "draft.json"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "check"]).is_err());
     Ok(())
 }
 

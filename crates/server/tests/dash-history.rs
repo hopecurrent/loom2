@@ -85,7 +85,7 @@ async fn loom(
 ) -> Result<(RunningLoom, PathBuf), Failure> {
     let draft = scratch.write("desk.json", DESK)?;
     let mut document = json!({
-        "loom": draft,
+        "draft": draft,
         "port": 0,
         "token": { "env": VARIABLE },
         "leaves": { "check": { "command": CHECK } },
@@ -109,7 +109,7 @@ async fn away(scratch: &Scratch, adapters: &Value) -> Result<PathBuf, Failure> {
     drop(listener);
     Ok(scratch.write(
         "threading.json",
-        &json!({ "loom": scratch.0.join("desk.json"), "port": port, "adapters": adapters })
+        &json!({ "draft": scratch.0.join("desk.json"), "port": port, "adapters": adapters })
             .to_string(),
     )?)
 }

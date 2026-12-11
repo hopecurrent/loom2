@@ -217,7 +217,7 @@ fn check_0026_host_says_the_drafts_warnings() -> TestResult {
     let file = draft.path();
     let threading = Draft::holding(
         "unwritten-threading.json",
-        &serde_json::json!({ "loom": file }).to_string(),
+        &serde_json::json!({ "draft": file }).to_string(),
     )?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_sto"))
