@@ -11,6 +11,7 @@ six types.
 | `append-to-file` | a command: appends each event as one line of a file |
 | `clickhouse/migrations/` | the table `stoe_events`, for the address below, as the changes that make it, in order |
 | `clickhouse/schema.sql` | what those changes leave in the database, written by dbmate, never by hand |
+| `clickhouse/setup` | makes a ClickHouse ready for the events: the table, the user that writes, its key, the address, and a proof |
 | `examples.jsonl` | six example events, one of each type |
 
 ## A file
@@ -25,6 +26,47 @@ ClickHouse insert below read it as it is, so a file kept on a laptop can be
 loaded into ClickHouse later with one `curl --data-binary @events.jsonl`.
 
 ## ClickHouse Cloud
+
+### Setting a ClickHouse up
+
+`clickhouse/setup` does what the sections below say, one step a
+subcommand (decision 0036). It needs Docker and curl and nothing else:
+jq and dbmate run from their images. It is told the ClickHouse in the
+environment, never as an argument:
+
+| variable | what it holds |
+|---|---|
+| `CLICKHOUSE_ENDPOINT` | `https://host:8443`, or `http://host:port` for one on a laptop |
+| `CLICKHOUSE_ADMIN_KEY` | the password of `default` |
+
+| subcommand | what it does | stdout |
+|---|---|---|
+| `table` | refuses a ClickHouse older than 25.3; applies the migrations dbmate has not; stops when the database is not what `schema.sql` says | one line, that it is |
+| `writer` | the user `stoe_writer` exists, with a password no one is told, and may insert into `stoe_events` and nothing else. A grant it had beyond that is revoked; a role granted to it stops the script | its grants |
+| `key` | gives `stoe_writer` a new password; the one before stops working | the password, one line, nothing else |
+| `address` | asks nothing of ClickHouse; needs only `CLICKHOUSE_ENDPOINT` | the address events are posted to, one line, nothing else |
+| `prove` | gives `stoe_writer` a new password no one is told, posts the first event of `examples.jsonl` as it, reads the row back as `default`, and shows `stoe_writer` may not read. Run `key` after it | what was posted and read |
+| `intended <weave> <source>` | a sketch: each move the weave intends, held, never seen or broken, by the events of `<source>` | two tables |
+
+What it is doing goes to stderr. It says the endpoint only in `address`,
+the key only in `key`, and writes neither to a file nor into an argument
+of a program: curl reads the user and key from a pipe, dbmate from its
+environment. In order, for a new ClickHouse:
+
+```sh
+export CLICKHOUSE_ENDPOINT=…  CLICKHOUSE_ADMIN_KEY=…   # from where they are kept
+adapters/clickhouse/setup table
+adapters/clickhouse/setup writer
+adapters/clickhouse/setup prove
+adapters/clickhouse/setup key       # into the host's CLICKHOUSE_KEY, not a terminal
+adapters/clickhouse/setup address   # into the host's CLICKHOUSE_URL
+```
+
+`table` and `writer` may be run again at any time and change nothing that
+is right. `key` and `prove` each change the password: a host still holding
+the one before is refused until it is handed the new one. Pipe what `key`
+writes straight to where the host reads it, a Worker's or a Fly.io app's
+secrets; `hopecurrent/infra` does this for hopecurrent's own service.
 
 ### The table
 
