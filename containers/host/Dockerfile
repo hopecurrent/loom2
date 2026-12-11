@@ -10,11 +10,12 @@
 # and the threading the host reads, /work/threading.fly.json. Built from
 # the root of this repository, after the weave's image:
 #
-#   docker build --platform linux/amd64 --build-arg WEAVE=stoe-issues:local \
+#   docker build --build-arg WEAVE=stoe-issues:local \
 #     -f containers/host/Dockerfile -t stoe-issues-fly:local .
 #
-# scripts/test-fly-image builds all three images and runs this one the way
-# Fly.io would.
+# For the machine's own platform; `--platform linux/amd64`, what Fly.io
+# runs, where that is native. scripts/test-fly-image builds all three
+# images and runs this one the way Fly.io would.
 ARG WEAVE
 
 # ---- builder ---------------------------------------------------------------
@@ -63,5 +64,5 @@ WORKDIR /work
 EXPOSE 8080
 
 # Exec form: PID 1 is the host itself. It replaces the weave's entry,
-# loom-command, which is the Worker's.
+# stoe-command, which is the Worker's.
 ENTRYPOINT ["/usr/local/bin/sto", "--host", "/work/threading.fly.json"]

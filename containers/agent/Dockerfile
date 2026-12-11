@@ -57,7 +57,7 @@ COPY work-inside entry /usr/local/bin/
 
 # The agent, unless scripts/work is told another: pi, with the brief as its
 # prompt. It reads its model key from the environment.
-ENV LOOM_AGENT='pi -p --no-session --no-approve --model openrouter/deepseek/deepseek-v4.1-flash-1017 "$(cat)"'
+ENV STOE_AGENT='pi -p --no-session --no-approve --model openrouter/deepseek/deepseek-v4.1-flash-1017 "$(cat)"'
 
 USER agent
 WORKDIR /work

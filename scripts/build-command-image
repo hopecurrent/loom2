@@ -2,23 +2,38 @@
 # scripts/build-command-image — build the base image for a loom hosted on a
 # Worker.
 #
-# The image is `loom-command:local`, from containers/command/Dockerfile:
-# Debian with curl and `loom-command`, the entry that runs a leaf's command
+# The image is `stoe-command:local`, from containers/command/Dockerfile:
+# Debian with curl and `stoe-command`, the entry that runs a leaf's command
 # in a container. Your own image starts FROM it. Build it once, before
 # `wrangler dev` or `wrangler deploy` builds yours, and again when
-# containers/command/loom-command changes.
+# containers/command/stoe-command changes.
 #
-# It is built for linux/amd64, which is what Cloudflare runs and what
-# wrangler builds your image for.
+# It is built for this machine's own platform, as Docker's server says
+# it, so nothing is emulated. Cloudflare runs linux/amd64, and wrangler
+# builds your image for it: build for it with STOE_PLATFORM=linux/amd64
+# where that is native, in a pipeline on an amd64 machine.
 #
-# env     LOOM_COMMAND_IMAGE  The name to give it (default:
-#                             loom-command:local).
+# env     STOE_COMMAND_IMAGE  The name to give it (default:
+#                             stoe-command:local).
+#         STOE_PLATFORM       The platform to build for (default: this
+#                             machine's, e.g. linux/arm64).
 #
 # needs   docker, with buildx
 set -eu
 
-here=$(cd "$(dirname "$0")/.." && pwd)
-image=${LOOM_COMMAND_IMAGE:-loom-command:local}
+# Item 23.23d: these were LOOM_* before; one still set is refused, not
+# ignored.
+for old in LOOM_COMMAND_IMAGE; do
+    if eval "[ -n \"\${$old+x}\" ]"; then
+        echo "$0: $old is not read: set STOE_${old#LOOM_}" >&2
+        exit 2
+    fi
+done
 
-docker build --platform linux/amd64 --tag "$image" "$here/containers/command"
-echo "built $image"
+here=$(cd "$(dirname "$0")/.." && pwd)
+image=${STOE_COMMAND_IMAGE:-stoe-command:local}
+
+platform=${STOE_PLATFORM:-$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')}
+
+docker build --platform "$platform" --tag "$image" "$here/containers/command"
+echo "built $image for $platform"
