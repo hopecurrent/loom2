@@ -124,6 +124,10 @@ pub struct HostConfig {
     /// as the threading's `image` names it ([`command`]); none runs each
     /// command on the machine itself.
     pub image: Option<String>,
+    /// The variables each container is handed, by name, as the
+    /// threading's `variables` names them: each one set is passed as
+    /// `docker run -e NAME` ([`command`]). Nothing without an image.
+    pub variables: Vec<String>,
 }
 
 pub use stoe_engine::serve::{AsItStands, Served};
@@ -271,6 +275,8 @@ struct Hosted<R, S> {
     log_keep: usize,
     /// The image every command is run in; none runs each on the machine.
     image: Option<String>,
+    /// The variables each container is handed, by name.
+    variables: Vec<String>,
 }
 
 impl<R, S> Hosted<R, S>
@@ -385,7 +391,7 @@ where
         let container = self
             .image
             .as_deref()
-            .map(|image| command::Container::of(image, number));
+            .map(|image| command::Container::of(image, &self.variables, number));
         // A record read from JSON is written as JSON.
         let input = serde_json::to_vec(&started.record).unwrap_or_default();
 
@@ -620,6 +626,7 @@ where
         start: loom.start().to_string(),
         log_keep: config.log_keep.unwrap_or(LOG_KEEP),
         image: config.image,
+        variables: config.variables,
         events,
         engine: Mutex::new(Engine::new(loom, store)),
         wake: watch::Sender::new(due),

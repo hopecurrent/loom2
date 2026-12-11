@@ -8,6 +8,10 @@
 //! its arguments to a file and runs what comes after the image, in the
 //! weave's folder, as the image would in its working directory. So these
 //! tests need no Docker.
+//!
+//! Decision 0031, point 4: the container is handed the variables the
+//! threading names. The fake writes each `-e NAME` it is given, and the
+//! value of `NAME` in its own environment, to a second file.
 
 use std::error::Error;
 use std::os::unix::fs::PermissionsExt;
@@ -45,13 +49,19 @@ impl Weave {
         weave.script("leaves/named", "grep -q '\"ok\":true'")?;
         let docker = format!(
             "line=\n\
-             for a in \"$@\"; do line=\"$line[$a]\"; done\n\
+             e=\n\
+             for a in \"$@\"; do\n\
+             line=\"$line[$a]\"\n\
+             [ -n \"$e\" ] && printf '%s=%s\\n' \"$a\" \"$(printenv \"$a\")\" >>'{seen}'\n\
+             if [ \"$a\" = -e ]; then e=1; else e=; fi\n\
+             done\n\
              printf '%s\\n' \"$line\" >>'{log}'\n\
              [ \"$1\" = run ] || exit 0\n\
              while [ \"$1\" != --entrypoint ]; do shift; done\n\
              shift 3\n\
              cd '{folder}' && exec \"$@\"",
             log = weave.log().display(),
+            seen = weave.seen().display(),
             folder = weave.0.display(),
         );
         weave.script("bin/docker", &docker)?;
@@ -71,6 +81,21 @@ impl Weave {
         self.0.join("docker.log")
     }
 
+    /// The file the fake `docker` writes each variable it is handed to,
+    /// `NAME=value`, the value as its own environment holds it.
+    fn seen(&self) -> PathBuf {
+        self.0.join("seen.log")
+    }
+
+    /// Each variable the fake `docker` was handed, `NAME=value`.
+    fn handed(&self) -> Vec<String> {
+        std::fs::read_to_string(self.seen())
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
     /// Each call of the fake `docker`, its arguments each in brackets.
     fn calls(&self) -> Vec<String> {
         std::fs::read_to_string(self.log())
@@ -84,16 +109,19 @@ impl Weave {
     /// a free port, with `path` as its `PATH`: the process, and the address
     /// it serves.
     async fn start(&self, more: &Value, path: &str) -> Result<(Child, String), Failure> {
-        let mut threading = json!({ "weave": self.0.join("weave.json"), "port": 0 });
-        if let (Some(threading), Some(more)) = (threading.as_object_mut(), more.as_object()) {
-            threading.extend(more.clone());
-        }
-        let file = self.0.join("threading.json");
-        std::fs::write(&file, threading.to_string())?;
-        let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
-            .arg("--host")
-            .arg(&file)
-            .env("PATH", path)
+        self.start_with(more, path, &[]).await
+    }
+
+    /// [`Weave::start`], with `variables` set in the binary's environment
+    /// and [`UNSET`] not set there.
+    async fn start_with(
+        &self,
+        more: &Value,
+        path: &str,
+        variables: &[(&str, &str)],
+    ) -> Result<(Child, String), Failure> {
+        let mut process = self
+            .command(more, path, variables)?
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true)
@@ -107,6 +135,30 @@ impl Weave {
             }
         };
         Ok((process, base))
+    }
+
+    /// The binary, told to start on a threading of this weave with `more`
+    /// keys, `path` as its `PATH`, `variables` set and [`UNSET`] not.
+    fn command(
+        &self,
+        more: &Value,
+        path: &str,
+        variables: &[(&str, &str)],
+    ) -> Result<Command, Failure> {
+        let mut threading = json!({ "weave": self.0.join("weave.json"), "port": 0 });
+        if let (Some(threading), Some(more)) = (threading.as_object_mut(), more.as_object()) {
+            threading.extend(more.clone());
+        }
+        let file = self.0.join("threading.json");
+        std::fs::write(&file, threading.to_string())?;
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sto"));
+        command
+            .arg("--host")
+            .arg(&file)
+            .env("PATH", path)
+            .env_remove(UNSET)
+            .envs(variables.iter().copied());
+        Ok(command)
     }
 
     /// The `PATH` with the fake `docker` first, the machine's after it.
@@ -324,5 +376,116 @@ async fn stoe_command_without_an_image_never_calls_docker() -> TestResult {
     assert_eq!(states, ["yes", "no"]);
     assert_eq!(weave.calls(), Vec::<String>::new());
     drop(process);
+    Ok(())
+}
+
+/// A variable no test sets: the binary is started without it.
+const UNSET: &str = "STOE_IMAGE_TEST_UNSET";
+
+/// A weave of one command, a line that passes, `exit 0`,, then `done`.
+fn one_line() -> Value {
+    json!({
+        "weavecode": 1,
+        "start": "line",
+        "state": {
+            "line": { "run": "exit 0", "move": [{ "completed": "done" }, { "failed": "no" }] },
+            "done": {}, "no": {}
+        }
+    })
+}
+
+/// Run [`one_line`]'s record with `more` keys and `variables` set: the
+/// one call of the fake `docker`, past the container's name.
+async fn one_call(
+    test: &str,
+    more: &Value,
+    variables: &[(&str, &str)],
+) -> Result<(String, Weave), Failure> {
+    let weave = Weave::new(test, &one_line())?;
+    let (process, base) = weave.start_with(more, &weave.path(), variables).await?;
+    let states = settled(&base, &[json!({})], 1, &["line"]).await?;
+    assert_eq!(states, ["done"]);
+    drop(process);
+    let calls = weave.calls();
+    let [call] = calls.as_slice() else {
+        return Err(format!("not one call: {calls:?}").into());
+    };
+    let name = name_in(call).ok_or("not a docker run")?;
+    let after = format!("[run][--rm][-i][--name][{name}]");
+    let rest = call.strip_prefix(&after).ok_or("no name")?.to_string();
+    Ok((rest, weave))
+}
+
+/// **`STOE-command`.** Decision 0031, point 4. With `image` and
+/// `variables`, a name set in the host's environment is passed to
+/// `docker run` as `-e NAME`, before the image: the fake `docker` finds
+/// the value in its own environment, and no argument holds the value.
+#[tokio::test]
+async fn decision_0031_point_4_a_set_variable_is_handed_by_name_only() -> TestResult {
+    let value = "a-value-that-is-never-an-argument";
+    let more = json!({ "image": IMAGE, "variables": ["STOE_IMAGE_TEST_URL"] });
+    let (rest, weave) = one_call("set", &more, &[("STOE_IMAGE_TEST_URL", value)]).await?;
+
+    assert_eq!(
+        rest,
+        format!("[-e][STOE_IMAGE_TEST_URL][--entrypoint][][{IMAGE}][sh][-c][exit 0]")
+    );
+    assert!(!weave.calls().concat().contains(value));
+    assert_eq!(weave.handed(), [format!("STOE_IMAGE_TEST_URL={value}")]);
+    Ok(())
+}
+
+/// **`STOE-command`.** Decision 0031, point 4. A name the threading
+/// names that is not set in the host's environment is not passed; one
+/// that is set beside it still is.
+#[tokio::test]
+async fn decision_0031_point_4_a_variable_not_set_is_not_passed() -> TestResult {
+    let more = json!({ "image": IMAGE, "variables": [UNSET, "STOE_IMAGE_TEST_KEY"] });
+    let (rest, weave) = one_call("unset", &more, &[("STOE_IMAGE_TEST_KEY", "k")]).await?;
+
+    assert_eq!(
+        rest,
+        format!("[-e][STOE_IMAGE_TEST_KEY][--entrypoint][][{IMAGE}][sh][-c][exit 0]")
+    );
+    assert_eq!(weave.handed(), ["STOE_IMAGE_TEST_KEY=k"]);
+    Ok(())
+}
+
+/// **`STOE-command`.** Decision 0031, point 4. With no `variables`, the
+/// arguments of `docker run` are what they were before it: no `-e`, even
+/// with a variable set in the host's environment.
+#[tokio::test]
+async fn decision_0031_point_4_no_variables_passes_none() -> TestResult {
+    let more = json!({ "image": IMAGE });
+    let (rest, weave) = one_call("novars", &more, &[("STOE_IMAGE_TEST_URL", "u")]).await?;
+
+    assert_eq!(rest, format!("[--entrypoint][][{IMAGE}][sh][-c][exit 0]"));
+    assert_eq!(weave.handed(), Vec::<String>::new());
+    Ok(())
+}
+
+/// **`STOE-command`.** Decision 0031, point 4. A name that is not a
+/// variable's name, a letter or `_` and then letters, digits and `_`,
+/// refuses the start, and the error says which.
+#[tokio::test]
+async fn decision_0031_point_4_a_name_that_is_not_a_variables_refuses_the_start() -> TestResult {
+    let weave = Weave::new("badname", &one_line())?;
+    for name in ["1URL", "CLICKHOUSE-URL", "A=b", ""] {
+        let more = json!({ "image": IMAGE, "variables": ["GOOD", name] });
+        let output = weave
+            .command(&more, &weave.path(), &[])?
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .output()
+            .await?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{name}: {stderr}");
+        assert!(
+            stderr.contains(&format!("{name:?} is not a variable's name")),
+            "{name}: {stderr}"
+        );
+    }
+    assert_eq!(weave.calls(), Vec::<String>::new());
     Ok(())
 }

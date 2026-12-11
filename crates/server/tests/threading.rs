@@ -79,6 +79,7 @@ fn stoe_threading_fills_in_what_is_left_out() -> TestResult {
             adapters: Vec::new(),
             log_keep: 8 * 1024,
             image: None,
+            variables: Vec::new(),
         }
     );
     assert_eq!(DEFAULT_PORT, 3000);
@@ -124,6 +125,7 @@ fn stoe_threading_laid_over_another_stands_where_it_speaks() -> TestResult {
         adapters: Vec::new(),
         log_keep: None,
         image: Some("other:local".to_string()),
+        variables: Vec::new(),
         old_loom: None,
         old_draft: None,
         folder: None,
@@ -316,7 +318,7 @@ async fn stoe_host_weave_is_always_a_file() -> TestResult {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`, `draft`";
+const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `variables`, `loom`, `draft`";
 
 /// **`STOE-host`** (decision 0025, item 23.9). The laptop host reads a
 /// threading with a word it does not have as an error, and starts

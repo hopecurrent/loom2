@@ -131,6 +131,7 @@ impl Cli {
             adapters: Vec::new(),
             log_keep: None,
             image: None,
+            variables: Vec::new(),
             old_loom: None,
             old_draft: None,
             folder: None,

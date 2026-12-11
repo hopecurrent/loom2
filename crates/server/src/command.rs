@@ -37,6 +37,14 @@
 //! the host stops, `docker kill <name>` is run before the process group is
 //! killed, so no container is left running. A `docker` that cannot be
 //! found, or an image that cannot be run, is a command that failed.
+//!
+//! **The variables a container is handed** (decision 0031, point 4). A
+//! container is handed none of the host's variables but those the
+//! threading's `variables` names: each one that is set in the host's
+//! environment is passed as `-e NAME`, before `--entrypoint`, and `docker`
+//! takes its value from its own environment, which is the host's. No value
+//! is ever an argument, where `ps` would show it. A name that is not set is
+//! not passed.
 
 use std::cell::Cell;
 use std::fmt;
@@ -375,26 +383,38 @@ pub(crate) struct Container {
     image: String,
     /// The container's name: `stoe-<the host's pid>-<the command's number>`.
     name: String,
+    /// The variables it is handed, by name, each one set in the host's
+    /// environment.
+    variables: Vec<String>,
 }
 
 impl Container {
-    /// The container of `image` the command numbered `number` runs in.
-    pub(crate) fn of(image: &str, number: u64) -> Self {
+    /// The container of `image` the command numbered `number` runs in,
+    /// handed those of `variables` that are set in the host's environment.
+    pub(crate) fn of(image: &str, variables: &[String], number: u64) -> Self {
         Self {
             image: image.to_string(),
             name: format!("stoe-{}-{number}", std::process::id()),
+            variables: variables
+                .iter()
+                .filter(|name| std::env::var_os(name).is_some())
+                .cloned()
+                .collect(),
         }
     }
 
     /// Run `line` in this container, `stdin` on its standard input, for no
     /// longer than `limit`, and say how it ended, as [`run_line`] and
-    /// [`run_list`] do: `docker run --rm -i --name <name> --entrypoint ""
-    /// <image>`, then `sh -c <line>`, or the list. At the limit, or when
+    /// [`run_list`] do: `docker run --rm -i --name <name>`, `-e <variable>`
+    /// for each variable it is handed, `--entrypoint "" <image>`, then `sh -c <line>`, or the list. At the limit, or when
     /// this future is dropped, the container is killed by its name before
     /// the `docker` client's group is.
     pub(crate) async fn run(&self, line: &Line, limit: Duration, stdin: Vec<u8>) -> Ran {
         let mut command = Command::new("docker");
         command.args(["run", "--rm", "-i", "--name", &self.name]);
+        for variable in &self.variables {
+            command.args(["-e", variable]);
+        }
         command.args(["--entrypoint", "", &self.image]);
         match line {
             Line::String(line) => {
