@@ -438,6 +438,30 @@ fn stoe_host_post_whose_sent_row_fails_keeps_nothing_of_its_step() -> TestResult
     Ok(())
 }
 
+/// Finding 126. On a Worker, a post refused is a step like any other: a
+/// record that was due moves in it, and the move is kept. Nothing of the
+/// refused post itself is written: no record, no ID handed out, no `sent`
+/// row; the next record held takes the next ID.
+#[test]
+fn finding_126_a_refused_post_keeps_the_moves_due_and_nothing_of_itself() -> TestResult {
+    let (mut host, sql) = host("dev")?;
+    host.fetch(&post(&work_item("w1"))?, 2_000);
+    let ids = sql.exec("SELECT * FROM ids", Vec::new())?;
+
+    let mut nowhere = post(&work_item("w2"))?;
+    nowhere.query = Some("state=nowhere".to_string());
+    let (refused, _) = host.fetch(&nowhere, 1_802_000);
+
+    assert_eq!(refused.status, 422);
+    assert_eq!(states(&mut host)?, ["queued"]);
+    assert_eq!(sql.exec("SELECT * FROM ids", Vec::new())?, ids);
+    assert_eq!(sql.exec("SELECT * FROM records", Vec::new())?.len(), 1);
+    assert_eq!(sql.exec("SELECT id FROM sent", Vec::new())?.len(), 1);
+    let (again, _) = host.fetch(&post(&work_item("w2"))?, 1_802_001);
+    assert_eq!(body(&again)?, json!({ "id": "2" }));
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // what a host is told
 // ---------------------------------------------------------------------------

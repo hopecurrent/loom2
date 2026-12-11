@@ -334,6 +334,10 @@ where
     /// step's saves and the key are one write: when either cannot be
     /// written, neither is kept, and the same post sent again is stepped
     /// again, as the first time.
+    ///
+    /// A post refused is a step too: a record it refused is not held, and
+    /// what else the step did, the records that were due moved, is kept and
+    /// said, as for any other step (finding 126).
     fn submit(
         &mut self,
         body: serde_json::Value,
@@ -357,38 +361,38 @@ where
         };
         let start = self.engine.sto().start().to_string();
         let placed = state.unwrap_or(&start).to_string();
-        let mut refused = None;
-        // A post refused is not kept either: what its step wrote is undone.
         let kept = S::one_write(&mut self.engine, key.as_deref(), |engine| {
-            let stepped = engine.step(&[arrival], &[], now);
-            let outcome = match &stepped {
-                Ok(stepped) => Ok(stepped.outcomes.first().cloned()),
-                Err(error) => Err(error.to_string()),
-            };
-            refused = match &outcome {
-                Ok(Some(Outcome::Refused { reason })) => Some(reason.clone()),
-                Ok(Some(Outcome::Unreadable(unreadable))) => Some(unreadable.to_string()),
-                _ => None,
-            };
-            serve::verdict(outcome)?;
-            stepped.map_err(|error| SubmitError::Local {
-                message: error.to_string(),
-            })
+            engine.step(&[arrival], &[], now)
         });
-        let kept = kept.map_err(local).flatten();
-        if let Some(reason) = refused {
+        let stepped = match kept {
+            Ok(Ok(stepped)) => stepped,
+            Ok(Err(error)) => {
+                return Err(SubmitError::Local {
+                    message: error.to_string(),
+                });
+            }
+            Err(error) => return Err(local(error)),
+        };
+        let outcome = stepped.outcomes.first().cloned();
+        let event = match &outcome {
+            Some(Outcome::Accepted(held)) => Some(Event::posted(held, &placed)),
             // A record refused has no ID: it is called by the post's
             // `Idempotency-Key`, or by nothing.
-            let subject = key.as_deref().unwrap_or_default();
-            self.say(&Event::refused(subject, &reason), now);
+            Some(Outcome::Refused { reason }) => {
+                Some(Event::refused(key.as_deref().unwrap_or_default(), reason))
+            }
+            Some(Outcome::Unreadable(unreadable)) => Some(Event::refused(
+                key.as_deref().unwrap_or_default(),
+                &unreadable.to_string(),
+            )),
+            None => None,
+        };
+        if let Some(event) = event {
+            self.say(&event, now);
         }
-        let stepped = kept?;
-        // The step held the record: it was not refused.
-        let held = serve::verdict(Ok::<_, String>(stepped.outcomes.first().cloned()))?;
-        self.say(&Event::posted(&held, &placed), now);
         // Nothing the step started is started until what it wrote is kept.
         self.stepped(stepped, now);
-        Ok(held)
+        serve::verdict(Ok::<_, String>(outcome))
     }
 
     /// **`STOE-exit`.** Call `step` at the time `now` with no arrival and
