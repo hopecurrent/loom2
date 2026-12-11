@@ -2,7 +2,8 @@
 
 Date: 2026-12-10. Decided by the owner. Supersedes the part of decision
 0025 that put `loom check` after the first deploy. Adds to decisions 0023
-and 0025.
+and 0025. Superseded in part by decision 0028 (point 3,
+its second sentence).
 
 A loom today says almost nothing to a person. From outside there is the
 manifest, `GET /held`, and `curl` with a token. The owner: "communication
