@@ -14,8 +14,8 @@ For the first release, what must be settled and the steps: `design/release.md`
 
 ## Section 28, 2026-12-11, late: the host is one
 
-Decision 0035, plan section 28 (#264 to #268, #276, #277, #279, and
-28.8's own). Before it, the laptop (`crates/server/src/sto.rs`) and the
+Decision 0035, plan section 28 (#264 to #268, #276, #277, #279, #280).
+Before it, the laptop (`crates/server/src/sto.rs`) and the
 Worker (`crates/worker/src/host.rs`) were each a host of about 700 lines:
 one host written twice. Now:
 

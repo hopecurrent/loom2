@@ -81,7 +81,9 @@ and `design/handoff.md` first.
   Finding 118 is a test that fails on timing
   (`crates/server/tests/image.rs`, a container killed past its limit, on
   a busy machine); a release's check should not be a coin toss. Finding
-  128, the other, was fixed in 28.5.
+  128 was fixed in 28.5 for two of its requests, but the post of 3 MiB of
+  JSON in the same test still fails now and then the same way (finding
+  134).
 - The repository's description on GitHub said "loom"; it now reads "A sto
   checks one thing. Several stos together move work from start to
   finish." (read 2026-12-11).
@@ -270,8 +272,8 @@ none is met yet. Decide with the first decision which hold for `0.1.0`:
 46 and 69 (a Worker's tables are never altered once made, so a second
 release cannot move the first's data); 57, 64, 65, 68, 73, 78 and 109
 (the README says things no longer so); 105 (CI installs its own tools and
-does not call `scripts/setup`); 118 (a test that fails on timing; 128,
-the other, is fixed).
+does not call `scripts/setup`); 118 and 134 (tests that fail on timing;
+128 is fixed, 134 is what it left).
 
 **There are four weave repositories, not one**, each pinning Stoe by
 commit in `versions` and in a `$schema` URL, and each building Stoe from
