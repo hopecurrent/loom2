@@ -30,7 +30,7 @@
 //                  Everything it knows is in its storage, so it may be
 //                  dropped at any moment.
 //   Command        An address that exists only inside the container, where
-//                  `loom-command` asks for the command, a line or a list,
+//                  `stoe-command` asks for the command, a line or a list,
 //                  and the record it is handed, and says how the command
 //                  ended.
 //
@@ -55,7 +55,7 @@ import * as loom from "../build/index.js";
 export default loom.default;
 export const LoomObject = loom.LoomObject;
 
-// The address `loom-command` reaches its host at. No such host exists: the
+// The address `stoe-command` reaches its host at. No such host exists: the
 // name is one only inside a container, where it leads to `Command`.
 const AT = "http://command.loom.internal/";
 
@@ -130,7 +130,7 @@ export class CommandObject extends DurableObject {
   }
 
   // The container itself: its ways out, then the image's entry,
-  // `loom-command`, with the deployment's variables.
+  // `stoe-command`, with the deployment's variables.
   async run(record, limit_ms) {
     const container = this.ctx.container;
     const out = this.ctx.exports;
@@ -138,7 +138,7 @@ export class CommandObject extends DurableObject {
     await intercept(container, AT, out.Command({ props: { id } }));
     await egress(container, out, this.env, record);
 
-    const env = { ...JSON.parse(this.env.CONTAINER_ENV || "{}"), LOOM_COMMAND_AT: AT };
+    const env = { ...JSON.parse(this.env.CONTAINER_ENV || "{}"), STOE_COMMAND_AT: AT };
     container.start({ enableInternet: false, env });
     await container.setInactivityTimeout?.(Math.min(limit_ms + MARGIN_MS, LONGEST_MS));
     this.ctx.waitUntil(
@@ -149,7 +149,7 @@ export class CommandObject extends DurableObject {
     );
   }
 
-  // `loom-command` says how the command ended. The first time is the
+  // `stoe-command` says how the command ended. The first time is the
   // ending; any other is refused.
   async ended(form) {
     const storage = this.ctx.storage;
@@ -249,7 +249,7 @@ export class Command extends WorkerEntrypoint {
   }
 }
 
-// What `loom-command` asks of the command it runs, from `work`, what the
+// What `stoe-command` asks of the command it runs, from `work`, what the
 // object was told; null for a path that is none of these:
 //
 //   /form          `line` when the command is a string, `list` when it is a

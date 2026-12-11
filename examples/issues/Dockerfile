@@ -13,9 +13,9 @@
 #
 # It is also what the Fly.io image starts from (containers/host/Dockerfile):
 # that image adds the host, which reads the weave and the threading from
-# /work. The entry stays loom-command, the Worker's; the Fly.io image
+# /work. The entry stays stoe-command, the Worker's; the Fly.io image
 # names its own.
-FROM loom-command:local
+FROM stoe-command:local
 
 # jq at a written version (decision 0029, point 1): Debian bookworm's.
 # When Debian replaces it, this build fails, and the version is changed

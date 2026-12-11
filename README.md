@@ -94,7 +94,7 @@ terminal, from this directory:
 ```bash
 cargo run --bin sto -- --host examples/dev.json
 cargo run --bin sto -- --host examples/ci.json
-LOOM_AGENT='your-agent-command' cargo run --bin sto -- --host examples/runner.json
+STOE_AGENT='your-agent-command' cargo run --bin sto -- --host examples/runner.json
 ```
 
 A threading is everything a host is told, as data. This is the
@@ -224,7 +224,7 @@ The runner's weave runs one effect, `work`, on its way out of
 command does the work, and binds `worked` to `reported`, where the runner
 checks its red tests, and `work-failed` to `failed`, where it is held.
 [`scripts/work`](scripts/work) clones the repository, starts the
-branch `work/<id>` from `base`, runs `LOOM_AGENT` in the checkout, commits
+branch `work/<id>` from `base`, runs `STOE_AGENT` in the checkout, commits
 what it changed, runs each red test, and pushes the branch. What it prints
 is the whole result, named `"result": "worked"`: the branch, the commit,
 the tests that are green, the files that changed, and the work item's ID,
@@ -234,9 +234,9 @@ be one you can push to. When docker is running, the agent and the tests
 run in a container, which needs an image built once:
 [the agent runs in a container](#the-agent-runs-in-a-container).
 
-The agent is whatever command you set `LOOM_AGENT` to. It is run with
+The agent is whatever command you set `STOE_AGENT` to. It is run with
 `sh -c` in the checkout, with the brief's text on stdin and its path in
-`$LOOM_BRIEF`; what it leaves changed is the work. Nothing is bundled and
+`$STOE_BRIEF`; what it leaves changed is the work. Nothing is bundled and
 nothing is assumed about it, so start with something free, a script of
 your own. The dev loom's lease is thirty minutes. Work that fails, or comes
 back with a red test still red or a file changed outside the allowed
@@ -264,7 +264,7 @@ Build the image once. It takes a few minutes and about 2 GB:
 scripts/build-agent-image
 ```
 
-It is `loom-agent:local`, from
+It is `stoe-agent:local`, from
 [`containers/agent/Dockerfile`](containers/agent/Dockerfile): Debian with
 git, jq, curl, a C toolchain, Node, the [pi](https://pi.dev) coding agent
 and Rust (1.100.1, with clippy and rustfmt). Build it again when
@@ -301,17 +301,17 @@ pushed from there.
 
 | variable | what it says | when it is left out |
 |---|---|---|
-| `LOOM_WORK_IN` | where the agent runs: `container` or `host` | `container` when docker replies, else `host` |
-| `LOOM_AGENT` | the command that does the work | in a container, the image's: pi, below. On the host it is required |
-| `LOOM_AGENT_KEY_VAR` | the name of the variable that holds the agent's model key; it is handed to the container with its value | `OPENROUTER_API_KEY` |
-| `LOOM_AGENT_IMAGE` | the image | `loom-agent:local` |
-| `LOOM_WORK_MEMORY`, `LOOM_WORK_CPUS`, `LOOM_WORK_PIDS` | what the container may use | `4g`, `2`, `512` |
-| `LOOM_SCRATCH` | where checkouts are made, and removed afterwards | `~/.cache/loom-work` for a container, `$TMPDIR` on the host |
+| `STOE_WORK_IN` | where the agent runs: `container` or `host` | `container` when docker replies, else `host` |
+| `STOE_AGENT` | the command that does the work | in a container, the image's: pi, below. On the host it is required |
+| `STOE_AGENT_KEY_VAR` | the name of the variable that holds the agent's model key; it is handed to the container with its value | `OPENROUTER_API_KEY` |
+| `STOE_AGENT_IMAGE` | the image | `stoe-agent:local` |
+| `STOE_WORK_MEMORY`, `STOE_WORK_CPUS`, `STOE_WORK_PIDS` | what the container may use | `4g`, `2`, `512` |
+| `STOE_SCRATCH` | where checkouts are made, and removed afterwards | `~/.cache/stoe-work` for a container, `$TMPDIR` on the host |
 
 Docker must be able to share the scratch directory with the container.
 Under your home directory it can, on Docker Desktop and on colima alike.
 
-The agent the image runs, unless you set `LOOM_AGENT`, is pi with a small
+The agent the image runs, unless you set `STOE_AGENT`, is pi with a small
 model, given the brief as its prompt:
 
 ```bash
@@ -326,13 +326,13 @@ cargo run --bin sto -- --host examples/runner.json
 ```
 
 That agent costs money: each piece of work is a request to a model you pay
-for. For another agent, set `LOOM_AGENT`, add what it needs to the
-Dockerfile, and name its key in `LOOM_AGENT_KEY_VAR`.
+for. For another agent, set `STOE_AGENT`, add what it needs to the
+Dockerfile, and name its key in `STOE_AGENT_KEY_VAR`.
 
 To run on your machine instead, with no container and no image:
 
 ```bash
-LOOM_WORK_IN=host LOOM_AGENT='your-agent-command' cargo run --bin sto -- --host examples/runner.json
+STOE_WORK_IN=host STOE_AGENT='your-agent-command' cargo run --bin sto -- --host examples/runner.json
 ```
 
 Then the agent runs as you, in a checkout under `$TMPDIR`, and can see

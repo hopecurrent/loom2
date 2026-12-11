@@ -80,7 +80,7 @@
     // The variables a command is run with, as JSON. The agent will not
     // start with no model key, so the variable it reads one from holds a
     // placeholder: the key itself is added outside the container.
-    // LOOM_AGENT, when it is set here, is the command that does the work in
+    // STOE_AGENT, when it is set here, is the command that does the work in
     // place of the image's.
     "CONTAINER_ENV": "{ \"OPENROUTER_API_KEY\": \"added-on-the-way-out\" }",
     // The model API, as the agent reaches it. A request to it leaves with
@@ -114,8 +114,9 @@
       // The class in runner/index.js that owns a container. Leave it.
       "class_name": "CommandObject",
       // The image, as a Dockerfile wrangler builds. It starts FROM
-      // loom-command:local, so build that first
-      // (scripts/build-command-image). Name your own Dockerfile here.
+      // stoe-command:local, so build that first, for linux/amd64, which
+      // wrangler builds for (STOE_PLATFORM=linux/amd64
+      // scripts/build-command-image). Name your own Dockerfile here.
       "image": "../../containers/runner/Dockerfile",
       // What the Dockerfile's COPY lines are read from: the repository.
       "image_build_context": "../..",

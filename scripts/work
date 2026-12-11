@@ -37,32 +37,41 @@
 #         passes. 1 otherwise, with the reason as the last line of stderr:
 #         nothing printed is read then, and the record is as it was.
 #
-# env     LOOM_WORK_IN        Where the inside part runs: `container`, or
+# env     STOE_WORK_IN        Where the inside part runs: `container`, or
 #                             `host`, which is on this machine with no
 #                             container. Default: `container` when docker
 #                             replies, else `host`.
-#         LOOM_AGENT          The command that does the work, run with
+#         STOE_AGENT          The command that does the work, run with
 #                             `sh -c` in the checkout. It is given the
 #                             brief's text on stdin and its path as
-#                             $LOOM_BRIEF. Whatever it leaves changed is the
+#                             $STOE_BRIEF. Whatever it leaves changed is the
 #                             work. Required on the host; the image has a
 #                             default.
-#         LOOM_AGENT_KEY_VAR  The name of the one variable of yours the
+#         STOE_AGENT_KEY_VAR  The name of the one variable of yours the
 #                             container is given, with its value: your
 #                             agent's model key (default:
 #                             OPENROUTER_API_KEY).
-#         LOOM_AGENT_IMAGE    The image (default: loom-agent:local, which
+#         STOE_AGENT_IMAGE    The image (default: stoe-agent:local, which
 #                             scripts/build-agent-image builds).
-#         LOOM_WORK_MEMORY    What the container may use (defaults: 4g of
-#         LOOM_WORK_CPUS      memory, 2 CPUs, 512 processes).
-#         LOOM_WORK_PIDS
-#         LOOM_SCRATCH        Where checkouts are made. Each run makes its
+#         STOE_WORK_MEMORY    What the container may use (defaults: 4g of
+#         STOE_WORK_CPUS      memory, 2 CPUs, 512 processes).
+#         STOE_WORK_PIDS
+#         STOE_SCRATCH        Where checkouts are made. Each run makes its
 #                             own and removes it at the end. Default: under
 #                             ~/.cache for a container, which docker must be
 #                             able to share, and $TMPDIR or /tmp on the host.
 #
 # needs   git, jq; docker for a container
 set -eu
+
+# Item 23.23d: these were LOOM_* before; one still set is refused, not
+# ignored.
+for old in LOOM_AGENT LOOM_AGENT_IMAGE LOOM_AGENT_KEY_VAR LOOM_BRIEF LOOM_SCRATCH LOOM_WORK_CPUS LOOM_WORK_IN LOOM_WORK_MEMORY LOOM_WORK_PIDS; do
+    if eval "[ -n \"\${$old+x}\" ]"; then
+        echo "$0: $old is not read: set STOE_${old#LOOM_}" >&2
+        exit 2
+    fi
+done
 
 # Keep stdout for the one record: everything else goes to stderr.
 exec 3>&1 1>&2
@@ -76,18 +85,18 @@ command -v git >/dev/null 2>&1 || fail "git is not installed"
 command -v jq >/dev/null 2>&1 || fail "jq is not installed"
 here=$(cd "$(dirname "$0")" && pwd)
 
-where=${LOOM_WORK_IN:-}
+where=${STOE_WORK_IN:-}
 if [ -z "$where" ]; then
     if docker info >/dev/null 2>&1; then where=container; else where=host; fi
 fi
-image=${LOOM_AGENT_IMAGE:-loom-agent:local}
+image=${STOE_AGENT_IMAGE:-stoe-agent:local}
 case $where in
 host) ;;
 container)
     docker image inspect "$image" >/dev/null 2>&1 ||
-        fail "the image $image is not there: build it with scripts/build-agent-image, or set LOOM_WORK_IN=host"
+        fail "the image $image is not there: build it with scripts/build-agent-image, or set STOE_WORK_IN=host"
     ;;
-*) fail "LOOM_WORK_IN is $where: it is container or host" ;;
+*) fail "STOE_WORK_IN is $where: it is container or host" ;;
 esac
 
 record=$(jq -c 'objects') || fail "the record on stdin is not JSON"
@@ -104,9 +113,9 @@ name=$(printf '%s' "$id" | tr -c 'A-Za-z0-9._-' '-')
 branch="work/$name"
 
 if [ "$where" = container ]; then
-    scratch_in=${LOOM_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/loom-work}
+    scratch_in=${STOE_SCRATCH:-${XDG_CACHE_HOME:-$HOME/.cache}/stoe-work}
 else
-    scratch_in=${LOOM_SCRATCH:-${TMPDIR:-/tmp}}
+    scratch_in=${STOE_SCRATCH:-${TMPDIR:-/tmp}}
 fi
 mkdir -p "$scratch_in" || fail "could not make $scratch_in"
 # A run that was killed outright could not remove its own: day-old ones go.
@@ -115,7 +124,7 @@ scratch=$(mktemp -d "$scratch_in/work.XXXXXX") ||
     fail "could not make a scratch directory"
 
 # However this ends, the container and the scratch directory go with it.
-container="loom-work-$name-$$"
+container="stoe-work-$name-$$"
 tidy() {
     if [ "$where" = container ]; then docker rm -f "$container" >/dev/null 2>&1 || true; fi
     rm -rf "$scratch"
@@ -152,7 +161,7 @@ else
         user=1000:1000
         chown -R "$user" "$scratch/tree"
     fi
-    key=${LOOM_AGENT_KEY_VAR:-OPENROUTER_API_KEY}
+    key=${STOE_AGENT_KEY_VAR:-OPENROUTER_API_KEY}
     # The container's stdin is held open for as long as this script runs:
     # when it closes, the container ends itself, even if this script was
     # killed with no chance to tidy up.
@@ -161,11 +170,11 @@ else
         --network bridge \
         --cap-drop ALL --security-opt no-new-privileges \
         --user "$user" \
-        --memory "${LOOM_WORK_MEMORY:-4g}" \
-        --cpus "${LOOM_WORK_CPUS:-2}" \
-        --pids-limit "${LOOM_WORK_PIDS:-512}" \
+        --memory "${STOE_WORK_MEMORY:-4g}" \
+        --cpus "${STOE_WORK_CPUS:-2}" \
+        --pids-limit "${STOE_WORK_PIDS:-512}" \
         --volume "$scratch/tree:/work" \
-        ${LOOM_AGENT:+--env LOOM_AGENT} \
+        ${STOE_AGENT:+--env STOE_AGENT} \
         --env "$key" \
         "$image" <"$scratch/stdin" >"$scratch/report" &
     exec 4>"$scratch/stdin"
