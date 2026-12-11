@@ -2,7 +2,7 @@
 //!
 //! For every threading under `examples/` (a JSON file with a `weave` key),
 //! the binary's `check --json` runs on the weave it names and must say no
-//! fault, and `graph` runs on it and must exit 0 and draw every state.
+//! fault, and `graph --all` runs on it and must exit 0 and draw every state.
 //! `./check` runs every test, so it now fails on an example weave with a
 //! fault. The threadings are found by walking `examples/`, so one added
 //! later is checked without this file changing.
@@ -135,7 +135,7 @@ fn faults_of(threading: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     }
 
     let drawn = Command::new(env!("CARGO_BIN_EXE_sto"))
-        .arg("graph")
+        .args(["graph", "--all"])
         .arg(&weave)
         .output()?;
     if drawn.status.code() != Some(0) {

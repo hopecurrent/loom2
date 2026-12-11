@@ -445,6 +445,20 @@ impl Weave {
             .collect()
     }
 
+    /// The condition each way out of `state` tests, in the order written:
+    /// its `when`, alone or beside `completed` or `failed`, or `None`. The
+    /// drawing labels a way out with it (item 24.17).
+    pub(crate) fn conditions(&self, state: &str) -> Vec<Option<&Expr>> {
+        self.ways
+            .iter()
+            .filter(|way| way.from == state)
+            .map(|way| match &way.condition {
+                Condition::When(expr) | Condition::Exit(_, Some(expr)) => Some(expr),
+                Condition::Always | Condition::After(_) | Condition::Exit(_, None) => None,
+            })
+            .collect()
+    }
+
     /// Every fault but having no start, in the order
     /// [`Weave::parts`] documents.
     fn faults(&self) -> Vec<ConstructionError> {
