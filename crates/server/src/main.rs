@@ -18,16 +18,19 @@
 //! to the loom's `step`.
 //!
 //! `loom check <draft>` serves nothing: it prints every fault the host
-//! would refuse the draft for (decision 0026, point 2).
+//! would refuse the draft for (decision 0026, point 2). `loom check --host
+//! <threading>` checks the draft a threading names, and each command the
+//! host would not find.
 
 use std::error::Error;
 use std::future::Future;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use loom_engine::define::write_duration;
+use loom_engine::Verb;
+use loom_engine::define::{Definition, write_duration};
 use loom_server::command;
 use loom_server::host::{self, HostDocument, WrittenLeaf};
 use tokio::signal::unix::{SignalKind, signal};
@@ -122,11 +125,17 @@ enum Tool {
     /// Print every fault the host would refuse a draft for at its start,
     /// one a line, as `<file>:<line>:<column>: <message>`. Exits 0 when
     /// there is none, 1 when there is any, and 2 when the draft cannot be
-    /// read.
+    /// read. Given a threading in place of a draft, it checks the draft
+    /// the threading names, and says each command the host would not find.
     Check {
         /// The draft's file, or `-` to read the draft from stdin.
-        #[arg(value_name = "DRAFT")]
-        draft: String,
+        #[arg(value_name = "DRAFT", required_unless_present = "host")]
+        draft: Option<String>,
+
+        /// A threading: check the draft it names, and that each command
+        /// is found.
+        #[arg(long = "host", value_name = "FILE", conflicts_with = "draft")]
+        host: Option<PathBuf>,
     },
 }
 
@@ -136,9 +145,17 @@ enum Tool {
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
     match cli.tool.take() {
-        Some(Tool::Check { draft }) => {
+        Some(Tool::Check { draft, host }) => {
             let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
-            ExitCode::from(check(&draft, std::io::stdin(), &mut out, &mut err))
+            ExitCode::from(match (draft, host) {
+                (_, Some(threading)) => check_threading(&threading, &mut out, &mut err),
+                (draft, None) => check(
+                    &draft.unwrap_or_default(),
+                    std::io::stdin(),
+                    &mut out,
+                    &mut err,
+                ),
+            })
         }
         None => match run(cli, |_| told_to_stop()) {
             Ok(()) => ExitCode::SUCCESS,
@@ -170,6 +187,84 @@ fn check(draft: &str, stdin: impl Read, out: &mut impl Write, err: &mut impl Wri
         }
     };
     let faults = loom_engine::check::check(&text);
+    for fault in &faults {
+        // A reader that has gone, as `head` goes, is not a fault of the draft.
+        let _ = writeln!(out, "{draft}:{fault}");
+    }
+    u8::from(!faults.is_empty())
+}
+
+/// `loom check --host <threading>`: check the draft the threading names,
+/// as [`check`] does, then each command the host's start would refuse it
+/// for ([`command::unfound`]), each said at its state's command key. A
+/// threading that does not parse, or names no draft, is a fault of the
+/// threading's own file. A threading or a draft that cannot be read is
+/// 2, as in [`check`].
+fn check_threading(threading: &Path, out: &mut impl Write, err: &mut impl Write) -> u8 {
+    let read = |path: &Path, err: &mut dyn Write| {
+        std::fs::read_to_string(path).map_err(|error| {
+            // Nowhere is left to say that stderr could not be written.
+            let _ = writeln!(err, "loom: {}: {error}", path.display());
+            2
+        })
+    };
+    let said = threading.display();
+    let document = match read(threading, err) {
+        Ok(text) => HostDocument::from_json(&text),
+        Err(status) => return status,
+    };
+    let loom = match document {
+        Ok(HostDocument {
+            loom: Some(loom),
+            leaves,
+            ..
+        }) => (loom, leaves),
+        Ok(_) => {
+            let _ = writeln!(
+                out,
+                "{said}:1:1: the threading names no draft: say which with \"loom\""
+            );
+            return 1;
+        }
+        Err(error) => {
+            let _ = writeln!(out, "{said}:{}", loom_engine::check::unread(&error));
+            return 1;
+        }
+    };
+    let (draft, leaves) = loom;
+    let text = match read(Path::new(&draft), err) {
+        Ok(text) => text,
+        Err(status) => return status,
+    };
+    let mut faults = loom_engine::check::check(&text);
+    // A draft that does not build says only why: the host stops there too.
+    let parts = Definition::from_json(&text)
+        .ok()
+        .and_then(|definition| definition.parts::<serde_json::Value, ()>("draft").ok());
+    if let Some(parts) = parts {
+        let commands = parts.commands;
+        let leaves = leaves
+            .into_iter()
+            .map(|(name, leaf)| (name, leaf.leaf()))
+            .collect();
+        let folder = Path::new(&draft).parent().unwrap_or(Path::new(""));
+        faults.extend(
+            command::unfound(&leaves, &commands, folder)
+                .into_iter()
+                .map(|missing| {
+                    let key = match missing.verb {
+                        Verb::Run => "run",
+                        Verb::Take => "take",
+                        Verb::Query => "query",
+                    };
+                    loom_engine::check::at(
+                        &text,
+                        &["state", &missing.state, key],
+                        missing.to_string(),
+                    )
+                }),
+        );
+    }
     for fault in &faults {
         // A reader that has gone, as `head` goes, is not a fault of the draft.
         let _ = writeln!(out, "{draft}:{fault}");

@@ -407,12 +407,12 @@ fn run_places_a_posted_record_at_the_start_with_no_host_document() -> Result<(),
 fn check_0026_is_a_subcommand_beside_serving() -> Result<(), Failure> {
     let checked = Cli::try_parse_from(["loom", "check", "draft.json"])?;
     assert!(
-        matches!(&checked.tool, Some(Tool::Check { draft }) if draft == "draft.json"),
+        matches!(&checked.tool, Some(Tool::Check { draft: Some(draft), host: None }) if draft == "draft.json"),
         "{checked:?}"
     );
     assert!(matches!(
         Cli::try_parse_from(["loom", "check", "-"])?.tool,
-        Some(Tool::Check { draft }) if draft == "-"
+        Some(Tool::Check { draft: Some(draft), host: None }) if draft == "-"
     ));
 
     let served = Cli::try_parse_from(["loom", "looms/club.json"])?;

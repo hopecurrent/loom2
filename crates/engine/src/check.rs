@@ -87,9 +87,33 @@ pub fn check(draft: &str) -> Vec<Fault> {
         .collect()
 }
 
-/// The fault of a draft that does not parse: serde's message, at serde's
+/// A fault saying `message` of the key at `path` in `draft`, each step a
+/// key of an object: placed at the last key's opening quote, or at 1:1
+/// when the draft has no such key. What the host refuses a draft for that
+/// it learns elsewhere, as a command it cannot find, is said here.
+#[must_use]
+pub fn at(draft: &str, path: &[&str], message: String) -> Fault {
+    let found = Reader::new(draft).value().and_then(|tree| {
+        let (first, rest) = path.split_first()?;
+        let mut member = tree.member(first)?;
+        for key in rest {
+            member = member.value.member(key)?;
+        }
+        Some(member.at)
+    });
+    let (line, column) = line_and_column(draft, found.unwrap_or_default());
+    Fault {
+        line,
+        column,
+        path: pointer(&path.iter().map(ToString::to_string).collect::<Vec<_>>()),
+        message,
+    }
+}
+
+/// The fault of a text that does not parse: serde's message, at serde's
 /// place, which its message no longer says.
-fn unread(error: &serde_json::Error) -> Fault {
+#[must_use]
+pub fn unread(error: &serde_json::Error) -> Fault {
     let (line, column) = (error.line(), error.column());
     let message = error.to_string();
     let place = format!(" at line {line} column {column}");
