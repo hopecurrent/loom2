@@ -14,7 +14,7 @@ use stoe_core::Expr;
 use stoe_engine::define::{Weave, minutes};
 use stoe_engine::{MemoryStore, Store};
 use stoe_host::AsItStands;
-use stoe_host::event::{Kind, LOG_KEEP};
+use stoe_host::event::{CUT, Kind, LOG_KEEP};
 use stoe_host::host::{End, Host, Ran, Told, placed, reasons};
 use stoe_host::request::{Request, Response};
 use stoe_host::serve::WeaveId;
@@ -780,6 +780,45 @@ fn stoe_exit_an_ending_for_no_record_moves_nothing() -> TestResult {
     assert!(host.deliveries().is_empty());
     assert!(held(&mut host)?.is_empty());
     assert_eq!(host.store().next_wake().ok(), Some(None));
+    Ok(())
+}
+
+/// **`STOE-exit`**; decision 0025, point 5. An ending is built once, by
+/// the host, from the plain things a place hands it (finding 121): the
+/// exit, the end of the stderr the threading's `log_keep` keeps, said as
+/// cut, and whether it ran past its limit. A place builds no `Ending`.
+#[test]
+fn stoe_exit_the_host_builds_an_ending_from_what_a_place_hands_it() -> TestResult {
+    let weave = checks();
+    let every = Threading::from_json(
+        &json!({ "adapters": [{ "url": "https://every.test" }] }).to_string(),
+    )?
+    .adapters;
+    let kept_little = Told {
+        log_keep: 5,
+        ..told("checks", &weave, every)
+    };
+    let mut host = host_told("checks", &weave, kept_little)?;
+    host.fetch(&post("c1", &json!({ "id": "c1" })), 2_000);
+    let number = host.commands().remove(0).number;
+    host.deliveries();
+    let ran = Ran {
+        end: End::Status(3),
+        stdout: Vec::new(),
+        stderr: b"first line\nlast\n".to_vec(),
+        timed_out: true,
+    };
+
+    let (kept, _) = host.command_ended(number, &ran, 2_500);
+
+    assert_eq!(kept, Ok(()));
+    let deliveries = host.deliveries();
+    let ended: Value = serde_json::from_str(&deliveries[0].body)?;
+    assert_eq!(ended["type"], "stoelzl.command.ended", "{ended}");
+    assert_eq!(ended["data"]["exit"], 3);
+    assert_eq!(ended["data"]["stderr"], format!("{CUT}last"));
+    assert_eq!(ended["data"]["reason"], "TimedOut");
+    assert_eq!(ended["data"]["duration_ms"], 500);
     Ok(())
 }
 

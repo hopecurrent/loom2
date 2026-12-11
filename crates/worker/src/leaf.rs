@@ -94,7 +94,7 @@ pub struct CommandStart {
 
 impl CommandStart {
     /// **`STOE-command`.** The command `started` names, as `leaves` find it
-    /// (R8, [`Leaves::for_line`]), and as the native host runs it:
+    /// (R8, [`Leaves::found`]), and as the native host runs it:
     ///
     /// - A string is looked up as a name: the command the threading's
     ///   leaf for it names, run with `sh -c`; else the file `leaves/<line>`
@@ -119,30 +119,7 @@ impl CommandStart {
             // stands.
             None
         };
-        let (command, limit) = match started.line {
-            Line::String(line) => {
-                let leaf = leaves.for_line(&line, look);
-                (Line::String(leaf.command.unwrap_or(line)), leaf.limit)
-            }
-            Line::List(list) => {
-                let first = list.first().map_or("", String::as_str);
-                let leaf = leaves.for_line(first, look);
-                let given = leaves.of(first).and_then(|given| given.command.as_ref());
-                let list = match given {
-                    Some(command) => {
-                        let mut run = vec![
-                            "sh".to_string(),
-                            "-c".to_string(),
-                            format!("{command} \"$@\""),
-                        ];
-                        run.extend(list);
-                        run
-                    }
-                    None => list,
-                };
-                (Line::List(list), leaf.limit)
-            }
-        };
+        let (command, limit) = leaves.found(started.line, look);
         Self {
             number: started.number,
             command,
