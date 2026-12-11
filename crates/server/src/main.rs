@@ -21,22 +21,21 @@
 //! would refuse the weave for (decision 0026, point 2), then each warning:
 //! what the host starts but is likely a slip. `sto check --host
 //! <threading>` checks the weave a threading names, and each command the
-//! host would not find. `sto graph <weave>` serves nothing either: it
-//! prints the weave as Mermaid, to be read by a person (item 24.17).
+//! host would not find: that is [`stoe_server::check`]. `sto graph <weave>`
+//! serves nothing either: it prints the weave as Mermaid, to be read by a
+//! person (item 24.17): that is [`stoe_server::graph`].
 
 use std::error::Error;
 use std::future::Future;
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand, ValueEnum};
-use stoe_engine::Verb;
-use stoe_engine::define::{Weave, write_duration};
-use stoe_server::command;
+use clap::{Parser, Subcommand};
+use stoe_engine::define::write_duration;
+// `svg` is here for `dash`, which reaches it as `super::svg`.
+use stoe_server::graph::{Format, svg};
 use stoe_server::threading::{self, Threading, WrittenLeaf};
-use stoe_tools::check::Fault;
-use stoe_tools::graph::Drawing;
+use stoe_server::{check, command, graph};
 use tokio::signal::unix::{SignalKind, signal};
 
 mod dash;
@@ -216,20 +215,10 @@ enum Tool {
     },
 }
 
-/// What `sto graph` writes the drawing in (decision 0026).
-#[derive(Debug, Clone, Copy, ValueEnum)]
-enum Format {
-    /// Mermaid's stateDiagram-v2.
-    Mermaid,
-    /// Graphviz DOT.
-    Dot,
-    /// SVG, laid out from the DOT inside the binary.
-    Svg,
-}
-
-/// Parse the CLI, then run the tool it names, or else the server. Nothing
-/// else lives here, so [`check`] and [`run`] are the whole binary and can
-/// be called in-process by a test.
+/// Parse the CLI, then run the tool it names, or else the server. Each
+/// tool is a file of its own, [`check`], [`graph`], [`lsp`] and [`dash`],
+/// so this and [`run`] are the whole binary and can be called in-process
+/// by a test.
 fn main() -> ExitCode {
     let mut cli = Cli::parse();
     match cli.tool.take() {
@@ -237,11 +226,20 @@ fn main() -> ExitCode {
             let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
             let stdin = std::io::stdin();
             ExitCode::from(match host {
-                Some(threading) => check_threading(&threading, json, &mut out, &mut err),
-                None => check(&weave.unwrap_or_default(), json, stdin, &mut out, &mut err),
+                Some(threading) => check::check_threading(&threading, json, &mut out, &mut err),
+                None => check::check(&weave.unwrap_or_default(), json, stdin, &mut out, &mut err),
             })
         }
-        Some(Tool::Graph { weave, format }) => draw(&weave, format),
+        Some(Tool::Graph { weave, format }) => {
+            let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+            ExitCode::from(graph::draw(
+                &weave,
+                format,
+                std::io::stdin(),
+                &mut out,
+                &mut err,
+            ))
+        }
         Some(Tool::Lsp) => lsp::run(),
         Some(Tool::Dash {
             threadings,
@@ -256,245 +254,6 @@ fn main() -> ExitCode {
             }
         },
     }
-}
-
-/// `sto check <weave>`: read the weave, from `stdin` when it is `-`, and
-/// print each fault [`stoe_tools::check::check`] finds to `out`, the file
-/// first, then each of its [`stoe_tools::check::warnings`], after
-/// `warning: `. The status is 0 with no fault and 1 with any, the warnings
-/// aside; a weave that
-/// cannot be read is 2, with the reason on `err`: "has faults" and "could
-/// not be checked" are not the same answer. With `json`, one object is
-/// printed to `out` whatever is found, the reason included.
-fn check(
-    weave: &str,
-    json: bool,
-    stdin: impl Read,
-    out: &mut impl Write,
-    err: &mut impl Write,
-) -> u8 {
-    let text = if weave == "-" {
-        std::io::read_to_string(stdin)
-    } else {
-        std::fs::read_to_string(weave)
-    };
-    let text = match text {
-        Ok(text) => text,
-        Err(error) if json => {
-            let unread = serde_json::json!({ "weave": weave, "error": error.to_string() });
-            // A reader that has gone is not a fault of the weave.
-            let _ = writeln!(out, "{unread}");
-            return 2;
-        }
-        Err(error) => {
-            // Nowhere is left to say that stderr could not be written.
-            let _ = writeln!(err, "sto: {weave}: {error}");
-            return 2;
-        }
-    };
-    let faults = stoe_tools::check::check(&text);
-    let warnings = stoe_tools::check::warnings(&text);
-    if json {
-        let checked = serde_json::json!({ "weave": weave, "faults": faults, "warnings": warnings });
-        let _ = writeln!(out, "{checked}");
-        return u8::from(!faults.is_empty());
-    }
-    print_said(out, weave, &faults, &warnings);
-    u8::from(!faults.is_empty())
-}
-
-/// Each fault of the weave `shown`, one a line after the file, then each
-/// warning after `warning: `.
-fn print_said(out: &mut impl Write, shown: &str, faults: &[Fault], warnings: &[Fault]) {
-    for fault in faults {
-        // A reader that has gone, as `head` goes, is not a fault of the weave.
-        let _ = writeln!(out, "{shown}:{fault}");
-    }
-    for warning in warnings {
-        let (line, column, message) = (warning.line, warning.column, &warning.message);
-        let _ = writeln!(out, "{shown}:{line}:{column}: warning: {message}");
-    }
-}
-
-/// `sto check --host <threading>`: check the weave the threading names,
-/// found beside the threading as a host finds it ([`threading::beside`]), as
-/// [`check`] does, then each command the host's start would refuse it
-/// for ([`command::unfound`]), each said at its state's command key, code
-/// `missing-command`. A threading that does not parse, or names no weave,
-/// is a fault of the threading's own file. The weave's warnings follow,
-/// as [`check`] says them; a threading's own file has none. A threading or
-/// a weave that cannot be read is 2, as in [`check`]. With `json`, one
-/// object is printed whatever is found, as [`check`] prints, with
-/// `threading`.
-fn check_threading(threading: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> u8 {
-    let threading_said = threading.display().to_string();
-    let (file, said) = match faults_of_threading(threading) {
-        Ok((file, faults, warnings)) => (file, Ok((faults, warnings))),
-        Err((file, error)) => (file, Err(error)),
-    };
-    let mut object = serde_json::json!({ "threading": threading_said });
-    if let Some(weave) = &file {
-        object["weave"] = serde_json::json!(weave);
-    }
-    let shown = file.unwrap_or_else(|| threading_said.clone());
-    match said {
-        Ok((faults, warnings)) if json => {
-            object["faults"] = serde_json::json!(faults);
-            object["warnings"] = serde_json::json!(warnings);
-            // A reader that has gone is not a fault of the weave.
-            let _ = writeln!(out, "{object}");
-            u8::from(!faults.is_empty())
-        }
-        Ok((faults, warnings)) => {
-            print_said(out, &shown, &faults, &warnings);
-            u8::from(!faults.is_empty())
-        }
-        Err(error) if json => {
-            object["error"] = serde_json::json!(error);
-            let _ = writeln!(out, "{object}");
-            2
-        }
-        Err(error) => {
-            // Nowhere is left to say that stderr could not be written.
-            let _ = writeln!(err, "sto: {error}");
-            2
-        }
-    }
-}
-
-/// The faults and the warnings [`check_threading`] says, and the weave
-/// they are in: none when they are the threading's. A file that cannot be
-/// read is why, and the weave, when it was the weave that could not be.
-type Said = Result<(Option<String>, Vec<Fault>, Vec<Fault>), (Option<String>, String)>;
-
-/// What [`check_threading`] finds in `threading` and the weave it names.
-fn faults_of_threading(threading: &Path) -> Said {
-    let read = |path: &Path| {
-        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
-    };
-    let text = read(threading).map_err(|error| (None, error))?;
-    // The weave is found beside the threading, as the host finds it.
-    let document =
-        Threading::from_json(&text).map(|document| threading::beside(document, threading));
-    let (weave, leaves) = match document {
-        Ok(Threading {
-            weave: Some(weave),
-            leaves,
-            ..
-        }) => (weave, leaves),
-        Ok(_) => {
-            let message = "the threading names no weave: say which with \"weave\"".to_string();
-            let fault = stoe_tools::check::at(&text, &[], "no-weave", message);
-            return Ok((None, vec![fault], Vec::new()));
-        }
-        Err(error) => {
-            let mut fault = stoe_tools::check::unread(&error);
-            if fault.code == "not-a-weave" {
-                fault.code = "not-a-threading";
-            }
-            return Ok((None, vec![fault], Vec::new()));
-        }
-    };
-    let text = read(Path::new(&weave)).map_err(|error| (Some(weave.clone()), error))?;
-    let mut faults = stoe_tools::check::check(&text);
-    // A weave that does not build says only why: the host stops there too.
-    let parts = Weave::from_json(&text)
-        .ok()
-        .and_then(|weave| weave.parts::<serde_json::Value, ()>("weave").ok());
-    if let Some(parts) = parts {
-        let leaves = leaves
-            .into_iter()
-            .map(|(name, leaf)| (name, leaf.leaf()))
-            .collect();
-        let folder = Path::new(&weave).parent().unwrap_or(Path::new(""));
-        let missing = command::unfound(&leaves, &parts.commands, folder);
-        faults.extend(missing.into_iter().map(|missing| {
-            let key = match missing.verb {
-                Verb::Run => "run",
-                Verb::Take => "take",
-                Verb::Query => "query",
-            };
-            let path = ["state", &missing.state, key];
-            stoe_tools::check::at(&text, &path, "missing-command", missing.to_string())
-        }));
-    }
-    let warnings = stoe_tools::check::warnings(&text);
-    Ok((Some(weave), faults, warnings))
-}
-
-/// `sto graph <weave>`: print the weave in `format` and exit 0, every
-/// state and every way out drawn. A weave with faults, or that is not one,
-/// prints each fault on stderr as [`check`] prints it on stdout,
-/// `<weave>:<line>:<column>: <message>`, the weave `-` when read from
-/// stdin, and exits 1; its warnings are not printed and do not stop the
-/// drawing. One that cannot be read exits 2, for "has faults" and "could
-/// not be read" are not the same answer.
-fn draw(weave: &str, format: Format) -> ExitCode {
-    let text = if weave == "-" {
-        std::io::read_to_string(std::io::stdin())
-    } else {
-        std::fs::read_to_string(weave)
-    };
-    let text = match text {
-        Ok(text) => text,
-        Err(error) => {
-            eprintln!("sto: {weave}: {error}");
-            return ExitCode::from(2);
-        }
-    };
-    let faults = stoe_tools::check::check(&text);
-    if !faults.is_empty() {
-        print_said(&mut std::io::stderr(), weave, &faults, &[]);
-        return ExitCode::FAILURE;
-    }
-    let drawn = Weave::from_json(&text)
-        .ok()
-        .and_then(|weave| Drawing::of(&weave).ok())
-        .map(|drawing| match format {
-            Format::Mermaid => Ok(drawing.mermaid()),
-            Format::Dot => Ok(drawing.dot()),
-            Format::Svg => svg(&drawing.dot()),
-        });
-    let Some(Ok(drawing)) = drawn else {
-        // Uncovered: `check` read and built the weave as these do, and
-        // found no fault; and `svg`'s fault is not reached by a weave.
-        eprintln!("{weave}: the weave could not be drawn");
-        return ExitCode::FAILURE;
-    };
-    print!("{drawing}");
-    ExitCode::SUCCESS
-}
-
-/// The DOT `dot` laid out and drawn as SVG by `layout-rs`, inside the
-/// binary: no program outside it and nothing from the network.
-fn svg(dot: &str) -> Result<String, String> {
-    let parsed = layout::gv::DotParser::new(dot)
-        .process()
-        // Uncovered: the engine writes only DOT that parses.
-        .map_err(|error| format!("the drawing could not be laid out: {error}"))?;
-    let mut builder = layout::gv::GraphBuilder::new();
-    builder.visit_graph(&parsed);
-    let mut graph = builder.get();
-    let mut writer = layout::backends::svg::SVGWriter::new();
-    graph.do_it(false, false, false, &mut writer);
-    Ok(styles_sorted(&writer.finalize()))
-}
-
-/// `svg` with the lines of its `<style>` sorted. `layout-rs` writes its
-/// font styles in a hash map's order, which changes from run to run;
-/// sorted, a weave is drawn the same every time.
-fn styles_sorted(svg: &str) -> String {
-    let Some((head, rest)) = svg.split_once("<style>\n") else {
-        // Uncovered: `layout-rs` always writes a `<style>`.
-        return svg.to_string();
-    };
-    let Some((styles, tail)) = rest.split_once("</style>") else {
-        // Uncovered: and always closes it.
-        return svg.to_string();
-    };
-    let mut lines: Vec<&str> = styles.lines().collect();
-    lines.sort_unstable();
-    format!("{head}<style>\n{}\n</style>{tail}", lines.join("\n"))
 }
 
 /// Resolves when the process is told to stop: an interrupt, as Ctrl-C

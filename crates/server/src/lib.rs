@@ -8,8 +8,10 @@
 //! host everything it needs as data. It knows no weave by name: a sto
 //! is always started from a weave's file.
 
+pub mod check;
 pub mod command;
 pub mod events;
+pub mod graph;
 pub mod http;
 pub mod journal;
 pub mod sto;
