@@ -1,0 +1,419 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "All": {
+            "type": "object",
+            "description": "`!`: written, if only as `[]`. CUE refuses `{}` without it too, as\nincomplete; with it, the JSON Schema made from this file says so.",
+            "additionalProperties": false,
+            "properties": {
+                "all": {
+                    "type": "array",
+                    "description": "Holds when every condition in the list holds.",
+                    "items": {
+                        "$ref": "#/$defs/Expr"
+                    }
+                }
+            },
+            "required": [
+                "all"
+            ]
+        },
+        "Any": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "any": {
+                    "type": "array",
+                    "description": "Holds when any condition in the list holds.",
+                    "items": {
+                        "$ref": "#/$defs/Expr"
+                    }
+                }
+            },
+            "required": [
+                "any"
+            ]
+        },
+        "Compare": {
+            "description": "A comparison takes a field's name, then a value (decision 0020).",
+            "anyOf": [
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "eq": {
+                            "description": "Holds when the field's value equals the value.",
+                            "$ref": "#/$defs/Sides"
+                        }
+                    },
+                    "required": [
+                        "eq"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "ne": {
+                            "description": "Holds when the field's value does not equal the value.",
+                            "$ref": "#/$defs/Sides"
+                        }
+                    },
+                    "required": [
+                        "ne"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "lt": {
+                            "description": "Holds when the field's value is less than the value.",
+                            "$ref": "#/$defs/Sides"
+                        }
+                    },
+                    "required": [
+                        "lt"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "le": {
+                            "description": "Holds when the field's value is less than or equal to the value.",
+                            "$ref": "#/$defs/Sides"
+                        }
+                    },
+                    "required": [
+                        "le"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "gt": {
+                            "description": "Holds when the field's value is greater than the value.",
+                            "$ref": "#/$defs/Sides"
+                        }
+                    },
+                    "required": [
+                        "gt"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "ge": {
+                            "description": "Holds when the field's value is greater than or equal to the value.",
+                            "$ref": "#/$defs/Sides"
+                        }
+                    },
+                    "required": [
+                        "ge"
+                    ]
+                }
+            ]
+        },
+        "Completed": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "completed": {
+                    "description": "The state the record goes to when the command ended with status 0.",
+                    "$ref": "#/$defs/Name"
+                },
+                "when": {
+                    "description": "The guard: the way out is open when it holds.",
+                    "$ref": "#/$defs/Expr"
+                }
+            },
+            "required": [
+                "completed"
+            ]
+        },
+        "Duration": {
+            "type": "string",
+            "description": "#Duration is a length of time: a whole number and ms, s, m, h or d, as\nin \"10m\" (read_duration).",
+            "pattern": "^[0-9]+(ms|s|m|h|d)$"
+        },
+        "Expr": {
+            "description": "#Expr is a condition (STOE-guard): an object with exactly one key.",
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/Field"
+                },
+                {
+                    "$ref": "#/$defs/Query"
+                },
+                {
+                    "$ref": "#/$defs/Compare"
+                },
+                {
+                    "$ref": "#/$defs/All"
+                },
+                {
+                    "$ref": "#/$defs/Any"
+                },
+                {
+                    "$ref": "#/$defs/Not"
+                }
+            ]
+        },
+        "Failed": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "failed": {
+                    "description": "The state the record goes to when the command ended with any other status, a timeout included.",
+                    "$ref": "#/$defs/Name"
+                },
+                "when": {
+                    "description": "The guard: the way out is open when it holds.",
+                    "$ref": "#/$defs/Expr"
+                }
+            },
+            "required": [
+                "failed"
+            ]
+        },
+        "Field": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "field": {
+                    "type": "string",
+                    "description": "The value of the record's field of this name."
+                }
+            },
+            "required": [
+                "field"
+            ]
+        },
+        "Go": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "after": {
+                    "description": "The way out is open once the record has been in the state this long.",
+                    "$ref": "#/$defs/Duration"
+                },
+                "go": {
+                    "description": "The state the record goes to.",
+                    "$ref": "#/$defs/Name"
+                },
+                "when": {
+                    "description": "The guard: the way out is open when it holds.",
+                    "$ref": "#/$defs/Expr"
+                }
+            },
+            "required": [
+                "go"
+            ]
+        },
+        "Left": {
+            "description": "On the left a string is the record's field of that name.",
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "$ref": "#/$defs/Expr"
+                }
+            ]
+        },
+        "Line": {
+            "description": "#Line is a state's command: a string, the line to run, or a list, the\nprogram and each argument, never empty (decision 0020, point 7).",
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "prefixItems": [
+                        {
+                            "type": "string"
+                        }
+                    ],
+                    "minItems": 1
+                }
+            ]
+        },
+        "Name": {
+            "type": "string",
+            "description": "#Name is a state's name: any string but the empty one, which the loom\nrefuses as an empty `from` or `to`.",
+            "not": {
+                "const": ""
+            }
+        },
+        "Not": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "not": {
+                    "description": "Holds when the condition does not.",
+                    "$ref": "#/$defs/Expr"
+                }
+            },
+            "required": [
+                "not"
+            ]
+        },
+        "Otherwise": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "otherwise": {
+                    "description": "The state the record goes to when no way out above is open.",
+                    "$ref": "#/$defs/Name"
+                }
+            },
+            "required": [
+                "otherwise"
+            ]
+        },
+        "Query": {
+            "type": "object",
+            "description": "STOE-query. What a `query` brought back.",
+            "additionalProperties": false,
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "The value of this name in what the state's query brought back."
+                }
+            },
+            "required": [
+                "query"
+            ]
+        },
+        "Right": {
+            "description": "On the right anything is a value written as itself, except an object\nwhose one key is `field` or `query`, which is that block, and one whose\none key is `value`, which is not read.",
+            "anyOf": [
+                {
+                    "type": "null"
+                },
+                {
+                    "type": "boolean"
+                },
+                {
+                    "type": "number"
+                },
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "array"
+                },
+                {
+                    "$ref": "#/$defs/Field"
+                },
+                {
+                    "$ref": "#/$defs/Query"
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "minProperties": 2
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "field": true,
+                        "query": true,
+                        "value": true
+                    },
+                    "maxProperties": 1
+                }
+            ]
+        },
+        "Sides": {
+            "type": "array",
+            "prefixItems": [
+                {
+                    "$ref": "#/$defs/Left"
+                },
+                {
+                    "$ref": "#/$defs/Right"
+                }
+            ],
+            "maxItems": 2,
+            "minItems": 2
+        },
+        "State": {
+            "type": "object",
+            "description": "#State is one state: at most one command, under its verb, and its ways\nout, a list under `move`, top rung first.",
+            "additionalProperties": false,
+            "properties": {
+                "move": {
+                    "type": "array",
+                    "description": "The ways out of the state, tried in the order written: the first open one is taken.",
+                    "items": {
+                        "$ref": "#/$defs/Way"
+                    }
+                },
+                "query": {
+                    "description": "The state's command; the JSON it printed is for the ways out to read.",
+                    "$ref": "#/$defs/Line"
+                },
+                "run": {
+                    "description": "The state's command; the record is left as it was.",
+                    "$ref": "#/$defs/Line"
+                },
+                "take": {
+                    "description": "The state's command; the record is replaced by what it printed.",
+                    "$ref": "#/$defs/Line"
+                }
+            }
+        },
+        "Way": {
+            "description": "#Way is one way out (decision 0021). Exactly one of `go`, `otherwise`,\n`completed` and `failed` says where it goes; `go` may have `when` or\n`after` beside it, `completed` and `failed` may have `when`.",
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/Go"
+                },
+                {
+                    "$ref": "#/$defs/Otherwise"
+                },
+                {
+                    "$ref": "#/$defs/Completed"
+                },
+                {
+                    "$ref": "#/$defs/Failed"
+                }
+            ]
+        }
+    },
+    "type": "object",
+    "description": "#Weave is a weave as the loom reads it.",
+    "additionalProperties": false,
+    "properties": {
+        "start": {
+            "description": "STOE-start. The state a record that comes in is placed in.",
+            "$ref": "#/$defs/Name"
+        },
+        "state": {
+            "type": "object",
+            "description": "Each state, its command and its ways out. A state that a way out\ngoes to is a state of the loom even when it is not written here.\nA state's name is any string but the empty one, held here by a\nregular expression and not by #Name, so that the JSON Schema made\nfrom this file (schema/make) keeps each state's shape: `cue def --out\njsonschema` drops a pattern that is a definition.",
+            "additionalProperties": false,
+            "patternProperties": {
+                "[\\s\\S]": {
+                    "$ref": "#/$defs/State"
+                }
+            }
+        },
+        "weavecode": {
+            "description": "The weavecode version, required; only 1 is read (decision 0025, point 12).",
+            "const": 1
+        }
+    },
+    "required": [
+        "start",
+        "weavecode"
+    ]
+}
