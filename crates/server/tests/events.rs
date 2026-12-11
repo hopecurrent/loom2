@@ -460,6 +460,185 @@ fn events_a_header_whose_variable_is_not_set_stops_the_start() -> TestResult {
     Ok(())
 }
 
+/// Decision 0031, point 2. Through the binary: an adapter whose `url` is
+/// `{ "env": "NAME" }` posts each event to the address the variable
+/// holds; one that fails is one line on stderr naming the variable, and no
+/// line the host writes holds an address read from a variable. An adapter
+/// whose `url` is written out is said as before.
+#[tokio::test]
+async fn decision_0031_point_2_an_adapters_address_is_read_from_a_variable() -> TestResult {
+    let scratch = Scratch::new("from-env")?;
+    let draft = scratch.write(
+        "plain.json",
+        r#"{ "weavecode": 1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#,
+    )?;
+    let (url, heard) = listener().await?;
+    let refusing = url.replace("/events?from=loom", "/refuse");
+    let posted = ["stoelzl.record.posted"];
+    let threading = json!({
+        "weave": draft,
+        "port": 0,
+        "adapters": [
+            { "url": { "env": "STOE_TEST_EVENTS_URL" }, "headers": { "X-Plain": "p" }, "events": posted },
+            { "url": { "env": "STOE_TEST_REFUSING_URL" }, "events": posted },
+            { "url": { "env": "STOE_TEST_DOWN_URL" }, "events": posted },
+            { "url": refusing, "events": posted }
+        ]
+    });
+    let threading = scratch.write("host.json", &threading.to_string())?;
+    let down = "http://127.0.0.1:9/nowhere?key=down";
+    let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
+        .arg("--host")
+        .arg(&threading)
+        .env("STOE_TEST_EVENTS_URL", &url)
+        .env("STOE_TEST_REFUSING_URL", &refusing)
+        .env("STOE_TEST_DOWN_URL", down)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let base = listening(&mut process).await?;
+    let client = reqwest::Client::new();
+    let request = client.post(format!("{base}{RECORDS_PATH}"));
+    let response = change(request, "v-1", "ok").send().await?;
+    assert_eq!(response.status().as_u16(), 201);
+    let count = || Ok(heard.lock().unwrap_or_else(PoisonError::into_inner).len());
+    until(1, count).await?;
+    {
+        let heard = heard.lock().unwrap_or_else(PoisonError::into_inner);
+        let (headers, body) = heard.first().ok_or("nothing heard")?;
+        assert_eq!(headers["x-plain"], "p");
+        let event: Value = serde_json::from_str(body)?;
+        assert_eq!(event["type"], "stoelzl.record.posted");
+    }
+    // The other sends have had time to fail.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let id = process.id().ok_or("no process ID")?;
+    nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(i32::try_from(id)?),
+        nix::sys::signal::Signal::SIGTERM,
+    )?;
+    let output =
+        tokio::time::timeout(Duration::from_secs(20), process.wait_with_output()).await??;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let failures: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("sto: adapter "))
+        .collect();
+    assert_eq!(failures.len(), 3, "{stderr}");
+    assert!(
+        failures.contains(
+            &"sto: adapter $STOE_TEST_REFUSING_URL: an event was not sent: the address answered 500 Internal Server Error: no table"
+        ),
+        "{stderr}"
+    );
+    assert!(
+        failures
+            .iter()
+            .any(|line| line
+                .starts_with("sto: adapter $STOE_TEST_DOWN_URL: an event was not sent: ")),
+        "{stderr}"
+    );
+    assert!(
+        failures.contains(&format!(
+            "sto: adapter {refusing}: an event was not sent: the address answered 500 Internal Server Error: no table"
+        ).as_str()),
+        "{stderr}"
+    );
+    let hidden = [url.as_str(), "/events", "127.0.0.1:9/", "key=down"];
+    for line in stderr.lines().chain(stdout.lines()) {
+        for address in hidden {
+            assert!(!line.contains(address), "{address} in {line:?}");
+        }
+        if !line.starts_with(&format!("sto: adapter {refusing}")) {
+            assert!(!line.contains("/refuse"), "{line:?}");
+        }
+    }
+    Ok(())
+}
+
+/// Decision 0031, point 2. An adapter whose address names a variable that
+/// is not set stops the start, as a header's does, in words that name the
+/// variable.
+#[test]
+fn decision_0031_point_2_an_address_whose_variable_is_not_set_stops_the_start() -> TestResult {
+    let scratch = Scratch::new("address-not-set")?;
+    let threading = json!({
+        "weave": "desk.json",
+        "adapters": [{ "url": { "env": "STOE_TEST_NOT_SET_URL" } }]
+    });
+    let document = Threading::from_json(&threading.to_string())?;
+    let refused = host::settle_with(document.clone(), |_| None)
+        .err()
+        .ok_or("it started")?;
+    assert_eq!(
+        refused,
+        "adapter $STOE_TEST_NOT_SET_URL: the environment variable STOE_TEST_NOT_SET_URL is not set, and the address is read from it"
+    );
+    let settled = host::settle_with(document, |_| {
+        Some("https://ch.example.com/?query=x".to_string())
+    })?;
+    let shown = format!("{:?}", settled.adapters);
+    assert!(
+        shown.contains("$STOE_TEST_NOT_SET_URL") && !shown.contains("ch.example.com"),
+        "{shown}"
+    );
+
+    let threading = scratch.write("host.json", &threading.to_string())?;
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sto"))
+        .arg("--host")
+        .arg(&threading)
+        .env_remove("STOE_TEST_NOT_SET_URL")
+        .output()?;
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("the environment variable STOE_TEST_NOT_SET_URL is not set"),
+        "{stderr}"
+    );
+    Ok(())
+}
+
+/// Decision 0031, point 2. The schema and the reader agree on an adapter's
+/// `url`: `cue/testdata/threading/ok/adapter-url-from-env.json` is read,
+/// and `bad/adapter-url-number.json`, `"url": 3`, is refused. `cue/check`
+/// is asked of both when `cue` is on this machine; without it, only the
+/// reader's half is held here.
+#[test]
+fn decision_0031_point_2_the_schema_takes_an_address_from_a_variable() -> TestResult {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let ok = root.join("cue/testdata/threading/ok/adapter-url-from-env.json");
+    let bad = root.join("cue/testdata/threading/bad/adapter-url-number.json");
+    let read = Threading::from_json(&std::fs::read_to_string(&ok)?)?;
+    assert_eq!(read.adapters.len(), 1);
+    assert_eq!(read.adapters[0].label(), "$CLICKHOUSE_URL");
+    assert!(Threading::from_json(&std::fs::read_to_string(&bad)?).is_err());
+    let cue = std::env::var("CUE").unwrap_or_else(|_| "cue".to_string());
+    if std::process::Command::new(&cue)
+        .arg("version")
+        .output()
+        .is_err()
+    {
+        eprintln!("no cue on this machine: cue/check is not asked");
+        return Ok(());
+    }
+    let check = |file: &PathBuf| {
+        std::process::Command::new(root.join("cue/check"))
+            .arg(file)
+            .env("CUE", &cue)
+            .output()
+    };
+    let taken = check(&ok)?;
+    assert!(
+        taken.status.success(),
+        "{}",
+        String::from_utf8_lossy(&taken.stderr)
+    );
+    assert!(!check(&bad)?.status.success());
+    Ok(())
+}
+
 /// The address `process` says it listens on.
 async fn listening(process: &mut tokio::process::Child) -> Result<String, Failure> {
     use tokio::io::{AsyncBufReadExt, BufReader};

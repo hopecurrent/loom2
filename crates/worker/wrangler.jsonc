@@ -56,13 +56,14 @@
     // Each event the loom says is posted to each of `adapters` that takes
     // its type, as on the laptop. A Worker has no shell: an adapter here
     // is a "url", and one that names a "command" stops the start. A
-    // header's secret is named, never written: { "env": "NAME" } is the
-    // Worker's secret NAME (`wrangler secret put NAME`), or else its
-    // variable. A post that fails is one line in the log, and stops
-    // nothing. For example:
+    // header's secret, and the address itself, is named, never written:
+    // { "env": "NAME" } is the Worker's secret NAME (`wrangler secret put
+    // NAME`), or else its variable (decision 0031). The log says an
+    // address read so by its variable's name, never the address. A post
+    // that fails is one line in the log, and stops nothing. For example:
     //
     //   "adapters": [
-    //     { "url": "https://events.example.com/loom",
+    //     { "url": { "env": "EVENTS_URL" },
     //       "headers": { "Authorization": { "env": "EVENTS_KEY" } },
     //       "events": ["stoelzl.record.moved", "stoelzl.record.gone"] }
     //   ]

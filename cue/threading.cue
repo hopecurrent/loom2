@@ -39,7 +39,8 @@ import (
 	limit?:   #Duration
 })
 
-// #FromEnv is a secret, read from the environment variable it names.
+// #FromEnv is a secret, or an address held as a secret is (decision 0031,
+// point 2), read from the environment variable it names.
 #FromEnv: close({env: string})
 
 // #Adapter is a command handed each event, or an address each event is
@@ -48,7 +49,7 @@ import (
 	command: string
 	events?: [...#EventType]
 }) | close({
-	url: string
+	url: string | #FromEnv
 	headers?: [string]: string | #FromEnv
 	events?: [...#EventType]
 })

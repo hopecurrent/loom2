@@ -225,7 +225,8 @@ fn read_config(env: &Env) -> std::result::Result<Config, String> {
             .or_else(|_| said(name))
     };
     let weave = json("DEFINITION").map_err(|_| "DEFINITION: not set".to_string())?;
-    // A header's `{ "env": "NAME" }`: the Worker's secret, or its variable.
+    // A header's or an adapter's address's `{ "env": "NAME" }` (decision
+    // 0031, point 2): the Worker's secret, or its variable.
     let lookup = |name: &str| {
         env.secret(name)
             .or_else(|_| env.var(name))
