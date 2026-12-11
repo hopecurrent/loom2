@@ -5,7 +5,7 @@
 //! The spec has no requirement id for the token yet: these tests cite
 //! decision 0025, point 9.
 
-use stoe_engine::host::{CHALLENGE, FromEnv, OPEN_PATH, Threading, Token, allows};
+use stoe_host::threading::{CHALLENGE, FromEnv, OPEN_PATH, Threading, Token, allows};
 
 /// The token `secret`, which is not empty.
 fn token(secret: &str) -> Result<Token, String> {

@@ -87,7 +87,7 @@ use crate::command::{self, Leaves};
 use crate::events;
 use crate::journal::Journal;
 use crate::sto::{self, HostConfig, RunningSto};
-pub use stoe_engine::host::{FromEnv, Threading, Token, WrittenLeaf};
+pub use stoe_host::threading::{FromEnv, Threading, Token, WrittenLeaf};
 
 /// The port a host serves on when it is told none.
 pub const DEFAULT_PORT: u16 = 3000;

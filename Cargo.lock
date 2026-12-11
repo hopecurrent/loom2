@@ -1898,6 +1898,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "stoe-host"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "stoe-engine",
+]
+
+[[package]]
 name = "stoe-server"
 version = "0.1.0"
 dependencies = [
@@ -1912,6 +1921,7 @@ dependencies = [
  "serde_json",
  "stoe-core",
  "stoe-engine",
+ "stoe-host",
  "tokio",
 ]
 
@@ -1925,6 +1935,7 @@ dependencies = [
  "serde_json",
  "stoe-core",
  "stoe-engine",
+ "stoe-host",
  "stoe-server",
  "tokio",
  "wasm-bindgen",

@@ -52,8 +52,9 @@ pub const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
 pub const HELD_PATH: &str = "/held";
 
 /// Where a sto says it is running and what it is: `GET /health`, served
-/// with or without the token (decision 0025).
-pub const HEALTH_PATH: &str = crate::host::OPEN_PATH;
+/// with or without the token (decision 0025). The threading's
+/// `OPEN_PATH`, in `stoe-host`, is read from here.
+pub const HEALTH_PATH: &str = "/health";
 
 /// The media type the health reply is sent as, from the IETF weave
 /// "Health Check Response Format for HTTP APIs".

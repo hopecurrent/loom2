@@ -13,7 +13,7 @@ use std::error::Error;
 use serde_json::{Value, json};
 use stoe_core::Expr;
 use stoe_engine::define::Weave;
-use stoe_engine::host::Token;
+use stoe_host::threading::Token;
 use stoe_worker::host::{Config, Host};
 use stoe_worker::http::Request;
 use stoe_worker::leaf::{Ended, Finished};
