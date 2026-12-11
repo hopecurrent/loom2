@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 use stoe_core::{Exited, Transition};
 use stoe_engine::construct::{Loom, LoomParts};
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::event::{CUT, kept_end};
 use stoe_engine::record::Entry;
 use stoe_engine::serve::{self, Reply, WithLog};
@@ -27,7 +27,7 @@ fn checking(line: Line) -> Result<Looming, String> {
 /// As [`checking`], with only the ways out of `checking` in `ways`.
 #[rustfmt::skip]
 fn checking_by(line: Line, ways: &[(Exited, &str)]) -> Result<Looming, String> {
-    let mut parts: LoomParts<Value> = Definition::new()
+    let mut parts: LoomParts<Value> = Weave::new()
         .start("queued")
         .state("queued")
             .go("checking")

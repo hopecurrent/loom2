@@ -11,12 +11,12 @@ use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The document every test opens.
-const URI: &str = "file:///drafts/dev.sto.json";
+const URI: &str = "file:///weaves/dev.sto.json";
 
 /// A weave written over lines: `queued` is the start and takes work,
 /// `checking` runs a command written as a list, `done` is an end, and
 /// `lost` is a state only a way out names.
-const DRAFT: &str = r#"{
+const WEAVE: &str = r#"{
   "weavecode": 1,
   "start": "queued",
   "state": {
@@ -193,16 +193,16 @@ fn range(text: &str, needle: &str, nth: usize) -> Result<Value, Box<dyn Error>> 
 /// a way out names goes to that state's key under `state`.
 #[test]
 fn lsp_0026_a_way_out_goes_to_its_states_key() -> TestResult {
-    let mut server = Server::open(DRAFT)?;
-    let answer = server.ask("textDocument/definition", at(DRAFT, "checking", 0)?)?;
+    let mut server = Server::open(WEAVE)?;
+    let answer = server.ask("textDocument/definition", at(WEAVE, "checking", 0)?)?;
     assert_eq!(
         answer["result"],
-        json!({ "uri": URI, "range": range(DRAFT, "checking", 1)? })
+        json!({ "uri": URI, "range": range(WEAVE, "checking", 1)? })
     );
     // The cursor just past the name is still on it.
-    let (line, character) = at(DRAFT, "done", 0)?;
+    let (line, character) = at(WEAVE, "done", 0)?;
     let answer = server.ask("textDocument/definition", (line, character + 4))?;
-    assert_eq!(answer["result"]["range"], range(DRAFT, "done", 1)?);
+    assert_eq!(answer["result"]["range"], range(WEAVE, "done", 1)?);
     assert_eq!(server.stop()?, Some(0));
     Ok(())
 }
@@ -212,11 +212,11 @@ fn lsp_0026_a_way_out_goes_to_its_states_key() -> TestResult {
 /// to the definition of a key itself.
 #[test]
 fn lsp_0026_the_start_goes_to_its_states_key() -> TestResult {
-    let mut server = Server::open(DRAFT)?;
-    let answer = server.ask("textDocument/definition", at(DRAFT, "queued", 0)?)?;
-    assert_eq!(answer["result"]["range"], range(DRAFT, "queued", 1)?);
-    let answer = server.ask("textDocument/definition", at(DRAFT, "queued", 1)?)?;
-    assert_eq!(answer["result"]["range"], range(DRAFT, "queued", 1)?);
+    let mut server = Server::open(WEAVE)?;
+    let answer = server.ask("textDocument/definition", at(WEAVE, "queued", 0)?)?;
+    assert_eq!(answer["result"]["range"], range(WEAVE, "queued", 1)?);
+    let answer = server.ask("textDocument/definition", at(WEAVE, "queued", 1)?)?;
+    assert_eq!(answer["result"]["range"], range(WEAVE, "queued", 1)?);
     assert_eq!(server.stop()?, Some(0));
     Ok(())
 }
@@ -226,10 +226,10 @@ fn lsp_0026_the_start_goes_to_its_states_key() -> TestResult {
 /// does not have, or in a document not open.
 #[test]
 fn lsp_0026_nothing_to_go_to() -> TestResult {
-    let mut server = Server::open(DRAFT)?;
-    let lost = server.ask("textDocument/definition", at(DRAFT, "lost", 0)?)?;
+    let mut server = Server::open(WEAVE)?;
+    let lost = server.ask("textDocument/definition", at(WEAVE, "lost", 0)?)?;
     assert_eq!(lost["result"], Value::Null);
-    let moves = server.ask("textDocument/definition", at(DRAFT, "move", 0)?)?;
+    let moves = server.ask("textDocument/definition", at(WEAVE, "move", 0)?)?;
     assert_eq!(moves["result"], Value::Null);
     let past = server.ask("textDocument/definition", (99, 0))?;
     assert_eq!(past["result"], Value::Null);
@@ -248,7 +248,7 @@ fn lsp_0026_nothing_to_go_to() -> TestResult {
 /// Decision 0026, point 7; item 24.9: the server says what it answers.
 #[test]
 fn lsp_0026_it_says_it_goes_renames_and_hovers() -> TestResult {
-    let server = Server::open(DRAFT)?;
+    let server = Server::open(WEAVE)?;
     let capabilities = &server.capabilities;
     assert_eq!(capabilities["definitionProvider"], true);
     assert_eq!(capabilities["renameProvider"], true);
@@ -262,17 +262,17 @@ fn lsp_0026_it_says_it_goes_renames_and_hovers() -> TestResult {
 /// edit makes names the new state everywhere the old one was.
 #[test]
 fn lsp_0026_a_rename_renames_every_place() -> TestResult {
-    let mut server = Server::open(DRAFT)?;
-    let answer = server.rename(at(DRAFT, "queued", 2)?, "waiting")?;
+    let mut server = Server::open(WEAVE)?;
+    let answer = server.rename(at(WEAVE, "queued", 2)?, "waiting")?;
     let edits = answer["result"]["changes"][URI]
         .as_array()
         .ok_or("no edits")?
         .clone();
     let expected: Vec<Value> = (0..4)
-        .map(|nth| Ok(json!({ "range": range(DRAFT, "queued", nth)?, "newText": "waiting" })))
+        .map(|nth| Ok(json!({ "range": range(WEAVE, "queued", nth)?, "newText": "waiting" })))
         .collect::<Result<_, Box<dyn Error>>>()?;
     assert_eq!(edits, expected);
-    let renamed = DRAFT.replace("\"queued\"", "\"waiting\"");
+    let renamed = WEAVE.replace("\"queued\"", "\"waiting\"");
     let mut after = Server::open(&renamed)?;
     let answer = after.ask("textDocument/definition", at(&renamed, "waiting", 0)?)?;
     assert_eq!(answer["result"]["range"], range(&renamed, "waiting", 1)?);
@@ -285,13 +285,13 @@ fn lsp_0026_a_rename_renames_every_place() -> TestResult {
 /// it, its quotes escaped; a state only a way out names is renamed too.
 #[test]
 fn lsp_0026_a_new_name_is_escaped() -> TestResult {
-    let mut server = Server::open(DRAFT)?;
-    let answer = server.rename(at(DRAFT, "lost", 0)?, "say \"lost\"")?;
+    let mut server = Server::open(WEAVE)?;
+    let answer = server.rename(at(WEAVE, "lost", 0)?, "say \"lost\"")?;
     assert_eq!(
         answer["result"]["changes"][URI],
-        json!([{ "range": range(DRAFT, "lost", 0)?, "newText": "say \\\"lost\\\"" }])
+        json!([{ "range": range(WEAVE, "lost", 0)?, "newText": "say \\\"lost\\\"" }])
     );
-    let nothing = server.rename(at(DRAFT, "move", 0)?, "other")?;
+    let nothing = server.rename(at(WEAVE, "move", 0)?, "other")?;
     assert_eq!(nothing["result"], Value::Null);
     assert_eq!(server.stop()?, Some(0));
     Ok(())
@@ -301,9 +301,9 @@ fn lsp_0026_a_new_name_is_escaped() -> TestResult {
 /// refused, saying so, and nothing is renamed.
 #[test]
 fn lsp_0026_a_rename_to_a_state_is_refused() -> TestResult {
-    let mut server = Server::open(DRAFT)?;
+    let mut server = Server::open(WEAVE)?;
     for taken in ["done", "lost", "queued"] {
-        let answer = server.rename(at(DRAFT, "queued", 1)?, taken)?;
+        let answer = server.rename(at(WEAVE, "queued", 1)?, taken)?;
         assert_eq!(answer["result"], Value::Null, "{answer}");
         assert_eq!(answer["error"]["code"], -32803);
         assert_eq!(
@@ -320,8 +320,8 @@ fn lsp_0026_a_rename_to_a_state_is_refused() -> TestResult {
 /// opens, over the name hovered.
 #[test]
 fn lsp_0026_hover_says_the_start_its_command_and_ways_out() -> TestResult {
-    let mut server = Server::open(DRAFT)?;
-    let answer = server.ask("textDocument/hover", at(DRAFT, "queued", 1)?)?;
+    let mut server = Server::open(WEAVE)?;
+    let answer = server.ask("textDocument/hover", at(WEAVE, "queued", 1)?)?;
     let hover = &answer["result"];
     assert_eq!(hover["contents"]["kind"], "markdown");
     assert_eq!(
@@ -331,8 +331,8 @@ fn lsp_0026_hover_says_the_start_its_command_and_ways_out() -> TestResult {
          \n- failed → `queued`\
          \n- after 30m → `lost`"
     );
-    assert_eq!(hover["range"], range(DRAFT, "queued", 1)?);
-    let checking = server.ask("textDocument/hover", at(DRAFT, "checking", 1)?)?;
+    assert_eq!(hover["range"], range(WEAVE, "queued", 1)?);
+    let checking = server.ask("textDocument/hover", at(WEAVE, "checking", 1)?)?;
     assert_eq!(
         checking["result"]["contents"]["value"],
         "`checking`: runs `run [\"./check\",\"--strict\"]`.\n\nWays out:\n\
@@ -348,19 +348,19 @@ fn lsp_0026_hover_says_the_start_its_command_and_ways_out() -> TestResult {
 /// writes it or only a way out names it.
 #[test]
 fn lsp_0026_hover_says_an_end() -> TestResult {
-    let mut server = Server::open(DRAFT)?;
+    let mut server = Server::open(WEAVE)?;
     let end = "no command; a record waits here until a way out opens.\n\nAn end: no way out.";
-    let done = server.ask("textDocument/hover", at(DRAFT, "done", 1)?)?;
+    let done = server.ask("textDocument/hover", at(WEAVE, "done", 1)?)?;
     assert_eq!(
         done["result"]["contents"]["value"],
         format!("`done`: {end}")
     );
-    let lost = server.ask("textDocument/hover", at(DRAFT, "lost", 0)?)?;
+    let lost = server.ask("textDocument/hover", at(WEAVE, "lost", 0)?)?;
     assert_eq!(
         lost["result"]["contents"]["value"],
         format!("`lost`: {end}")
     );
-    let nothing = server.ask("textDocument/hover", at(DRAFT, "take", 0)?)?;
+    let nothing = server.ask("textDocument/hover", at(WEAVE, "take", 0)?)?;
     assert_eq!(nothing["result"], Value::Null);
     assert_eq!(server.stop()?, Some(0));
     Ok(())
@@ -417,8 +417,8 @@ fn positions_count_utf16_units() -> TestResult {
 /// last change carried, and forgets a document that is closed.
 #[test]
 fn lsp_0026_it_reads_the_last_change_and_forgets_a_close() -> TestResult {
-    let mut server = Server::open(DRAFT)?;
-    let changed = DRAFT.replace("\"checking\"", "\"testing\"");
+    let mut server = Server::open(WEAVE)?;
+    let changed = WEAVE.replace("\"checking\"", "\"testing\"");
     server.notify(
         "textDocument/didChange",
         &json!({
@@ -443,7 +443,7 @@ fn lsp_0026_it_reads_the_last_change_and_forgets_a_close() -> TestResult {
 /// Decision 0026, point 7; item 24.9: a text that is not JSON, or JSON that
 /// is not a weave, names no state.
 #[test]
-fn lsp_0026_no_draft_names_no_state() -> TestResult {
+fn lsp_0026_no_weave_names_no_state() -> TestResult {
     for text in [r#"{ "weavecode": 1, "start": "a", "#, r#"["a"]"#] {
         let mut server = Server::open(text)?;
         let answer = server.ask("textDocument/hover", at(text, "a", 0)?)?;
@@ -466,7 +466,7 @@ fn lsp_0026_no_draft_names_no_state() -> TestResult {
 /// protocol's is answered "invalid params" (-32602).
 #[test]
 fn lsp_0026_bad_params_are_refused() -> TestResult {
-    let mut server = Server::open(DRAFT)?;
+    let mut server = Server::open(WEAVE)?;
     for method in [
         "textDocument/definition",
         "textDocument/rename",

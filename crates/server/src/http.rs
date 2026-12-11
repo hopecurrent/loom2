@@ -28,7 +28,7 @@ use axum::{
 use serde_json::Value;
 use stoe_core::LoomManifest;
 use stoe_engine::host::{CHALLENGE, Token, allows};
-use stoe_engine::serve::{self, AsItStands, Draft, HEALTH_PATH, HEALTH_TYPE, Reply, WithLog};
+use stoe_engine::serve::{self, AsItStands, HEALTH_PATH, HEALTH_TYPE, Reply, WeaveId, WithLog};
 
 use stoe_engine::failure::StoreError;
 
@@ -77,12 +77,12 @@ pub trait Records: Send + Sync {
 }
 
 /// Build the router for a loom with `manifest`, backed by any [`Records`],
-/// that says at `GET /health` it runs `draft`.
-pub fn router<S: Records + 'static>(manifest: LoomManifest, records: S, draft: Draft) -> Router {
+/// that says at `GET /health` it runs `weave`.
+pub fn router<S: Records + 'static>(manifest: LoomManifest, records: S, weave: WeaveId) -> Router {
     let state = AppState {
         manifest: Arc::new(manifest),
         records: Arc::new(records),
-        draft: Arc::new(draft),
+        weave: Arc::new(weave),
     };
 
     Router::new()
@@ -125,14 +125,14 @@ pub fn guarded(router: Router, token: Option<Token>) -> Router {
 struct AppState {
     manifest: Arc<LoomManifest>,
     records: Arc<dyn Records>,
-    draft: Arc<Draft>,
+    weave: Arc<WeaveId>,
 }
 
 /// `GET /health` — 200, as `application/health+json`: the loom is running,
 /// its build, the weavecode version, and the weave it runs (decision 0025).
 /// It is served with or without the token ([`guarded`]).
 async fn health(State(state): State<AppState>) -> Response {
-    let reply = Reply::health(&state.draft);
+    let reply = Reply::health(&state.weave);
     let mut response = to_response(reply);
     response
         .headers_mut()

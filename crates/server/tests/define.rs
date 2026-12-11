@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use stoe_core::{Expr, Guard, Opened, Times, Transition, WayOut, way_out};
 use stoe_engine::{
     construct::{ConstructionError, Loom, LoomParts, Timeout},
-    define::{Definition, days, minutes},
+    define::{Weave, days, minutes},
     failure::FailureKind,
 };
 
@@ -29,14 +29,14 @@ const LEASE: Duration = Duration::from_secs(30 * 60);
 /// A dev loom, written here: a queued work item is leased, a lease that
 /// runs out puts it back in the queue, and a returned result that is green
 /// is the candidate, or else is refused.
-fn dev() -> std::io::Result<Definition> {
+fn dev() -> std::io::Result<Weave> {
     Ok(dev_leased_for(LEASE))
 }
 
 /// The dev loom, its lease `lease` long.
 #[rustfmt::skip]
-fn dev_leased_for(lease: Duration) -> Definition {
-    Definition::new()
+fn dev_leased_for(lease: Duration) -> Weave {
+    Weave::new()
         .start("queued")
         .state("queued")
             .go("leased")
@@ -80,11 +80,9 @@ fn ticket(state: &str, a: bool, b: bool) -> Ticket {
     }
 }
 
-/// The parts of `definition`, or its faults as one message.
-fn parts<R: Serialize + 'static>(
-    definition: impl Into<Definition>,
-) -> Result<LoomParts<R>, String> {
-    definition.into().parts("loom").map_err(|errors| {
+/// The parts of `weave`, or its faults as one message.
+fn parts<R: Serialize + 'static>(weave: impl Into<Weave>) -> Result<LoomParts<R>, String> {
+    weave.into().parts("loom").map_err(|errors| {
         errors
             .iter()
             .map(ToString::to_string)
@@ -93,9 +91,9 @@ fn parts<R: Serialize + 'static>(
     })
 }
 
-/// The faults of `definition`, or an error if it has none.
-fn faults(definition: impl Into<Definition>) -> Result<Vec<ConstructionError>, &'static str> {
-    match definition.into().parts::<Ticket, ()>("loom") {
+/// The faults of `weave`, or an error if it has none.
+fn faults(weave: impl Into<Weave>) -> Result<Vec<ConstructionError>, &'static str> {
+    match weave.into().parts::<Ticket, ()>("loom") {
         Ok(_) => Err("the weave was built"),
         Err(errors) => Ok(errors),
     }
@@ -193,7 +191,7 @@ fn names(row: &Transition<Value>) -> (&str, &str, &str) {
 /// the same order. A row has a guard exactly where the hand-written row has
 /// one.
 #[test]
-fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
+fn looms_construct_dev_weave_yields_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
     let built = parts::<Value>(dev()?)?.table;
 
@@ -209,7 +207,7 @@ fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
 /// replaces: for every state, before and after the lease runs out, with the
 /// finish gate passing and not, a step does the same thing.
 #[test]
-fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
+fn looms_ladder_dev_weave_steps_as_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
     let built = parts::<Value>(dev()?)?.table;
     let mut moved = 0;
@@ -233,7 +231,7 @@ fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
 }
 
 /// One state of the dev loom, written onto a weave with its ways out.
-type WrittenState = fn(Definition) -> Definition;
+type WrittenState = fn(Weave) -> Weave;
 
 /// Every state of the dev loom that has a way out, each with its ways out
 /// in the order the dev weave writes them, so the states can be written
@@ -283,9 +281,9 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
             orders.push(order);
         }
 
-        let started = Definition::new().start("queued");
-        let definition = states.into_iter().fold(started, |d, state| state(d));
-        let table = parts::<Value>(definition)?.table;
+        let started = Weave::new().start("queued");
+        let weave = states.into_iter().fold(started, |d, state| state(d));
+        let table = parts::<Value>(weave)?.table;
 
         for item in &items {
             for now in times() {
@@ -303,8 +301,8 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
 }
 
 /// What a step does with a ticket in `s` whose `a` and `b` both hold.
-fn taken(definition: impl Into<Definition>) -> Result<WayOut, String> {
-    let table = parts::<Ticket>(definition)?.table;
+fn taken(weave: impl Into<Weave>) -> Result<WayOut, String> {
+    let table = parts::<Ticket>(weave)?.table;
     Ok(way_out(&table, "s", &ticket("s", true, true), &(), 0))
 }
 
@@ -322,7 +320,7 @@ fn moved(event: &str, new_state: &str, reason: Opened) -> WayOut {
 /// taken, and the weave is built without complaint.
 #[test]
 fn looms_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
-    let overlapping = Definition::new()
+    let overlapping = Weave::new()
         .start("s")
         .state("s")
         .when(Expr::field("a"))
@@ -338,7 +336,7 @@ fn looms_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
 /// matters: the same two overlapping ways out, swapped, take the other.
 #[test]
 fn looms_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResult {
-    let swapped = Definition::new()
+    let swapped = Weave::new()
         .start("s")
         .state("s")
         .when(Expr::field("b"))
@@ -355,7 +353,7 @@ fn looms_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResul
 #[test]
 fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
     let table = parts::<Ticket>(
-        Definition::new()
+        Weave::new()
             .start("s")
             .state("s")
             .when(Expr::field("a"))
@@ -398,7 +396,7 @@ fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
 #[test]
 fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult {
     let table = parts::<Ticket>(
-        Definition::new()
+        Weave::new()
             .start("alone")
             .state("alone")
             .otherwise("x")
@@ -427,9 +425,9 @@ fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult
 /// **`LOOM-construct`.** A way out with no condition has no guard, and a
 /// way out is named `from->to`: it has no name of its own (decision 0019).
 #[test]
-fn looms_construct_definition_rows_are_named() -> TestResult {
+fn looms_construct_weave_rows_are_named() -> TestResult {
     let table = parts::<Ticket>(
-        Definition::new()
+        Weave::new()
             .start("queued")
             .state("queued")
             .go("leased")
@@ -464,9 +462,9 @@ fn looms_construct_definition_rows_are_named() -> TestResult {
 /// start is refused.
 #[test]
 fn looms_construct_no_start_is_refused() -> TestResult {
-    let definition = Definition::new().state("queued").go("leased");
+    let weave = Weave::new().state("queued").go("leased");
 
-    assert_eq!(faults(definition)?, vec![ConstructionError::NoStart]);
+    assert_eq!(faults(weave)?, vec![ConstructionError::NoStart]);
     Ok(())
 }
 
@@ -488,18 +486,18 @@ fn dead(row: usize, state: &str, to: &str) -> ConstructionError {
 /// no fault.
 #[test]
 fn looms_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResult {
-    let together = Definition::new()
+    let together = Weave::new()
         .start("queued")
         .state("queued")
         .go("leased")
         .go("lost");
-    let conditioned = Definition::new()
+    let conditioned = Weave::new()
         .start("queued")
         .state("queued")
         .go("leased")
         .when(Expr::field("a"))
         .go("lost");
-    let apart = Definition::new()
+    let apart = Weave::new()
         .start("queued")
         .state("queued")
         .go("leased")
@@ -522,13 +520,13 @@ fn looms_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResu
 /// included.
 #[test]
 fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
-    let first = Definition::new()
+    let first = Weave::new()
         .start("leased")
         .state("leased")
         .otherwise("running")
         .when(Expr::field("a"))
         .go("lost");
-    let twice = Definition::new()
+    let twice = Weave::new()
         .start("leased")
         .state("leased")
         .when(Expr::field("a"))
@@ -546,10 +544,7 @@ fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
 /// way out going to it, or by being opened, and that is enough.
 #[test]
 fn looms_construct_unknown_start_is_refused() -> TestResult {
-    let unknown = Definition::new()
-        .start("inbox")
-        .state("queued")
-        .go("leased");
+    let unknown = Weave::new().start("inbox").state("queued").go("leased");
 
     assert_eq!(
         faults(unknown)?,
@@ -560,12 +555,9 @@ fn looms_construct_unknown_start_is_refused() -> TestResult {
 
     // `leased` is only gone to and `waiting` is only opened: both terminal,
     // both mentioned.
-    let gone_to = Definition::new()
-        .start("leased")
-        .state("queued")
-        .go("leased");
+    let gone_to = Weave::new().start("leased").state("queued").go("leased");
     assert!(parts::<Ticket>(gone_to).is_ok());
-    let opened = Definition::new()
+    let opened = Weave::new()
         .state("queued")
         .go("leased")
         .state("waiting")
@@ -578,8 +570,8 @@ fn looms_construct_unknown_start_is_refused() -> TestResult {
 /// dead way out in the order written, then the start. A weave with
 /// the same dead ways out and no start says that first.
 #[test]
-fn looms_construct_definition_faults_are_all_reported() -> TestResult {
-    let definition = Definition::new()
+fn looms_construct_weave_faults_are_all_reported() -> TestResult {
+    let weave = Weave::new()
         .state("b")
         .otherwise("x")
         .otherwise("y")
@@ -598,20 +590,20 @@ fn looms_construct_definition_faults_are_all_reported() -> TestResult {
 
     let mut expected = vec![ConstructionError::NoStart];
     expected.extend(dead_ways.clone());
-    assert_eq!(faults(definition.clone())?, expected);
+    assert_eq!(faults(weave.clone())?, expected);
 
     let mut expected = dead_ways.to_vec();
     expected.push(ConstructionError::UnknownStart {
         state: "nowhere".to_string(),
     });
-    assert_eq!(faults(definition.start("nowhere"))?, expected);
+    assert_eq!(faults(weave.start("nowhere"))?, expected);
     Ok(())
 }
 
 /// **`LOOM-construct`.** Each of a weave's faults is a construction
 /// failure and says what is wrong in words.
 #[test]
-fn looms_construct_definition_faults_are_construction_failures() {
+fn looms_construct_weave_faults_are_construction_failures() {
     let state = || "leased".to_string();
     let cases = [
         (ConstructionError::NoStart, "the weave names no start"),
@@ -635,7 +627,7 @@ fn looms_construct_definition_faults_are_construction_failures() {
 /// under the name the parts are handed: a weave has no name of its
 /// own.
 #[test]
-fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
+fn looms_construct_manifest_is_derived_from_the_weave() -> TestResult {
     let manifest = dev()?
         .parts::<Value, ()>("dev")
         .map_err(|errors| format!("{errors:?}"))?
@@ -672,7 +664,7 @@ fn looms_construct_parts_carry_the_start_and_the_states() -> TestResult {
 /// the loom hands back what the weave said. Unwired, it is refused for
 /// the address alone.
 #[test]
-fn looms_construct_dev_definition_makes_a_loom() -> TestResult {
+fn looms_construct_dev_weave_makes_a_loom() -> TestResult {
     let mut dev_parts = parts::<Value>(dev()?)?;
     dev_parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
     let Ok(dev_loom) = Loom::new(dev_parts) else {
@@ -695,8 +687,8 @@ fn looms_construct_dev_definition_makes_a_loom() -> TestResult {
 /// **`LOOM-construct`.** A state that is open offers what the weave
 /// offers, and each closes the state: nothing written before is lost.
 #[test]
-fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
-    let parts = Definition::new()
+fn looms_construct_an_open_state_closes_into_the_weave() -> TestResult {
+    let parts = Weave::new()
         .state("queued")
         .start("queued")
         .state("queued")
@@ -743,7 +735,7 @@ fn after_waiting(table: &[Transition<Ticket>], a: bool, waited: u64) -> WayOut {
 #[test]
 fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> TestResult {
     let table = parts::<Ticket>(
-        Definition::new()
+        Weave::new()
             .start("waiting")
             .state("waiting")
             .after(Duration::from_secs(60))
@@ -789,7 +781,7 @@ fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Tes
 #[test]
 fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
     let table = parts::<Ticket>(
-        Definition::new()
+        Weave::new()
             .start("waiting")
             .state("waiting")
             .when(Expr::field("a"))
@@ -823,7 +815,7 @@ fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
 /// can never be taken, and is refused as any other would be.
 #[test]
 fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
-    let two_timeouts = Definition::new()
+    let two_timeouts = Weave::new()
         .start("waiting")
         .state("waiting")
         .after(minutes(1))
@@ -832,7 +824,7 @@ fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
         .go("lost");
     assert_eq!(parts::<Ticket>(two_timeouts)?.table.len(), 2);
 
-    let unreachable = Definition::new()
+    let unreachable = Weave::new()
         .start("waiting")
         .state("waiting")
         .go("checking")
@@ -852,7 +844,7 @@ fn looms_construct_durations_read_as_they_are_written() -> TestResult {
     assert_eq!(days(7), Duration::from_secs(604_800));
 
     let table = parts::<Ticket>(
-        Definition::new()
+        Weave::new()
             .start("waiting")
             .state("waiting")
             .after(Duration::MAX)
@@ -867,7 +859,7 @@ fn looms_construct_durations_read_as_they_are_written() -> TestResult {
 /// written `after(lease)` on `leased`, and nothing is stamped on a work
 /// item for it. That way out is the only one that waits for a time.
 #[test]
-fn looms_construct_dev_definition_lease_is_its_only_timeout() -> TestResult {
+fn looms_construct_dev_weave_lease_is_its_only_timeout() -> TestResult {
     let short = Duration::from_millis(20);
     let parts = parts::<Value>(dev_leased_for(short))?;
 

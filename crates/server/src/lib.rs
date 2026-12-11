@@ -13,4 +13,4 @@ pub mod events;
 pub mod host;
 pub mod http;
 pub mod journal;
-pub mod weave;
+pub mod loom;

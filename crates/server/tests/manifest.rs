@@ -15,7 +15,7 @@ use stoe_server::{
     command::Leaves,
     host,
     http::MANIFEST_PATH,
-    weave::{HostConfig, RunningLoom},
+    loom::{HostConfig, RunningLoom},
 };
 
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;

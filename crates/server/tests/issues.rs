@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use stoe_engine::AsItStands;
 use stoe_server::host;
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::weave::RunningLoom;
+use stoe_server::loom::RunningLoom;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;

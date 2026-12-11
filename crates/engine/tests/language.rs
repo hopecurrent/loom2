@@ -16,7 +16,7 @@ use std::error::Error;
 use serde_json::Value;
 use stoe_core::{Expr, Op};
 use stoe_engine::construct::{Loom, LoomParts};
-use stoe_engine::define::{Definition, minutes};
+use stoe_engine::define::{Weave, minutes};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -39,11 +39,8 @@ const WORDS: [(&str, &[&str]); 4] = [
 /// Each word, and the Rust calls that write it. `move` is the list of ways
 /// out a state holds: every call on an open state writes into it.
 const CALLS: [(&str, &[&str]); 22] = [
-    ("start", &["Definition::start", "State::start"]),
-    (
-        "state",
-        &["Definition::state", "State::state", "Exit::state"],
-    ),
+    ("start", &["Weave::start", "State::start"]),
+    ("state", &["Weave::state", "State::state", "Exit::state"]),
     ("move", &["State"]),
     ("go", &["Conditioned::go", "State::go"]),
     ("when", &["State::when", "Exit::when"]),
@@ -94,7 +91,7 @@ fn compare(op: Op, left: &str, right: impl Into<Value>) -> Expr {
 
 /// A weave that uses every word, written with the Rust calls.
 #[rustfmt::skip]
-fn every_word() -> Definition {
+fn every_word() -> Weave {
     let ruled = Expr::compare(Op::Eq, Expr::field("ruling"), Expr::literal("yes"))
         .and(Expr::negate(compare(Op::Eq, "kind", "draft")))
         .and(Expr::Any(vec![
@@ -103,7 +100,7 @@ fn every_word() -> Definition {
             compare(Op::Le, "size", Value::Null),
             compare(Op::Gt, "size", 1),
         ]));
-    Definition::new()
+    Weave::new()
         .start("received")
         .state("received")
             .run("./validate --strict")
@@ -210,7 +207,7 @@ fn keys(value: &Value, found: &mut BTreeSet<String>) {
 /// The keys the reader says it reads, when `json` has one it does not:
 /// the list its error gives.
 fn listed(json: &str) -> Result<Vec<String>, String> {
-    let error = Definition::from_json(json)
+    let error = Weave::from_json(json)
         .err()
         .map(|error| error.to_string())
         .ok_or_else(|| format!("{json} was read"))?;
@@ -228,7 +225,7 @@ fn listed(json: &str) -> Result<Vec<String>, String> {
 
 /// Whether a weave that writes `json` is read.
 fn read(json: &str) -> bool {
-    Definition::from_json(json).is_ok()
+    Weave::from_json(json).is_ok()
 }
 
 /// **`LOOM-words`** / **`LOOM-construct`.** A weave that uses every
@@ -237,13 +234,13 @@ fn read(json: &str) -> bool {
 #[test]
 fn looms_words_every_word_written_in_rust_is_the_json_form() -> TestResult {
     let built = every_word();
-    let read = Definition::from_json(EVERY_WORD)?;
+    let read = Weave::from_json(EVERY_WORD)?;
     assert_eq!(read, built);
     assert_eq!(
         serde_json::from_str::<Value>(&built.to_json())?,
         every_word_json()?
     );
-    assert_eq!(Definition::from_json(&built.to_json())?, built);
+    assert_eq!(Weave::from_json(&built.to_json())?, built);
 
     let mut parts: LoomParts<Value> = built
         .parts("language")

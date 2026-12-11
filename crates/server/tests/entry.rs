@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stoe_core::Expr;
 use stoe_engine::construct::{Loom, LoomParts};
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::failure::FailureKind;
 use stoe_engine::{Arrival, Engine, Held, MemoryStore, Outcome, place, step_record};
 
@@ -31,7 +31,7 @@ type Dev = Engine<Value, MemoryStore<Value>>;
 /// well inside a lease.
 #[rustfmt::skip]
 fn dev_loom() -> Result<Loom<Value>, Box<dyn Error>> {
-    let mut parts: LoomParts<Value> = Definition::new()
+    let mut parts: LoomParts<Value> = Weave::new()
         .start("queued")
         .state("queued")
             .go("leased")

@@ -38,9 +38,9 @@ const TWO_FAULTS: &str = r#"{
 "#;
 
 /// A weave in the temporary directory, removed when dropped.
-struct Draft(PathBuf);
+struct WeaveFile(PathBuf);
 
-impl Draft {
+impl WeaveFile {
     fn holding(name: &str, text: &str) -> std::io::Result<Self> {
         let file = format!("loom-check-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(file);
@@ -53,16 +53,16 @@ impl Draft {
     }
 }
 
-impl Drop for Draft {
+impl Drop for WeaveFile {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
 }
 
 /// `sto check <weave>`, with `stdin` handed to it.
-fn check(draft: &str, stdin: &str) -> std::io::Result<Output> {
+fn check(weave: &str, stdin: &str) -> std::io::Result<Output> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_sto"))
-        .args(["check", draft])
+        .args(["check", weave])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -80,7 +80,7 @@ fn text(bytes: &[u8]) -> String {
 /// Decision 0026, item 24.1: a weave with no fault prints nothing and
 /// exits 0. The dev example is one.
 #[test]
-fn check_0026_a_draft_with_no_fault_prints_nothing_and_exits_0() -> TestResult {
+fn check_0026_a_weave_with_no_fault_prints_nothing_and_exits_0() -> TestResult {
     let output = check(DEV, "")?;
 
     assert_eq!(output.status.code(), Some(0));
@@ -93,8 +93,8 @@ fn check_0026_a_draft_with_no_fault_prints_nothing_and_exits_0() -> TestResult {
 /// `<file>:<line>:<column>: <message>`, and the exit status is 1.
 #[test]
 fn check_0026_prints_every_fault_one_a_line_and_exits_1() -> TestResult {
-    let draft = Draft::holding("two.json", TWO_FAULTS)?;
-    let file = draft.path();
+    let weave = WeaveFile::holding("two.json", TWO_FAULTS)?;
+    let file = weave.path();
 
     let output = check(&file, "")?;
 
@@ -113,12 +113,12 @@ fn check_0026_prints_every_fault_one_a_line_and_exits_1() -> TestResult {
 /// Decision 0026, item 24.1: a weave that does not parse is a fault too,
 /// at serde's line and column, and exits 1: it was checked.
 #[test]
-fn check_0026_a_draft_that_does_not_parse_is_a_fault() -> TestResult {
-    let draft = Draft::holding(
+fn check_0026_a_weave_that_does_not_parse_is_a_fault() -> TestResult {
+    let weave = WeaveFile::holding(
         "broken.json",
         "{\n  \"weavecode\": 1,\n  \"start\": \"a\",\n}\n",
     )?;
-    let file = draft.path();
+    let file = weave.path();
 
     let output = check(&file, "")?;
 
@@ -133,13 +133,13 @@ fn check_0026_a_draft_that_does_not_parse_is_a_fault() -> TestResult {
 /// Decision 0026, item 24.1: a weave that cannot be read is not a weave
 /// with faults: it exits 2, prints no fault, and says why on stderr.
 #[test]
-fn check_0026_a_draft_that_cannot_be_read_exits_2_with_the_reason() -> TestResult {
-    let output = check("no/such/draft.json", "")?;
+fn check_0026_a_weave_that_cannot_be_read_exits_2_with_the_reason() -> TestResult {
+    let output = check("no/such/weave.json", "")?;
 
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(text(&output.stdout), "");
     let said = text(&output.stderr);
-    assert!(said.starts_with("sto: no/such/draft.json: "), "{said}");
+    assert!(said.starts_with("sto: no/such/weave.json: "), "{said}");
     assert!(said.contains("No such file or directory"), "{said}");
     Ok(())
 }
@@ -147,7 +147,7 @@ fn check_0026_a_draft_that_cannot_be_read_exits_2_with_the_reason() -> TestResul
 /// Decision 0026, item 24.1: `-` reads the weave from stdin, so an editor
 /// can check text it has not saved; its faults are said of `-`.
 #[test]
-fn check_0026_dash_reads_the_draft_from_stdin() -> TestResult {
+fn check_0026_dash_reads_the_weave_from_stdin() -> TestResult {
     let clean = check("-", &std::fs::read_to_string(DEV)?)?;
     let faulty = check("-", TWO_FAULTS)?;
 
@@ -184,7 +184,7 @@ fn unwritten(file: &str) -> String {
 /// each warning, as `<file>:<line>:<column>: warning: <message>`, and
 /// exits 0: the host starts it.
 #[test]
-fn check_0026_a_draft_with_warnings_alone_prints_them_and_exits_0() -> TestResult {
+fn check_0026_a_weave_with_warnings_alone_prints_them_and_exits_0() -> TestResult {
     let output = check("-", UNWRITTEN)?;
 
     assert_eq!(output.status.code(), Some(0));
@@ -196,9 +196,9 @@ fn check_0026_a_draft_with_warnings_alone_prints_them_and_exits_0() -> TestResul
 /// Decision 0026, item 25.1: a weave with a fault and a warning prints the
 /// fault, then the warning, and exits 1.
 #[test]
-fn check_0026_a_draft_with_a_fault_and_a_warning_prints_both_and_exits_1() -> TestResult {
-    let draft = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "a" }, { "go": "b" }] } } }"#;
-    let output = check("-", draft)?;
+fn check_0026_a_weave_with_a_fault_and_a_warning_prints_both_and_exits_1() -> TestResult {
+    let weave = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "a" }, { "go": "b" }] } } }"#;
+    let output = check("-", weave)?;
 
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
@@ -212,10 +212,10 @@ fn check_0026_a_draft_with_a_fault_and_a_warning_prints_both_and_exits_1() -> Te
 /// Decision 0026, item 25.1: `check --host` says the warnings of the weave
 /// the threading names, as `check` says them, and exits 0 on them alone.
 #[test]
-fn check_0026_host_says_the_drafts_warnings() -> TestResult {
-    let draft = Draft::holding("unwritten.json", UNWRITTEN)?;
-    let file = draft.path();
-    let threading = Draft::holding(
+fn check_0026_host_says_the_weaves_warnings() -> TestResult {
+    let weave = WeaveFile::holding("unwritten.json", UNWRITTEN)?;
+    let file = weave.path();
+    let threading = WeaveFile::holding(
         "unwritten-threading.json",
         &serde_json::json!({ "weave": file }).to_string(),
     )?;

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use stoe_core::{Exited, Transition};
 use stoe_engine::construct::{Loom, LoomParts};
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::{
     Arrival, Command, Ended, Engine, Gone, Held, MemoryStore, Outcome, StepError, Store, Verb,
 };
@@ -32,8 +32,8 @@ fn parcel() -> Parcel {
 /// A parcel is sorted at once, and waits on the shelf: it is held after 50 milliseconds, and there it stays. A parcel
 /// placed in `returned` goes through `sorting`. `noted` has no way out.
 #[rustfmt::skip]
-fn post() -> Definition {
-    Definition::new()
+fn post() -> Weave {
+    Weave::new()
         .start("sorting")
         .state("sorting")
             .go("shelved")
@@ -312,7 +312,7 @@ impl Serialize for Unprintable {
 #[test]
 fn looms_step_record_that_cannot_be_written_fails_the_step_and_keeps_nothing() -> TestResult {
     #[rustfmt::skip]
-    let mut parts: LoomParts<Unprintable> = Definition::new()
+    let mut parts: LoomParts<Unprintable> = Weave::new()
         .start("sorting")
         .state("sorting")
             .go("shelved")
@@ -628,7 +628,7 @@ fn looms_exit_step_shows_each_ended_command_to_its_stay_only() -> TestResult {
 #[test]
 fn looms_step_a_record_of_no_field_is_placed_and_moved_by_after_and_by_an_ending() -> TestResult {
     #[rustfmt::skip]
-    let mut parts: LoomParts<Value> = Definition::new()
+    let mut parts: LoomParts<Value> = Weave::new()
         .start("waiting")
         .state("waiting")
             .after(Duration::from_millis(50)).go("checking")

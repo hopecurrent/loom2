@@ -7,12 +7,12 @@
 
 use stoe_core::Exited;
 use stoe_engine::construct::{ConstructionError, Loom};
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 
-/// Every fault `definition` is refused with: by [`Definition::parts`], or
+/// Every fault `weave` is refused with: by [`Weave::parts`], or
 /// by [`Loom::new`] when the parts are made. Empty when it is a loom.
-fn faults(definition: impl Into<Definition>) -> Vec<ConstructionError> {
-    match definition.into().parts::<(), ()>("test-loom") {
+fn faults(weave: impl Into<Weave>) -> Vec<ConstructionError> {
+    match weave.into().parts::<(), ()>("test-loom") {
         Err(errors) => errors,
         Ok(mut parts) => {
             parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
@@ -32,13 +32,13 @@ fn no_command(row: usize, state: &str, to: &str) -> ConstructionError {
 /// **`LOOM-construct`.** The finding's weave, with no start and a `failed`
 /// way out of a state with no command, gives both faults, its own first.
 #[test]
-fn looms_construct_a_draft_with_faults_of_two_kinds_says_both() -> Result<(), serde_json::Error> {
-    let draft = Definition::from_json(
+fn looms_construct_a_weave_with_faults_of_two_kinds_says_both() -> Result<(), serde_json::Error> {
+    let weave = Weave::from_json(
         r#"{ "weavecode": 1, "state": { "a": { "move": [{ "failed": "b" }] } } }"#,
     )?;
 
     assert_eq!(
-        faults(draft),
+        faults(weave),
         [ConstructionError::NoStart, no_command(0, "a", "b")]
     );
     Ok(())
@@ -50,7 +50,7 @@ fn looms_construct_a_draft_with_faults_of_two_kinds_says_both() -> Result<(), se
 /// them.
 #[test]
 fn looms_construct_an_unknown_start_does_not_hide_the_commands_faults() {
-    let draft = Definition::new()
+    let weave = Weave::new()
         .start("nowhere")
         .state("a")
         .run("./check")
@@ -62,7 +62,7 @@ fn looms_construct_an_unknown_start_does_not_hide_the_commands_faults() {
         .go("e");
 
     assert_eq!(
-        faults(draft),
+        faults(weave),
         [
             ConstructionError::UnknownStart {
                 state: "nowhere".to_string()
@@ -87,10 +87,10 @@ fn looms_construct_an_unknown_start_does_not_hide_the_commands_faults() {
 /// condition on either is one fault, said once.
 #[test]
 fn looms_construct_a_dead_way_out_is_said_once() {
-    let draft = Definition::new().start("a").state("a").go("b").go("b");
+    let weave = Weave::new().start("a").state("a").go("b").go("b");
 
     assert_eq!(
-        faults(draft),
+        faults(weave),
         [ConstructionError::DeadWayOut {
             row: 1,
             state: "a".to_string(),
@@ -103,12 +103,12 @@ fn looms_construct_a_dead_way_out_is_said_once() {
 /// refused as before: its own alone, or its table's alone.
 #[test]
 fn looms_construct_faults_of_one_kind_are_said_as_before() {
-    let own = Definition::new().state("a").go("b");
+    let own = Weave::new().state("a").go("b");
     assert_eq!(faults(own), [ConstructionError::NoStart]);
 
-    let table = Definition::new().start("a").state("a").failed("b");
+    let table = Weave::new().start("a").state("a").failed("b");
     assert_eq!(faults(table), [no_command(0, "a", "b")]);
 
-    let sound = Definition::new().start("a").state("a").go("b");
+    let sound = Weave::new().start("a").state("a").go("b");
     assert_eq!(faults(sound), []);
 }

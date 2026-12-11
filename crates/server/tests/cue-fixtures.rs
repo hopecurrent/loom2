@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use stoe_engine::construct::Loom;
-use stoe_engine::define::Definition;
-use stoe_engine::host::HostDocument;
+use stoe_engine::define::Weave;
+use stoe_engine::host::Threading;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -36,11 +36,11 @@ fn fixtures(kind: &str, verdict: &str) -> Result<Vec<PathBuf>, Box<dyn Error>> {
 /// Why the loom refuses the weave `json`, or `None` when it builds a loom
 /// from it.
 fn refused(json: &str) -> Option<String> {
-    let definition = match Definition::from_json(json) {
-        Ok(definition) => definition,
+    let weave = match Weave::from_json(json) {
+        Ok(weave) => weave,
         Err(error) => return Some(error.to_string()),
     };
-    let mut parts = match definition.parts::<Value, ()>("fixture") {
+    let mut parts = match weave.parts::<Value, ()>("fixture") {
         Ok(parts) => parts,
         Err(errors) => return Some(format!("{errors:?}")),
     };
@@ -50,7 +50,7 @@ fn refused(json: &str) -> Option<String> {
 
 /// **`LOOM-construct`.** Every weave the schema passes, the loom builds.
 #[test]
-fn looms_construct_every_cue_ok_draft() -> TestResult {
+fn looms_construct_every_cue_ok_weave() -> TestResult {
     for file in fixtures("weave", "ok")? {
         let refusal = refused(&fs::read_to_string(&file)?);
         assert!(refusal.is_none(), "{}: {refusal:?}", file.display());
@@ -60,7 +60,7 @@ fn looms_construct_every_cue_ok_draft() -> TestResult {
 
 /// **`LOOM-construct`.** Every weave the schema refuses, the loom refuses.
 #[test]
-fn looms_construct_refuses_every_cue_bad_draft() -> TestResult {
+fn looms_construct_refuses_every_cue_bad_weave() -> TestResult {
     for file in fixtures("weave", "bad")? {
         let refusal = refused(&fs::read_to_string(&file)?);
         assert!(refusal.is_some(), "{}: built", file.display());
@@ -72,7 +72,7 @@ fn looms_construct_refuses_every_cue_bad_draft() -> TestResult {
 #[test]
 fn looms_host_reads_every_cue_ok_threading() -> TestResult {
     for file in fixtures("threading", "ok")? {
-        let read = HostDocument::from_json(&fs::read_to_string(&file)?);
+        let read = Threading::from_json(&fs::read_to_string(&file)?);
         assert!(read.is_ok(), "{}: {read:?}", file.display());
     }
     Ok(())
@@ -83,7 +83,7 @@ fn looms_host_reads_every_cue_ok_threading() -> TestResult {
 #[test]
 fn looms_host_refuses_every_cue_bad_threading() -> TestResult {
     for file in fixtures("threading", "bad")? {
-        let read = HostDocument::from_json(&fs::read_to_string(&file)?);
+        let read = Threading::from_json(&fs::read_to_string(&file)?);
         assert!(read.is_err(), "{}: read", file.display());
     }
     Ok(())

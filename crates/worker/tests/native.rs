@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use stoe_server::host;
-use stoe_server::weave::{HostConfig, RunningLoom};
+use stoe_server::loom::{HostConfig, RunningLoom};
 use stoe_worker::host::{Config, Host};
 use stoe_worker::http::{Request, Response};
 

@@ -52,10 +52,10 @@ impl Drop for Scratch {
 }
 
 /// `sto graph <weave>`, its stdin `input`.
-fn graph(draft: &Path, input: &str) -> std::io::Result<Output> {
+fn graph(weave: &Path, input: &str) -> std::io::Result<Output> {
     let mut process = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("graph")
-        .arg(draft)
+        .arg(weave)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -80,9 +80,9 @@ fn graph_0026_24_4_prints_the_dev_example_and_exits_0() -> TestResult {
 /// Decision 0026, item 24.4: `-` reads the weave from stdin, so an editor
 /// can draw text it has not saved.
 #[test]
-fn graph_0026_24_4_reads_the_draft_from_stdin() -> TestResult {
-    let draft = std::fs::read_to_string(DEV)?;
-    let output = graph(Path::new("-"), &draft)?;
+fn graph_0026_24_4_reads_the_weave_from_stdin() -> TestResult {
+    let weave = std::fs::read_to_string(DEV)?;
+    let output = graph(Path::new("-"), &weave)?;
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(String::from_utf8(output.stdout)?, DEV_DRAWN);
     Ok(())
@@ -93,7 +93,7 @@ fn graph_0026_24_4_reads_the_draft_from_stdin() -> TestResult {
 /// `<weave>:<line>:<column>: <message>`, and it exits 1.
 #[test]
 fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> TestResult {
-    let draft = Scratch::holding(
+    let weave = Scratch::holding(
         "faults.json",
         r#"{
           "weavecode": 1,
@@ -101,10 +101,10 @@ fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> Tes
           "state": { "a": { "move": [{ "go": "b" }, { "otherwise": "c" }] } }
         }"#,
     )?;
-    let output = graph(&draft.0, "")?;
+    let output = graph(&weave.0, "")?;
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
-    let name = draft.0.display();
+    let name = weave.0.display();
     assert_eq!(
         String::from_utf8(output.stderr.clone())?,
         format!(
@@ -114,7 +114,7 @@ fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> Tes
     );
     let checked = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("check")
-        .arg(&draft.0)
+        .arg(&weave.0)
         .output()?;
     // `check` says the faults the same, then the warnings `graph` leaves out.
     assert!(checked.stdout.starts_with(&output.stderr));
@@ -125,7 +125,7 @@ fn graph_0026_25_4_prints_each_fault_at_its_line_and_column_and_exits_1() -> Tes
 /// that does not parse, is a fault too: it is printed where serde stopped
 /// and it exits 1. From stdin the weave is `-`, as `sto check` names it.
 #[test]
-fn graph_0026_25_4_names_a_draft_from_stdin_as_check_does() -> TestResult {
+fn graph_0026_25_4_names_a_weave_from_stdin_as_check_does() -> TestResult {
     let output = graph(Path::new("-"), "{ \"start\": ")?;
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
@@ -140,7 +140,7 @@ fn graph_0026_25_4_names_a_draft_from_stdin_as_check_does() -> TestResult {
 /// exits 0; the warning is not printed. The intake example has one, for
 /// `ruling`, which only a post reaches.
 #[test]
-fn graph_0026_25_4_draws_a_draft_with_only_a_warning() -> TestResult {
+fn graph_0026_25_4_draws_a_weave_with_only_a_warning() -> TestResult {
     let output = graph(Path::new("../../examples/intake/intake.json"), "")?;
     assert_eq!(output.status.code(), Some(0));
     assert!(String::from_utf8(output.stdout)?.starts_with("stateDiagram-v2\n"));
