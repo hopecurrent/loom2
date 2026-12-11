@@ -1034,9 +1034,9 @@ duplication must be minimized as much as possible for q/a to pass."
 | [28.3](../design/work/28.3-what-a-host-asks-of-a-store.md) | What a host asks of a store is one trait: a post's key, and a step with its key as one write | S | done, #266 | — | — |
 | [28.4](../design/work/28.4-the-host-is-written-once.md) | The host is written once, in `stoe-host`, and the Worker runs it | M | done, #268 | 28.2, 28.3 | — |
 | [28.5](../design/work/28.5-the-laptop-runs-the-host.md) | The laptop runs the same host: `sto.rs` only listens, runs, delivers and wakes | M | done, #276 | 28.4 | — |
-| [28.6](../design/work/28.6-an-ending-and-an-address-once.md) | An ending and an adapter's address are each read once (findings 120 to 122) | S | — | 28.4 | — |
-| [28.7](../design/work/28.7-every-place-passes-one-contract.md) | Every place passes one contract: one list of cases, run against the host and each adapter | S | — | 28.5 | — |
-| [28.8](../design/work/28.8-the-documents-say-how-a-place-is-added.md) | The documents say what an adapter does and how a place is added | XS | — | 28.1 to 28.7 | — |
+| [28.6](../design/work/28.6-an-ending-and-an-address-once.md) | An ending and an adapter's address are each read once (findings 120 to 122) | S | done, #277 | 28.4 | — |
+| [28.7](../design/work/28.7-every-place-passes-one-contract.md) | Every place passes one contract: one list of cases, run against the host and each adapter | S | done, #279 | 28.5 | — |
+| [28.8](../design/work/28.8-the-documents-say-how-a-place-is-added.md) | The documents say what an adapter does and how a place is added | XS | done, #280 | 28.1 to 28.7 | — |
 | [28.9](../design/work/28.9-the-places-agree-where-the-contract-found-they-did-not.md) | The two places agree where the contract found they did not (findings 129 and 130) | S | done, #281 | 28.7 | — |
 
 **Parallel.** 28.1, 28.2 and 28.3 can run side by side: 28.1 touches no

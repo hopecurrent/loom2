@@ -1,16 +1,17 @@
-//! stoe-worker — a host for a sto on Cloudflare: one Durable Object.
+//! stoe-worker — the place on Cloudflare: one Durable Object.
 //!
-//! A sto on a Worker is one Durable Object (decision 0002). Its fetch
-//! handler is the sto's HTTP surface, its SQLite storage is the store, and
-//! its alarm is what calls `step` when a record's wake time comes. The sto itself is the engine's, unchanged: this
-//! crate is a host (decisions 0012 and 0013), and holds no sto logic. What
-//! it is told and says (the threading, the replies, the events) is
-//! `stoe-host`'s, as it is for the laptop's host.
+//! A sto on a Worker is one Durable Object (decision 0002). The host is
+//! `stoe-host`'s, written once (decision 0035); this crate is the adapter
+//! that carries out what it says, and decides nothing. It listens with the
+//! object's fetch handler, keeps in the object's SQLite, runs each command
+//! in a container, delivers each event as a post to an address, and wakes
+//! with the object's alarm. A Worker has no shell, so a threading whose
+//! adapter names a command stops its start (decision 0035, point 3).
 //!
 //! - [`host`]: the Worker's side of the host: what its variables say, and
 //!   what the host of `stoe-host`, which it runs, says turned into a
 //!   Worker's: a container to tell, an address to post to, an alarm.
-//! - [`http`]: a request read and a response to send.
+//! - [`http`]: `stoe-host`'s request and response, named here again.
 //! - [`store`]: the engine's store over SQLite, behind [`sql`], the one
 //!   call it asks of a database.
 //! - [`leaf`]: an effect carried out in a container that exists only while

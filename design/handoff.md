@@ -15,6 +15,41 @@ inside it, and is history.
 For the first release, what is decided, what is open and the steps:
 `design/release.md`. The draft notes: `design/releases/v0.1.0.md`.
 
+## Section 28, 2026-12-11, late: the host is one
+
+Decision 0035, plan section 28 (#264 to #268, #276, #277, #279 to #281).
+Before it, the laptop (`crates/server/src/sto.rs`) and the
+Worker (`crates/worker/src/host.rs`) were each a host of about 700 lines:
+one host written twice. Now:
+
+- **The host is written once**: `stoe_host::host::Host`, in
+  `crates/host/src/host.rs`, no IO, no clock. It is handed a request
+  (`fetch`), a timer (`alarm`) or a command's ending (`command_ended`),
+  with the time, and says the reply, the commands to start, the
+  deliveries, the log lines and when to wake. Any change to what a host
+  does is made there, and nowhere else.
+- **A place is an adapter** that listens, keeps, runs, delivers and
+  wakes, and decides nothing: the laptop and Fly.io are `sto.rs` with
+  `http.rs`, `events.rs`, `command.rs`, `journal.rs`; Cloudflare is the
+  Worker's `host.rs` with `object.rs`, `store.rs`, `leaf.rs`.
+  `design/hosts.md` has the table, and the steps to add a third place.
+- **Read once**: a request (`crates/host/src/request.rs`), what a host
+  asks of a store (`stoe_host::keep::Keep`), an adapter of the threading
+  (`threading::Settled`), a state's command (`Leaves::found`).
+- **One contract**: 16 cases in `crates/host/tests/support/contract.rs`,
+  run against the host, the laptop and the Worker, and every place passes
+  all of them. The two differences it found, findings 129 (a post over
+  2 MiB was 413 on the laptop only) and 130 (a Worker did not say again a
+  never-started ending the store could not keep), were settled by 28.9:
+  the limit is the host's, and the host says an unkept ending again itself.
+- **`./check` counts what is written twice** (`scripts/duplicates`,
+  jscpd pinned by `scripts/setup`) and fails above `quality/duplicates.md`.
+  It does not see the same logic in another shape (finding 127): the
+  contract is the proof.
+
+What a host does that changed is in `design/release.md`, "What changed
+in section 28".
+
 ## The names
 
 The project is **Stoelzl**, **Stoe** for short (decisions 0022, 0023).
@@ -75,8 +110,7 @@ What a host does, on a laptop and on a Worker alike unless said:
 
 - **One host, written once** (decision 0035). The Worker runs the host
   in `stoe-host` (28.4, #268), and so does the laptop (28.5, #276). 28.6
-  (an ending and an address read once), 28.7 (one contract every place
-  passes) and 28.8 (the documents say how a place is added) are open.
+  to 28.9 merged after (#277, #279, #280, #281): see "Section 28" above.
 - `POST /records` takes the record itself, any JSON object. The post's
   own ID is the `Idempotency-Key` header, a quoted string; the same key
   again gets the same reply and places nothing (23.19).
