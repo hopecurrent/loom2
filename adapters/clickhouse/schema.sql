@@ -31,10 +31,21 @@ ENGINE = MergeTree
 ORDER BY (source, subject, time)
 SETTINGS index_granularity = 8192;
 
+CREATE TABLE default.stoe_users_in_use
+(
+    `role` LowCardinality(String),
+    `user` String,
+    `since` DateTime64(3, 'UTC') DEFAULT now64(3)
+)
+ENGINE = MergeTree
+ORDER BY (role, since)
+SETTINGS index_granularity = 8192;
+
 
 --
 -- Dbmate schema migrations
 --
 
 INSERT INTO default.schema_migrations (version) VALUES
-    ('20261210000000');
+    ('20261210000000'),
+    ('20261211000000');
