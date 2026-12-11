@@ -1,7 +1,7 @@
 //! The Durable Object: the Worker's types, handed to the host.
 //!
 //! Nothing is decided here. A request is read into a
-//! [`Request`](crate::http::Request) and the host's result written back;
+//! [`Request`](stoe_host::request::Request) and the host's result written back;
 //! the object's SQLite storage is the host's [`Sql`]; the alarm is set to
 //! the time the host says. This module is built for WebAssembly only, so no native test
 //! reaches it.
@@ -55,12 +55,12 @@ use worker::{
     durable_object, event,
 };
 
+use stoe_host::request as http;
 use stoe_host::serve;
 use stoe_host::threading::Token;
 
 use crate::git;
 use crate::host::{Alarm, Config, Host, POST_LIMIT, Post};
-use crate::http;
 use crate::leaf::{self, CONTAINERS, RESULTS_PATH};
 use crate::sql::{Sql, SqlValue};
 

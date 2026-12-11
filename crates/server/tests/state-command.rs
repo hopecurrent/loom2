@@ -9,22 +9,27 @@
 //! placed there and tells `step` how command N ended. The sto's parts are
 //! built by hand, so that each test says only its command.
 
+mod support;
+
 use std::convert::Infallible;
 use std::error::Error;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use stoe_core::{Exited, Transition};
 use stoe_engine::construct::StoParts;
 use stoe_engine::define::Weave;
-use stoe_engine::{Command, Held, Line, MemoryStore, Store, Verb};
+use stoe_engine::{Command, Engine, Held, Line, MemoryStore, Stepped, Store, Verb};
 use stoe_host::AsItStands;
 use stoe_host::Served;
+use stoe_host::keep::{self, Keep, Work};
+use stoe_host::threading::Adapter;
 use stoe_server::command::{Leaf, Leaves, run_line, run_list};
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::sto::{self, HostConfig, RunningSto, Sent};
+use stoe_server::sto::{self, HostConfig, RunningSto};
+use support::Failing;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -79,7 +84,7 @@ async fn serve<S>(
     folder: &Path,
 ) -> Result<RunningSto, Failure>
 where
-    S: Sent<Value> + Send + 'static,
+    S: Keep<Value> + Send + 'static,
 {
     let config = HostConfig {
         leaves,
@@ -91,6 +96,19 @@ where
         image: None,
         variables: Vec::new(),
     };
+    serve_as(line, store, config).await
+}
+
+/// The sto [`parts`] makes for `line`, kept in `store`, on a random
+/// localhost port, its host told `config`.
+async fn serve_as<S>(
+    line: impl Into<Line>,
+    store: S,
+    config: HostConfig,
+) -> Result<RunningSto, Failure>
+where
+    S: Keep<Value> + Send + 'static,
+{
     Ok(sto::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
 }
 
@@ -386,7 +404,29 @@ impl Store<Value> for OneNumber {
     }
 }
 
-impl Sent<Value> for OneNumber {}
+impl Keep<Value> for OneNumber {
+    fn sent(&self, key: &str) -> Result<Option<String>, Infallible> {
+        Ok(self.0.sent(key).map(str::to_string))
+    }
+
+    fn one_write<E>(
+        engine: &mut Engine<Value, Self>,
+        key: Option<&str>,
+        work: impl Work<Value, Self, E>,
+    ) -> Result<Result<Stepped, E>, Infallible> {
+        let before = engine.store().0.clone();
+        let stepped = work(engine);
+        match &stepped {
+            Ok(done) => {
+                if let Some((key, held)) = keep::kept(key, done) {
+                    engine.store_mut().0.keep_sent(key, held);
+                }
+            }
+            Err(_) => engine.store_mut().0 = before,
+        }
+        Ok(stepped)
+    }
+}
 
 impl Served<Value> for OneNumber {
     fn every_held(&self) -> Result<Vec<Held<Value>>, Infallible> {
@@ -432,6 +472,87 @@ async fn stoe_host_same_command_started_twice_runs_once() -> TestResult {
     assert_eq!(ran.lines().count(), 1, "{ran}");
     let checking = held.iter().filter(|(_, state)| state == "checking").count();
     assert_eq!(checking, 1, "{held:?}");
+    sto.shutdown().await;
+    Ok(())
+}
+
+/// **`STOE-exit`.** Decision 0035, "Where the two hosts differ": an
+/// ending the store could not keep is not lost. The laptop says it again a
+/// second later, until it is kept, and the record moves by it; the command
+/// is not run again. Before, the ending was lost and the record stayed in
+/// `checking`.
+#[tokio::test]
+async fn decision_0035_an_ending_the_store_could_not_keep_is_said_again() -> TestResult {
+    let scratch = Scratch::new("again")?;
+    let line = format!("echo >> '{}'", scratch.at("ran").display());
+    // The post is the store's first write, and the command's ending its
+    // second, which fails.
+    let store = Failing::writes(&[2]);
+    let sto = serve(line, store, Leaves::none(), &scratch.0).await?;
+    let client = reqwest::Client::new();
+    let base = sto.base_url().to_string();
+
+    let began = Instant::now();
+    post(&client, &base, &change("c-1")).await?;
+    let held = wait_until(
+        || states(&client, &base),
+        |held| held.len() == 1 && held[0].1 != "checking",
+    )
+    .await?;
+
+    assert_eq!(held[0].1, "landing");
+    assert!(
+        began.elapsed() >= Duration::from_millis(900),
+        "said again at once"
+    );
+    let ran = scratch.read("ran").unwrap_or_default();
+    assert_eq!(ran.lines().count(), 1, "{ran}");
+    sto.shutdown().await;
+    Ok(())
+}
+
+/// Decision 0035, "Where the two hosts differ": a post refused when the
+/// store also fails to keep its step is said `refused` all the same, and is
+/// replied with the store's error. Before, the laptop said nothing.
+#[tokio::test]
+async fn decision_0035_a_post_refused_when_its_write_fails_is_said_refused() -> TestResult {
+    let scratch = Scratch::new("refused")?;
+    let said = scratch.at("events");
+    let written: Adapter = serde_json::from_value(json!({
+        "command": format!("cat >> '{0}'; echo >> '{0}'", said.display()),
+        "events": ["stoelzl.record.refused"]
+    }))?;
+    let config = HostConfig {
+        adapters: vec![written.settle(|_| None)?],
+        ..HostConfig::default()
+    };
+    let sto = serve_as("true", Failing::writes(&[1]), config).await?;
+    let client = reqwest::Client::new();
+    let base = sto.base_url().to_string();
+
+    let posted = client
+        .post(format!("{base}{RECORDS_PATH}?state=nowhere"))
+        .header("Idempotency-Key", "\"c-1\"")
+        .json(&change("c-1"))
+        .send()
+        .await?;
+    assert_eq!(posted.status().as_u16(), 500);
+    let reply: Value = posted.json().await?;
+    assert_eq!(reply["error"], "record store: the disk failed");
+
+    let events = wait_until(
+        || async { Ok(scratch.read("events").unwrap_or_default()) },
+        |events| events.ends_with('\n'),
+    )
+    .await?;
+    let event: Value = serde_json::from_str(events.trim())?;
+    assert_eq!(event["type"], "stoelzl.record.refused");
+    assert_eq!(event["subject"], "c-1");
+    assert_eq!(
+        event["data"]["message"],
+        "\"nowhere\" is not a state the sto has"
+    );
+    assert!(states(&client, &base).await?.is_empty());
     sto.shutdown().await;
     Ok(())
 }

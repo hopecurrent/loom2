@@ -271,7 +271,7 @@ fn read(adapters: &str) -> Result<Threading, String> {
 /// `{ "env": "NAME" }`, read as a header's value is read; one not set is
 /// said by its name. An adapter is called by its variable, never by the
 /// address it holds; one written out is called by its address up to its
-/// query, as before.
+/// query, as before: as `label` calls an address (finding 120).
 #[test]
 fn decision_0031_point_2_an_adapters_address_may_be_read_from_a_variable() -> TestResult {
     let document = read(
@@ -302,6 +302,7 @@ fn decision_0031_point_2_an_adapters_address_may_be_read_from_a_variable() -> Te
         Some("https://example.com/in?key=q".to_string())
     );
     assert_eq!(written.label(), "https://example.com/in");
+    assert_eq!(written.label(), label("https://example.com/in?key=q"));
     assert!(!written.hides_its_address());
     assert_eq!(command.url(|_| None)?, None);
     assert_eq!(command.label(), "adapters/append-to-file");

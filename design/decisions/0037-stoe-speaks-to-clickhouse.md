@@ -82,4 +82,4 @@ point 2), and ClickHouse is reached as an address.
 - `hopecurrent/infra`'s `clickhouse-cloud/setup` keeps the Cloud API,
   Fly.io and Cloudflare, and calls this script for the rest.
 - `sto dash` asks ClickHouse with the adapter's headers, which are a
-  writer's: it is to read as a reader (finding 130).
+  writer's: it is to read as a reader (finding 134).

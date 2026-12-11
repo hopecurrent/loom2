@@ -3,7 +3,7 @@
 //!
 //! **`STOE-verb`** / **`STOE-exit`** / **`STOE-command`.** A step returns
 //! each command it started, with its number. The host finds the command for
-//! its line ([`for_line`], [`for_list`]): the threading's leaf of that
+//! its line ([`found`]): the threading's leaf of that
 //! name, else the file `leaves/<line>` beside the weave, else the line
 //! itself, run with `sh -c`. A list is the program and each argument, and
 //! is never handed to a shell. A host started from a weave's file
@@ -58,6 +58,7 @@ use nix::unistd::Pid;
 use stoe_core::Exited;
 use stoe_engine::Line;
 use stoe_engine::construct::{Command as EngineCommand, Verb};
+use stoe_host::host::{self, End};
 use stoe_host::serve::{self, Exit, STDERR_TAIL, command_not_started, command_out_of_time};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
@@ -78,48 +79,12 @@ fn leaf_file(folder: &Path, name: &str, inside: bool) -> Option<String> {
     })
 }
 
-/// **`STOE-command`.** The leaf that runs the state's command `line`, as
-/// [`Leaves::for_line`] finds it: the host's leaf named `line`, else the
-/// file `leaves/<line>` in `folder`, as a quoted path, `leaves/<line>`
-/// when it is run `inside` an image, else `line` itself.
-pub(crate) fn for_line(leaves: &Leaves, line: &str, folder: &Path, inside: bool) -> Leaf {
-    leaves.for_line(line, |name| {
-        let path = leaf_file(folder, name, inside)?;
-        Some(format!("'{}'", path.replace('\'', "'\\''")))
-    })
-}
-
-/// **`STOE-command`.** The state's command `list`, the program and each
-/// argument, as it is run, and its limit. Its first item is looked up as a
-/// line is ([`for_line`]): when the host names a command for it, that
-/// command is run with `sh -c`, the rest of the list its arguments; else
-/// the file `leaves/<name>` in `folder` is the program, run by its path,
-/// `leaves/<name>` when it is run `inside` an image; else the first item
-/// is. The rest of the list is never handed to a shell: nothing in it is
-/// split or quoted.
-pub(crate) fn for_list(
-    leaves: &Leaves,
-    list: &[String],
-    folder: &Path,
-    inside: bool,
-) -> (Vec<String>, Duration) {
-    let Some((first, arguments)) = list.split_first() else {
-        return (Vec::new(), DEFAULT_LIMIT);
-    };
-    let leaf = leaves.for_line(first, |name| leaf_file(folder, name, inside));
-    // `for_line` always gives a leaf with a command.
-    let program = leaf.command.unwrap_or_else(|| first.clone());
-    let hosts = leaves
-        .of(first)
-        .is_some_and(|given| given.command.is_some());
-    let mut run = if hosts {
-        let line = format!("{program} \"$@\"");
-        vec!["sh".to_string(), "-c".to_string(), line, first.clone()]
-    } else {
-        vec![program]
-    };
-    run.extend(arguments.iter().cloned());
-    (run, leaf.limit)
+/// **`STOE-command`.** The state's command `line` as it is run, and its
+/// limit, as [`Leaves::found`] finds it: the host's leaf of that name, else
+/// the file `leaves/<name>` in `folder`, `leaves/<name>` when it is run
+/// `inside` an image, else the line itself.
+pub(crate) fn found(leaves: &Leaves, line: Line, folder: &Path, inside: bool) -> (Line, Duration) {
+    leaves.found(line, |name| leaf_file(folder, name, inside))
 }
 
 /// **`STOE-command`.** Why each of `commands` cannot be run, one line for
@@ -162,7 +127,7 @@ impl fmt::Display for Missing {
 }
 
 /// **`STOE-command`.** Each of `commands` that cannot be run, found as
-/// [`for_line`] and [`for_list`] find it, before any is started: what a
+/// [`found`] finds it, before any is started: what a
 /// host's start and `sto check --host` both ask.
 ///
 /// A command that is a name, a line or a list's first item, and that the
@@ -327,6 +292,25 @@ impl Ran {
                 String::from_utf8_lossy(tail).trim().to_string()
             }
             Err(why) => why.clone(),
+        }
+    }
+
+    /// How it ended, as plain things every host reads: an exit with a code
+    /// is that status, one with none (a signal) is said in the status's
+    /// own words, and a command with no exit was not waited for, and why.
+    #[must_use]
+    pub fn ran(self) -> host::Ran {
+        let end = match self.exit {
+            Ok(status) => status
+                .code()
+                .map_or_else(|| End::Otherwise(status.to_string()), End::Status),
+            Err(why) => End::Unwaited(why),
+        };
+        host::Ran {
+            end,
+            stdout: self.stdout,
+            stderr: self.stderr,
+            timed_out: self.timed_out,
         }
     }
 
