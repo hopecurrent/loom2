@@ -108,6 +108,29 @@ The last three matter only if something is built for the release
 (decision 1 above). The first three are small and hold whatever is
 shipped.
 
+**Section 29 and the release** (decision 0036, #270; the design loop's
+brief 42). The owner, 2026-12-11: "immediately needs are deployment
+scripts and health checks". None of it is built. What bears on a
+release:
+
+- `scripts/deploy` has never been run against a real account (item
+  23.18, "Only a real account proves"). If the release waits for a real
+  deploy (decision 5 above), that deploy is its first use.
+- Items 29.5 to 29.7 make that deploy check itself: it refuses a weave
+  that strands a held record, posts records after and sees where each
+  ends, and puts back what ran before when a check fails. They wait on
+  nothing in section 28 and can be built now. With them, `scripts/deploy`
+  needs the sto's token in its environment; today it only checks the
+  place has one.
+- Items 29.1 to 29.4, a leaf that is a request and the health weave,
+  wait on 28.4 and 28.5. They are not needed to tag.
+- The design loop has no record that ends with no model called and
+  nothing sent, so its deploy can ask only whether the right weave is
+  served and answers, until its brief 42 is built.
+- Whether the release waits for any of section 29 is decision 4 above.
+  The writer's view: 29.5 to 29.7 before the first real deploy, the rest
+  after the tag.
+
 **The check is green on the commit that is tagged**, on main, in the
 pipeline, with `cue/check --test` in it.
 
@@ -157,5 +180,5 @@ The report is one session's, written 2026-12-11. A second session, asked
 the same thing the same day, found it here and added to it in place of
 writing another: "The host is half moved", "What the org's spec says of
 a release", the line on the repository's description, what `release_id`
-reads, and the numbers of the two findings that fail on timing (118 and
+reads, "Section 29 and the release", and the numbers of the two findings that fail on timing (118 and
 128; 125 is a stale sentence in `AGENTS.md`).
