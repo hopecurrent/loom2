@@ -892,7 +892,7 @@ and alone, so that the items before them can be built side by side.
 | [23.15](../design/work/23.15-the-sweep-of-weavecode.md) | `completed`, and `"weavecode": 1` required | S | — | 23.1 to 23.14 | — |
 | [23.16](../design/work/23.16-the-sweep-of-names.md) | The binary is `sto`, the crates `stoe-*` | S | — | 23.15 | — |
 | [23.17](../design/work/23.17-the-sweep-of-words.md) | The documents say the words of decision 0022 | S | — | 23.16 | — |
-| [23.18](../design/work/23.18-deploy.md) | One script deploys, to Cloudflare or Fly.io (decision 0029). The button is in a weave's own repository (decision 0027) | S | — | 23.13, 23.16 | — |
+| [23.18](../design/work/23.18-deploy.md) | One script deploys, to Cloudflare or Fly.io (decision 0029). A Fly.io app's name is read from `FLY_APP`, not written (decision 0031). The button is in a weave's own repository (decision 0027) | S | — | 23.13, 23.16 | — |
 | 23.19 | A post's body is the record; its ID is the `Idempotency-Key` header (decision 0027) | S | done, #174 | — | — |
 | [23.20](../design/work/23.20-one-script-sets-up-a-machine.md) | One script sets up a machine, and each container installs what runs in it | S | done, #218 | — | — |
 | [23.21](../design/work/23.21-a-laptop-runs-a-command-in-the-weaves-image.md) | On a laptop, the loom runs a state's command in the weave's image when the threading says so (decision 0029) | S | — | — | — |
@@ -951,6 +951,24 @@ does not write is the owner's (25.1).
 side by side. 25.1 starts when 24.3 and 24.8 are on `main`; then 25.4 and
 25.7 run side by side. 25.5b touches `main.rs` as 25.1 and 25.4 do: run
 it apart from them. 25.2 touches `define.rs` as 25.1 and 25.7 do.
+
+## 26. No address in the source (three items)
+
+Decision 0031. The owner, 2026-12-11: "no server urls in the source, and
+therefore not in the threading", "fix cloudflare we need ch-loom ther
+too", and "fix laptop docker". A command of a weave reaches
+clickhouse-loom, a memory server many weaves share, wherever Stoe runs,
+and no address of the owner's servers is written in a repository.
+
+| item | what | size | state | after | waits on |
+|---|---|---|---|---|---|
+| [26.1](../design/work/26.1-an-adapters-address-from-a-variable.md) | An adapter's `url` may be `{ "env": "NAME" }`, read as a header's value is; a host never says an address it read that way | S | — | — | — |
+| [26.2](../design/work/26.2-a-laptops-container-is-handed-the-variables-named.md) | On a laptop, a command's container is handed the variables the threading's `variables` names, by `docker run -e NAME` | XS | — | 26.1 | — |
+| [26.3](../design/work/26.3-a-workers-container-reaches-what-the-deployment-names.md) | On a Worker, a command's container reaches the addresses the deployment's `WAYS_OUT` names, through the Worker, which adds the address and the key | S | — | — | — |
+
+**Parallel.** 26.1 and 26.3 share no file and can run now, side by side.
+26.2 changes `host.rs`, the schema and the `KEYS` lists as 26.1 does: run
+it after.
 
 ## Dependency graph
 
