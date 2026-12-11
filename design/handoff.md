@@ -85,8 +85,10 @@ all small:
 - `crates/server/src/main.rs`: each adds a subcommand; each worker left
   room for the other as one more enum variant and match arm.
 - `crates/engine/src/lib.rs`: one `pub mod` line each.
-- `quality/findings.md`: both wrote a **row 80** of the same gap. Keep
-  one; 24.1's row 81 follows it.
+- `quality/findings.md`: both wrote a **row 80** of the same gap, and
+  `main` has since taken row 80 for the CUE schemas' finding (#181). Keep
+  one of theirs as **row 81**; 24.1's row 81 becomes **82**. The two
+  bullets below still say 80 and 81, the numbers on their branches.
 
 To settle when they land:
 
@@ -105,6 +107,49 @@ To settle when they land:
 
 Still waiting from before: 22.35 (the split of the engine; the count is
 dropped), 22.25 (the spec), 22.26 (the docs).
+
+## The CUE schemas (#181, on `main`)
+
+Another session, asked by the owner, wrote schemas in CUE
+(cuelang.org) for a draft and a threading. Not a plan item; it touches
+24.1 and 24.7. `cue/README.md` says it all; in short:
+
+- `cue/weavecode.cue`: `#Draft`, what the reader reads and the checks
+  `Definition::parts` and `Loom::new` make, worded as the loom words
+  them. `#StrictDraft` adds a way out to a state not written under
+  `state` (finding 80, below).
+- `cue/threading.cue`: `#Threading`, the host document's keys, leaves,
+  token, adapters and the six event types. `#DraftAndThreading` adds a
+  leaf no state's command names.
+- `cue/check FILE...`, `--strict`, `--test`. Needs `cue` on the PATH or
+  `CUE=<path>`; nothing in `./check` needs it.
+- `cue/testdata/{draft,threading}/{ok,bad}`: 36 drafts, 12 threadings.
+  `crates/server/tests/cue-fixtures.rs` reads the same files through the
+  loom, so `./check` goes red when the loom stops agreeing with them.
+  The two agree on whether a file is read, not on the words.
+
+What it means for the plan:
+
+- **The sweeps must carry `cue/` with them.** 23.15 (`completed`, a
+  required `"weavecode": 1`): `#Passed` in `weavecode.cue`, every fixture
+  that says `passed`, and the fixture that leaves `weavecode` out, which
+  becomes a bad one. 23.16 (the threading key `draft`): `loom?` in
+  `threading.cue`, `testdata/threading/ok/full.json`, and `cue/check`,
+  which reads the key `loom` to find a threading's draft. The fixture
+  test fails until they do, which is the point.
+- **A new threading key goes in `threading.cue` too**, beside the three
+  `KEYS` lists under "Things that will bite".
+- **24.7 (a JSON Schema for weavecode).** `cue export ./cue/ -e '#Draft'
+  --out jsonschema` runs on cue v0.18.0, but loses the shape of `state`:
+  it writes `additionalProperties: true` there. Not enough for 24.7 as it
+  is; whether 24.7 starts from CUE or by hand is the owner's to say.
+- **24.1 (`loom check`)** is the same idea in Rust and is the authority.
+  `cue/check` is for an editor or CI without a build of Stoe.
+- **Finding 80**, on `main`: a way out to a state the draft never writes
+  under `state` is read without a word; the loom makes it a state with no
+  way out and a record that takes it stays there. Only `--strict` says
+  so. It is the "a typo is accepted and does nothing" row of
+  `design/what-stoe-learns.md`. Not the finding 24.1 and 24.4 call 80.
 
 ## What the owner still has to do or say
 
@@ -139,6 +184,10 @@ dropped), 22.25 (the spec), 22.26 (the docs).
 - On the laptop, each step copies the in-memory store so it can be put
   back when the write fails.
 - The validator's wording, and that a title of only spaces passes.
+- #181 (the CUE schemas) carries attribution lines in its commit and
+  pull request, against the rule under "How the owner works". It was
+  squashed onto `main` as `5a59b59` with `gh pr merge --squash`, not
+  `--auto`. `main` was not rewritten.
 
 ## Things that will bite
 
@@ -165,7 +214,8 @@ dropped), 22.25 (the spec), 22.26 (the docs).
   `crates/server/tests/host-document.rs` and
   `crates/worker/tests/leaf.rs`.
 - **Another session works in this repository.** The main checkout was on
-  its branch `docs/24-briefs` with uncommitted `cue/` files. Do documents
+  its branch `docs/24-briefs`. The `cue/` files that sat there
+  uncommitted are on `main` now (#181) and gone from it. Do documents
   from a separate working copy.
 - **GitHub issues are disabled.** The briefs stand in for them.
 - **A worker runs out of room on a big item.** Keep each to S, and give
@@ -187,7 +237,11 @@ first.
 
 Local to the old machine and not on GitHub: the images
 `loom-command:local` and `loom-runner:local` (rebuild with
-`scripts/build-command-image`).
+`scripts/build-command-image`). Also the worktree
+`../loom2-cue-schemas` and the branch `cue-schemas` (local and on
+GitHub), both merged and safe to remove; and the `cue` binary, which was
+in a session's scratch folder. On a new machine: `brew install cue`, or
+the release from github.com/cue-lang/cue (v0.18.0 was used).
 
 ## The weave repository
 
