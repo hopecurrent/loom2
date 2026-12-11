@@ -1,4 +1,4 @@
-//! The example weave in `examples/definitions/`, `dev`, read as a test
+//! The example weave in `examples/weaves/`, `dev`, read as a test
 //! reads it. No host knows it by name: a test that wants the dev loom loads
 //! its file, as anyone would.
 //!
@@ -19,7 +19,7 @@ use stoe_engine::define::{Definition, write_duration};
 #[must_use]
 pub fn path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/definitions")
+        .join("../../examples/weaves")
         .join(format!("{name}.json"))
 }
 

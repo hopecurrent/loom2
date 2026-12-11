@@ -6,7 +6,7 @@
 //!
 //! ```json
 //! {
-//!   "draft": "definitions/dev.json",
+//!   "weave": "weaves/dev.json",
 //!   "port": 3000,
 //!   "listen": "127.0.0.1",
 //!   "data": "dev.journal",
@@ -19,7 +19,7 @@
 //!
 //! | key | what it says | when it is left out |
 //! |---|---|---|
-//! | `draft` | the weave: the path of a weave's JSON document, read from the document's own folder when it is relative ([`beside`]) | the host does not start |
+//! | `weave` | the weave: the path of a weave's JSON document, read from the document's own folder when it is relative ([`beside`]) | the host does not start |
 //! | `port` | the port to serve on; 0 lets the system pick one | [`DEFAULT_PORT`] |
 //! | `listen` | the address of the interface to listen on; `0.0.0.0` is every interface | [`DEFAULT_LISTEN`], loopback |
 //! | `data` | the file the loom's records are kept in | they are kept in memory |
@@ -46,14 +46,14 @@
 //! a leaf has.
 //!
 //! A length of time is a whole number and a unit, `ms`, `s`, `m`, `h` or
-//! `d`. A relative `draft` in a document's file is read from that file's
+//! `d`. A relative `weave` in a document's file is read from that file's
 //! folder, wherever the host is started, as the weave's `leaves/`
 //! folder is found beside the weave; an absolute one is as written.
-//! `--draft`, or a weave given as the one argument, is read from the
+//! `--weave`, or a weave given as the one argument, is read from the
 //! directory the host is started in, as any path typed on a command line
 //! is. Every other path, `data` among them, is read from the directory the
 //! host is started in, and a command is run there. No host knows a
-//! weave by name: `draft` is always a file.
+//! weave by name: `weave` is always a file.
 //!
 //! **The loom's name.** A weave has no name (decision 0020). The loom
 //! is named where it is started: `--name`, or else the weave's file
@@ -110,17 +110,17 @@ pub fn read(path: &Path) -> io::Result<HostDocument> {
 }
 
 /// `document`, as read from the file at `path`: its folder is the file's,
-/// and a relative `draft` is that folder joined to it, so the weave is
+/// and a relative `weave` is that folder joined to it, so the weave is
 /// found beside the document wherever the host is started. An absolute
-/// `draft` is kept as written.
+/// `weave` is kept as written.
 ///
 /// [`read`] reads a document through this, and so do `sto check --host`
 /// and `sto dash`, so the three find the same weave.
 pub fn beside(mut document: HostDocument, path: &Path) -> HostDocument {
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    document.draft = document
-        .draft
-        .map(|draft| folder.join(draft).to_string_lossy().into_owned());
+    document.weave = document
+        .weave
+        .map(|weave| folder.join(weave).to_string_lossy().into_owned());
     document.folder = Some(folder);
     document
 }
@@ -157,9 +157,9 @@ pub fn settle_with(
         .into_iter()
         .map(|written| events::Adapter::settle(written, &lookup))
         .collect::<Result<_, _>>()?;
-    let Some(draft) = document.draft else {
+    let Some(weave) = document.weave else {
         return Err(
-            "no weave selected: say which with \"draft\" in a threading or with --draft, the path of a weave"
+            "no weave selected: say which with \"weave\" in a threading or with --weave, the path of a weave"
                 .to_string(),
         );
     };
@@ -168,7 +168,7 @@ pub fn settle_with(
         .into_iter()
         .map(|(effect, written)| (effect, written.leaf()));
     Ok(Host {
-        draft,
+        weave,
         name: None,
         port: document.port.unwrap_or(DEFAULT_PORT),
         listen: document
@@ -188,7 +188,7 @@ pub fn settle_with(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Host {
     /// The weave: the path of a weave's document.
-    pub draft: String,
+    pub weave: String,
     /// The loom's name, as `--name` gives it; none names it after its
     /// weave's file ([`name_of`]).
     pub name: Option<String>,
@@ -245,7 +245,7 @@ impl Host {
             draft_sha256: None,
             image: self.image,
         };
-        let path = Path::new(&self.draft);
+        let path = Path::new(&self.weave);
         let name = self.name.unwrap_or_else(|| name_of(path));
         let listener = TcpListener::bind((self.listen.as_str(), self.port)).await?;
         start_named(path, &name, listener, self.data.as_deref(), config)
@@ -254,7 +254,7 @@ impl Host {
 
 /// The name of a loom started from the weave at `path` with no name
 /// of its own: the file's name without `.json`, so
-/// `examples/definitions/dev.json` is `dev`.
+/// `examples/weaves/dev.json` is `dev`.
 #[must_use]
 pub fn name_of(path: &Path) -> String {
     let file = path

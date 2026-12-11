@@ -1,6 +1,6 @@
 //! Weaves are data (decision 0003, plan item 14.7).
 //!
-//! **`LOOM-construct`.** The dev example, `examples/definitions/dev.json`,
+//! **`LOOM-construct`.** The dev example, `examples/weaves/dev.json`,
 //! is written whole as one JSON document. No host knows it by name, and
 //! nothing of it is written in Rust.
 

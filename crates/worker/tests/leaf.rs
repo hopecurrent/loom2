@@ -31,7 +31,7 @@ const ENDPOINT: &str = "https://runner.test";
 /// The threading the dev example is started with, as it is checked
 /// in, and its weave.
 const DEV: &str = include_str!("../../../examples/dev.json");
-const DEV_DEFINITION: &str = include_str!("../../../examples/definitions/dev.json");
+const DEV_DEFINITION: &str = include_str!("../../../examples/weaves/dev.json");
 
 /// The state of each record the host holds: what `GET /held` serves.
 fn states(host: &mut Host<Sqlite>) -> Result<Vec<String>, Box<dyn Error>> {
@@ -66,7 +66,7 @@ impl Containers for StandIn {
 /// A threading with every key a threading has, and a leaf with
 /// every key a leaf has.
 const EVERY_KEY: &str = r#"{
-    "draft": "../../examples/definitions/dev.json",
+    "weave": "../../examples/weaves/dev.json",
     "port": 3002,
     "listen": "0.0.0.0",
     "data": "dev.journal",
@@ -96,7 +96,7 @@ fn looms_host_one_host_document_is_read_by_both_hosts() -> TestResult {
     let native = host::settle(HostDocument::from_json(EVERY_KEY)?)?;
     let config = Config::document(EVERY_KEY, DEV_DEFINITION, ENDPOINT)?;
 
-    assert!(native.draft.ends_with("dev.json"));
+    assert!(native.weave.ends_with("dev.json"));
     assert_eq!(
         config.leaves.names().collect::<Vec<_>>(),
         native.leaves.names().collect::<Vec<_>>()
@@ -152,8 +152,7 @@ fn looms_host_worker_configuration_holds_a_host_document() -> TestResult {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str =
-    "`draft`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`";
+const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`, `draft`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). A Worker reads a threading
 /// with a word it does not have as an error, as the laptop host does: the
@@ -180,24 +179,24 @@ fn looms_host_threading_with_an_unknown_word_is_refused_on_both_hosts() {
 /// `done`, `failed` or `results`, which are gone, a length of time that is
 /// not one. A Worker's
 /// error names its `HOST` variable. A Worker does not read the document's
-/// `draft`: a weave handed to it that is not one has nothing to serve.
+/// `weave`: a weave handed to it that is not one has nothing to serve.
 #[test]
 fn looms_host_document_that_is_wrong_says_why() -> TestResult {
     for (wrong, says_this) in [
         (
-            json!({ "draft": "dev", "container": "agent" }),
+            json!({ "weave": "dev", "container": "agent" }),
             "unknown field",
         ),
         (
-            json!({ "draft": "dev", "posted": { "work-item": "queued" } }),
-            "unknown field `posted`, expected one of `draft`, `port`, `listen`, `data`, `leaves`",
+            json!({ "weave": "dev", "posted": { "work-item": "queued" } }),
+            "unknown field `posted`, expected one of `weave`, `port`, `listen`, `data`, `leaves`",
         ),
         (
-            json!({ "draft": "dev", "leaves": { "work": { "container": "C" } } }),
+            json!({ "weave": "dev", "leaves": { "work": { "container": "C" } } }),
             "unknown field",
         ),
         (
-            json!({ "draft": "dev", "leaves": { "work": { "command": "c", "limit": "soon" } } }),
+            json!({ "weave": "dev", "leaves": { "work": { "command": "c", "limit": "soon" } } }),
             "soon",
         ),
     ] {
@@ -216,13 +215,22 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
         .err()
         .unwrap_or_default();
     assert!(
-        error.starts_with("HOST: `loom` is not read: a threading names its weave with `draft`"),
+        error.starts_with("HOST: `loom` is not read: a threading names its weave with `weave`"),
+        "{error}"
+    );
+    // Item 23.23a: so is `draft`, its name from 23.16 to 23.23.
+    let old = json!({ "draft": "dev" }).to_string();
+    let error = Config::document(&old, DEV_DEFINITION, ENDPOINT)
+        .err()
+        .unwrap_or_default();
+    assert!(
+        error.starts_with("HOST: `draft` is not read: a threading names its weave with `weave`"),
         "{error}"
     );
     // Decision 0029: `image` is read, and a Worker does nothing with it.
-    let image = json!({ "draft": "dev", "image": "stoe-issues:local" }).to_string();
+    let image = json!({ "weave": "dev", "image": "stoe-issues:local" }).to_string();
     assert!(Config::document(&image, DEV_DEFINITION, ENDPOINT).is_ok());
-    // The document's `draft` is not read on a Worker: it is handed its
+    // The document's `weave` is not read on a Worker: it is handed its
     // weave as data, and one that is not a weave has nothing to
     // serve.
     let config = Config::document("{}", "weaver", ENDPOINT)?;
@@ -231,7 +239,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
         .unwrap_or_default();
     assert!(error.starts_with("weave: "), "{error}");
     let error = Config::document(
-        r#"{ "draft": "dev", "leaves": { "work": { "limit": "soon" } } }"#,
+        r#"{ "weave": "dev", "leaves": { "work": { "limit": "soon" } } }"#,
         DEV_DEFINITION,
         ENDPOINT,
     );
@@ -239,7 +247,7 @@ fn looms_host_document_that_is_wrong_says_why() -> TestResult {
 
     for retired in ["done", "failed", "results"] {
         let wrong =
-            json!({ "draft": "dev", "leaves": { "work": { "command": "c", retired: "reported" } } })
+            json!({ "weave": "dev", "leaves": { "work": { "command": "c", retired: "reported" } } })
                 .to_string();
         let error = Config::document(&wrong, DEV_DEFINITION, ENDPOINT)
             .err()

@@ -1,4 +1,4 @@
-//! The dev example: `examples/definitions/dev.json`, under its
+//! The dev example: `examples/weaves/dev.json`, under its
 //! threading, `examples/dev.json`.
 //!
 //! **`LOOM-take`** / **`LOOM-exit`** / **`LOOM-stdin`.** `dev` is one loom.

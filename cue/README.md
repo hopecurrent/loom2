@@ -1,7 +1,7 @@
 # cue — the shape of a weave and a threading, in CUE
 
 Schemas, written in [CUE](https://cuelang.org), for the two files a person
-writes for Stoe: a **weave** (`weavecode.cue`, `#Draft`) and a **threading**
+writes for Stoe: a **weave** (`weavecode.cue`, `#Weave`) and a **threading**
 (`threading.cue`, `#Threading`). They say what is wrong with a file without
 starting a loom: in an editor, in CI, or for an agent that just wrote one.
 
@@ -21,13 +21,13 @@ cue/check --test                           # the fixtures and the examples
 `cue/check` needs `cue` on the PATH, or `CUE=<path to cue>`. It may be run
 from any folder: `../cue/check ../examples/dev.json` from `crates/` is the
 same check. Plain `cue` works too, from Stoe's root:
-`cue vet -d '#Draft' cue/ my-weave.json`; from another folder, name the
+`cue vet -d '#Weave' cue/ my-weave.json`; from another folder, name the
 schema files in place of the folder:
-`cue vet -d '#Draft' path/to/cue/weavecode.cue path/to/cue/threading.cue my-weave.json`.
+`cue vet -d '#Weave' path/to/cue/weavecode.cue path/to/cue/threading.cue my-weave.json`.
 
 ## What is checked
 
-`#Draft` holds a weave to what the reader in
+`#Weave` holds a weave to what the reader in
 `crates/engine/src/define/document.rs` reads, and to the checks a loom makes
 before it is built (`LOOM-construct`), worded as the loom words them:
 
@@ -50,14 +50,14 @@ reads as no key.
 `--strict` adds two checks the loom does not make, for what is most likely
 a typo:
 
-- a way out to a state not written under `state` (`#StrictDraft`). The loom
+- a way out to a state not written under `state` (`#StrictWeave`). The loom
   makes such a state, with no way out, and a record that reaches it stays;
 - a leaf in the threading that no state's command names
-  (`#DraftAndThreading`).
+  (`#WeaveAndThreading`).
 
 ## How the schemas are kept true
 
-`testdata/draft` and `testdata/threading` each hold `ok/` and `bad/` files.
+`testdata/weave` and `testdata/threading` each hold `ok/` and `bad/` files.
 `cue/check --test` holds the schemas to them, and
 `crates/server/tests/cue-fixtures.rs` holds the loom to the same files, so
 `./check` fails if the loom stops agreeing with them. A change to what the

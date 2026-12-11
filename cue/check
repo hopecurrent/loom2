@@ -4,7 +4,7 @@
 #
 #   cue/check FILE...            each file: a weave if it has `state` or
 #                                `start`, else a threading. A threading
-#                                whose `draft` names a weave found beside
+#                                whose `weave` names a weave found beside
 #                                it, as the host finds it, is checked
 #                                with it.
 #   cue/check --strict FILE...   also say no to what the loom accepts but
@@ -28,36 +28,36 @@ command -v "$cue" >/dev/null 2>&1 || {
 }
 
 strict=
-draft='#Draft'
+weave='#Weave'
 
-is_draft() {
+is_weave() {
 	"$cue" eval -e 'state' "$1" >/dev/null 2>&1 || "$cue" eval -e 'start' "$1" >/dev/null 2>&1
 }
 
 check() {
 	file=$1
-	if is_draft "$file"; then
-		"$cue" vet -d "$draft" "$here"/weavecode.cue "$here"/threading.cue "$file"
+	if is_weave "$file"; then
+		"$cue" vet -d "$weave" "$here"/weavecode.cue "$here"/threading.cue "$file"
 		return
 	fi
 	"$cue" vet -d '#Threading' "$here"/weavecode.cue "$here"/threading.cue "$file" || return 1
 	[ -n "$strict" ] || return 0
-	draft_at=$("$cue" export -e draft --out text "$file" 2>/dev/null) || return 0
-	# The weave is looked for as the host looks: a relative `draft` beside the
+	weave_at=$("$cue" export -e weave --out text "$file" 2>/dev/null) || return 0
+	# The weave is looked for as the host looks: a relative `weave` beside the
 	# threading, an absolute one as written, and nowhere else.
-	case $draft_at in
-	/*) path=$draft_at ;;
-	*) path=$(dirname "$file")/$draft_at ;;
+	case $weave_at in
+	/*) path=$weave_at ;;
+	*) path=$(dirname "$file")/$weave_at ;;
 	esac
 	[ -f "$path" ] || return 0
-	printf '{"draft":%s,"threading":%s}' "$(cat "$path")" "$(cat "$file")" |
-		"$cue" vet -d '#DraftAndThreading' "$here"/weavecode.cue "$here"/threading.cue json: - ||
+	printf '{"weave":%s,"threading":%s}' "$(cat "$path")" "$(cat "$file")" |
+		"$cue" vet -d '#WeaveAndThreading' "$here"/weavecode.cue "$here"/threading.cue json: - ||
 		{ echo "  (in $file with its weave $path)" >&2; return 1; }
 }
 
 if [ "${1:-}" = --test ]; then
 	failed=0
-	for kind in draft:'#Draft' threading:'#Threading'; do
+	for kind in weave:'#Weave' threading:'#Threading'; do
 		dir=${kind%%:*}
 		def=${kind#*:}
 		for file in "$here/testdata/$dir/ok"/*.json; do
@@ -71,7 +71,7 @@ if [ "${1:-}" = --test ]; then
 	done
 	# The examples are written with no state left implied and no leaf unused.
 	strict=1
-	draft='#StrictDraft'
+	weave='#StrictWeave'
 	for file in "$here"/../examples/*.json "$here"/../examples/*/*.json; do
 		check "$file" >/dev/null 2>&1 || { echo "example not strict: $file"; failed=1; }
 	done
@@ -81,7 +81,7 @@ fi
 
 if [ "${1:-}" = --strict ]; then
 	strict=1
-	draft='#StrictDraft'
+	weave='#StrictWeave'
 	shift
 fi
 [ "$#" -gt 0 ] || { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }

@@ -1,11 +1,11 @@
 //! `sto check --json <weave>`, run as a process (decision 0026, point 2;
 //! plan item 24.2).
 //!
-//! It prints one JSON object whatever it finds, `{"draft", "faults"}`,
+//! It prints one JSON object whatever it finds, `{"weave", "faults"}`,
 //! each fault `{"line", "column", "path", "code", "message"}`: `path` a
 //! JSON Pointer to what the fault is about, `code` a stable kebab-case name
 //! of its kind. The exit statuses are those without `--json`. A weave that
-//! cannot be read is `{"draft", "error"}` and exits 2.
+//! cannot be read is `{"weave", "error"}` and exits 2.
 
 use std::error::Error;
 use std::io::Write;
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, by its path from this crate's directory.
-const DEV: &str = "../../examples/definitions/dev.json";
+const DEV: &str = "../../examples/weaves/dev.json";
 
 /// `sto check --json <weave>`, with `stdin` handed to it.
 fn check(draft: &str, stdin: &str) -> std::io::Result<Output> {
@@ -57,7 +57,7 @@ fn check_0026_json_a_draft_with_no_fault_is_an_empty_list() -> TestResult {
     let (status, out, err) = checked(DEV, "")?;
 
     assert_eq!(status, Some(0));
-    assert_eq!(out, json!({ "draft": DEV, "faults": [], "warnings": [] }));
+    assert_eq!(out, json!({ "weave": DEV, "faults": [], "warnings": [] }));
     assert_eq!(err, "");
     Ok(())
 }
@@ -73,7 +73,7 @@ fn check_0026_json_says_each_fault_as_data() -> TestResult {
     assert_eq!(
         out,
         json!({
-            "draft": "-",
+            "weave": "-",
             "faults": [{
                 "line": 1,
                 "column": 75,
@@ -103,13 +103,13 @@ fn check_0026_json_prints_one_object_on_one_line() -> TestResult {
 }
 
 /// Decision 0026, item 24.2: a weave that cannot be read is
-/// `{"draft", "error"}` and exits 2.
+/// `{"weave", "error"}` and exits 2.
 #[test]
 fn check_0026_json_a_draft_that_cannot_be_read_is_an_error_and_exits_2() -> TestResult {
     let (status, out, err) = checked("no/such/draft.json", "")?;
 
     assert_eq!(status, Some(2));
-    assert_eq!(out["draft"], "no/such/draft.json");
+    assert_eq!(out["weave"], "no/such/draft.json");
     assert!(
         out["error"].as_str().is_some_and(|e| !e.is_empty()),
         "{out}"
@@ -127,7 +127,7 @@ fn check_0026_json_names_each_kind_of_fault() -> TestResult {
         ("{ \"weavecode\": 1, \"start\": \"a\"", "not-json"),
         (
             "{ \"weavecode\": 1, \"start\": \"a\", \"stat\": {} }",
-            "not-a-draft",
+            "not-a-weave",
         ),
         (
             "{ \"weavecode\": 1, \"start\": \"a\", \"state\": { \"a\": {} } }",
@@ -185,7 +185,7 @@ fn check_0026_json_carries_the_warnings() -> TestResult {
     assert_eq!(
         out,
         json!({
-            "draft": "-",
+            "weave": "-",
             "faults": [],
             "warnings": [{
                 "line": 1,

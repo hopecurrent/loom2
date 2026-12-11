@@ -160,7 +160,7 @@ fn looms_side_channel_a_post_names_its_state_in_the_query() -> Result<(), serde_
 
 /// The dev example's weave: what a Worker is handed as its
 /// `DEFINITION`.
-const DEV: &str = include_str!("../../../examples/definitions/dev.json");
+const DEV: &str = include_str!("../../../examples/weaves/dev.json");
 
 /// **`LOOM-side-channel`** / **`LOOM-http-submit`.** On the Worker, a post
 /// with `?state=` lands in that state; a post with none lands at the

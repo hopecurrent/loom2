@@ -3,7 +3,7 @@
 //! **`LOOM-host`.** Which weave, the port, the address to listen on, the data file,
 //! and the leaf for each name a state's command line may be are all said in one place, as data. The document is read,
 //! laid over another, and settled; one test starts the binary, to see where
-//! `--draft` is read from.
+//! `--weave` is read from.
 
 use std::error::Error;
 use std::ffi::OsStr;
@@ -20,7 +20,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// A document that says everything a document can.
 const WHOLE: &str = r#"{
-  "draft": "../../examples/definitions/dev.json",
+  "weave": "../../examples/weaves/dev.json",
   "port": 3002,
   "listen": "127.0.0.1",
   "data": "runner.journal",
@@ -39,7 +39,7 @@ const WHOLE: &str = r#"{
 fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
     let host = host::settle(HostDocument::from_json(WHOLE)?)?;
 
-    assert_eq!(host.draft, "../../examples/definitions/dev.json");
+    assert_eq!(host.weave, "../../examples/weaves/dev.json");
     assert_eq!(host.port, 3002);
     assert_eq!(host.listen, "127.0.0.1");
     assert_eq!(host.data, Some(PathBuf::from("runner.journal")));
@@ -62,13 +62,13 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
 #[test]
 fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
     let host = host::settle(HostDocument::from_json(
-        r#"{ "draft": "../../examples/definitions/dev.json" }"#,
+        r#"{ "weave": "../../examples/weaves/dev.json" }"#,
     )?)?;
 
     assert_eq!(
         host,
         Host {
-            draft: "../../examples/definitions/dev.json".to_string(),
+            weave: "../../examples/weaves/dev.json".to_string(),
             name: None,
             port: DEFAULT_PORT,
             listen: DEFAULT_LISTEN.to_string(),
@@ -87,7 +87,7 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
         .err()
         .unwrap_or_default();
     assert!(error.contains("no weave selected"), "{error}");
-    assert!(error.contains("--draft"), "{error}");
+    assert!(error.contains("--weave"), "{error}");
     Ok(())
 }
 
@@ -108,7 +108,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     assert_eq!(file.clone().over(HostDocument::default()), file);
 
     let flags = HostDocument {
-        draft: Some("../../examples/definitions/dev.json".to_string()),
+        weave: Some("../../examples/weaves/dev.json".to_string()),
         port: Some(0),
         listen: Some("0.0.0.0".to_string()),
         data: Some(PathBuf::from("other.journal")),
@@ -125,13 +125,14 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
         log_keep: None,
         image: Some("other:local".to_string()),
         old_loom: None,
+        old_draft: None,
         folder: None,
     };
     let both = flags.over(file.clone());
 
     assert_eq!(
-        both.draft.as_deref(),
-        Some("../../examples/definitions/dev.json")
+        both.weave.as_deref(),
+        Some("../../examples/weaves/dev.json")
     );
     assert_eq!(both.port, Some(0));
     assert_eq!(both.listen.as_deref(), Some("0.0.0.0"));
@@ -161,7 +162,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     let host = host::settle(port_only.over(file.clone()))?;
     assert_eq!(host.port, 4002);
     assert_eq!(host.image.as_deref(), Some("stoe-dev:local"));
-    assert_eq!(host.draft, "../../examples/definitions/dev.json");
+    assert_eq!(host.weave, "../../examples/weaves/dev.json");
     Ok(())
 }
 
@@ -184,10 +185,10 @@ fn looms_host_document_is_read_from_a_file() -> TestResult {
 
     let mut written = HostDocument::from_json(WHOLE)?;
     written.folder = Some(std::env::temp_dir());
-    // The relative `draft` is found beside the file (`LOOM-host`).
-    written.draft = Some(
+    // The relative `weave` is found beside the file (`LOOM-host`).
+    written.weave = Some(
         std::env::temp_dir()
-            .join("../../examples/definitions/dev.json")
+            .join("../../examples/weaves/dev.json")
             .display()
             .to_string(),
     );
@@ -234,8 +235,8 @@ async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
     let host = host::settle(example("dev")?)?;
     let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     assert_eq!(
-        host.draft,
-        examples.join("definitions/dev.json").display().to_string()
+        host.weave,
+        examples.join("weaves/dev.json").display().to_string()
     );
     assert_eq!(host.port, 3000);
     assert_eq!(host.data, Some(PathBuf::from("dev.journal")));
@@ -264,7 +265,7 @@ async fn looms_host_checked_in_document_starts_the_dev_loom() -> TestResult {
 #[tokio::test]
 async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
     let host = host::settle(HostDocument::from_json(
-        r#"{ "draft": "../../examples/definitions/dev.json", "port": 0,
+        r#"{ "weave": "../../examples/weaves/dev.json", "port": 0,
              "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
     )?)?;
     let loom = host.start().await?;
@@ -280,13 +281,13 @@ async fn looms_host_started_on_loopback_is_bound_to_loopback() -> TestResult {
 #[tokio::test]
 async fn looms_host_listens_on_loopback_unless_told() -> TestResult {
     let untold = host::settle(HostDocument::from_json(
-        r#"{ "draft": "../../examples/definitions/dev.json" }"#,
+        r#"{ "weave": "../../examples/weaves/dev.json" }"#,
     )?)?;
     assert_eq!(untold.listen, "127.0.0.1");
     assert_eq!(DEFAULT_LISTEN, "127.0.0.1");
 
     let told = host::settle(HostDocument::from_json(
-        r#"{ "draft": "../../examples/definitions/dev.json", "port": 0, "listen": "0.0.0.0",
+        r#"{ "weave": "../../examples/weaves/dev.json", "port": 0, "listen": "0.0.0.0",
              "leaves": { "work": { "command": "cat" }, "check": { "command": "cat" } } }"#,
     )?)?;
     assert_eq!(told.listen, "0.0.0.0");
@@ -296,12 +297,12 @@ async fn looms_host_listens_on_loopback_unless_told() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** No host knows a weave by name: `"draft": "dev"` is
+/// **`LOOM-host`.** No host knows a weave by name: `"weave": "dev"` is
 /// the path of a file, and with no file there the host does not start. The
 /// error names the file it could not read.
 #[tokio::test]
 async fn looms_host_definition_is_always_a_file() -> TestResult {
-    let host = host::settle(HostDocument::from_json(r#"{ "draft": "dev", "port": 0 }"#)?)?;
+    let host = host::settle(HostDocument::from_json(r#"{ "weave": "dev", "port": 0 }"#)?)?;
     let error = host
         .start()
         .await
@@ -314,8 +315,7 @@ async fn looms_host_definition_is_always_a_file() -> TestResult {
 
 /// Every key a threading is read with, in the order the error lists them.
 /// A key added to the threading is added here.
-const KEYS: &str =
-    "`draft`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`";
+const KEYS: &str = "`weave`, `port`, `listen`, `data`, `leaves`, `token`, `adapters`, `log_keep`, `image`, `loom`, `draft`";
 
 /// **`LOOM-host`** (decision 0025, item 23.9). The laptop host reads a
 /// threading with a word it does not have as an error, and starts
@@ -324,7 +324,7 @@ const KEYS: &str =
 #[test]
 fn looms_host_threading_with_an_unknown_word_is_refused() -> TestResult {
     let path = std::env::temp_dir().join(format!("loom-threading-{}.json", std::process::id()));
-    let threading = r#"{ "draft": "../../examples/definitions/dev.json", "log_kept": "8kb" }"#;
+    let threading = r#"{ "weave": "../../examples/weaves/dev.json", "log_kept": "8kb" }"#;
     std::fs::write(&path, threading)?;
     let read = host::read(&path);
     std::fs::remove_file(&path)?;
@@ -341,9 +341,9 @@ fn looms_host_threading_with_an_unknown_word_is_refused() -> TestResult {
 }
 
 /// **`LOOM-host`** (decision 0025, point 13; item 23.16). A threading
-/// names its weave with `draft`. The key `loom`, which named it before, is
+/// names its weave with `weave`. The key `loom`, which named it before, is
 /// a read error that says so, at its line and column, and the host starts
-/// nothing; `draft` with the same path is read.
+/// nothing; `weave` with the same path is read.
 #[test]
 fn looms_host_threading_that_says_loom_is_told_to_say_draft() -> TestResult {
     let path = std::env::temp_dir().join(format!("loom-old-key-{}.json", std::process::id()));
@@ -355,7 +355,7 @@ fn looms_host_threading_that_says_loom_is_told_to_say_draft() -> TestResult {
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
-    let says = "`loom` is not read: a threading names its weave with `draft`, as in \"draft\": \"beside.json\" at line 2";
+    let says = "`loom` is not read: a threading names its weave with `weave`, as in \"weave\": \"beside.json\" at line 2";
     assert!(error.contains(says), "{error}");
 
     let not_a_path = HostDocument::from_json(r#"{ "loom": 3 }"#)
@@ -363,12 +363,36 @@ fn looms_host_threading_that_says_loom_is_told_to_say_draft() -> TestResult {
         .map(|error| error.to_string())
         .unwrap_or_default();
     assert!(
-        not_a_path.contains("with `draft`, as in \"draft\": \"<weave>.json\""),
+        not_a_path.contains("with `weave`, as in \"weave\": \"<weave>.json\""),
         "{not_a_path}"
     );
 
-    let draft = HostDocument::from_json(r#"{ "draft": "beside.json" }"#)?;
-    assert_eq!(draft.draft.as_deref(), Some("beside.json"));
+    let draft = HostDocument::from_json(r#"{ "weave": "beside.json" }"#)?;
+    assert_eq!(draft.weave.as_deref(), Some("beside.json"));
+    Ok(())
+}
+
+/// **`LOOM-host`** (decision 0030; item 23.23a). The key `draft`, which
+/// named the weave from item 23.16 to 23.23, is a read error that says to
+/// write `weave`, at its line and column, and the host starts nothing.
+#[test]
+fn looms_host_threading_that_says_draft_is_told_to_say_weave() -> TestResult {
+    let path = std::env::temp_dir().join(format!("loom-old-draft-{}.json", std::process::id()));
+    std::fs::write(
+        &path,
+        "{\n  \"draft\": \"beside.json\",\n  \"port\": 0\n}\n",
+    )?;
+    let read = host::read(&path);
+    std::fs::remove_file(&path)?;
+
+    let error = read
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    let says = "`draft` is not read: a threading names its weave with `weave`, as in \"weave\": \"beside.json\" at line 2";
+    assert!(error.contains(says), "{error}");
+
+    assert!(HostDocument::from_json(r#"{ "draft": "beside.json" }"#).is_err());
     Ok(())
 }
 
@@ -405,7 +429,7 @@ const DRAFT: &str = r#"{
   "state": { "new": { "move": [{ "go": "seen" }] }, "seen": {} }
 }"#;
 
-/// **`LOOM-host`** (item 25.5a). A relative `draft` in a threading's file
+/// **`LOOM-host`** (item 25.5a). A relative `weave` in a threading's file
 /// is read from the threading's folder: read and started from another
 /// folder, here this crate's, a threading that names its weave beside it
 /// starts that weave.
@@ -413,22 +437,22 @@ const DRAFT: &str = r#"{
 async fn looms_host_threading_finds_its_draft_beside_it_from_another_folder() -> TestResult {
     let folder = Folder::new("beside")?;
     let draft = folder.holding("beside.json", DRAFT)?;
-    let threading = folder.holding("threading.json", r#"{ "draft": "beside.json", "port": 0 }"#)?;
+    let threading = folder.holding("threading.json", r#"{ "weave": "beside.json", "port": 0 }"#)?;
     assert_ne!(std::env::current_dir()?, folder.0);
 
     let host = host::settle(host::read(&threading)?)?;
-    assert_eq!(host.draft, draft.display().to_string());
+    assert_eq!(host.weave, draft.display().to_string());
     let loom = host.start().await?;
     assert_eq!(loom.manifest().name, "beside");
     loom.shutdown().await;
 
-    // A threading not read from a file keeps its `draft` as written.
-    let written = HostDocument::from_json(r#"{ "draft": "beside.json" }"#)?;
-    assert_eq!(written.draft.as_deref(), Some("beside.json"));
+    // A threading not read from a file keeps its `weave` as written.
+    let written = HostDocument::from_json(r#"{ "weave": "beside.json" }"#)?;
+    assert_eq!(written.weave.as_deref(), Some("beside.json"));
     Ok(())
 }
 
-/// **`LOOM-host`** (item 25.5a). An absolute `draft` in a threading's file
+/// **`LOOM-host`** (item 25.5a). An absolute `weave` in a threading's file
 /// is read as written, not from the threading's folder.
 #[tokio::test]
 async fn looms_host_threading_with_an_absolute_draft_reads_it_as_written() -> TestResult {
@@ -437,11 +461,11 @@ async fn looms_host_threading_with_an_absolute_draft_reads_it_as_written() -> Te
     let draft = drafts.holding("elsewhere.json", DRAFT)?;
     let threading = threadings.holding(
         "threading.json",
-        &serde_json::json!({ "draft": draft, "port": 0 }).to_string(),
+        &serde_json::json!({ "weave": draft, "port": 0 }).to_string(),
     )?;
 
     let host = host::settle(host::read(&threading)?)?;
-    assert_eq!(host.draft, draft.display().to_string());
+    assert_eq!(host.weave, draft.display().to_string());
     let loom = host.start().await?;
     assert_eq!(loom.manifest().name, "elsewhere");
     loom.shutdown().await;
@@ -483,7 +507,7 @@ async fn said_before_listening(
 }
 
 /// **`LOOM-host`** (item 25.5a). The binary started in another folder
-/// finds the weave beside the threading `--host` names; and `--draft`
+/// finds the weave beside the threading `--host` names; and `--weave`
 /// given beside `--host` is read from the folder the host is started in,
 /// as any path typed on a command line is, and stands over the file's.
 #[tokio::test]
@@ -492,7 +516,7 @@ async fn looms_host_loom_flag_is_read_from_where_the_host_starts() -> TestResult
     let here = Folder::new("flag-here")?;
     let beside = threadings.holding("beside.json", DRAFT)?;
     let threading =
-        threadings.holding("threading.json", r#"{ "draft": "beside.json", "port": 0 }"#)?;
+        threadings.holding("threading.json", r#"{ "weave": "beside.json", "port": 0 }"#)?;
     here.holding("typed.json", DRAFT)?;
 
     let found = said_before_listening(&here.0, &["--host".as_ref(), threading.as_os_str()]).await?;
@@ -506,7 +530,7 @@ async fn looms_host_loom_flag_is_read_from_where_the_host_starts() -> TestResult
         &[
             "--host".as_ref(),
             threading.as_os_str(),
-            "--draft".as_ref(),
+            "--weave".as_ref(),
             "typed.json".as_ref(),
         ],
     )

@@ -15,7 +15,7 @@ use stoe_engine::graph::mermaid;
 type TestResult = Result<(), Box<dyn Error>>;
 
 /// The dev example, as it is checked in.
-const DEV: &str = include_str!("../../../examples/definitions/dev.json");
+const DEV: &str = include_str!("../../../examples/weaves/dev.json");
 
 /// The first line of every drawing.
 const HEAD: &str = "stateDiagram-v2\n";

@@ -66,7 +66,7 @@ struct Loom {
 
 async fn loom(name: &str, guarded: bool) -> Result<Loom, Box<dyn Error + Send + Sync>> {
     let draft = Scratch::holding(&format!("{name}.json"), DESK)?;
-    let mut document = json!({ "draft": draft.0, "port": 0 });
+    let mut document = json!({ "weave": draft.0, "port": 0 });
     if guarded {
         document["token"] = json!({ "env": VARIABLE });
     }
@@ -254,7 +254,7 @@ async fn dash_shows_health_and_what_each_loom_holds() -> TestResult {
         })
     );
     assert_eq!(
-        seen["draft"],
+        seen["weave"],
         json!({ "path": first.draft.0.display().to_string(), "sha256": here, "same": true })
     );
     assert_eq!(
@@ -312,8 +312,8 @@ async fn dash_says_when_the_draft_here_is_not_what_runs() -> TestResult {
     std::fs::write(&desk.draft.0, &changed)?;
     let seen = &dash.looms().await?[0];
     assert_eq!(seen["health"]["sha256"], json!(sha256(DESK.as_bytes())));
-    assert_eq!(seen["draft"]["sha256"], json!(sha256(changed.as_bytes())));
-    assert_eq!(seen["draft"]["same"], json!(false));
+    assert_eq!(seen["weave"]["sha256"], json!(sha256(changed.as_bytes())));
+    assert_eq!(seen["weave"]["same"], json!(false));
     let svg = seen["drawing"]["svg"].as_str().ok_or("no drawing")?;
     assert!(svg.contains("after 2h"), "the weave here is drawn");
 
@@ -332,7 +332,7 @@ async fn dash_says_when_the_draft_here_is_not_what_runs() -> TestResult {
 
     std::fs::remove_file(&desk.draft.0)?;
     let seen = &dash.looms().await?[0];
-    assert!(seen["draft"]["error"].is_string(), "{seen}");
+    assert!(seen["weave"]["error"].is_string(), "{seen}");
     assert!(seen["drawing"]["faults"].is_array());
     assert_eq!(seen["health"]["up"], json!(true));
 
@@ -353,14 +353,14 @@ async fn dash_finds_the_draft_beside_the_threading() -> TestResult {
         .file_name()
         .ok_or("the weave has no name")?
         .to_string_lossy();
-    let document = json!({ "draft": name, "port": desk.running.bound().port() });
+    let document = json!({ "weave": name, "port": desk.running.bound().port() });
     let threading = Scratch::holding("beside-relative.json", &document.to_string())?;
     assert_ne!(std::env::current_dir()?, std::env::temp_dir());
 
     let dash = Dash::start(&[&threading.0], false).await?;
     let seen = &dash.looms().await?[0];
-    assert_eq!(seen["draft"]["path"], json!(desk.draft.0), "{seen}");
-    assert_eq!(seen["draft"]["same"], json!(true), "{seen}");
+    assert_eq!(seen["weave"]["path"], json!(desk.draft.0), "{seen}");
+    assert_eq!(seen["weave"]["same"], json!(true), "{seen}");
 
     dash.stop().await?;
     desk.running.shutdown().await;
@@ -374,7 +374,7 @@ async fn dash_finds_the_draft_beside_the_threading() -> TestResult {
 async fn a_loom_that_does_not_answer_is_shown_down() -> TestResult {
     let up = loom("up", false).await?;
     let draft = Scratch::holding("gone.json", DESK)?;
-    let gone = json!({ "draft": draft.0, "port": closed_port().await? });
+    let gone = json!({ "weave": draft.0, "port": closed_port().await? });
     let gone = Scratch::holding("gone-threading.json", &gone.to_string())?;
     let dash = Dash::start(&[&gone.0, &up.threading.0], false).await?;
 
@@ -382,7 +382,7 @@ async fn a_loom_that_does_not_answer_is_shown_down() -> TestResult {
     assert_eq!(looms[0]["health"]["up"], json!(false));
     assert!(looms[0]["health"]["reason"].is_string());
     assert!(looms[0]["held"]["error"].is_string());
-    assert_eq!(looms[0]["draft"]["same"], Value::Null);
+    assert_eq!(looms[0]["weave"]["same"], Value::Null);
     let svg = looms[0]["drawing"]["svg"].as_str().ok_or("no drawing")?;
     assert!(!svg.contains(" held"));
     assert_eq!(looms[1]["health"]["up"], json!(true));
@@ -437,7 +437,7 @@ async fn made_up(health: (u16, String), held: (u16, String), asked: Asked) -> st
 async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
     let asked = Asked::default();
     let health =
-        json!({ "status": "pass", "releaseId": "r1", "version": "1", "draft": { "name": "desk" } });
+        json!({ "status": "pass", "releaseId": "r1", "version": "1", "weave": { "name": "desk" } });
     let held = json!([{ "id": "a", "state": "new", "since": 0, "record": {} }]);
     let port = made_up(
         (200, health.to_string()),
@@ -446,7 +446,7 @@ async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
     )
     .await?;
     let draft = Scratch::holding("asked.json", DESK)?;
-    let threading = json!({ "draft": draft.0, "port": port, "listen": "0.0.0.0", "token": { "env": VARIABLE } });
+    let threading = json!({ "weave": draft.0, "port": port, "listen": "0.0.0.0", "token": { "env": VARIABLE } });
     let threading = Scratch::holding("asked-threading.json", &threading.to_string())?;
     let dash = Dash::start(&[&threading.0], true).await?;
 
@@ -461,7 +461,7 @@ async fn dash_asks_only_and_keeps_the_token_from_the_page() -> TestResult {
     );
     assert_eq!(looms[0]["health"]["name"], json!("desk"));
     assert_eq!(
-        looms[0]["draft"]["same"],
+        looms[0]["weave"]["same"],
         Value::Null,
         "the loom said no SHA-256"
     );
@@ -505,7 +505,7 @@ async fn answers_that_are_not_a_looms_are_said() -> TestResult {
     let mut expected = Vec::new();
     for (at, (health, held, down, unread)) in answers.into_iter().enumerate() {
         let port = made_up(health, held, Asked::default()).await?;
-        let threading = json!({ "draft": draft.0, "port": port });
+        let threading = json!({ "weave": draft.0, "port": port });
         threadings.push(Scratch::holding(
             &format!("odd-{at}.json"),
             &threading.to_string(),
@@ -518,7 +518,7 @@ async fn answers_that_are_not_a_looms_are_said() -> TestResult {
         Asked::default(),
     )
     .await?;
-    let guarded = json!({ "draft": draft.0, "port": port, "token": { "env": VARIABLE } });
+    let guarded = json!({ "weave": draft.0, "port": port, "token": { "env": VARIABLE } });
     threadings.push(Scratch::holding("odd-guarded.json", &guarded.to_string())?);
     let paths: Vec<&PathBuf> = threadings.iter().map(|scratch| &scratch.0).collect();
     let dash = Dash::start(&paths, false).await?;
@@ -576,7 +576,7 @@ async fn a_port_in_use_refuses_the_start() -> TestResult {
     let draft = Scratch::holding("taken.json", DESK)?;
     let threading = Scratch::holding(
         "taken-threading.json",
-        &json!({ "draft": draft.0 }).to_string(),
+        &json!({ "weave": draft.0 }).to_string(),
     )?;
     let output = Command::new(env!("CARGO_BIN_EXE_sto"))
         .arg("dash")

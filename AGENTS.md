@@ -18,7 +18,7 @@ submodule: the org's spec, which says how every repository here is built.
 - `crates/core` — types, `way_out()` (the table's reader), guards, expressions. No IO, no clock.
 - `crates/engine` — a loom built from a weave, and `step`; what both hosts are told (the threading, `Leaf`, `Leaves`). No IO, no clock.
 - `crates/server` — the host: the axum surface, upstream polling, the journal, the commands that carry out effects. It knows no weave by name: a loom is started from a weave file.
-- `examples/` — the dev, ci and runner looms, each a weave file under `examples/definitions/` with a threading beside. They are examples, not part of a host.
+- `examples/` — the dev, ci and runner looms, each a weave file under `examples/weaves/` with a threading beside. They are examples, not part of a host.
 - `crates/worker` — the host on Cloudflare: one Durable Object, its SQLite the store, its alarm the timer.
 
 ## Build and check
@@ -31,7 +31,7 @@ submodule: the org's spec, which says how every repository here is built.
 - Inner loop, seconds: `cargo check -p <crate>`, `cargo nextest run -p <crate>`.
   Never `--workspace` for a one-crate edit.
 - `cargo llvm-cov --workspace --summary-only` — the per-file table.
-- `cargo run --bin sto -- --draft examples/definitions/dev.json --port 3000` — one loom, on the wire.
+- `cargo run --bin sto -- --weave examples/weaves/dev.json --port 3000` — one loom, on the wire.
   `--host <file>` names a threading, which binds each source and record
   type to an entry state; `--poll-ms` says how often upstreams are polled, and
   `--data <file>` keeps the records across a restart.

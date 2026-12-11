@@ -167,14 +167,14 @@ function card(loom, n) {
   } else {
     row(facts, "why", health.reason, "down");
   }
-  const draft = loom.draft || {};
-  if (draft.error) {
-    row(facts, "weave here", draft.path + ": " + draft.error, "down");
+  const weave = loom.weave || {};
+  if (weave.error) {
+    row(facts, "weave here", weave.path + ": " + weave.error, "down");
   } else {
-    row(facts, "weave here", draft.path);
-    row(facts, "sha256 here", draft.sha256);
-    if (draft.same === true) row(facts, "deployed", "what is here", "up");
-    else if (draft.same === false) row(facts, "deployed", "not what is here", "down");
+    row(facts, "weave here", weave.path);
+    row(facts, "sha256 here", weave.sha256);
+    if (weave.same === true) row(facts, "deployed", "what is here", "up");
+    else if (weave.same === false) row(facts, "deployed", "not what is here", "down");
   }
   const held = loom.held || {};
   if (held.error) row(facts, "held", held.error, "down");
