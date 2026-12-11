@@ -8,7 +8,12 @@
 //! - [`threading`]: the threading as it is read, the leaves, the token and
 //!   the adapters.
 //! - [`serve`]: what a host replies over HTTP, decided with no HTTP in it.
-//! - [`event`]: the six events a host says, as CloudEvents.
+//! - [`event`]: the six events a host says, as CloudEvents, and what both
+//!   hosts do alike in saying them: the events a step makes
+//!   ([`Event::stepped`](event::Event::stepped)), the event a command's
+//!   ending is said as ([`Event::ending`](event::Event::ending)), the line
+//!   a record let go is written as ([`gone_line`](event::gone_line)) and an
+//!   adapter's name ([`label`](event::label)).
 
 pub mod event;
 pub mod serve;

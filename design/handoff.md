@@ -337,8 +337,8 @@ What it means for the plan:
   runs `./check` again before it sets the merge, and still they can
   cross.
 - **The tests pin every key of a threading.** A new key goes in the
-  const `KEYS` in `crates/engine/tests/host.rs`,
-  `crates/server/tests/host-document.rs` and
+  const `KEYS` in `crates/host/tests/threading.rs`,
+  `crates/server/tests/threading.rs` and
   `crates/worker/tests/leaf.rs`.
 - **Another session works in this repository.** The main checkout was on
   its branch `docs/24-briefs`. The `cue/` files that sat there
