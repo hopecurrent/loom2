@@ -29,7 +29,7 @@
 //! What happened is read from where the sto's adapters wrote it, never
 //! from the sto (decision 0023, point 3; decision 0026, point 6; item
 //! 24.14): the file `adapters/append-to-file` appends to, and ClickHouse's
-//! `stoe_events` (`adapters/clickhouse.sql`), asked with the adapter's own
+//! `stoe_events` (`adapters/clickhouse/migrations`), asked with the adapter's own
 //! headers. Neither an adapter's address nor its headers reach the page.
 
 use std::collections::{BTreeMap, BTreeSet};

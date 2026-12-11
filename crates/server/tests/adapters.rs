@@ -156,8 +156,9 @@ fn append_to_file_refuses_an_empty_stdin() -> TestResult {
 
 /// Decision 0025, "Read without asking": the example events are
 /// CloudEvents 1.0, one of each of the six types, whose `data` holds only
-/// the eight fields; and `adapters/clickhouse.sql` gives each of the eight
-/// its own typed path, and a column to each attribute the events carry.
+/// the eight fields; and the migrations in `adapters/clickhouse/migrations`
+/// give each of the eight its own typed path, and a column to each
+/// attribute the events carry.
 #[test]
 fn the_examples_and_the_clickhouse_table_say_the_events_of_decision_0025() -> TestResult {
     let mut types = Vec::new();
@@ -178,7 +179,19 @@ fn the_examples_and_the_clickhouse_table_say_the_events_of_decision_0025() -> Te
     expected.sort();
     assert_eq!(types, expected);
 
-    let sql = std::fs::read_to_string(adapters().join("clickhouse.sql"))?;
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(adapters().join("clickhouse/migrations"))? {
+        files.push(entry?.path());
+    }
+    files.sort();
+    let mut sql = String::new();
+    for file in &files {
+        sql.push_str(&std::fs::read_to_string(file)?);
+    }
+    assert!(
+        !sql.is_empty(),
+        "adapters/clickhouse/migrations holds no migration"
+    );
     let declares = |name: &str| {
         sql.lines().any(|line| {
             let line = line.trim_start();
@@ -194,7 +207,7 @@ fn the_examples_and_the_clickhouse_table_say_the_events_of_decision_0025() -> Te
         "subject",
         "data",
     ]) {
-        assert!(declares(name), "clickhouse.sql declares no {name}");
+        assert!(declares(name), "the migrations declare no {name}");
     }
     Ok(())
 }
