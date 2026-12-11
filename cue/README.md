@@ -18,8 +18,12 @@ cue/check --strict examples/dev.json       # and the typos the loom accepts
 cue/check --test                           # the fixtures and the examples
 ```
 
-`cue/check` needs `cue` on the PATH, or `CUE=<path to cue>`. Plain `cue`
-works too: `cue vet -d '#Draft' cue/ my-draft.json`.
+`cue/check` needs `cue` on the PATH, or `CUE=<path to cue>`. It may be run
+from any folder: `../cue/check ../examples/dev.json` from `crates/` is the
+same check. Plain `cue` works too, from Stoe's root:
+`cue vet -d '#Draft' cue/ my-draft.json`; from another folder, name the
+schema files in place of the folder:
+`cue vet -d '#Draft' path/to/cue/weavecode.cue path/to/cue/threading.cue my-draft.json`.
 
 ## What is checked
 
