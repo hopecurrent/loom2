@@ -1,10 +1,10 @@
-//! `sto check --json <draft>`, run as a process (decision 0026, point 2;
+//! `sto check --json <weave>`, run as a process (decision 0026, point 2;
 //! plan item 24.2).
 //!
 //! It prints one JSON object whatever it finds, `{"draft", "faults"}`,
 //! each fault `{"line", "column", "path", "code", "message"}`: `path` a
 //! JSON Pointer to what the fault is about, `code` a stable kebab-case name
-//! of its kind. The exit statuses are those without `--json`. A draft that
+//! of its kind. The exit statuses are those without `--json`. A weave that
 //! cannot be read is `{"draft", "error"}` and exits 2.
 
 use std::error::Error;
@@ -18,7 +18,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// The dev example, by its path from this crate's directory.
 const DEV: &str = "../../examples/definitions/dev.json";
 
-/// `sto check --json <draft>`, with `stdin` handed to it.
+/// `sto check --json <weave>`, with `stdin` handed to it.
 fn check(draft: &str, stdin: &str) -> std::io::Result<Output> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_sto"))
         .args(["check", "--json", draft])
@@ -50,7 +50,7 @@ fn codes(draft: &str) -> Result<Vec<String>, Box<dyn Error>> {
         .collect())
 }
 
-/// Decision 0026, item 24.2: a draft with no fault is one object with an
+/// Decision 0026, item 24.2: a weave with no fault is one object with an
 /// empty list, and exits 0.
 #[test]
 fn check_0026_json_a_draft_with_no_fault_is_an_empty_list() -> TestResult {
@@ -63,7 +63,7 @@ fn check_0026_json_a_draft_with_no_fault_is_an_empty_list() -> TestResult {
 }
 
 /// Decision 0026, item 24.2: each fault is its line, column, JSON Pointer,
-/// code and message, the draft named once, and the status is 1.
+/// code and message, the weave named once, and the status is 1.
 #[test]
 fn check_0026_json_says_each_fault_as_data() -> TestResult {
     let draft = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] }, "b": {}, "c": {} } }"#;
@@ -102,7 +102,7 @@ fn check_0026_json_prints_one_object_on_one_line() -> TestResult {
     Ok(())
 }
 
-/// Decision 0026, item 24.2: a draft that cannot be read is
+/// Decision 0026, item 24.2: a weave that cannot be read is
 /// `{"draft", "error"}` and exits 2.
 #[test]
 fn check_0026_json_a_draft_that_cannot_be_read_is_an_error_and_exits_2() -> TestResult {
@@ -173,7 +173,7 @@ fn check_0026_json_names_each_kind_of_fault() -> TestResult {
 }
 
 /// Decision 0026, item 25.1: `warnings` carries each warning as a fault is
-/// carried; `faults` stays what the host refuses, so a draft with warnings
+/// carried; `faults` stays what the host refuses, so a weave with warnings
 /// alone has none and exits 0.
 #[test]
 fn check_0026_json_carries_the_warnings() -> TestResult {
@@ -192,7 +192,7 @@ fn check_0026_json_carries_the_warnings() -> TestResult {
                 "column": 60,
                 "path": "/state/a/move/0",
                 "code": "unwritten-state",
-                "message": "state \"a\": the way out to \"b\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out",
+                "message": "state \"a\": the way out to \"b\" goes to a state the weave does not write under \"state\"; the loom makes it a state with no way out",
             }],
         })
     );

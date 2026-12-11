@@ -46,7 +46,7 @@ const KEY: &str = "dash-history-clickhouse-k3y";
 const KEY_VARIABLE: &str = "DASH_HISTORY_CLICKHOUSE_KEY";
 
 /// A directory of its own in the temporary directory, removed when
-/// dropped: the threading, the draft and the events beside each other.
+/// dropped: the threading, the weave and the events beside each other.
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -102,7 +102,7 @@ async fn loom(
 }
 
 /// A threading in `scratch` for a loom at a port nothing listens on, whose
-/// draft is `desk.json` there, telling `adapters`.
+/// weave is `desk.json` there, telling `adapters`.
 async fn away(scratch: &Scratch, adapters: &Value) -> Result<PathBuf, Failure> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
@@ -250,7 +250,7 @@ async fn dash_shows_what_happened_from_the_file_adapter() -> TestResult {
 
 /// Decision 0026, point 6, item 24.14. With no `STOE_EVENTS_FILE` in the
 /// entry, the file is `events.jsonl` beside the threading. Only the
-/// loom's own events are said, its source the draft's name, which, while
+/// loom's own events are said, its source the weave's name, which, while
 /// the loom is down, is its file's name; an event whose record the loom
 /// does not hold links to nothing.
 #[tokio::test]
@@ -397,7 +397,7 @@ const ROWS: &str = r#"{"id":"e2","type":"stoelzl.record.moved","ms":"17653572055
 /// Decision 0026, point 6, item 24.14. For a loom whose threading lists
 /// the ClickHouse adapter, the dashboard asks that adapter's host over
 /// HTTP, with the adapter's own headers, for the newest events in
-/// `stoe_events` whose `source` is the draft's name, and says them as it
+/// `stoe_events` whose `source` is the weave's name, and says them as it
 /// says a file's: neither the address nor the key reaches the page. What
 /// ClickHouse refuses is said, with its reason.
 #[tokio::test]
@@ -459,7 +459,7 @@ async fn dash_shows_what_happened_from_clickhouse() -> TestResult {
 
 /// Decision 0026, point 6, item 24.14. A loom that is up is asked of
 /// ClickHouse by the name its health says, which `--name` may have given
-/// it, not its draft file's.
+/// it, not its weave file's.
 #[tokio::test]
 async fn clickhouse_is_asked_for_the_running_loom_by_its_name() -> TestResult {
     let scratch = Scratch::new("named")?;

@@ -138,8 +138,8 @@ fn looms_http_held_since_is_written_as_rfc3339() -> Result<(), String> {
 
 /// Decision 0025. The health reply is 200 and says, in the health check
 /// response format, `status` `pass`, the build as `releaseId`, the
-/// weavecode version as `version`, and the draft: its name and the
-/// SHA-256 of its bytes, in lower-case hex. A draft handed as parts alone
+/// weavecode version as `version`, and the weave: its name and the
+/// SHA-256 of its bytes, in lower-case hex. A weave handed as parts alone
 /// has no `sha256`.
 #[test]
 fn health_says_the_loom_runs_and_what_it_is() {

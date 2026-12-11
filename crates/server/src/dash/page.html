@@ -162,16 +162,16 @@ function card(loom, n) {
   row(facts, "address", loom.address);
   if (health.up) {
     row(facts, "release", health.release);
-    row(facts, "draft", health.name);
+    row(facts, "weave", health.name);
     row(facts, "sha256 there", health.sha256);
   } else {
     row(facts, "why", health.reason, "down");
   }
   const draft = loom.draft || {};
   if (draft.error) {
-    row(facts, "draft here", draft.path + ": " + draft.error, "down");
+    row(facts, "weave here", draft.path + ": " + draft.error, "down");
   } else {
-    row(facts, "draft here", draft.path);
+    row(facts, "weave here", draft.path);
     row(facts, "sha256 here", draft.sha256);
     if (draft.same === true) row(facts, "deployed", "what is here", "up");
     else if (draft.same === false) row(facts, "deployed", "not what is here", "down");
@@ -190,7 +190,7 @@ function card(loom, n) {
   if (drawing.svg) {
     const frame = element("div", null, "drawing");
     const picture = element("img");
-    picture.alt = "the draft of " + loom.threading;
+    picture.alt = "the weave of " + loom.threading;
     picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(drawing.svg);
     frame.append(picture);
     box.append(frame);

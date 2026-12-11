@@ -3,10 +3,10 @@
 //!
 //! **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-command`.** A step returns
 //! each command it started, with its number. The host finds the command for
-//! its line ([`for_line`], [`for_list`]): the host document's leaf of that
-//! name, else the file `leaves/<line>` beside the definition, else the line
+//! its line ([`for_line`], [`for_list`]): the threading's leaf of that
+//! name, else the file `leaves/<line>` beside the weave, else the line
 //! itself, run with `sh -c`. A list is the program and each argument, and
-//! is never handed to a shell. A host started from a definition's file
+//! is never handed to a shell. A host started from a weave's file
 //! checks first that each command found as a file is there and can be run
 //! ([`missing`]): a name in no leaf and no folder is not run as a line, it
 //! refuses the start. The command is handed the record as JSON on
@@ -25,7 +25,7 @@
 //!   One that ends in time leaves what it started in the background alone.
 //!
 //! **In the weave's image** (decision 0029, points 1 and 2). When the
-//! threading names an `image`, every command of the draft is run in a new
+//! threading names an `image`, every command of the weave is run in a new
 //! container of it ([`Container`]): the program is `docker`, found on the
 //! `PATH`, and the command is
 //! `docker run --rm -i --name stoe-<the host's pid>-<the command's number>
@@ -33,7 +33,7 @@
 //! <line>` or the list. A name found in the `leaves/` folder is named
 //! `leaves/<name>`, relative to the image's working directory, as on a
 //! Worker: the image holds the file. [`missing`] still looks in the folder
-//! beside the draft, which the image is built from. At the limit, or when
+//! beside the weave, which the image is built from. At the limit, or when
 //! the host stops, `docker kill <name>` is run before the process group is
 //! killed, so no container is left running. A `docker` that cannot be
 //! found, or an image that cannot be run, is a command that failed.

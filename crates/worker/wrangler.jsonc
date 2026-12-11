@@ -19,7 +19,7 @@
 //   GIT_TOKEN   a token that may read and write the repositories worked on,
 //               added to what a container is allowed to ask of GIT_ORIGIN
 //
-// The Worker knows no definition by name. It is handed the one it serves as
+// The Worker knows no weave by name. It is handed the one it serves as
 // data, in the variable DEFINITION, each time it is started or deployed,
 // from this directory, here the dev example:
 //
@@ -44,8 +44,8 @@
     // deploying.
     "ENDPOINT": "https://loom-dev.example.workers.dev",
 
-    // The host document: the one a native host is started with, key for
-    // key (examples/dev.json). Its `draft` is not read here: the definition
+    // The threading: the one a native host is started with, key for
+    // key (examples/dev.json). Its `draft` is not read here: the weave
     // is DEFINITION. A posted work item is placed at the start. Each
     // command is found by its name, as anywhere: here it is run in a
     // container, in the image's working directory. Keep the limit of

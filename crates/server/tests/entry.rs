@@ -1,5 +1,5 @@
 //! **`LOOM-entry`.** An arriving record is held as a record of its own and
-//! placed in the state it is sent to. The definition names its start, and a
+//! placed in the state it is sent to. The weave names its start, and a
 //! record sent to no state is placed at the start, whatever its type
 //! (`LOOM-start`).
 //! What its sender wrote as its state is not read: the state a record is
@@ -149,7 +149,7 @@ fn looms_entry_record_is_placed_where_it_is_sent_whatever_its_sender_wrote() -> 
 }
 
 /// **`LOOM-entry`** / **`LOOM-start`.** A record sent to no state is
-/// placed at the start, the dev definition's `queued`, whatever it carries,
+/// placed at the start, the dev weave's `queued`, whatever it carries,
 /// and refused for nothing (decision 0020, point 8): here a work result, an
 /// admission and a work item.
 #[test]

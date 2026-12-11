@@ -1,6 +1,6 @@
-//! A draft with faults of two kinds says both (item 25.2, finding 81).
+//! A weave with faults of two kinds says both (item 25.2, finding 81).
 //!
-//! **`LOOM-construct`.** A loom MUST report every inconsistency. A draft's
+//! **`LOOM-construct`.** A loom MUST report every inconsistency. A weave's
 //! own faults (no start, a dead way out, a start it does not have) and the
 //! faults of its table and its commands are said at once, its own first:
 //! not the first kind alone.
@@ -29,7 +29,7 @@ fn no_command(row: usize, state: &str, to: &str) -> ConstructionError {
     }
 }
 
-/// **`LOOM-construct`.** The finding's draft, with no start and a `failed`
+/// **`LOOM-construct`.** The finding's weave, with no start and a `failed`
 /// way out of a state with no command, gives both faults, its own first.
 #[test]
 fn looms_construct_a_draft_with_faults_of_two_kinds_says_both() -> Result<(), serde_json::Error> {
@@ -46,7 +46,7 @@ fn looms_construct_a_draft_with_faults_of_two_kinds_says_both() -> Result<(), se
 
 /// **`LOOM-construct`.** A start the loom does not have, with a way out
 /// beside a command and a dead `completed` way out: all three are said, the
-/// draft's own first, then the commands' in the order `Loom::new` says
+/// weave's own first, then the commands' in the order `Loom::new` says
 /// them.
 #[test]
 fn looms_construct_an_unknown_start_does_not_hide_the_commands_faults() {
@@ -99,7 +99,7 @@ fn looms_construct_a_dead_way_out_is_said_once() {
     );
 }
 
-/// **`LOOM-construct`.** A draft whose faults are all of one kind is
+/// **`LOOM-construct`.** A weave whose faults are all of one kind is
 /// refused as before: its own alone, or its table's alone.
 #[test]
 fn looms_construct_faults_of_one_kind_are_said_as_before() {

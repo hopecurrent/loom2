@@ -1,7 +1,7 @@
-//! The host serves any definition (decision 0003).
+//! The host serves any weave (decision 0003).
 //!
 //! **`LOOM-host`** / **`LOOM-construct`.** The loom here is none of the
-//! examples: its record type and its definition are written in this
+//! examples: its record type and its weave are written in this
 //! file, and nothing outside this file knows them. It is started by the same
 //! `weave::start_at` every loom is started by, with a store and no upstream,
 //! and it is posted to and read over real HTTP. No engine file and no host
@@ -109,8 +109,8 @@ fn state_of(one: &AsItStands) -> Option<&str> {
 }
 
 /// **`LOOM-host`.** A third loom, defined in this file, is served by the
-/// generic start: its manifest is its definition's, a posted parcel is
-/// placed in the definition's entry state and moved by its first way out
+/// generic start: its manifest is its weave's, a posted parcel is
+/// placed in the weave's entry state and moved by its first way out
 /// before the post is replied to.
 /// The host then sleeps until the shelf's timeout and steps the parcel to
 /// `held` on its own: no interval, and no upstream, brought that step.

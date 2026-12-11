@@ -150,7 +150,7 @@ pub struct Entry {
     /// `TimedOut` in place of `Failed` where the host killed the command at
     /// its time limit, as the host's events say it.
     pub reason: Reason,
-    /// The command line of the state left, as the draft writes it, a list
+    /// The command line of the state left, as the weave writes it, a list
     /// its items with a space between: set where the move came after that
     /// command ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -184,7 +184,7 @@ impl Entry {
     }
 }
 
-/// What a step reads of a loom's definition: its table, each state's
+/// What a step reads of a loom's weave: its table, each state's
 /// command, its start and its timeouts.
 pub struct Defined<'a, R, P = ()> {
     /// The transitions the loom allows.

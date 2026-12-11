@@ -13,7 +13,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// The document every test opens.
 const URI: &str = "file:///drafts/dev.sto.json";
 
-/// A draft written over lines: `queued` is the start and takes work,
+/// A weave written over lines: `queued` is the start and takes work,
 /// `checking` runs a command written as a list, `done` is an end, and
 /// `lost` is a state only a way out names.
 const DRAFT: &str = r#"{
@@ -222,7 +222,7 @@ fn lsp_0026_the_start_goes_to_its_states_key() -> TestResult {
 }
 
 /// Decision 0026, point 7; item 24.9: nothing is gone to from a state no
-/// key writes, from a place that names no state, from a line the draft
+/// key writes, from a place that names no state, from a line the weave
 /// does not have, or in a document not open.
 #[test]
 fn lsp_0026_nothing_to_go_to() -> TestResult {
@@ -258,7 +258,7 @@ fn lsp_0026_it_says_it_goes_renames_and_hovers() -> TestResult {
 }
 
 /// Decision 0026, point 7; item 24.9: renaming a state renames its key and
-/// every place a way out or `start` names it, as one edit; the draft that
+/// every place a way out or `start` names it, as one edit; the weave that
 /// edit makes names the new state everywhere the old one was.
 #[test]
 fn lsp_0026_a_rename_renames_every_place() -> TestResult {
@@ -441,7 +441,7 @@ fn lsp_0026_it_reads_the_last_change_and_forgets_a_close() -> TestResult {
 }
 
 /// Decision 0026, point 7; item 24.9: a text that is not JSON, or JSON that
-/// is not a draft, names no state.
+/// is not a weave, names no state.
 #[test]
 fn lsp_0026_no_draft_names_no_state() -> TestResult {
     for text in [r#"{ "weavecode": 1, "start": "a", "#, r#"["a"]"#] {
@@ -450,7 +450,7 @@ fn lsp_0026_no_draft_names_no_state() -> TestResult {
         assert_eq!(answer["result"], Value::Null, "{text}: {answer}");
         assert_eq!(server.stop()?, Some(0));
     }
-    // Only what is written as a draft writes it names a state.
+    // Only what is written as a weave writes it names a state.
     let text = r#"{ "start": 1, "state": { "a": 2, "b": { "move": 3 }, "c": { "move": [4, { "go": 5 }] } } }"#;
     let mut server = Server::open(text)?;
     let a = server.ask("textDocument/hover", at(text, "a", 0)?)?;

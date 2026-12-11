@@ -1,6 +1,6 @@
 # Issues
 
-A draft that takes an issue in and checks that it follows a format
+A weave that takes an issue in and checks that it follows a format
 (decision 0025, point 10). An issue is posted to `posted`, where the
 command `validate` is run on it: it is `accepted` when it follows the
 format, and `rejected` when it does not. The format is a `title`, a string
@@ -9,16 +9,16 @@ there, `labels`, an array of strings. `validate` is a small sh script in
 `leaves/` that checks the issue with `jq`, says on stderr every rule it
 breaks, and leaves the issue as it was posted.
 
-- `issues.json` — the draft.
-- `threading.json` — the laptop host's threading: the draft, the port,
+- `issues.json` — the weave.
+- `threading.json` — the laptop host's threading: the weave, the port,
   and the image `validate` runs in. It names no leaf: the host finds
-  `validate` in `leaves/`, beside the draft.
+  `validate` in `leaves/`, beside the weave.
 - `leaves/validate` — the check.
-- `Dockerfile` — the image every command of the draft runs in, on a laptop
+- `Dockerfile` — the image every command of the weave runs in, on a laptop
   as on a Worker (decision 0029). It holds `jq` at a written version,
-  `leaves/validate`, the draft and `threading.fly.json`; nothing is
+  `leaves/validate`, the weave and `threading.fly.json`; nothing is
   installed on the machine but Docker.
-- `threading.fly.json` and `fly.toml` — the same draft on Fly.io, in one
+- `threading.fly.json` and `fly.toml` — the same weave on Fly.io, in one
   image with the host (`containers/host/Dockerfile`), its journal on a
   volume at `/data` and its token the secret `STOE_TOKEN`.
 

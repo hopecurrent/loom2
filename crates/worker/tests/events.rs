@@ -115,7 +115,7 @@ fn status(replied: (Response, Option<u64>)) -> u16 {
 /// an address that takes them all: `POST` to its `url`, with
 /// `Content-Type: application/cloudevents+json` and its headers, a header's
 /// `{ "env": "NAME" }` read from the Worker's secret. The body is one
-/// CloudEvent, version 1.0, whose `source` is the draft's name as the
+/// CloudEvent, version 1.0, whose `source` is the weave's name as the
 /// Worker knows it and whose `subject` is the record's ID. Each is said
 /// once, in the order it happened.
 #[test]

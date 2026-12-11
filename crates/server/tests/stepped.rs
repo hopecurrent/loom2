@@ -196,7 +196,7 @@ fn looms_step_a_whole_dev_loom_is_driven_by_a_hand_held_clock() -> TestResult {
 }
 
 /// **`LOOM-ladder`.** A step takes a queued work item to `leased`, with
-/// nothing supplied but the definition and the time, and there it waits.
+/// nothing supplied but the weave and the time, and there it waits.
 /// The move is an entry: the item has been `leased` since the step that took
 /// it there.
 #[test]

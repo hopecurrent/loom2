@@ -1,24 +1,24 @@
-//! Check — every fault the host would refuse a draft for, each placed in
-//! the draft's text (decision 0026, point 2).
+//! Check — every fault the host would refuse a weave for, each placed in
+//! the weave's text (decision 0026, point 2).
 //!
-//! [`check`] is a function of the text: it reads the draft as the host
+//! [`check`] is a function of the text: it reads the weave as the host
 //! does, with [`Definition::from_json`], builds it as the host does, with
 //! [`Definition::parts`] and [`Loom::new`], and says what they return. It
-//! adds no rule of its own. A draft that does not parse is one fault, at
-//! serde's own line and column; a draft that parses has every
+//! adds no rule of its own. A weave that does not parse is one fault, at
+//! serde's own line and column; a weave that parses has every
 //! [`ConstructionError`] building it returns, each placed at the key it is
 //! about.
 //!
-//! A draft names no loom and no address (decision 0020): those are the
-//! host's. The check builds the draft under a name and an address that
-//! pass, so a fault it says is the draft's.
+//! A weave names no loom and no address (decision 0020): those are the
+//! host's. The check builds the weave under a name and an address that
+//! pass, so a fault it says is the weave's.
 //!
-//! [`warnings`] says what the host starts a draft with but is likely a
-//! slip: a way out to a state the draft does not write under `state`, and
+//! [`warnings`] says what the host starts a weave with but is likely a
+//! slip: a way out to a state the weave does not write under `state`, and
 //! a state only a post can reach. Each is placed and said as a fault is,
 //! and `check` does not say it.
 //!
-//! [`namings`] reads the same draft with the same reader of positions,
+//! [`namings`] reads the same weave with the same reader of positions,
 //! and says each place a state is named: its key under `state`, `start`'s
 //! value, and each way out's state. A language server goes to a state,
 //! renames it and says what it does from them.
@@ -33,13 +33,13 @@ use serde_json::error::Category;
 use crate::construct::{ConstructionError, Loom};
 use crate::define::Definition;
 
-/// The name a draft is built under: one [`Loom::new`] takes.
+/// The name a weave is built under: one [`Loom::new`] takes.
 const NAME: &str = "draft";
 
-/// The address a draft is built at: one [`Loom::new`] takes.
+/// The address a weave is built at: one [`Loom::new`] takes.
 const ADDRESS: &str = "http://127.0.0.1";
 
-/// One fault in a draft, and where in its text it is. As data (`loom
+/// One fault in a weave, and where in its text it is. As data (`loom
 /// check --json`) it is `{"line", "column", "path", "code", "message"}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Fault {
@@ -48,13 +48,13 @@ pub struct Fault {
     /// The column, counted from 1 in bytes, as serde counts it.
     pub column: usize,
     /// A JSON Pointer (RFC 6901) to what the fault is about: empty for the
-    /// whole draft.
+    /// whole weave.
     pub path: String,
     /// The kind of fault, a short stable name in kebab case
     /// (`dead-way-out`, `unknown-start`, …): an editor keys on it, and it
     /// does not change when the message's words do.
     pub code: &'static str,
-    /// What is wrong, in the words the host refuses the draft with.
+    /// What is wrong, in the words the host refuses the weave with.
     pub message: String,
 }
 
@@ -65,7 +65,7 @@ impl fmt::Display for Fault {
     }
 }
 
-/// Where a draft names a state: which name, and the bytes of the name
+/// Where a weave names a state: which name, and the bytes of the name
 /// inside its quotes, as written, escapes and all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Naming {
@@ -96,7 +96,7 @@ const GOES: [&str; 4] = ["go", "otherwise", "completed", "failed"];
 
 /// Each place `draft` names a state, in the order written: `start`'s
 /// value, each key under `state`, and each way out's state under `move`.
-/// None when the draft is not JSON. Only names written as strings are
+/// None when the weave is not JSON. Only names written as strings are
 /// places: anything else is a fault [`check`] says.
 #[must_use]
 pub fn namings(draft: &str) -> Vec<Naming> {
@@ -152,7 +152,7 @@ fn named(node: &Node, place: Place) -> Option<Naming> {
 /// Every fault the host would refuse `draft` for at its start, in the
 /// order the host finds them; none when it would start it.
 ///
-/// A draft that does not parse is one fault, placed where serde stopped.
+/// A weave that does not parse is one fault, placed where serde stopped.
 /// Otherwise each fault that building it returns, all of them, placed at
 /// the key it is about: a way out's at its entry under `move`, a state's
 /// at its key under `state`, the start's at `start`. A fault that names no
@@ -191,10 +191,10 @@ pub fn check(draft: &str) -> Vec<Fault> {
 }
 
 /// Every warning of `draft`: what the host does not refuse it for, but
-/// that is likely not what was meant; none when the draft does not parse.
+/// that is likely not what was meant; none when the weave does not parse.
 /// Each is a [`Fault`], so it is placed and said as one is.
 ///
-/// One for each way out to a state the draft does not write under `state`,
+/// One for each way out to a state the weave does not write under `state`,
 /// code `unwritten-state`, placed at its entry under `move` as [`check`]
 /// places a way out's fault: the loom makes such a state, with no way out,
 /// so a record that takes the way out stays there.
@@ -205,7 +205,7 @@ pub fn check(draft: &str) -> Vec<Fault> {
 /// names it places a record there (`LOOM-side-channel`), which may be
 /// meant, or may be a way out written to the wrong state.
 ///
-/// [`check`] says neither, for the host starts such a draft.
+/// [`check`] says neither, for the host starts such a weave.
 #[must_use]
 pub fn warnings(draft: &str) -> Vec<Fault> {
     let Ok(definition) = Definition::from_json(draft) else {
@@ -243,7 +243,7 @@ pub fn warnings(draft: &str) -> Vec<Fault> {
                 path: pointer(&path),
                 code: "unwritten-state",
                 message: format!(
-                    "state \"{from}\": the way out to \"{to}\" goes to a state the draft does not write under \"state\"; the loom makes it a state with no way out"
+                    "state \"{from}\": the way out to \"{to}\" goes to a state the weave does not write under \"state\"; the loom makes it a state with no way out"
                 ),
             }
         })
@@ -253,7 +253,7 @@ pub fn warnings(draft: &str) -> Vec<Fault> {
 
 /// A fault of kind `code` saying `message` of the key at `path` in
 /// `draft`, each step a key of an object: placed at the last key's opening quote, or at 1:1
-/// when the draft has no such key. What the host refuses a draft for that
+/// when the weave has no such key. What the host refuses a weave for that
 /// it learns elsewhere, as a command it cannot find, is said here.
 #[must_use]
 pub fn at(draft: &str, path: &[&str], code: &'static str, message: String) -> Fault {
@@ -282,7 +282,7 @@ pub fn unread(error: &serde_json::Error) -> Fault {
     let (line, column) = (error.line(), error.column());
     let message = error.to_string();
     let place = format!(" at line {line} column {column}");
-    // `Io` is not reached: the draft is read from a string.
+    // `Io` is not reached: the weave is read from a string.
     let code = match error.classify() {
         Category::Syntax | Category::Eof => "not-json",
         Category::Data | Category::Io => "not-a-draft",
@@ -301,10 +301,10 @@ fn code(error: &ConstructionError) -> &'static str {
     match error {
         ConstructionError::EmptyTable => "empty-table",
         ConstructionError::EmptyField { .. } => "empty-field",
-        // Not covered: a dead row of a draft is said first as a dead way
-        // out, before or after a command, and no draft tried reaches this.
+        // Not covered: a dead row of a weave is said first as a dead way
+        // out, before or after a command, and no weave tried reaches this.
         ConstructionError::DeadRow { .. } => "dead-row",
-        // Not covered: a draft is built under a name and an address that
+        // Not covered: a weave is built under a name and an address that
         // pass, so neither of these two is ever said of it.
         ConstructionError::InvalidName { .. } => "invalid-name",
         ConstructionError::InvalidEndpoint { .. } => "invalid-endpoint",
@@ -318,7 +318,7 @@ fn code(error: &ConstructionError) -> &'static str {
     }
 }
 
-/// Where in the draft `error` is, as a byte offset and the keys and
+/// Where in the weave `error` is, as a byte offset and the keys and
 /// indices that lead there; `None` when it names no place.
 fn about(tree: &Node, error: &ConstructionError) -> Option<(usize, Vec<String>)> {
     match error {
@@ -419,7 +419,7 @@ impl Node {
     fn members(&self) -> &[Member] {
         match &self.kind {
             Kind::Object(members) => members,
-            // [`namings`] reads JSON that may be no draft.
+            // [`namings`] reads JSON that may be no weave.
             Kind::List(_) | Kind::Text(_) | Kind::Leaf => &[],
         }
     }
@@ -428,7 +428,7 @@ impl Node {
     fn items(&self) -> &[Node] {
         match &self.kind {
             Kind::List(items) => items,
-            // [`namings`] reads JSON that may be no draft.
+            // [`namings`] reads JSON that may be no weave.
             Kind::Object(_) | Kind::Text(_) | Kind::Leaf => &[],
         }
     }

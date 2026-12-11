@@ -1,6 +1,6 @@
-//! The host document: what a host is told, as one JSON document.
+//! The threading: what a host is told, as one JSON document.
 //!
-//! **`LOOM-host`.** Which definition, the port, the address to listen on, the data file,
+//! **`LOOM-host`.** Which weave, the port, the address to listen on, the data file,
 //! and the leaf for each name a state's command line may be are all said in one place, as data. The document is read,
 //! laid over another, and settled; one test starts the binary, to see where
 //! `--draft` is read from.
@@ -32,7 +32,7 @@ const WHOLE: &str = r#"{
 }"#;
 
 /// **`LOOM-host`.** A document that says everything
-/// settles into exactly that: the definition, the port, the data file,
+/// settles into exactly that: the weave, the port, the data file,
 /// the image its commands run in (decision 0029), and each leaf with its command and its limit. A leaf
 /// that writes no limit has the default one, thirty minutes.
 #[test]
@@ -58,7 +58,7 @@ fn looms_host_document_says_everything_a_host_is_told() -> TestResult {
 
 /// **`LOOM-host`.** What a document leaves out is filled in when it is
 /// settled: port 3000, records in memory, no leaf. A document that names
-/// no definition is refused, and the error says how to name one.
+/// no weave is refused, and the error says how to name one.
 #[test]
 fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
     let host = host::settle(HostDocument::from_json(
@@ -86,14 +86,14 @@ fn looms_host_document_fills_in_what_is_left_out() -> TestResult {
     let error = host::settle(HostDocument::from_json("{}")?)
         .err()
         .unwrap_or_default();
-    assert!(error.contains("no draft selected"), "{error}");
+    assert!(error.contains("no weave selected"), "{error}");
     assert!(error.contains("--draft"), "{error}");
     Ok(())
 }
 
 /// **`LOOM-host`.** One document laid over another stands where it says
 /// something, and gives way where it does not. That is how a flag given
-/// beside a host document overrides it. The leaves are said name by name, and a leaf
+/// beside a threading overrides it. The leaves are said name by name, and a leaf
 /// that names only a command keeps the limit that the document under it
 /// gave that name.
 #[test]
@@ -165,7 +165,7 @@ fn looms_host_document_laid_over_another_stands_where_it_speaks() -> TestResult 
     Ok(())
 }
 
-/// **`LOOM-host`.** A host document is read from a file, and what is wrong
+/// **`LOOM-host`.** A threading is read from a file, and what is wrong
 /// with one names the file. A leaf that writes `results`, which are gone,
 /// is a key it does not know, and the error lists the keys a leaf has.
 #[test]
@@ -198,7 +198,7 @@ fn looms_host_document_is_read_from_a_file() -> TestResult {
             results,
             "unknown field `results`, expected `command` or `limit`",
         ),
-        (absent, "host document"),
+        (absent, "threading"),
     ] {
         let error = error
             .err()
@@ -210,7 +210,7 @@ fn looms_host_document_is_read_from_a_file() -> TestResult {
     Ok(())
 }
 
-/// The checked-in host document for `name`.
+/// The checked-in threading for `name`.
 fn example(name: &str) -> std::io::Result<HostDocument> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples")
@@ -218,14 +218,14 @@ fn example(name: &str) -> std::io::Result<HostDocument> {
     host::read(&path)
 }
 
-/// **`LOOM-host`.** The host document checked in under `examples/` is the
+/// **`LOOM-host`.** The threading checked in under `examples/` is the
 /// one loom the README runs, `dev`, on port 3000, with its records kept in
-/// `dev.journal`. It binds the two commands its definition names to the
+/// `dev.journal`. It binds the two commands its weave names to the
 /// scripts that do them, the work for ten minutes at most.
 ///
 /// **`LOOM-entry`.** A posted `work-item` is placed at the start. It names
-/// its definition by the path of its file from its own folder, and the
-/// definition is found there wherever the host starts. It starts its loom;
+/// its weave by the path of its file from its own folder, and the
+/// weave is found there wherever the host starts. It starts its loom;
 /// here from this crate's directory, on a port the system picks, with its
 /// records kept in memory.
 #[tokio::test]
@@ -296,7 +296,7 @@ async fn looms_host_listens_on_loopback_unless_told() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** No host knows a definition by name: `"draft": "dev"` is
+/// **`LOOM-host`.** No host knows a weave by name: `"draft": "dev"` is
 /// the path of a file, and with no file there the host does not start. The
 /// error names the file it could not read.
 #[tokio::test]
@@ -308,7 +308,7 @@ async fn looms_host_definition_is_always_a_file() -> TestResult {
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
-    assert!(error.starts_with("definition dev: "), "{error}");
+    assert!(error.starts_with("weave dev: "), "{error}");
     Ok(())
 }
 
@@ -333,7 +333,7 @@ fn looms_host_threading_with_an_unknown_word_is_refused() -> TestResult {
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
-    let named = format!("host document {}: ", path.display());
+    let named = format!("threading {}: ", path.display());
     let says = format!("unknown field `log_kept`, expected one of {KEYS} at line 1");
     assert!(error.starts_with(&named), "{error}");
     assert!(error.contains(&says), "{error}");
@@ -341,7 +341,7 @@ fn looms_host_threading_with_an_unknown_word_is_refused() -> TestResult {
 }
 
 /// **`LOOM-host`** (decision 0025, point 13; item 23.16). A threading
-/// names its draft with `draft`. The key `loom`, which named it before, is
+/// names its weave with `draft`. The key `loom`, which named it before, is
 /// a read error that says so, at its line and column, and the host starts
 /// nothing; `draft` with the same path is read.
 #[test]
@@ -355,7 +355,7 @@ fn looms_host_threading_that_says_loom_is_told_to_say_draft() -> TestResult {
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
-    let says = "`loom` is not read: a threading names its draft with `draft`, as in \"draft\": \"beside.json\" at line 2";
+    let says = "`loom` is not read: a threading names its weave with `draft`, as in \"draft\": \"beside.json\" at line 2";
     assert!(error.contains(says), "{error}");
 
     let not_a_path = HostDocument::from_json(r#"{ "loom": 3 }"#)
@@ -363,7 +363,7 @@ fn looms_host_threading_that_says_loom_is_told_to_say_draft() -> TestResult {
         .map(|error| error.to_string())
         .unwrap_or_default();
     assert!(
-        not_a_path.contains("with `draft`, as in \"draft\": \"<draft>.json\""),
+        not_a_path.contains("with `draft`, as in \"draft\": \"<weave>.json\""),
         "{not_a_path}"
     );
 
@@ -398,7 +398,7 @@ impl Drop for Folder {
     }
 }
 
-/// A draft that runs no command, so it starts with no leaf.
+/// A weave that runs no command, so it starts with no leaf.
 const DRAFT: &str = r#"{
   "weavecode": 1,
   "start": "new",
@@ -407,8 +407,8 @@ const DRAFT: &str = r#"{
 
 /// **`LOOM-host`** (item 25.5a). A relative `draft` in a threading's file
 /// is read from the threading's folder: read and started from another
-/// folder, here this crate's, a threading that names its draft beside it
-/// starts that draft.
+/// folder, here this crate's, a threading that names its weave beside it
+/// starts that weave.
 #[tokio::test]
 async fn looms_host_threading_finds_its_draft_beside_it_from_another_folder() -> TestResult {
     let folder = Folder::new("beside")?;
@@ -483,7 +483,7 @@ async fn said_before_listening(
 }
 
 /// **`LOOM-host`** (item 25.5a). The binary started in another folder
-/// finds the draft beside the threading `--host` names; and `--draft`
+/// finds the weave beside the threading `--host` names; and `--draft`
 /// given beside `--host` is read from the folder the host is started in,
 /// as any path typed on a command line is, and stands over the file's.
 #[tokio::test]

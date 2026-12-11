@@ -1,4 +1,4 @@
-// The shape of a threading: the host document that deploys one draft
+// The shape of a threading: the file that deploys one weave
 // (decision 0022), as the loom reads it today. A mirror of the reader,
 // crates/engine/src/host.rs (`HostDocument`), not a second authority.
 //
@@ -14,7 +14,7 @@ import (
 )
 
 #Threading: close({
-	// The draft, as a path.
+	// The weave, as a path.
 	draft?:  string
 	port?:   int & >=0 & <=65535
 	listen?: string
@@ -58,7 +58,7 @@ import (
 	"stoelzl.record.moved" | "stoelzl.record.gone" |
 	"stoelzl.command.started" | "stoelzl.command.ended"
 
-// #DraftAndThreading is a draft and the threading that deploys it, read
+// #DraftAndThreading is a weave and the threading that deploys it, read
 // together: cue/check puts them under `draft` and `threading`. Beside what
 // each says of itself, it says no to a leaf that no state's command names,
 // which the loom accepts and never runs: most likely a typo. Not a rule of

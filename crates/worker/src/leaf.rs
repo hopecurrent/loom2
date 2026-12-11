@@ -37,7 +37,7 @@
 //! it is told to start. It is told the command, the record as JSON for its
 //! standard input, and the limit ([`CommandStart::body`]). Which command
 //! (R8) is found as on the native host ([`Leaves::for_line`]), but for the
-//! file: a Worker has no files to look at, so the host document's leaf for
+//! file: a Worker has no files to look at, so the threading's leaf for
 //! the line is looked for here, and the file `leaves/<line>` by the
 //! container, which runs it in place of the line when its image has it.
 //!
@@ -81,13 +81,13 @@ pub struct CommandStart {
     pub command: Line,
     /// The file the container runs in place of the command's line, or of
     /// its list's first item, when its image has it, executable:
-    /// `leaves/<name>`, when that line or item is a name and the host
-    /// document names no command for it. `None` otherwise.
+    /// `leaves/<name>`, when that line or item is a name and the
+    /// threading names no command for it. `None` otherwise.
     pub file: Option<String>,
     /// The record, as JSON, which the command is handed on its standard
     /// input.
     pub record: Value,
-    /// How long the command may run: the limit of the host document's leaf
+    /// How long the command may run: the limit of the threading's leaf
     /// for the line, [`DEFAULT_LIMIT`] when it gives none.
     pub limit: Duration,
 }
@@ -96,19 +96,19 @@ impl CommandStart {
     /// **`LOOM-command`.** The command `started` names, as `leaves` find it
     /// (R8, [`Leaves::for_line`]), and as the native host runs it:
     ///
-    /// - A string is looked up as a name: the command the host document's
+    /// - A string is looked up as a name: the command the threading's
     ///   leaf for it names, run with `sh -c`; else the file `leaves/<line>`
     ///   when the line is a name, which only the container can look for;
     ///   else the line itself, run with `sh -c`.
     /// - A list is the program and each argument, and is never handed to
-    ///   `sh -c`. Its first item is looked up as a string is: when the host
-    ///   document names a command for it, the list is `sh`, `-c`, that
+    ///   `sh -c`. Its first item is looked up as a string is: when the
+    ///   threading names a command for it, the list is `sh`, `-c`, that
     ///   command followed by `"$@"`, the first item, and then the rest, so
     ///   the rest are that command's arguments, split and quoted by
     ///   nothing; else the file `leaves/<first>`, the rest its arguments;
     ///   else the list as it is.
     ///
-    /// The limit is that of the host document's leaf for the line, or the
+    /// The limit is that of the threading's leaf for the line, or the
     /// first item, whichever the command is.
     #[must_use]
     pub fn of(started: Started, leaves: &Leaves) -> Self {

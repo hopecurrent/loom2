@@ -1,9 +1,9 @@
 //! The `sto` binary, run as a process: `sto --host <file>`, and
-//! `sto <definition.json>`.
+//! `sto <weave.json>`.
 //!
-//! **`LOOM-host`.** One host document tells the binary everything. The
+//! **`LOOM-host`.** One threading tells the binary everything. The
 //! process here is the real one, started with that flag and nothing else,
-//! serving a loom that exists only as a definition file; it is talked to
+//! serving a loom that exists only as a weave file; it is talked to
 //! over HTTP and stopped as a process is stopped, by a request to terminate.
 
 use std::error::Error;
@@ -51,7 +51,7 @@ fn alive(id: i32) -> bool {
 }
 
 /// **`LOOM-host`.** `sto --host <file>` runs what the document says: it
-/// serves the loom the document's definition file defines, on the port the
+/// serves the loom the document's weave file defines, on the port the
 /// system picked, and runs the command of the state a record enters with
 /// the document's leaf. Told to terminate, it stops, exits with success,
 /// and kills the command it was running: nothing the host started outlives
@@ -155,7 +155,7 @@ async fn looms_host_binary_runs_a_host_document_and_stops_when_told() -> TestRes
     Ok(())
 }
 
-/// **`LOOM-host`.** A host document the binary cannot run ends the process
+/// **`LOOM-host`.** A threading the binary cannot run ends the process
 /// with failure, and what it says on stderr names the file and the key it
 /// does not know. Nothing is served.
 #[tokio::test]
@@ -170,16 +170,16 @@ async fn looms_host_binary_refuses_a_document_with_an_unknown_key() -> TestResul
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("sto: host document"), "{stderr}");
+    assert!(stderr.contains("sto: threading"), "{stderr}");
     assert!(stderr.contains("wrong.json"), "{stderr}");
     assert!(stderr.contains("unknown field `leafs`"), "{stderr}");
     Ok(())
 }
 
-/// **`LOOM-host`** / **`LOOM-command`.** `sto <definition.json>` runs a
-/// loom that is a definition and a folder of commands, and nothing else:
-/// no host document. What is posted is placed at the start. The command
-/// for `check` is `leaves/check` beside the definition: it passed, and the
+/// **`LOOM-host`** / **`LOOM-command`.** `sto <weave.json>` runs a
+/// loom that is a weave and a folder of commands, and nothing else:
+/// no threading. What is posted is placed at the start. The command
+/// for `check` is `leaves/check` beside the weave: it passed, and the
 /// change is `green`, or failed, and it is `red`. Run as a user would run
 /// it, as a process.
 #[tokio::test]

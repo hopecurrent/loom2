@@ -244,7 +244,7 @@ async fn loom_http_submit_a_body_not_an_object_replies_400_in_words() -> TestRes
 }
 
 /// **`LOOM-arrival`.** An `Idempotency-Key` that is not a Structured Field
-/// String is refused, in words: the draft makes it one.
+/// String is refused, in words: the weave makes it one.
 #[tokio::test]
 async fn loom_http_submit_a_key_not_a_string_replies_400_in_words() -> TestResult {
     let said =

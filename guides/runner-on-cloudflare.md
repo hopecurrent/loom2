@@ -5,7 +5,7 @@
 > `checking` runs `check`. On a Worker each of the two commands runs in a
 > container that exists only while it runs, as
 > [`crates/worker/wrangler.jsonc`](../crates/worker/wrangler.jsonc) sets it
-> up. The runner's host document, its definition and its Worker
+> up. The runner's threading, its weave and its Worker
 > configuration (`examples/runner.json`,
 > `examples/definitions/runner.json`, `crates/worker/wrangler.runner.jsonc`),
 > which the rest of this guide names, are gone with it. This guide is
@@ -33,7 +33,7 @@ containers. **It has not been deployed.** On 2026-12-08 the local run showed:
 - other hosts could not be reached, and another repository, a push to `main`
   and a push of a tag were each refused;
 - a command that ran past a 25 second limit was killed and reported failed;
-- the same host document was read unchanged by the Worker and by the binary.
+- the same threading was read unchanged by the Worker and by the binary.
 
 Not yet shown: the deploy itself, how long a container takes to start on
 Cloudflare, and the image being built and pushed to Cloudflare's registry.
@@ -56,7 +56,7 @@ it. Hold the deploy until that is in place, or keep the address private.
 
 ## How it works
 
-Nothing is added to a host document for it. The Worker reads the document
+Nothing is added to a threading for it. The Worker reads the document
 the native host reads, `examples/runner.json` key
 for key, and a leaf is still a command:
 
@@ -80,16 +80,16 @@ the exit status picks the result, 0 the first. Anything else is a failure
 whose reason is the end of stderr. The runner's run declares one result,
 `worked`, which `scripts/work` names; the result is the same arrival,
 `worked` or `work-failed`, with the same ID, so it is taken once. An
-effect the host document gives no command for runs `leaves/<effect>` in
+effect the threading gives no command for runs `leaves/<effect>` in
 the image's working directory, as the native host runs it beside the
-definition.
+weave.
 
 Which image the command runs in belongs to the deployment and is said in
-the Worker's configuration, not in the host document or the definition.
+the Worker's configuration, not in the threading or the weave.
 There are two images:
 
 - **The base image**, [`containers/command/Dockerfile`](../containers/command/Dockerfile),
-  is loom's. It is Debian with curl and one script,
+  is Stoe's. It is Debian with curl and one script,
   [`loom-command`](../containers/command/loom-command), as its entry. The
   entry asks the Worker for the command line and the envelope, runs
   `sh -c <command>` in the image's working directory, and sends back the
@@ -100,10 +100,10 @@ There are two images:
   ```
 
 - **Your image** starts `FROM loom-command:local` and adds what your
-  commands need. It holds nothing else of loom's.
+  commands need. It holds nothing else of Stoe's.
   [`containers/runner/Dockerfile`](../containers/runner/Dockerfile) is the
   runner's, as a worked example: git, jq, a C toolchain, Node, pi and Rust,
-  and `scripts/work` where the host document says it is. In a container
+  and `scripts/work` where the threading says it is. In a container
   `scripts/work` does both parts of the work itself: it clones over HTTPS,
   runs the agent and the tests, and pushes.
 
@@ -111,7 +111,7 @@ There are two images:
 
 After `scripts/build-command-image`, this in `crates/worker` runs the
 Worker and its containers on your machine, with docker and no
-Cloudflare account. The Worker knows no definition by name: it is handed
+Cloudflare account. The Worker knows no weave by name: it is handed
 the runner's, the file
 `examples/definitions/runner.json`,
 as the variable `DEFINITION`.
@@ -149,7 +149,7 @@ GIT_TOKEN=your repository token
    `MODEL_KEY` is the OpenRouter key. `GIT_TOKEN` is a token that may read
    and write the repositories worked on; for GitHub, a fine-grained token
    with read and write on Contents, for those repositories only.
-4. Deploy, handing the Worker the runner's definition:
+4. Deploy, handing the Worker the runner's weave:
 
    ```bash
    npx wrangler deploy --config wrangler.runner.jsonc \

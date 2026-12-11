@@ -43,7 +43,7 @@ pub const MANIFEST_PATH: &str = "/.well-known/loom.json";
 pub const RECORDS_PATH: &str = "/records";
 
 /// The request header that is a post's own ID (`LOOM-arrival`): the IETF
-/// httpapi draft "The Idempotency-Key HTTP Header Field" (decision 0025,
+/// httpapi weave "The Idempotency-Key HTTP Header Field" (decision 0025,
 /// the standing rule).
 pub const IDEMPOTENCY_KEY: &str = "Idempotency-Key";
 
@@ -55,7 +55,7 @@ pub const HELD_PATH: &str = "/held";
 /// with or without the token (decision 0025).
 pub const HEALTH_PATH: &str = crate::host::OPEN_PATH;
 
-/// The media type the health reply is sent as, from the IETF draft
+/// The media type the health reply is sent as, from the IETF weave
 /// "Health Check Response Format for HTTP APIs".
 pub const HEALTH_TYPE: &str = "application/health+json";
 
@@ -81,20 +81,20 @@ pub fn release_of(version: &str, commit: Option<&str>) -> String {
     }
 }
 
-/// What a loom says of the draft it runs: its name, and the SHA-256 of
-/// the draft's bytes as the host was handed them, in lower-case hex.
+/// What a loom says of the weave it runs: its name, and the SHA-256 of
+/// the weave's bytes as the host was handed them, in lower-case hex.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
     /// The loom's name, as its manifest says it.
     pub name: String,
-    /// The SHA-256 of the draft's bytes; none when the host was handed no
+    /// The SHA-256 of the weave's bytes; none when the host was handed no
     /// bytes, only a loom's parts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
 }
 
 impl Draft {
-    /// The draft called `name` whose bytes are `bytes`.
+    /// The weave called `name` whose bytes are `bytes`.
     #[must_use]
     pub fn of(name: impl Into<String>, bytes: &[u8]) -> Self {
         Self {
@@ -481,7 +481,7 @@ pub fn posted(body: Value) -> Result<Value, SubmitError> {
 /// The post's own ID, read from its `Idempotency-Key` header, when it has
 /// one (`LOOM-arrival`). With no header, every post is new.
 ///
-/// The draft makes the header an Item Structured Field whose value is a
+/// The weave makes the header an Item Structured Field whose value is a
 /// String (RFC 9651, section 3.3.3): in double quotes, printable ASCII,
 /// with `\"` and `\\` the only escapes. The key is what the quotes hold,
 /// and two keys are the same key when they match exactly.

@@ -1,4 +1,4 @@
-# Loom
+# Stoe
 
 A loom checks one thing. Several looms together move work from start to
 finish, with no central server and no step that can be skipped or weakened.
@@ -86,8 +86,8 @@ cargo run --bin sto -- --draft examples/definitions/dev.json --port 3000   # /.w
 Three looms on one machine do a piece of work from start to finish: `dev`
 hands the work out and gates what comes back, `runner` has the work done,
 and `ci` admits the result. They are examples, not part of the host: each
-is a definition file under [`examples/definitions/`](examples/definitions)
-and has a host document under [`examples/`](examples), and one command
+is a weave file under [`examples/definitions/`](examples/definitions)
+and has a threading under [`examples/`](examples), and one command
 starts it. Start each in its own
 terminal, from this directory:
 
@@ -97,7 +97,7 @@ cargo run --bin sto -- --host examples/ci.json
 LOOM_AGENT='your-agent-command' cargo run --bin sto -- --host examples/runner.json
 ```
 
-A host document is everything a host is told, as data. This is the
+A threading is everything a host is told, as data. This is the
 runner's:
 
 ```json
@@ -120,20 +120,20 @@ runner's:
 }
 ```
 
-`draft` is the definition: the path of a definition written as JSON. No
-host knows a definition by name, so a loom is always started from its
+`draft` names the weave: the path of a weave written as JSON. No
+host knows a weave by name, so a loom is always started from its
 file. `data` is the file its records are kept in, and `leaves`
-binds each effect the definition names to the command that carries it out,
+binds each effect the weave names to the command that carries it out,
 with a time limit. A key the document does not know is an error.
 
 The host finds an effect's command in three places, the first that has
-one: the host document's `leaves`; the run in the definition, which may
+one: the threading's `leaves`; the run in the weave, which may
 carry its command, `{ "effect": "check", "results": ["green", "red"],
 "sh": "./check" }`; and the file named for the effect in a `leaves` folder
-beside the definition's file, `leaves/check`. The machine's command path
+beside the weave's file, `leaves/check`. The machine's command path
 is never searched.
 A host with no command for an effect a way out runs does not start, and
-says where it looked. A leaf in the host document may name only a `limit`
+says where it looked. A leaf in the threading may name only a `limit`
 or `results`, and its command is then found the same way.
 
 A loom notifies its downstreams, and a notified host polls that upstream.
@@ -149,8 +149,8 @@ upstreams are asked regardless, is what brings the record then. It is
 `"1s"` when it is left out, an hour here because the looms notify each
 other, and `"off"` is no regular poll at all.
 
-A definition names its entry states, the states a record that arrives may
-be placed in, and names no other loom. The host document says where each
+A weave names its entry states, the states a record that arrives may
+be placed in, and names no other loom. The threading says where each
 record is placed: it binds each source and record type to one entry state.
 There are three sources. `upstreams` gives, for the address of each loom to
 poll, each record type to ask it for and that type's entry state: this
@@ -167,12 +167,12 @@ a way of its own to go; the runner checks a `worked` in `reported`. An
 reply with no entry state bound is the input to the record that ran
 the effect, and is not kept. Posted and polled records have no default: one from a source
 and of a type the document binds to nothing is refused, with the reason.
-A binding to a state the definition does not name as an entry state stops
-the host starting. So the same definition runs anywhere: move a loom and only the
-addresses in the host documents change.
+A binding to a state the weave does not name as an entry state stops
+the host starting. So the same weave runs anywhere: move a loom and only the
+addresses in the threadings change.
 
 A host listens on `127.0.0.1` unless it is told another address, with
-`"listen"` in the host document or `--listen`: anyone who can reach the
+`"listen"` in the threading or `--listen`: anyone who can reach the
 port can post a record, and so have a command run. `--listen 0.0.0.0`
 listens on every interface; the container image passes it, because a
 container's loopback is not reachable from outside the container.
@@ -181,7 +181,7 @@ Some flags say one of these things too (`--draft`, `--port`, `--listen`,
 `--data`, `--poll-ms`, `--run`), and a flag given beside `--host` stands over the
 document: `--port 4002` moves this runner and changes nothing else. No
 flag binds a source to an entry state, or lists whom to notify: that is
-said in a host document.
+said in a threading.
 
 Then post a work item to the dev loom:
 
@@ -218,7 +218,7 @@ or a Worker's storage written earlier does not open. Remove the journal
 file named by `data` before upgrading, and on a Worker the object's
 storage, then post the work again.
 
-The runner's definition runs one effect, `work`, on its way out of
+The runner's weave runs one effect, `work`, on its way out of
 `queued`, and declares the one result its command gives:
 `.run("work", ["worked"])`. The `work` leaf tells the runner's host which
 command does the work, and binds `worked` to `reported`, where the runner
@@ -267,7 +267,7 @@ scripts/build-agent-image
 It is `loom-agent:local`, from
 [`containers/agent/Dockerfile`](containers/agent/Dockerfile): Debian with
 git, jq, curl, a C toolchain, Node, the [pi](https://pi.dev) coding agent
-and Rust (stable, with clippy and rustfmt). Build it again when
+and Rust (1.100.1, with clippy and rustfmt). Build it again when
 [`scripts/work-inside`](scripts/work-inside) changes: the image holds a
 copy.
 
@@ -341,8 +341,8 @@ what you can.
 ## The runner on Cloudflare
 
 The runner loom can be hosted on a Cloudflare Worker, and then each piece of
-work is done in a container that exists only while the work runs. The host
-document is the one the binary reads; a leaf is still a command. It has been
+work is done in a container that exists only while the work runs. The
+threading is the one the binary reads; a leaf is still a command. It has been
 built and run locally under `wrangler dev`, and has not been deployed.
 
 [The guide](guides/runner-on-cloudflare.md) has what you need, how to try it
@@ -388,11 +388,11 @@ consumes, and what it produces. This is the ci loom, whole:
 }
 ```
 
-A host serves any definition file the same way: put its path in the host
-document, `"draft": "examples/definitions/ci.json"`, or give it to
+A host serves any weave file the same way: put its path in the
+threading, `"draft": "examples/definitions/ci.json"`, or give it to
 `--draft`. Nothing is compiled for it, and no Rust type describes its
 record: the record is the JSON that arrived. A name that is not a file is
-not a definition: `sto --draft dev` stops with `sto: definition dev: No
+not a weave: `sto --draft dev` stops with `sto: weave dev: No
 such file or directory (os error 2)`.
 
 A way out that has something done says so with `run`: the effect, and the
@@ -400,21 +400,21 @@ results its command may give, `{ "effect": "check", "results": ["green",
 "red"] }`. The way out then waits for one of them, or for the effect's
 failure, `{ "failed": "check" }`; a loom that does not listen for each does
 not start. A result arrives as a record of its own, naming the record
-that ran the effect. Where the host document binds it to an entry state it
+that ran the effect. Where the threading binds it to an entry state it
 is held there and moves on its own way, as the runner's `worked` does;
 otherwise it is the input to the record that ran the effect and is not
 kept. The command after a result is given that result's fields as
 `.input`, beside the record as `.record`.
 
 A loom of your own may be that file alone: `sto looms/check.json`. With no
-host document, a record posted of a type the definition consumes enters its
-entry state, when it names one; when it names several, a host document says
+threading, a record posted of a type the weave consumes enters its
+entry state, when it names one; when it names several, a threading says
 which. Each effect's command is then the `sh` its run carries, or the file
-`leaves/<effect>` beside the definition, and its exit status picks the
+`leaves/<effect>` beside the weave, and its exit status picks the
 result when it prints nothing: 0 the first, 1 the second.
 
-A definition can run commands, whether it carries them or names an effect
-the host has a command for, and a host runs every definition the same way,
+A weave can run commands, whether it carries them or names an effect
+the host has a command for, and a host runs every weave the same way,
 wherever it came from. Do not run a loom you do not trust.
 
 ## How it is built
@@ -425,11 +425,11 @@ for storage and communication. Both are swappable. Each step the engine
 tries each record that is due against its table and takes the one
 transition whose rule passes; nothing else has to say what to try next.
 
-That is the whole specification: a loom's definition is a document, as
+That is the whole specification: a loom's weave is a document, as
 the examples in `examples/definitions/` are; `way_out()` in
 `crates/core/src/walk.rs` takes a record's first open way out;
 `crates/engine/src/step.rs` moves the records; and the host that serves
-any definition and calls `step` is `crates/server/src/weave.rs`, and on
-Cloudflare `crates/worker/src/host.rs`. Neither host knows a definition
+any weave and calls `step` is `crates/server/src/weave.rs`, and on
+Cloudflare `crates/worker/src/host.rs`. Neither host knows a weave
 by name: the native host reads it from a file, and a Worker is handed it
 as data.

@@ -81,7 +81,7 @@ fn looms_verb_a_state_given_one_command_builds() -> Result<(), String> {
     Ok(())
 }
 
-/// **`LOOM-construct`** / **`LOOM-exit`.** A definition read from JSON
+/// **`LOOM-construct`** / **`LOOM-exit`.** A weave read from JSON
 /// whose `checking` runs `./check` builds a loom with that one command, a
 /// completed row to `landing`, a failed row to `queued`, and a timeout.
 #[test]
@@ -998,7 +998,7 @@ fn looms_exit_a_way_out_beside_a_command_is_refused() -> Result<(), String> {
 
 /// **`LOOM-exit`** / **`LOOM-timeout`** / **`LOOM-construct`.** `after` may
 /// stand beside a command: a state with a command and a timeout builds,
-/// whether its timeout is written as a definition writes one, a guarded way
+/// whether its timeout is written as a weave writes one, a guarded way
 /// out with no ending, or is in the parts' timeouts alone. A timeout's way
 /// out is one way out: a second guarded one beside it is refused.
 #[test]

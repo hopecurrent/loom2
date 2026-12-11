@@ -22,13 +22,13 @@ impl Drop for Scratch {
     }
 }
 
-/// A draft, as its bytes are written: spaces and all, so that its SHA-256
-/// is of what was handed over and not of the draft read and written again.
+/// A weave, as its bytes are written: spaces and all, so that its SHA-256
+/// is of what was handed over and not of the weave read and written again.
 const DESK: &str = "{ \"weavecode\": 1, \"start\": \"new\",\n  \"state\": { \"new\": { \"move\": [{ \"go\": \"done\" }] }, \"done\": {} } }\n";
 
 /// Decision 0025. `GET /health` replies 200 as `application/health+json`:
 /// `status` `pass`, `releaseId` the build, `version` the weavecode
-/// version, and the draft's name and the SHA-256 of its file's bytes. It
+/// version, and the weave's name and the SHA-256 of its file's bytes. It
 /// is served without the token when one is set, where `GET /held` is not.
 #[tokio::test]
 async fn health_says_the_loom_runs_and_what_it_is() -> TestResult {

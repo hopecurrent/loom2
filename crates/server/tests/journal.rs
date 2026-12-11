@@ -386,7 +386,7 @@ async fn leased(client: &reqwest::Client, base: &str) -> Result<AsItStands, Fail
 async fn looms_host_restarted_loom_loses_nothing_it_replied_201_for() -> TestResult {
     let file = JournalFile::new("restart");
     let client = reqwest::Client::new();
-    // The loom is named after its definition's file.
+    // The loom is named after its weave's file.
     let definition = JournalFile::called(&format!("loom-journal-{}-dev.json", std::process::id()));
     fs::write(definition.path(), leasing().to_json())?;
     let dev = definition.path().to_path_buf();

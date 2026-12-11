@@ -1,7 +1,7 @@
-//! A definition is data (decision 0003, plan item 14.7).
+//! A weave is data (decision 0003, plan item 14.7).
 //!
-//! **`LOOM-construct`.** A definition written as a JSON document is the
-//! definition the builder writes: it round-trips, it yields the same table,
+//! **`LOOM-construct`.** A weave written as a JSON document is the
+//! weave the builder writes: it round-trips, it yields the same table,
 //! and what is wrong with it is the `ConstructionError` a Rust one gets.
 
 use std::error::Error;
@@ -23,7 +23,7 @@ struct Ticket {
     green: bool,
 }
 
-/// A definition that uses every word the builder has.
+/// A weave that uses every word the builder has.
 #[rustfmt::skip]
 fn code() -> Definition {
     Definition::new()
@@ -56,8 +56,8 @@ fn rows(parts: &LoomParts<Ticket>) -> Vec<(&str, &str, &str)> {
         .collect()
 }
 
-/// **`LOOM-construct`.** A definition written to JSON and read back is the
-/// same definition, and the two build equal tables: the same rows, and the
+/// **`LOOM-construct`.** A weave written to JSON and read back is the
+/// same weave, and the two build equal tables: the same rows, and the
 /// same way out for a record whatever its state, its fields and the time.
 #[test]
 fn looms_construct_definition_round_trips_through_json() -> TestResult {
@@ -157,7 +157,7 @@ fn looms_construct_definition_document_is_laid_out_to_be_read() {
     assert_eq!(read.ok(), Some(awkward));
 }
 
-/// **`LOOM-construct`.** A definition read from JSON with a way out that can
+/// **`LOOM-construct`.** A weave read from JSON with a way out that can
 /// never be taken gets the error a Rust one gets, and so does one whose
 /// start is not a state it has, and one that names no start: every fault,
 /// in the same order (**`LOOM-start`**).
@@ -216,7 +216,7 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
     assert_eq!(bare, Definition::new().state("queued").go("leased").into());
     let errors = parts(bare).err().unwrap_or_default();
     assert_eq!(errors, [ConstructionError::NoStart]);
-    assert_eq!(errors[0].to_string(), "the definition names no start");
+    assert_eq!(errors[0].to_string(), "the weave names no start");
 
     let listed = "{ \"entries\": [\"queued\", \"returned\"], \"state\": { \"queued\": {} } }";
     let error = Definition::from_json(listed)
@@ -224,7 +224,7 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
         .map(|error| error.to_string());
     assert!(
         error.as_deref().is_some_and(|error| error.starts_with(
-            "`entries` is not read: a definition names its one start, as in \"start\": \"received\""
+            "`entries` is not read: a weave names its one start, as in \"start\": \"received\""
         )),
         "{error:?}"
     );
@@ -246,10 +246,10 @@ fn looms_construct_definition_read_from_json_gets_the_same_errors() -> TestResul
     Ok(())
 }
 
-/// **`LOOM-entry`** / **`LOOM-manifest`.** A definition says nothing of
+/// **`LOOM-entry`** / **`LOOM-manifest`.** A weave says nothing of
 /// what it consumes: a record of any type is placed where it is sent. A
 /// document that writes `consumes` is not read, and the error lists the
-/// keys a definition has.
+/// keys a weave has.
 #[test]
 fn looms_entry_a_definition_that_says_what_it_consumes_is_not_read() {
     let consuming = r#"{ "weavecode": 1, "start": "queued", "state": { "queued": {} }, "consumes": ["work-item"] }"#;
@@ -269,9 +269,9 @@ fn looms_entry_a_definition_that_says_what_it_consumes_is_not_read() {
     );
 }
 
-/// **`LOOM-no-produce`** / **`LOOM-words`.** A definition says nothing of
+/// **`LOOM-no-produce`** / **`LOOM-words`.** A weave says nothing of
 /// producing: a document that writes `produces`, with what a produced
-/// record carries, is not read, and the error lists the keys a definition
+/// record carries, is not read, and the error lists the keys a weave
 /// has, none of which is `produces`.
 #[test]
 fn looms_no_produce_a_definition_that_says_what_it_produces_is_not_read() {
@@ -293,9 +293,9 @@ fn looms_no_produce_a_definition_that_says_what_it_produces_is_not_read() {
     );
 }
 
-/// A draft says which weavecode it is written in, `"weavecode": 1` at the
+/// A weave says which weavecode it is written in, `"weavecode": 1` at the
 /// top (decision 0025, point 12), and one without it is refused, with
-/// words that say what to write: an empty draft too. A definition is
+/// words that say what to write: an empty weave too. A weave is
 /// written back with `"weavecode": 1` first.
 #[test]
 fn a_draft_without_weavecode_is_refused() -> TestResult {
@@ -309,7 +309,7 @@ fn a_draft_without_weavecode_is_refused() -> TestResult {
             .unwrap_or_default();
         assert!(
             error.starts_with(
-                "a draft says the weavecode it is written in, at the top: write \"weavecode\": 1"
+                "a weave says the weavecode it is written in, at the top: write \"weavecode\": 1"
             ),
             "{bare}: {error:?}"
         );
@@ -329,7 +329,7 @@ fn a_draft_without_weavecode_is_refused() -> TestResult {
     Ok(())
 }
 
-/// A draft that says any weavecode but `1` (decision 0025, point 12) is a
+/// A weave that says any weavecode but `1` (decision 0025, point 12) is a
 /// read error that names the version written and the versions this loom
 /// reads: another number, the string `"1"`, `null`, and a number that is
 /// not whole are all refused.
@@ -358,7 +358,7 @@ fn a_draft_that_says_another_weavecode_is_not_read() {
     }
 }
 
-/// **`LOOM-start`** / **`LOOM-construct`.** A definition names its start
+/// **`LOOM-start`** / **`LOOM-construct`.** A weave names its start
 /// at the top, `"start": "<state>"`, and no other state a record may come
 /// in at (decision 0020, points 2 and 8): it builds, and the loom knows its
 /// start and its states. A second start cannot be written: the key said
@@ -407,7 +407,7 @@ fn looms_start_a_definition_with_a_start_and_no_side_channel_builds() -> TestRes
     Ok(())
 }
 
-/// **`LOOM-construct`.** What `Loom::new` checks, it checks of a definition
+/// **`LOOM-construct`.** What `Loom::new` checks, it checks of a weave
 /// read from JSON as of any other: a loom with no address of its own is
 /// refused, and the same one with an address is built.
 #[test]
@@ -582,7 +582,7 @@ fn looms_construct_definition_old_form_is_refused_in_words() {
     let cases = [
         (
             r#"{ "loom": "x", "state": { "a": {} } }"#,
-            "`loom` is not read: a definition has no name; the host names the loom, with --name or else the definition's file name",
+            "`loom` is not read: a weave has no name; the host names the loom, with --name or else the weave's file name",
         ),
         (
             r#"{ "states": { "a": [{ "go": "b" }] } }"#,
@@ -615,7 +615,7 @@ fn looms_construct_definition_old_form_is_refused_in_words() {
     }
 }
 
-/// A definition whose start, `checking`, has the command `line` under the
+/// A weave whose start, `checking`, has the command `line` under the
 /// verb `verb`, and after it a guarded completed way out and an unguarded one
 /// to `landing`, a failed one to `queued` and a timeout to `queued`.
 fn commanded(verb: &str, line: &Value) -> String {
@@ -653,8 +653,8 @@ fn exits(parts: &LoomParts<Ticket>) -> Vec<(&str, &str, Option<Exited>, bool)> {
 }
 
 /// **`LOOM-verb`.** Each of `run`, `take` and `query` is a key of the
-/// state: a definition read from JSON, written and read again, is the same
-/// definition; the command is written first, before its ways out; and the
+/// state: a weave read from JSON, written and read again, is the same
+/// weave; the command is written first, before its ways out; and the
 /// parts have the command the JSON says.
 #[test]
 fn looms_verb_each_command_round_trips_through_json() -> TestResult {
@@ -723,7 +723,7 @@ fn looms_exit_completed_and_failed_are_read_and_written_as_written() -> TestResu
 }
 
 /// **`LOOM-exit`** / **`LOOM-construct`.** Which way out after a command is
-/// never reached is not a fault of the definition: its parts are built, and
+/// never reached is not a fault of the weave: its parts are built, and
 /// `Loom::new` says it.
 #[test]
 fn looms_exit_dead_way_out_after_a_command_is_for_loom_new() -> TestResult {
@@ -870,7 +870,7 @@ fn looms_exit_passed_is_a_read_error_that_says_completed() {
     );
 }
 
-/// `built`, read back from `json`, is the same definition, and `built`
+/// `built`, read back from `json`, is the same weave, and `built`
 /// writes `json`, laid out as it is.
 fn mirrors(built: &Definition, json: &str) -> TestResult {
     assert_eq!(&Definition::from_json(json)?, built, "{json}");
@@ -880,7 +880,7 @@ fn mirrors(built: &Definition, json: &str) -> TestResult {
 
 /// **`LOOM-verb`.** `.run(line)`, `.take(line)` and `.query(line)` on an
 /// open state are the keys `run`, `take` and `query` of the state: the
-/// definition the calls write is the one its JSON reads as, and writes
+/// weave the calls write is the one its JSON reads as, and writes
 /// that JSON. A line is a string or a list, as in the document.
 #[test]
 fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
@@ -912,7 +912,7 @@ fn looms_verb_the_rust_calls_for_a_command_mirror_the_json() -> TestResult {
 
 /// **`LOOM-exit`.** `.completed(state)` and `.failed(state)` are the ways out
 /// after the command, each holding its state, and `.when(…)` after one is
-/// the `when` beside it (R1): the definition the calls write is the one
+/// the `when` beside it (R1): the weave the calls write is the one
 /// its JSON reads as, and writes that JSON.
 #[test]
 #[rustfmt::skip]
@@ -984,9 +984,9 @@ fn looms_exit_the_rust_calls_for_completed_and_failed_mirror_the_json() -> TestR
 }
 
 /// **`LOOM-start`** / **`LOOM-construct`.** `.start(state)` is `start` at
-/// the top of the document, on the definition or after a state; said
-/// twice, the last one stands, as a definition has one start: the
-/// definition the calls write is the one its JSON reads as, and writes
+/// the top of the document, on the weave or after a state; said
+/// twice, the last one stands, as a weave has one start: the
+/// weave the calls write is the one its JSON reads as, and writes
 /// that JSON.
 #[test]
 fn looms_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
@@ -1006,7 +1006,7 @@ fn looms_start_the_rust_call_for_start_mirrors_the_json() -> TestResult {
 }
 
 /// **`LOOM-construct`.** `.otherwise(state)` holds the state, as
-/// `otherwise` does in the document (decision 0021): the definition the
+/// `otherwise` does in the document (decision 0021): the weave the
 /// calls write is the one its JSON reads as, and writes that JSON.
 #[test]
 #[rustfmt::skip]
@@ -1032,7 +1032,7 @@ fn looms_construct_the_rust_call_for_otherwise_mirrors_the_json() -> TestResult 
 }
 
 /// **`LOOM-guard`.** A condition reads no other record (decision 0019):
-/// `arrived` and `input` are not keys of a condition. A definition that
+/// `arrived` and `input` are not keys of a condition. A weave that
 /// writes either in a condition is not read, and the error lists the keys a
 /// condition has.
 #[test]

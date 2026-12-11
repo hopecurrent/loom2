@@ -1,8 +1,8 @@
-//! The issues draft, `examples/issues`, on the laptop host.
+//! The issues weave, `examples/issues`, on the laptop host.
 //!
 //! **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-command`** /
 //! **`LOOM-stdin`** / **`LOOM-http-submit`** / **`LOOM-http-held`.**
-//! Decision 0025, point 10: the first draft deployed holds issues. An issue
+//! Decision 0025, point 10: the first weave deployed holds issues. An issue
 //! is posted to `posted`, whose command `validate` is run on it: it is
 //! `accepted` when the issue follows the format and `rejected` when it does
 //! not. The loom is started from the example's own `threading.json` and
@@ -67,11 +67,11 @@ fn image_is_here(test: &str) -> bool {
     here
 }
 
-/// The example's threading, settled, serving the draft beside it on a random
+/// The example's threading, settled, serving the weave beside it on a random
 /// localhost port.
 fn threading() -> Result<host::Host, Failure> {
     let mut settled = host::settle(host::read(&example().join("threading.json"))?)?;
-    // **`LOOM-host`.** The draft is found beside the threading.
+    // **`LOOM-host`.** The weave is found beside the threading.
     assert_eq!(
         settled.draft,
         example().join("issues.json").display().to_string()

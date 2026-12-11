@@ -1,9 +1,9 @@
 //! The fixtures the CUE schemas in `cue/` are checked against, read by the
 //! loom itself.
 //!
-//! **`LOOM-construct`.** `cue/testdata/draft/ok` holds drafts a loom is
-//! built from, and `cue/testdata/draft/bad` drafts it refuses, whether when
-//! read or when built. `cue/testdata/threading` holds host documents the
+//! **`LOOM-construct`.** `cue/testdata/draft/ok` holds weaves a loom is
+//! built from, and `cue/testdata/draft/bad` weaves it refuses, whether when
+//! read or when built. `cue/testdata/threading` holds threadings the
 //! same way (**`LOOM-host`**). `cue/check --test` holds the schemas to the
 //! same files, so the schemas and the reader cannot drift apart unseen.
 
@@ -33,7 +33,7 @@ fn fixtures(kind: &str, verdict: &str) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     Ok(files)
 }
 
-/// Why the loom refuses the draft `json`, or `None` when it builds a loom
+/// Why the loom refuses the weave `json`, or `None` when it builds a loom
 /// from it.
 fn refused(json: &str) -> Option<String> {
     let definition = match Definition::from_json(json) {
@@ -48,7 +48,7 @@ fn refused(json: &str) -> Option<String> {
     Loom::new(parts).err().map(|errors| format!("{errors:?}"))
 }
 
-/// **`LOOM-construct`.** Every draft the schema passes, the loom builds.
+/// **`LOOM-construct`.** Every weave the schema passes, the loom builds.
 #[test]
 fn looms_construct_every_cue_ok_draft() -> TestResult {
     for file in fixtures("draft", "ok")? {
@@ -58,7 +58,7 @@ fn looms_construct_every_cue_ok_draft() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** Every draft the schema refuses, the loom refuses.
+/// **`LOOM-construct`.** Every weave the schema refuses, the loom refuses.
 #[test]
 fn looms_construct_refuses_every_cue_bad_draft() -> TestResult {
     for file in fixtures("draft", "bad")? {
@@ -68,7 +68,7 @@ fn looms_construct_refuses_every_cue_bad_draft() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** Every host document the schema passes, the host reads.
+/// **`LOOM-host`.** Every threading the schema passes, the host reads.
 #[test]
 fn looms_host_reads_every_cue_ok_threading() -> TestResult {
     for file in fixtures("threading", "ok")? {
@@ -78,7 +78,7 @@ fn looms_host_reads_every_cue_ok_threading() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** Every host document the schema refuses, the host
+/// **`LOOM-host`.** Every threading the schema refuses, the host
 /// refuses.
 #[test]
 fn looms_host_refuses_every_cue_bad_threading() -> TestResult {

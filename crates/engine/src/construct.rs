@@ -3,7 +3,7 @@
 //! **`LOOM-construct`.** A loom MUST NOT start when its table, manifest, or
 //! effect set is internally inconsistent. It MUST report every inconsistency.
 //!
-//! Each way a definition can be wrong is one [`ConstructionError`] variant,
+//! Each way a weave can be wrong is one [`ConstructionError`] variant,
 //! carrying what made it wrong. Every one is
 //! [`FailureKind::Construction`]: there is no loom to carry on with.
 //!
@@ -31,7 +31,7 @@ pub struct LoomParts<R, P = ()> {
     /// placed in when nothing places it elsewhere (decision 0018, point 2).
     pub start: String,
     /// Every state the loom has, each once: the start, each state the
-    /// definition opens, and each state a way out goes to.
+    /// weave opens, and each state a way out goes to.
     pub states: Vec<String>,
     /// Each timeout of the table: a state, and how long a record is in it
     /// before a way out of it opens. A step returns its next wake time from
@@ -76,12 +76,12 @@ pub struct Command {
     pub state: String,
     /// How the command is run.
     pub verb: Verb,
-    /// The line the definition gives, kept as written. What a host does
+    /// The line the weave gives, kept as written. What a host does
     /// with it is the host's: the engine never reads it.
     pub line: Line,
 }
 
-/// **`LOOM-verb`.** A command as the definition writes it (decision 0020,
+/// **`LOOM-verb`.** A command as the weave writes it (decision 0020,
 /// point 7): a string, the line to run, or a list, the program and each
 /// argument. Written in a document as itself: `"./check --strict"` or
 /// `["./check", "--strict"]`.
@@ -187,7 +187,7 @@ impl<R, P> Loom<R, P> {
     /// then the manifest's name and endpoint. Construction does no IO: no
     /// clock, no socket, no fetch.
     ///
-    /// A definition says which states it has and which is the start; see
+    /// A weave says which states it has and which is the start; see
     /// [`Definition::parts`](crate::define::Definition::parts).
     ///
     /// # Errors
@@ -277,7 +277,7 @@ impl<R, P> Loom<R, P> {
 /// order [`Loom::new`] documents: the table's, then the commands', then each
 /// way out beside a command. Everything but the manifest, whose address is
 /// the caller's: [`Definition::parts`](crate::define::Definition::parts)
-/// runs this too, so a draft with faults of its own says these as well.
+/// runs this too, so a weave with faults of its own says these as well.
 pub(crate) fn check_table_and_commands<R, P>(
     table: &[Transition<R, P>],
     commands: &[Command],
@@ -497,7 +497,7 @@ pub enum ConstructionError {
         /// The endpoint, as the manifest gives it.
         endpoint: String,
     },
-    /// **`LOOM-start`.** The definition names no start, so a record that
+    /// **`LOOM-start`.** The weave names no start, so a record that
     /// comes in has nowhere to be placed.
     NoStart,
     /// A way out is written after a way out of the same state that has no
@@ -512,9 +512,9 @@ pub enum ConstructionError {
         to: String,
     },
     /// **`LOOM-start`.** The start is a state the loom does not have: the
-    /// definition never opens it and no way out leads to it.
+    /// weave never opens it and no way out leads to it.
     UnknownStart {
-        /// The start, as the definition gives it.
+        /// The start, as the weave gives it.
         state: String,
     },
     /// **`LOOM-verb`.** A state is given more than one command. A state has
@@ -586,7 +586,7 @@ impl fmt::Display for ConstructionError {
                 f,
                 "manifest endpoint {endpoint:?} is not an http or https URL, or ends in `/`"
             ),
-            Self::NoStart => write!(f, "the definition names no start"),
+            Self::NoStart => write!(f, "the weave names no start"),
             Self::DeadWayOut { state, to, .. } => write!(
                 f,
                 "state {state:?}: the way out to {to:?} can never be taken, it is written after a way out with no condition"
