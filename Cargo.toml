@@ -29,3 +29,5 @@ axum = "0.8"
 clap = { version = "4", features = ["derive"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 nix = { version = "0.32", default-features = false, features = ["signal"] }
+lsp-server = "0.10"
+lsp-types = "0.97"

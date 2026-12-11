@@ -34,6 +34,8 @@ use loom_server::command;
 use loom_server::host::{self, HostDocument, WrittenLeaf};
 use tokio::signal::unix::{SignalKind, signal};
 
+mod lsp;
+
 /// The command line.
 #[derive(Debug, Parser)]
 #[command(
@@ -147,6 +149,10 @@ enum Tool {
         #[arg(value_name = "DRAFT")]
         draft: String,
     },
+    /// Serve the Language Server Protocol on stdin and stdout: each draft
+    /// opened or changed in an editor gets every fault `check` finds, as
+    /// diagnostics.
+    Lsp,
 }
 
 /// Parse the CLI, then run the tool it names, or else the server. Nothing
@@ -161,6 +167,7 @@ fn main() -> ExitCode {
             ExitCode::from(check(&draft, json, stdin, &mut out, &mut err))
         }
         Some(Tool::Graph { draft }) => draw(&draft),
+        Some(Tool::Lsp) => lsp::run(),
         None => match run(cli, |_| told_to_stop()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
