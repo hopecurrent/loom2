@@ -14,3 +14,8 @@ stoe-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+
+[dev-dependencies]
+# Holds schema/*.schema.json to the fixtures and the examples (tests/schema.rs):
+# a validator other than cue, as an editor's is. No fetching of schemas.
+jsonschema = { version = "0.65", default-features = false }
