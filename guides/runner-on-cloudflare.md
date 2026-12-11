@@ -206,7 +206,8 @@ each by the Worker:
   and any other request are refused
   ([`crates/worker/src/git.rs`](../crates/worker/src/git.rs)).
 
-A request to anything else fails. That includes package registries: work
+A request to anything else, but the ways out the deployment names
+([below](#what-a-command-may-reach)), fails. That includes package registries: work
 whose build downloads something will fail until that host is allowed in
 [`crates/worker/runner/index.js`](../crates/worker/runner/index.js).
 
@@ -217,6 +218,35 @@ loom check what comes back, and the runner's word is not trusted for more
 than that. And a start that is lost because the Worker was dropped between
 the step and the container is not made again: the lease runs out and the
 work is leased again.
+
+## What a command may reach
+
+Beside the model API and the git host, the deployment may name more ways
+out, in the Worker's variable `WAYS_OUT` (decision 0031, point 3). A
+command reaches clickhouse-loom this way. Each way out is an origin that
+exists only inside the container, the name of the secret that holds the
+address it leads to, and the name of the secret that holds its key:
+
+```jsonc
+"WAYS_OUT": "[{ \"at\": \"http://memory.stoe.internal\", \"to\": \"CLICKHOUSE_LOOM_URL\", \"bearer\": \"CLICKHOUSE_LOOM_TOKEN\" }]",
+"CONTAINER_ENV": "{ \"CLICKHOUSE_LOOM_URL\": \"http://memory.stoe.internal\", \"CLICKHOUSE_LOOM_TOKEN\": \"added-on-the-way-out\" }"
+```
+
+A request the command sends to `http://memory.stoe.internal` goes on to the
+address `CLICKHOUSE_LOOM_URL` holds, the same method, path, query and
+body, with `Authorization: Bearer <CLICKHOUSE_LOOM_TOKEN>` in place of
+what it carried. The address and the key are the Worker's secrets, and
+are written nowhere and are not in the container:
+
+```bash
+npx wrangler secret put CLICKHOUSE_LOOM_URL
+npx wrangler secret put CLICKHOUSE_LOOM_TOKEN
+```
+
+Under `wrangler dev` they go in `.dev.vars` beside the others. A way out
+whose secret is not set answers 502 and names the secret; a list that
+cannot be read stops each container's start and says what is wrong
+([`crates/worker/src/out.rs`](../crates/worker/src/out.rs)).
 
 ## What a piece of work costs
 
@@ -239,7 +269,7 @@ Cloudflare's published prices on 2026-12-08.
 ## Why part of it is JavaScript
 
 The loom and its host are Rust, the same crate as before. The class that
-owns a container, and the three ways out, are about 300 lines of JavaScript
+owns a container, and its ways out, are about 350 lines of JavaScript
 in [`crates/worker/runner/index.js`](../crates/worker/runner/index.js):
 workers-rs 0.9 can start and destroy a container but cannot intercept what
 it sends out, and cannot export the kind of class an intercept is handed.

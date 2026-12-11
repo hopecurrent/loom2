@@ -18,6 +18,8 @@
 //               MODEL_ORIGIN
 //   GIT_TOKEN   a token that may read and write the repositories worked on,
 //               added to what a container is allowed to ask of GIT_ORIGIN
+//   and the two each way out in WAYS_OUT names, below: the address it
+//   leads to and its key
 //
 // The Worker knows no weave by name. It is handed the one it serves as
 // data, in the variable DEFINITION, each time it is started or deployed,
@@ -90,6 +92,19 @@
     // One more, for when it is needed:
     //   "GIT_UPSTREAM"  where the Worker reaches the git host, when that is
     //                   not the address a work item writes
+    //
+    // The ways out the deployment names (decision 0031, point 3), as JSON.
+    // Each is an origin that exists only inside the container (`at`), the
+    // name of the secret that holds the address it leads to (`to`), and the
+    // name of the secret that holds its key (`bearer`). A request to `at`
+    // goes on to that address, its path and query kept, with
+    // `Authorization: Bearer <the key>`. Neither value is written here nor
+    // is in the container: the command is handed `at` and a placeholder.
+    // Not set, or [], there are none. For clickhouse-loom, with both
+    // variables set together:
+    //
+    //   "WAYS_OUT": "[{ \"at\": \"http://memory.stoe.internal\", \"to\": \"CLICKHOUSE_LOOM_URL\", \"bearer\": \"CLICKHOUSE_LOOM_TOKEN\" }]",
+    //   "CONTAINER_ENV": "{ \"OPENROUTER_API_KEY\": \"added-on-the-way-out\", \"CLICKHOUSE_LOOM_URL\": \"http://memory.stoe.internal\", \"CLICKHOUSE_LOOM_TOKEN\": \"added-on-the-way-out\" }"
   },
 
   // Which image a command runs in is said here and nowhere else.
