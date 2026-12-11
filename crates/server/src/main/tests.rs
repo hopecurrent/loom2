@@ -13,6 +13,11 @@ type Failure = Box<dyn Error + Send + Sync>;
 /// directory, where a test runs. No host knows them by name.
 const DEV: &str = "../../examples/definitions/dev.json";
 const INTAKE: &str = "../../examples/intake/intake.json";
+/// The dev draft by an absolute path, for a document written elsewhere.
+const DEV_ABSOLUTE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../examples/definitions/dev.json"
+);
 
 /// A queued work item, as a sender hands one to the dev example.
 fn work_item(id: &str) -> serde_json::Value {
@@ -218,16 +223,19 @@ fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Fail
 /// key; so is a file that is not there.
 #[test]
 fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure> {
+    // Written in the temporary directory, the document names its draft by
+    // an absolute path: a relative one is read from the document's folder.
     let document = Written::new(
         "dev",
-        r#"{
-            "loom": "../../examples/definitions/dev.json",
+        &serde_json::json!({
+            "loom": DEV_ABSOLUTE,
             "port": 0,
             "leaves": {
                 "work": { "command": "cat", "limit": "10m" },
                 "check": { "command": "cat" }
             }
-        }"#,
+        })
+        .to_string(),
     )?;
     let from_file = |more: &[&str]| {
         let file = document.0.to_string_lossy().into_owned();
@@ -356,7 +364,7 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     let _ = std::fs::remove_file(&file);
     let document = Written::new(
         "data",
-        r#"{ "loom": "../../examples/definitions/dev.json" }"#,
+        &serde_json::json!({ "loom": DEV_ABSOLUTE }).to_string(),
     )?;
     let hosted = || {
         let mut cli = cli(None);

@@ -232,7 +232,10 @@ impl FromIterator<(String, Leaf)> for Leaves {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostDocument {
-    /// The definition: the path of a definition's document.
+    /// The definition: the path of a definition's document. Written in a
+    /// document's file, a relative path is read from that file's folder;
+    /// given by `--loom`, from the directory the host is started in. A
+    /// document built by [`HostDocument::from_json`] keeps it as written.
     #[serde(default)]
     pub loom: Option<String>,
     /// The port to serve on.

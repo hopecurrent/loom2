@@ -115,6 +115,28 @@ fn check_0026_says_each_command_it_cannot_find_at_its_key() -> TestResult {
     Ok(())
 }
 
+/// Decision 0026, point 2, item 25.5a; `LOOM-host`: run from another
+/// folder, `check --host` finds the draft beside the threading, as the
+/// host does, and says its faults in the draft found there.
+#[test]
+fn check_0026_finds_the_draft_beside_the_threading_from_another_folder() -> TestResult {
+    let folder = Folder::new("beside")?;
+    folder.write("wdl/draft.json", DRAFT)?;
+    folder.write("wdl/threading.json", r#"{ "loom": "draft.json" }"#)?;
+
+    let output = folder.loom(&["check", "--host", "wdl/threading.json"])?;
+
+    assert_eq!(
+        text(&output.stdout),
+        "wdl/draft.json:5:7: state \"queued\": command \"work\": wdl/leaves/work: there is no such file\n\
+         wdl/draft.json:9:7: state \"checking\": command \"check\": wdl/leaves/check: there is no such file\n\
+         wdl/draft.json:13:7: state \"asking\": command \"./bin/ask\": ./bin/ask: there is no such file\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(text(&output.stderr), "");
+    Ok(())
+}
+
 /// Decision 0026, point 2, item 24.3; `LOOM-command`: a command found and
 /// able to run is not said, nor is a line the threading gives, which the
 /// host runs with `sh -c`. A file that is not executable, or a folder
