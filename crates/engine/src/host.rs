@@ -235,10 +235,10 @@ impl FromIterator<(String, Leaf)> for Leaves {
 pub struct HostDocument {
     /// The weave: the path of a weave's document. Written in a
     /// document's file, a relative path is read from that file's folder;
-    /// given by `--draft`, from the directory the host is started in. A
+    /// given by `--weave`, from the directory the host is started in. A
     /// document built by [`HostDocument::from_json`] keeps it as written.
     #[serde(default)]
-    pub draft: Option<String>,
+    pub weave: Option<String>,
     /// The port to serve on.
     #[serde(default)]
     pub port: Option<u16>,
@@ -278,6 +278,11 @@ pub struct HostDocument {
     /// A document that is read never holds it.
     #[serde(default, rename = "loom", deserialize_with = "no_loom")]
     pub old_loom: Option<Infallible>,
+    /// The key the weave was named under from the sweep of names to the
+    /// last sweep (decision 0030): known, so that it is refused in words.
+    /// A document that is read never holds it.
+    #[serde(default, rename = "draft", deserialize_with = "no_draft")]
+    pub old_draft: Option<Infallible>,
     /// The directory the document is read from: the directory of its
     /// file, or, for a document not read from a file, the working
     /// directory, an empty path. None when there is no document, only the
@@ -318,7 +323,7 @@ impl HostDocument {
             leaves.insert(name, leaf);
         }
         Self {
-            draft: self.draft.or(under.draft),
+            weave: self.weave.or(under.weave),
             port: self.port.or(under.port),
             listen: self.listen.or(under.listen),
             data: self.data.or(under.data),
@@ -332,6 +337,7 @@ impl HostDocument {
             log_keep: self.log_keep.or(under.log_keep),
             image: self.image.or(under.image),
             old_loom: None,
+            old_draft: None,
             folder: self.folder.or(under.folder),
         }
     }
@@ -344,12 +350,26 @@ impl HostDocument {
     }
 }
 
-/// The value under `loom`, refused: the key is `draft` now.
+/// The value under `loom`, refused: the key is `weave` now.
 fn no_loom<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Infallible>, D::Error> {
+    refused("loom", deserializer)
+}
+
+/// The value under `draft`, refused: the key is `weave` now.
+fn no_draft<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Infallible>, D::Error> {
+    refused("draft", deserializer)
+}
+
+/// The value under `key`, an old name of `weave`, refused in words that
+/// say what to write.
+fn refused<'de, D: Deserializer<'de>>(
+    key: &str,
+    deserializer: D,
+) -> Result<Option<Infallible>, D::Error> {
     let written = serde_json::Value::deserialize(deserializer)?;
-    let draft = written.as_str().unwrap_or("<weave>.json");
+    let weave = written.as_str().unwrap_or("<weave>.json");
     Err(serde::de::Error::custom(format!(
-        "`loom` is not read: a threading names its weave with `draft`, as in \"draft\": {draft:?}"
+        "`{key}` is not read: a threading names its weave with `weave`, as in \"weave\": {weave:?}"
     )))
 }
 

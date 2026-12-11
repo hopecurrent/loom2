@@ -1,5 +1,5 @@
 {
-  "draft": "definitions/dev.json",
+  "weave": "weaves/dev.json",
   "port": 3000,
   "data": "dev.journal",
   "leaves": {

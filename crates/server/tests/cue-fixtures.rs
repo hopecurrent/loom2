@@ -1,8 +1,8 @@
 //! The fixtures the CUE schemas in `cue/` are checked against, read by the
 //! loom itself.
 //!
-//! **`LOOM-construct`.** `cue/testdata/draft/ok` holds weaves a loom is
-//! built from, and `cue/testdata/draft/bad` weaves it refuses, whether when
+//! **`LOOM-construct`.** `cue/testdata/weave/ok` holds weaves a loom is
+//! built from, and `cue/testdata/weave/bad` weaves it refuses, whether when
 //! read or when built. `cue/testdata/threading` holds threadings the
 //! same way (**`LOOM-host`**). `cue/check --test` holds the schemas to the
 //! same files, so the schemas and the reader cannot drift apart unseen.
@@ -51,7 +51,7 @@ fn refused(json: &str) -> Option<String> {
 /// **`LOOM-construct`.** Every weave the schema passes, the loom builds.
 #[test]
 fn looms_construct_every_cue_ok_draft() -> TestResult {
-    for file in fixtures("draft", "ok")? {
+    for file in fixtures("weave", "ok")? {
         let refusal = refused(&fs::read_to_string(&file)?);
         assert!(refusal.is_none(), "{}: {refusal:?}", file.display());
     }
@@ -61,7 +61,7 @@ fn looms_construct_every_cue_ok_draft() -> TestResult {
 /// **`LOOM-construct`.** Every weave the schema refuses, the loom refuses.
 #[test]
 fn looms_construct_refuses_every_cue_bad_draft() -> TestResult {
-    for file in fixtures("draft", "bad")? {
+    for file in fixtures("weave", "bad")? {
         let refusal = refused(&fs::read_to_string(&file)?);
         assert!(refusal.is_some(), "{}: built", file.display());
     }

@@ -151,7 +151,7 @@ fn decision_0025_kinds_are_named_by_their_type() {
 /// The document `adapters` writes, or the error reading it gives.
 fn read(adapters: &str) -> Result<HostDocument, String> {
     HostDocument::from_json(&format!(
-        r#"{{ "draft": "a.json", "adapters": {adapters} }}"#
+        r#"{{ "weave": "a.json", "adapters": {adapters} }}"#
     ))
     .map_err(|error| error.to_string())
 }

@@ -11,12 +11,12 @@ type Failure = Box<dyn Error + Send + Sync>;
 
 /// The example weaves, by the paths of their files from this crate's
 /// directory, where a test runs. No host knows them by name.
-const DEV: &str = "../../examples/definitions/dev.json";
+const DEV: &str = "../../examples/weaves/dev.json";
 const INTAKE: &str = "../../examples/intake/intake.json";
 /// The dev weave by an absolute path, for a document written elsewhere.
 const DEV_ABSOLUTE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../examples/definitions/dev.json"
+    "/../../examples/weaves/dev.json"
 );
 
 /// A queued work item, as a sender hands one to the dev example.
@@ -46,15 +46,16 @@ fn cli(draft: Option<&str>) -> Cli {
         port: Some(0),
         listen: None,
         name: None,
-        draft: draft.map(str::to_string),
+        weave: draft.map(str::to_string),
         data: None,
         run: leaves(),
         definition: None,
+        _old_draft: None,
     }
 }
 
 /// **`LOOM-construct`.** A loom is not built without a weave: with
-/// no `--draft` the binary refuses before it starts a loom. The ready
+/// no `--weave` the binary refuses before it starts a loom. The ready
 /// shutdown future means a run that did proceed would return here, so
 /// `Err` is the flag being absent, not the server failing.
 #[test]
@@ -71,32 +72,42 @@ fn run_accepts_the_dev_loom() {
     assert!(run(cli(Some(DEV)), |_| async {}).is_ok());
 }
 
-/// **`LOOM-construct`.** `--draft` takes the path of a weave's file,
-/// so any word parses. A weave given alone is `--draft` too, and
-/// the two are not given together; `--loom`, its name before, is not a
-/// flag. The flags of the fixed tick are gone: `--table` and
+/// **`LOOM-construct`.** `--weave` takes the path of a weave's file,
+/// so any word parses. A weave given alone is `--weave` too, and
+/// the two are not given together; `--loom`, its name before 23.16, is not
+/// a flag, and `--draft`, its name before 23.23, is a read error that
+/// says to write `--weave` (decision 0030). The flags of the fixed tick are gone: `--table` and
 /// `--tick-ms` are not flags, and nothing is polled, so `--poll-ms` is not
 /// one either.
 #[test]
 fn cli_reads_its_flags() {
-    assert!(Cli::try_parse_from(["sto", "--draft", "dev"]).is_ok());
-    assert!(Cli::try_parse_from(["sto", "--draft", "looms/club.json"]).is_ok());
+    assert!(Cli::try_parse_from(["sto", "--weave", "dev"]).is_ok());
+    assert!(Cli::try_parse_from(["sto", "--weave", "looms/club.json"]).is_ok());
     let alone = Cli::try_parse_from(["sto", "looms/club.json"]).map(|cli| cli.document());
     assert_eq!(
-        alone.ok().and_then(|document| document.draft).as_deref(),
+        alone.ok().and_then(|document| document.weave).as_deref(),
         Some("looms/club.json")
     );
-    assert!(Cli::try_parse_from(["sto", "--draft", "dev", "looms/club.json"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "--weave", "dev", "looms/club.json"]).is_err());
     assert!(Cli::try_parse_from(["sto", "--table", "dev"]).is_err());
-    assert!(Cli::try_parse_from(["sto", "--draft", "dev", "--tick-ms", "5"]).is_err());
-    assert!(Cli::try_parse_from(["sto", "--draft", "dev", "--poll-ms", "250"]).is_err());
-    // Item 23.16: the flag spells the threading's key, which is `draft`.
+    assert!(Cli::try_parse_from(["sto", "--weave", "dev", "--tick-ms", "5"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "--weave", "dev", "--poll-ms", "250"]).is_err());
+    // Item 23.16: the flag spells the threading's key, which is `weave`.
     assert!(Cli::try_parse_from(["sto", "--loom", "dev"]).is_err());
+    // Item 23.23a: `--draft` is told what to write.
+    let old = Cli::try_parse_from(["sto", "--draft", "looms/club.json"])
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(
+        old.contains("--draft is not read: name the weave with --weave"),
+        "{old}"
+    );
 }
 
-/// **`LOOM-construct`.** A `--draft` that is not a weave's document
+/// **`LOOM-construct`.** A `--weave` that is not a weave's document
 /// is refused by `run`, which starts no loom with no weave behind
-/// it. No name is known: `--draft dev` is the file `dev`, and the error
+/// it. No name is known: `--weave dev` is the file `dev`, and the error
 /// names the file it could not read.
 #[test]
 fn run_refuses_an_unknown_loom() {
@@ -120,7 +131,7 @@ fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
 
     let all = Cli::try_parse_from([
         "sto",
-        "--draft",
+        "--weave",
         DEV,
         "--port",
         "3000",
@@ -133,7 +144,7 @@ fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
     ])?;
     let mut written = HostDocument::from_json(
         r#"{
-            "draft": "../../examples/definitions/dev.json",
+            "weave": "../../examples/weaves/dev.json",
             "port": 3000,
             "listen": "0.0.0.0",
             "data": "dev.journal",
@@ -155,12 +166,12 @@ fn flags_build_the_host_document_they_spell() -> Result<(), Failure> {
 #[test]
 fn listen_flag_stands_over_the_documents_listen() -> Result<(), Failure> {
     let document = HostDocument::from_json(
-        r#"{ "draft": "../../examples/definitions/dev.json", "listen": "127.0.0.1" }"#,
+        r#"{ "weave": "../../examples/weaves/dev.json", "listen": "127.0.0.1" }"#,
     )?;
     let flags = Cli::try_parse_from(["sto", "--listen", "0.0.0.0"])?.document();
     assert_eq!(host::settle(flags.over(document))?.listen, "0.0.0.0");
 
-    let untold = Cli::try_parse_from(["sto", "--draft", DEV])?.document();
+    let untold = Cli::try_parse_from(["sto", "--weave", DEV])?.document();
     assert_eq!(host::settle(untold)?.listen, "127.0.0.1");
     Ok(())
 }
@@ -217,7 +228,7 @@ fn name_flag_names_the_loom_and_the_file_names_it_otherwise() -> Result<(), Fail
 /// **`LOOM-host`.** `--host` names a threading, and the binary runs
 /// what it says with no other flag: here the dev loom, with the leaf for
 /// the command of its start. A flag given beside the document stands over
-/// it: `--draft` with the intake example's file serves the intake loom from
+/// it: `--weave` with the intake example's file serves the intake loom from
 /// the same document. A document with a
 /// key it does not know is refused, and the error names the file and the
 /// key; so is a file that is not there.
@@ -228,7 +239,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
     let document = Written::new(
         "dev",
         &serde_json::json!({
-            "draft": DEV_ABSOLUTE,
+            "weave": DEV_ABSOLUTE,
             "port": 0,
             "leaves": {
                 "work": { "command": "cat", "limit": "10m" },
@@ -249,12 +260,12 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
 
     // The intake loom has no command `work`, and a leaf for one it does
     // not name is no fault.
-    let overridden = run(from_file(&["--draft", INTAKE])?, manifest_at)??;
+    let overridden = run(from_file(&["--weave", INTAKE])?, manifest_at)??;
     assert_eq!(overridden.name, "intake");
 
     let misspelt = Written::new(
         "misspelt",
-        r#"{ "draft": "../../examples/definitions/dev.json", "prot": 3000 }"#,
+        r#"{ "weave": "../../examples/weaves/dev.json", "prot": 3000 }"#,
     )?;
     let mut wrong = cli(None);
     wrong.host = Some(misspelt.0.clone());
@@ -283,7 +294,7 @@ fn host_flag_runs_the_document_and_a_flag_stands_over_it() -> Result<(), Failure
 fn run_flag_gives_the_host_the_command_for_its_effect() {
     let parsed = Cli::try_parse_from([
         "sto",
-        "--draft",
+        "--weave",
         DEV,
         "--run",
         "work=scripts/work",
@@ -293,7 +304,7 @@ fn run_flag_gives_the_host_the_command_for_its_effect() {
     let expected = [("work", "scripts/work"), ("tell", "mail -s done")]
         .map(|(effect, command)| (effect.to_string(), command.to_string()));
     assert_eq!(parsed.map(|cli| cli.run).ok(), Some(expected.to_vec()));
-    assert!(Cli::try_parse_from(["sto", "--draft", DEV, "--run", "work"]).is_err());
+    assert!(Cli::try_parse_from(["sto", "--weave", DEV, "--run", "work"]).is_err());
 
     let mut with_command = cli(Some(DEV));
     with_command.run = vec![("work".to_string(), "cat".to_string())];
@@ -364,7 +375,7 @@ fn run_keeps_records_in_the_data_file_across_a_restart() -> Result<(), Failure> 
     let _ = std::fs::remove_file(&file);
     let document = Written::new(
         "data",
-        &serde_json::json!({ "draft": DEV_ABSOLUTE }).to_string(),
+        &serde_json::json!({ "weave": DEV_ABSOLUTE }).to_string(),
     )?;
     let hosted = || {
         let mut cli = cli(None);

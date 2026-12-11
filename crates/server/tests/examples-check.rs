@@ -1,6 +1,6 @@
 //! Every example weave is checked and drawn (decision 0026; plan item 24.6).
 //!
-//! For every threading under `examples/` (a JSON file with a `draft` key),
+//! For every threading under `examples/` (a JSON file with a `weave` key),
 //! the binary's `check --json` runs on the weave it names and must say no
 //! fault, and `graph` runs on it and must exit 0 and draw every state.
 //! `./check` runs every test, so it now fails on an example weave with a
@@ -22,7 +22,7 @@ fn root() -> PathBuf {
 }
 
 /// Every threading under `folder`, at any depth, in a stable order: each
-/// `.json` file that is an object with a `draft` key naming a string.
+/// `.json` file that is an object with a `weave` key naming a string.
 fn threadings(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let mut found = Vec::new();
     let mut entries: Vec<PathBuf> = std::fs::read_dir(folder)?
@@ -38,7 +38,7 @@ fn threadings(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
         {
             let text = std::fs::read_to_string(&path)?;
             let names_a_loom = serde_json::from_str::<Value>(&text)
-                .is_ok_and(|value| value.get("draft").is_some_and(Value::is_string));
+                .is_ok_and(|value| value.get("weave").is_some_and(Value::is_string));
             if names_a_loom {
                 found.push(path);
             }
@@ -48,11 +48,11 @@ fn threadings(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
 }
 
 /// The weave `threading` names, found as the host finds it: a relative
-/// `draft` beside the threading (`host::read`, item 25.5a), and nowhere
+/// `weave` beside the threading (`host::read`, item 25.5a), and nowhere
 /// else. One not there is said.
 fn draft_of(threading: &Path) -> Result<PathBuf, Box<dyn Error>> {
     let document = host::read(threading)?;
-    let named = document.draft.ok_or("no loom named")?;
+    let named = document.weave.ok_or("no loom named")?;
     let draft = PathBuf::from(&named);
     if draft.is_file() {
         Ok(draft)
@@ -203,22 +203,22 @@ fn check_0026_every_example_draft_is_checked_and_drawn() -> TestResult {
 
 /// Decision 0026, item 24.6: the threadings are found by walking the
 /// folder, at any depth, so one added later is found; a JSON file with no
-/// `draft` key, and a file that is not JSON, are not threadings.
+/// `weave` key, and a file that is not JSON, are not threadings.
 #[test]
 fn check_0026_a_threading_added_later_is_found() -> TestResult {
     let scratch = Scratch::new("found")?;
-    let top = scratch.write("top.json", r#"{ "draft": "a.json" }"#)?;
+    let top = scratch.write("top.json", r#"{ "weave": "a.json" }"#)?;
     let deep = scratch.write(
         "deeper/still/threading.json",
-        r#"{ "draft": "b.json", "port": 1 }"#,
+        r#"{ "weave": "b.json", "port": 1 }"#,
     )?;
     scratch.write(
         "draft.json",
         r#"{ "weavecode": 1, "start": "a", "state": { "a": {} } }"#,
     )?;
-    scratch.write("not-a-string.json", r#"{ "draft": 3 }"#)?;
+    scratch.write("not-a-string.json", r#"{ "weave": 3 }"#)?;
     scratch.write("not-json.json", "{")?;
-    scratch.write("other.jsonc", r#"{ "draft": "c.json" }"#)?;
+    scratch.write("other.jsonc", r#"{ "weave": "c.json" }"#)?;
 
     let mut expected = vec![top, deep];
     expected.sort();
@@ -255,7 +255,7 @@ fn check_0026_the_examples_threadings_are_found() -> TestResult {
 #[test]
 fn check_0026_a_draft_with_a_fault_is_said() -> TestResult {
     let scratch = Scratch::new("fault")?;
-    let threading = scratch.write("threading.json", r#"{ "draft": "draft.json" }"#)?;
+    let threading = scratch.write("threading.json", r#"{ "weave": "draft.json" }"#)?;
     scratch.write(
         "draft.json",
         r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#,
@@ -276,9 +276,9 @@ fn check_0026_a_draft_with_a_fault_is_said() -> TestResult {
 #[test]
 fn check_0026_the_draft_is_found_beside_and_nowhere_else() -> TestResult {
     let scratch = Scratch::new("draft")?;
-    let beside = scratch.write("deeper/beside.json", r#"{ "draft": "b.json" }"#)?;
-    let from_root = scratch.write("deeper/root.json", r#"{ "draft": "drafts/a.json" }"#)?;
-    let missing = scratch.write("deeper/missing.json", r#"{ "draft": "c.json" }"#)?;
+    let beside = scratch.write("deeper/beside.json", r#"{ "weave": "b.json" }"#)?;
+    let from_root = scratch.write("deeper/root.json", r#"{ "weave": "drafts/a.json" }"#)?;
+    let missing = scratch.write("deeper/missing.json", r#"{ "weave": "c.json" }"#)?;
     let a = scratch.write("drafts/a.json", "{}")?;
     scratch.write("deeper/b.json", "{}")?;
 

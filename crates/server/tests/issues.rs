@@ -73,7 +73,7 @@ fn threading() -> Result<host::Host, Failure> {
     let mut settled = host::settle(host::read(&example().join("threading.json"))?)?;
     // **`LOOM-host`.** The weave is found beside the threading.
     assert_eq!(
-        settled.draft,
+        settled.weave,
         example().join("issues.json").display().to_string()
     );
     assert_eq!(settled.image.as_deref(), Some(IMAGE));

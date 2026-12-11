@@ -82,7 +82,7 @@ async fn start(document: Option<&Value>, loom: &Path) -> Result<RunningLoom, Fai
         None => HostDocument::default(),
     };
     let mut document = document;
-    document.draft = Some(loom.to_string_lossy().into_owned());
+    document.weave = Some(loom.to_string_lossy().into_owned());
     document.port = Some(0);
     Ok(host::settle(document)?.start().await?)
 }
@@ -175,7 +175,7 @@ async fn looms_command_definition_finds_its_folder_beside_its_file_not_the_host_
     let definition = defined.holding("definition.json", &checker().to_string())?;
     let hosting = Folder::new("hosting")?;
     hosting.leaf("check", "exit 1")?;
-    let said = json!({ "draft": definition, "port": 0 });
+    let said = json!({ "weave": definition, "port": 0 });
     let document = hosting.holding("host.json", &said.to_string())?;
 
     let host = host::settle(host::read(&document)?)?;
