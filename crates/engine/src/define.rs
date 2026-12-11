@@ -144,7 +144,9 @@ use std::time::Duration;
 use loom_core::{Exited, Expr, Guard, LoomManifest, Times, Transition};
 use serde::{Deserialize, Serialize};
 
-use crate::construct::{Command, ConstructionError, Line, LoomParts, Timeout, Verb};
+use crate::construct::{
+    Command, ConstructionError, Line, LoomParts, Timeout, Verb, check_table_and_commands,
+};
 
 mod document;
 
@@ -324,20 +326,16 @@ impl Definition {
     /// Every fault in the definition, not only the first: no start;
     /// then each way out written after an unconditioned one of its state,
     /// in the order written, ways out after a command aside; then a start
-    /// that is not a state the definition opens or a way out goes to.
+    /// that is not a state the definition opens or a way out goes to. When
+    /// there is any of these, the faults of the table and the commands
+    /// follow them, as [`Loom::new`](crate::construct::Loom::new) says them,
+    /// a dead way out not said again as a dead row. When there is none,
+    /// those are [`Loom::new`](crate::construct::Loom::new)'s to say.
     pub fn parts<R, P>(self, name: &str) -> Result<LoomParts<R, P>, Vec<ConstructionError>>
     where
         R: Serialize + 'static,
         P: 'static,
     {
-        let mut errors = self.faults();
-        if self.start.is_empty() {
-            errors.insert(0, ConstructionError::NoStart);
-        }
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-
         let table: Vec<Transition<R, P>> = self
             .ways
             .iter()
@@ -353,7 +351,7 @@ impl Definition {
 
         // **`LOOM-timeout`.** Each `after` is also said as data, so a step
         // can result when the way out opens without evaluating its guard.
-        let timeouts = self
+        let timeouts: Vec<Timeout> = self
             .ways
             .iter()
             .filter_map(|way| match way.condition {
@@ -371,6 +369,29 @@ impl Definition {
             if !states.contains(state) {
                 states.push(state.clone());
             }
+        }
+
+        // **`LOOM-construct`.** A draft with faults of its own still has its
+        // table and its commands checked, by the code `Loom::new` runs, so
+        // every fault is said at once: its own first. A dead way out is not
+        // said again as a dead row: one fault, one place.
+        let mut errors = self.faults();
+        if self.start.is_empty() {
+            errors.insert(0, ConstructionError::NoStart);
+        }
+        if !errors.is_empty() {
+            let dead: Vec<usize> = errors
+                .iter()
+                .filter_map(|error| match error {
+                    ConstructionError::DeadWayOut { row, .. } => Some(*row),
+                    _ => None,
+                })
+                .collect();
+            let rows = check_table_and_commands(&table, &self.commands, &timeouts);
+            errors.extend(rows.into_iter().filter(|error| {
+                !matches!(error, ConstructionError::DeadRow { row, .. } if dead.contains(row))
+            }));
+            return Err(errors);
         }
 
         Ok(LoomParts {
