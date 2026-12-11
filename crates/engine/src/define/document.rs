@@ -9,7 +9,8 @@ use std::fmt;
 use std::time::Duration;
 
 use loom_core::{Exited, Expr};
-use serde::de::{Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
+use serde::de::{DeserializeSeed, Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -80,41 +81,170 @@ impl<'de> Deserialize<'de> for Span {
 }
 
 /// The whole document.
+///
+/// Each fault of the document is raised while serde reads the value it is
+/// about, so serde_json places it at that value's line and column (finding
+/// 82): `weavecode`, `loom`, `entries` and `states` by the function that
+/// reads the key, a way out by [`WaySeed`] as it is read.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Document {
     /// The weavecode version the draft is written in, at the top (decision
     /// 0025, point 12). Not yet required; only [`WEAVECODE`] is read.
-    #[serde(default, skip_serializing, deserialize_with = "written")]
-    weavecode: Option<serde_json::Value>,
+    #[serde(
+        default,
+        skip_serializing,
+        rename = "weavecode",
+        deserialize_with = "written"
+    )]
+    _weavecode: Option<IgnoredAny>,
     /// The key a definition's name was written under before decision 0020:
     /// known, so that it is refused in words.
-    #[serde(default, skip_serializing)]
-    loom: Option<IgnoredAny>,
+    #[serde(
+        default,
+        skip_serializing,
+        rename = "loom",
+        deserialize_with = "no_loom"
+    )]
+    _loom: Option<IgnoredAny>,
     /// **`LOOM-start`.** The start, at the top of the document.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     start: String,
     /// The key the entry states were written under before decision 0020:
     /// known, so that it is refused in words.
-    #[serde(default, skip_serializing)]
-    entries: Option<IgnoredAny>,
+    #[serde(
+        default,
+        skip_serializing,
+        rename = "entries",
+        deserialize_with = "no_entries"
+    )]
+    _entries: Option<IgnoredAny>,
     #[serde(default)]
     state: States,
     /// The key the states were written under before decision 0020: known,
     /// so that it is refused in words.
-    #[serde(default, skip_serializing)]
-    states: Option<IgnoredAny>,
+    #[serde(
+        default,
+        skip_serializing,
+        rename = "states",
+        deserialize_with = "no_states"
+    )]
+    _states: Option<IgnoredAny>,
 }
 
 /// The weavecode versions this loom reads.
 const WEAVECODE: [u64; 1] = [1];
 
-/// The value under a key, kept even when it is `null`, which an `Option`
-/// alone would read as no key at all.
-fn written<'de, D: Deserializer<'de>>(
+/// The value under `weavecode`, read even when it is `null`, which an
+/// `Option` alone would read as no key at all. A version this loom does not
+/// read is refused there.
+fn written<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<IgnoredAny>, D::Error> {
+    deserializer
+        .deserialize_any(Judged(weavecode))
+        .map(|_| Some(IgnoredAny))
+}
+
+/// `version`, when this loom reads it.
+fn weavecode(version: &serde_json::Value) -> Result<(), String> {
+    if version
+        .as_u64()
+        .is_some_and(|version| WEAVECODE.contains(&version))
+    {
+        return Ok(());
+    }
+    let read: Vec<String> = WEAVECODE.iter().map(u64::to_string).collect();
+    Err(format!(
+        "`weavecode` {version} is not read: this loom reads weavecode {}, written as \"weavecode\": 1",
+        read.join(", ")
+    ))
+}
+
+/// The value under `loom`, refused.
+fn no_loom<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<IgnoredAny>, D::Error> {
+    refused(
+        deserializer,
+        "`loom` is not read: a definition has no name; the host names the loom, with --name or else the definition's file name",
+    )
+}
+
+/// The value under `entries`, refused.
+fn no_entries<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<IgnoredAny>, D::Error> {
+    refused(
+        deserializer,
+        "`entries` is not read: a definition names its one start, as in \"start\": \"received\", and a sender may name any other state",
+    )
+}
+
+/// The value under `states`, refused.
+fn no_states<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<IgnoredAny>, D::Error> {
+    refused(
+        deserializer,
+        "`states` is not read: the states are written under `state`, each one object with its ways out under `move`",
+    )
+}
+
+/// Read the value `deserializer` holds and refuse it, saying `why`.
+fn refused<'de, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<serde_json::Value>, D::Error> {
-    serde_json::Value::deserialize(deserializer).map(Some)
+    why: &'static str,
+) -> Result<Option<IgnoredAny>, D::Error> {
+    deserializer
+        .deserialize_any(Judged(|_: &serde_json::Value| Err(why.to_string())))
+        .map(|_| None)
+}
+
+/// Reads any JSON value and judges it, inside the reading of the value
+/// itself: serde_json places what the judge refuses at the value's end, on
+/// its line, not at the end of the object that holds it.
+struct Judged<F>(F);
+
+impl<F: Fn(&serde_json::Value) -> Result<(), String>> Judged<F> {
+    fn judge<E: serde::de::Error>(&self, value: serde_json::Value) -> Result<serde_json::Value, E> {
+        (self.0)(&value).map_err(E::custom)?;
+        Ok(value)
+    }
+}
+
+impl<'de, F: Fn(&serde_json::Value) -> Result<(), String>> Visitor<'de> for Judged<F> {
+    type Value = serde_json::Value;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "any JSON value")
+    }
+
+    fn visit_bool<E: serde::de::Error>(self, value: bool) -> Result<Self::Value, E> {
+        self.judge(value.into())
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, value: i64) -> Result<Self::Value, E> {
+        self.judge(value.into())
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<Self::Value, E> {
+        self.judge(value.into())
+    }
+
+    fn visit_f64<E: serde::de::Error>(self, value: f64) -> Result<Self::Value, E> {
+        self.judge(value.into())
+    }
+
+    fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
+        self.judge(value.into())
+    }
+
+    fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+        self.judge(serde_json::Value::Null)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+        let value = serde_json::Value::deserialize(SeqAccessDeserializer::new(seq))?;
+        self.judge(value)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        let value = serde_json::Value::deserialize(MapAccessDeserializer::new(map))?;
+        self.judge(value)
+    }
 }
 
 /// Each state, its command and its ways out, in the order written.
@@ -128,7 +258,7 @@ struct States(Vec<(String, Body)>);
 #[derive(Debug, Default)]
 struct Body {
     command: Option<(Verb, Line)>,
-    ways: Vec<Way>,
+    ways: Vec<WayOut>,
 }
 
 /// **`LOOM-verb`.** The key `verb` is written under.
@@ -159,17 +289,28 @@ impl Serialize for Body {
             map.serialize_entry(word(*verb), line)?;
         }
         if !self.ways.is_empty() {
-            map.serialize_entry("move", &self.ways)?;
+            let ways: Vec<Way> = self
+                .ways
+                .iter()
+                .enumerate()
+                .map(|(index, way)| Way::of(way, index == 0))
+                .collect();
+            map.serialize_entry("move", &ways)?;
         }
         map.end()
     }
 }
 
-impl<'de> Deserialize<'de> for Body {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct OneState;
+/// Reads the body of the state it names.
+struct BodySeed<'a>(&'a str);
 
-        impl<'de> Visitor<'de> for OneState {
+impl<'de> DeserializeSeed<'de> for BodySeed<'_> {
+    type Value = Body;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Body, D::Error> {
+        struct OneState<'a>(&'a str);
+
+        impl<'de> Visitor<'de> for OneState<'_> {
             type Value = Body;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -194,7 +335,7 @@ impl<'de> Deserialize<'de> for Body {
                         if ways.is_some() {
                             return Err(A::Error::duplicate_field("move"));
                         }
-                        ways = Some(map.next_value()?);
+                        ways = Some(map.next_value_seed(WaysSeed(self.0))?);
                         continue;
                     }
                     let verb = match key.as_str() {
@@ -221,9 +362,82 @@ impl<'de> Deserialize<'de> for Body {
             }
         }
 
-        deserializer.deserialize_any(OneState)
+        deserializer.deserialize_any(OneState(self.0))
     }
 }
+
+/// Reads the list of ways out of the state it names.
+struct WaysSeed<'a>(&'a str);
+
+impl<'de> DeserializeSeed<'de> for WaysSeed<'_> {
+    type Value = Vec<WayOut>;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Vec<WayOut>, D::Error> {
+        struct InOrder<'a>(&'a str);
+
+        impl<'de> Visitor<'de> for InOrder<'_> {
+            type Value = Vec<WayOut>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "a sequence")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<WayOut>, A::Error> {
+                let mut ways = Vec::new();
+                while let Some(way) = seq.next_element_seed(WaySeed(self.0))? {
+                    ways.push(way);
+                }
+                Ok(ways)
+            }
+        }
+
+        deserializer.deserialize_seq(InOrder(self.0))
+    }
+}
+
+/// Reads one way out of the state it names and turns it into a [`WayOut`]
+/// inside the reading of the way out, so serde_json places a fault of it at
+/// the way out's end.
+struct WaySeed<'a>(&'a str);
+
+impl<'de> DeserializeSeed<'de> for WaySeed<'_> {
+    type Value = WayOut;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<WayOut, D::Error> {
+        struct OneWay<'a>(&'a str);
+
+        impl<'de> Visitor<'de> for OneWay<'_> {
+            type Value = WayOut;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "struct Way")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<WayOut, A::Error> {
+                let way = Way::deserialize(SeqAccessDeserializer::new(seq))?;
+                way.way_out(self.0).map_err(A::Error::custom)
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<WayOut, A::Error> {
+                let way = Way::deserialize(MapAccessDeserializer::new(map))?;
+                way.way_out(self.0).map_err(A::Error::custom)
+            }
+        }
+
+        deserializer.deserialize_struct("Way", WAY_KEYS, OneWay(self.0))
+    }
+}
+
+/// The keys of a way out.
+const WAY_KEYS: &[&str] = &[
+    "passed",
+    "failed",
+    "when",
+    "after",
+    "otherwise",
+    "go",
+    "run",
+];
 
 impl<'de> Deserialize<'de> for States {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -243,7 +457,7 @@ impl<'de> Deserialize<'de> for States {
                 let mut states = Vec::new();
                 while let Some(state) = map.next_key::<String>()? {
                     let body = map
-                        .next_value()
+                        .next_value_seed(BodySeed(&state))
                         .map_err(|error| A::Error::custom(format!("state {state:?}: {error}")))?;
                     states.push((state, body));
                 }
@@ -312,11 +526,17 @@ impl Way {
     }
 
     /// The way out this writes, leaving `state`.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with it, in words that do not name `state`: the reader
+    /// of the states puts the state's name before them.
     fn way_out(self, state: &str) -> Result<WayOut, String> {
         if self.run.is_some() {
-            return Err(format!(
-                "state {state:?}: `run` on a way out is not read: a way out runs nothing, and a state has a command, as in {{ \"run\": \"./check\", \"move\": [...] }}"
-            ));
+            return Err(
+                "`run` on a way out is not read: a way out runs nothing, and a state has a command, as in { \"run\": \"./check\", \"move\": [...] }"
+                    .to_string(),
+            );
         }
         let held: Vec<(&str, GoesTo)> = [
             ("otherwise", self.otherwise),
@@ -331,23 +551,21 @@ impl Way {
             (Some((key, GoesTo::State(to))), None) => (Some(key), to),
             (Some((key, GoesTo::State(to))), Some(go)) => {
                 return Err(format!(
-                    "state {state:?}: `go` {go:?} beside `{key}` {to:?}; `{key}` holds the state it goes to: write {{ \"{key}\": {to:?} }}"
+                    "`go` {go:?} beside `{key}` {to:?}; `{key}` holds the state it goes to: write {{ \"{key}\": {to:?} }}"
                 ));
             }
             (Some((key, GoesTo::Flag(flag))), go) => {
                 let to = go.unwrap_or_else(|| "<state>".to_string());
                 return Err(format!(
-                    "state {state:?}: `{key}` is {flag}; it holds the state it goes to: write {{ \"{key}\": {to:?} }} in place of `{key}` and `go`"
+                    "`{key}` is {flag}; it holds the state it goes to: write {{ \"{key}\": {to:?} }} in place of `{key}` and `go`"
                 ));
             }
             (None, Some(go)) => (None, go),
             (None, None) => {
-                return Err(format!(
-                    "state {state:?}: a way out has no `go`, the state it goes to"
-                ));
+                return Err("a way out has no `go`, the state it goes to".to_string());
             }
         };
-        let two = || format!("state {state:?}: the way out to {to:?} has more than one condition");
+        let two = || format!("the way out to {to:?} has more than one condition");
         if held.next().is_some() {
             return Err(two());
         }
@@ -416,7 +634,7 @@ impl From<Definition> for Document {
         for way in &definition.ways {
             // The builder writes a way out only from a state it has opened.
             if let Some((_, body)) = states.iter_mut().find(|(name, _)| *name == way.from) {
-                body.ways.push(Way::of(way, body.ways.is_empty()));
+                body.ways.push(way.clone());
             }
         }
         for command in definition.commands {
@@ -428,62 +646,29 @@ impl From<Definition> for Document {
         }
 
         Self {
-            weavecode: None,
-            loom: None,
+            _weavecode: None,
+            _loom: None,
             start: definition.start,
-            entries: None,
+            _entries: None,
             state: States(states),
-            states: None,
+            _states: None,
         }
     }
 }
 
-impl TryFrom<Document> for Definition {
-    type Error = String;
-
-    /// The definition `document` writes.
-    ///
-    /// # Errors
-    ///
-    /// A way out with more than one condition, naming its state.
-    fn try_from(document: Document) -> Result<Self, String> {
-        if let Some(version) = &document.weavecode
-            && !version
-                .as_u64()
-                .is_some_and(|version| WEAVECODE.contains(&version))
-        {
-            let read: Vec<String> = WEAVECODE.iter().map(u64::to_string).collect();
-            return Err(format!(
-                "`weavecode` {version} is not read: this loom reads weavecode {}, written as \"weavecode\": 1",
-                read.join(", ")
-            ));
-        }
-        if document.loom.is_some() {
-            return Err(
-                "`loom` is not read: a definition has no name; the host names the loom, with --name or else the definition's file name"
-                    .to_string(),
-            );
-        }
-        if document.entries.is_some() {
-            return Err(
-                "`entries` is not read: a definition names its one start, as in \"start\": \"received\", and a sender may name any other state"
-                    .to_string(),
-            );
-        }
+/// Serde reads a [`Definition`] through this, by the `TryFrom` that every
+/// `From` gives.
+impl From<Document> for Definition {
+    /// The definition `document` writes. Every fault of the document was
+    /// refused while it was read, where serde could place it, so none is
+    /// left here.
+    fn from(document: Document) -> Self {
         let mut definition = Self {
             start: document.start,
             ..Self::default()
         };
-        if document.states.is_some() {
-            return Err(
-                "`states` is not read: the states are written under `state`, each one object with its ways out under `move`"
-                    .to_string(),
-            );
-        }
         for (state, body) in document.state.0 {
-            for way in body.ways {
-                definition.ways.push(way.way_out(&state)?);
-            }
+            definition.ways.extend(body.ways);
             if let Some((verb, line)) = body.command {
                 definition.commands.push(Command {
                     state: state.clone(),
@@ -493,7 +678,7 @@ impl TryFrom<Document> for Definition {
             }
             definition.states.push(state);
         }
-        Ok(definition)
+        definition
     }
 }
 
