@@ -26,13 +26,12 @@ loaded into ClickHouse later with one `curl --data-binary @events.jsonl`.
 ## ClickHouse Cloud
 
 Once, in the service's SQL console: run `adapters/clickhouse.sql`. Then, in
-the threading, with your service's host name in place of
-`abc123.eu-west-1.aws.clickhouse.cloud`:
+the threading:
 
 ```json
 "adapters": [
   {
-    "url": "https://abc123.eu-west-1.aws.clickhouse.cloud:8443/?query=INSERT%20INTO%20stoe_events%20FORMAT%20JSONEachRow&async_insert=1&wait_for_async_insert=1&date_time_input_format=best_effort&input_format_skip_unknown_fields=1",
+    "url": { "env": "CLICKHOUSE_URL" },
     "headers": {
       "X-ClickHouse-User": "stoe_writer",
       "X-ClickHouse-Key": { "env": "CLICKHOUSE_KEY" }
@@ -41,19 +40,35 @@ the threading, with your service's host name in place of
 ]
 ```
 
-`CLICKHOUSE_KEY` holds that user's password. It is never written in the
-threading or in this repository. Give the user only what it needs:
+`CLICKHOUSE_URL` holds the address events are posted to, your service's
+host name in place of `abc123.eu-west-1.aws.clickhouse.cloud`:
+
+```text
+https://abc123.eu-west-1.aws.clickhouse.cloud:8443/?query=INSERT%20INTO%20stoe_events%20FORMAT%20JSONEachRow&async_insert=1&wait_for_async_insert=1&date_time_input_format=best_effort&input_format_skip_unknown_fields=1
+```
+
+`CLICKHOUSE_KEY` holds that user's password. The address is held as the
+key is (decision 0031): each is set where the host runs, on a laptop in
+its environment and on a Worker as a secret, and neither is written in the
+threading or in this repository. A host never says the address: where it
+names the adapter, in a refusal to start, in a line for a post that
+failed, or in `sto dash`, it says `$CLICKHOUSE_URL`. An address written
+out in the threading, `"url": "https://…"`, still works, and is said up to
+its query, as before. A variable named and not set stops the start, and
+the host says which.
+Give the user only what it needs:
 
 ```sql
 CREATE USER stoe_writer IDENTIFIED BY '…';
 GRANT INSERT ON default.stoe_events TO stoe_writer;
 ```
 
-Each event is one HTTPS `POST` to that URL, with the event as its body.
+Each event is one HTTPS `POST` to that address, with the event as its body.
 ClickHouse answers 200 when the row is written, and 400 or 500 with the
 reason in the body when it is not; nothing of a refused event is written.
 
-What each part of the URL does, from ClickHouse's documentation of its
+What each part of the address in `CLICKHOUSE_URL` does, from
+ClickHouse's documentation of its
 [HTTP interface](https://clickhouse.com/docs/interfaces/http) and the
 settings as `system.settings` describes them:
 

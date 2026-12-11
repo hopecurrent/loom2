@@ -42,7 +42,7 @@ before it is built (`STOE-construct`), worded as the loom words them:
   state with a command that is not `completed`, `failed` or `after`; a start
   the loom does not have.
 
-`#Threading` holds a threading to `HostDocument` in
+`#Threading` holds a threading to `Threading` in
 `crates/engine/src/host.rs`: its keys, leaves, the token, adapters and the
 six event types. It refuses `null` under an optional key, which the loom
 reads as no key.

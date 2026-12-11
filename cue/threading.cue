@@ -1,6 +1,6 @@
 // The shape of a threading: the file that deploys one weave
 // (decision 0022), as the loom reads it today. A mirror of the reader,
-// crates/engine/src/host.rs (`HostDocument`), not a second authority.
+// crates/engine/src/host.rs (`Threading`), not a second authority.
 //
 //   cue vet -d '#Threading' cue/ examples/dev.json
 //
@@ -39,7 +39,8 @@ import (
 	limit?:   #Duration
 })
 
-// #FromEnv is a secret, read from the environment variable it names.
+// #FromEnv is a secret, or an address held as a secret is (decision 0031,
+// point 2), read from the environment variable it names.
 #FromEnv: close({env: string})
 
 // #Adapter is a command handed each event, or an address each event is
@@ -48,7 +49,7 @@ import (
 	command: string
 	events?: [...#EventType]
 }) | close({
-	url: string
+	url: string | #FromEnv
 	headers?: [string]: string | #FromEnv
 	events?: [...#EventType]
 })

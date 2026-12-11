@@ -41,7 +41,9 @@
     // laptop host. Its `weave` is not read: the weave is WEAVE. It
     // gives no command for `validate`, so the container runs the file
     // `leaves/validate` of its image (the Dockerfile beside this file).
-    // An adapter here is a "url"; crates/worker/wrangler.jsonc says how.
+    // An adapter here is a "url", its address and its key each named,
+    // { "env": "NAME" }, and held as secrets; crates/worker/wrangler.jsonc
+    // says how.
     "HOST": {}
   },
 

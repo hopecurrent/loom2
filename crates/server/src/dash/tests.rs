@@ -218,7 +218,7 @@ fn a_threading_says_where_its_events_are() -> Result<(), String> {
             Kept::File(PathBuf::from("here/events.jsonl")),
             Kept::File(PathBuf::from("/abs/e.jsonl")),
             Kept::ClickHouse {
-                base: base.clone(),
+                base: Ok(base.clone()),
                 headers: Ok(vec![
                     ("X-ClickHouse-Key".to_string(), "k".to_string()),
                     ("X-ClickHouse-User".to_string(), "reader".to_string()),
@@ -239,6 +239,58 @@ fn a_threading_says_where_its_events_are() -> Result<(), String> {
         [Kept::File(over.to_path_buf())]
     );
     assert_eq!(kept(&[], folder, None, |_| None), []);
+    Ok(())
+}
+
+/// Decision 0031, point 2. An adapter whose address is read from a
+/// variable is read from where the variable says, as one written out is;
+/// a variable not set is said by its name, and no address is.
+#[tokio::test]
+async fn decision_0031_point_2_the_dashboard_reads_an_address_from_its_variable()
+-> Result<(), String> {
+    let document = stoe_engine::host::Threading::from_json(
+        r#"{ "adapters": [
+            { "url": { "env": "CH_URL" }, "headers": { "X-ClickHouse-Key": { "env": "KEY" } } },
+            { "url": { "env": "HOOK_URL" } }
+        ] }"#,
+    )
+    .map_err(|error| error.to_string())?;
+    let address = "https://ch.example.com:8443/?query=INSERT%20INTO%20stoe_events";
+    let lookup = |name: &str| match name {
+        "CH_URL" => Some(address.to_string()),
+        "HOOK_URL" => Some("https://hook.example.com/".to_string()),
+        _ => Some("k".to_string()),
+    };
+    assert_eq!(
+        kept(&document.adapters, Path::new("."), None, lookup),
+        [Kept::ClickHouse {
+            base: Ok(clickhouse_of(address).ok_or("no base")?),
+            headers: Ok(vec![("X-ClickHouse-Key".to_string(), "k".to_string())]),
+        }]
+    );
+    let unset = kept(&document.adapters, Path::new("."), None, |_| None);
+    let [
+        Kept::ClickHouse { base: Err(why), .. },
+        Kept::ClickHouse {
+            base: Err(other), ..
+        },
+    ] = unset.as_slice()
+    else {
+        return Err(format!("{unset:?}"));
+    };
+    assert_eq!(
+        why,
+        "adapter $CH_URL: the environment variable CH_URL is not set, and the address is read from it"
+    );
+    assert!(other.contains("HOOK_URL"), "{other}");
+    let asked = from_clickhouse(
+        &reqwest::Client::new(),
+        &Err(why.clone()),
+        &Ok(Vec::new()),
+        "s",
+    )
+    .await;
+    assert_eq!(asked, Err(why.clone()));
     Ok(())
 }
 
