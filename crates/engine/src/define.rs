@@ -417,7 +417,7 @@ impl Weave {
     /// it goes to. The start is no exception. Such a state is made a state
     /// with no way out, which the host does not refuse: `check` warns of it.
     /// A way out to no state, `""`, is not listed: that is a fault already.
-    pub(crate) fn unwritten(&self) -> Vec<(usize, &str, &str)> {
+    pub fn unwritten(&self) -> Vec<(usize, &str, &str)> {
         self.ways
             .iter()
             .enumerate()
@@ -431,7 +431,7 @@ impl Weave {
     /// a state to itself does not bring a record in, so it does not count.
     /// Only a post that names such a state places a record there
     /// (`STOE-side-channel`): `check` warns of it, for it may be meant.
-    pub(crate) fn reached_only_by_a_post(&self) -> Vec<&str> {
+    pub fn reached_only_by_a_post(&self) -> Vec<&str> {
         self.states
             .iter()
             .filter(|state| **state != self.start)
@@ -448,7 +448,7 @@ impl Weave {
     /// The condition each way out of `state` tests, in the order written:
     /// its `when`, alone or beside `completed` or `failed`, or `None`. The
     /// drawing labels a way out with it (item 24.17).
-    pub(crate) fn conditions(&self, state: &str) -> Vec<Option<&Expr>> {
+    pub fn conditions(&self, state: &str) -> Vec<Option<&Expr>> {
         self.ways
             .iter()
             .filter(|way| way.from == state)

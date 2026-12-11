@@ -7,9 +7,9 @@
 
 use std::error::Error;
 
-use stoe_engine::check::{Fault, Place, check, namings, warnings};
 use stoe_engine::construct::Sto;
 use stoe_engine::define::Weave;
+use stoe_tools::check::{Fault, Place, check, namings, warnings};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
