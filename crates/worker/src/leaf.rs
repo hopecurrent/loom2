@@ -44,8 +44,8 @@
 //! Its container object says how it ended at [`RESULTS_PATH`] (R10), as a
 //! [`Finished`]: the number it was told, and one [`Ended`], never a
 //! record. The host calls `step` with no arrival and how command N
-//! ended ([`Ended::exited`], `STOE-exit`), and writes the end of its
-//! standard error to the Worker's log with its number ([`Ended::said`],
+//! ended ([`Ended::ran`], `STOE-exit`), and writes the end of its
+//! standard error to the Worker's log with its number ([`Ended::ran`],
 //! R11). Said twice, the second changes nothing: the number is no longer
 //! the record's. The container of a command whose record has left its
 //! state runs to its end, and that ending is shown to nothing (R4).
@@ -56,9 +56,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use stoe_core::Exited;
 use stoe_engine::{Line, Started};
-use stoe_host::serve::{self, Exit, STDERR_TAIL, command_not_started};
+use stoe_host::host::{End, Ran};
+use stoe_host::serve::command_not_started;
 
 /// Where a container object says how its command ended: a path of the
 /// host's own Durable Object. The Worker's fetch handler replies to it with 404
@@ -203,44 +203,40 @@ pub enum Ended {
 }
 
 impl Ended {
-    /// **`STOE-exit`.** How a state's command ended, as a way out reads it
-    /// ([`serve::exited`]): completed on status 0, failed on any other status,
-    /// and failed when it has none, as when its limit passed, its container
-    /// was lost, or it was never started.
+    /// **`STOE-exit`** / **`STOE-host`.** How the command ended, as the host
+    /// is handed it: its exit status and what it printed when it ran to its
+    /// end; else why it has no exit status, in the native leaf's words, and
+    /// whether its limit passed. The host reads it as a way out does
+    /// (completed on status 0, failed otherwise) and writes the end of its
+    /// stderr, or why it has none, to the log (R11).
     #[must_use]
-    pub fn exited(&self) -> Exited {
+    pub fn ran(self) -> Ran {
+        let unwaited = |why: String, timed_out: bool| Ran {
+            end: End::Unwaited(why),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            timed_out,
+        };
         match self {
-            Self::Ran { status, .. } => serve::exited(Some(Exit::Status(*status))),
-            Self::Limit | Self::Lost(_) | Self::NotStarted(_) => serve::exited(None),
-        }
-    }
-
-    /// **`STOE-host`.** What the host writes of the command to its log
-    /// (R11): the end of what it wrote on stderr, [`STDERR_TAIL`] bytes at
-    /// most, trimmed; or why it has no exit status. Empty when it ran and
-    /// wrote nothing there.
-    #[must_use]
-    pub fn said(&self) -> String {
-        match self {
-            Self::Ran { stderr, .. } => {
-                let from = stderr.len().saturating_sub(STDERR_TAIL);
-                let tail = stderr.as_bytes().get(from..).unwrap_or_default();
-                String::from_utf8_lossy(tail).trim().to_string()
+            Self::Ran {
+                status,
+                stdout,
+                stderr,
+            } => Ran {
+                end: End::Status(status),
+                stdout: stdout.into_bytes(),
+                stderr: stderr.into_bytes(),
+                timed_out: false,
+            },
+            Self::Limit => unwaited(
+                "the command ran out of time: it was still running after its limit, \
+                 and its container was destroyed"
+                    .to_string(),
+                true,
+            ),
+            Self::Lost(_) | Self::NotStarted(_) => {
+                unwaited(lost_or_not_started(&self).unwrap_or_default(), false)
             }
-            Self::Limit => "the command ran out of time: it was still running after its limit, \
-                            and its container was destroyed"
-                .to_string(),
-            Self::Lost(_) | Self::NotStarted(_) => lost_or_not_started(self).unwrap_or_default(),
-        }
-    }
-
-    /// What the command printed on its standard output: nothing, when it
-    /// has no exit status.
-    #[must_use]
-    pub fn printed(self) -> Vec<u8> {
-        match self {
-            Self::Ran { stdout, .. } => stdout.into_bytes(),
-            Self::Limit | Self::Lost(_) | Self::NotStarted(_) => Vec::new(),
         }
     }
 }
