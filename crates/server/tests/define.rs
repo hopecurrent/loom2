@@ -1,9 +1,9 @@
 //! A loom written by state, as its diagram is drawn (decisions 0007, 0008).
 //!
-//! **`LOOM-construct`.** A weave that cannot be a loom is not built, and
-//! every reason is reported. **`LOOM-ladder`.** The ways out of one state are a
+//! **`STOE-construct`.** A weave that cannot be a loom is not built, and
+//! every reason is reported. **`STOE-ladder`.** The ways out of one state are a
 //! ladder; the order the states are written in decides nothing.
-//! **`LOOM-guard`.** `when` is a plain expression by the time a table holds
+//! **`STOE-guard`.** `when` is a plain expression by the time a table holds
 //! it, and `otherwise` is a way out with no condition. `after(duration)` is
 //! a timeout (decision 0011): one more way out, open once a record has been
 //! in the state that long, read from the time of entry and not from an
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use stoe_core::{Expr, Guard, Opened, Times, Transition, WayOut, way_out};
 use stoe_engine::{
     construct::{ConstructionError, Loom, LoomParts, Timeout},
-    define::{Definition, days, minutes},
+    define::{Weave, days, minutes},
     failure::FailureKind,
 };
 
@@ -29,14 +29,14 @@ const LEASE: Duration = Duration::from_secs(30 * 60);
 /// A dev loom, written here: a queued work item is leased, a lease that
 /// runs out puts it back in the queue, and a returned result that is green
 /// is the candidate, or else is refused.
-fn dev() -> std::io::Result<Definition> {
+fn dev() -> std::io::Result<Weave> {
     Ok(dev_leased_for(LEASE))
 }
 
 /// The dev loom, its lease `lease` long.
 #[rustfmt::skip]
-fn dev_leased_for(lease: Duration) -> Definition {
-    Definition::new()
+fn dev_leased_for(lease: Duration) -> Weave {
+    Weave::new()
         .start("queued")
         .state("queued")
             .go("leased")
@@ -80,11 +80,9 @@ fn ticket(state: &str, a: bool, b: bool) -> Ticket {
     }
 }
 
-/// The parts of `definition`, or its faults as one message.
-fn parts<R: Serialize + 'static>(
-    definition: impl Into<Definition>,
-) -> Result<LoomParts<R>, String> {
-    definition.into().parts("loom").map_err(|errors| {
+/// The parts of `weave`, or its faults as one message.
+fn parts<R: Serialize + 'static>(weave: impl Into<Weave>) -> Result<LoomParts<R>, String> {
+    weave.into().parts("loom").map_err(|errors| {
         errors
             .iter()
             .map(ToString::to_string)
@@ -93,9 +91,9 @@ fn parts<R: Serialize + 'static>(
     })
 }
 
-/// The faults of `definition`, or an error if it has none.
-fn faults(definition: impl Into<Definition>) -> Result<Vec<ConstructionError>, &'static str> {
-    match definition.into().parts::<Ticket, ()>("loom") {
+/// The faults of `weave`, or an error if it has none.
+fn faults(weave: impl Into<Weave>) -> Result<Vec<ConstructionError>, &'static str> {
+    match weave.into().parts::<Ticket, ()>("loom") {
         Ok(_) => Err("the weave was built"),
         Err(errors) => Ok(errors),
     }
@@ -188,12 +186,12 @@ fn names(row: &Transition<Value>) -> (&str, &str, &str) {
     (row.from.as_str(), row.event.as_str(), row.to.as_str())
 }
 
-/// **`LOOM-construct`.** The dev loom yields the table written out by
+/// **`STOE-construct`.** The dev loom yields the table written out by
 /// hand, row for row: the same states, each way out named `from->to`, in
 /// the same order. A row has a guard exactly where the hand-written row has
 /// one.
 #[test]
-fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
+fn stoe_construct_dev_weave_yields_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
     let built = parts::<Value>(dev()?)?.table;
 
@@ -205,11 +203,11 @@ fn looms_construct_dev_definition_yields_the_table_it_replaces() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-ladder`.** The dev weave behaves exactly as the table it
+/// **`STOE-ladder`.** The dev weave behaves exactly as the table it
 /// replaces: for every state, before and after the lease runs out, with the
 /// finish gate passing and not, a step does the same thing.
 #[test]
-fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
+fn stoe_ladder_dev_weave_steps_as_the_table_it_replaces() -> TestResult {
     let by_hand = dev_table_by_hand();
     let built = parts::<Value>(dev()?)?.table;
     let mut moved = 0;
@@ -233,7 +231,7 @@ fn looms_ladder_dev_definition_steps_as_the_table_it_replaces() -> TestResult {
 }
 
 /// One state of the dev loom, written onto a weave with its ways out.
-type WrittenState = fn(Definition) -> Definition;
+type WrittenState = fn(Weave) -> Weave;
 
 /// Every state of the dev loom that has a way out, each with its ways out
 /// in the order the dev weave writes them, so the states can be written
@@ -266,12 +264,12 @@ fn shuffled<T>(mut items: Vec<T>, seed: u64) -> Vec<T> {
     items
 }
 
-/// **`LOOM-ladder`.** The order in which states are written MUST NOT matter.
+/// **`STOE-ladder`.** The order in which states are written MUST NOT matter.
 /// The dev loom's states written in two hundred orders, each with its ways
 /// out in the order the weave gives them, make looms that all do what
 /// the dev table does, for every state and time.
 #[test]
-fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
+fn stoe_ladder_states_in_any_order_behave_the_same() -> TestResult {
     let items = dev_items();
     let built = parts::<Value>(dev()?)?.table;
     let mut orders = Vec::new();
@@ -283,9 +281,9 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
             orders.push(order);
         }
 
-        let started = Definition::new().start("queued");
-        let definition = states.into_iter().fold(started, |d, state| state(d));
-        let table = parts::<Value>(definition)?.table;
+        let started = Weave::new().start("queued");
+        let weave = states.into_iter().fold(started, |d, state| state(d));
+        let table = parts::<Value>(weave)?.table;
 
         for item in &items {
             for now in times() {
@@ -303,8 +301,8 @@ fn looms_ladder_states_in_any_order_behave_the_same() -> TestResult {
 }
 
 /// What a step does with a ticket in `s` whose `a` and `b` both hold.
-fn taken(definition: impl Into<Definition>) -> Result<WayOut, String> {
-    let table = parts::<Ticket>(definition)?.table;
+fn taken(weave: impl Into<Weave>) -> Result<WayOut, String> {
+    let table = parts::<Ticket>(weave)?.table;
     Ok(way_out(&table, "s", &ticket("s", true, true), &(), 0))
 }
 
@@ -317,12 +315,12 @@ fn moved(event: &str, new_state: &str, reason: Opened) -> WayOut {
     }
 }
 
-/// **`LOOM-ladder`.** A step MUST NOT fail because two guards pass for the
+/// **`STOE-ladder`.** A step MUST NOT fail because two guards pass for the
 /// same record: of two open ways out of one state the first written is
 /// taken, and the weave is built without complaint.
 #[test]
-fn looms_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
-    let overlapping = Definition::new()
+fn stoe_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
+    let overlapping = Weave::new()
         .start("s")
         .state("s")
         .when(Expr::field("a"))
@@ -334,11 +332,11 @@ fn looms_ladder_two_open_ways_out_take_the_first_written() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-ladder`.** Only the order of the transitions out of one state
+/// **`STOE-ladder`.** Only the order of the transitions out of one state
 /// matters: the same two overlapping ways out, swapped, take the other.
 #[test]
-fn looms_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResult {
-    let swapped = Definition::new()
+fn stoe_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResult {
+    let swapped = Weave::new()
         .start("s")
         .state("s")
         .when(Expr::field("b"))
@@ -350,12 +348,12 @@ fn looms_ladder_swapping_two_overlapping_ways_out_takes_the_other() -> TestResul
     Ok(())
 }
 
-/// **`LOOM-guard`.** `otherwise` is the last rung: a way out with no guard,
+/// **`STOE-guard`.** `otherwise` is the last rung: a way out with no guard,
 /// taken exactly when no way out written before it is open.
 #[test]
-fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
+fn stoe_guard_otherwise_is_the_last_rung() -> TestResult {
     let table = parts::<Ticket>(
-        Definition::new()
+        Weave::new()
             .start("s")
             .state("s")
             .when(Expr::field("a"))
@@ -392,13 +390,13 @@ fn looms_guard_otherwise_is_the_last_rung() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-guard`.** An `otherwise` with no way out before it is always
+/// **`STOE-guard`.** An `otherwise` with no way out before it is always
 /// taken. A way out whose condition cannot be evaluated is not open, so the
 /// ladder goes on to the `otherwise` under it.
 #[test]
-fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult {
+fn stoe_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult {
     let table = parts::<Ticket>(
-        Definition::new()
+        Weave::new()
             .start("alone")
             .state("alone")
             .otherwise("x")
@@ -424,12 +422,12 @@ fn looms_guard_otherwise_alone_and_under_an_unreadable_condition() -> TestResult
     Ok(())
 }
 
-/// **`LOOM-construct`.** A way out with no condition has no guard, and a
+/// **`STOE-construct`.** A way out with no condition has no guard, and a
 /// way out is named `from->to`: it has no name of its own (decision 0019).
 #[test]
-fn looms_construct_definition_rows_are_named() -> TestResult {
+fn stoe_construct_weave_rows_are_named() -> TestResult {
     let table = parts::<Ticket>(
-        Definition::new()
+        Weave::new()
             .start("queued")
             .state("queued")
             .go("leased")
@@ -460,13 +458,13 @@ fn looms_construct_definition_rows_are_named() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`** / **`LOOM-start`.** A weave that names no
+/// **`STOE-construct`** / **`STOE-start`.** A weave that names no
 /// start is refused.
 #[test]
-fn looms_construct_no_start_is_refused() -> TestResult {
-    let definition = Definition::new().state("queued").go("leased");
+fn stoe_construct_no_start_is_refused() -> TestResult {
+    let weave = Weave::new().state("queued").go("leased");
 
-    assert_eq!(faults(definition)?, vec![ConstructionError::NoStart]);
+    assert_eq!(faults(weave)?, vec![ConstructionError::NoStart]);
     Ok(())
 }
 
@@ -480,26 +478,26 @@ fn dead(row: usize, state: &str, to: &str) -> ConstructionError {
     }
 }
 
-/// **`LOOM-construct`.** A way out written after an unconditioned one of its
+/// **`STOE-construct`.** A way out written after an unconditioned one of its
 /// state can never be taken, and is refused when the weave is built,
 /// naming the state and where the dead way out goes: with a condition or
 /// without, and even when the state is opened twice. An unconditioned way
 /// out written last, under conditioned ones, is the ladder's last rung and
 /// no fault.
 #[test]
-fn looms_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResult {
-    let together = Definition::new()
+fn stoe_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResult {
+    let together = Weave::new()
         .start("queued")
         .state("queued")
         .go("leased")
         .go("lost");
-    let conditioned = Definition::new()
+    let conditioned = Weave::new()
         .start("queued")
         .state("queued")
         .go("leased")
         .when(Expr::field("a"))
         .go("lost");
-    let apart = Definition::new()
+    let apart = Weave::new()
         .start("queued")
         .state("queued")
         .go("leased")
@@ -517,18 +515,18 @@ fn looms_construct_a_way_out_after_an_unconditioned_one_is_refused() -> TestResu
     Ok(())
 }
 
-/// **`LOOM-construct`.** `otherwise` must be the last way out of its state:
+/// **`STOE-construct`.** `otherwise` must be the last way out of its state:
 /// whatever is written after it there is refused, another `otherwise`
 /// included.
 #[test]
-fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
-    let first = Definition::new()
+fn stoe_construct_otherwise_must_be_the_last_way_out() -> TestResult {
+    let first = Weave::new()
         .start("leased")
         .state("leased")
         .otherwise("running")
         .when(Expr::field("a"))
         .go("lost");
-    let twice = Definition::new()
+    let twice = Weave::new()
         .start("leased")
         .state("leased")
         .when(Expr::field("a"))
@@ -541,15 +539,12 @@ fn looms_construct_otherwise_must_be_the_last_way_out() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`** / **`LOOM-start`.** A start the weave never
+/// **`STOE-construct`** / **`STOE-start`.** A start the weave never
 /// mentions is refused, named. A state with no way out is mentioned by a
 /// way out going to it, or by being opened, and that is enough.
 #[test]
-fn looms_construct_unknown_start_is_refused() -> TestResult {
-    let unknown = Definition::new()
-        .start("inbox")
-        .state("queued")
-        .go("leased");
+fn stoe_construct_unknown_start_is_refused() -> TestResult {
+    let unknown = Weave::new().start("inbox").state("queued").go("leased");
 
     assert_eq!(
         faults(unknown)?,
@@ -560,12 +555,9 @@ fn looms_construct_unknown_start_is_refused() -> TestResult {
 
     // `leased` is only gone to and `waiting` is only opened: both terminal,
     // both mentioned.
-    let gone_to = Definition::new()
-        .start("leased")
-        .state("queued")
-        .go("leased");
+    let gone_to = Weave::new().start("leased").state("queued").go("leased");
     assert!(parts::<Ticket>(gone_to).is_ok());
-    let opened = Definition::new()
+    let opened = Weave::new()
         .state("queued")
         .go("leased")
         .state("waiting")
@@ -574,12 +566,12 @@ fn looms_construct_unknown_start_is_refused() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** Every fault is reported, not only the first: each
+/// **`STOE-construct`.** Every fault is reported, not only the first: each
 /// dead way out in the order written, then the start. A weave with
 /// the same dead ways out and no start says that first.
 #[test]
-fn looms_construct_definition_faults_are_all_reported() -> TestResult {
-    let definition = Definition::new()
+fn stoe_construct_weave_faults_are_all_reported() -> TestResult {
+    let weave = Weave::new()
         .state("b")
         .otherwise("x")
         .otherwise("y")
@@ -598,20 +590,20 @@ fn looms_construct_definition_faults_are_all_reported() -> TestResult {
 
     let mut expected = vec![ConstructionError::NoStart];
     expected.extend(dead_ways.clone());
-    assert_eq!(faults(definition.clone())?, expected);
+    assert_eq!(faults(weave.clone())?, expected);
 
     let mut expected = dead_ways.to_vec();
     expected.push(ConstructionError::UnknownStart {
         state: "nowhere".to_string(),
     });
-    assert_eq!(faults(definition.start("nowhere"))?, expected);
+    assert_eq!(faults(weave.start("nowhere"))?, expected);
     Ok(())
 }
 
-/// **`LOOM-construct`.** Each of a weave's faults is a construction
+/// **`STOE-construct`.** Each of a weave's faults is a construction
 /// failure and says what is wrong in words.
 #[test]
-fn looms_construct_definition_faults_are_construction_failures() {
+fn stoe_construct_weave_faults_are_construction_failures() {
     let state = || "leased".to_string();
     let cases = [
         (ConstructionError::NoStart, "the weave names no start"),
@@ -631,11 +623,11 @@ fn looms_construct_definition_faults_are_construction_failures() {
     }
 }
 
-/// **`LOOM-construct`.** The manifest is derived from the weave,
+/// **`STOE-construct`.** The manifest is derived from the weave,
 /// under the name the parts are handed: a weave has no name of its
 /// own.
 #[test]
-fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
+fn stoe_construct_manifest_is_derived_from_the_weave() -> TestResult {
     let manifest = dev()?
         .parts::<Value, ()>("dev")
         .map_err(|errors| format!("{errors:?}"))?
@@ -646,17 +638,17 @@ fn looms_construct_manifest_is_derived_from_the_definition() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`** / **`LOOM-start`.** The parts carry the start the
+/// **`STOE-construct`** / **`STOE-start`.** The parts carry the start the
 /// weave names and every state it has, as plain data.
 #[test]
-fn looms_construct_parts_carry_the_start_and_the_states() -> TestResult {
+fn stoe_construct_parts_carry_the_start_and_the_states() -> TestResult {
     let parts = parts::<Value>(dev()?)?;
 
     assert_eq!(parts.start, "queued");
     for state in ["queued", "checking", "returned", "admitted", "rejected"] {
         assert!(parts.states.iter().any(|named| named == state), "{state}");
     }
-    // **`LOOM-timeout`.** Each `after` is also said as data: the lease, on
+    // **`STOE-timeout`.** Each `after` is also said as data: the lease, on
     // `leased`.
     let lease = u64::try_from(LEASE.as_millis())?;
     let timeout = |state: &str| Timeout {
@@ -667,12 +659,12 @@ fn looms_construct_parts_carry_the_start_and_the_states() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A weave's parts are what `Loom::new`
+/// **`STOE-construct`.** A weave's parts are what `Loom::new`
 /// validates: wired with an address, the dev weave makes a loom, and
 /// the loom hands back what the weave said. Unwired, it is refused for
 /// the address alone.
 #[test]
-fn looms_construct_dev_definition_makes_a_loom() -> TestResult {
+fn stoe_construct_dev_weave_makes_a_loom() -> TestResult {
     let mut dev_parts = parts::<Value>(dev()?)?;
     dev_parts.manifest.endpoint = "http://127.0.0.1:3000".to_string();
     let Ok(dev_loom) = Loom::new(dev_parts) else {
@@ -692,11 +684,11 @@ fn looms_construct_dev_definition_makes_a_loom() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A state that is open offers what the weave
+/// **`STOE-construct`.** A state that is open offers what the weave
 /// offers, and each closes the state: nothing written before is lost.
 #[test]
-fn looms_construct_an_open_state_closes_into_the_definition() -> TestResult {
-    let parts = Definition::new()
+fn stoe_construct_an_open_state_closes_into_the_weave() -> TestResult {
+    let parts = Weave::new()
         .state("queued")
         .start("queued")
         .state("queued")
@@ -734,16 +726,16 @@ fn after_waiting(table: &[Transition<Ticket>], a: bool, waited: u64) -> WayOut {
     )
 }
 
-/// **`LOOM-construct`** / **`LOOM-guard`.** `after(duration)` reads as a way
+/// **`STOE-construct`** / **`STOE-guard`.** `after(duration)` reads as a way
 /// out and is one: a row like any other, named `from->to`, whose guard is
 /// open once the time in this state is at least the duration, in
 /// milliseconds, as it reads the time of entry it is handed. A record that
 /// has been in the state one millisecond less stays; at the duration it
 /// goes, whatever the record's fields say.
 #[test]
-fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> TestResult {
+fn stoe_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> TestResult {
     let table = parts::<Ticket>(
-        Definition::new()
+        Weave::new()
             .start("waiting")
             .state("waiting")
             .after(Duration::from_secs(60))
@@ -782,14 +774,14 @@ fn looms_construct_after_is_a_way_out_open_once_the_duration_has_passed() -> Tes
     Ok(())
 }
 
-/// **`LOOM-ladder`.** A timeout is a rung on the ladder like any other
+/// **`STOE-ladder`.** A timeout is a rung on the ladder like any other
 /// (decision 0011). A way out written above it is taken first, even once the
 /// time has passed; and one written below it is taken until the time has
 /// passed.
 #[test]
-fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
+fn stoe_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
     let table = parts::<Ticket>(
-        Definition::new()
+        Weave::new()
             .start("waiting")
             .state("waiting")
             .when(Expr::field("a"))
@@ -818,12 +810,12 @@ fn looms_ladder_after_is_a_rung_on_the_ladder() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** A timeout is a condition, so it does not close its
+/// **`STOE-construct`.** A timeout is a condition, so it does not close its
 /// state: ways out may follow it. Written after an unconditioned way out it
 /// can never be taken, and is refused as any other would be.
 #[test]
-fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
-    let two_timeouts = Definition::new()
+fn stoe_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
+    let two_timeouts = Weave::new()
         .start("waiting")
         .state("waiting")
         .after(minutes(1))
@@ -832,7 +824,7 @@ fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
         .go("lost");
     assert_eq!(parts::<Ticket>(two_timeouts)?.table.len(), 2);
 
-    let unreachable = Definition::new()
+    let unreachable = Weave::new()
         .start("waiting")
         .state("waiting")
         .go("checking")
@@ -842,17 +834,17 @@ fn looms_construct_after_follows_the_rules_of_the_ladder() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** The helpers say a duration as a weave reads
+/// **`STOE-construct`.** The helpers say a duration as a weave reads
 /// it, and a duration too long to count is the longest wait there is: it is
 /// built, and its way out stays shut.
 #[test]
-fn looms_construct_durations_read_as_they_are_written() -> TestResult {
+fn stoe_construct_durations_read_as_they_are_written() -> TestResult {
     assert_eq!(minutes(1), Duration::from_secs(60));
     assert_eq!(minutes(90), Duration::from_secs(5_400));
     assert_eq!(days(7), Duration::from_secs(604_800));
 
     let table = parts::<Ticket>(
-        Definition::new()
+        Weave::new()
             .start("waiting")
             .state("waiting")
             .after(Duration::MAX)
@@ -863,11 +855,11 @@ fn looms_construct_durations_read_as_they_are_written() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-construct`.** In the dev weave the lease is a timeout,
+/// **`STOE-construct`.** In the dev weave the lease is a timeout,
 /// written `after(lease)` on `leased`, and nothing is stamped on a work
 /// item for it. That way out is the only one that waits for a time.
 #[test]
-fn looms_construct_dev_definition_lease_is_its_only_timeout() -> TestResult {
+fn stoe_construct_dev_weave_lease_is_its_only_timeout() -> TestResult {
     let short = Duration::from_millis(20);
     let parts = parts::<Value>(dev_leased_for(short))?;
 

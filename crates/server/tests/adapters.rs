@@ -44,7 +44,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> std::io::Result<Self> {
         let path =
-            std::env::temp_dir().join(format!("loom-adapters-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("stoe-adapters-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
         Ok(Self(path))

@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use stoe_engine::define::{Definition, write_duration};
+use stoe_engine::define::{Weave, write_duration};
 
 /// The path of the example weave called `name`: `dev`.
 #[must_use]
@@ -38,8 +38,8 @@ pub fn json(name: &str) -> io::Result<String> {
 /// # Errors
 ///
 /// When the file cannot be read or is not a weave.
-pub fn definition(name: &str) -> io::Result<Definition> {
-    Definition::from_json(&json(name)?).map_err(io::Error::other)
+pub fn weave(name: &str) -> io::Result<Weave> {
+    Weave::from_json(&json(name)?).map_err(io::Error::other)
 }
 
 /// A queued work item, as a sender hands one to the dev example: a task
@@ -65,9 +65,9 @@ pub fn work_item(id: &str, kind: &str, red_tests: &[&str], allowed_paths: &[&str
 ///
 /// # Errors
 ///
-/// As [`definition`].
-pub fn definition_with(name: &str, time: Duration) -> io::Result<Definition> {
+/// As [`weave`].
+pub fn weave_with(name: &str, time: Duration) -> io::Result<Weave> {
     let time = format!("\"{}\"", write_duration(time));
     let json = json(name)?.replace("\"30m\"", &time);
-    Definition::from_json(&json).map_err(io::Error::other)
+    Weave::from_json(&json).map_err(io::Error::other)
 }

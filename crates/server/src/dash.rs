@@ -46,7 +46,7 @@ use axum::response::{Html, IntoResponse, Json, Response};
 use axum::routing::get;
 use serde::Serialize;
 use serde_json::Value;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::event::rfc3339;
 use stoe_engine::graph::Drawing;
 use stoe_engine::host::{Adapter, AdapterTo};
@@ -98,7 +98,7 @@ struct Watched {
     token: Result<Option<String>, String>,
     /// The weave's file on this machine, found beside the threading as a
     /// host finds it ([`host::beside`]).
-    draft: PathBuf,
+    weave: PathBuf,
     /// Where its adapters keep what happened, those the dashboard can read,
     /// in the order the threading lists them.
     kept: Vec<Kept>,
@@ -255,7 +255,7 @@ fn watched(
     let document = host::read(path).map_err(|error| error.to_string())?;
     let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let kept = kept(&document.adapters, &folder, events, &lookup);
-    let Some(draft) = document.weave else {
+    let Some(weave) = document.weave else {
         return Err(format!(
             "{}: the threading names no weave (\"weave\")",
             path.display()
@@ -275,7 +275,7 @@ fn watched(
         base: base_url(&listen, port),
         named,
         token,
-        draft: PathBuf::from(draft),
+        weave: PathBuf::from(weave),
         kept,
     })
 }
@@ -405,7 +405,7 @@ async fn looms_now(State(dash): State<Arc<Dash>>) -> Json<Vec<Seen>> {
 /// the drawing with the counts in it.
 async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
     let (health, records) = tokio::join!(health(client, loom), held(client, loom));
-    let text = std::fs::read(&loom.draft);
+    let text = std::fs::read(&loom.weave);
     let held = match &records {
         Ok(records) => counted(records),
         Err(error) => serde_json::json!({ "error": error }),
@@ -415,7 +415,7 @@ async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
         (Ok(records), Err(_)) => longest(records, &BTreeMap::new(), now_ms()),
         (Err(_), _) => Vec::new(),
     };
-    let draft = match &text {
+    let weave = match &text {
         Ok(bytes) => {
             let here = sha256(bytes);
             let same = health
@@ -423,13 +423,13 @@ async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
                 .and_then(Value::as_str)
                 .map(|there| there == here);
             serde_json::json!({
-                "path": loom.draft.display().to_string(),
+                "path": loom.weave.display().to_string(),
                 "sha256": here,
                 "same": same,
             })
         }
         Err(error) => serde_json::json!({
-            "path": loom.draft.display().to_string(),
+            "path": loom.weave.display().to_string(),
             "error": error.to_string(),
         }),
     };
@@ -440,7 +440,7 @@ async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
     let source = health
         .get("name")
         .and_then(Value::as_str)
-        .map_or_else(|| host::name_of(&loom.draft), str::to_string);
+        .map_or_else(|| host::name_of(&loom.weave), str::to_string);
     let holds: BTreeSet<&str> = records
         .iter()
         .flatten()
@@ -455,7 +455,7 @@ async fn see(client: &reqwest::Client, loom: &Watched) -> Seen {
         address: loom.base.clone(),
         token: loom.named.clone(),
         health,
-        weave: draft,
+        weave,
         held,
         waiting,
         drawing,
@@ -698,9 +698,9 @@ fn longest(records: &[Value], afters: &BTreeMap<String, u64>, now: u64) -> Vec<W
 /// weave with faults: its drawing says them.
 fn afters(bytes: &[u8]) -> BTreeMap<String, u64> {
     let mut afters = BTreeMap::new();
-    let parts = Definition::from_json(&String::from_utf8_lossy(bytes))
+    let parts = Weave::from_json(&String::from_utf8_lossy(bytes))
         .ok()
-        .and_then(|definition| definition.parts::<Value, ()>("dash").ok());
+        .and_then(|weave| weave.parts::<Value, ()>("dash").ok());
     for timeout in parts.map(|parts| parts.timeouts).unwrap_or_default() {
         afters
             .entry(timeout.state)
@@ -829,11 +829,10 @@ fn said(error: &dyn std::error::Error) -> String {
 /// faults are said instead.
 fn drawn(bytes: &[u8], states: Option<&Value>) -> Value {
     let text = String::from_utf8_lossy(bytes);
-    let drawing = Definition::from_json(&text)
+    let drawing = Weave::from_json(&text)
         .map_err(|error| vec![error.to_string()])
-        .and_then(|definition| {
-            Drawing::of(&definition)
-                .map_err(|faults| faults.iter().map(ToString::to_string).collect())
+        .and_then(|weave| {
+            Drawing::of(&weave).map_err(|faults| faults.iter().map(ToString::to_string).collect())
         });
     let mut drawing = match drawing {
         Ok(drawing) => drawing,

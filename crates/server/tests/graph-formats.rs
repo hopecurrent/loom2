@@ -82,7 +82,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn holding(name: &str, text: &str) -> std::io::Result<Self> {
-        let file = format!("loom-graph-formats-{}-{name}", std::process::id());
+        let file = format!("stoe-graph-formats-{}-{name}", std::process::id());
         let scratch = Self(std::env::temp_dir().join(file));
         std::fs::write(&scratch.0, text)?;
         Ok(scratch)
@@ -314,12 +314,12 @@ fn graph_0026_24_5_makes_svg_with_no_program_outside_it() -> TestResult {
 /// format: each fault is printed on stderr at its line and column, as
 /// `sto check` prints it, and it exits 1, as for Mermaid.
 #[test]
-fn graph_0026_24_5_draws_no_draft_with_faults_in_any_format() -> TestResult {
-    let draft = Scratch::holding(
+fn graph_0026_24_5_draws_no_weave_with_faults_in_any_format() -> TestResult {
+    let weave = Scratch::holding(
         "faults.json",
         r#"{ "weavecode": 1, "start": "nowhere", "state": { "a": {} } }"#,
     )?;
-    let path = draft.0.to_str().ok_or("a path that is not UTF-8")?;
+    let path = weave.0.to_str().ok_or("a path that is not UTF-8")?;
     for format in ["dot", "svg"] {
         let output = graph(&["--format", format, path], "", false)?;
         assert_eq!(output.status.code(), Some(1));

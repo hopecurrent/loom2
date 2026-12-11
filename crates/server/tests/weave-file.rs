@@ -1,7 +1,7 @@
 //! A loom is data (decision 0003): served from a weave file, with no
 //! Rust type for its record.
 //!
-//! **`LOOM-host`** / **`LOOM-construct`.** The loom here exists only as a
+//! **`STOE-host`** / **`STOE-construct`.** The loom here exists only as a
 //! JSON document in a file. No struct in this file or any other describes
 //! its record, and nothing but the threading names it: the host is told
 //! the file, a port, where to keep the records and the leaf for one
@@ -14,9 +14,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stoe_core::LoomManifest;
 use stoe_engine::AsItStands;
-use stoe_server::host::{self, HostDocument};
+use stoe_server::host::{self, Threading};
 use stoe_server::http::{HELD_PATH, MANIFEST_PATH, RECORDS_PATH};
-use stoe_server::weave::RunningLoom;
+use stoe_server::loom::RunningLoom;
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -56,7 +56,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let file = format!("loom-definition-file-{}-{name}", std::process::id());
+        let file = format!("stoe-weave-file-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(file);
         let _ = std::fs::remove_file(&path);
         Self(path)
@@ -81,7 +81,7 @@ impl Drop for Scratch {
 
 /// Start what the threading `document` says, on localhost.
 async fn start(document: &Value) -> Result<RunningLoom, Failure> {
-    let host = host::settle(HostDocument::from_json(&document.to_string())?)?;
+    let host = host::settle(Threading::from_json(&document.to_string())?)?;
     Ok(host.start().await?)
 }
 
@@ -128,20 +128,20 @@ async fn wait_for(
     Err(format!("{id} never reached {state:?}; it stands as {last}").into())
 }
 
-/// **`LOOM-host`.** A loom is served from a weave file with no Rust
+/// **`STOE-host`.** A loom is served from a weave file with no Rust
 /// type for it. The threading names the file; the manifest is the
 /// weave's. A book with the votes passes the guard, the host runs the
 /// leaf for the command of the state it enters, and what the command
-/// printed is the book now (`LOOM-verb`): it is being read. A book without the votes,
+/// printed is the book now (`STOE-verb`): it is being read. A book without the votes,
 /// and one that does not say, wait for the timeout and are dropped. Stopped
 /// and started again from the same data file, the loom still holds all of
 /// them.
 #[tokio::test]
-async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> TestResult {
-    let definition = Scratch::holding("club.json", CLUB)?;
+async fn stoe_host_serves_a_loom_from_a_weave_file_with_no_rust_type() -> TestResult {
+    let weave = Scratch::holding("club.json", CLUB)?;
     let data = Scratch::new("club.journal");
     let document = json!({
-        "weave": definition.path(),
+        "weave": weave.path(),
         "port": 0,
         "data": data.path(),
         "leaves": {
@@ -162,7 +162,7 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
         .json()
         .await?;
     // The loom is named after its weave's file, without `.json`.
-    let file = format!("loom-definition-file-{}-club", std::process::id());
+    let file = format!("stoe-weave-file-{}-club", std::process::id());
     assert_eq!(manifest.name, file);
 
     // The state a sender writes is not read: every book is proposed. The
@@ -205,14 +205,14 @@ async fn looms_host_serves_a_loom_from_a_definition_file_with_no_rust_type() -> 
     Ok(())
 }
 
-/// **`LOOM-construct`.** A weave file is validated as a weave
+/// **`STOE-construct`.** A weave file is validated as a weave
 /// built in Rust is, and a host that is told one that is not a loom does
 /// not start: a file that is not there, a document with a key it does not
 /// know, a weave that does not say `"weavecode": 1` (decision 0025, point
 /// 12), and a way out that can never be taken are each refused, in words
 /// that say which.
 #[tokio::test]
-async fn looms_construct_definition_file_that_is_not_a_loom_does_not_start() -> TestResult {
+async fn stoe_construct_weave_file_that_is_not_a_loom_does_not_start() -> TestResult {
     let refused = |document: Value| async move {
         match start(&document).await {
             Ok(_) => "the loom started".to_string(),

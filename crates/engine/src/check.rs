@@ -2,8 +2,8 @@
 //! the weave's text (decision 0026, point 2).
 //!
 //! [`check`] is a function of the text: it reads the weave as the host
-//! does, with [`Definition::from_json`], builds it as the host does, with
-//! [`Definition::parts`] and [`Loom::new`], and says what they return. It
+//! does, with [`Weave::from_json`], builds it as the host does, with
+//! [`Weave::parts`] and [`Loom::new`], and says what they return. It
 //! adds no rule of its own. A weave that does not parse is one fault, at
 //! serde's own line and column; a weave that parses has every
 //! [`ConstructionError`] building it returns, each placed at the key it is
@@ -31,10 +31,10 @@ use serde::Serialize;
 use serde_json::error::Category;
 
 use crate::construct::{ConstructionError, Loom};
-use crate::define::Definition;
+use crate::define::Weave;
 
 /// The name a weave is built under: one [`Loom::new`] takes.
-const NAME: &str = "draft";
+const NAME: &str = "weave";
 
 /// The address a weave is built at: one [`Loom::new`] takes.
 const ADDRESS: &str = "http://127.0.0.1";
@@ -94,16 +94,16 @@ pub enum Place {
 /// The keys of a way out that hold the state it goes to (decision 0021).
 const GOES: [&str; 4] = ["go", "otherwise", "completed", "failed"];
 
-/// Each place `draft` names a state, in the order written: `start`'s
+/// Each place `weave` names a state, in the order written: `start`'s
 /// value, each key under `state`, and each way out's state under `move`.
 /// None when the weave is not JSON. Only names written as strings are
 /// places: anything else is a fault [`check`] says.
 #[must_use]
-pub fn namings(draft: &str) -> Vec<Naming> {
-    if serde_json::from_str::<serde_json::Value>(draft).is_err() {
+pub fn namings(weave: &str) -> Vec<Naming> {
+    if serde_json::from_str::<serde_json::Value>(weave).is_err() {
         return Vec::new();
     }
-    let Some(tree) = Reader::new(draft).value() else {
+    let Some(tree) = Reader::new(weave).value() else {
         // Not covered: the reader reads all JSON that serde has read.
         return Vec::new();
     };
@@ -149,7 +149,7 @@ fn named(node: &Node, place: Place) -> Option<Naming> {
     }
 }
 
-/// Every fault the host would refuse `draft` for at its start, in the
+/// Every fault the host would refuse the weave `text` for at its start, in the
 /// order the host finds them; none when it would start it.
 ///
 /// A weave that does not parse is one fault, placed where serde stopped.
@@ -158,19 +158,19 @@ fn named(node: &Node, place: Place) -> Option<Naming> {
 /// at its key under `state`, the start's at `start`. A fault that names no
 /// place is at 1:1.
 #[must_use]
-pub fn check(draft: &str) -> Vec<Fault> {
-    let definition = match Definition::from_json(draft) {
-        Ok(definition) => definition,
+pub fn check(text: &str) -> Vec<Fault> {
+    let weave = match Weave::from_json(text) {
+        Ok(weave) => weave,
         Err(error) => return vec![unread(&error)],
     };
-    let errors = match definition.parts::<serde_json::Value, ()>(NAME) {
+    let errors = match weave.parts::<serde_json::Value, ()>(NAME) {
         Ok(mut parts) => {
             parts.manifest.endpoint = ADDRESS.to_string();
             Loom::new(parts).err().unwrap_or_default()
         }
         Err(errors) => errors,
     };
-    let tree = Reader::new(draft).value();
+    let tree = Reader::new(text).value();
     errors
         .iter()
         .map(|error| {
@@ -178,7 +178,7 @@ pub fn check(draft: &str) -> Vec<Fault> {
                 .as_ref()
                 .and_then(|tree| about(tree, error))
                 .unwrap_or_default();
-            let (line, column) = line_and_column(draft, at);
+            let (line, column) = line_and_column(text, at);
             Fault {
                 line,
                 column,
@@ -190,7 +190,7 @@ pub fn check(draft: &str) -> Vec<Fault> {
         .collect()
 }
 
-/// Every warning of `draft`: what the host does not refuse it for, but
+/// Every warning of the weave `text`: what the host does not refuse it for, but
 /// that is likely not what was meant; none when the weave does not parse.
 /// Each is a [`Fault`], so it is placed and said as one is.
 ///
@@ -202,22 +202,22 @@ pub fn check(draft: &str) -> Vec<Fault> {
 /// Then one for each state written under `state` that is not the start and
 /// that no way out of another state goes to, code `reached-only-by-a-post`,
 /// placed at its key under `state` as a state's fault is: only a post that
-/// names it places a record there (`LOOM-side-channel`), which may be
+/// names it places a record there (`STOE-side-channel`), which may be
 /// meant, or may be a way out written to the wrong state.
 ///
 /// [`check`] says neither, for the host starts such a weave.
 #[must_use]
-pub fn warnings(draft: &str) -> Vec<Fault> {
-    let Ok(definition) = Definition::from_json(draft) else {
+pub fn warnings(text: &str) -> Vec<Fault> {
+    let Ok(weave) = Weave::from_json(text) else {
         return Vec::new();
     };
-    let tree = Reader::new(draft).value();
-    let posted = definition.reached_only_by_a_post().into_iter().map(|state| {
+    let tree = Reader::new(text).value();
+    let posted = weave.reached_only_by_a_post().into_iter().map(|state| {
         let (at, path) = tree
             .as_ref()
             .and_then(|tree| state_key(tree, state))
             .unwrap_or_default();
-        let (line, column) = line_and_column(draft, at);
+        let (line, column) = line_and_column(text, at);
         Fault {
             line,
             column,
@@ -228,7 +228,7 @@ pub fn warnings(draft: &str) -> Vec<Fault> {
             ),
         }
     });
-    definition
+    weave
         .unwritten()
         .into_iter()
         .map(|(row, from, to)| {
@@ -236,7 +236,7 @@ pub fn warnings(draft: &str) -> Vec<Fault> {
                 .as_ref()
                 .and_then(|tree| way_out(tree, row))
                 .unwrap_or_default();
-            let (line, column) = line_and_column(draft, at);
+            let (line, column) = line_and_column(text, at);
             Fault {
                 line,
                 column,
@@ -252,12 +252,12 @@ pub fn warnings(draft: &str) -> Vec<Fault> {
 }
 
 /// A fault of kind `code` saying `message` of the key at `path` in
-/// `draft`, each step a key of an object: placed at the last key's opening quote, or at 1:1
+/// `weave`, each step a key of an object: placed at the last key's opening quote, or at 1:1
 /// when the weave has no such key. What the host refuses a weave for that
 /// it learns elsewhere, as a command it cannot find, is said here.
 #[must_use]
-pub fn at(draft: &str, path: &[&str], code: &'static str, message: String) -> Fault {
-    let found = Reader::new(draft).value().and_then(|tree| {
+pub fn at(weave: &str, path: &[&str], code: &'static str, message: String) -> Fault {
+    let found = Reader::new(weave).value().and_then(|tree| {
         let (first, rest) = path.split_first()?;
         let mut member = tree.member(first)?;
         for key in rest {
@@ -265,7 +265,7 @@ pub fn at(draft: &str, path: &[&str], code: &'static str, message: String) -> Fa
         }
         Some(member.at)
     });
-    let (line, column) = line_and_column(draft, found.unwrap_or_default());
+    let (line, column) = line_and_column(weave, found.unwrap_or_default());
     Fault {
         line,
         column,
@@ -347,7 +347,7 @@ fn state_key(tree: &Node, state: &str) -> Option<(usize, Vec<String>)> {
 }
 
 /// The entry under `move` that is the table's row `row`: the rows are the
-/// ways out in the order written, state by state (`Definition::parts`).
+/// ways out in the order written, state by state (`Weave::parts`).
 fn way_out(tree: &Node, row: usize) -> Option<(usize, Vec<String>)> {
     let states = tree.member("state")?.value.members();
     states

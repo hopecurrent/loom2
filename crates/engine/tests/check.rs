@@ -9,7 +9,7 @@ use std::error::Error;
 
 use stoe_engine::check::{Fault, Place, check, namings, warnings};
 use stoe_engine::construct::Loom;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -17,13 +17,13 @@ type TestResult = Result<(), Box<dyn Error>>;
 const DEV: &str = include_str!("../../../examples/weaves/dev.json");
 
 /// Each fault as `check` says it: `<line>:<column>: <message>`.
-fn said(draft: &str) -> Vec<String> {
-    check(draft).iter().map(ToString::to_string).collect()
+fn said(weave: &str) -> Vec<String> {
+    check(weave).iter().map(ToString::to_string).collect()
 }
 
 /// Each fault's place, as `(line, column, path)`.
-fn placed(draft: &str) -> Vec<(usize, usize, String)> {
-    check(draft)
+fn placed(weave: &str) -> Vec<(usize, usize, String)> {
+    check(weave)
         .into_iter()
         .map(|fault| (fault.line, fault.column, fault.path))
         .collect()
@@ -39,17 +39,17 @@ fn check_0026_finds_no_fault_in_the_dev_example() {
 /// Decision 0026, item 24.1: a weave that does not parse is one fault, at
 /// serde's own line and column, its message serde's without the place.
 #[test]
-fn check_0026_places_a_draft_that_does_not_parse_where_serde_does() -> TestResult {
-    let draft = "{\n  \"weavecode\": 1,\n  \"start\": \"a\"\n  \"state\": {}\n}\n";
-    let Err(serde) = Definition::from_json(draft) else {
+fn check_0026_places_a_weave_that_does_not_parse_where_serde_does() -> TestResult {
+    let weave = "{\n  \"weavecode\": 1,\n  \"start\": \"a\"\n  \"state\": {}\n}\n";
+    let Err(serde) = Weave::from_json(weave) else {
         return Err("the weave parsed".into());
     };
 
     assert_eq!(
-        placed(draft),
+        placed(weave),
         [(serde.line(), serde.column(), String::new())]
     );
-    assert_eq!(said(draft), ["4:3: expected `,` or `}`"]);
+    assert_eq!(said(weave), ["4:3: expected `,` or `}`"]);
     Ok(())
 }
 
@@ -57,10 +57,10 @@ fn check_0026_places_a_draft_that_does_not_parse_where_serde_does() -> TestResul
 /// of reading it, as the host's, said in serde's words.
 #[test]
 fn check_0026_says_an_unknown_key_as_reading_does() {
-    let draft = "{ \"weavecode\": 1, \"start\": \"a\", \"stat\": {} }";
+    let weave = "{ \"weavecode\": 1, \"start\": \"a\", \"stat\": {} }";
 
     assert_eq!(
-        said(draft),
+        said(weave),
         [
             "1:38: unknown field `stat`, expected one of `weavecode`, `loom`, `start`, `entries`, `state`, `states`"
         ]
@@ -72,7 +72,7 @@ fn check_0026_says_an_unknown_key_as_reading_does() {
 /// with.
 #[test]
 fn check_0026_says_every_fault_building_returns() -> TestResult {
-    let draft = r#"{
+    let weave = r#"{
   "weavecode": 1,
   "start": "a",
   "state": {
@@ -87,8 +87,8 @@ fn check_0026_says_every_fault_building_returns() -> TestResult {
     "b": { "move": [{ "failed": "a" }] }
   }
 }"#;
-    let mut parts = Definition::from_json(draft)?
-        .parts::<(), ()>("draft")
+    let mut parts = Weave::from_json(weave)?
+        .parts::<(), ()>("weave")
         .map_err(|errors| format!("{errors:?}"))?;
     parts.manifest.endpoint = "http://127.0.0.1".to_string();
     let host: Vec<String> = Loom::new(parts)
@@ -97,7 +97,7 @@ fn check_0026_says_every_fault_building_returns() -> TestResult {
         .iter()
         .map(ToString::to_string)
         .collect();
-    let messages: Vec<String> = check(draft).into_iter().map(|f| f.message).collect();
+    let messages: Vec<String> = check(weave).into_iter().map(|f| f.message).collect();
 
     assert_eq!(host.len(), 3);
     assert_eq!(messages, host);
@@ -108,7 +108,7 @@ fn check_0026_says_every_fault_building_returns() -> TestResult {
 /// under `move`, and its path is the JSON Pointer to that entry.
 #[test]
 fn check_0026_places_a_way_outs_fault_at_its_entry() {
-    let draft = r#"{
+    let weave = r#"{
   "weavecode": 1,
   "start": "a",
   "state": {
@@ -125,7 +125,7 @@ fn check_0026_places_a_way_outs_fault_at_its_entry() {
 }"#;
 
     assert_eq!(
-        placed(draft),
+        placed(weave),
         [
             (13, 21, "/state/b/move/0".to_string()),
             (9, 9, "/state/a/move/1".to_string()),
@@ -140,7 +140,7 @@ fn check_0026_places_a_way_outs_fault_at_its_entry() {
 /// stepped over.
 #[test]
 fn check_0026_places_a_dead_way_out_at_the_one_that_is_dead() {
-    let draft = r#"{"weavecode": 1, "start": "a", "state": {"a": {"move": [
+    let weave = r#"{"weavecode": 1, "start": "a", "state": {"a": {"move": [
   { "when": { "eq": ["size", 3] }, "go": "b" },
   { "when": { "eq": ["open", true] }, "go": "b" },
   { "when": { "eq": ["gone", null] }, "go": "b" },
@@ -149,28 +149,28 @@ fn check_0026_places_a_dead_way_out_at_the_one_that_is_dead() {
 ]}}}"#;
 
     assert_eq!(
-        said(draft),
+        said(weave),
         [
             "6:3: state \"a\": the way out to \"b\" can never be taken, it is written after a way out with no condition"
         ]
     );
-    assert_eq!(placed(draft)[0].2, "/state/a/move/4");
+    assert_eq!(placed(weave)[0].2, "/state/a/move/4");
 }
 
 /// Decision 0026, item 24.1: a way out with an empty field is placed at
 /// its entry, in a state named by the empty string too.
 #[test]
 fn check_0026_places_an_empty_field_at_its_entry() {
-    let draft = "{\"weavecode\":1,\"start\": \"\\u0061\", \"state\": {\"a\": {\"move\": [{\"go\": \"\"}]}}}";
+    let weave = "{\"weavecode\":1,\"start\": \"\\u0061\", \"state\": {\"a\": {\"move\": [{\"go\": \"\"}]}}}";
 
-    assert_eq!(placed(draft), [(1, 60, "/state/a/move/0".to_string())]);
+    assert_eq!(placed(weave), [(1, 60, "/state/a/move/0".to_string())]);
 }
 
 /// Decision 0026, item 24.1: a state's fault is placed at that state's
 /// key under `state`. A state written twice, each with a command, has two.
 #[test]
 fn check_0026_places_a_states_fault_at_its_key() {
-    let draft = r#"{
+    let weave = r#"{
   "weavecode": 1,
   "start": "a",
   "state": {
@@ -180,12 +180,12 @@ fn check_0026_places_a_states_fault_at_its_key() {
 }"#;
 
     assert_eq!(
-        said(draft),
+        said(weave),
         [
             "5:5: state \"a\" has more than one command; a state has at most one, and two commands are two states"
         ]
     );
-    assert_eq!(placed(draft)[0].2, "/state/a");
+    assert_eq!(placed(weave)[0].2, "/state/a");
 }
 
 /// Decision 0026, item 24.1: the start's fault is placed at `start`.
@@ -225,19 +225,19 @@ fn check_0026_places_a_fault_that_names_no_place_at_the_top() {
 /// read, and a pointer escapes `~` and `/` as RFC 6901 says.
 #[test]
 fn check_0026_finds_a_key_written_with_escapes() {
-    let draft = r#"{"weavecode":1,"start": "a/b~", "state": {"a\/b~": {"move": [{"go": "c"}, {"go": "d"}]}}}"#;
+    let weave = r#"{"weavecode":1,"start": "a/b~", "state": {"a\/b~": {"move": [{"go": "c"}, {"go": "d"}]}}}"#;
 
-    assert_eq!(placed(draft), [(1, 75, "/state/a~1b~0/move/1".to_string())]);
+    assert_eq!(placed(weave), [(1, 75, "/state/a~1b~0/move/1".to_string())]);
 }
 
 /// Decision 0026, item 24.1: a column counts the bytes of its line, as
 /// serde's does, and the first is 1.
 #[test]
 fn check_0026_counts_a_column_in_bytes_as_serde_does() {
-    let draft = "{\"weavecode\":1,\"start\": \"é\", \"state\": {\"é\": {\"move\": [{\"go\": \"x\"}, {\"go\": \"y\"}]}}}";
+    let weave = "{\"weavecode\":1,\"start\": \"é\", \"state\": {\"é\": {\"move\": [{\"go\": \"x\"}, {\"go\": \"y\"}]}}}";
 
-    assert_eq!(said(draft).len(), 1);
-    assert_eq!(placed(draft)[0].1, 70);
+    assert_eq!(said(weave).len(), 1);
+    assert_eq!(placed(weave)[0].1, 70);
 }
 
 /// A weave whose way out goes to `acepted`, a state it does not write
@@ -284,16 +284,16 @@ fn check_0026_has_no_warning_without_such_a_way_out() {
 /// out, in the order written, beside any fault the weave has.
 #[test]
 fn check_0026_warns_of_each_way_out_beside_the_faults() {
-    let draft = r#"{ "weavecode": 1, "start": "b", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#;
+    let weave = r#"{ "weavecode": 1, "start": "b", "state": { "a": { "move": [{ "go": "b" }, { "go": "c" }] } } }"#;
 
     assert_eq!(
-        check(draft)
+        check(weave)
             .iter()
             .map(|fault| fault.code)
             .collect::<Vec<_>>(),
         ["dead-way-out"]
     );
-    let warned: Vec<(usize, String)> = warnings(draft)
+    let warned: Vec<(usize, String)> = warnings(weave)
         .into_iter()
         .filter(|warning| warning.code == "unwritten-state")
         .map(|warning| (warning.column, warning.path))
@@ -320,14 +320,14 @@ const POSTED: &str = r#"{
 }"#;
 
 /// Each warning's code and path.
-fn warned(draft: &str) -> Vec<(&'static str, String)> {
-    warnings(draft)
+fn warned(weave: &str) -> Vec<(&'static str, String)> {
+    warnings(weave)
         .into_iter()
         .map(|warning| (warning.code, warning.path))
         .collect()
 }
 
-/// Decision 0026, item 25.7, `LOOM-side-channel`: a state that is not the
+/// Decision 0026, item 25.7, `STOE-side-channel`: a state that is not the
 /// start and that no way out goes to is a warning, placed at its key under
 /// `state`, code `reached-only-by-a-post`: only a post that names it
 /// places a record there. It is not a fault.
@@ -346,20 +346,20 @@ fn check_0026_side_channel_warns_of_a_state_only_a_post_reaches_at_its_key() {
     );
 }
 
-/// Decision 0026, item 25.7, `LOOM-side-channel`: the start is never said,
+/// Decision 0026, item 25.7, `STOE-side-channel`: the start is never said,
 /// though no way out goes to it.
 #[test]
 fn check_0026_side_channel_never_says_the_start() {
-    let draft = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }] }, "b": {} } }"#;
+    let weave = r#"{ "weavecode": 1, "start": "a", "state": { "a": { "move": [{ "go": "b" }] }, "b": {} } }"#;
 
-    assert_eq!(warned(draft), []);
+    assert_eq!(warned(weave), []);
 }
 
-/// Decision 0026, item 25.7, `LOOM-side-channel`: a state whose only way in
+/// Decision 0026, item 25.7, `STOE-side-channel`: a state whose only way in
 /// is its own way out is said: that way out brings no record in.
 #[test]
 fn check_0026_side_channel_says_a_state_whose_only_way_in_is_its_own() {
-    let draft = r#"{
+    let weave = r#"{
   "weavecode": 1,
   "start": "a",
   "state": {
@@ -370,12 +370,12 @@ fn check_0026_side_channel_says_a_state_whose_only_way_in_is_its_own() {
 }"#;
 
     assert_eq!(
-        warned(draft),
+        warned(weave),
         [("reached-only-by-a-post", "/state/b".to_string())]
     );
 }
 
-/// Decision 0026, item 25.7, `LOOM-side-channel`: the intake example, whose
+/// Decision 0026, item 25.7, `STOE-side-channel`: the intake example, whose
 /// loom posts to `ruling`, warns of `ruling` alone, and has no fault.
 #[test]
 fn check_0026_side_channel_warns_of_ruling_alone_in_the_intake_example() {
@@ -392,9 +392,9 @@ fn check_0026_side_channel_warns_of_ruling_alone_in_the_intake_example() {
 /// neither `start` nor `state`, and still names the states after it.
 #[test]
 fn check_0026_namings_pass_over_a_key_that_names_no_state() {
-    let draft = r#"{ "note": "x", "start": "a", "state": { "a": {} } }"#;
+    let weave = r#"{ "note": "x", "start": "a", "state": { "a": {} } }"#;
 
-    let found: Vec<(String, Place)> = namings(draft)
+    let found: Vec<(String, Place)> = namings(weave)
         .into_iter()
         .map(|naming| (naming.state, naming.place))
         .collect();

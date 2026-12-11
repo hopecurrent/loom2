@@ -36,7 +36,7 @@ import (
 #Weave: {
 	// The weavecode version, required; only 1 is read (decision 0025, point 12).
 	weavecode!: 1
-	// LOOM-start. The state a record that comes in is placed in.
+	// STOE-start. The state a record that comes in is placed in.
 	start!: #Name
 	// Each state, its command and its ways out. A state that a way out
 	// goes to is a state of the loom even when it is not written here.
@@ -64,7 +64,7 @@ import (
 
 	_targets: [for _, rows in _rows for w in rows {w.to}]
 
-	// The checks the loom makes before it is built (LOOM-construct),
+	// The checks the loom makes before it is built (STOE-construct),
 	// worded as it words them.
 	_faults: [
 		if len(_targets) == 0 {"the table has no rows: no state has a way out"},
@@ -157,12 +157,12 @@ _verbs: ["run", "take", "query"]
 
 #Failed: close({failed: #Name, when?: #Expr})
 
-// #Expr is a condition (LOOM-guard): an object with exactly one key.
+// #Expr is a condition (STOE-guard): an object with exactly one key.
 #Expr: #Field | #Query | #Compare | #All | #Any | #Not
 
 #Field: close({field: string})
 
-// LOOM-query. What a `query` brought back.
+// STOE-query. What a `query` brought back.
 #Query: close({query: string})
 
 #All: close({all: [...#Expr]})

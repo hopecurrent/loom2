@@ -11,7 +11,7 @@ use std::rc::Rc;
 use rusqlite::types::{Value as Bound, ValueRef};
 use rusqlite::{Connection, params_from_iter};
 use serde_json::Value;
-use stoe_engine::define::{Definition, minutes};
+use stoe_engine::define::{Weave, minutes};
 use stoe_worker::http::Request;
 use stoe_worker::sql::{Sql, SqlValue};
 
@@ -22,8 +22,8 @@ use stoe_worker::sql::{Sql, SqlValue};
 /// it one as data.
 #[must_use]
 pub fn dev() -> String {
-    Definition::from(
-        Definition::new()
+    Weave::from(
+        Weave::new()
             .start("queued")
             .state("queued")
             .go("leased")
@@ -40,8 +40,8 @@ pub fn dev() -> String {
 #[must_use]
 pub fn ci() -> String {
     let green = |check: &str| stoe_core::Expr::field(check);
-    Definition::from(
-        Definition::new()
+    Weave::from(
+        Weave::new()
             .start("queued")
             .state("queued")
             .go("testing")

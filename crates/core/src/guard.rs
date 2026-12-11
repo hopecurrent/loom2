@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::types::{Guard, Times};
 
-/// **`LOOM-guard-all`.** Passes only when every guard passes.
+/// **`STOE-guard-all`.** Passes only when every guard passes.
 /// Short-circuits on the first error.
 ///
 /// The guards are called in order; the first that fails gives its reason,
@@ -22,7 +22,7 @@ pub fn all<R: 'static, P: 'static>(guards: Vec<Guard<R, P>>) -> Guard<R, P> {
     )
 }
 
-/// **`LOOM-guard-any`.** Passes when at least one guard passes.
+/// **`STOE-guard-any`.** Passes when at least one guard passes.
 /// Short-circuits on the first pass.
 ///
 /// The guards are called in order; the first that passes ends the call.
@@ -40,7 +40,7 @@ pub fn any<R: 'static, P: 'static>(guards: Vec<Guard<R, P>>) -> Guard<R, P> {
     )
 }
 
-/// **`LOOM-guard-not`.** Inverts a guard: pass becomes error, error becomes pass.
+/// **`STOE-guard-not`.** Inverts a guard: pass becomes error, error becomes pass.
 ///
 /// A guard that fails makes `not` pass; a guard that passes makes `not` fail
 /// with `"guard passed (negated)"`.

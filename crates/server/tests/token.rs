@@ -24,7 +24,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn holding(name: &str, text: &str) -> std::io::Result<Self> {
-        let file = format!("loom-token-{}-{name}", std::process::id());
+        let file = format!("stoe-token-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(file);
         std::fs::write(&path, text)?;
         Ok(Self(path))
@@ -40,10 +40,10 @@ impl Drop for Scratch {
 /// A loom with no command: what is posted goes to `done`, and stays.
 const DESK: &str = r#"{ "weavecode": 1, "start": "new", "state": { "new": { "move": [{ "go": "done" }] }, "done": {} } }"#;
 
-/// A threading for `definition`, on a port the system picks, with `token`
+/// A threading for `weave`, on a port the system picks, with `token`
 /// as its `token` when there is one.
-fn threading(name: &str, definition: &Scratch, token: Option<Value>) -> std::io::Result<Scratch> {
-    let mut document = json!({ "weave": definition.0, "port": 0 });
+fn threading(name: &str, weave: &Scratch, token: Option<Value>) -> std::io::Result<Scratch> {
+    let mut document = json!({ "weave": weave.0, "port": 0 });
     if let Some(token) = token {
         document["token"] = token;
     }
@@ -103,10 +103,10 @@ fn question() -> Value {
 /// not say it is open.
 #[tokio::test]
 async fn token_guards_every_request_but_get_health() -> TestResult {
-    let definition = Scratch::holding("guarded.json", DESK)?;
+    let weave = Scratch::holding("guarded.json", DESK)?;
     let document = threading(
         "guarded-host.json",
-        &definition,
+        &weave,
         Some(json!({ "env": "STOE_TOKEN" })),
     )?;
     let mut process = loom(&document, Some("s3cret")).spawn()?;
@@ -171,8 +171,8 @@ async fn token_guards_every_request_but_get_health() -> TestResult {
 /// is open.
 #[tokio::test]
 async fn token_none_serves_every_request_and_says_it_is_open() -> TestResult {
-    let definition = Scratch::holding("open.json", DESK)?;
-    let document = threading("open-host.json", &definition, None)?;
+    let weave = Scratch::holding("open.json", DESK)?;
+    let document = threading("open-host.json", &weave, None)?;
     let mut process = loom(&document, Some("s3cret")).spawn()?;
     let base = listening(&mut process).await?;
 
@@ -194,10 +194,10 @@ async fn token_none_serves_every_request_and_says_it_is_open() -> TestResult {
 /// says names the variable.
 #[tokio::test]
 async fn token_named_and_not_set_stops_the_host() -> TestResult {
-    let definition = Scratch::holding("unset.json", DESK)?;
+    let weave = Scratch::holding("unset.json", DESK)?;
     let document = threading(
         "unset-host.json",
-        &definition,
+        &weave,
         Some(json!({ "env": "STOE_TOKEN" })),
     )?;
 

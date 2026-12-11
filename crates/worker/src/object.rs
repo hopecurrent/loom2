@@ -224,7 +224,7 @@ fn read_config(env: &Env) -> std::result::Result<Config, String> {
             .map(|document| document.to_string())
             .or_else(|_| said(name))
     };
-    let definition = json("DEFINITION").map_err(|_| "DEFINITION: not set".to_string())?;
+    let weave = json("DEFINITION").map_err(|_| "DEFINITION: not set".to_string())?;
     // A header's `{ "env": "NAME" }`: the Worker's secret, or its variable.
     let lookup = |name: &str| {
         env.secret(name)
@@ -233,8 +233,8 @@ fn read_config(env: &Env) -> std::result::Result<Config, String> {
             .map(|value| value.to_string())
     };
     let mut config = match json("HOST") {
-        Ok(document) => Config::document_in(&document, &definition, &needed("ENDPOINT")?, lookup)?,
-        Err(_) => Config::read(&definition, &needed("ENDPOINT")?),
+        Ok(document) => Config::document_in(&document, &weave, &needed("ENDPOINT")?, lookup)?,
+        Err(_) => Config::read(&weave, &needed("ENDPOINT")?),
     };
     // Decision 0025, point 9: the one shared token, a secret of the Worker's.
     config.token = env
@@ -346,7 +346,7 @@ impl LoomObject {
             Ok(host) => host.log(),
             Err(_) => Vec::new(),
         };
-        // R11 and `LOOM-gone`: the end of a command's standard error, and a
+        // R11 and `STOE-gone`: the end of a command's standard error, and a
         // line for each record that is gone. Nothing of either is kept.
         for line in log {
             console_log!("{line}");

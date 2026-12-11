@@ -1,6 +1,6 @@
 //! A state's command, as the native host runs it.
 //!
-//! **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-command`** / **`LOOM-host`.**
+//! **`STOE-verb`** / **`STOE-exit`** / **`STOE-command`** / **`STOE-host`.**
 //! A line is run with `sh -c`, and a list as the program and each
 //! argument, with no shell; either is handed what it is given on its standard
 //! input, for no longer than its limit, and how it ended is read as a way
@@ -19,11 +19,11 @@ use serde_json::{Value, json};
 use stoe_core::{Exited, Transition};
 use stoe_engine::AsItStands;
 use stoe_engine::construct::LoomParts;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::{Command, Held, Line, MemoryStore, Served, Store, Verb};
 use stoe_server::command::{Leaf, Leaves, run_line, run_list};
 use stoe_server::http::{HELD_PATH, RECORDS_PATH};
-use stoe_server::weave::{self, HostConfig, RunningLoom, Sent};
+use stoe_server::loom::{self, HostConfig, RunningLoom, Sent};
 
 type Failure = Box<dyn Error + Send + Sync>;
 type TestResult = Result<(), Failure>;
@@ -39,7 +39,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// run with `run`: it goes to `landing` when the command passed and to
 /// `queued` when it failed.
 fn parts(line: Line) -> Result<LoomParts<Value>, Failure> {
-    let mut parts: LoomParts<Value> = Definition::new()
+    let mut parts: LoomParts<Value> = Weave::new()
         .start("checking")
         .state("checking")
         .state("landing")
@@ -86,10 +86,10 @@ where
         token: None,
         adapters: Vec::new(),
         log_keep: None,
-        draft_sha256: None,
+        weave_sha256: None,
         image: None,
     };
-    Ok(weave::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
+    Ok(loom::start_at(("127.0.0.1", 0), parts(line.into())?, store, config).await?)
 }
 
 /// A folder in the temporary directory, of its own in this process,
@@ -98,7 +98,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Result<Self, Failure> {
-        let folder = format!("loom-state-command-{}-{name}", std::process::id());
+        let folder = format!("stoe-state-command-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(folder);
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(path.join("leaves"))?;
@@ -200,12 +200,12 @@ async fn moved(
     Ok(held[0].1.clone())
 }
 
-/// **`LOOM-verb`** / **`LOOM-exit`** / **`LOOM-host`.** A record placed in
+/// **`STOE-verb`** / **`STOE-exit`** / **`STOE-host`.** A record placed in
 /// a start whose command is `run` moves by how the command ended: `exit 0`
 /// takes its completed way out, `exit 3` its failed one, whatever it wrote to
 /// its standard error.
 #[tokio::test]
-async fn looms_exit_start_command_moves_the_record_by_how_it_ended() -> TestResult {
+async fn stoe_exit_start_command_moves_the_record_by_how_it_ended() -> TestResult {
     let scratch = Scratch::new("exit")?;
     assert_eq!(moved("exit 0", Leaves::none(), &scratch).await?, "landing");
     let failed = "echo the change is red >&2; exit 3";
@@ -213,14 +213,14 @@ async fn looms_exit_start_command_moves_the_record_by_how_it_ended() -> TestResu
     Ok(())
 }
 
-/// **`LOOM-gone`** / **`LOOM-host`.** A command that failed, in a start
+/// **`STOE-gone`** / **`STOE-host`.** A command that failed, in a start
 /// with only a completed way out, leaves its record nowhere to go: the host
-/// holds it no longer, and serves it no longer. **`LOOM-arrival`.** The
+/// holds it no longer, and serves it no longer. **`STOE-arrival`.** The
 /// host keeps the post's `Idempotency-Key` all the same: the same key sent
 /// again is replied to with the ID its record was held under, and is not
 /// held again (R16). Another key is another record, under another ID.
 #[tokio::test]
-async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> TestResult {
+async fn stoe_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> TestResult {
     let scratch = Scratch::new("gone")?;
     let mut parts = parts("exit 3".into())?;
     parts
@@ -230,7 +230,7 @@ async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> Tes
         folder: Some(scratch.0.clone()),
         ..HostConfig::default()
     };
-    let loom = weave::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), config).await?;
+    let loom = loom::start_at(("127.0.0.1", 0), parts, MemoryStore::new(), config).await?;
     let client = reqwest::Client::new();
     let base = loom.base_url().to_string();
 
@@ -247,11 +247,11 @@ async fn looms_gone_start_command_with_nowhere_to_go_lets_the_record_go() -> Tes
     Ok(())
 }
 
-/// **`LOOM-exit`** / **`LOOM-command`.** A command still running when the
+/// **`STOE-exit`** / **`STOE-command`.** A command still running when the
 /// limit the host gives for its line passes is killed, and the record
 /// takes its failed way out.
 #[tokio::test]
-async fn looms_exit_start_command_past_its_limit_is_killed_and_failed() -> TestResult {
+async fn stoe_exit_start_command_past_its_limit_is_killed_and_failed() -> TestResult {
     let scratch = Scratch::new("limit")?;
     let slow = Leaf::command("sleep 600").limited(Duration::from_millis(50));
     let leaves = Leaves::none().bound("slow", slow);
@@ -259,12 +259,12 @@ async fn looms_exit_start_command_past_its_limit_is_killed_and_failed() -> TestR
     Ok(())
 }
 
-/// **`LOOM-host`** / **`LOOM-verb`.** The command is handed the record on
+/// **`STOE-host`** / **`STOE-verb`.** The command is handed the record on
 /// its standard input, as JSON, as it stands in the state it entered, and
 /// nothing else: not the state, which is kept beside the record (decision
 /// 0025, point 8).
 #[tokio::test]
-async fn looms_host_start_command_is_handed_the_record() -> TestResult {
+async fn stoe_host_start_command_is_handed_the_record() -> TestResult {
     let scratch = Scratch::new("stdin")?;
     let handed = scratch.at("handed");
     let line = format!("cat > '{}'", handed.display());
@@ -276,11 +276,11 @@ async fn looms_host_start_command_is_handed_the_record() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-command`.** A state's command is the host's command for its
+/// **`STOE-command`.** A state's command is the host's command for its
 /// line, when the host names one; else the file `leaves/<line>`; else the
 /// line itself.
 #[tokio::test]
-async fn looms_command_start_command_is_the_hosts_then_the_file_then_the_line() -> TestResult {
+async fn stoe_command_start_command_is_the_hosts_then_the_file_then_the_line() -> TestResult {
     let scratch = Scratch::new("lookup")?;
     let mark = |by: &str| format!("echo {by} > '{}'", scratch.at("mark").display());
     scratch.leaf("check", &mark("file"))?;
@@ -309,14 +309,14 @@ fn list(items: &[&str]) -> Line {
     Line::List(items.iter().map(|item| (*item).to_string()).collect())
 }
 
-/// **`LOOM-command`** / **`LOOM-verb`.** A state's command written as a
+/// **`STOE-command`** / **`STOE-verb`.** A state's command written as a
 /// list is the program and each argument, and no shell splits, quotes or
 /// expands any of them. Its first item is looked up as a line is: the
 /// host's command for it, run with the rest as its arguments; else the
 /// file `leaves/<name>`; else the program itself. A list with no program
 /// fails.
 #[tokio::test]
-async fn looms_command_start_command_written_as_a_list_is_never_split() -> TestResult {
+async fn stoe_command_start_command_written_as_a_list_is_never_split() -> TestResult {
     let scratch = Scratch::new("list")?;
     let mark = |by: &str| {
         let to = scratch.at("mark");
@@ -392,12 +392,12 @@ impl Served<Value> for OneNumber {
     }
 }
 
-/// **`LOOM-host`** / **`LOOM-exit`.** The same command started twice, by
+/// **`STOE-host`** / **`STOE-exit`.** The same command started twice, by
 /// its number, while it runs, runs once: the second start runs nothing,
 /// and one ending is handed back, which moves the record that holds the
 /// number.
 #[tokio::test]
-async fn looms_host_same_command_started_twice_runs_once() -> TestResult {
+async fn stoe_host_same_command_started_twice_runs_once() -> TestResult {
     let scratch = Scratch::new("twice")?;
     let gate = scratch.at("gate");
     let line = format!(
@@ -434,11 +434,11 @@ async fn looms_host_same_command_started_twice_runs_once() -> TestResult {
     Ok(())
 }
 
-/// **`LOOM-host`.** A command still running when the loom stops is
+/// **`STOE-host`.** A command still running when the loom stops is
 /// killed: stopping waits for no command, and `step` is told nothing of
 /// it, so the record stays where it was.
 #[tokio::test]
-async fn looms_host_command_running_when_the_loom_stops_is_killed() -> TestResult {
+async fn stoe_host_command_running_when_the_loom_stops_is_killed() -> TestResult {
     let scratch = Scratch::new("stop")?;
     let line = format!("echo > '{}'; sleep 600", scratch.at("began").display());
     let loom = serve(line, MemoryStore::new(), Leaves::none(), &scratch.0).await?;
@@ -453,11 +453,11 @@ async fn looms_host_command_running_when_the_loom_stops_is_killed() -> TestResul
     Ok(())
 }
 
-/// **`LOOM-exit`.** A line's exit status is how it ended: `exit 0` passed,
+/// **`STOE-exit`.** A line's exit status is how it ended: `exit 0` passed,
 /// `exit 3` failed with status 3, and what it printed on each stream is
 /// kept apart.
 #[tokio::test]
-async fn looms_exit_a_line_ends_with_its_status() {
+async fn stoe_exit_a_line_ends_with_its_status() {
     let passed = run_line("echo out; echo err >&2; exit 0", AMPLE, Vec::new()).await;
     assert_eq!(passed.exit.as_ref().ok().and_then(|s| s.code()), Some(0));
     assert_eq!(passed.stdout, b"out\n");
@@ -469,12 +469,12 @@ async fn looms_exit_a_line_ends_with_its_status() {
     assert_eq!(failed.exited(), Exited::Failed);
 }
 
-/// **`LOOM-exit`** / **`LOOM-verb`.** A list's program is run with each
+/// **`STOE-exit`** / **`STOE-verb`.** A list's program is run with each
 /// item after it as one argument, and ends with its status; a list with no
 /// program, or a program there is none of, could not be started and
 /// failed.
 #[tokio::test]
-async fn looms_exit_a_list_ends_with_its_status() {
+async fn stoe_exit_a_list_ends_with_its_status() {
     let words = ["printf", "%s|", "a b", "$HOME"].map(str::to_string);
     let passed = run_list(&words, AMPLE, Vec::new()).await;
     assert_eq!(passed.stdout, b"a b|$HOME|");
@@ -488,17 +488,17 @@ async fn looms_exit_a_list_ends_with_its_status() {
     );
     assert_eq!(none.exited(), Exited::Failed);
 
-    let missing = ["loom-no-such-program".to_string()];
+    let missing = ["stoe-no-such-program".to_string()];
     assert_eq!(
         run_list(&missing, AMPLE, Vec::new()).await.exited(),
         Exited::Failed
     );
 }
 
-/// **`LOOM-exit`.** A line killed by a signal has a status and no code: it
+/// **`STOE-exit`.** A line killed by a signal has a status and no code: it
 /// failed.
 #[tokio::test]
-async fn looms_exit_a_line_killed_by_a_signal_failed() {
+async fn stoe_exit_a_line_killed_by_a_signal_failed() {
     let ran = run_line("kill -9 $$", AMPLE, Vec::new()).await;
     assert!(
         ran.exit
@@ -508,11 +508,11 @@ async fn looms_exit_a_line_killed_by_a_signal_failed() {
     assert_eq!(ran.exited(), Exited::Failed);
 }
 
-/// **`LOOM-exit`** / **`LOOM-host`.** A line still running when its limit
+/// **`STOE-exit`** / **`STOE-host`.** A line still running when its limit
 /// passes is killed, and has no exit: it failed, and why says it ran out of
 /// time. It does not wait on its own sleep.
 #[tokio::test]
-async fn looms_exit_a_line_past_its_limit_has_no_exit() {
+async fn stoe_exit_a_line_past_its_limit_has_no_exit() {
     let ran = run_line("sleep 600", Duration::from_millis(50), Vec::new()).await;
     let why = ran.exit.as_ref().err().cloned().unwrap_or_default();
     assert!(why.contains("ran out of time"), "{why}");
@@ -520,9 +520,9 @@ async fn looms_exit_a_line_past_its_limit_has_no_exit() {
     assert_eq!(ran.exited(), Exited::Failed);
 }
 
-/// **`LOOM-host`.** A line is handed its standard input whole.
+/// **`STOE-host`.** A line is handed its standard input whole.
 #[tokio::test]
-async fn looms_host_a_line_is_handed_its_standard_input() {
+async fn stoe_host_a_line_is_handed_its_standard_input() {
     let ran = run_line("cat", AMPLE, b"{\"size\": 3}".to_vec()).await;
     assert_eq!(ran.stdout, b"{\"size\": 3}");
     assert_eq!(ran.exited(), Exited::Completed);

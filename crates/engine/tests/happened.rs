@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stoe_core::{Exited, Expr};
 use stoe_engine::construct::Loom;
-use stoe_engine::define::Definition;
+use stoe_engine::define::Weave;
 use stoe_engine::{Arrival, Ended, Engine, Gone, MemoryStore, Moved, Reason, Started, Verb};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -19,8 +19,8 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// pass the change lands, on a failure it is parked, and a pass that is
 /// not `big` has no way out at all, so its change is let go.
 #[rustfmt::skip]
-fn changes() -> Definition {
-    Definition::new()
+fn changes() -> Weave {
+    Weave::new()
         .start("posted")
         .state("posted")
             .when(Expr::field("green")).go("checking")
@@ -196,7 +196,7 @@ fn decision_0025_a_started_command_names_its_record() -> TestResult {
     Ok(())
 }
 
-/// Decision 0025 and `LOOM-gone`: a record let go is said with its ID and
+/// Decision 0025 and `STOE-gone`: a record let go is said with its ID and
 /// the state it left, and is not said to have moved.
 #[test]
 fn decision_0025_a_record_let_go_says_its_id_and_the_state_it_left() -> TestResult {

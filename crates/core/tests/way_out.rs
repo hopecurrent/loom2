@@ -1,4 +1,4 @@
-//! **`LOOM-ladder`.** `way_out()`: what a step does with one record, found
+//! **`STOE-ladder`.** `way_out()`: what a step does with one record, found
 //! without anything naming an event. The rows out of one state are a ladder,
 //! and the order in which states are written decides nothing.
 
@@ -78,21 +78,21 @@ fn moved(event: &str, new_state: &str, reason: Opened) -> WayOut {
     }
 }
 
-/// **`LOOM-ladder`.** Moved: the one open row from the record's state is
+/// **`STOE-ladder`.** Moved: the one open row from the record's state is
 /// taken, with nothing naming its event. A row with no guard is open.
 #[test]
-fn looms_ladder_way_out_moves_by_the_one_open_row() {
+fn stoe_ladder_way_out_moves_by_the_one_open_row() {
     assert_eq!(
         way_out(&table(), "queued", &lease("queued", 0), &(), 0),
         moved("claim", "leased", Opened::Otherwise)
     );
 }
 
-/// **`LOOM-ladder`.** Of two rows from one state the guards choose, and the
+/// **`STOE-ladder`.** Of two rows from one state the guards choose, and the
 /// time handed in is what they read: the lease that stands starts, the lease
 /// that has run out times out.
 #[test]
-fn looms_ladder_way_out_guards_choose_between_rows_of_one_state() {
+fn stoe_ladder_way_out_guards_choose_between_rows_of_one_state() {
     assert_eq!(
         way_out(&table(), "leased", &lease("leased", 100), &(), 100),
         moved("start", "running", Opened::When)
@@ -103,30 +103,30 @@ fn looms_ladder_way_out_guards_choose_between_rows_of_one_state() {
     );
 }
 
-/// **`LOOM-ladder`.** Stays: when no row from the record's state is open there
+/// **`STOE-ladder`.** Stays: when no row from the record's state is open there
 /// is nothing to take, and that is not an error.
 #[test]
-fn looms_ladder_way_out_stays_when_no_row_is_open() {
+fn stoe_ladder_way_out_stays_when_no_row_is_open() {
     assert_eq!(
         way_out(&table(), "running", &lease("running", 100), &(), 100),
         WayOut::Stays
     );
 }
 
-/// **`LOOM-ladder`.** A ladder: when two rows from the record's state are open
+/// **`STOE-ladder`.** A ladder: when two rows from the record's state are open
 /// the first written is taken, and that is a move, not an error.
 #[test]
-fn looms_ladder_way_out_takes_the_first_of_two_open_rows() {
+fn stoe_ladder_way_out_takes_the_first_of_two_open_rows() {
     assert_eq!(
         way_out(&table(), "torn", &lease("torn", 0), &(), 0),
         moved("start", "running", Opened::Otherwise)
     );
 }
 
-/// **`LOOM-ladder`.** The order of the rows out of one state decides: the
+/// **`STOE-ladder`.** The order of the rows out of one state decides: the
 /// same two overlapping rows, swapped, give the other one.
 #[test]
-fn looms_ladder_way_out_swapping_two_open_rows_of_one_state_takes_the_other() {
+fn stoe_ladder_way_out_swapping_two_open_rows_of_one_state_takes_the_other() {
     let swapped = vec![
         row("torn", "abandon", None, "lost"),
         row("torn", "start", None, "running"),
@@ -138,11 +138,11 @@ fn looms_ladder_way_out_swapping_two_open_rows_of_one_state_takes_the_other() {
     );
 }
 
-/// **`LOOM-ladder`.** The order in which states are written decides nothing:
+/// **`STOE-ladder`.** The order in which states are written decides nothing:
 /// with the states shuffled and their rows interleaved, every state gives
 /// the same result, before and after the lease runs out.
 #[test]
-fn looms_ladder_way_out_does_not_depend_on_the_order_of_states() {
+fn stoe_ladder_way_out_does_not_depend_on_the_order_of_states() {
     for state in ["queued", "leased", "running", "torn", "lost"] {
         for now in [100, 101] {
             let record = lease(state, 100);
@@ -156,13 +156,13 @@ fn looms_ladder_way_out_does_not_depend_on_the_order_of_states() {
     }
 }
 
-/// **`LOOM-ladder`** / **`LOOM-guard`.** `way_out()` hands a guard the time the
+/// **`STOE-ladder`** / **`STOE-guard`.** `way_out()` hands a guard the time the
 /// record entered its state beside the time now: a way out that waits a
 /// hundred milliseconds is shut at ninety-nine and open at a hundred, counted
 /// from the entry it is told and not from any field of the record. A bare
 /// time is a record that has only just entered, so nothing has elapsed.
 #[test]
-fn looms_ladder_way_out_hands_the_guard_the_time_of_entry() {
+fn stoe_ladder_way_out_hands_the_guard_the_time_of_entry() {
     let waited: Guard<Lease> = Box::new(
         |_lease: &Lease, _came_back: Option<&serde_json::Value>, _params: &(), at: Times| {
             (at.in_state() < 100).then(|| "not yet".to_string())
@@ -195,11 +195,11 @@ fn after(exited: Exited, row: Transition<Lease>) -> Transition<Lease> {
     }
 }
 
-/// **`LOOM-exit`.** `way_out()` never opens a way out after a command, even
+/// **`STOE-exit`.** `way_out()` never opens a way out after a command, even
 /// one with no guard: no command has ended in a try it makes, so the record
 /// stays.
 #[test]
-fn looms_exit_way_out_never_opens_a_way_out_after_a_command() {
+fn stoe_exit_way_out_never_opens_a_way_out_after_a_command() {
     let table = vec![after(
         Exited::Completed,
         row("checking", "completed", None, "landing"),
@@ -223,10 +223,10 @@ fn checking() -> Vec<Transition<Lease>> {
     ]
 }
 
-/// **`LOOM-exit`.** `way_out_after()` takes the way out written for how the
+/// **`STOE-exit`.** `way_out_after()` takes the way out written for how the
 /// command ended: passed goes to one state, failed to the other.
 #[test]
-fn looms_exit_way_out_after_takes_the_way_written_for_how_the_command_ended() {
+fn stoe_exit_way_out_after_takes_the_way_written_for_how_the_command_ended() {
     let record = lease("checking", 0);
 
     assert_eq!(
@@ -255,10 +255,10 @@ fn looms_exit_way_out_after_takes_the_way_written_for_how_the_command_ended() {
     );
 }
 
-/// **`LOOM-exit`.** A way out after a pass is shut when the command failed,
+/// **`STOE-exit`.** A way out after a pass is shut when the command failed,
 /// and when no command has ended; a way out after a failure the reverse.
 #[test]
-fn looms_exit_a_way_out_opens_only_for_the_ending_it_is_written_for() {
+fn stoe_exit_a_way_out_opens_only_for_the_ending_it_is_written_for() {
     let record = lease("checking", 0);
     let passed = vec![after(
         Exited::Completed,
@@ -315,11 +315,11 @@ fn looms_exit_a_way_out_opens_only_for_the_ending_it_is_written_for() {
     );
 }
 
-/// **`LOOM-exit`** / **`LOOM-ladder`.** Two ways out after a pass are a
+/// **`STOE-exit`** / **`STOE-ladder`.** Two ways out after a pass are a
 /// ladder: the first is taken while its guard passes, and when its guard
 /// errors the second is taken.
 #[test]
-fn looms_exit_two_ways_out_after_a_pass_are_tried_in_order() {
+fn stoe_exit_two_ways_out_after_a_pass_are_tried_in_order() {
     let table = vec![
         after(
             Exited::Completed,
@@ -357,11 +357,11 @@ fn looms_exit_two_ways_out_after_a_pass_are_tried_in_order() {
     );
 }
 
-/// **`LOOM-exit`** / **`LOOM-ladder`.** The ladder is read in the order
+/// **`STOE-exit`** / **`STOE-ladder`.** The ladder is read in the order
 /// written: a way out with no guard, written before the way out after a
 /// pass, is taken first even though the command passed.
 #[test]
-fn looms_exit_a_row_written_before_the_way_out_after_a_command_is_taken_first() {
+fn stoe_exit_a_row_written_before_the_way_out_after_a_command_is_taken_first() {
     let table = vec![
         row("checking", "abandon", None, "lost"),
         after(
@@ -384,11 +384,11 @@ fn looms_exit_a_row_written_before_the_way_out_after_a_command_is_taken_first() 
     );
 }
 
-/// **`LOOM-query`.** `way_out_after()` hands each guard what came back, for
+/// **`STOE-query`.** `way_out_after()` hands each guard what came back, for
 /// that one try: a way out that reads it opens when it holds, and is shut
 /// when it does not or when nothing came back.
 #[test]
-fn looms_query_way_out_after_hands_the_guard_what_came_back() {
+fn stoe_query_way_out_after_hands_the_guard_what_came_back() {
     let none_open: Guard<Lease> = Box::new(
         |_lease: &Lease, came_back: Option<&serde_json::Value>, _params: &(), _at: Times| {
             (came_back.and_then(|json| json.get("open")) != Some(&serde_json::json!(0)))
