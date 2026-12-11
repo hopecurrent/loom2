@@ -210,7 +210,7 @@ deploy_fly() {
         stop "$toml names an app: remove its app line; the app is read from FLY_APP (decision 0031)"
     fi
     need_variables FLY_API_TOKEN FLY_APP STOE_IMAGE
-    need_tool fly "scripts/setup does not install flyctl yet; in a pipeline, install it at a written version (superfly/flyctl-actions/setup-flyctl)."
+    need_tool fly "scripts/setup installs it."
     want=$(sha256_of "$weave")
     needed=$(names_in "$threading")
 

@@ -866,7 +866,7 @@ up `dev`, `ci` and `runner` as three looms (`weave-e2e.rs`, `ci-e2e.rs`,
 `runner-e2e.rs`, and the weave in the Worker's `native.rs`) go earlier, in
 22.19, with those examples.
 
-## 23. Before the first deploy (twenty-four items)
+## 23. Before the first deploy (twenty-five items)
 
 Decisions 0022 to 0025, and 0029 for where a weave's tools live and where Stoe runs. The owner, 2026-12-10: "we are close to deploy",
 and "make issues - all xs or s. parallelize as much as possible". The
@@ -906,6 +906,7 @@ retired "draft"; 23.23 renames what still says it, and what still says
 | [23.23d](../design/work/23.23d-the-images-and-scripts-say-stoe.md) | The images are `stoe-*:local`, the scripts' variables `STOE_*`, and a local image is built for the machine's own platform (finding 99) | S | — | 23.23c | — |
 | [23.23e](../design/work/23.23e-the-worker-and-the-manifest-say-stoe.md) | The Workers are `stoe-*`, the weave is the variable `WEAVE`, the manifest is at `/.well-known/stoe.json` | XS | — | 23.23d | — |
 | [23.24](../design/work/23.24-a-weaves-file-ends-in-sto-json.md) | A weave's file ends in `.sto.json`, and a loom's name drops it (decision 0026) | S | — | 23.23e | — |
+| [23.25](../design/work/23.25-setup-installs-what-deploy-runs.md) | `scripts/setup` installs every tool `scripts/deploy` runs, each at a pinned version: flyctl from its own release, checked by SHA-256 (finding 112) | XS | done, #242 | 23.18, 23.20 | — |
 
 Not before the first deploy: `retry`, a comment in a draft,
 written limits, watching, labels (`design/what-stoe-learns.md`), and

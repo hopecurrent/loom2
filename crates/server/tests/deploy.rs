@@ -388,6 +388,34 @@ fn deploy_fly_refuses_a_fly_toml_that_names_an_app() -> TestResult {
     Ok(())
 }
 
+/// Plan item 23.25. Without `fly` on the machine a Fly.io deploy stops
+/// before anything runs and says `scripts/setup` installs it; a dry run
+/// says the same as a note and goes on.
+#[test]
+fn deploy_fly_without_fly_says_scripts_setup_installs_it() -> TestResult {
+    let place = Place::new("deploy-no-fly")?;
+    std::fs::remove_file(place.0.join("bin/fly"))?;
+    let ran = place.deploy(&[ISSUES, "fly"], &fly_env(""))?;
+    assert_eq!(ran.code(), Some(1), "{}", ran.stderr());
+    assert!(
+        ran.stderr()
+            .contains("fly is not on this machine. scripts/setup installs it."),
+        "{}",
+        ran.stderr()
+    );
+    assert!(ran.calls.is_empty(), "{:?}", ran.calls);
+    let dry = place.deploy(&["--dry-run", ISSUES, "fly"], &fly_env(""))?;
+    assert_eq!(dry.code(), Some(0), "{}", dry.stderr());
+    assert!(
+        dry.stderr().contains(
+            "deploy: note: fly is not on this machine, and a real run stops here. scripts/setup installs it."
+        ),
+        "{}",
+        dry.stderr()
+    );
+    Ok(())
+}
+
 /// Plan item 23.18. `--dry-run` checks as a real run does, prints each
 /// command it would run, and runs none.
 #[test]
