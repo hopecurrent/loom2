@@ -1905,6 +1905,7 @@ dependencies = [
  "sha2",
  "stoe-core",
  "stoe-engine",
+ "tokio",
 ]
 
 [[package]]
