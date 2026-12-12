@@ -52,6 +52,9 @@ pub(super) struct Expect {
     pub trace: Vec<String>,
     /// Fields it must hold at the end.
     pub record: Option<Map<String, Value>>,
+    /// The names said for it, in order (decision 0046, point 15); not
+    /// checked when left out.
+    pub said: Option<Vec<String>>,
 }
 
 impl Case {

@@ -40,6 +40,14 @@ const NOT_REFUSED: &[(&str, &str)] = &[
     ),
     ("weave/bad/no-rows.json", "no state has a way out"),
     (
+        "weave/bad/say-trace.json",
+        "a way out says trace, which the stol says itself",
+    ),
+    (
+        "weave/bad/say-unknown.json",
+        "a way out says a name `says` does not define",
+    ),
+    (
         "weave/bad/two-commands.json",
         "at most one command in a state",
     ),

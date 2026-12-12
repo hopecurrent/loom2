@@ -62,7 +62,7 @@ fn check_0026_says_an_unknown_key_as_reading_does() {
     assert_eq!(
         said(weave),
         [
-            "1:40: unknown field `stat`, expected one of `weavecode`, `loom`, `start`, `event`, `entries`, `state`, `states`, `$schema`"
+            "1:40: unknown field `stat`, expected one of `weavecode`, `loom`, `start`, `says`, `event`, `entries`, `state`, `states`, `$schema`"
         ]
     );
 }
@@ -475,4 +475,36 @@ fn decision_0032_a_schema_not_a_string_or_not_at_the_top_is_a_fault() {
     let faults = said(in_a_state);
     assert_eq!(faults.len(), 1, "{faults:?}");
     assert!(faults[0].contains("unknown field `$schema`"), "{faults:?}");
+}
+
+/// **`STOL-say`** / decision 0046, point 5. A way out that says a name
+/// `says` does not define, or says `trace`, is a fault placed at its `say`,
+/// code `unknown-say`, as a way out to a state the weave does not have is
+/// placed at its way out.
+#[test]
+fn check_0046_places_an_unknown_say_at_its_key() {
+    let weave = r#"{
+  "weavecode": 0.1,
+  "says": { "answered": ["model"] },
+  "start": "a",
+  "state": { "a": { "move": [
+    { "when": { "field": "x" }, "go": "b", "say": "answerd" },
+    { "otherwise": "c", "say": "trace" }
+  ] } }
+}"#;
+    let faults = check(weave);
+    let codes: Vec<&str> = faults.iter().map(|fault| fault.code).collect();
+    assert_eq!(codes, ["unknown-say", "unknown-say"]);
+    assert_eq!(
+        placed(weave),
+        [
+            (6, 44, "/state/a/move/0/say".to_string()),
+            (7, 25, "/state/a/move/1/say".to_string())
+        ]
+    );
+    assert_eq!(
+        faults[0].message,
+        "state \"a\": the way out to \"b\" says \"answerd\", which `says` does not define; define it at the top, as in \"says\": { \"answerd\": [] }"
+    );
+    assert!(faults[1].message.contains("which the stol says itself"));
 }

@@ -132,12 +132,15 @@
 //!   ```
 //! - A way out runs nothing: `run` written on a way out is an error that
 //!   says so, and that a state has a command (decision 0018).
-//! - `event` at the top, `{ "fields": [...] }`, names fields of the record
-//!   every event about it carries; on a way out, `{ "name": "...",
-//!   "fields": [...] }` names the move that takes it and the fields it
-//!   carries more (decision 0039). `event` on a state is a key the
-//!   document does not know, and a way out's `name` may not be empty.
-//!   [`Weave::event`], [`State::event`] and [`Exit::event`] write them.
+//! - `says` at the top defines each name the weave may say, and the fields
+//!   of the record it is said with: `{ "answered": ["model"] }`. `trace`
+//!   among them names the fields every one of the six carries. A way out's
+//!   `say` names one, said when the way out is taken (decision 0046). A
+//!   name is not empty and holds no `.`; a way out does not say `trace`,
+//!   which the stol says itself; `event`, at the top or on a way out, is
+//!   an error that says to write `says` or `say`. A `say` of a name `says`
+//!   does not define is a [`ConstructionError`]. [`Weave::says`],
+//!   [`State::say`] and [`Exit::say`] write them.
 //! - A length of time is a whole number and a unit: `ms`, `s`, `m`, `h` or
 //!   `d`.
 //! - `start` names the start, at the top of the document (decision 0020,
@@ -156,7 +159,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use stol_core::{Exited, Expr, Guard, StolManifest, Times, Transition};
 
-use crate::carry::{Carry, WayEvent};
+use std::collections::BTreeMap;
+
+use crate::carry::{Carry, Say};
 use crate::construct::{
     Command, ConstructionError, Line, StolParts, Timeout, Verb, check_table_and_commands,
 };
@@ -169,6 +174,11 @@ pub use document::{read_duration, write_duration};
 /// one this stol reads, and the one `GET /health` replies as `version`
 /// (decision 0039, points 5 and 17). Serde writes it as `0.1`.
 pub const WEAVECODE_VERSION: f64 = 0.1;
+
+/// The name the stol's own six are said under: `says` may define the fields
+/// they carry under it, and no way out may say it (decision 0046, points 7
+/// and 9).
+pub const TRACE: &str = "trace";
 
 /// `n` minutes, for [`State::after`]: `.after(minutes(1)).go("lost")`.
 #[must_use]
@@ -241,7 +251,7 @@ pub struct WayOut {
     from: String,
     condition: Condition,
     to: String,
-    event: Option<WayEvent>,
+    say: Option<String>,
 }
 
 impl WayOut {
@@ -251,11 +261,11 @@ impl WayOut {
         &self.to
     }
 
-    /// Its `event`, said on the move that takes it, when it has one
-    /// (decision 0039, point 6).
+    /// The name it says when it is taken, when it says one (decision 0046,
+    /// point 5).
     #[must_use]
-    pub const fn event(&self) -> Option<&WayEvent> {
-        self.event.as_ref()
+    pub fn say(&self) -> Option<&str> {
+        self.say.as_deref()
     }
 
     /// **`STOL-exit`.** How the state's command ended, for `completed` or
@@ -305,9 +315,10 @@ pub struct Weave {
     ways: Vec<WayOut>,
     /// **`STOL-verb`.** Each state's command, in the order written.
     commands: Vec<Command>,
-    /// The fields every event about a record carries, as its top `event`
-    /// names them, when it has one (decision 0039).
-    event: Option<Vec<String>>,
+    /// Each name the weave may say and the fields it is said with, as
+    /// `says` at its top defines them; `trace` the fields of the six
+    /// (decision 0046).
+    says: BTreeMap<String, Vec<String>>,
 }
 
 impl Weave {
@@ -353,22 +364,32 @@ impl Weave {
         self
     }
 
-    /// `"event": { "fields": fields }` at the top: the fields of the record
-    /// every event about it carries (decision 0039).
+    /// `"says": { name: fields }` at the top: the weave may say `name`,
+    /// with these fields of the record; `trace` names those every one of
+    /// the six carries (decision 0046). Said twice of one name, the last
+    /// stands.
     #[must_use]
-    pub fn event<F: Into<String>>(mut self, fields: impl IntoIterator<Item = F>) -> Self {
-        self.event = Some(fields.into_iter().map(Into::into).collect());
+    pub fn says<F: Into<String>>(
+        mut self,
+        name: impl Into<String>,
+        fields: impl IntoIterator<Item = F>,
+    ) -> Self {
+        let fields = fields.into_iter().map(Into::into).collect();
+        self.says.insert(name.into(), fields);
         self
     }
 
-    /// The way out written last is said on its move as `name`, carrying
-    /// `fields` more (decision 0039).
-    fn name_last<F: Into<String>>(&mut self, name: &str, fields: impl IntoIterator<Item = F>) {
+    /// Each name the weave may say, and the fields it is said with, as
+    /// `says` defines them.
+    #[must_use]
+    pub const fn said(&self) -> &BTreeMap<String, Vec<String>> {
+        &self.says
+    }
+
+    /// The way out written last says `name` when it is taken.
+    fn say_last(&mut self, name: &str) {
         if let Some(way) = self.ways.last_mut() {
-            way.event = Some(WayEvent {
-                name: name.to_string(),
-                fields: fields.into_iter().map(Into::into).collect(),
-            });
+            way.say = Some(name.to_string());
         }
     }
 
@@ -479,8 +500,16 @@ impl Weave {
             timeouts,
             commands: self.commands,
             carry: Carry {
-                fields: self.event.unwrap_or_default(),
-                ways: self.ways.into_iter().map(|way| way.event).collect(),
+                fields: self.says.get(TRACE).cloned().unwrap_or_default(),
+                ways: self
+                    .ways
+                    .into_iter()
+                    .map(|way| {
+                        let name = way.say?;
+                        let fields = self.says.get(&name)?.clone();
+                        Some(Say { name, fields })
+                    })
+                    .collect(),
             },
         })
     }
@@ -574,6 +603,21 @@ impl Weave {
                 });
             } else if way.condition == Condition::Always {
                 closed.push(&way.from);
+            }
+        }
+
+        // **`STOL-say`.** A way out says only a name `says` defines, and
+        // never `trace`, which the stol says itself.
+        for (row, way) in self.ways.iter().enumerate() {
+            if let Some(say) = &way.say
+                && (say == TRACE || !self.says.contains_key(say))
+            {
+                errors.push(ConstructionError::UnknownSay {
+                    row,
+                    state: way.from.clone(),
+                    to: way.to.clone(),
+                    say: say.clone(),
+                });
             }
         }
 
@@ -695,16 +739,11 @@ impl<const WRITTEN: bool> State<WRITTEN> {
 }
 
 impl State<true> {
-    /// `"event": { "name": name, "fields": fields }` on the way out just
-    /// written: its move is said as `name`, carrying `fields` more
-    /// (decision 0039).
+    /// `"say": name` on the way out just written: when it is taken, the
+    /// stol says `name`, which `says` defines (decision 0046).
     #[must_use]
-    pub fn event<F: Into<String>>(
-        mut self,
-        name: &str,
-        fields: impl IntoIterator<Item = F>,
-    ) -> Self {
-        self.weave.name_last(name, fields);
+    pub fn say(mut self, name: &str) -> Self {
+        self.weave.say_last(name);
         self
     }
 }
@@ -785,11 +824,11 @@ impl Exit {
         self.state
     }
 
-    /// `"event"` on the way out just written; see [`State::event`].
+    /// `"say"` on the way out just written; see [`State::say`].
     #[must_use]
-    pub fn event<F: Into<String>>(self, name: &str, fields: impl IntoIterator<Item = F>) -> Self {
+    pub fn say(self, name: &str) -> Self {
         Self {
-            state: self.state.event(name, fields),
+            state: self.state.say(name),
         }
     }
 
@@ -844,7 +883,7 @@ impl Conditioned {
             from: self.state.clone(),
             condition: self.condition,
             to: target.into(),
-            event: None,
+            say: None,
         });
         State {
             weave: self.weave,

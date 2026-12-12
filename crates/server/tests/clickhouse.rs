@@ -37,16 +37,17 @@ const DATA_FIELDS: [&str; 8] = [
     "duration_ms",
 ];
 
-/// What `data` holds of what a weave names (decision 0039, point 9): the
-/// way out's `event`, and `record_cut` when `record` was too long.
-const CARRIED: [&str; 2] = ["event", "record_cut"];
+/// What `data` holds of what a weave says (decision 0039, point 9;
+/// decision 0046, point 10): the name a way out said, and `record_cut`
+/// when `record` was too long.
+const CARRIED: [&str; 2] = ["say", "record_cut"];
 
 /// What `adapters/README.md` gives as a query over what events carry: a
 /// number summed by a name, both fields of the record.
 const SUMMED: &str = "SELECT data.record.model::String AS model, \
     sum(data.record.usage.in::UInt64) AS tokens_in, count() AS answers \
     FROM stol_events \
-    WHERE type = 'stol.record.moved' AND data.event = 'model-answered' \
+    WHERE type = 'stol.record.said' AND data.say = 'answered' \
     GROUP BY model ORDER BY model FORMAT JSONEachRow";
 
 fn adapters() -> PathBuf {
@@ -283,7 +284,7 @@ async fn ask(
 /// Decision 0037. The table and the users made by the script, every event
 /// of `adapters/examples.jsonl` posted as a writer to the address the
 /// script writes, each read back as a reader with each field in its column
-/// and, by decision 0039, point 14, `data.record`, `data.event` and
+/// and, by decision 0039, point 14, `data.record`, `data.say` and
 /// `data.record_cut` as they were sent, with no migration, and a carried
 /// number summed by a carried name; the writer may not read and the reader may not write; a new key never
 /// locks out the user in use; a user given more than its grant is brought
@@ -342,7 +343,7 @@ async fn decision_0037_setup_makes_a_clickhouse_take_every_event() -> TestResult
         data.from AS from, data.to AS to, data.reason AS reason, data.message AS message, \
         data.command AS command, data.exit AS exit, data.stderr AS stderr, \
         data.duration_ms AS duration_ms, \
-        data.^record AS record, data.event AS event, data.record_cut AS record_cut \
+        data.^record AS record, data.say AS say, data.record_cut AS record_cut \
         FROM stol_events WHERE id = {id:String} FORMAT JSONEachRow";
     for line in events.lines() {
         let event: Value = serde_json::from_str(line)?;
@@ -424,6 +425,8 @@ async fn decision_0037_setup_makes_a_clickhouse_take_every_event() -> TestResult
         ids,
         [
             "0b6f1c2e-0006",
+            "0b6f1c2e-0012",
+            "0b6f1c2e-0011",
             "0b6f1c2e-0010",
             "0b6f1c2e-0009",
             "0b6f1c2e-0008",

@@ -34,23 +34,6 @@
                 "any"
             ]
         },
-        "Carried": {
-            "type": "object",
-            "description": "#Carried is the `event` at the top of a weave (decision 0039): the\nfields of the record, each by its name at the record's top level, that\nevery event about a record carries in `data.record`, those it has.",
-            "additionalProperties": false,
-            "properties": {
-                "fields": {
-                    "type": "array",
-                    "description": "The fields every event about a record carries.",
-                    "items": {
-                        "type": "string"
-                    }
-                }
-            },
-            "required": [
-                "fields"
-            ]
-        },
         "Compare": {
             "description": "A comparison takes a field's name, then a value (decision 0020).",
             "anyOf": [
@@ -142,9 +125,9 @@
                     "description": "The state the record goes to when the command ended with status 0.",
                     "$ref": "#/$defs/Name"
                 },
-                "event": {
-                    "description": "What the move that takes this way out says more (decision 0039).",
-                    "$ref": "#/$defs/Said"
+                "say": {
+                    "description": "The name the stol says when this way out is taken (decision 0046).",
+                    "$ref": "#/$defs/SayName"
                 },
                 "when": {
                     "description": "The guard: the way out is open when it holds.",
@@ -187,13 +170,13 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-                "event": {
-                    "description": "What the move that takes this way out says more (decision 0039).",
-                    "$ref": "#/$defs/Said"
-                },
                 "failed": {
                     "description": "The state the record goes to when the command ended with any other status, a timeout included.",
                     "$ref": "#/$defs/Name"
+                },
+                "say": {
+                    "description": "The name the stol says when this way out is taken (decision 0046).",
+                    "$ref": "#/$defs/SayName"
                 },
                 "when": {
                     "description": "The guard: the way out is open when it holds.",
@@ -225,13 +208,13 @@
                     "description": "The way out is open once the record has been in the state this long.",
                     "$ref": "#/$defs/Duration"
                 },
-                "event": {
-                    "description": "What the move that takes this way out says more (decision 0039).",
-                    "$ref": "#/$defs/Said"
-                },
                 "go": {
                     "description": "The state the record goes to.",
                     "$ref": "#/$defs/Name"
+                },
+                "say": {
+                    "description": "The name the stol says when this way out is taken (decision 0046).",
+                    "$ref": "#/$defs/SayName"
                 },
                 "when": {
                     "description": "The guard: the way out is open when it holds.",
@@ -297,13 +280,13 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-                "event": {
-                    "description": "What the move that takes this way out says more (decision 0039).",
-                    "$ref": "#/$defs/Said"
-                },
                 "otherwise": {
                     "description": "The state the record goes to when no way out above is open.",
                     "$ref": "#/$defs/Name"
+                },
+                "say": {
+                    "description": "The name the stol says when this way out is taken (decision 0046).",
+                    "$ref": "#/$defs/SayName"
                 }
             },
             "required": [
@@ -365,29 +348,10 @@
                 }
             ]
         },
-        "Said": {
-            "type": "object",
-            "description": "#Said is a way out's `event` (decision 0039): the move's name, said as\n`data.event` of the `moved` of that move, and the fields it carries more.",
-            "additionalProperties": false,
-            "properties": {
-                "fields": {
-                    "type": "array",
-                    "description": "The fields of the record this move carries beside those at the top.",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "name": {
-                    "type": "string",
-                    "description": "The move's name: never an event's `type`.",
-                    "not": {
-                        "const": ""
-                    }
-                }
-            },
-            "required": [
-                "name"
-            ]
+        "SayName": {
+            "type": "string",
+            "description": "#SayName is a name a weave may say (decision 0046, point 13): not empty,\nand with no `.`, so that it is never an event's `type`.",
+            "pattern": "^[^.]+$"
         },
         "Sides": {
             "type": "array",
@@ -429,7 +393,7 @@
             }
         },
         "Way": {
-            "description": "#Way is one way out (decision 0021). Exactly one of `go`, `otherwise`,\n`completed` and `failed` says where it goes; `go` may have `when` or\n`after` beside it, `completed` and `failed` may have `when`. Any may\nhave `event`.",
+            "description": "#Way is one way out (decision 0021). Exactly one of `go`, `otherwise`,\n`completed` and `failed` says where it goes; `go` may have `when` or\n`after` beside it, `completed` and `failed` may have `when`. Any may\nhave `say` (decision 0046); `event`, which decision 0039 wrote here, is\nrefused as a field not allowed.",
             "anyOf": [
                 {
                     "$ref": "#/$defs/Go"
@@ -454,9 +418,18 @@
             "type": "string",
             "description": "Where an editor finds this file's JSON Schema, set aside (decision 0032)."
         },
-        "event": {
-            "description": "The fields of the record every event about it carries (decision 0039).",
-            "$ref": "#/$defs/Carried"
+        "says": {
+            "type": "object",
+            "description": "Each name the weave may say, and the fields of the record it is said\nwith; `trace` the fields every one of the six carries (decision 0046).\n`event`, which decision 0039 wrote here, is refused as a field not\nallowed.",
+            "additionalProperties": false,
+            "patternProperties": {
+                "^[^.]+$": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
         },
         "start": {
             "description": "STOL-start. The state a record that comes in is placed in.",

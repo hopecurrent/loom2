@@ -12,7 +12,7 @@ six types, then four that carry fields of their record (decision 0039).
 | `clickhouse/migrations/` | the table `stol_events`, for the address below, and `stol_users_in_use`, as the changes that make them, in order |
 | `clickhouse/schema.sql` | what those changes leave in the database, written by dbmate, never by hand |
 | `clickhouse/setup` | makes a ClickHouse ready for the events: the table, the users that write and read, their keys, and the address |
-| `examples.jsonl` | ten example events: one of each type, then four that carry fields of their record |
+| `examples.jsonl` | twelve example events: one of each of the six, then six that carry fields of their record, two of them what a way out said |
 
 ## A file
 
@@ -226,28 +226,30 @@ GROUP BY data.command;
 
 ### What a weave names
 
-A weave may name fields of its records (decision 0039). An event then
-carries those the record has in `data.record`, the `moved` of a way out
-with an `event` carries that way's name in `data.event`, and an event
-whose named fields were past 16 KiB says `data.record_cut` in place of
-`record`. The table takes them as it is, with no migration: each is a
+A weave may name fields of its records under `says` (decisions 0039 and
+0046). An event of the trace carries those `says.trace` names that the
+record has in `data.record`; a way out that says a name is said as its
+own event, `stol.record.said`, with the name in `data.say` and the fields
+`says` defines for it in `data.record`; and an event whose named fields
+were past 16 KiB says `data.record_cut` in place of `record`. The table takes them as it is, with no migration: each is a
 dynamic path of `data`, read as `data.record.<field>`. A path that holds
 values of more than one type is read with a type named, as `::String`:
 
 ```sql
 -- What the model calls of each model took in, from weaves that put the
--- model and its usage in the record and name them on a way out.
+-- model and its usage in the record and say them on a way out:
+-- "says": { "answered": ["model", "usage"] }.
 SELECT data.record.model::String AS model,
        sum(data.record.usage.in::UInt64) AS tokens_in,
        count() AS answers
 FROM stol_events
-WHERE type = 'stol.record.moved' AND data.event = 'model-answered'
+WHERE type = 'stol.record.said' AND data.say = 'answered'
 GROUP BY model
 ORDER BY model;
 ```
 
 `data.^record` reads the record's fields as one object. A store with
-fixed columns would map the two keys in its own folder here.
+fixed columns would map the three keys in its own folder here.
 
 An event sent twice (a retry after a lost answer) may be dropped as a
 repeated insert, where the table keeps a deduplication log as ClickHouse

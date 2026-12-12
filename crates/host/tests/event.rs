@@ -1,5 +1,5 @@
-//! The six events a host says, as CloudEvents, and the adapters a
-//! threading lists to be told them.
+//! The events a host says, as CloudEvents, and the adapters a threading
+//! lists to be told them.
 //!
 //! The spec has no requirement id for events yet: each test cites decision
 //! 0025, points 1, 2 and 5, and its "Read without asking".
@@ -8,7 +8,7 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use stol_engine::step::Ending;
+use stol_engine::step::{Ending, Said};
 use stol_engine::{Carry, Gone, Line, Moved, Reason, Started, Stepped, Verb};
 use stol_host::event::{
     CUT, Event, Kind, LOG_KEEP, RECORD_KEEP, gone_line, kept_end, label, rfc3339,
@@ -17,8 +17,9 @@ use stol_host::threading::{Adapter, AdapterTo, Threading};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The example events in `adapters/examples.jsonl`: one of each type, then
-/// four that carry fields of their record (decision 0039).
+/// The example events in `adapters/examples.jsonl`: one of each of the six,
+/// then six that carry fields of their record (decision 0039), two of
+/// them said by a way out (decision 0046).
 fn examples() -> Result<Vec<Value>, Box<dyn Error>> {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../adapters/examples.jsonl");
     let text = std::fs::read_to_string(file)?;
@@ -37,40 +38,49 @@ fn written(event: &Event, example: &Value) -> Result<Value, Box<dyn Error>> {
     Ok(json)
 }
 
-/// The four examples that carry fields of their record (decision 0039):
-/// a `posted`, two `moved` of a way out with an `event`, and an `ended`
-/// whose named fields were past 16 KiB.
+/// The six examples that carry fields of their record (decision 0039): a
+/// `posted`, two `moved` of a way out that says `answered`, each followed
+/// by its `said` (decision 0046), and an `ended` whose named fields were
+/// past 16 KiB.
 fn carrying() -> Result<Vec<Event>, Box<dyn Error>> {
     let fields = |value: Value| match value {
         Value::Object(map) => Ok(map),
         _ => Err("not an object"),
     };
-    let answered = |id: &str, record: Value| -> Result<Event, Box<dyn Error>> {
-        Ok(Event::moved(&Moved {
+    let answered = |id: &str, trace: Value, said: Value| -> Result<[Event; 2], Box<dyn Error>> {
+        let moved = Moved {
             id: id.to_string(),
             from: "asking".to_string(),
             to: "answered".to_string(),
             reason: Reason::Completed,
-            event: Some("model-answered".to_string()),
-            record: fields(record)?,
-        }))
+            record: fields(trace)?,
+            said: Some(Said {
+                name: "answered".to_string(),
+                record: fields(said)?,
+            }),
+        };
+        let said = Event::said(&moved).ok_or("the way out says nothing")?;
+        Ok([Event::moved(&moved), said])
     };
     let mut ended = Event::ended("issue-5", "asking", &Line::from("./ask"), 2_100);
     ended.data.exit = Some(0);
     ended.data.stderr = Some(String::new());
     let long = fields(json!({ "text": "x".repeat(RECORD_KEEP) }))?;
-    Ok(vec![
+    let mut carrying = vec![
         Event::posted("issue-3", "asking").carrying(fields(json!({ "repo": "a/b", "issue": 7 }))?),
-        answered(
-            "issue-3",
-            json!({ "repo": "a/b", "issue": 7, "model": "m", "usage": { "in": 4100, "out": 310 } }),
-        )?,
-        answered(
-            "issue-4",
-            json!({ "repo": "a/b", "issue": 8, "model": "m", "usage": { "in": 900, "out": 120 } }),
-        )?,
-        ended.carrying(long),
-    ])
+    ];
+    carrying.extend(answered(
+        "issue-3",
+        json!({ "repo": "a/b", "issue": 7 }),
+        json!({ "model": "m", "usage": { "in": 4100, "out": 310 } }),
+    )?);
+    carrying.extend(answered(
+        "issue-4",
+        json!({ "repo": "a/b", "issue": 8 }),
+        json!({ "model": "m", "usage": { "in": 900, "out": 120 } }),
+    )?);
+    carrying.push(ended.carrying(long));
+    Ok(carrying)
 }
 
 /// Decision 0025, points 1 and "Read without asking". Each of the six
@@ -93,8 +103,8 @@ fn decision_0025_each_event_is_the_example_of_its_type() -> TestResult {
             from: "open".to_string(),
             to: "failed".to_string(),
             reason: Reason::Failed,
-            event: None,
             record: Default::default(),
+            said: None,
         }),
         Event::gone(&Gone {
             id: "issue-1".to_string(),
@@ -176,8 +186,8 @@ fn decision_0025_timed_out_is_the_hosts_word() {
             from: "checking".to_string(),
             to: "parked".to_string(),
             reason,
-            event: None,
             record: Default::default(),
+            said: None,
         })
         .timed_out()
         .data
@@ -189,9 +199,10 @@ fn decision_0025_timed_out_is_the_hosts_word() {
     assert_eq!(started.data.reason, None);
 }
 
-/// Decision 0034, point 6, with decision 0025, point 1. The events a step
-/// makes are said in one order on every host: each move, then each record
-/// gone, then each command started; what arrived is not among them.
+/// Decision 0034, point 6, with decision 0025, point 1, and **`STOL-say`**.
+/// The events a step makes are said in one order on every host: each
+/// move, each followed by what its way out said (decision 0046), then each
+/// record gone, then each command started; what arrived is not among them.
 #[test]
 fn decision_0034_point_6_a_step_makes_its_events_in_one_order() {
     let line = Line::from("work");
@@ -210,8 +221,11 @@ fn decision_0034_point_6_a_step_makes_its_events_in_one_order() {
             from: "open".to_string(),
             to: "working".to_string(),
             reason: Reason::Failed,
-            event: None,
             record: Default::default(),
+            said: Some(Said {
+                name: "taken".to_string(),
+                record: Default::default(),
+            }),
         }],
         gone: vec![Gone {
             id: "a".to_string(),
@@ -227,10 +241,14 @@ fn decision_0034_point_6_a_step_makes_its_events_in_one_order() {
         said,
         vec![
             Event::moved(&stepped.moved[0]),
+            Event::said(&stepped.moved[0]).unwrap_or_else(|| Event::moved(&stepped.moved[0])),
             Event::gone(&stepped.gone[0]),
             Event::started("b", "working", &line),
         ]
     );
+    assert_eq!(said[1].kind, Kind::Said);
+    assert_eq!(said[1].data.say.as_deref(), Some("taken"));
+    assert_eq!(said[1].data.reason, None);
     // A move keeps the reason the step says.
     assert_eq!(said[0].data.reason, Some(Reason::Failed));
     let none = Stepped {

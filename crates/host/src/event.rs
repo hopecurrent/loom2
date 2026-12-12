@@ -1,5 +1,6 @@
-//! The six events a host says, each a CloudEvent, version 1.0, as JSON
-//! (decision 0025, points 1 and 2, and "Read without asking").
+//! The events a host says, each a CloudEvent, version 1.0, as JSON
+//! (decision 0025, points 1 and 2, and "Read without asking"): the six of
+//! the trace, and what a weave says (decision 0046).
 //!
 //! Built here, with no input or output and no clock, so that every host
 //! says them alike: the time and the event's ID are handed in. What a host
@@ -19,15 +20,19 @@
 //! | `stol.record.gone` | `from`, `reason` (`Gone` for a record let go, `Deleted` for one deleted) |
 //! | `stol.command.started` | `from`, `command` |
 //! | `stol.command.ended` | `from`, `command`, `exit`, `stderr`, `duration_ms`; `reason` (`TimedOut`) and `message` when they apply |
+//! | `stol.record.said` | `say`, `from`, `to` |
 //!
-//! A weave may name fields of its records (decision 0039). Then every
-//! event about a record carries, in `data.record`, those of them the
-//! record has, as it is when the event is said; `refused` carries them
-//! from what was posted. A way out's `event` adds its name, as
-//! `data.event`, and its own fields, to the `moved` of that move. Named
-//! fields that write as more than [`RECORD_KEEP`] bytes of JSON are left
-//! out, and `data` says `"record_cut": true` in their place. A weave that
-//! names none says each event as before, byte for byte.
+//! The first six are the trace: what the stol itself says of a record. A
+//! weave may name, under `says.trace`, fields of its records (decisions
+//! 0039 and 0046). Then every event of the trace carries, in
+//! `data.record`, those of them the record has, as it is when the event is
+//! said; `refused` carries them from what was posted. A way out's `say` is
+//! said as `stol.record.said`, just after the `moved` of that move, with
+//! the name in `data.say` and the fields `says` defines for it, and only
+//! those, in `data.record`. Named fields that write as more than
+//! [`RECORD_KEEP`] bytes of JSON are left out, and `data` says
+//! `"record_cut": true` in their place. A weave with no `says` says each
+//! event of the trace as before decision 0039, byte for byte.
 //!
 //! What both hosts do alike with them is written here once (decision 0034,
 //! point 6): the events a step makes, in their order ([`Event::stepped`]),
@@ -60,7 +65,7 @@ pub const LOG_KEEP: usize = 8 * 1024;
 /// one event to carry them: 16 KiB (decision 0039, point 15).
 pub const RECORD_KEEP: usize = 16 * 1024;
 
-/// Which of the six an event is.
+/// Which event it is: one of the six of the trace, or what a weave said.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     /// A record arrived and is held.
@@ -75,10 +80,13 @@ pub enum Kind {
     Started,
     /// A state's command ended.
     Ended,
+    /// A record took a way out that says a name (decision 0046). Not of
+    /// the trace.
+    Said,
 }
 
 impl Kind {
-    /// The six, in the order decision 0025 names them.
+    /// The six of the trace, in the order decision 0025 names them.
     pub const ALL: [Self; 6] = [
         Self::Posted,
         Self::Refused,
@@ -99,6 +107,7 @@ impl Kind {
             Self::Gone => "stol.record.gone",
             Self::Started => "stol.command.started",
             Self::Ended => "stol.command.ended",
+            Self::Said => "stol.record.said",
         }
     }
 
@@ -138,10 +147,9 @@ pub struct Data {
     /// How long the command ran, in milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
-    /// The name of the way out's `event`, on the `moved` of a way out that
-    /// has one.
+    /// The name a way out said, on a `said` (decision 0046).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub event: Option<String>,
+    pub say: Option<String>,
     /// The named fields the record has, and their values; left out when it
     /// has none of them, or when they are too long to carry.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -150,6 +158,17 @@ pub struct Data {
     /// bytes and `record` was left out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record_cut: Option<bool>,
+}
+
+impl Data {
+    /// The way `moved` took: the state it left and the state it entered.
+    fn way(moved: &Moved) -> Self {
+        Self {
+            from: Some(moved.from.clone()),
+            to: Some(moved.to.clone()),
+            ..Self::default()
+        }
+    }
 }
 
 /// One event, before it is given its ID, its source and its time.
@@ -194,22 +213,28 @@ impl Event {
         )
     }
 
-    /// A record took a way out, as `step` says it did, with the way out's
-    /// `event` and the record's named fields as the step gives them.
+    /// A record took a way out, as `step` says it did, with the record's
+    /// named fields as the step gives them.
     #[must_use]
     pub fn moved(moved: &Moved) -> Self {
-        Self::of(
-            Kind::Moved,
-            &moved.id,
-            Data {
-                from: Some(moved.from.clone()),
-                to: Some(moved.to.clone()),
-                reason: Some(moved.reason),
-                event: moved.event.clone(),
-                ..Data::default()
-            },
-        )
-        .carrying(moved.record.clone())
+        let data = Data {
+            reason: Some(moved.reason),
+            ..Data::way(moved)
+        };
+        Self::of(Kind::Moved, &moved.id, data).carrying(moved.record.clone())
+    }
+
+    /// **`STOL-say`.** What the way out of `moved` said, when it said
+    /// something: its name, the way taken, and the fields the name is said
+    /// with (decision 0046, point 10).
+    #[must_use]
+    pub fn said(moved: &Moved) -> Option<Self> {
+        let said = moved.said.as_ref()?;
+        let data = Data {
+            say: Some(said.name.clone()),
+            ..Data::way(moved)
+        };
+        Some(Self::of(Kind::Said, &moved.id, data).carrying(said.record.clone()))
     }
 
     /// A record is gone, as `step` says it is, with its named fields:
@@ -281,14 +306,18 @@ impl Event {
     }
 
     /// The events `stepped`, what one step did, makes, in their order: a
-    /// move for each record moved, then one for each record gone, then one
+    /// move for each record moved, each followed by what its way out said,
+    /// when it said something, then one for each record gone, then one
     /// for each command started, which carries what `carry` names of the
     /// record the command is handed. A move says the reason the step says:
     /// `TimedOut` for a command that ran past its limit. What arrived is
     /// said by the host, which knows what it was posted.
     #[must_use]
     pub fn stepped(stepped: &Stepped, carry: &Carry) -> Vec<Self> {
-        let moved = stepped.moved.iter().map(Self::moved);
+        let moved = stepped
+            .moved
+            .iter()
+            .flat_map(|moved| std::iter::once(Self::moved(moved)).chain(Self::said(moved)));
         let gone = stepped.gone.iter().map(Self::gone);
         let started = stepped.started.iter().map(|started| {
             Self::started(&started.id, &started.state, &started.line)

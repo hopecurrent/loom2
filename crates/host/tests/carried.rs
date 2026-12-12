@@ -1,11 +1,12 @@
-//! What a weave says its events carry of a record (decision 0039), said by
-//! the host every place runs: the laptop's and the Worker's alike.
+//! What a weave says of its records (decisions 0039 and 0046), said by the
+//! host every place runs: the laptop's and the Worker's alike.
 //!
-//! A weave names fields of the record under `event` at its top, and every
-//! event about a record carries those it has, in `data.record`, as the
-//! record is when the event is said. A way out's `event` adds its name and
-//! its own fields to the `moved` of that move. A weave with no `event` says
-//! what it said before, byte for byte.
+//! A weave names fields of the record under `says.trace`, and every event
+//! of the trace carries those it has, in `data.record`, as the record is
+//! when the event is said. A way out's `say` is said as its own event,
+//! `stol.record.said`, just after the `moved` of that move, with the fields
+//! `says` defines for its name and no others. A weave with no `says` says
+//! what it said before decision 0039, byte for byte.
 
 use std::error::Error;
 
@@ -25,12 +26,18 @@ type Hosted = Host<Value, MemoryStore<Value>>;
 /// A weave that asks a model: `asking` takes the record the command
 /// prints, and goes to `answered` when it completed; `once` runs a command
 /// with no way out for a failure, so a record whose command fails there is
-/// gone. `event`, when given, is written at the top, and `way` on the way
-/// out to `answered`.
-fn asking(event: Option<Value>, way: Option<Value>) -> String {
+/// gone. `trace`, when given, is written as `says.trace`; `say`, a name
+/// and its fields, is defined under `says` and said by the way out to
+/// `answered`.
+fn asking(trace: Option<Value>, say: Option<(&str, Value)>) -> String {
     let mut answered = json!({ "completed": "answered" });
-    if let Some(way) = way {
-        answered["event"] = way;
+    let mut says = serde_json::Map::new();
+    if let Some(trace) = trace {
+        says.insert("trace".to_string(), trace);
+    }
+    if let Some((name, fields)) = say {
+        answered["say"] = json!(name);
+        says.insert(name.to_string(), fields);
     }
     let mut weave = json!({
         "weavecode": 0.1,
@@ -42,8 +49,8 @@ fn asking(event: Option<Value>, way: Option<Value>) -> String {
             "stuck": {}
         }
     });
-    if let Some(event) = event {
-        weave["event"] = event;
+    if !says.is_empty() {
+        weave["says"] = Value::Object(says);
     }
     weave.to_string()
 }
@@ -126,11 +133,11 @@ fn said(host: &mut Hosted) -> Vec<String> {
         .collect()
 }
 
-/// Decision 0039, point 8. A weave with no `event` says each event exactly
-/// as before: these are the bodies the host said before decision 0039 was
-/// built, byte for byte.
+/// **`STOL-carry`.** Decision 0039, point 8, and decision 0046, point 11. A
+/// weave with no `says` says each event exactly as before: these are the
+/// bodies the host said before decision 0039 was built, byte for byte.
 #[test]
-fn decision_0039_a_weave_with_no_event_says_what_it_said() -> TestResult {
+fn stol_carry_a_weave_with_no_says_says_what_it_said() -> TestResult {
     let mut host = host(&asking(None, None))?;
     let bodies = said(&mut host);
     let expected = [
@@ -148,18 +155,20 @@ fn decision_0039_a_weave_with_no_event_says_what_it_said() -> TestResult {
     Ok(())
 }
 
-/// Decision 0039, points 4, 6, 7, 9, 10 and 11. Every event about a record
-/// carries the fields the weave names, as the record is when it is said:
-/// `posted` and `started` as it was posted, `ended`, `moved` and `gone` after
-/// a `take`. `refused` carries them from what was posted. The way out's
-/// `event` adds its name and its own fields to that move's `moved`, and to
-/// nothing else. A field not named is not carried; a field named that the
-/// record has not is left out. No seventh type is said.
+/// **`STOL-carry`** / **`STOL-say`.** Decision 0039, points 4, 7, 10 and
+/// 11, and decision 0046, points 9 and 10. Every event of the trace carries
+/// the fields `says.trace` names, as the record is when it is said:
+/// `posted` and `started` as it was posted, `ended`, `moved` and `gone`
+/// after a `take`. `refused` carries them from what was posted. The way
+/// out's `say` is said as `stol.record.said` just after that move's
+/// `moved`, with its name and its own fields, and only those; the `moved`
+/// carries no name. A field not named is not carried; a field named that
+/// the record has not is left out.
 #[test]
-fn decision_0039_every_event_carries_the_named_fields() -> TestResult {
+fn stol_say_every_event_carries_what_says_names() -> TestResult {
     let weave = asking(
-        Some(json!({ "fields": ["repo", "issue", "absent"] })),
-        Some(json!({ "name": "model-answered", "fields": ["model", "usage"] })),
+        Some(json!(["repo", "issue", "absent"])),
+        Some(("answered", json!(["model", "usage"]))),
     );
     let mut host = host(&weave)?;
     let events: Vec<Value> = said(&mut host)
@@ -178,6 +187,7 @@ fn decision_0039_every_event_carries_the_named_fields() -> TestResult {
             "stol.command.started",
             "stol.command.ended",
             "stol.record.moved",
+            "stol.record.said",
             "stol.record.refused",
             "stol.record.posted",
             "stol.command.started",
@@ -187,28 +197,27 @@ fn decision_0039_every_event_carries_the_named_fields() -> TestResult {
     );
     for (index, event) in events.iter().enumerate() {
         let data = &event["data"];
-        if index == 3 {
+        if index == 4 {
             assert_eq!(
                 data,
-                &json!({ "from": "asking", "to": "answered", "reason": "Completed",
-                         "event": "model-answered",
-                         "record": { "repo": "a/b", "issue": 7,
-                                     "model": "m", "usage": { "in": 4100 } } })
+                &json!({ "from": "asking", "to": "answered", "say": "answered",
+                         "record": { "model": "m", "usage": { "in": 4100 } } })
             );
         } else {
             assert_eq!(data["record"], named, "{event}");
-            assert!(data.get("event").is_none(), "{event}");
+            assert!(data.get("say").is_none(), "{event}");
         }
+        assert!(data.get("event").is_none(), "{event}");
         assert!(data.get("record_cut").is_none(), "{event}");
     }
     Ok(())
 }
 
-/// Decision 0039, point 9. A record with none of the fields named carries
-/// no `record`: it is left out, not written empty.
+/// **`STOL-carry`.** Decision 0039, point 9. A record with none of the
+/// fields named carries no `record`: it is left out, not written empty.
 #[test]
-fn decision_0039_nothing_named_that_the_record_has_carries_nothing() -> TestResult {
-    let mut host = host(&asking(Some(json!({ "fields": ["absent"] })), None))?;
+fn stol_carry_nothing_named_that_the_record_has_carries_nothing() -> TestResult {
+    let mut host = host(&asking(Some(json!(["absent"])), None))?;
     host.fetch(&post("q", &question(), None), 1_000);
     for delivery in host.deliveries() {
         let event: Value = serde_json::from_str(&delivery.body)?;
@@ -217,12 +226,13 @@ fn decision_0039_nothing_named_that_the_record_has_carries_nothing() -> TestResu
     Ok(())
 }
 
-/// Decision 0039, point 15. The named fields, written as JSON, are carried
-/// up to 16 KiB for one event; past it `record` is left out of that event,
-/// `data` says `"record_cut": true`, and the record itself is not touched.
+/// **`STOL-carry`.** Decision 0039, point 15. The named fields, written as
+/// JSON, are carried up to 16 KiB for one event; past it `record` is left
+/// out of that event, `data` says `"record_cut": true`, and the record
+/// itself is not touched.
 #[test]
-fn decision_0039_point_15_past_16_kib_the_record_is_cut() -> TestResult {
-    let mut host = host(&asking(Some(json!({ "fields": ["text"] })), None))?;
+fn stol_carry_past_16_kib_the_record_is_cut() -> TestResult {
+    let mut host = host(&asking(Some(json!(["text"])), None))?;
     // `{"text":"…"}` is eleven bytes and the text.
     let fits = "x".repeat(RECORD_KEEP - 11);
     let over = "x".repeat(RECORD_KEEP - 10);
@@ -253,5 +263,74 @@ fn decision_0039_point_15_past_16_kib_the_record_is_cut() -> TestResult {
         .filter_map(|record| record["record"]["text"].as_str().map(str::len))
         .collect();
     assert_eq!(texts, [fits.len(), over.len()]);
+    Ok(())
+}
+
+/// The weave decision 0046, point 5, writes, as it writes it.
+const DECISION_0046: &str = r#"{
+  "weavecode": 0.1,
+  "says": { "answered": ["model", "usage"], "refused": ["reason"] },
+  "start": "asking",
+  "state": {
+    "asking": {
+      "take": "ask",
+      "move": [
+        { "completed": "done",   "say": "answered" },
+        { "failed":    "broken", "say": "refused" }
+      ]
+    },
+    "done": {}, "broken": {}
+  }
+}"#;
+
+/// **`STOL-say`.** Decision 0046, point 5. The weave the decision writes is
+/// read and built. A record whose `take` completed is said `answered`,
+/// with the model and what it used; one whose `take` failed is said
+/// `refused`, with the reason it holds. Each is said once, just after its
+/// `moved`, and nothing else is said of it.
+#[test]
+fn stol_say_the_weave_of_decision_0046_says_answered_and_refused() -> TestResult {
+    let mut host = host(DECISION_0046)?;
+    host.fetch(&post("a", &question(), None), 1_000);
+    let refusal = json!({ "repo": "a/b", "issue": 8, "reason": "no model" });
+    host.fetch(&post("b", &refusal, None), 1_000);
+    let commands = host.commands();
+    let (first, second) = (commands.first(), commands.get(1));
+    let (Some(first), Some(second)) = (first, second) else {
+        return Err("two commands were not started".into());
+    };
+    let (kept, _) = host.command_ended(first.number, &ran(0, &answer()), 2_000);
+    assert_eq!(kept, Ok(()));
+    let (kept, _) = host.command_ended(second.number, &ran(1, &json!({})), 3_000);
+    assert_eq!(kept, Ok(()));
+    let events: Vec<Value> = host
+        .deliveries()
+        .iter()
+        .map(|delivery| serde_json::from_str(&delivery.body))
+        .collect::<Result<_, _>>()?;
+    let said: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["type"] == "stol.record.said")
+        .collect();
+    assert_eq!(said.len(), 2, "{events:?}");
+    assert_eq!(said[0]["subject"], "1");
+    assert_eq!(
+        said[0]["data"],
+        json!({ "from": "asking", "to": "done", "say": "answered",
+                "record": { "model": "m", "usage": { "in": 4100 } } })
+    );
+    assert_eq!(said[1]["subject"], "2");
+    assert_eq!(
+        said[1]["data"],
+        json!({ "from": "asking", "to": "broken", "say": "refused",
+                "record": { "reason": "no model" } })
+    );
+    let types: Vec<&str> = events
+        .iter()
+        .filter_map(|event| event["type"].as_str())
+        .collect();
+    let moved = types.iter().position(|kind| *kind == "stol.record.moved");
+    let first_said = types.iter().position(|kind| *kind == "stol.record.said");
+    assert_eq!(moved.map(|at| at + 1), first_said, "{types:?}");
     Ok(())
 }

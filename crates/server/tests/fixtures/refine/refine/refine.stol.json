@@ -1,7 +1,7 @@
 {
   "weavecode": 0.1,
   "start": "sorting",
-  "event": { "fields": ["id", "parent", "verdict", "reason", "size"] },
+  "says": { "trace": ["id", "parent", "verdict", "reason", "size"] },
   "state": {
     "sorting": {
       "take": "sort",

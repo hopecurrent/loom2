@@ -14,8 +14,9 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use stol_core::{Exited, Expr};
 
+use std::collections::BTreeMap;
+
 use super::{Condition, WEAVECODE_VERSION, WayOut, Weave};
-use crate::carry::WayEvent;
 use crate::construct::{Command, Line, Verb};
 
 /// The units a length of time is written in, longest first, each with its
@@ -112,9 +113,23 @@ pub(super) struct Document {
     /// **`STOL-start`.** The start, at the top of the document.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     start: String,
-    /// The fields every event about a record carries (decision 0039).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    event: Option<TopEvent>,
+    /// Each name the weave may say, and the fields it is said with
+    /// (decision 0046). Each name is read by [`named`].
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "named"
+    )]
+    says: BTreeMap<String, Vec<String>>,
+    /// The key decision 0039 named the fields of the six under: known, so
+    /// that it is refused in words.
+    #[serde(
+        default,
+        skip_serializing,
+        rename = "event",
+        deserialize_with = "no_event"
+    )]
+    _event: Option<IgnoredAny>,
     /// The key the entry states were written under before decision 0020:
     /// known, so that it is refused in words.
     #[serde(
@@ -148,22 +163,30 @@ pub(super) struct Document {
     _schema: Option<IgnoredAny>,
 }
 
-/// The `event` at the top of a weave: the fields of the record every
-/// event about it carries (decision 0039, point 6).
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TopEvent {
-    fields: Vec<String>,
+/// The names under `says`, each with its fields, when every name is one: not
+/// empty, and with no `.`, so that it is never read as an event's type
+/// (decision 0046, point 13).
+fn named<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, Vec<String>>, D::Error> {
+    let says = BTreeMap::<String, Vec<String>>::deserialize(deserializer)?;
+    if let Some(name) = says
+        .keys()
+        .find(|name| name.is_empty() || name.contains('.'))
+    {
+        return Err(D::Error::custom(format!(
+            "`says` {name:?}: a name is not empty and holds no `.`, as in \"answered\""
+        )));
+    }
+    Ok(says)
 }
 
-/// A way out's `event`: the move's name, and the fields it carries more
-/// (decision 0039, point 6).
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct OneEvent {
-    name: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    fields: Vec<String>,
+/// What `event` is refused with, at the top of a weave and on a way out.
+const NO_EVENT: &str = "`event` is not read: a weave defines what it says under `says` at the top, as in \"says\": { \"trace\": [\"repo\"], \"answered\": [\"model\"] }, and a way out says one of them, as in { \"completed\": \"done\", \"say\": \"answered\" }";
+
+/// The value under `event`, refused.
+fn no_event<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<IgnoredAny>, D::Error> {
+    refused(deserializer, NO_EVENT)
 }
 
 /// The value under `weavecode`, read even when it is `null`, which an
@@ -477,6 +500,7 @@ const WAY_KEYS: &[&str] = &[
     "after",
     "otherwise",
     "go",
+    "say",
     "event",
     "run",
     "passed",
@@ -528,9 +552,13 @@ struct Way {
     otherwise: Option<GoesTo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     go: Option<String>,
-    /// What the move that takes it says more (decision 0039).
+    /// The name it says when it is taken (decision 0046).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    event: Option<OneEvent>,
+    say: Option<String>,
+    /// The key decision 0039 wrote what a way out said under: known, so
+    /// that it is refused in words.
+    #[serde(default, skip_serializing)]
+    event: Option<IgnoredAny>,
     /// The key a way out's runs were written under before decision 0018:
     /// known, so that it is refused in words.
     #[serde(default, skip_serializing)]
@@ -552,10 +580,8 @@ impl Way {
             after: None,
             otherwise: None,
             go: Some(way.to.clone()),
-            event: way.event.clone().map(|event| OneEvent {
-                name: event.name,
-                fields: event.fields,
-            }),
+            say: way.say.clone(),
+            event: None,
             run: None,
             passed: None,
         };
@@ -587,6 +613,9 @@ impl Way {
     /// What is wrong with it, in words that do not name `state`: the reader
     /// of the states puts the state's name before them.
     fn way_out(self, state: &str) -> Result<WayOut, String> {
+        if self.event.is_some() {
+            return Err(NO_EVENT.to_string());
+        }
         if self.run.is_some() {
             return Err(
                 "`run` on a way out is not read: a way out runs nothing, and a state has a command, as in { \"run\": \"./check\", \"move\": [...] }"
@@ -641,20 +670,11 @@ impl Way {
             (None, None, Some(span)) => Condition::After(span.0),
             _ => return Err(two()),
         };
-        let event = match self.event {
-            Some(OneEvent { name, .. }) if name.is_empty() => {
-                return Err(format!(
-                    "the way out to {to:?}: its `event` has an empty `name`; name the move, as in {{ \"name\": \"answered\" }}"
-                ));
-            }
-            Some(OneEvent { name, fields }) => Some(WayEvent { name, fields }),
-            None => None,
-        };
         Ok(WayOut {
             from: state.to_string(),
             condition,
             to,
-            event,
+            say: self.say,
         })
     }
 }
@@ -723,7 +743,8 @@ impl From<Weave> for Document {
             weavecode: Some(WEAVECODE_VERSION),
             _loom: None,
             start: weave.start,
-            event: weave.event.map(|fields| TopEvent { fields }),
+            says: weave.says,
+            _event: None,
             _entries: None,
             state: States(states),
             _states: None,
@@ -747,7 +768,7 @@ impl TryFrom<Document> for Weave {
         }
         let mut weave = Self {
             start: document.start,
-            event: document.event.map(|event| event.fields),
+            says: document.says,
             ..Self::default()
         };
         for (state, body) in document.state.0 {

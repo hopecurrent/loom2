@@ -1,7 +1,9 @@
 //! This file holds the language to decision 0019, point 1: weavecode has
 //! four parts, and nothing else is a word of it. The words are those of
-//! decision 0020, point 10, written as decision 0021 says, and the three of
-//! decision 0039, which says what a weave's events carry: a fifth part.
+//! decision 0020, point 10, written as decision 0021 says, and the
+//! statement of decision 0046, `say`, with `says`, which defines what it
+//! may say: a fifth part. `event`, `name` and `fields`, which decision 0039
+//! added, are words no longer.
 //!
 //! **`STOL-words`** / **`STOL-guard`** / **`STOL-construct`.** Weavecode is
 //! written as JSON, the only form a host reads; the Rust calls in
@@ -35,12 +37,12 @@ const WORDS: [(&str, &[&str]); 5] = [
             "field", "eq", "ne", "lt", "le", "gt", "ge", "all", "any", "not",
         ],
     ),
-    ("events", &["event", "name", "fields"]),
+    ("statement", &["says", "say"]),
 ];
 
 /// Each word, and the Rust calls that write it. `move` is the list of ways
 /// out a state holds: every call on an open state writes into it.
-const CALLS: [(&str, &[&str]); 25] = [
+const CALLS: [(&str, &[&str]); 24] = [
     ("start", &["Weave::start", "State::start"]),
     ("state", &["Weave::state", "State::state", "Exit::state"]),
     ("move", &["State"]),
@@ -63,13 +65,13 @@ const CALLS: [(&str, &[&str]); 25] = [
     ("all", &["Expr::All", "Expr::and"]),
     ("any", &["Expr::Any"]),
     ("not", &["Expr::negate"]),
-    ("event", &["Weave::event", "State::event", "Exit::event"]),
-    ("name", &["State::event", "Exit::event"]),
-    ("fields", &["Weave::event", "State::event", "Exit::event"]),
+    ("says", &["Weave::says"]),
+    ("say", &["State::say", "Exit::say"]),
 ];
 
-/// Words that were the language's and are not (decisions 0019 and 0020).
-const NOT_WORDS: [&str; 9] = [
+/// Words that were the language's and are not (decisions 0019, 0020 and
+/// 0046).
+const NOT_WORDS: [&str; 12] = [
     "define",
     "gate",
     "unless",
@@ -79,6 +81,9 @@ const NOT_WORDS: [&str; 9] = [
     "now",
     "since_entered",
     "value",
+    "event",
+    "name",
+    "fields",
 ];
 
 /// Every word of the language.
@@ -107,11 +112,13 @@ fn every_word() -> Weave {
         ]));
     Weave::new()
         .start("received")
-        .event(["size", "kind"])
+        .says("trace", ["size", "kind"])
+        .says("built", ["ruling"])
+        .says("refused", Vec::<String>::new())
         .state("received")
             .run("./validate --strict")
             .completed("checking").when(compare(Op::Ge, "size", 3))
-            .completed("building").event("built", ["ruling"])
+            .completed("building").say("built")
             .failed("refused")
             .after(minutes(30)).go("stale")
         .state("checking")
@@ -124,7 +131,7 @@ fn every_word() -> Weave {
                 ruled,
                 Expr::compare(Op::Le, Expr::field("size"), Expr::field("limit")),
             ])).go("building")
-            .otherwise("refused").event("refused", Vec::<String>::new())
+            .otherwise("refused").say("refused")
         .state("building")
             .take("./build")
         .state("refused")
@@ -136,13 +143,13 @@ fn every_word() -> Weave {
 const EVERY_WORD: &str = r#"{
     "weavecode": 0.1,
     "start": "received",
-    "event": { "fields": ["size", "kind"] },
+    "says": { "built": ["ruling"], "refused": [], "trace": ["size", "kind"] },
     "state": {
         "received": {
             "run": "./validate --strict",
             "move": [
                 { "completed": "checking", "when": { "ge": ["size", 3] } },
-                { "completed": "building", "event": { "name": "built", "fields": ["ruling"] } },
+                { "completed": "building", "say": "built" },
                 { "failed": "refused" },
                 { "after": "30m", "go": "stale" }
             ]
@@ -172,7 +179,7 @@ const EVERY_WORD: &str = r#"{
                     ] },
                     "go": "building"
                 },
-                { "otherwise": "refused", "event": { "name": "refused" } }
+                { "otherwise": "refused", "say": "refused" }
             ]
         },
         "building": { "take": "./build" },
@@ -186,13 +193,16 @@ fn every_word_json() -> Result<Value, serde_json::Error> {
     serde_json::from_str(EVERY_WORD)
 }
 
-/// Every key of every object in `value`, but the names of the states,
-/// which are the weave's own.
+/// Every key of every object in `value`, but the names of the states and
+/// the names under `says`, which are the weave's own.
 fn keys(value: &Value, found: &mut BTreeSet<String>) {
     match value {
         Value::Object(fields) => {
             for (key, inner) in fields {
                 found.insert(key.clone());
+                if key == "says" {
+                    continue;
+                }
                 if key == "state" {
                     for body in inner
                         .as_object()
@@ -221,7 +231,7 @@ fn listed(json: &str) -> Result<Vec<String>, String> {
     let list = error
         .split_once("expected one of ")
         .or_else(|| error.split_once("exactly one of "))
-        // A place with one key, as `event` at the top: "expected `fields`".
+        // A place with one key: "expected `name`".
         .or_else(|| error.split_once("expected "))
         .map(|(_, list)| list)
         .ok_or_else(|| format!("no list in {error:?}"))?;
@@ -290,16 +300,18 @@ fn stol_words_the_reader_reads_exactly_the_words() -> TestResult {
         r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "x": 1 } } }"#,
         r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "b", "x": 1 }] } } }"#,
         r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "when": { "x": 1 }, "go": "b" }] } } }"#,
-        r#"{ "weavecode": 0.1, "start": "a", "event": { "fields": [], "x": 1 } }"#,
-        r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "b", "event": { "name": "n", "x": 1 } }] } } }"#,
     ];
     // At each place, the keys known only to be refused, each with a
     // weave that writes it there.
-    let refused: [&[(&str, &str)]; 6] = [
+    let refused: [&[(&str, &str)]; 4] = [
         &[
             ("loom", r#"{ "loom": "a" }"#),
             ("entries", r#"{ "entries": ["a"] }"#),
             ("states", r#"{ "states": [] }"#),
+            (
+                "event",
+                r#"{ "weavecode": 0.1, "start": "a", "event": { "fields": [] } }"#,
+            ),
         ],
         &[],
         &[
@@ -311,9 +323,11 @@ fn stol_words_the_reader_reads_exactly_the_words() -> TestResult {
                 "passed",
                 r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "run": "x", "move": [{ "passed": "b" }] } } }"#,
             ),
+            (
+                "event",
+                r#"{ "weavecode": 0.1, "start": "a", "state": { "a": { "move": [{ "go": "b", "event": { "name": "n" } }] } } }"#,
+            ),
         ],
-        &[],
-        &[],
         &[],
     ];
 
