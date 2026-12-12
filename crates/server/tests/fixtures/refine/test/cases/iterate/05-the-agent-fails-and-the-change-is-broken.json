@@ -1,0 +1,33 @@
+{
+  "why": "When `edit` fails the change ends broken.",
+  "post": [
+    {
+      "id": "c1",
+      "instruction": "split never makes more than five parts",
+      "weave": "refine/refine.stoe.json",
+      "may_change": [
+        "refine/refine.stoe.json",
+        "refine/prompts/"
+      ],
+      "set": "refine/test/set"
+    }
+  ],
+  "answers": {
+    "edit": {
+      "c1": [
+        {
+          "exit": 1,
+          "stderr": "edit: the agent ran past its limit of calls"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "c1": {
+      "trace": [
+        "editing",
+        "broken"
+      ]
+    }
+  }
+}

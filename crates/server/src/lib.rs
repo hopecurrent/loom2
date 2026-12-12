@@ -17,6 +17,7 @@
 //! - [`events`]: deliver: each event the host says, handed to the
 //!   threading's adapters it names.
 //! - [`check`] and [`graph`]: the commands `stoe check` and `stoe graph`.
+//! - [`mod@test`]: the command `stoe test`: a weave's cases, run in process.
 //!
 //! `main.rs` reads the command line and calls one of these; `lsp.rs` and
 //! `dash.rs`, `stoe lsp` and `stoe dash`, are modules of the binary.
@@ -28,4 +29,5 @@ pub mod graph;
 pub mod http;
 pub mod journal;
 pub mod stoe;
+pub mod test;
 pub mod threading;

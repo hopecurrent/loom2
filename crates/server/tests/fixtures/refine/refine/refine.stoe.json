@@ -1,0 +1,47 @@
+{
+  "weavecode": 0.1,
+  "start": "sorting",
+  "event": { "fields": ["id", "parent", "verdict", "reason", "size"] },
+  "state": {
+    "sorting": {
+      "take": "sort",
+      "move": [
+        { "completed": "dropped", "when": { "eq": ["verdict", "drop"] } },
+        { "completed": "asking", "when": { "eq": ["verdict", "ask"] } },
+        { "completed": "splitting", "when": { "eq": ["verdict", "split"] } },
+        { "completed": "rewriting" },
+        { "failed": "broken" }
+      ]
+    },
+    "splitting": {
+      "run": "split",
+      "move": [
+        { "completed": "split" },
+        { "failed": "broken" }
+      ]
+    },
+    "rewriting": {
+      "take": "rewrite",
+      "move": [
+        { "completed": "checking" },
+        { "failed": "broken" }
+      ]
+    },
+    "checking": {
+      "take": "check",
+      "move": [
+        { "completed": "ready", "when": { "eq": ["result", "clean"] } },
+        { "completed": "spent", "when": { "ge": ["round", 3] } },
+        { "completed": "splitting", "when": { "eq": ["result", "too-big"] } },
+        { "completed": "rewriting" },
+        { "failed": "broken" }
+      ]
+    },
+    "ready": {},
+    "dropped": {},
+    "asking": {},
+    "split": {},
+    "spent": {},
+    "broken": {}
+  }
+}

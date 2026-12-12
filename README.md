@@ -70,6 +70,7 @@ command's reasons included.
 | `stoe --host <threading>` | serves a weave as its threading says: the port, where records are kept, what each command is |
 | `stoe check <weave>` | prints every fault in a weave, and starts nothing |
 | `stoe graph <weave>` | draws a weave, as Mermaid, DOT or SVG |
+| `stoe test <cases>…` | runs a weave's cases with no command run and no wait, and says each record's trace and the ways out no case took |
 | `stoe lsp` | a language server for weaves, for an editor |
 | `stoe dash <threading>…` | one page that shows each stoe, the records it holds, and its events from a file or ClickHouse |
 

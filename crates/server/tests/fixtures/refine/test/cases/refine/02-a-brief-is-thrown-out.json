@@ -1,0 +1,33 @@
+{
+  "why": "A brief sorted as drop ends dropped, holding the reason, and is never rewritten.",
+  "post": [
+    {
+      "id": "b1",
+      "title": "A brief",
+      "body": "What to build."
+    }
+  ],
+  "answers": {
+    "sort": {
+      "b1": [
+        {
+          "set": {
+            "verdict": "drop",
+            "reason": "not-work"
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "b1": {
+      "trace": [
+        "sorting",
+        "dropped"
+      ],
+      "record": {
+        "reason": "not-work"
+      }
+    }
+  }
+}

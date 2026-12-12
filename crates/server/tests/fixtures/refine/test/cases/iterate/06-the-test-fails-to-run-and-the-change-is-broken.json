@@ -1,0 +1,53 @@
+{
+  "why": "When `test` cannot run the change ends broken.",
+  "post": [
+    {
+      "id": "c1",
+      "instruction": "split never makes more than five parts",
+      "weave": "refine/refine.stoe.json",
+      "may_change": [
+        "refine/refine.stoe.json",
+        "refine/prompts/"
+      ],
+      "set": "refine/test/set"
+    }
+  ],
+  "answers": {
+    "edit": {
+      "c1": [
+        {
+          "set": {}
+        }
+      ]
+    },
+    "check": {
+      "c1": [
+        {
+          "set": {
+            "faulty": false,
+            "faults": [],
+            "round": 1
+          }
+        }
+      ]
+    },
+    "test": {
+      "c1": [
+        {
+          "exit": 1,
+          "stderr": "test: no stoe"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "c1": {
+      "trace": [
+        "editing",
+        "checking",
+        "testing",
+        "broken"
+      ]
+    }
+  }
+}

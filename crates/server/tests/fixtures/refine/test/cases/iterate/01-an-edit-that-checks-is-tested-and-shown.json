@@ -1,0 +1,71 @@
+{
+  "why": "An edit that leaves the weave with no fault is tested, and the change ends shown with both traces.",
+  "post": [
+    {
+      "id": "c1",
+      "instruction": "split never makes more than five parts",
+      "weave": "refine/refine.stoe.json",
+      "may_change": [
+        "refine/refine.stoe.json",
+        "refine/prompts/"
+      ],
+      "set": "refine/test/set"
+    }
+  ],
+  "answers": {
+    "edit": {
+      "c1": [
+        {
+          "set": {
+            "diff": "--- a/refine/prompts/split.md"
+          }
+        }
+      ]
+    },
+    "check": {
+      "c1": [
+        {
+          "set": {
+            "faulty": false,
+            "faults": [],
+            "round": 1
+          }
+        }
+      ]
+    },
+    "test": {
+      "c1": [
+        {
+          "set": {
+            "trace": {
+              "before": {
+                "20.1": "sorting > splitting > split (15 parts)"
+              },
+              "after": {
+                "20.1": "sorting > splitting > split (5 parts)"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "c1": {
+      "trace": [
+        "editing",
+        "checking",
+        "testing",
+        "shown"
+      ],
+      "record": {
+        "faulty": false,
+        "trace": {
+          "after": {
+            "20.1": "sorting > splitting > split (5 parts)"
+          }
+        }
+      }
+    }
+  }
+}

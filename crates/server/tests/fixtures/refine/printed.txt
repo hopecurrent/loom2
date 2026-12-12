@@ -1,0 +1,48 @@
+ok      iterate/01-an-edit-that-checks-is-tested-and-shown: An edit that leaves the weave with no fault is tested, and the change ends shown with both traces.
+        c1: editing > checking > testing > shown
+ok      iterate/02-a-faulty-edit-goes-back-to-the-agent: An edit that leaves a fault goes back to editing, holding the faults, and is checked again.
+        c1: editing > checking > editing > checking > testing > shown
+ok      iterate/03-three-faulty-edits-is-spent: A weave still faulty after its third check ends spent, holding the faults, and is never tested.
+        c1: editing > checking > editing > checking > editing > checking > spent
+ok      iterate/04-no-fault-at-the-third-round-is-tested: A weave with no fault at its third check is tested, not spent.
+        c1: editing > checking > editing > checking > editing > checking > testing > shown
+ok      iterate/05-the-agent-fails-and-the-change-is-broken: When `edit` fails the change ends broken.
+        c1: editing > broken
+ok      iterate/06-the-test-fails-to-run-and-the-change-is-broken: When `test` cannot run the change ends broken.
+        c1: editing > checking > testing > broken
+ok      iterate/07-the-weave-changed-may-be-this-one: The weave a change names may be the iteration weave itself: it goes the same way.
+        c2: editing > checking > testing > shown
+ok      refine/01-a-good-brief-is-ready: A brief that is kept, rewritten and clean ends ready.
+        b1: sorting > rewriting > checking > ready
+ok      refine/02-a-brief-is-thrown-out: A brief sorted as drop ends dropped, holding the reason, and is never rewritten.
+        b1: sorting > dropped
+ok      refine/03-a-brief-asks-a-question: A brief sorted as ask ends asking, holding its question.
+        b1: sorting > asking
+ok      refine/04-a-big-brief-is-split: A brief sorted as split ends split, and each part it posted goes through the weave from the start.
+        b1: sorting > splitting > split
+        b1.1: sorting > rewriting > checking > ready
+        b1.2: sorting > rewriting > checking > ready
+ok      refine/05-a-work-item-that-is-not-clean-is-rewritten: A work item the check does not find clean is rewritten and checked again.
+        b1: sorting > rewriting > checking > rewriting > checking > ready
+ok      refine/06-three-rounds-and-not-clean-is-spent: A work item still not clean after its third check ends spent.
+        b1: sorting > rewriting > checking > rewriting > checking > rewriting > checking > spent
+ok      refine/07-clean-at-the-third-round-is-ready: A work item clean at its third check ends ready, not spent: clean is tried first.
+        b1: sorting > rewriting > checking > rewriting > checking > rewriting > checking > ready
+ok      refine/08-a-rewrite-too-big-is-split: A work item the check finds too big is split, not rewritten again.
+        b1: sorting > rewriting > checking > splitting > split
+        b1.1: sorting > rewriting > checking > ready
+ok      refine/09-too-big-at-the-third-round-is-spent: A work item too big at its third check ends spent: it is not split for ever.
+        b1: sorting > rewriting > checking > rewriting > checking > rewriting > checking > spent
+ok      refine/10-sort-fails-and-the-brief-is-broken: When `sort` fails the brief ends broken.
+        b1: sorting > broken
+ok      refine/11-rewrite-fails-and-the-brief-is-broken: When `rewrite` fails the brief ends broken.
+        b1: sorting > rewriting > broken
+ok      refine/12-check-fails-and-the-brief-is-broken: When `check` fails the brief ends broken.
+        b1: sorting > rewriting > checking > broken
+ok      refine/13-split-fails-and-the-brief-is-broken: When `split` fails the brief ends broken.
+        b1: sorting > splitting > broken
+
+ways out no case took, iterate/iterate.stoe.json:
+        checking → broken (failed)
+every way out of refine/refine.stoe.json was taken
+20 passed, 0 failed

@@ -1,0 +1,59 @@
+{
+  "why": "The weave a change names may be the iteration weave itself: it goes the same way.",
+  "post": [
+    {
+      "id": "c2",
+      "instruction": "split never makes more than five parts",
+      "weave": "iterate/iterate.stoe.json",
+      "may_change": [
+        "iterate/iterate.stoe.json"
+      ],
+      "set": "test/cases/iterate"
+    }
+  ],
+  "answers": {
+    "edit": {
+      "c2": [
+        {
+          "set": {}
+        }
+      ]
+    },
+    "check": {
+      "c2": [
+        {
+          "set": {
+            "faulty": false,
+            "faults": [],
+            "round": 1
+          }
+        }
+      ]
+    },
+    "test": {
+      "c2": [
+        {
+          "set": {
+            "trace": {
+              "before": {},
+              "after": {}
+            }
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "c2": {
+      "trace": [
+        "editing",
+        "checking",
+        "testing",
+        "shown"
+      ],
+      "record": {
+        "weave": "iterate/iterate.stoe.json"
+      }
+    }
+  }
+}

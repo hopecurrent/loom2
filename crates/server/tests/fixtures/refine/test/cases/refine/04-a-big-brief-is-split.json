@@ -1,0 +1,118 @@
+{
+  "why": "A brief sorted as split ends split, and each part it posted goes through the weave from the start.",
+  "post": [
+    {
+      "id": "b1",
+      "title": "A brief",
+      "body": "What to build."
+    }
+  ],
+  "answers": {
+    "sort": {
+      "b1": [
+        {
+          "set": {
+            "verdict": "split"
+          }
+        }
+      ],
+      "b1.1": [
+        {
+          "set": {
+            "verdict": "keep"
+          }
+        }
+      ],
+      "b1.2": [
+        {
+          "set": {
+            "verdict": "keep"
+          }
+        }
+      ]
+    },
+    "split": {
+      "b1": [
+        {
+          "post": [
+            {
+              "id": "b1.1",
+              "parent": "b1",
+              "title": "The first part"
+            },
+            {
+              "id": "b1.2",
+              "parent": "b1",
+              "title": "The second part"
+            }
+          ]
+        }
+      ]
+    },
+    "rewrite": {
+      "b1.1": [
+        {
+          "set": {
+            "size": "XS"
+          }
+        }
+      ],
+      "b1.2": [
+        {
+          "set": {
+            "size": "S"
+          }
+        }
+      ]
+    },
+    "check": {
+      "b1.1": [
+        {
+          "set": {
+            "result": "clean",
+            "round": 1
+          }
+        }
+      ],
+      "b1.2": [
+        {
+          "set": {
+            "result": "clean",
+            "round": 1
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "b1": {
+      "trace": [
+        "sorting",
+        "splitting",
+        "split"
+      ]
+    },
+    "b1.1": {
+      "trace": [
+        "sorting",
+        "rewriting",
+        "checking",
+        "ready"
+      ],
+      "record": {
+        "parent": "b1"
+      }
+    },
+    "b1.2": {
+      "trace": [
+        "sorting",
+        "rewriting",
+        "checking",
+        "ready"
+      ],
+      "record": {
+        "parent": "b1"
+      }
+    }
+  }
+}

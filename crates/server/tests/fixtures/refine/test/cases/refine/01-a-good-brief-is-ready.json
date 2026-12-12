@@ -1,0 +1,54 @@
+{
+  "why": "A brief that is kept, rewritten and clean ends ready.",
+  "post": [
+    {
+      "id": "b1",
+      "title": "A brief",
+      "body": "What to build."
+    }
+  ],
+  "answers": {
+    "sort": {
+      "b1": [
+        {
+          "set": {
+            "verdict": "keep"
+          }
+        }
+      ]
+    },
+    "rewrite": {
+      "b1": [
+        {
+          "set": {
+            "size": "S"
+          }
+        }
+      ]
+    },
+    "check": {
+      "b1": [
+        {
+          "set": {
+            "result": "clean",
+            "round": 1
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "b1": {
+      "trace": [
+        "sorting",
+        "rewriting",
+        "checking",
+        "ready"
+      ],
+      "record": {
+        "size": "S",
+        "result": "clean"
+      }
+    }
+  }
+}
